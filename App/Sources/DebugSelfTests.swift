@@ -1019,4 +1019,25 @@ extension MainWindowController {
     }
 }
 
+
+extension MainWindowController {
+    /// `-selfTest titlebar`: traffic light and titlebar geometry (window coordinates).
+    func selfTestTitlebar() async {
+        func log(_ s: String) { appLog.info("SELFTEST titlebar: \(s, privacy: .public)") }
+        try? await Task.sleep(for: .seconds(1))
+        guard let w = window else { return }
+        log("window frame=\(NSStringFromRect(w.frame)) contentLayoutRect=\(NSStringFromRect(w.contentLayoutRect)) content=\(NSStringFromRect(w.contentView?.frame ?? .zero)) fullSize=\(w.styleMask.contains(.fullSizeContentView))")
+        for (n, b) in [("close", NSWindow.ButtonType.closeButton), ("min", .miniaturizeButton), ("zoom", .zoomButton)] {
+            guard let v = w.standardWindowButton(b) else { continue }
+            log("\(n): frame-in-window=\(NSStringFromRect(v.convert(v.bounds, to: nil))) superview=\(String(describing: type(of: v.superview!))) superH=\(v.superview!.frame.height)")
+        }
+        if let theme = w.contentView?.superview, let shot = UserDefaults.standard.string(forKey: "selfTestShot"),
+           let rep = theme.bitmapImageRepForCachingDisplay(in: theme.bounds) {
+            theme.cacheDisplay(in: theme.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot))
+        }
+        log("done")
+    }
+}
+
 #endif

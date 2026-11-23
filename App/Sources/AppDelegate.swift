@@ -95,6 +95,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestDividers() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "titlebar" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTitlebar() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "headers" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestHeaders() } }
