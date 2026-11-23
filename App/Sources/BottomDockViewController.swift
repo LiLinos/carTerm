@@ -6,9 +6,11 @@ import TerminalEngine
 @MainActor
 final class BottomDockViewController: NSViewController {
     enum Page: Int, CaseIterable {
-        case transfers, localShell, sender, history
+        // Raw values are saved (bottomDockPage): append new pages at the end.
+        case transfers, localShell, sender, history, quick
         var title: String {
             switch self {
+            case .quick: "快捷命令"
             case .transfers: "传输"
             case .history: "历史"
             case .localShell: "本地 Shell"
@@ -29,6 +31,7 @@ final class BottomDockViewController: NSViewController {
     private let transfers = TransferPanelView()
     private let shell = LocalShellView()
     private let sender = SenderView()
+    let quick = QuickCommandsView()
     private var observers: [NSObjectProtocol] = []
 
     override func loadView() {
@@ -78,7 +81,7 @@ final class BottomDockViewController: NSViewController {
             content.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             content.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
-        for page in [transfers, shell, sender, history] as [NSView] {
+        for page in [transfers, shell, sender, history, quick] as [NSView] {
             page.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(page)
             NSLayoutConstraint.activate([
@@ -94,6 +97,7 @@ final class BottomDockViewController: NSViewController {
         transfers.onClear = { AppContext.shared.registry.allSFTPServices.forEach { $0.queue.clearFinished() } }
         transfers.onReveal = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
         sender.onSend = { [weak self] text, scope, newline in self?.onSend?(text, scope, newline) ?? 0 }
+        quick.onSend = { [weak self] text, scope, newline in self?.onSend?(text, scope, newline) ?? 0 }
 
         observers.append(NotificationCenter.default.addObserver(
             forName: TransferQueue.didChangeNotification, object: nil, queue: .main
@@ -114,12 +118,14 @@ final class BottomDockViewController: NSViewController {
         shell.setVisible(p == .localShell)
         sender.isHidden = p != .sender
         history.isHidden = p != .history
+        quick.isHidden = p != .quick
         if p == .history { history.reload() }
         updateTabs()
         guard focus else { return }
         switch p {
         case .localShell: shell.focus()
         case .sender: sender.focus()
+        case .quick: quick.focus()
         case .transfers, .history: break
         }
     }

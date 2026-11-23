@@ -435,4 +435,48 @@ extension MainWindowController {
     }
 }
 
+
+extension MainWindowController {
+    /// `-selfTest quick [-selfTestShot png]` (local tab): sends saved commands to the current
+    /// tab, with and without Return. The user's own list is restored afterwards.
+    func selfTestQuick() async {
+        func log(_ s: String) { appLog.info("SELFTEST quick: \(s, privacy: .public)") }
+        guard let a = centerForTests.active, a.isLocal else { log("needs the launch local tab"); return }
+        let store = AppContext.shared.settings
+        let saved = store.quickCommands
+        defer { store.quickCommands = saved }
+        let fm = FileManager.default
+        let m1 = NSTemporaryDirectory() + "carterm-quick-\(UUID().uuidString)"
+        let m2 = m1 + "-noreturn"
+        let run = QuickCommand(name: "selftest 回车", command: "touch \(m1)")
+        let typeOnly = QuickCommand(name: "selftest 不回车", command: "touch \(m2)", pressReturn: false)
+        store.quickCommands = saved + [run, typeOnly]
+        centerForTests.showDock(.quick)
+        let q = centerForTests.dock.quick
+        q.selectForTests(run.id)
+        q.sendSelected()
+        try? await Task.sleep(for: .seconds(1))
+        log("with Return: ran=\(fm.fileExists(atPath: m1)) result=\(q.resultForTests)")
+        q.selectForTests(typeOnly.id)
+        q.sendSelected()
+        try? await Task.sleep(for: .seconds(1))
+        log("without Return: ran=\(fm.fileExists(atPath: m2)) (expected false) result=\(q.resultForTests)")
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
+        q.editForTests()
+        try? await Task.sleep(for: .milliseconds(600))
+        if let sheet = window?.attachedSheet, let v = sheet.contentView,
+           let shot = UserDefaults.standard.string(forKey: "selfTestShot"),
+           let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot + "-sheet.png"))
+            window?.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+            log("editor sheet shown")
+        }
+        _ = a.typeInTerminal("\u{15}", pressReturn: false) // Ctrl-U clears the typed line
+        try? fm.removeItem(atPath: m1)
+        try? fm.removeItem(atPath: m2)
+        log("done")
+    }
+}
+
 #endif

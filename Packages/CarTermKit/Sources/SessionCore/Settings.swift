@@ -77,11 +77,29 @@ public struct HostSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// A saved command for the dock's quick-command page (technical-design.md §13 快捷命令).
+public struct QuickCommand: Codable, Equatable, Sendable, Identifiable {
+    public var id: UUID
+    public var name: String
+    public var command: String
+    /// Press Return after each line; otherwise the text is typed and left at the prompt.
+    public var pressReturn: Bool
+
+    public init(id: UUID = UUID(), name: String, command: String, pressReturn: Bool = true) {
+        self.id = id
+        self.name = name
+        self.command = command
+        self.pressReturn = pressReturn
+    }
+}
+
 /// UserDefaults-backed storage. The defaults suite is injectable for tests.
 public final class SettingsStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private static let prefsKey = "preferences.v1"
     private static let hostsKey = "hostSettings.v1"
+    private static let quickKey = "quickCommands.v1"
+    private static let bookmarksKey = "bookmarks.v1"
 
     /// Posted after any host's settings change (object: the alias).
     public static let hostSettingsDidChange = Notification.Name("CarTermHostSettingsDidChange")
@@ -102,6 +120,36 @@ public final class SettingsStore: @unchecked Sendable {
         all[alias] = s == HostSettings() ? nil : s
         encode(all, Self.hostsKey)
         NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: alias)
+    }
+
+    public static let quickCommandsDidChange = Notification.Name("CarTermQuickCommandsDidChange")
+
+    public var quickCommands: [QuickCommand] {
+        get { decode([QuickCommand].self, Self.quickKey) ?? [] }
+        set {
+            encode(newValue, Self.quickKey)
+            NotificationCenter.default.post(name: Self.quickCommandsDidChange, object: nil)
+        }
+    }
+
+    /// Bookmarked directories per host alias (`SettingsStore.localBookmarksKey` for this Mac),
+    /// in the order they were added.
+    public static let localBookmarksKey = "\u{0}local"
+
+    public func bookmarks(for host: String) -> [String] {
+        (decode([String: [String]].self, Self.bookmarksKey) ?? [:])[host] ?? []
+    }
+
+    /// Adds or removes `path`; returns whether it is bookmarked afterwards.
+    @discardableResult
+    public func toggleBookmark(_ path: String, for host: String) -> Bool {
+        var all = decode([String: [String]].self, Self.bookmarksKey) ?? [:]
+        var list = all[host] ?? []
+        let added: Bool
+        if let i = list.firstIndex(of: path) { list.remove(at: i); added = false } else { list.append(path); added = true }
+        all[host] = list.isEmpty ? nil : list
+        encode(all, Self.bookmarksKey)
+        return added
     }
 
     private var allHostSettings: [String: HostSettings] {

@@ -49,6 +49,29 @@ import Testing
         #expect(old.remoteCommand == "tmux" && old.color == nil)
         #expect(AppPreferences().pasteProtection == "unsafe")
     }
+
+    @Test func quickCommandsRoundTrip() {
+        let s = store()
+        #expect(s.quickCommands.isEmpty)
+        let a = QuickCommand(name: "磁盘", command: "df -h")
+        let b = QuickCommand(name: "日志", command: "journalctl -fu nginx", pressReturn: false)
+        s.quickCommands = [a, b]
+        #expect(s.quickCommands == [a, b])
+        s.quickCommands = [b]
+        #expect(s.quickCommands.map(\.name) == ["日志"])
+    }
+
+    @Test func bookmarksPerHost() {
+        let s = store()
+        #expect(s.toggleBookmark("/srv", for: "nas"))
+        #expect(s.toggleBookmark("/var/log", for: "nas"))
+        #expect(s.toggleBookmark("/Users/me", for: SettingsStore.localBookmarksKey))
+        #expect(s.bookmarks(for: "nas") == ["/srv", "/var/log"])
+        #expect(s.bookmarks(for: "other").isEmpty)
+        #expect(!s.toggleBookmark("/srv", for: "nas"))
+        #expect(s.bookmarks(for: "nas") == ["/var/log"])
+        #expect(s.bookmarks(for: SettingsStore.localBookmarksKey) == ["/Users/me"])
+    }
 }
 
 @Suite struct TerminalLaunchTests {

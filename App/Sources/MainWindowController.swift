@@ -248,6 +248,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func showLocalShell(_ sender: Any?) { center.showDock(.localShell) }
     @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
     @objc func showHistory(_ sender: Any?) { center.showDock(.history) }
+    @objc func showQuickCommands(_ sender: Any?) { center.showDock(.quick) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
