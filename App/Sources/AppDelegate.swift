@@ -33,6 +33,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTerminalDrop() } }
                 }
             }
+            if UserDefaults.standard.string(forKey: "selfTest") == "load" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLoad() } }
+                }
+            }
+            if UserDefaults.standard.string(forKey: "selfTest") == "forwards" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { Task { await self.windows.last?.selfTestForwards() } }
+                }
+            }
             if UserDefaults.standard.string(forKey: "selfTest") == "files" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                     MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFiles(root: "/tmp/carterm-filestest") } }
@@ -83,6 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.string(forKey: "selfTest") == "dividers" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestDividers() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "badges" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestBadges() } }
             }
         }
         if UserDefaults.standard.string(forKey: "selfTest") == "prompt" {

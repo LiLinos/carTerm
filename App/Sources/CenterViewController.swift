@@ -62,6 +62,7 @@ final class CenterViewController: NSViewController {
     #if DEBUG
     var statusForTests: StatusBarView { status }
     var vsplitForTests: NSView { vsplit }
+    var tabBarForTests: TabBarView { tabBar }
     #endif
 
     /// The window controller handles the status bar's layout buttons (an explicit target
@@ -265,7 +266,7 @@ final class CenterViewController: NSViewController {
         emptyPage.isHidden = !sessions.isEmpty
         tabBar.update(items: sessions.map {
             .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.displayName, connected: $0.isConnected,
-                  color: AppContext.shared.hostColor($0.target)?.nsColor)
+                  color: AppContext.shared.hostColor($0.target)?.nsColor, attention: $0.needsAttention, progress: $0.progress)
         }, selected: activeID)
         if let a = active {
             var left = a.isLocal ? "本机  ·  \(a.stateText)" : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
@@ -294,6 +295,9 @@ final class CenterViewController: NSViewController {
     }
 
     func focusActive() { active?.focus() }
+
+    func setServerLoad(_ l: ServerLoad?) { status.updateLoad(l) }
+    func setRunningForwards(_ f: [String]) { status.updateForwards(f) }
 
     static func duration(_ s: Double) -> String {
         if s < 1 { return String(format: "%.0f ms", s * 1000) }
@@ -364,6 +368,9 @@ final class StatusBarView: SolidView {
     private let dot = NSView()
     private let left = NSTextField(labelWithString: "")
     private let right = NSTextField(labelWithString: "")
+    /// Server load (§5.8) and running forwards (§5.7) of the active host.
+    private let load = NSTextField(labelWithString: "")
+    private let forwards = NSTextField(labelWithString: "")
     private var connected: Bool?
     private var layoutButtons: [NSButton] = []
     private var layoutState: [Bool] = [true, true, true, false]
@@ -397,7 +404,17 @@ final class StatusBarView: SolidView {
         }
         let buttons = NSStackView(views: layoutButtons)
         buttons.spacing = 0
-        for v in [top, dot, left, right, buttons] as [NSView] {
+        for l in [load, forwards] {
+            l.font = Fonts.monoDigits
+            l.lineBreakMode = .byClipping
+            l.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
+        }
+        right.setContentCompressionResistancePriority(.defaultLow - 2, for: .horizontal)
+        let trailing = NSStackView(views: [load, forwards, right])
+        trailing.spacing = 12
+        trailing.detachesHiddenViews = true
+        trailing.setHuggingPriority(.required, for: .horizontal)
+        for v in [top, dot, left, trailing, buttons] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -412,9 +429,9 @@ final class StatusBarView: SolidView {
             dot.heightAnchor.constraint(equalToConstant: 6),
             left.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
             left.centerYAnchor.constraint(equalTo: centerYAnchor),
-            left.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -12),
-            right.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -10),
-            right.centerYAnchor.constraint(equalTo: centerYAnchor),
+            left.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -12),
+            trailing.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -10),
+            trailing.centerYAnchor.constraint(equalTo: centerYAnchor),
             buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             buttons.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -430,7 +447,40 @@ final class StatusBarView: SolidView {
         paletteChanged()
     }
 
-    func updateRight(_ text: String) { right.stringValue = text }
+    func updateRight(_ text: String) {
+        right.stringValue = text
+        right.isHidden = text.isEmpty
+    }
+
+    /// `nil` hides the load segment. Items over 90 % are orange.
+    func updateLoad(_ l: ServerLoad?) {
+        guard let l else { load.isHidden = true; load.stringValue = ""; return }
+        let (text, hot) = l.summary
+        let p = Palette.current
+        let s = NSMutableAttributedString(string: text, attributes: [.font: Fonts.monoDigits, .foregroundColor: hostTag == nil ? p.secondaryText : p.text])
+        for (key, prefix) in [("cpu", "CPU"), ("mem", "内存"), ("disk", "磁盘")] where hot.contains(key) {
+            let r = (text as NSString).range(of: prefix)
+            guard r.location != NSNotFound else { continue }
+            let end = (text as NSString).range(of: "  ", options: [], range: NSRange(location: r.location, length: (text as NSString).length - r.location))
+            let len = (end.location == NSNotFound ? (text as NSString).length : end.location) - r.location
+            s.addAttribute(.foregroundColor, value: NSColor.systemOrange, range: NSRange(location: r.location, length: len))
+        }
+        load.attributedStringValue = s
+        load.toolTip = l.details
+        load.isHidden = text.isEmpty
+    }
+
+    /// "⇄ 2" with the forwards in the tooltip; 0 hides it.
+    func updateForwards(_ running: [String]) {
+        forwards.stringValue = running.isEmpty ? "" : "⇄ \(running.count)"
+        forwards.toolTip = running.isEmpty ? nil : "正在运行的端口转发：\n" + running.joined(separator: "\n")
+        forwards.isHidden = running.isEmpty
+    }
+
+    #if DEBUG
+    var loadTextForTests: String { load.isHidden ? "" : load.stringValue }
+    var forwardsTextForTests: String { forwards.isHidden ? "" : forwards.stringValue }
+    #endif
 
     weak var layoutTarget: AnyObject? { didSet { layoutButtons.forEach { $0.target = layoutTarget } } }
 
@@ -454,6 +504,7 @@ final class StatusBarView: SolidView {
         let p = Palette.current
         left.textColor = hostTag == nil ? p.secondaryText : p.text
         right.textColor = hostTag == nil ? p.secondaryText : p.text
+        forwards.textColor = hostTag == nil ? p.secondaryText : p.text
         for (b, on) in zip(layoutButtons, layoutState) { b.contentTintColor = on ? p.accent : p.secondaryText }
         dot.layer?.backgroundColor = switch connected {
         case true?: NSColor.systemGreen.cgColor

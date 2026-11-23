@@ -24,6 +24,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var openLocalOnLaunch: Bool = true
     /// `unsafe`, `multiline` or `off` (TerminalConfig.PasteProtection).
     public var pasteProtection: String = "unsafe"
+    /// Server load in the status bar (technical-design.md §5.8).
+    public var showServerLoad: Bool = true
 
     public init() {}
 
@@ -42,6 +44,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
         openLocalOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .openLocalOnLaunch) ?? d.openLocalOnLaunch
         pasteProtection = try c.decodeIfPresent(String.self, forKey: .pasteProtection) ?? d.pasteProtection
+        showServerLoad = try c.decodeIfPresent(Bool.self, forKey: .showServerLoad) ?? d.showServerLoad
     }
 }
 

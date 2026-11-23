@@ -1,4 +1,5 @@
 import AppKit
+import TerminalEngine
 
 /// Compact in-window tab strip above the terminal. Click selects, middle-click or × closes,
 /// drag reorders, "+" opens a tab for the current host (or the new-session page).
@@ -12,6 +13,9 @@ final class TabBarView: SolidView {
         var connected: Bool?
         /// Host colour tag: top strip and a tint.
         var color: NSColor? = nil
+        /// Background bell / notification (§5.9).
+        var attention = false
+        var progress: TerminalProgress? = nil
     }
 
     var onSelect: ((UUID) -> Void)?
@@ -105,6 +109,7 @@ private final class TabView: NSView {
     var onDragEnded: ((UUID, CGFloat) -> Void)?
 
     private let dot = NSView()
+    private let badge = TabBadge()
     private let title = NSTextField(labelWithString: "")
     private let close: NSButton
     private let underline = NSView()
@@ -127,7 +132,7 @@ private final class TabView: NSView {
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3
         underline.wantsLayer = true
-        for v in [dot, title, close, underline] as [NSView] {
+        for v in [dot, title, badge, close, underline] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -138,7 +143,11 @@ private final class TabView: NSView {
             dot.heightAnchor.constraint(equalToConstant: 6),
             title.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
             title.centerYAnchor.constraint(equalTo: centerYAnchor),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -2),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: badge.leadingAnchor, constant: -4),
+            badge.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -2),
+            badge.centerYAnchor.constraint(equalTo: centerYAnchor),
+            badge.widthAnchor.constraint(equalToConstant: 10),
+            badge.heightAnchor.constraint(equalToConstant: 10),
             close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             close.centerYAnchor.constraint(equalTo: centerYAnchor),
             underline.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -153,6 +162,7 @@ private final class TabView: NSView {
     func configure(_ item: TabBarView.Item, selected: Bool) {
         isSelected = selected
         tagColor = item.color
+        badge.set(attention: item.attention, progress: item.progress)
         title.stringValue = item.title
         toolTip = item.subtitle.isEmpty ? item.title : "\(item.title)\n\(item.subtitle)"
         let p = Palette.current
@@ -205,3 +215,77 @@ private final class TabView: NSView {
 
     @objc private func closeTapped() { onClose?(id) }
 }
+
+/// Activity badge on a tab (§5.9): an orange dot for a background bell or notification, a
+/// progress ring for OSC 9;4 (a spinning arc when indeterminate, red on error).
+@MainActor
+private final class TabBadge: NSView {
+    private let ring = CAShapeLayer()
+    private let track = CAShapeLayer()
+    private let dot = CALayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        for l in [track, ring] {
+            l.fillColor = nil
+            l.lineWidth = 1.6
+            l.lineCap = .round
+            layer?.addSublayer(l)
+        }
+        dot.cornerRadius = 3.5
+        layer?.addSublayer(dot)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func layout() {
+        super.layout()
+        let r = bounds.insetBy(dx: 1, dy: 1)
+        let path = CGPath(ellipseIn: r, transform: nil)
+        // Start at 12 o'clock, clockwise.
+        var t = CGAffineTransform(translationX: bounds.midX, y: bounds.midY).rotated(by: .pi / 2).scaledBy(x: 1, y: -1)
+            .translatedBy(x: -bounds.midX, y: -bounds.midY)
+        let rotated = path.copy(using: &t) ?? path
+        for l in [track, ring] { l.frame = bounds; l.path = rotated }
+        dot.frame = NSRect(x: bounds.midX - 3.5, y: bounds.midY - 3.5, width: 7, height: 7)
+    }
+
+    func set(attention: Bool, progress: TerminalProgress?) {
+        let p = Palette.current
+        ring.removeAnimation(forKey: "spin")
+        dot.isHidden = !(attention && progress == nil)
+        dot.backgroundColor = NSColor.systemOrange.cgColor
+        track.strokeColor = p.secondaryText.withAlphaComponent(0.3).cgColor
+        var fraction: CGFloat = 0
+        var color = p.accent
+        switch progress {
+        case nil:
+            track.isHidden = true; ring.isHidden = true
+        case .value(let v)?:
+            fraction = CGFloat(v) / 100
+        case .paused(let v)?:
+            fraction = CGFloat(v ?? 0) / 100; color = p.secondaryText
+        case .error(let v)?:
+            fraction = CGFloat(v ?? 100) / 100; color = .systemRed
+        case .indeterminate?:
+            fraction = 0.25
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0; spin.toValue = -2 * CGFloat.pi
+            spin.duration = 1; spin.repeatCount = .infinity
+            ring.add(spin, forKey: "spin")
+        case .remove?:
+            track.isHidden = true; ring.isHidden = true
+        }
+        if let progress, progress != .remove {
+            track.isHidden = false; ring.isHidden = false
+            ring.strokeColor = color.cgColor
+            ring.strokeEnd = max(0.02, min(1, fraction))
+        }
+        ring.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        isHidden = !(attention || (progress != nil && progress != .remove))
+        toolTip = progress != nil ? "程序报告了进度" : attention ? "后台有铃声或通知" : nil
+    }
+}
+

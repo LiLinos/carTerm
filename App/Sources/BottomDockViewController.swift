@@ -7,9 +7,10 @@ import TerminalEngine
 final class BottomDockViewController: NSViewController {
     enum Page: Int, CaseIterable {
         // Raw values are saved (bottomDockPage): append new pages at the end.
-        case transfers, localShell, sender, history, quick
+        case transfers, localShell, sender, history, quick, forwards
         var title: String {
             switch self {
+            case .forwards: "端口转发"
             case .quick: "快捷命令"
             case .transfers: "传输"
             case .history: "历史"
@@ -42,6 +43,7 @@ final class BottomDockViewController: NSViewController {
     private let shell = LocalShellView()
     private let sender = SenderView()
     let quick = QuickCommandsView()
+    let forwards = PortForwardsView()
     private var observers: [NSObjectProtocol] = []
 
     override func loadView() {
@@ -95,7 +97,7 @@ final class BottomDockViewController: NSViewController {
             content.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             content.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
-        for page in [transfers, shell, sender, history, quick] as [NSView] {
+        for page in [transfers, shell, sender, history, quick, forwards] as [NSView] {
             page.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(page)
             NSLayoutConstraint.activate([
@@ -133,6 +135,7 @@ final class BottomDockViewController: NSViewController {
         sender.isHidden = p != .sender
         history.isHidden = p != .history
         quick.isHidden = p != .quick
+        forwards.setVisible(p == .forwards && !view.isHidden)
         if p == .history { history.reload() }
         updateTabs()
         guard focus else { return }
@@ -140,13 +143,14 @@ final class BottomDockViewController: NSViewController {
         case .localShell: shell.focus()
         case .sender: sender.focus()
         case .quick: quick.focus()
-        case .transfers, .history: break
+        case .transfers, .history, .forwards: break
         }
     }
 
     /// The dock became visible or hidden (the local shell stops rendering when hidden).
     func dockVisibilityChanged(_ visible: Bool) {
         shell.setVisible(visible && page == .localShell)
+        forwards.setVisible(visible && page == .forwards)
     }
 
     private func updateTabs() {

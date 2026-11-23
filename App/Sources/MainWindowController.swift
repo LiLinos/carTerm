@@ -16,6 +16,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let sessions = SessionsPanelViewController()
     private var paletteObserver: NSObjectProtocol?
     private var probeTimer: Timer?
+    private var loadTimer: Timer?
+    /// Last load sample per host, for rates (§5.8); hosts without /proc are skipped.
+    private var loadSamples: [SSHTarget: (sample: ServerSample, at: ContinuousClock.Instant)] = [:]
+    private var loadUnsupported = Set<SSHTarget>()
+    private var loadInFlight = false
+    private var forwardsObserver: (PortForwards, UUID)?
     private var closeConfirmed = false
 
     /// Pane zoom (§13 面板布局): temporary, never written to the panels' saved visibility.
@@ -82,6 +88,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         sessions.onEditSettings = { [weak self] alias in self?.editSettings(alias: alias) }
         center.onActiveTargetChanged = { [weak self] t in
             self?.files.bind(t.map { AppContext.shared.registry.sftp(for: $0) }, local: self?.center.active?.isLocal ?? false)
+            self?.bindForwards(t)
+            self?.center.setServerLoad(nil)
+            DispatchQueue.main.async { self?.loadTick() }
         }
         center.onTitleChanged = { [weak self] t in self?.window?.title = t }
         center.onShowSessions = { [weak self] in self?.showSessions() }
@@ -111,6 +120,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         RunLoop.main.add(t, forMode: .common)
         probeTimer = t
+        let lt = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.loadTick() }
+        }
+        RunLoop.main.add(lt, forMode: .common)
+        loadTimer = lt
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -126,6 +140,65 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard NSApp.isActive, window?.isVisible == true, !files.view.isHidden, files.followTerminal,
               let s = center.active else { return }
         s.probeDirectory()
+    }
+
+    // MARK: Server load (§5.8)
+
+    /// Every 3 s while it can be seen: one read-only command over the active host's master.
+    private func loadTick() {
+        guard AppContext.shared.settings.preferences.showServerLoad else { center.setServerLoad(nil); return }
+        guard let s = center.active, let t = s.target, s.isConnected == true, !loadUnsupported.contains(t) else {
+            center.setServerLoad(nil); return
+        }
+        var foreground = NSApp.isActive && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+        #if DEBUG
+        // Self-tests launched from a shell are never the active app.
+        if UserDefaults.standard.bool(forKey: "selfTestIgnoreActive") { foreground = true }
+        #endif
+        guard foreground, !loadInFlight else {
+            return
+        }
+        loadInFlight = true
+        let dir = s.pwd.map(SSHCommandLine.shellQuote) ?? "\"$HOME\""
+        let args = SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath, command: ServerSample.command(dir: dir))
+        Task { [weak self] in
+            let r = await ProcessSSHRunner().run(args)
+            guard let self else { return }
+            self.loadInFlight = false
+            if r.status == 3 { self.loadUnsupported.insert(t); self.center.setServerLoad(nil); return }
+            guard r.status == 0, let sample = ServerSample.parse(r.stdout) else {
+                appLog.debug("load: probe failed status=\(r.status) \(r.stderr.prefix(200), privacy: .public)")
+                return
+            }
+            let now = ContinuousClock.now
+            let prev = self.loadSamples[t]
+            let secs = prev.map { Double((now - $0.at).components.seconds) + Double((now - $0.at).components.attoseconds) / 1e18 } ?? 0
+            self.loadSamples[t] = (sample, now)
+            // Only for the tab still showing that host.
+            guard self.center.active?.target == t else { return }
+            self.center.setServerLoad(ServerLoad(sample, previous: prev?.sample, seconds: secs))
+        }
+    }
+
+    // MARK: Port forwarding (§5.7)
+
+    /// The active host's forwards drive the status bar's "⇄ N" and the dock page.
+    private func bindForwards(_ t: SSHTarget?) {
+        if let (m, id) = forwardsObserver { m.removeObserver(id) }
+        forwardsObserver = nil
+        guard let t else {
+            center.setRunningForwards([])
+            center.dock.forwards.bind(nil, isLocal: center.active?.isLocal ?? false)
+            return
+        }
+        let m = AppContext.shared.registry.forwards(for: t)
+        let id = m.observe { [weak self, weak m] in
+            guard let m else { return }
+            self?.center.setRunningForwards(m.items.filter { $0.state == .running }.map(\.forward.summary))
+        }
+        forwardsObserver = (m, id)
+        center.setRunningForwards(m.items.filter { $0.state == .running }.map(\.forward.summary))
+        center.dock.forwards.bind(m, isLocal: false)
     }
 
     // MARK: Sessions
@@ -319,6 +392,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
     @objc func showHistory(_ sender: Any?) { center.showDock(.history) }
     @objc func showQuickCommands(_ sender: Any?) { center.showDock(.quick) }
+    @objc func showForwards(_ sender: Any?) { center.showDock(.forwards) }
     @objc func toggleHiddenFiles(_ sender: Any?) { files.toggleHiddenFiles(sender) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -357,6 +431,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         probeTimer?.invalidate()
+        loadTimer?.invalidate()
         center.closeAll()
         onClose?()
     }

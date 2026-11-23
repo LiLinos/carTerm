@@ -26,6 +26,12 @@ final class AppContext {
             appLog.error("ControlPath directory: \(error.localizedDescription, privacy: .public)")
             controlPath = ControlPath.pattern(inDirectory: ControlPath.directory(home: NSHomeDirectory(), uid: getuid()))
         }
+        #if DEBUG
+        // Self-tests that stop masters use their own sockets, never the user's live ones.
+        if let dir = UserDefaults.standard.string(forKey: "selfTestControlDir"), (try? ControlPath.ensureDirectory(dir)) != nil {
+            controlPath = ControlPath.pattern(inDirectory: dir)
+        }
+        #endif
         registry = HostRegistry(controlPath: controlPath)
         registry.settingsStore = settings
         registry.separateTransferConnection = settings.preferences.separateTransferConnection

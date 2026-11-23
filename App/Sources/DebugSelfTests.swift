@@ -846,4 +846,147 @@ extension MainWindowController {
     }
 }
 
+
+extension MainWindowController {
+    /// `-connect <host> -selfTest forwards`: forward a port the server listens on, fetch it
+    /// over HTTP, SOCKS through -D, a busy local port, and restore after the master restarts.
+    /// Also checks the status bar's load segment. Read-only on the server.
+    func selfTestForwards() async {
+        func log(_ s: String) { appLog.info("SELFTEST forwards: \(s, privacy: .public)") }
+        func wait(_ what: String, _ secs: Double = 10, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(secs * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            log("timed out: \(what)"); return false
+        }
+        func http(_ port: Int, socks: Int? = nil) async -> String {
+            var args = ["-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "4"]
+            if let socks { args += ["--socks5-hostname", "127.0.0.1:\(socks)"] }
+            args.append("http://127.0.0.1:\(port)/")
+            return await withCheckedContinuation { cont in
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+                p.arguments = args
+                let out = Pipe()
+                p.standardOutput = out
+                p.standardError = FileHandle.nullDevice
+                p.terminationHandler = { _ in
+                    cont.resume(returning: String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+                }
+                do { try p.run() } catch { cont.resume(returning: "curl failed") }
+            }
+        }
+        NSApp.activate(); window?.orderFrontRegardless()
+        guard let s = centerForTests.active, let t = s.target else { log("needs -connect"); return }
+        guard await wait("connected", 20, { s.isConnected == true }) else { return }
+        let store = AppContext.shared.settings
+        let savedHost = store.hostSettings(for: t.value)
+        defer { store.setHostSettings(savedHost, for: t.value) }
+        let m = AppContext.shared.registry.forwards(for: t)
+        centerForTests.showDock(.forwards)
+        let page = centerForTests.dock.forwards
+        guard await wait("listeners", 10, { !page.listenersForTests.isEmpty }) else { return }
+        log("server listeners: \(page.listenersForTests.map { "\($0.address):\($0.port)\($0.process.map { "(" + $0 + ")" } ?? "")" })")
+        guard let target = page.listenersForTests.first(where: { $0.address == "127.0.0.1" && $0.process != nil })
+                ?? page.listenersForTests.first(where: { $0.forwardHost == "localhost" && $0.port != 22 }) else { log("no loopback listener to try"); return }
+        page.selectListenerForTests(port: target.port)
+        page.forwardListener()
+        guard await wait("running", 10, { page.itemsForTests.contains { $0.state == .running } }) else {
+            log("items: \(page.itemsForTests)"); return
+        }
+        let f = page.itemsForTests.first { $0.state == .running }!.forward
+        log("started \(f.summary); local HTTP status through it: \(await http(f.listenPort)); status bar: \(centerForTests.statusForTests.forwardsTextForTests)")
+
+        // Busy local port: refused before the master sees it.
+        let err = await m.add(.local(f.listenPort, to: "localhost", target.port + 1))
+        log("same local port again: \(err ?? "accepted?!")")
+        if let e = page.itemsForTests.first(where: { $0.forward == .local(f.listenPort, to: "localhost", target.port + 1) }) { await m.remove(e.forward) }
+
+        // SOCKS
+        var socksPort = 18080
+        while !PortForwards.localPortFree(socksPort) { socksPort += 1 }
+        let d = PortForward(kind: .dynamic, listenPort: socksPort)
+        let derr = await m.add(d)
+        log("SOCKS on \(socksPort): \(derr ?? "running"); server's 127.0.0.1:\(target.port) through it: \(await http(target.port, socks: socksPort))")
+        await m.remove(d)
+
+        // Master restart: the forward comes back with the connection.
+        _ = await ProcessSSHRunner().run(SSHCommandLine.controlArguments(t, controlPath: AppContext.shared.controlPath, .exit))
+        _ = await wait("disconnected", 20, { m.items.first { $0.forward == f }?.state == .stopped })
+        log("after ssh -O exit: state=\(String(describing: m.items.first { $0.forward == f }?.state)) http=\(await http(f.listenPort))")
+        s.reconnect()
+        _ = await wait("restored", 30, { m.items.first { $0.forward == f }?.state == .running })
+        log("after reconnect: state=\(String(describing: m.items.first { $0.forward == f }?.state)) http=\(await http(f.listenPort))")
+
+        // Load segment (two samples needed for CPU and rates).
+        _ = await wait("load", 12, { centerForTests.statusForTests.loadTextForTests.contains("CPU") })
+        log("status bar load: \(centerForTests.statusForTests.loadTextForTests)")
+
+        page.selectForwardForTests(f)
+        page.toggleSelected()
+        _ = await wait("stopped", 5, { m.items.first { $0.forward == f }?.state == .stopped })
+        log("stopped: http=\(await http(f.listenPort)) status bar: [\(centerForTests.statusForTests.forwardsTextForTests)]")
+        await m.remove(f)
+        log("done; saved forwards restored")
+    }
+
+    /// `-selfTest badges` (local): bell and OSC 9;4 progress in a background tab.
+    func selfTestBadges() async {
+        func log(_ s: String) { appLog.info("SELFTEST badges: \(s, privacy: .public)") }
+        guard let a = centerForTests.active, a.isLocal else { return }
+        let b = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2.5))
+        _ = b.typeInTerminal("sleep 2; printf '\\a'; printf '\\e]9;4;1;40\\a'")
+        centerForTests.select(a.id)
+        try? await Task.sleep(for: .seconds(3.5))
+        log("background tab after bell + progress 40: attention=\(b.needsAttention) progress=\(String(describing: b.progress))")
+        func shotTabs(_ suffix: String) {
+            let bar = centerForTests.tabBarForTests
+            if let shot = UserDefaults.standard.string(forKey: "selfTestShot"), let rep = bar.bitmapImageRepForCachingDisplay(in: bar.bounds) {
+                bar.cacheDisplay(in: bar.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot + suffix))
+            }
+        }
+        shotTabs("-progress.png")
+        _ = a.typeInTerminal("printf '\\e]9;4;0\\a'")
+        _ = b.typeInTerminal("printf '\\e]9;4;0\\a'")
+        try? await Task.sleep(for: .seconds(1))
+        log("progress removed while in background: attention=\(b.needsAttention) progress=\(String(describing: b.progress))")
+        shotTabs("-bell.png")
+        centerForTests.select(b.id)
+        try? await Task.sleep(for: .milliseconds(300))
+        log("after switching to it: attention=\(b.needsAttention) progress=\(String(describing: b.progress))")
+        _ = b.typeInTerminal("printf '\\e]9;4;3\\a'")
+        try? await Task.sleep(for: .seconds(1))
+        log("indeterminate: \(String(describing: b.progress))")
+        _ = b.typeInTerminal("printf '\\e]9;4;0\\a'")
+        try? await Task.sleep(for: .seconds(1))
+        log("removed: \(String(describing: b.progress))")
+        centerForTests.closeTab(b.id)
+        log("done")
+    }
+}
+
+
+extension MainWindowController {
+    /// `-connect <host> -selfTest load`: the status bar's load segment after a few samples.
+    func selfTestLoad() async {
+        func log(_ s: String) { appLog.info("SELFTEST load: \(s, privacy: .public)") }
+        NSApp.activate(); window?.makeKeyAndOrderFront(nil)
+        for _ in 0..<150 {
+            if centerForTests.statusForTests.loadTextForTests.contains("CPU") { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        log("status bar: \(centerForTests.statusForTests.loadTextForTests)")
+        let bar = centerForTests.statusForTests
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot"), let rep = bar.bitmapImageRepForCachingDisplay(in: bar.bounds) {
+            bar.cacheDisplay(in: bar.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot))
+        }
+        if let w = window {
+            let f = w.frame, top = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(Int(f.minX)),\(Int(top - f.maxY + f.height - 24)),\(Int(f.width)),24".write(toFile: NSTemporaryDirectory() + "carterm-wid", atomically: true, encoding: .utf8)
+        }
+        log("done")
+    }
+}
+
 #endif

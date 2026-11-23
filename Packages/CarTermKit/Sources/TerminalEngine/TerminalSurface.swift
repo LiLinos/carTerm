@@ -31,6 +31,17 @@ public enum TerminalEvent: Sendable, Equatable {
     case searchSelected(Int?)
     /// libghostty's `toggle_split_zoom` (⇧⌘↩): the host maximises the pane instead.
     case zoomRequested
+    /// OSC 9;4 progress from the running program (technical-design.md §5.9).
+    case progress(TerminalProgress)
+}
+
+public enum TerminalProgress: Sendable, Equatable {
+    case remove
+    /// 0…100.
+    case value(Int)
+    case indeterminate
+    case error(Int?)
+    case paused(Int?)
 }
 
 public enum TabTarget: Sendable, Equatable {

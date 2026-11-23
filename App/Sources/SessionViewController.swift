@@ -33,6 +33,10 @@ final class SessionViewController: NSViewController {
     private(set) var summary: String?
     private(set) var pwd: String?
     private(set) var lastCommand: (exitCode: Int?, seconds: Double)?
+    /// A bell or notification arrived while this tab was in the background (§5.9).
+    private(set) var needsAttention = false
+    /// OSC 9;4 progress reported by the program, until it removes it.
+    private(set) var progress: TerminalProgress?
     /// The shell reports its directory itself (server integration installed): no polling.
     private(set) var reportsDirectory = false
     /// Marks this tab's remote processes for the zero-install directory probe.
@@ -205,6 +209,7 @@ final class SessionViewController: NSViewController {
 
     /// Shown/hidden as the selected tab changes; hidden terminals stop rendering.
     func setActive(_ active: Bool) {
+        if active && needsAttention { needsAttention = false; onChange?() }
         view.isHidden = !active
         surface?.isHidden = !active
         if active { focus() }
@@ -304,7 +309,12 @@ final class SessionViewController: NSViewController {
         case .bell:
             NSSound.beep()
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+            markAttention()
+        case .progress(let p):
+            progress = p == .remove ? nil : p
+            onChange?()
         case .desktopNotification(let title, let body):
+            markAttention()
             if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
                 NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body)
             }
@@ -325,6 +335,13 @@ final class SessionViewController: NSViewController {
         case .zoomRequested:
             (view.window?.windowController as? MainWindowController)?.toggleZoom(nil)
         }
+    }
+
+    /// Background tabs get a badge until they are shown.
+    private func markAttention() {
+        guard view.isHidden, !needsAttention else { return }
+        needsAttention = true
+        onChange?()
     }
 
     private static func newExitStatusPath() -> String {

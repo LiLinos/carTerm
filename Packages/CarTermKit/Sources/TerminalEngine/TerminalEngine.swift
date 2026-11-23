@@ -266,6 +266,18 @@ public final class TerminalEngine {
             let s = a.search_selected.selected
             return emit(.searchSelected(s < 0 ? nil : Int(s)))
 
+        case GHOSTTY_ACTION_PROGRESS_REPORT:
+            let r = a.progress_report
+            let v: Int? = r.progress < 0 ? nil : Int(r.progress)
+            let p: TerminalProgress = switch r.state {
+            case GHOSTTY_PROGRESS_STATE_REMOVE: .remove
+            case GHOSTTY_PROGRESS_STATE_SET: v.map { .value($0) } ?? .indeterminate
+            case GHOSTTY_PROGRESS_STATE_ERROR: .error(v)
+            case GHOSTTY_PROGRESS_STATE_PAUSE: .paused(v)
+            default: .indeterminate
+            }
+            return emit(.progress(p))
+
         case GHOSTTY_ACTION_TOGGLE_SPLIT_ZOOM:
             return emit(.zoomRequested)
 
