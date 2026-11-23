@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| 版本 | v0.4（并入 M0-S1、S2 实测结论） |
+| 版本 | v0.5（并入 M0 全部实测结论） |
 | 日期 | 2026-11-23 |
 | 定位 | macOS（Apple Silicon）原生 SSH + SFTP 一体化终端，个人开源项目 |
 | 读者 | 项目作者（监督选型、试用产品）与负责实现的 Claude 会话（按本文档执行） |
@@ -195,6 +195,8 @@ ghostty_app_new(&runtime_config, config)
 | `GHOSTTY_ACTION_COLOR_CHANGE`、`CONFIG_CHANGE` | 同步窗口背景色 |
 | `GHOSTTY_ACTION_SECURE_INPUT` | 密码输入时启用系统安全输入 |
 | `NEW_TAB`、`NEW_WINDOW`、`NEW_SPLIT`、`CLOSE_TAB` 等 | MVP 映射到自己的标签逻辑或返回 `false` |
+
+**[S3 实测]** 收到 PWD 后 libghostty 会先以路径触发一次 `SET_TITLE`，随后被 shell 设置的标题覆盖；不要用标题推断目录。
 
 `action_cb` 的返回值表示"宿主是否已处理"，未处理的动作返回 `false`。`GHOSTTY_ACTION_RENDER` 上游 macOS app 不处理（Metal 层由 libghostty 渲染线程直接绘制），本项目同样返回 `false`。`SHOW_CHILD_EXITED` 返回 `false` 时 libghostty 在终端内显示自带的退出提示。**[S1 实测]** `action_cb` 全部在主线程触发。
 
@@ -393,7 +395,7 @@ public actor SFTPClient {
 
 ## 7. 目录跟随
 
-### 7.1 链路 **[各环节已对照源码核实，端到端行为待 M0 验证]**
+### 7.1 链路 **[各环节已对照源码核实；S3 端到端实测通过（裸 shell、tmux 3.3a、tmux 3.8）]**
 
 ```
 bash/zsh 提示符钩子 ──OSC 7──▶ tmux（记入 pane 的 path）
@@ -403,6 +405,7 @@ bash/zsh 提示符钩子 ──OSC 7──▶ tmux（记入 pane 的 path）
 
 - tmux 自 3.3 起具备这项转发：`osc7` terminal feature 提供 `Swd` 能力，`server_client_set_path` 在客户端重绘时把当前窗口活动 pane 的路径发给外层终端，与标题共用 `set-titles` 开关。切换 pane 或窗口时活动 pane 改变，路径随之重发。
 - 不使用 tmux 时，OSC 7 直接到达 libghostty，链路更短。
+- **[S3 实测]** `cd`、`select-pane`、切换窗口均触发事件，延迟约 30–40 ms；`set-titles off` 时完全无事件，重新打开时立即补发活动 pane 的路径。tmux 在 attach、新建 pane、新建窗口时先发送**路径为空**的 OSC 7，libghostty 照常触发 `GHOSTTY_ACTION_PWD`（空串）。
 
 ### 7.2 libghostty 的 host 校验
 
@@ -412,14 +415,14 @@ bash/zsh 提示符钩子 ──OSC 7──▶ tmux（记入 pane 的 path）
 
 | 阶段 | 做法 | 说明 |
 |---|---|---|
-| M0–M3 | 服务器片段发送 `file://localhost/<path>` | 零补丁打通链路 |
+| M0–M3 | 服务器片段发送 `file://localhost/<path>` | 零补丁打通链路 **[S3 实测可行]** |
 | M4（自建 libghostty 之后） | 给固定版本打一个小补丁：增加配置项放行远端 host；服务器片段改回标准主机名 | fish、vte.sh 等自带的标准 OSC 7 可直接使用 |
 
 备选通道（上述方式在 M0 受阻时启用）：tmux `set-titles-string` 携带 `#{pane_current_path}`，由 `GHOSTTY_ACTION_SET_TITLE` 接收后解析。
 
 ### 7.3 服务器 shell 片段
 
-bash 版本（已在 bash 5.2 上用含空格、中文、`%` 的路径测试，输出与标准 URL 编码一致）：
+bash 版本（已在 bash 5.2 上用含空格、中文、`%` 的路径测试，输出与标准 URL 编码一致；S3 在服务器 bash 5.2.15 上端到端验证）：
 
 ```bash
 # ~/.config/carterm/osc7.bash，在 ~/.bashrc 末尾 source
@@ -445,6 +448,7 @@ zsh 版本用 `chpwd` + `precmd` 钩子实现同一逻辑，M3 交付并测试�
 
 ### 7.5 跟随策略
 
+- 忽略空路径（tmux 新建 pane/窗口时的过渡值，S3 实测）。
 - 防抖 150 ms，路径与侧边栏当前目录相同则忽略。
 - 侧边栏有"跟随终端"开关；用户手动导航到别处后保持跟随开启，下一次 `cd` 仍会带走侧边栏；关闭开关后侧边栏独立。
 - 目标目录无权限或已删除时，侧边栏保留原位置并在路径栏显示状态。
@@ -481,6 +485,8 @@ tar xf tmux-3.8.tar.gz && cd tmux-3.8
 # 确认 ~/.local/bin 在 PATH 前部；tmux kill-server 后新版本生效
 ```
 
+注意：`~/.local/bin` 在 PATH 前部时，安装即替换日常使用的 tmux。只做测试时改用独立前缀（如 `--prefix=$HOME/.local/opt/tmux-3.8`）并以完整路径调用。**[S3 实测]**
+
 ### 8.3 tmux 基线配置
 
 ```tmux
@@ -493,6 +499,8 @@ set -s  set-clipboard on
 set -s  focus-events on
 # tmux ≥ 3.4 追加： set -as terminal-features ",xterm-256color:hyperlinks"
 ```
+
+**[S3 实测]** 基线在 tmux 3.3a 与 3.8 上加载无错误，检测到的特性分别包含 `extkeys,focus,osc7,RGB,sync,title`（3.3a）与另加 `hyperlinks,progressbar` 等（3.8）；`extended-keys`、`focus-events` 下 Claude Code 未出现多余字符，Shift+Enter 正常。
 
 carTerm 把 `TERM` 设为 `xterm-256color`，老版本 tmux 不认识 Ghostty，所以用 terminal-features 显式声明外层终端的能力。**[S1 实测]** 作者现有配置下 tmux 3.3a 对该客户端检测到的特性为 `bpaste,ccolour,clipboard,cstyle,focus,title`，缺 `RGB`，tmux 内的 24 位色被降为 256 色；仅追加 `xterm-256color:RGB` 后特性中出现 `RGB`。
 
@@ -555,8 +563,8 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 |---|---|---|---|---|
 | R1 | 嵌入 API 属上游内部接口，升级会破坏编译 | 升级成本 | 固定版本；全部调用收敛在 `TerminalEngine`；跟踪上游渲染库进展 | 持续 |
 | R2 | IME 细节（候选窗位置、组合键泄漏） | 核心体验 | 移植上游 AppKit 实现；§4.3 用例清单 | M0-S1：用例全部通过 |
-| R3 | Debian 12 自带 tmux 缺少应用内同步输出 | Claude Code 撕裂 | 服务器编译 tmux 3.8；doctor 脚本检测 | M0-S3 |
-| R4 | libghostty 丢弃远端 host 的 OSC 7 | 目录跟随失效 | `localhost` 形式；后续补丁；标题通道备选 | M0-S3 |
+| R3 | Debian 12 自带 tmux 缺少应用内同步输出 | Claude Code 撕裂 | 服务器编译 tmux 3.8；doctor 脚本检测 | M0-S3：作者在 3.3a 与 3.8 下验收均通过 |
+| R4 | libghostty 丢弃远端 host 的 OSC 7 | 目录跟随失效 | `localhost` 形式；后续补丁；标题通道备选 | M0-S3：`localhost` 形式全链路可用 |
 | R5 | ControlPersist 下 master 就绪时机的判定 | SFTP 启动过早失败 | `-O check` 轮询 + 状态机；SFTP 加 `ProxyCommand=/usr/bin/false` 防止回退直连 | M0-S2：就绪约 0.35 s，过早启动快速失败 |
 | R6 | 经 mux 的 SFTP 吞吐 | 传输速度 | 流水线读写；与系统 `sftp` 对比测速；必要时独立连接 | M0-S2：上传 98%、下载 106% |
 | R7 | 传输与终端共用连接造成按键延迟 | 交互手感 | 并发窗口上限；独立连接选项 | M2 |
@@ -576,7 +584,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 |---|---|---|
 | S1 终端嵌入 | 单窗口 AppKit app，surface 运行 `ssh <host>` | 输入、缩放窗口、TrueColor、Retina 清晰；§4.3 的 IME 用例全部通过；tmux 内 vim 与 Claude Code 显示正常；OSC 52 复制可用。**结论：通过**（tmux 内 TrueColor 依赖 §8.3 的 `RGB`），见 `docs/spikes/S1-report.md` |
 | S2 连接复用与 SFTP | 命令行工具：接入已有 master，握手、列目录、上传下载 100 MB | 全程无二次认证；吞吐达到系统 `sftp` 的 80% 以上。**结论：通过**，见 `docs/spikes/S2-report.md` |
-| S3 目录跟随 | 在 S1 中打印 PWD 事件 | 裸 shell、tmux 3.3a、tmux 3.8 三种环境下 `cd` 均触发事件；切换 pane 触发；中文路径正确；tmux 3.8 下 Claude Code 无撕裂 |
+| S3 目录跟随 | 在 S1 中打印 PWD 事件 | 裸 shell、tmux 3.3a、tmux 3.8 三种环境下 `cd` 均触发事件；切换 pane 触发；中文路径正确；tmux 3.8 下 Claude Code 无撕裂。**结论：通过**，见 `docs/spikes/S3-report.md` |
 
 S1 受阻时的退路：改用方式 B 的上游构建；仍受阻则评估 libghostty-vt 加自绘渲染或其他终端内核，并回到选型讨论。
 
@@ -624,7 +632,8 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 
 **未决**
 
-1. 是否在服务器上编译 tmux 3.8。M0-S3 会在 3.3a 与 3.8 下各跑一遍 Claude Code，用实际观感决定。
+1. 是否把 tmux 3.8 作为服务器日常 tmux。S3 已编译到 `~/.local/opt/tmux-3.8`（不在 PATH），两版本下 Claude Code 验收均通过，待作者决定。
+2. 是否把 §8.3 基线配置与 §7.3 OSC 7 片段正式写入 `~/.tmux.conf`、`~/.bashrc`（S3 仅用 `~/.config/carterm/` 下的测试文件）。
 
 ---
 
