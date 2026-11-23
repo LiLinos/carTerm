@@ -8,7 +8,7 @@ macOS（Apple Silicon）原生的 SSH + SFTP 一体化终端：Swift + AppKit �
 
 ## 当前阶段
 
-M2 SFTP 侧边栏。M1 清单已通过（作者反馈 2026-11-23），一周试用与 M2 开发并行；M0 报告见 `docs/spikes/`。阶段切换时更新这一节。
+M3 目录跟随与服务器集成（M2 已完成，2026-11-23；报告见 `docs/milestones/`）。阶段切换时更新这一节。
 
 ## 架构约定
 

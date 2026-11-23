@@ -448,6 +448,14 @@ PROMPT_COMMAND="__carterm_osc7${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
 
 zsh 版本用 `chpwd` + `precmd` 钩子实现同一逻辑，M3 交付并测试。
 
+**M3 实际交付的集成脚本**（`~/.config/carterm/shell-integration.{bash,zsh}`，由 app 生成与更新）在上面的 OSC 7 之外还发出 OSC 133 语义标记：提示符开始（`A`）、输入开始（`B`，附在 PS1 末尾）、命令开始（`C`，bash 用 `PS0`，zsh 用 `preexec`）、命令结束（`D;<退出码>`）。libghostty 据此支持“跳到上/下一条命令”和 `COMMAND_FINISHED` 事件。bash 版本每条命令后执行 `history -a`，供历史面板读取。rc 文件中只追加一段：
+
+```
+# >>> carTerm >>>
+[ -f ~/.config/carterm/shell-integration.bash ] && . ~/.config/carterm/shell-integration.bash
+# <<< carTerm <<<
+```
+
 ### 7.4 tmux 配置
 
 见 §8.3，目录跟随依赖其中两行：`set -g set-titles on` 和 terminal-features 里的 `title:osc7`。
@@ -637,7 +645,7 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 | 协作方式 | Mac 本地 Claude Code 实现，作者验收 |
 | M0 | 三个实验全部通过，作者确认（2026-11-23） |
 | 服务器 tmux | 继续使用系统 tmux 3.3a；S3 编译的 3.8 已删除 |
-| 服务器配置 | carTerm 不要求用户修改 `~/.bashrc`、`~/.tmux.conf`；目录跟随所需的 shell 钩子与 tmux 选项由 carTerm 在连接时注入（M3 设计，见下） |
+| 服务器配置 | ~~不修改用户的 `~/.bashrc`、`~/.tmux.conf`~~（2026-11-23 作者撤销）。carTerm 提供“服务器集成”：经作者在 app 内确认后，把钩子文件放到 `~/.config/carterm/`，并在 `~/.bashrc`（或 `~/.zshrc`）与 `~/.tmux.conf` 末尾追加带标记的一段（可重复执行、可一键移除，改前备份） |
 | 多标签 | ~~macOS 原生窗口标签~~ → 窗口内自绘标签栏（2026-11-23 作者改定）；关闭最后一个标签时窗口保留，显示“新建会话”页 |
 | 布局与风格 | 参照 WindTerm 的布局与操作习惯（不复用其图标、名称等资产）：左侧文件面板（含上传、下载按钮），中间标签栏 + 终端 + 状态栏，右侧会话（主机）面板；紧凑扁平的配色由终端主题推导，不用系统毛玻璃与圆角样式 |
 | 鼠标与键盘 | 终端：选中即复制（`copy-on-select = clipboard`）、右键粘贴（`right-click-action = paste`），均可在设置中关闭。面板：方向键、回车打开、⌫ 上级、⌦ 删除、F2 重命名、F5 刷新；会话面板直接打字即过滤 |
@@ -648,7 +656,7 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 
 **未决**
 
-1. M3 的注入方式（作者要求不改用户配置文件）。候选：连接时由 carTerm 通过 SFTP 部署自管文件（如 `~/.config/carterm/`）并以 `bash --rcfile` 方式加载，tmux 选项在运行时用 `tmux set` 下发；或在 tmux 内改用 tmux 自身已知的 `pane_current_path`（无需 shell 钩子）经标题或控制通道获取。M3 开始时评估并由作者决定。
+（无）
 
 ---
 
