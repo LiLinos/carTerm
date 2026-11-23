@@ -1,4 +1,5 @@
 import AppKit
+import SessionCore
 import TerminalEngine
 
 /// Flat, compact chrome derived from the terminal theme so panels, tab bar and terminal
@@ -61,6 +62,19 @@ enum Fonts {
     static let header = NSFont.systemFont(ofSize: 11, weight: .semibold)
     static let mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
     static let monoDigits = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+}
+
+extension HostColor {
+    var nsColor: NSColor {
+        switch self {
+        case .red: .systemRed
+        case .orange: .systemOrange
+        case .yellow: .systemYellow
+        case .green: .systemGreen
+        case .blue: .systemBlue
+        case .purple: .systemPurple
+        }
+    }
 }
 
 extension NSColor {

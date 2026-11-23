@@ -1,6 +1,8 @@
 #if DEBUG
 import AppKit
 import SFTPKit
+import SessionCore
+import SSHControl
 import TerminalEngine
 
 /// Debug-only checks for things that need a real window (launch with `-selfTest dragMove`).
@@ -408,6 +410,27 @@ extension MainWindowController {
         try? await Task.sleep(for: .seconds(1))
         await run("unsafe", answer: .alertSecondButtonReturn)
         _ = a.typeInTerminal("exit")
+        log("done")
+    }
+}
+
+
+extension MainWindowController {
+    /// `-selfTest color -selfTestShot <png>`: two throwaway aliases tagged red and blue
+    /// (their ssh fails, the tabs stay), a snapshot, then the tags are removed again.
+    func selfTestColor() async {
+        func log(_ s: String) { appLog.info("SELFTEST color: \(s, privacy: .public)") }
+        let store = AppContext.shared.settings
+        let aliases = ["carterm-selftest-red", "carterm-selftest-blue"]
+        defer { for a in aliases { store.setHostSettings(HostSettings(), for: a) } }
+        store.setHostSettings(HostSettings(color: .red), for: aliases[0])
+        store.setHostSettings(HostSettings(color: .blue), for: aliases[1])
+        guard let red = try? SSHTarget(aliases[0]), let blue = try? SSHTarget(aliases[1]) else { return }
+        centerForTests.openTab(blue)
+        centerForTests.openTab(red)
+        try? await Task.sleep(for: .seconds(2))
+        log("tags: \(aliases.map { store.hostSettings(for: $0).color?.rawValue ?? "nil" })")
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
         log("done")
     }
 }

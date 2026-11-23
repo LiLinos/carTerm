@@ -45,16 +45,35 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     }
 }
 
+/// Colour tag of a host (technical-design.md §13 主机颜色), e.g. red for production.
+public enum HostColor: String, CaseIterable, Codable, Sendable {
+    case red, orange, yellow, green, blue, purple
+
+    public var title: String {
+        switch self {
+        case .red: "红色"
+        case .orange: "橙色"
+        case .yellow: "黄色"
+        case .green: "绿色"
+        case .blue: "蓝色"
+        case .purple: "紫色"
+        }
+    }
+}
+
 /// Per-host session settings.
 public struct HostSettings: Codable, Equatable, Sendable {
     /// e.g. `tmux new -A -s main`; empty or nil = plain login shell.
     public var remoteCommand: String?
     /// Sent as `SetEnv=LANG=…`; nil = don't send. A server whose PAM sets LANG wins.
     public var remoteLang: String? = "C.UTF-8"
+    /// Tab, status bar and session-list colour; nil = none.
+    public var color: HostColor?
 
-    public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8") {
+    public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil) {
         self.remoteCommand = remoteCommand
         self.remoteLang = remoteLang
+        self.color = color
     }
 }
 
@@ -63,6 +82,9 @@ public final class SettingsStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private static let prefsKey = "preferences.v1"
     private static let hostsKey = "hostSettings.v1"
+
+    /// Posted after any host's settings change (object: the alias).
+    public static let hostSettingsDidChange = Notification.Name("CarTermHostSettingsDidChange")
 
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -79,6 +101,7 @@ public final class SettingsStore: @unchecked Sendable {
         var all = allHostSettings
         all[alias] = s == HostSettings() ? nil : s
         encode(all, Self.hostsKey)
+        NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: alias)
     }
 
     private var allHostSettings: [String: HostSettings] {

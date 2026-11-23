@@ -10,6 +10,8 @@ final class TabBarView: SolidView {
         var subtitle: String
         /// Connection indicator: nil = none, true = connected, false = disconnected.
         var connected: Bool?
+        /// Host colour tag: top strip and a tint.
+        var color: NSColor? = nil
     }
 
     var onSelect: ((UUID) -> Void)?
@@ -108,6 +110,7 @@ private final class TabView: NSView {
     private let underline = NSView()
     private var isSelected = false
     private var isHovered = false
+    private var tagColor: NSColor?
     private var tracking: NSTrackingArea?
     private var dragStart: NSPoint?
 
@@ -149,6 +152,7 @@ private final class TabView: NSView {
 
     func configure(_ item: TabBarView.Item, selected: Bool) {
         isSelected = selected
+        tagColor = item.color
         title.stringValue = item.title
         toolTip = item.subtitle.isEmpty ? item.title : "\(item.title)\n\(item.subtitle)"
         let p = Palette.current
@@ -162,9 +166,12 @@ private final class TabView: NSView {
 
     private func refresh() {
         let p = Palette.current
-        layer?.backgroundColor = (isSelected ? p.terminalBackground : isHovered ? p.hover : .clear).cgColor
+        var bg = isSelected ? p.terminalBackground : isHovered ? p.hover : p.chrome
+        if let tagColor { bg = bg.blended(withFraction: isSelected ? 0.16 : 0.10, of: tagColor) ?? bg }
+        layer?.backgroundColor = (tagColor == nil && !isSelected && !isHovered ? .clear : bg).cgColor
         title.textColor = isSelected ? p.text : p.secondaryText
-        underline.layer?.backgroundColor = (isSelected ? p.accent : .clear).cgColor
+        let strip: NSColor = tagColor.map { isSelected ? $0 : $0.withAlphaComponent(0.6) } ?? (isSelected ? p.accent : .clear)
+        underline.layer?.backgroundColor = strip.cgColor
         close.contentTintColor = p.secondaryText
         close.isHidden = !(isSelected || isHovered)
     }

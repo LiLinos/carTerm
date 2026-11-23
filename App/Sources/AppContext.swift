@@ -60,6 +60,11 @@ final class AppContext {
         Palette.update(theme: TerminalTheme.named(p.themeID))
     }
 
+    /// The host's colour tag (nil for local tabs and untagged hosts).
+    func hostColor(_ target: SSHTarget?) -> HostColor? {
+        target.flatMap { settings.hostSettings(for: $0.value).color }
+    }
+
     func hostAliases() -> [String] {
         SSHConfigHostLister().hosts()
     }

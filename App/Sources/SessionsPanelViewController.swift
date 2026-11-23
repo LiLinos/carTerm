@@ -1,4 +1,5 @@
 import AppKit
+import SessionCore
 import SSHControl
 
 /// Right panel: hosts from ~/.ssh/config (technical-design.md §5.5). Double-click or Return
@@ -47,6 +48,18 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let menu = NSMenu()
         menu.addItem(withTitle: "连接（新标签页）", action: #selector(menuConnect), keyEquivalent: "").target = self
         menu.addItem(withTitle: "会话设置…", action: #selector(menuSettings), keyEquivalent: "").target = self
+        let colors = NSMenu()
+        let none = colors.addItem(withTitle: "无", action: #selector(menuColor(_:)), keyEquivalent: "")
+        none.target = self
+        colors.addItem(.separator())
+        for c in HostColor.allCases {
+            let item = colors.addItem(withTitle: c.title, action: #selector(menuColor(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = c.rawValue
+            item.image = Self.swatch(c.nsColor)
+        }
+        let colorItem = menu.addItem(withTitle: "标记颜色", action: nil, keyEquivalent: "")
+        colorItem.submenu = colors
         menu.addItem(.separator())
         menu.addItem(withTitle: "拷贝别名", action: #selector(menuCopy), keyEquivalent: "").target = self
         table.menu = menu
@@ -81,6 +94,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } })
         observers.append(NotificationCenter.default.addObserver(
             forName: Palette.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: SettingsStore.hostSettingsDidChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
     }
 
@@ -176,7 +192,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         if shown[row] == Self.localRow {
             cell.configure(alias: "本机", summary: Host.current().localizedName ?? "", symbol: "laptopcomputer")
         } else {
-            cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "")
+            cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "",
+                           color: AppContext.shared.settings.hostSettings(for: shown[row]).color?.nsColor)
         }
         return cell
     }
@@ -217,6 +234,31 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     @objc private func reloadTapped() { summaries = [:]; reload() }
     @objc private func menuConnect() { if let a = selectedAlias { connect(a) } }
     @objc private func menuSettings() { if let a = selectedAlias, a != Self.localRow { onEditSettings?(a) } }
+    /// Sets the clicked host's colour tag (representedObject nil = none).
+    @objc private func menuColor(_ sender: NSMenuItem) {
+        guard let a = selectedAlias, a != Self.localRow else { return }
+        let store = AppContext.shared.settings
+        var h = store.hostSettings(for: a)
+        h.color = (sender.representedObject as? String).flatMap(HostColor.init(rawValue:))
+        store.setHostSettings(h, for: a)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(menuColor(_:)) else { return true }
+        guard let a = selectedAlias, a != Self.localRow else { item.state = .off; return false }
+        let current = AppContext.shared.settings.hostSettings(for: a).color?.rawValue
+        item.state = (item.representedObject as? String) == current ? .on : .off
+        return true
+    }
+
+    static func swatch(_ c: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 10, height: 10), flipped: false) { r in
+            c.setFill()
+            NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)).fill()
+            return true
+        }
+    }
+
     @objc private func menuCopy() {
         guard let a = selectedAlias else { return }
         NSPasteboard.general.clearContents()
@@ -263,7 +305,7 @@ final class HostCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    func configure(alias: String, summary: String, symbol: String = "terminal") {
+    func configure(alias: String, summary: String, symbol: String = "terminal", color: NSColor? = nil) {
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
         name.stringValue = alias
@@ -272,7 +314,7 @@ final class HostCell: NSTableCellView {
         let p = Palette.current
         name.textColor = p.text
         detail.textColor = p.secondaryText
-        icon.contentTintColor = p.secondaryText
+        icon.contentTintColor = color ?? p.secondaryText
     }
 }
 

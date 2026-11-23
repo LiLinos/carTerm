@@ -27,6 +27,7 @@ final class CenterViewController: NSViewController {
         return h >= 80 ? h : 190
     }()
     private var transferObserver: NSObjectProtocol?
+    private var hostObserver: NSObjectProtocol?
 
     var active: SessionViewController? { sessions.first { $0.id == activeID } }
 
@@ -75,6 +76,9 @@ final class CenterViewController: NSViewController {
         transferObserver = NotificationCenter.default.addObserver(
             forName: TransferQueue.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.updateTransferSummary() } }
+        hostObserver = NotificationCenter.default.addObserver(
+            forName: SettingsStore.hostSettingsDidChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         refresh()
         dock.dockVisibilityChanged(!dock.view.isHidden)
     }
@@ -207,7 +211,8 @@ final class CenterViewController: NSViewController {
     func refresh() {
         emptyPage.isHidden = !sessions.isEmpty
         tabBar.update(items: sessions.map {
-            .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.displayName, connected: $0.isConnected)
+            .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.displayName, connected: $0.isConnected,
+                  color: AppContext.shared.hostColor($0.target)?.nsColor)
         }, selected: activeID)
         if let a = active {
             var left = a.isLocal ? "本机  ·  \(a.stateText)" : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
@@ -215,10 +220,10 @@ final class CenterViewController: NSViewController {
                 let code = last.exitCode.map { $0 == 0 ? "成功" : "退出 \($0)" } ?? "结束"
                 left += "  ·  上一条命令：\(code)，\(Self.duration(last.seconds))"
             }
-            status.update(left: left, connected: a.isConnected)
+            status.update(left: left, connected: a.isConnected, tag: AppContext.shared.hostColor(a.target)?.nsColor)
             onTitleChanged?(a.tabTitle)
         } else {
-            status.update(left: "未连接", connected: nil)
+            status.update(left: "未连接", connected: nil, tag: nil)
             onTitleChanged?("carTerm")
         }
         updateTransferSummary()
@@ -278,10 +283,15 @@ final class StatusBarView: SolidView {
     private let left = NSTextField(labelWithString: "")
     private let right = NSTextField(labelWithString: "")
     private var connected: Bool?
+    /// Host colour tag: tints the bar so a production host stands out.
+    private var hostTag: NSColor?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        color = { $0.chrome }
+        color = { [weak self] p in
+            guard let tag = self?.hostTag else { return p.chrome }
+            return p.chrome.blended(withFraction: 0.35, of: tag) ?? p.chrome
+        }
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3
         for l in [left, right] {
@@ -314,9 +324,10 @@ final class StatusBarView: SolidView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    func update(left text: String, connected c: Bool?) {
+    func update(left text: String, connected c: Bool?, tag t: NSColor?) {
         left.stringValue = text
         connected = c
+        hostTag = t
         paletteChanged()
     }
 
@@ -325,8 +336,8 @@ final class StatusBarView: SolidView {
     override func paletteChanged() {
         super.paletteChanged()
         let p = Palette.current
-        left.textColor = p.secondaryText
-        right.textColor = p.secondaryText
+        left.textColor = hostTag == nil ? p.secondaryText : p.text
+        right.textColor = hostTag == nil ? p.secondaryText : p.text
         dot.layer?.backgroundColor = switch connected {
         case true?: NSColor.systemGreen.cgColor
         case false?: NSColor.systemOrange.cgColor

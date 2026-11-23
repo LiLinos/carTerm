@@ -36,6 +36,19 @@ import Testing
         s.setHostSettings(HostSettings(), for: "a")
         #expect(s.hostSettings(for: "a") == HostSettings())
     }
+
+    @Test func hostColorRoundTripAndOlderSettings() throws {
+        let s = store()
+        var h = s.hostSettings(for: "prod")
+        h.color = .red
+        s.setHostSettings(h, for: "prod")
+        #expect(s.hostSettings(for: "prod").color == .red)
+        #expect(s.hostSettings(for: "other").color == nil)
+        // Settings stored before colours existed still decode.
+        let old = try JSONDecoder().decode(HostSettings.self, from: Data(#"{"remoteCommand":"tmux"}"#.utf8))
+        #expect(old.remoteCommand == "tmux" && old.color == nil)
+        #expect(AppPreferences().pasteProtection == "unsafe")
+    }
 }
 
 @Suite struct TerminalLaunchTests {
