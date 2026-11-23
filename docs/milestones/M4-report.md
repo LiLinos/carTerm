@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | 日期 | 2026-11-23 |
-| 状态 | 进行中：图标与积压小项完成，待作者验收；打包与文档待做 |
+| 状态 | 打包、发布流水线、文档与第一档功能完成，待作者验收（2026-11-24） |
 
 ## 作者决定（2026-11-23）
 
@@ -45,6 +45,38 @@
 
 ## 待做
 
-- 打包：`make dist`（zip / dmg）、“关于”窗口信息。
-- README：功能、截图、安装与放行 Gatekeeper 的方法。
-- LICENSE（MIT）与第三方声明（Ghostty、libghostty-spm 等）。
+- ~~打包、“关于”窗口、README、LICENSE 与第三方声明~~（2026-11-24 完成，见下）。
+- README 截图：截图会带出主机列表与本机路径，留给作者自己挑选后补上。
+
+## 2026-11-24：收尾、发布流水线与第一档功能
+
+### 作者决定
+
+- 发布物为 dmg，面向 macOS 15 及以上；推送 `v*` tag 时由 GitHub Actions 构建并发布到该 tag 的 Release（推送由作者操作）。Homebrew tap 暂不做。
+- 第一档功能全部实现；搜索参考 WindTerm，每个终端一份。
+
+### 发布
+
+- **最低系统改为 macOS 15**（`project.yml`、`Package.swift`、`LSMinimumSystemVersion`）。另一个依据：libghostty 预编译包里的 `libcxx-verbose-abort-compat.o` 本身就是按 minos 15.0 编译的。
+- **`make dist`**：Release 构建 → ad-hoc 签名 → `codesign --verify --deep --strict` → `Scripts/dist/make-dmg.sh` 生成 `build/dist/carTerm-<版本>.dmg`（`CarTerm.app` + 指向“应用程序”的链接，UDZO 压缩，约 4.5 MB）和 `.sha256`。实测：挂载后 app 版本号 0.1.0、`LSMinimumSystemVersion` 15.0、二进制 minos 15.0、arm64、`Signature=adhoc`、校验通过；给 dmg 加上隔离属性模拟浏览器下载，拷出的 app 被 `spctl` 拒绝（预期，README 写了放行方法），去掉隔离属性后正常启动。
+- **`.github/workflows/release.yml`**：`v*` tag 或手动触发（填已有 tag）→ `macos-26` runner → 选用已安装的最高版本 Xcode（不低于 26）→ `brew install xcodegen` → `make test` → `make dist VERSION=<tag 去掉 v>` → `gh release create`（已存在则覆盖上传）。Release 说明取自 `Scripts/dist/release-notes.md`。**未在 GitHub 上实际运行过**（仓库还没有远程）；本地验证了 YAML 解析、选 Xcode 的脚本片段和版本号截取，`make test`、`make dist` 本身在本机通过。GitHub 当前 `macos-26` 镜像默认 Xcode 26.6，Xcode 27 处于预览；项目只在 Xcode 27.2 上构建过，第一次运行时如果 Xcode 26 编不过，把 `runs-on` 或选 Xcode 的规则改为预览版 Xcode 27。
+- **README、LICENSE（MIT）、THIRD_PARTY_NOTICES.md**：第三方声明列出 Ghostty、libghostty-spm（含完整 MIT 文本），以及从 libghostty 二进制中识别出的字体和库（JetBrains Mono、Symbols Nerd Font、Kawkab Mono、FreeType、zlib、libpng、Oniguruma、simdutf、Highway、Wuffs、libxev、uucode）。LICENSE 与声明一起打进 app 的 Resources。
+- **“关于 carTerm”**：标准关于面板，加上 libghostty 版本和两个链接（许可证、第三方声明）。
+
+### 第一档功能
+
+| 功能 | 验证 |
+|---|---|
+| 终端内搜索（⌘F / ⌘G / ⇧⌘G / ⌘E，Esc 关闭） | `-selfTest search`：标签 A 搜 `wombat` 得 1/3，新标签 B 搜 `kangaroo` 得“共 2”；A 隐藏期间状态不变，切回后搜索栏仍在、关键词与计数不变；关闭 A 的搜索不影响 B；真实 ⌘F 键事件由终端的 libghostty 快捷键处理并打开 A 的搜索栏、焦点进入输入框；底部本地 Shell 的搜索独立（“无匹配”）。截图确认：搜索栏在右上角，匹配项黄色高亮 |
+| 多行粘贴确认 | `-selfTest paste`（真实剪贴板，结束后恢复）：“总是”模式弹出“粘贴 2 行文本？”，取消后命令未执行，确认后执行；默认模式在 zsh（bracketed paste）里不询问；“从不”不询问；`/bin/sh`（无 bracketed paste）里默认模式询问，取消后未执行 |
+| 主机颜色标记 | `-selfTest color`（两个临时别名，结束后删除）：截图确认红、蓝标签顶部色条和底色，当前红色主机的状态栏为红色调；存取有单元测试 |
+| 快捷命令（⌥⌘5） | `-selfTest quick`（结束后恢复原列表）：“回车”命令在本地标签执行，“不回车”命令只输入不执行；截图确认列表与底部按钮 |
+| 文件面板：隐藏文件 / 权限 / 收藏 | `-selfTest files`，本机临时目录与 debian_NAS 的 `/tmp/carterm-filestest` 各跑一遍：关闭隐藏文件后 `.dot`、`.inner` 消失且展开的 `sub` 保持展开，再打开恢复；`plain` 权限 640 → 755，行信息同步；收藏添加后再移除，存储恢复原状；测试目录已删除（服务器上 `ls` 确认不存在） |
+
+单元测试新增：粘贴确认三种模式的配置行、主机颜色与旧数据兼容、快捷命令与收藏的存取、`FileMode`（保留特殊位、解析八进制、格式化）。
+
+### 未能自动验证、需要作者确认
+
+- GitHub Actions 的实际运行（需要推送仓库与 tag）。
+- 在 macOS 15 真机上安装 dmg（本机是 macOS 27）。
+- 权限对话框、快捷命令编辑框的外观（AppKit 的离屏截图画不出 NSAlert 的文字，只确认了逻辑）。
