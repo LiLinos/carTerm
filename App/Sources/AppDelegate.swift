@@ -33,6 +33,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTerminalDrop() } }
                 }
             }
+            if UserDefaults.standard.string(forKey: "selfTest") == "editor" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { Task { await self.windows.last?.selfTestEditor() } }
+                }
+            }
             if UserDefaults.standard.string(forKey: "selfTest") == "load" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLoad() } }

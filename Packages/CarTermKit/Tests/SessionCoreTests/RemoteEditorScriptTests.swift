@@ -1,0 +1,132 @@
+import Foundation
+import Testing
+@testable import SessionCore
+
+/// Runs the editor command the way sshd would (`$SHELL -c COMMAND`), with fake editors
+/// that record what they were given (technical-design.md §13 编辑器临时设置).
+@Suite(.serialized) struct RemoteEditorScriptTests {
+    struct Env {
+        let root: URL
+        var home: URL { root.appendingPathComponent("home") }
+        var bin: URL { root.appendingPathComponent("bin") }
+        var out: URL { root.appendingPathComponent("out") }
+        var tmp: URL { root.appendingPathComponent("tmp") }
+    }
+
+    func makeEnv() throws -> Env {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-editor-\(UUID().uuidString)")
+        let e = Env(root: root)
+        for d in [e.home, e.bin, e.out, e.tmp] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        // Like a real user: the login shell's own startup files put the editors on PATH
+        // (macOS's /etc/zprofile reorders PATH, so the environment alone is not enough).
+        for rc in [".zshrc", ".bash_profile"] {
+            try "export PATH=\"\(e.bin.path):$PATH\"\n".write(to: e.home.appendingPathComponent(rc), atomically: true, encoding: .utf8)
+        }
+        func tool(_ name: String, _ body: String) throws {
+            let u = e.bin.appendingPathComponent(name)
+            try ("#!/bin/sh\n" + body).write(to: u, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: u.path)
+        }
+        try tool("vim", """
+            if [ "$1" = --version ]; then echo "VIM - Vi IMproved 9.1 (fake)"; exit 0; fi
+            for a in "$@"; do printf '%s\\n' "$a"; done > "$OUT/vim.args"
+            """)
+        try tool("nano", """
+            if [ "$1" = --help ]; then echo " -f <file> --rcfile=<file>  -l --linenumbers  -m --mouse  --softwrap"; exit 0; fi
+            for a in "$@"; do
+              printf '%s\\n' "$a"
+              case $a in --rcfile=*) rc=${a#--rcfile=}; cp "$rc" "$OUT/nano.rc"; dirname "$rc" > "$OUT/nano.dir";; esac
+            done > "$OUT/nano.args"
+            """)
+        try tool("vi", """
+            if [ "$1" = --version ]; then echo "nvi 1.81 (fake)"; exit 0; fi
+            for a in "$@"; do printf '%s\\n' "$a"; done > "$OUT/vi.args"
+            """)
+        return e
+    }
+
+    @discardableResult
+    func run(_ e: Env, shell: String, editor: String?, path: String) throws -> Int32 {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: shell)
+        p.arguments = ["-c", RemoteEditor.command(for: path)]
+        var env = ["HOME": e.home.path, "PATH": e.bin.path + ":/usr/bin:/bin", "SHELL": shell,
+                   "OUT": e.out.path, "TMPDIR": e.tmp.path, "TERM": "xterm-256color"]
+        if let editor { env["EDITOR"] = editor }
+        p.environment = env
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        return p.terminationStatus
+    }
+
+    func lines(_ u: URL) -> [String] {
+        ((try? String(contentsOf: u, encoding: .utf8)) ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
+    }
+
+    @Test(arguments: ["/bin/zsh", "/bin/bash"])
+    func vimGetsSettingsBeforeTheVimrcAndWritesNothing(shell: String) throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        let path = "/srv/a b/it's \"x\".txt"
+        try run(e, shell: shell, editor: nil, path: path)      // no $EDITOR: vim is found first
+        let args = lines(e.out.appendingPathComponent("vim.args"))
+        #expect(args == ["--cmd", RemoteEditor.vimSettings, "--", path])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: e.tmp.path).isEmpty)
+    }
+
+    @Test func editorWithArgumentsKeepsThem() throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        try run(e, shell: "/bin/zsh", editor: "vim -p", path: "/x")
+        #expect(lines(e.out.appendingPathComponent("vim.args")) == ["--cmd", RemoteEditor.vimSettings, "-p", "--", "/x"])
+    }
+
+    @Test func viThatIsNotVimIsLeftAlone() throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        try run(e, shell: "/bin/bash", editor: "vi", path: "/x")
+        #expect(lines(e.out.appendingPathComponent("vi.args")) == ["/x"])
+    }
+
+    @Test(arguments: ["/bin/zsh", "/bin/bash"])
+    func nanoGetsATemporaryRcfileThatIsRemoved(shell: String) throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        // The user's own nanorc comes after ours, so their `unset mouse` wins.
+        try "unset mouse\nset tabsize 8\n".write(to: e.home.appendingPathComponent(".nanorc"), atomically: true, encoding: .utf8)
+        let status = try run(e, shell: shell, editor: "nano", path: "/srv/notes.md")
+        #expect(status == 0)
+        let rc = lines(e.out.appendingPathComponent("nano.rc"))
+        // Only options this nano lists in --help; ours first, the user's after.
+        #expect(rc.filter { $0.hasPrefix("set ") || $0.hasPrefix("unset ") } == ["set linenumbers", "set mouse", "set softwrap", "unset mouse", "set tabsize 8"])
+        #expect(rc.first?.hasPrefix("# carTerm") == true)
+        let args = lines(e.out.appendingPathComponent("nano.args"))
+        #expect(args.count == 3 && args[0].hasPrefix("--rcfile=") && args[1] == "--" && args[2] == "/srv/notes.md")
+        // The temp dir is gone once nano exits; the user's nanorc is untouched.
+        let dir = lines(e.out.appendingPathComponent("nano.dir")).first ?? ""
+        #expect(dir.contains("carterm-edit.") && !FileManager.default.fileExists(atPath: dir))
+        #expect(try String(contentsOf: e.home.appendingPathComponent(".nanorc"), encoding: .utf8) == "unset mouse\nset tabsize 8\n")
+    }
+
+    @Test func staleTempDirsOfOursAreCleanedOthersKept() throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        let fm = FileManager.default
+        let stale = e.tmp.appendingPathComponent("carterm-edit.OLD123")
+        let fresh = e.tmp.appendingPathComponent("carterm-edit.NEW456")
+        let other = e.tmp.appendingPathComponent("someone-else.OLD")
+        for d in [stale, fresh, other] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
+        let old = Date().addingTimeInterval(-2 * 86400)
+        for d in [stale, other] { try fm.setAttributes([.modificationDate: old], ofItemAtPath: d.path) }
+        try run(e, shell: "/bin/zsh", editor: "nano", path: "/x")
+        #expect(!fm.fileExists(atPath: stale.path))
+        #expect(fm.fileExists(atPath: fresh.path) && fm.fileExists(atPath: other.path))
+    }
+
+    @Test func conveniencesOffIsThePlainCommand() {
+        #expect(RemoteEditor.command(for: "/x", conveniences: false) == "exec " + RemoteEditor.localCommand(for: "/x"))
+    }
+}

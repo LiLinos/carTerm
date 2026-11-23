@@ -6,8 +6,77 @@ public enum RemoteEditor {
     /// Remote command for an editor tab. Runs the user's login shell interactively so
     /// `$VISUAL`/`$EDITOR` from ~/.profile or ~/.bashrc apply, falling back to vim; the path
     /// is passed as an argument, never spliced into shell code.
-    public static func command(for path: String) -> String {
-        "exec " + localCommand(for: path)
+    public static func command(for path: String, conveniences: Bool = true) -> String {
+        guard conveniences else { return "exec " + localCommand(for: path) }
+        // The login shell (zsh or bash) supplies $VISUAL/$EDITOR; /bin/sh then runs a POSIX
+        // script, so editor commands with arguments split the same everywhere.
+        let inner = "exec /bin/sh -c " + SSHCommandLine.shellQuote(editorScript) + #" carterm "$1""#
+        return #"exec "${SHELL:-/bin/sh}" -lic "# + SSHCommandLine.shellQuote(inner) + " carterm "
+            + SSHCommandLine.shellQuote(path)
+    }
+
+    /// vim/neovim options passed with `--cmd`: they run before the user's vimrc, so anything
+    /// the vimrc sets wins. `silent!` keeps vim.tiny quiet about features it lacks.
+    public static let vimSettings = [
+        "set nocompatible", "syntax on", "filetype plugin indent on",
+        "set number ruler showcmd showmatch laststatus=2 wildmenu",
+        "set incsearch hlsearch ignorecase smartcase autoindent backspace=indent,eol,start scrolloff=3",
+        "set mouse=a", "set fileencodings=ucs-bom,utf-8,gb18030,latin1",
+    ].map { "silent! " + $0 }.joined(separator: " | ")
+
+    /// nano options the temporary rcfile turns on (only those this nano knows).
+    public static let nanoOptions = ["linenumbers", "mouse", "autoindent", "constantshow", "indicator", "softwrap"]
+
+    /// POSIX sh, run as `sh -c SCRIPT carterm FILE` (technical-design.md §13 编辑器临时设置).
+    /// Writes nothing for vim; for nano a 0700 temp dir that the traps remove.
+    static var editorScript: String {
+        """
+        f=$1
+        ed=${VISUAL:-$EDITOR}
+        if [ -z "$ed" ]; then
+          for c in vim nvim nano vi; do
+            if command -v "$c" >/dev/null 2>&1; then ed=$c; break; fi
+          done
+        fi
+        [ -n "$ed" ] || ed=vi
+        set -- $ed
+        bin=$1; shift
+        case ${bin##*/} in
+          nano|rnano)
+            h=$("$bin" --help 2>&1)
+            case $h in
+              *--rcfile*)
+                tmp=${TMPDIR:-/tmp}
+                find "$tmp" -maxdepth 1 -name 'carterm-edit.*' -user "$(id -u)" -mmin +1440 -exec rm -rf {} + 2>/dev/null
+                d=$(mktemp -d "$tmp/carterm-edit.XXXXXX") || exec "$bin" "$@" -- "$f"
+                trap 'rm -rf "$d"' EXIT
+                trap 'exit 129' HUP
+                trap 'exit 143' TERM
+                {
+                  echo '# carTerm: temporary settings for this editing session, removed when nano exits'
+                  for o in \(nanoOptions.joined(separator: " ")); do
+                    case $h in *"--$o"*) echo "set $o" ;; esac
+                  done
+                  cat /etc/nanorc 2>/dev/null
+                  x=${XDG_CONFIG_HOME:-$HOME/.config}/nano/nanorc
+                  if [ -f "$HOME/.nanorc" ]; then cat "$HOME/.nanorc"; elif [ -f "$x" ]; then cat "$x"; fi
+                } > "$d/nanorc"
+                if ! grep -q '^[[:space:]]*include' "$d/nanorc" && ls /usr/share/nano/*.nanorc >/dev/null 2>&1; then
+                  echo 'include "/usr/share/nano/*.nanorc"' >> "$d/nanorc"
+                fi
+                "$bin" --rcfile="$d/nanorc" "$@" -- "$f"
+                exit $?
+                ;;
+            esac
+            ;;
+          *)
+            case $("$bin" --version 2>/dev/null | head -n 1) in
+              "VIM - Vi IMproved"*|NVIM*) exec "$bin" --cmd \(SSHCommandLine.shellQuote(vimSettings)) "$@" -- "$f" ;;
+            esac
+            ;;
+        esac
+        exec "$bin" "$@" "$f"
+        """
     }
 
     /// Same, for a local tab. libghostty already wraps commands in `exec -l`, so this one

@@ -86,3 +86,19 @@
 未自动验证：用标题行拖动窗口、双击缩放、全屏下的表现（需要真实鼠标操作）。
 
 回归：`collapse`、`layout`、`search` 自测与单元测试通过。
+
+## 2026-11-24：远程编辑器的临时设置（作者提出）
+
+作者：双击打开远程文件时，服务器上的 vim/nano 往往没有任何配置；希望只在这次编辑中临时加上方便的设置，结束后删除，并且不删、不覆盖用户原有的配置。
+
+做法见技术方案 §13“编辑器临时设置”：vim 和 neovim 用 `--cmd` 传入设置（在 vimrc 之前生效，不写任何文件）；nano 使用一个临时 rcfile，内容依次为 carTerm 的设置、系统 nanorc、用户 nanorc，存放在 `carterm-edit.XXXXXX` 目录中，退出时由 trap 删除。设置里可以关闭。
+
+验证：
+- 单元测试 `RemoteEditorScriptTests`：按 sshd 的方式（`$SHELL -c 命令`）分别用 zsh 和 bash 作为登录 shell，配合记录参数的假编辑器：
+  - vim 收到 `--cmd` 设置，没有写文件；没设 `$EDITOR` 时自动找到 vim；带参数的编辑器（`vim -p`）参数保留；不是 vim 的 `vi` 原样启动；路径中的空格、单引号、双引号都正确传递。
+  - nano 的临时配置只包含该 nano 支持的选项，carTerm 的设置在前、用户的 `unset mouse` 在后；nano 退出后临时目录被删除，用户的 nanorc 内容不变。
+  - 清理残留时，只删除超过一天的 `carterm-edit.*`，其他目录保留。
+  - 开发中发现，macOS 上 zsh 作为登录 shell 时 `/etc/zprofile` 会重排 PATH，测试时找到了真正的 vim 并卡住。改为在测试 HOME 的 rc 文件中设置 PATH，与真实用户的情况一致。
+- 在 debian_NAS 上用真实编辑器测试（`-selfTest editor`，测试文件放在 `/tmp/carterm-edittest`，结束后删除）：
+  - vim：显示行号，`mouse=a`、`hlsearch` 生效；作者的 `~/.vimrc` 照常加载，`fileencodings`（含 cp936）和相对行号以作者的配置为准；没有生成临时文件。
+  - nano 7.2：显示行号；编辑期间有 1 个临时目录，按 ^X 退出后为 0；nano 打开时直接关闭标签（SIGHUP），临时目录同样被删除；服务器上没有生成 `~/.nanorc`。

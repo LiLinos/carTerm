@@ -27,6 +27,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var pasteProtection: String = "unsafe"
     /// Server load in the status bar (technical-design.md §5.8).
     public var showServerLoad: Bool = true
+    /// Remote files open with temporary vim/nano conveniences (§13 编辑器临时设置).
+    public var editorConveniences: Bool = true
 
     public init() {}
 
@@ -46,6 +48,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         openLocalOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .openLocalOnLaunch) ?? d.openLocalOnLaunch
         pasteProtection = try c.decodeIfPresent(String.self, forKey: .pasteProtection) ?? d.pasteProtection
         showServerLoad = try c.decodeIfPresent(Bool.self, forKey: .showServerLoad) ?? d.showServerLoad
+        editorConveniences = try c.decodeIfPresent(Bool.self, forKey: .editorConveniences) ?? d.editorConveniences
     }
 }
 

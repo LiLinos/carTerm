@@ -224,7 +224,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let active = center.active else { return }
         let title = "✎ " + (path as NSString).lastPathComponent
         if let t = active.target {
-            center.openTab(t, remoteCommand: RemoteEditor.command(for: path), title: title)
+            center.openTab(t, remoteCommand: RemoteEditor.command(for: path,
+                           conveniences: AppContext.shared.settings.preferences.editorConveniences), title: title)
         } else {
             center.openTab(nil, remoteCommand: RemoteEditor.localCommand(for: path), title: title)
         }

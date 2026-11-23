@@ -1059,4 +1059,72 @@ extension MainWindowController {
     }
 }
 
+
+extension MainWindowController {
+    /// `-connect <host> -selfTest editor`: remote file in the real vim and nano with the
+    /// temporary settings; nano's temp dir must vanish on exit and on tab close.
+    func selfTestEditor() async {
+        func log(_ s: String) { appLog.info("SELFTEST editor: \(s, privacy: .public)") }
+        func wait(_ secs: Double = 8, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(secs * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return false
+        }
+        guard let s = centerForTests.active, let t = s.target else { log("needs -connect"); return }
+        guard await wait(20, { s.isConnected == true }), let c = try? AppContext.shared.registry.sftp(for: t).browser() else { log("no connection"); return }
+        let dir = "/tmp/carterm-edittest", file = dir + "/hello.txt"
+        try? await c.removeRecursive(dir)
+        do { try await c.mkdir(dir); try await c.writeFileAtomically(file, data: Data("hello\nworld\n".utf8)) } catch { log("setup: \(error)"); return }
+        func screen(_ tab: SessionViewController) -> [String] {
+            (tab.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").map(String.init)
+        }
+        func tempDirs() async -> String {
+            let r = await ProcessSSHRunner().run(SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath,
+                command: "ls -d ${TMPDIR:-/tmp}/carterm-edit.* 2>/dev/null | wc -l"))
+            return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        // vim (the double-click path)
+        debugEdit(file)
+        guard let vim = centerForTests.active, vim !== s else { log("no editor tab"); return }
+        _ = await wait { screen(vim).contains { $0.contains("hello") } }
+        log("vim screen: \(screen(vim).prefix(2).map { $0.trimmingCharacters(in: .whitespaces) })")
+        _ = vim.typeInTerminal(":set number? mouse? hlsearch? fileencodings?", pressReturn: true)
+        try? await Task.sleep(for: .milliseconds(800))
+        log("vim settings: \(screen(vim).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(5).map { $0.trimmingCharacters(in: .whitespaces) })")
+        _ = vim.typeInTerminal("", pressReturn: true)
+        _ = vim.typeInTerminal(":echo $MYVIMRC", pressReturn: true)
+        try? await Task.sleep(for: .milliseconds(800))
+        log("user's vimrc still loaded: \(screen(vim).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(2).map { $0.trimmingCharacters(in: .whitespaces) })")
+        _ = vim.typeInTerminal(":set relativenumber? number?", pressReturn: true)
+        try? await Task.sleep(for: .milliseconds(800))
+        log("user's own choices kept: \(screen(vim).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(2).map { $0.trimmingCharacters(in: .whitespaces) })")
+        log("temp dirs while vim is open: \(await tempDirs())")
+        _ = vim.typeInTerminal(":q", pressReturn: true)
+        try? await Task.sleep(for: .seconds(1))
+
+        // nano, quit normally
+        let cmd = "EDITOR=nano " + RemoteEditor.command(for: file)
+        let nano = centerForTests.openTab(t, remoteCommand: cmd, title: "nano test")
+        _ = await wait { screen(nano).contains { $0.contains("hello") } }
+        log("nano screen: \(screen(nano).prefix(3).map { $0.trimmingCharacters(in: .whitespaces) })")
+        log("temp dirs while nano is open: \(await tempDirs())")
+        _ = nano.typeInTerminal("\u{18}", pressReturn: false)   // ^X
+        try? await Task.sleep(for: .seconds(1.5))
+        log("after ^X: temp dirs=\(await tempDirs())")
+
+        // nano, tab closed while it runs (SIGHUP)
+        let nano2 = centerForTests.openTab(t, remoteCommand: cmd, title: "nano test 2")
+        _ = await wait { screen(nano2).contains { $0.contains("hello") } }
+        log("second nano open: temp dirs=\(await tempDirs())")
+        centerForTests.closeTab(nano2.id)
+        try? await Task.sleep(for: .seconds(2))
+        log("after closing its tab: temp dirs=\(await tempDirs())")
+
+        let left = (try? await c.list(dir))?.map(\.filename).filter { $0 != "." && $0 != ".." } ?? []
+        log("files in the test dir: \(left)")
+        try? await c.removeRecursive(dir)
+        log("removed \(dir): \((try? await c.lstat(dir)) == nil)")
+    }
+}
+
 #endif

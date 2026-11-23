@@ -69,6 +69,7 @@ final class PreferencesWindowController: NSWindowController {
     private let rightClickPaste = NSButton(checkboxWithTitle: "右键粘贴", target: nil, action: nil)
     private let confirmClose = NSButton(checkboxWithTitle: "关闭仍在运行的会话前确认", target: nil, action: nil)
     private let openLocal = NSButton(checkboxWithTitle: "启动时打开本地终端", target: nil, action: nil)
+    private let editorConveniences = NSButton(checkboxWithTitle: "打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）", target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: "显示服务器负载（CPU、内存、网速、磁盘）", target: nil, action: nil)
     private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
 
@@ -110,7 +111,7 @@ final class PreferencesWindowController: NSWindowController {
         for c in [fontPopup, themePopup, optionPopup, pastePopup] as [NSControl] { c.target = self; c.action = #selector(changed) }
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
-        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad] { b.target = self; b.action = #selector(changed) }
+        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "字体："), fontPopup],
@@ -125,6 +126,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSGridCell.emptyContentView, openLocal],
             [NSTextField(labelWithString: "传输："), separateTransfers],
             [NSTextField(labelWithString: "状态栏："), serverLoad],
+            [NSTextField(labelWithString: "编辑器："), editorConveniences],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 10
@@ -154,6 +156,7 @@ final class PreferencesWindowController: NSWindowController {
         confirmClose.state = p.confirmCloseRunning ? .on : .off
         openLocal.state = p.openLocalOnLaunch ? .on : .off
         serverLoad.state = p.showServerLoad ? .on : .off
+        editorConveniences.state = p.editorConveniences ? .on : .off
         separateTransfers.state = p.separateTransferConnection ? .on : .off
     }
 
@@ -173,6 +176,7 @@ final class PreferencesWindowController: NSWindowController {
         p.confirmCloseRunning = confirmClose.state == .on
         p.openLocalOnLaunch = openLocal.state == .on
         p.showServerLoad = serverLoad.state == .on
+        p.editorConveniences = editorConveniences.state == .on
         p.separateTransferConnection = separateTransfers.state == .on
         AppContext.shared.updatePreferences(p)
     }
