@@ -59,6 +59,8 @@ final class PreferencesWindowController: NSWindowController {
     private let themePopup = NSPopUpButton()
     private let optionPopup = NSPopUpButton()
     private let closeOnExit = NSButton(checkboxWithTitle: "ssh 正常退出（exit）时自动关闭标签页", target: nil, action: nil)
+    private let copyOnSelect = NSButton(checkboxWithTitle: "选中文字即复制到剪贴板", target: nil, action: nil)
+    private let rightClickPaste = NSButton(checkboxWithTitle: "右键粘贴", target: nil, action: nil)
 
     private static let optionChoices: [(String, String)] = [
         ("false", "关闭（Option 输入特殊字符）"), ("true", "两侧 Option 都作 Alt"),
@@ -66,7 +68,7 @@ final class PreferencesWindowController: NSWindowController {
     ]
 
     init() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 240),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "设置"
         w.isReleasedWhenClosed = false
@@ -96,14 +98,16 @@ final class PreferencesWindowController: NSWindowController {
         for c in [fontPopup, themePopup, optionPopup] as [NSControl] { c.target = self; c.action = #selector(changed) }
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
-        closeOnExit.target = self; closeOnExit.action = #selector(changed)
+        for b in [closeOnExit, copyOnSelect, rightClickPaste] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "字体："), fontPopup],
             [NSTextField(labelWithString: "字号："), sizeRow],
             [NSTextField(labelWithString: "配色："), themePopup],
             [NSTextField(labelWithString: "Option 键："), optionPopup],
-            [NSGridCell.emptyContentView, closeOnExit],
+            [NSTextField(labelWithString: "鼠标："), copyOnSelect],
+            [NSGridCell.emptyContentView, rightClickPaste],
+            [NSTextField(labelWithString: "标签页："), closeOnExit],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 10
@@ -127,6 +131,8 @@ final class PreferencesWindowController: NSWindowController {
         themePopup.selectItem(at: TerminalTheme.builtIn.firstIndex { $0.id == p.themeID } ?? 0)
         optionPopup.selectItem(at: Self.optionChoices.firstIndex { $0.0 == p.optionAsAlt } ?? 0)
         closeOnExit.state = p.closeTabOnCleanExit ? .on : .off
+        copyOnSelect.state = p.copyOnSelect ? .on : .off
+        rightClickPaste.state = p.rightClickPaste ? .on : .off
     }
 
     @objc private func sizeFieldChanged() { sizeStepper.doubleValue = sizeField.doubleValue; changed() }
@@ -139,6 +145,8 @@ final class PreferencesWindowController: NSWindowController {
         p.themeID = TerminalTheme.builtIn[max(0, themePopup.indexOfSelectedItem)].id
         p.optionAsAlt = Self.optionChoices[max(0, optionPopup.indexOfSelectedItem)].0
         p.closeTabOnCleanExit = closeOnExit.state == .on
+        p.copyOnSelect = copyOnSelect.state == .on
+        p.rightClickPaste = rightClickPaste.state == .on
         AppContext.shared.updatePreferences(p)
     }
 

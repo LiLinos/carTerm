@@ -10,8 +10,24 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var optionAsAlt: String = "false"
     /// Close a tab automatically when its ssh exits with status 0 (the user typed `exit`).
     public var closeTabOnCleanExit: Bool = true
+    /// Mouse habits (author: select-to-copy, right-click paste).
+    public var copyOnSelect: Bool = true
+    public var rightClickPaste: Bool = true
 
     public init() {}
+
+    // Missing keys (older stored preferences) take the defaults above.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppPreferences()
+        fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
+        fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
+        themeID = try c.decodeIfPresent(String.self, forKey: .themeID) ?? d.themeID
+        optionAsAlt = try c.decodeIfPresent(String.self, forKey: .optionAsAlt) ?? d.optionAsAlt
+        closeTabOnCleanExit = try c.decodeIfPresent(Bool.self, forKey: .closeTabOnCleanExit) ?? d.closeTabOnCleanExit
+        copyOnSelect = try c.decodeIfPresent(Bool.self, forKey: .copyOnSelect) ?? d.copyOnSelect
+        rightClickPaste = try c.decodeIfPresent(Bool.self, forKey: .rightClickPaste) ?? d.rightClickPaste
+    }
 }
 
 /// Per-host session settings.

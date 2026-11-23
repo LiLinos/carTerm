@@ -5,12 +5,13 @@ import UserNotifications
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var windows: [TerminalWindowController] = []
+    private var windows: [MainWindowController] = []
     private var preferencesWindow: PreferencesWindowController?
     private var isTerminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSWindow.allowsAutomaticWindowTabbing = true
+        // Tabs live inside the window (custom tab strip), not in macOS window tabs.
+        NSWindow.allowsAutomaticWindowTabbing = false
         NSApp.mainMenu = MainMenu.build()
         AppContext.shared.start()
         TerminalEngine.shared.onAppAction = { [weak self] action in
@@ -24,6 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `open -a CarTerm --args -connect <alias>` connects the first window right away.
         if let alias = UserDefaults.standard.string(forKey: "connect"), let t = try? SSHTarget(alias) {
             windows.last?.connect(to: t)
+            if let path = UserDefaults.standard.string(forKey: "editFile") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { self.windows.last?.debugEdit(path) }
+                }
+            }
         }
         // Debug aid: `-snapshot <png> [-snapshotDelay s]` renders the window's content.
         if let path = UserDefaults.standard.string(forKey: "snapshot") {
@@ -52,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateNow }
         isTerminating = true
-        for w in windows { w.closeSession() }
+        for w in windows { w.closeAllSessions() }
         Task { @MainActor in
             let closing = Task { await AppContext.shared.registry.closeAllMasters() }
             let timeout = Task { try? await Task.sleep(for: .seconds(2)) }
@@ -65,8 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Windows and tabs
 
     @discardableResult
-    func makeWindow() -> TerminalWindowController {
-        let wc = TerminalWindowController()
+    func makeWindow() -> MainWindowController {
+        let wc = MainWindowController()
         wc.onClose = { [weak self, weak wc] in
             self?.windows.removeAll { $0 === wc }
         }
@@ -76,39 +82,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func newWindow(_ sender: Any?) {
         let wc = makeWindow()
-        wc.window?.tabbingMode = .disallowed
         wc.showWindow(nil)
-        wc.window?.tabbingMode = .automatic
     }
 
-    /// New tab next to `source` (or the key window); connects to `target` if given,
-    /// otherwise to the source tab's host.
-    func newTab(from source: TerminalWindowController?, target: SSHTarget? = nil) {
-        let src = source ?? keyWindowController
-        let wc = makeWindow()
-        if let srcWindow = src?.window, let w = wc.window {
-            srcWindow.addTabbedWindow(w, ordered: .above)
-            w.makeKeyAndOrderFront(nil)
-        } else {
-            wc.showWindow(nil)
-        }
-        if let t = target ?? src?.sessionTarget {
-            wc.connect(to: t)
-        }
-    }
-
-    /// Native tab bar "+" button and Cmd+T.
-    @objc func newWindowForTab(_ sender: Any?) {
-        newTab(from: keyWindowController)
-    }
-
+    /// Cmd+T from a panel (the terminal handles its own Cmd+T through libghostty).
     @objc func newTab(_ sender: Any?) {
-        newTab(from: keyWindowController)
+        if let wc = keyWindowController { wc.newTabForCurrentHost() } else { newWindow(nil) }
     }
 
-    var keyWindowController: TerminalWindowController? {
-        NSApp.keyWindow?.windowController as? TerminalWindowController
-            ?? NSApp.mainWindow?.windowController as? TerminalWindowController
+    var keyWindowController: MainWindowController? {
+        NSApp.keyWindow?.windowController as? MainWindowController
+            ?? NSApp.mainWindow?.windowController as? MainWindowController
     }
 
     @objc func showPreferences(_ sender: Any?) {

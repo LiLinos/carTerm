@@ -1,0 +1,285 @@
+import AppKit
+import SSHControl
+
+/// Right panel: hosts from ~/.ssh/config (technical-design.md §5.5). Double-click or Return
+/// opens a tab; typing filters; the filter field also accepts an ad-hoc `user@host`.
+@MainActor
+final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    var onConnect: ((SSHTarget) -> Void)?
+    var onEditSettings: ((String) -> Void)?
+
+    private let filter = NSSearchField()
+    private let table = KeyTableView()
+    private var allHosts: [String] = []
+    private var shown: [String] = []
+    private var summaries: [String: String] = [:]
+    private var observers: [NSObjectProtocol] = []
+
+    override func loadView() {
+        let v = SolidView()
+        v.color = { $0.panel }
+        let header = PanelHeader(title: "会话", buttons: [
+            PanelHeader.iconButton("gearshape", "会话设置…", target: self, action: #selector(menuSettings)),
+            PanelHeader.iconButton("arrow.clockwise", "重新读取 ~/.ssh/config", target: self, action: #selector(reloadTapped)),
+        ])
+
+        filter.placeholderString = "过滤，或输入 user@host"
+        filter.controlSize = .small
+        filter.font = Fonts.ui
+        filter.delegate = self
+        filter.sendsSearchStringImmediately = true
+
+        table.addTableColumn(NSTableColumn(identifier: .init("host")))
+        table.headerView = nil
+        table.style = .plain
+        table.backgroundColor = .clear
+        table.rowHeight = 22
+        table.intercellSpacing = NSSize(width: 0, height: 0)
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.tableColumns[0].resizingMask = .autoresizingMask
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.doubleAction = #selector(doubleClicked)
+        let menu = NSMenu()
+        menu.addItem(withTitle: "连接（新标签页）", action: #selector(menuConnect), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "会话设置…", action: #selector(menuSettings), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "拷贝别名", action: #selector(menuCopy), keyEquivalent: "").target = self
+        table.menu = menu
+        table.onKey = { [weak self] e in self?.key(e) ?? false }
+
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+
+        for sub in [header, filter, scroll] as [NSView] {
+            sub.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(sub)
+        }
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: v.topAnchor),
+            header.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            filter.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
+            filter.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 6),
+            filter.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6),
+            scroll.topAnchor.constraint(equalTo: filter.bottomAnchor, constant: 6),
+            scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
+        view = v
+        reload()
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: Palette.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
+    }
+
+    func reload() {
+        allHosts = AppContext.shared.hostAliases()
+        applyFilter()
+        loadSummaries()
+    }
+
+    /// `user@host` for each alias via `ssh -G` (cheap, local only), shown dimmed.
+    private func loadSummaries() {
+        let registry = AppContext.shared.registry!
+        for alias in allHosts where summaries[alias] == nil {
+            guard let t = try? SSHTarget(alias) else { continue }
+            summaries[alias] = ""
+            Task { [weak self] in
+                let s = await registry.effectiveConfig(for: t)?.summary ?? ""
+                self?.summaries[alias] = s
+                if let i = self?.shown.firstIndex(of: alias) {
+                    self?.table.reloadData(forRowIndexes: [i], columnIndexes: [0])
+                }
+            }
+        }
+    }
+
+    func focus() {
+        view.window?.makeFirstResponder(table)
+        if table.selectedRow < 0 && !shown.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
+    }
+
+    private func applyFilter() {
+        let q = filter.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
+        let selected = selectedAlias
+        shown = q.isEmpty ? allHosts : allHosts.filter {
+            $0.lowercased().contains(q) || (summaries[$0] ?? "").lowercased().contains(q)
+        }
+        table.reloadData()
+        if let selected, let i = shown.firstIndex(of: selected) {
+            table.selectRowIndexes([i], byExtendingSelection: false)
+        } else if !shown.isEmpty && !q.isEmpty {
+            table.selectRowIndexes([0], byExtendingSelection: false)
+        }
+    }
+
+    private var selectedAlias: String? {
+        let r = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
+        return r >= 0 && r < shown.count ? shown[r] : nil
+    }
+
+    private func connect(_ alias: String) {
+        do { onConnect?(try SSHTarget(alias)) } catch { NSSound.beep() }
+    }
+
+    // MARK: Keyboard: Return connects, typing filters, Esc clears
+
+    private func key(_ e: NSEvent) -> Bool {
+        switch e.keyCode {
+        case 36, 76: // Return, Enter
+            if let a = selectedAlias { connect(a) }
+            return true
+        case 53: // Esc
+            if !filter.stringValue.isEmpty { filter.stringValue = ""; applyFilter() }
+            return true
+        default:
+            break
+        }
+        if e.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           let ch = e.characters, ch.count == 1, let s = ch.unicodeScalars.first,
+           s.value >= 0x21 && s.value < 0x7f {
+            filter.stringValue += ch
+            applyFilter()
+            return true
+        }
+        if e.keyCode == 51, !filter.stringValue.isEmpty { // Backspace edits the filter
+            filter.stringValue.removeLast()
+            applyFilter()
+            return true
+        }
+        return false
+    }
+
+    // MARK: Table
+
+    func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { FlatRowView() }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let id = NSUserInterfaceItemIdentifier("host")
+        let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
+        cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "")
+        return cell
+    }
+
+    @objc private func doubleClicked() {
+        guard table.clickedRow >= 0, let a = selectedAlias else { return }
+        connect(a)
+    }
+
+    // MARK: Filter field
+
+    func controlTextDidChange(_ obj: Notification) { applyFilter() }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            let q = filter.stringValue.trimmingCharacters(in: .whitespaces)
+            if let a = selectedAlias ?? shown.first, !q.contains("@") {
+                connect(a)
+            } else if !q.isEmpty {
+                connect(q) // ad-hoc user@host, validated by SSHTarget
+            }
+            return true
+        case #selector(NSResponder.moveDown(_:)):
+            focus()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            filter.stringValue = ""
+            applyFilter()
+            return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: Menu
+
+    @objc private func reloadTapped() { summaries = [:]; reload() }
+    @objc private func menuConnect() { if let a = selectedAlias { connect(a) } }
+    @objc private func menuSettings() { if let a = selectedAlias { onEditSettings?(a) } }
+    @objc private func menuCopy() {
+        guard let a = selectedAlias else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(a, forType: .string)
+    }
+}
+
+/// Alias on the left, dimmed `user@host` on the right.
+@MainActor
+final class HostCell: NSTableCellView {
+    private let icon = NSImageView()
+    private let name = NSTextField(labelWithString: "")
+    private let detail = NSTextField(labelWithString: "")
+
+    init(id: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        identifier = id
+        icon.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
+        name.font = Fonts.ui
+        name.lineBreakMode = .byTruncatingTail
+        detail.font = Fonts.uiSmall
+        detail.lineBreakMode = .byTruncatingHead
+        detail.alignment = .right
+        name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        detail.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        for v in [icon, name, detail] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 14),
+            icon.heightAnchor.constraint(equalToConstant: 14),
+            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
+            name.centerYAnchor.constraint(equalTo: centerYAnchor),
+            detail.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 8),
+            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            detail.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    func configure(alias: String, summary: String) {
+        name.stringValue = alias
+        detail.stringValue = summary
+        toolTip = summary.isEmpty ? alias : "\(alias)\n\(summary)"
+        let p = Palette.current
+        name.textColor = p.text
+        detail.textColor = p.secondaryText
+        icon.contentTintColor = p.secondaryText
+    }
+}
+
+/// Table/outline views that offer key events to a handler first.
+@MainActor
+final class KeyTableView: NSTableView {
+    var onKey: ((NSEvent) -> Bool)?
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) == true { return }
+        super.keyDown(with: event)
+    }
+}
+
+@MainActor
+final class KeyOutlineView: NSOutlineView {
+    var onKey: ((NSEvent) -> Bool)?
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) == true { return }
+        super.keyDown(with: event)
+    }
+}

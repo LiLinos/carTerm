@@ -1,0 +1,192 @@
+import AppKit
+import TerminalEngine
+
+/// Flat, compact chrome derived from the terminal theme so panels, tab bar and terminal
+/// read as one surface (author preference: dense dark layout, no vibrancy or rounded insets).
+@MainActor
+struct Palette {
+    let isDark: Bool
+    let terminalBackground: NSColor
+    /// Side panels.
+    let panel: NSColor
+    /// Tab strip, panel headers, status bar.
+    let chrome: NSColor
+    let separator: NSColor
+    let text: NSColor
+    let secondaryText: NSColor
+    let selection: NSColor
+    let hover: NSColor
+    let accent: NSColor
+
+    static private(set) var current = Palette(theme: .defaultDark)
+
+    static let didChange = Notification.Name("CarTermPaletteDidChange")
+
+    static func update(theme: TerminalTheme) {
+        current = Palette(theme: theme)
+        NotificationCenter.default.post(name: didChange, object: nil)
+    }
+
+    init(theme: TerminalTheme) {
+        // libghostty's built-in default background when the theme does not set one.
+        let bg = NSColor(hex: theme.background ?? "#282c34") ?? .black
+        let fg = NSColor(hex: theme.foreground ?? "#ffffff") ?? .white
+        isDark = theme.isDark
+        terminalBackground = bg
+        if isDark {
+            panel = bg.blended(withFraction: 0.22, of: .black) ?? bg
+            chrome = bg.blended(withFraction: 0.38, of: .black) ?? bg
+            separator = bg.blended(withFraction: 0.55, of: .black) ?? bg
+            selection = bg.blended(withFraction: 0.18, of: .white) ?? bg
+            hover = bg.blended(withFraction: 0.08, of: .white) ?? bg
+        } else {
+            panel = bg.blended(withFraction: 0.03, of: .black) ?? bg
+            chrome = bg.blended(withFraction: 0.08, of: .black) ?? bg
+            separator = bg.blended(withFraction: 0.18, of: .black) ?? bg
+            selection = bg.blended(withFraction: 0.14, of: .black) ?? bg
+            hover = bg.blended(withFraction: 0.06, of: .black) ?? bg
+        }
+        text = fg.blended(withFraction: 0.12, of: bg) ?? fg
+        secondaryText = fg.blended(withFraction: 0.45, of: bg) ?? fg
+        accent = NSColor(hex: theme.palette.count > 4 ? theme.palette[4] : "#61afef") ?? .systemBlue
+    }
+
+    var appearance: NSAppearance? { NSAppearance(named: isDark ? .darkAqua : .aqua) }
+}
+
+@MainActor
+enum Fonts {
+    static let ui = NSFont.systemFont(ofSize: 12)
+    static let uiSmall = NSFont.systemFont(ofSize: 11)
+    static let header = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    static let mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    static let monoDigits = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+}
+
+extension NSColor {
+    convenience init?(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        self.init(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255,
+                  blue: CGFloat(v & 0xff) / 255, alpha: 1)
+    }
+}
+
+/// A layer-backed view with a solid palette colour.
+@MainActor
+class SolidView: NSView {
+    var color: (Palette) -> NSColor = { $0.panel } { didSet { needsDisplay = true } }
+    private var observer: NSObjectProtocol?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        observer = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.paletteChanged() }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = color(Palette.current).cgColor }
+
+    /// Subclasses refresh text colours here.
+    func paletteChanged() { needsDisplay = true }
+}
+
+/// Flat selection/hover for table rows.
+@MainActor
+final class FlatRowView: NSTableRowView {
+    var isHovered = false { didSet { if oldValue != isHovered { needsDisplay = true } } }
+    private var tracking: NSTrackingArea?
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        Palette.current.selection.setFill()
+        bounds.fill()
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        if isHovered && !isSelected {
+            Palette.current.hover.setFill()
+            bounds.fill()
+        }
+    }
+
+    override var isEmphasized: Bool { get { false } set {} }
+
+    override func updateTrackingAreas() {
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        addTrackingArea(t)
+        tracking = t
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+}
+
+/// "文件" / "会话" header strip with trailing icon buttons.
+@MainActor
+final class PanelHeader: SolidView {
+    private let label = NSTextField(labelWithString: "")
+    let buttons: NSStackView
+
+    init(title: String, buttons: [NSButton]) {
+        self.buttons = NSStackView(views: buttons)
+        super.init(frame: .zero)
+        color = { $0.chrome }
+        label.stringValue = title
+        label.font = Fonts.header
+        self.buttons.spacing = 2
+        for v in [label, self.buttons] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 26),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            self.buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            self.buttons.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        paletteChanged()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func paletteChanged() {
+        super.paletteChanged()
+        label.textColor = Palette.current.secondaryText
+        for case let b as NSButton in buttons.views { b.contentTintColor = Palette.current.secondaryText }
+    }
+
+    static func iconButton(_ symbol: String, _ tip: String, target: AnyObject?, action: Selector?) -> NSButton {
+        let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?.withSymbolConfiguration(config) ?? NSImage()
+        let b = NSButton(image: image, target: target, action: action)
+        b.isBordered = false
+        b.bezelStyle = .regularSquare
+        b.imagePosition = .imageOnly
+        b.toolTip = tip
+        b.contentTintColor = Palette.current.secondaryText
+        b.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        return b
+    }
+}
+
+/// 1-pt line in the separator colour.
+@MainActor
+final class SeparatorLine: SolidView {
+    init(vertical: Bool) {
+        super.init(frame: .zero)
+        color = { $0.separator }
+        translatesAutoresizingMaskIntoConstraints = false
+        (vertical ? widthAnchor : heightAnchor).constraint(equalToConstant: 1).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+}

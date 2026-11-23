@@ -4,7 +4,7 @@ import SessionCore
 /// Bottom of the file sidebar: one row per transfer with progress, speed and cancel
 /// (technical-design.md §6.3 队列 UI). Collapses to a header line when idle.
 @MainActor
-final class TransferPanelView: NSView {
+final class TransferPanelView: SolidView {
     var onCancel: ((TransferJob) -> Void)?
     var onClear: (() -> Void)?
     var onReveal: ((URL) -> Void)?
@@ -17,12 +17,10 @@ final class TransferPanelView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
+        color = { $0.chrome }
 
-        let separator = NSBox()
-        separator.boxType = .separator
-        header.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
-        header.textColor = .secondaryLabelColor
+        let separator = SeparatorLine(vertical: false)
+        header.font = Fonts.header
         clearButton.controlSize = .small
         clearButton.bezelStyle = .inline
         clearButton.target = self
@@ -43,13 +41,13 @@ final class TransferPanelView: NSView {
 
         for v in [separator, top, scroll, rowsStack, doc] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
         addSubview(separator); addSubview(top); addSubview(scroll)
-        heightConstraint = heightAnchor.constraint(equalToConstant: 30)
+        heightConstraint = heightAnchor.constraint(equalToConstant: 26)
         NSLayoutConstraint.activate([
             heightConstraint,
             separator.topAnchor.constraint(equalTo: topAnchor),
             separator.leadingAnchor.constraint(equalTo: leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-            top.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
+            top.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 4),
             top.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             top.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 4),
@@ -65,9 +63,16 @@ final class TransferPanelView: NSView {
             rowsStack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -6),
         ])
         update(jobs: [])
+        paletteChanged()
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func paletteChanged() {
+        super.paletteChanged()
+        header.textColor = Palette.current.secondaryText
+        rows.values.forEach { $0.refresh() }
+    }
 
     func update(jobs: [TransferJob]) {
         let ids = Set(jobs.map(\.id))
@@ -91,7 +96,7 @@ final class TransferPanelView: NSView {
         header.stringValue = jobs.isEmpty ? "传输：无" : active > 0 ? "传输：\(active) 个进行中" : "传输：已全部完成"
         clearButton.isHidden = jobs.allSatisfy { !$0.state.isFinished }
         let visibleRows = min(jobs.count, 4)
-        heightConstraint.constant = jobs.isEmpty ? 30 : CGFloat(36 + visibleRows * 46)
+        heightConstraint.constant = jobs.isEmpty ? 26 : CGFloat(32 + visibleRows * 44)
     }
 
     @objc private func clear() { onClear?() }
@@ -116,9 +121,8 @@ final class TransferRowView: NSView {
         self.job = job
         super.init(frame: .zero)
         title.lineBreakMode = .byTruncatingMiddle
-        title.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        detail.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize - 1, weight: .regular)
-        detail.textColor = .secondaryLabelColor
+        title.font = Fonts.uiSmall
+        detail.font = Fonts.monoDigits
         detail.lineBreakMode = .byTruncatingTail
         bar.style = .bar
         bar.controlSize = .small
@@ -175,7 +179,9 @@ final class TransferRowView: NSView {
         case .failed(let why): detail.stringValue = "失败：\(why)"
         case .cancelled: detail.stringValue = "已取消"
         }
-        detail.textColor = if case .failed = job.state { .systemRed } else { .secondaryLabelColor }
+        title.textColor = Palette.current.text
+        detail.textColor = if case .failed = job.state { .systemRed } else { Palette.current.secondaryText }
+        action.contentTintColor = Palette.current.secondaryText
         detail.toolTip = detail.stringValue
 
         let finished = job.state.isFinished

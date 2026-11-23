@@ -1,0 +1,278 @@
+import AppKit
+import SessionCore
+import SSHControl
+import TerminalEngine
+
+/// Tab strip + the selected session + status bar. With no tabs the window stays open on
+/// the new-session page (author: closing the last session must not leave the app windowless).
+@MainActor
+final class CenterViewController: NSViewController {
+    /// Active tab's host changed (nil = no tab).
+    var onActiveTargetChanged: ((SSHTarget?) -> Void)?
+    var onTitleChanged: ((String) -> Void)?
+    var onShowSessions: (() -> Void)?
+
+    private(set) var sessions: [SessionViewController] = []
+    private(set) var activeID: UUID?
+    private let tabBar = TabBarView()
+    private let container = SolidView()
+    private let status = StatusBarView()
+    private let emptyPage = NewSessionPage()
+    private var transferObserver: SFTPService?
+
+    var active: SessionViewController? { sessions.first { $0.id == activeID } }
+
+    override func loadView() {
+        let v = NSView()
+        container.color = { $0.terminalBackground }
+        for sub in [tabBar, container, status] as [NSView] {
+            sub.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(sub)
+        }
+        emptyPage.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(emptyPage)
+        NSLayoutConstraint.activate([
+            tabBar.topAnchor.constraint(equalTo: v.topAnchor),
+            tabBar.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            tabBar.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            container.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            container.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            container.bottomAnchor.constraint(equalTo: status.topAnchor),
+            status.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            status.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            status.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            emptyPage.topAnchor.constraint(equalTo: container.topAnchor),
+            emptyPage.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            emptyPage.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            emptyPage.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+        ])
+        view = v
+        tabBar.onSelect = { [weak self] id in self?.select(id) }
+        tabBar.onClose = { [weak self] id in self?.closeTab(id) }
+        tabBar.onNew = { [weak self] in self?.newTabForCurrentHost() }
+        tabBar.onMove = { [weak self] id, to in self?.move(id, to: to) }
+        emptyPage.onShowSessions = { [weak self] in self?.onShowSessions?() }
+        refresh()
+    }
+
+    // MARK: Tabs
+
+    @discardableResult
+    func openTab(_ target: SSHTarget, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
+        let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title)
+        addChild(s)
+        let v = s.view
+        v.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(v)
+        NSLayoutConstraint.activate([
+            v.topAnchor.constraint(equalTo: container.topAnchor),
+            v.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            v.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            v.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+        ])
+        v.isHidden = true
+        let id = s.id
+        s.onChange = { [weak self] in self?.refresh() }
+        s.onCloseTab = { [weak self] in self?.closeTab(id) }
+        s.onNewTab = { [weak self] in self?.newTabForCurrentHost() }
+        s.onNewWindow = { (NSApp.delegate as? AppDelegate)?.newWindow(nil) }
+        s.onGotoTab = { [weak self] t in self?.goto(t) }
+        if let i = sessions.firstIndex(where: { $0.id == activeID }) {
+            sessions.insert(s, at: i + 1)
+        } else {
+            sessions.append(s)
+        }
+        select(id)
+        s.start()
+        return s
+    }
+
+    func newTabForCurrentHost() {
+        if let t = active?.target { openTab(t) } else { onShowSessions?() }
+    }
+
+    func select(_ id: UUID) {
+        guard sessions.contains(where: { $0.id == id }) else { return }
+        let changed = activeID != id
+        activeID = id
+        for s in sessions { s.setActive(s.id == id) }
+        if changed { onActiveTargetChanged?(active?.target) }
+        refresh()
+    }
+
+    func closeTab(_ id: UUID? = nil) {
+        guard let id = id ?? activeID, let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let s = sessions.remove(at: i)
+        s.closeSession()
+        s.view.removeFromSuperview()
+        s.removeFromParent()
+        if activeID == id {
+            activeID = nil
+            if !sessions.isEmpty {
+                select(sessions[min(i, sessions.count - 1)].id)
+            } else {
+                onActiveTargetChanged?(nil)
+            }
+        }
+        refresh()
+    }
+
+    func closeAll() {
+        for s in sessions { s.closeSession() }
+    }
+
+    private func move(_ id: UUID, to: Int) {
+        guard let from = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let s = sessions.remove(at: from)
+        sessions.insert(s, at: min(to, sessions.count))
+        refresh()
+    }
+
+    func goto(_ t: TabTarget) {
+        guard !sessions.isEmpty else { return }
+        let i = sessions.firstIndex { $0.id == activeID } ?? 0
+        let n = sessions.count
+        switch t {
+        case .previous: select(sessions[(i - 1 + n) % n].id)
+        case .next: select(sessions[(i + 1) % n].id)
+        case .last: select(sessions[n - 1].id)
+        case .index(let k): if k >= 1 && k <= n { select(sessions[k - 1].id) }
+        }
+    }
+
+    // MARK: Display
+
+    func refresh() {
+        emptyPage.isHidden = !sessions.isEmpty
+        tabBar.update(items: sessions.map {
+            .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.target.value, connected: $0.isConnected)
+        }, selected: activeID)
+        if let a = active {
+            status.update(left: "\(a.target.value)  ·  \(a.summary ?? "")  ·  \(a.stateText)", connected: a.isConnected)
+            onTitleChanged?(a.tabTitle)
+        } else {
+            status.update(left: "未连接", connected: nil)
+            onTitleChanged?("carTerm")
+        }
+        updateTransferSummary()
+    }
+
+    /// Transfer activity of the active host, shown at the right of the status bar.
+    func updateTransferSummary() {
+        guard let t = active?.target else { status.updateRight(""); return }
+        let q = AppContext.shared.registry.sftp(for: t).queue
+        let running = q.activeJobs
+        if running.isEmpty { status.updateRight(""); return }
+        let speed = running.reduce(0) { $0 + $1.bytesPerSecond }
+        let f = ByteCountFormatter()
+        status.updateRight("传输 \(running.count) 个 · \(f.string(fromByteCount: Int64(speed)))/s")
+    }
+
+    func focusActive() { active?.focus() }
+}
+
+/// Bottom status line: connection dot + host, transfer summary on the right.
+@MainActor
+final class StatusBarView: SolidView {
+    private let dot = NSView()
+    private let left = NSTextField(labelWithString: "")
+    private let right = NSTextField(labelWithString: "")
+    private var connected: Bool?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        color = { $0.chrome }
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 3
+        for l in [left, right] {
+            l.font = Fonts.uiSmall
+            l.lineBreakMode = .byTruncatingTail
+        }
+        left.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let top = SeparatorLine(vertical: false)
+        for v in [top, dot, left, right] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 22),
+            top.topAnchor.constraint(equalTo: topAnchor),
+            top.leadingAnchor.constraint(equalTo: leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: trailingAnchor),
+            dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
+            dot.widthAnchor.constraint(equalToConstant: 6),
+            dot.heightAnchor.constraint(equalToConstant: 6),
+            left.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
+            left.centerYAnchor.constraint(equalTo: centerYAnchor),
+            left.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -12),
+            right.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            right.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        paletteChanged()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    func update(left text: String, connected c: Bool?) {
+        left.stringValue = text
+        connected = c
+        paletteChanged()
+    }
+
+    func updateRight(_ text: String) { right.stringValue = text }
+
+    override func paletteChanged() {
+        super.paletteChanged()
+        let p = Palette.current
+        left.textColor = p.secondaryText
+        right.textColor = p.secondaryText
+        dot.layer?.backgroundColor = switch connected {
+        case true?: NSColor.systemGreen.cgColor
+        case false?: NSColor.systemOrange.cgColor
+        case nil: p.secondaryText.withAlphaComponent(0.5).cgColor
+        }
+    }
+}
+
+/// Shown when the window has no tabs.
+@MainActor
+final class NewSessionPage: SolidView {
+    var onShowSessions: (() -> Void)?
+    private let title = NSTextField(labelWithString: "新建会话")
+    private let hint = NSTextField(labelWithString: "在右侧「会话」列表中双击主机，或选中后按回车")
+    private let shortcut = NSTextField(labelWithString: "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌥⌘F / ⌥⌘S 显示或隐藏两侧面板")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        color = { $0.terminalBackground }
+        title.font = .systemFont(ofSize: 18, weight: .semibold)
+        hint.font = Fonts.ui
+        shortcut.font = Fonts.uiSmall
+        let button = NSButton(title: "选择主机", target: self, action: #selector(show))
+        button.controlSize = .small
+        let stack = NSStackView(views: [title, hint, button, shortcut])
+        stack.orientation = .vertical
+        stack.spacing = 10
+        stack.setCustomSpacing(18, after: button)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -30),
+        ])
+        paletteChanged()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func paletteChanged() {
+        super.paletteChanged()
+        title.textColor = Palette.current.text
+        hint.textColor = Palette.current.secondaryText
+        shortcut.textColor = Palette.current.secondaryText
+    }
+
+    @objc private func show() { onShowSessions?() }
+}

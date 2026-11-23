@@ -58,6 +58,15 @@ public final class TerminalSurface {
         surfaceView.window?.makeFirstResponder(surfaceView)
     }
 
+    /// Inactive tabs are hidden: libghostty stops rendering them.
+    public var isHidden: Bool {
+        get { surfaceView.hiddenByHost }
+        set {
+            surfaceView.isHidden = newValue
+            surfaceView.hiddenByHost = newValue
+        }
+    }
+
     /// Bracketed paste (not typing).
     public func paste(_ text: String) {
         surfaceView.pasteText(text)

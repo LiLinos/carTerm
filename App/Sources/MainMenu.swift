@@ -28,11 +28,14 @@ enum MainMenu {
         shell.addItem(withTitle: "新建窗口", action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
         shell.addItem(withTitle: "新建标签页", action: #selector(AppDelegate.newTab(_:)), keyEquivalent: "t")
         shell.addItem(.separator())
-        shell.addItem(withTitle: "重新连接", action: #selector(TerminalWindowController.reconnect(_:)), keyEquivalent: "r")
+        shell.addItem(withTitle: "连接到主机…", action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
+        shell.addItem(withTitle: "重新连接", action: #selector(MainWindowController.reconnect(_:)), keyEquivalent: "r")
             .keyEquivalentModifierMask = [.command, .shift]
-        shell.addItem(withTitle: "会话设置…", action: #selector(TerminalWindowController.editSessionSettings(_:)), keyEquivalent: "")
+        shell.addItem(withTitle: "会话设置…", action: #selector(MainWindowController.editSessionSettings(_:)), keyEquivalent: "")
         shell.addItem(.separator())
-        shell.addItem(withTitle: "关闭标签页", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        shell.addItem(withTitle: "关闭标签页", action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
+        shell.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+            .keyEquivalentModifierMask = [.command, .shift]
 
         let edit = submenu(main, "编辑")
         edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -40,12 +43,11 @@ enum MainMenu {
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
         let view = submenu(main, "显示")
-        view.addItem(withTitle: "显示/隐藏侧边栏", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
-            .keyEquivalentModifierMask = [.command, .control]
-        view.addItem(withTitle: "显示/隐藏文件侧边栏", action: #selector(TerminalWindowController.toggleFileSidebar(_:)), keyEquivalent: "f")
+        view.addItem(withTitle: "显示/隐藏文件面板", action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "f")
+            .keyEquivalentModifierMask = [.command, .option]
+        view.addItem(withTitle: "显示/隐藏会话面板", action: #selector(MainWindowController.toggleSessionsPanel(_:)), keyEquivalent: "s")
             .keyEquivalentModifierMask = [.command, .option]
         view.addItem(.separator())
-        view.addItem(withTitle: "显示标签页栏", action: #selector(NSWindow.toggleTabBar(_:)), keyEquivalent: "")
         view.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .control]
 
@@ -53,9 +55,8 @@ enum MainMenu {
         window.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         window.addItem(.separator())
-        window.addItem(withTitle: "显示上一个标签页", action: #selector(NSWindow.selectPreviousTab(_:)), keyEquivalent: "{")
-        window.addItem(withTitle: "显示下一个标签页", action: #selector(NSWindow.selectNextTab(_:)), keyEquivalent: "}")
-        window.addItem(withTitle: "合并所有窗口", action: #selector(NSWindow.mergeAllWindows(_:)), keyEquivalent: "")
+        window.addItem(withTitle: "显示上一个标签页", action: #selector(MainWindowController.selectPreviousTab(_:)), keyEquivalent: "{")
+        window.addItem(withTitle: "显示下一个标签页", action: #selector(MainWindowController.selectNextTab(_:)), keyEquivalent: "}")
         window.addItem(.separator())
         window.addItem(withTitle: "前置全部窗口", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window

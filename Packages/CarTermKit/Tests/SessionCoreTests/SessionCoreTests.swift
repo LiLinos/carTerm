@@ -20,6 +20,13 @@ import Testing
         #expect(s.preferences == p)
     }
 
+    @Test func olderStoredPreferencesGetNewDefaults() throws {
+        let old = #"{"fontSize":15,"themeID":"dracula","optionAsAlt":"left","closeTabOnCleanExit":false}"#
+        let p = try JSONDecoder().decode(AppPreferences.self, from: Data(old.utf8))
+        #expect(p.fontSize == 15 && p.themeID == "dracula" && !p.closeTabOnCleanExit)
+        #expect(p.copyOnSelect && p.rightClickPaste)
+    }
+
     @Test func hostSettingsPerAlias() {
         let s = store()
         #expect(s.hostSettings(for: "a") == HostSettings())
@@ -90,5 +97,28 @@ import Testing
         #expect(r.tabClosed(t) == 1)
         #expect(r.tabClosed(t) == 0)
         #expect(await r.effectiveConfig(for: t)?.summary == "u@h.example:2200")
+    }
+}
+
+@Suite struct RemoteEditorTests {
+    /// Runs the command with /bin/sh as the remote shell and a fake editor that echoes its
+    /// argument, for paths with spaces, quotes and $.
+    @Test(arguments: ["/tmp/a b.txt", "/tmp/it's $HOME `x`.txt", "/tmp/中文.md"])
+    func passesPathVerbatim(path: String) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ed-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let editor = dir.appendingPathComponent("fake editor").path
+        try "#!/bin/sh\nprintf %s \"$1\"\n".write(toFile: editor, atomically: true, encoding: .utf8)
+        chmod(editor, 0o755)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", RemoteEditor.command(for: path)]
+        p.environment = ["SHELL": "/bin/sh", "EDITOR": editor, "HOME": dir.path, "ENV": "", "PATH": "/usr/bin:/bin"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        try p.run(); p.waitUntilExit()
+        let got = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(got == path)
     }
 }

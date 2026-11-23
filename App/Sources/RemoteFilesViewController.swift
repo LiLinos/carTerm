@@ -22,11 +22,14 @@ final class RemoteNode {
     var isDirectory: Bool { attrs.isDirectory || (linkTarget?.isDirectory ?? false) }
 }
 
-/// Right sidebar: remote file browser (technical-design.md §6.4) plus the transfer panel.
+/// Left panel: remote file browser (technical-design.md §6.4) plus the transfer panel.
+/// Double-click / Return on a file opens it in the remote editor in a new tab.
 @MainActor
 final class RemoteFilesViewController: NSViewController {
-    /// Types into the owning tab's terminal (for "cd here").
+    /// Types into the active tab's terminal (for "cd here").
     var typeInTerminal: ((String) -> Void)?
+    /// Opens a remote file in `$EDITOR` in a new tab.
+    var onEditFile: ((String) -> Void)?
 
     private(set) var service: SFTPService?
     private var stateObserver: UUID?
@@ -34,11 +37,12 @@ final class RemoteFilesViewController: NSViewController {
     private var roots: [RemoteNode] = []
     private var loadTask: Task<Void, Never>?
 
-    private let outline = NSOutlineView()
+    private let outline = KeyOutlineView()
     private let pathField = NSTextField()
     private let status = NSTextField(labelWithString: "")
     private let transfers = TransferPanelView()
     private var buttons: [NSButton] = []
+    private var paletteObserver: NSObjectProtocol?
     private lazy var promiseDelegate = FilePromiseDelegate(owner: self)
 
     private static let sizeFormatter: ByteCountFormatter = {
@@ -60,51 +64,49 @@ final class RemoteFilesViewController: NSViewController {
     // MARK: View
 
     override func loadView() {
-        let v = NSView()
-        v.widthAnchor.constraint(greaterThanOrEqualToConstant: 260).isActive = true
+        let v = SolidView()
+        v.color = { $0.panel }
+        v.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
 
         func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
-            let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(),
-                             target: self, action: action)
-            b.bezelStyle = .texturedRounded
-            b.isBordered = false
-            b.toolTip = tip
+            let b = PanelHeader.iconButton(symbol, tip, target: self, action: action)
             buttons.append(b)
             return b
         }
-        let bar = NSStackView(views: [
-            button("arrow.up", "上级目录", #selector(goUp)),
+        let header = PanelHeader(title: "文件", buttons: [
+            button("arrow.up", "上级目录（⌫）", #selector(goUp)),
             button("house", "主目录", #selector(goHome)),
-            button("arrow.clockwise", "刷新", #selector(refresh)),
-            NSView(),
+            button("arrow.clockwise", "刷新（F5）", #selector(refresh)),
             button("folder.badge.plus", "新建文件夹", #selector(newFolder)),
-            button("square.and.arrow.up", "上传…", #selector(uploadChoose)),
+            button("arrow.up.doc", "上传…", #selector(uploadChoose)),
+            button("arrow.down.doc", "下载选中项到“下载”文件夹", #selector(downloadToDownloads)),
         ])
-        bar.spacing = 4
-        (bar.views[3]).setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         pathField.placeholderString = "远端路径"
         pathField.lineBreakMode = .byTruncatingHead
         pathField.target = self
         pathField.action = #selector(pathEntered)
-        pathField.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        pathField.font = Fonts.mono
+        pathField.controlSize = .small
+        pathField.isBordered = false
+        pathField.drawsBackground = true
+        pathField.focusRingType = .none
 
-        // Permissions live in the name tooltip; three columns fit the default sidebar width.
-        let columns: [(String, String, CGFloat)] = [
-            ("name", "名称", 160), ("size", "大小", 58), ("mtime", "修改时间", 86),
-        ]
-        for (id, title, width) in columns {
+        // No header row: size and date are dimmed and right-aligned; permissions in tooltips.
+        let columns: [(String, CGFloat)] = [("name", 160), ("size", 58), ("mtime", 86)]
+        for (id, width) in columns {
             let c = NSTableColumn(identifier: .init(id))
-            c.title = title
             c.width = width
             c.minWidth = 40
-            if id == "name" { c.resizingMask = .autoresizingMask }
             outline.addTableColumn(c)
             if id == "name" { outline.outlineTableColumn = c }
         }
-        outline.style = .inset
-        outline.usesAlternatingRowBackgroundColors = false
-        outline.rowHeight = 22
+        outline.headerView = nil
+        outline.style = .plain
+        outline.backgroundColor = .clear
+        outline.rowHeight = 21
+        outline.intercellSpacing = NSSize(width: 4, height: 0)
+        outline.indentationPerLevel = 12
         outline.allowsMultipleSelection = true
         outline.dataSource = self
         outline.delegate = self
@@ -115,14 +117,16 @@ final class RemoteFilesViewController: NSViewController {
         outline.setDraggingSourceOperationMask(.copy, forLocal: false)
         outline.setDraggingSourceOperationMask([], forLocal: true)
         outline.columnAutoresizingStyle = .noColumnAutoresizing
+        outline.onKey = { [weak self] e in self?.key(e) ?? false }
 
         let scroll = NSScrollView()
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
 
-        status.textColor = .secondaryLabelColor
+        status.font = Fonts.ui
         status.alignment = .center
         status.lineBreakMode = .byWordWrapping
         status.maximumNumberOfLines = 4
@@ -131,18 +135,22 @@ final class RemoteFilesViewController: NSViewController {
         transfers.onClear = { [weak self] in self?.service?.queue.clearFinished() }
         transfers.onReveal = { url in NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
-        for sub in [bar, pathField, scroll, status, transfers] as [NSView] {
+        let pathSep = SeparatorLine(vertical: false)
+        for sub in [header, pathField, pathSep, scroll, status, transfers] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 6),
-            bar.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
-            bar.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
-            pathField.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 6),
+            header.topAnchor.constraint(equalTo: v.topAnchor),
+            header.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            pathField.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
             pathField.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
             pathField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
-            scroll.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 6),
+            pathSep.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 4),
+            pathSep.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            pathSep.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: pathSep.bottomAnchor, constant: 2),
             scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: transfers.topAnchor),
@@ -154,7 +162,19 @@ final class RemoteFilesViewController: NSViewController {
             transfers.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
         view = v
+        paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyPalette() }
+        }
+        applyPalette()
         apply(state: .idle)
+    }
+
+    private func applyPalette() {
+        let p = Palette.current
+        pathField.backgroundColor = p.panel
+        pathField.textColor = p.text
+        status.textColor = p.secondaryText
+        outline.reloadData()
     }
 
     /// The name column takes whatever the fixed columns leave.
@@ -163,8 +183,7 @@ final class RemoteFilesViewController: NSViewController {
         guard let clip = outline.enclosingScrollView?.contentView, outline.tableColumns.count > 1 else { return }
         let fixed = outline.tableColumns.dropFirst().reduce(CGFloat(0)) { $0 + $1.width }
             + CGFloat(outline.numberOfColumns + 1) * outline.intercellSpacing.width
-        // The .inset style pads rows on both sides; keep that space free.
-        let w = max(100, clip.bounds.width - fixed - 26)
+        let w = max(100, clip.bounds.width - fixed - outline.indentationPerLevel - 4)
         if abs(outline.tableColumns[0].width - w) > 0.5 { outline.tableColumns[0].width = w }
     }
 
@@ -286,10 +305,49 @@ final class RemoteFilesViewController: NSViewController {
 
     @objc private func doubleClicked() {
         guard let node = outline.item(atRow: outline.clickedRow) as? RemoteNode else { return }
-        if node.isDirectory {
-            navigate(to: node.path)
-        } else {
-            download([node], to: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0], reveal: true)
+        open(node)
+    }
+
+    /// Directories navigate; files open in the remote editor in a new tab.
+    private func open(_ node: RemoteNode) {
+        if node.isDirectory { navigate(to: node.path) } else { onEditFile?(node.path) }
+    }
+
+    @objc private func editSelected() {
+        for n in selectedNodes where !n.isDirectory { onEditFile?(n.path) }
+    }
+
+    @objc private func downloadToDownloads() {
+        let nodes = selectedNodes
+        guard !nodes.isEmpty else { NSSound.beep(); return }
+        download(nodes, to: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0], reveal: nodes.count == 1)
+    }
+
+    // MARK: Keyboard (panel navigation without the mouse)
+
+    private func key(_ e: NSEvent) -> Bool {
+        let cmd = e.modifierFlags.contains(.command)
+        switch e.keyCode {
+        case 36, 76: // Return / Enter: open
+            if let n = selectedNodes.first { open(n) }
+            return true
+        case 125 where cmd: // Cmd+Down: open
+            if let n = selectedNodes.first { open(n) }
+            return true
+        case 126 where cmd, 51 where !cmd: // Cmd+Up, Backspace: parent
+            goUp()
+            return true
+        case 117, 51 where cmd: // Forward Delete, Cmd+Backspace: delete
+            deleteSelected()
+            return true
+        case 120: // F2: rename
+            renameSelected()
+            return true
+        case 96: // F5: refresh
+            refresh()
+            return true
+        default:
+            return false
         }
     }
 
@@ -511,10 +569,14 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         return false
     }
 
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? { FlatRowView() }
+
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let n = item as? RemoteNode, let col = tableColumn?.identifier.rawValue else { return nil }
         let id = NSUserInterfaceItemIdentifier("cell-\(col)")
         let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? makeCell(id, withIcon: col == "name")
+        let p = Palette.current
+        cell.textField?.textColor = col == "name" ? p.text : p.secondaryText
         switch col {
         case "name":
             cell.textField?.stringValue = n.name
@@ -534,6 +596,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         let c = NSTableCellView()
         c.identifier = id
         let text = NSTextField(labelWithString: "")
+        text.font = Fonts.ui
         text.lineBreakMode = .byTruncatingMiddle
         text.translatesAutoresizingMaskIntoConstraints = false
         text.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -553,8 +616,8 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
                 text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
             ])
         } else {
-            text.textColor = .secondaryLabelColor
-            text.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            text.font = Fonts.monoDigits
+            text.alignment = .right
             text.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 2).isActive = true
         }
         NSLayoutConstraint.activate([
@@ -638,18 +701,23 @@ extension RemoteFilesViewController: NSMenuDelegate {
         guard service?.state == .ready else { return }
         let sel = selectedNodes
         func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
+        if sel.contains(where: { !$0.isDirectory }) {
+            add("用编辑器打开（新标签页）", #selector(editSelected))
+            menu.addItem(.separator())
+        }
         if !sel.isEmpty {
-            add(sel.count == 1 ? "下载…" : "下载 \(sel.count) 个项目…", #selector(downloadSelected))
+            add(sel.count == 1 ? "下载到“下载”文件夹" : "下载 \(sel.count) 个项目到“下载”文件夹", #selector(downloadToDownloads))
+            add("下载到…", #selector(downloadSelected))
         }
         add("上传到此处…", #selector(uploadChoose))
         add("新建文件夹…", #selector(newFolder))
-        if sel.count == 1 { add("重命名…", #selector(renameSelected)) }
+        if sel.count == 1 { add("重命名…（F2）", #selector(renameSelected)) }
         menu.addItem(.separator())
         if !sel.isEmpty { add("拷贝路径", #selector(copyPath)) }
         add("在终端中 cd 到此处", #selector(cdHere))
         if !sel.isEmpty {
             menu.addItem(.separator())
-            add("删除…", #selector(deleteSelected))
+            add("删除…（⌦）", #selector(deleteSelected))
         }
     }
 }

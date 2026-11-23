@@ -135,12 +135,18 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             MainActor.assumeIsolated { self?.windowDidChangeScreen() }
         })
         observers.append(nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let surface = self.surface, let w = self.window else { return }
-                ghostty_surface_set_occlusion(surface, w.occlusionState.contains(.visible))
-            }
+            MainActor.assumeIsolated { self?.updateOcclusion() }
         })
         windowDidChangeScreen()
+    }
+
+    /// Hidden by the host (an inactive tab): stop rendering even if the window is visible.
+    var hiddenByHost = false { didSet { updateOcclusion() } }
+
+    func updateOcclusion() {
+        guard let surface else { return }
+        let windowVisible = window?.occlusionState.contains(.visible) ?? false
+        ghostty_surface_set_occlusion(surface, windowVisible && !hiddenByHost)
     }
 
     private func windowDidChangeScreen() {

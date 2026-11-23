@@ -30,6 +30,7 @@ final class AppContext {
         // Exit-status files from a previous run (a closing tab's wrapper may write late).
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory
             .appendingPathComponent("carTerm-exit", isDirectory: true))
+        Palette.update(theme: TerminalTheme.named(settings.preferences.themeID))
         TerminalEngine.shared.start(config: terminalConfig(settings.preferences))
     }
 
@@ -38,12 +39,15 @@ final class AppContext {
             fontFamily: p.fontFamily,
             fontSize: p.fontSize,
             theme: TerminalTheme.named(p.themeID),
-            optionAsAlt: TerminalConfig.OptionAsAlt(rawValue: p.optionAsAlt) ?? .off)
+            optionAsAlt: TerminalConfig.OptionAsAlt(rawValue: p.optionAsAlt) ?? .off,
+            copyOnSelect: p.copyOnSelect,
+            rightClickPaste: p.rightClickPaste)
     }
 
     func updatePreferences(_ p: AppPreferences) {
         settings.preferences = p
         TerminalEngine.shared.apply(config: terminalConfig(p))
+        Palette.update(theme: TerminalTheme.named(p.themeID))
     }
 
     func hostAliases() -> [String] {

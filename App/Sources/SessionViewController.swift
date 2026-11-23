@@ -3,47 +3,72 @@ import SessionCore
 import SSHControl
 import TerminalEngine
 
-/// The content of one tab: a placeholder until connected, then the terminal, plus a
-/// reconnect bar after the ssh exits (technical-design.md §3.4 断线).
+/// One tab: a terminal connected to a host, with a reconnect bar after the ssh exits
+/// (technical-design.md §3.4 断线).
 @MainActor
 final class SessionViewController: NSViewController {
-    var onTitle: ((String) -> Void)?
-    var onSubtitle: ((String) -> Void)?
+    let id = UUID()
+    let target: SSHTarget
+    /// Replaces the host's configured remote command (editor tabs).
+    let remoteCommandOverride: String?
+    /// Fixed title (editor tabs); otherwise the terminal's title.
+    let fixedTitle: String?
+
+    /// Title, connection or exit state changed.
+    var onChange: (() -> Void)?
     var onCloseTab: (() -> Void)?
     var onNewTab: (() -> Void)?
     var onNewWindow: (() -> Void)?
     var onGotoTab: ((TabTarget) -> Void)?
-    var onSidebarFocus: (() -> Void)?
-    var onTargetChanged: ((SSHTarget?) -> Void)?
 
-    private(set) var target: SSHTarget?
+    private(set) var terminalTitle: String?
+    private(set) var connectionState: ConnectionState = .idle
+    private(set) var ended: SessionEnd?
+    private(set) var summary: String?
+    private(set) var pwd: String?
+
     private var surface: TerminalSurface?
     private var eventsTask: Task<Void, Never>?
     private var connection: HostConnection?
     private var observerID: UUID?
-    private var connectionState: ConnectionState = .idle
-    private var ended: SessionEnd?
     private var exitStatusFile: String?
-    private var countedTab = false
-    private var summary: String?
-
-    private let placeholder = PlaceholderView()
     private let bar = ReconnectBar()
 
-    override func loadView() {
-        let v = NSView()
-        v.wantsLayer = true
-        view = v
-        placeholder.translatesAutoresizingMaskIntoConstraints = false
-        v.addSubview(placeholder)
-        NSLayoutConstraint.activate([
-            placeholder.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            placeholder.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            placeholder.topAnchor.constraint(equalTo: v.topAnchor),
-            placeholder.bottomAnchor.constraint(equalTo: v.bottomAnchor),
-        ])
-        placeholder.onChooseHost = { [weak self] in self?.onSidebarFocus?() }
+    init(target: SSHTarget, remoteCommand: String? = nil, title: String? = nil) {
+        self.target = target
+        self.remoteCommandOverride = remoteCommand
+        self.fixedTitle = title
+        super.init(nibName: nil, bundle: nil)
+    }
 
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    var tabTitle: String { fixedTitle ?? terminalTitle.flatMap { $0.isEmpty ? nil : $0 } ?? target.value }
+
+    var isConnected: Bool? {
+        if ended != nil { return false }
+        switch connectionState {
+        case .ready: return true
+        case .disconnected, .failed: return false
+        case .idle, .authenticating: return nil
+        }
+    }
+
+    var stateText: String {
+        if let ended { return ended == .clean ? "已结束" : "已断开" }
+        switch connectionState {
+        case .idle: return "空闲"
+        case .authenticating: return "连接中…"
+        case .ready: return "已连接"
+        case .disconnected: return "已断开"
+        case .failed(let why): return "失败：\(why)"
+        }
+    }
+
+    override func loadView() {
+        let v = SolidView()
+        v.color = { $0.terminalBackground }
+        view = v
         bar.translatesAutoresizingMaskIntoConstraints = false
         bar.isHidden = true
         v.addSubview(bar)
@@ -56,40 +81,36 @@ final class SessionViewController: NSViewController {
         bar.onClose = { [weak self] in self?.onCloseTab?() }
     }
 
-    // MARK: Session lifecycle
+    // MARK: Lifecycle
 
-    func connect(to t: SSHTarget) {
-        closeSession()
-        target = t
+    func start() {
+        _ = view
         let registry = AppContext.shared.registry!
-        registry.tabOpened(t)
-        countedTab = true
-
-        let conn = registry.connection(for: t)
+        registry.tabOpened(target)
+        let conn = registry.connection(for: target)
         connection = conn
-        observerID = conn.observe { [weak self] s in
-            appLog.info("connection \(t.value, privacy: .public): \(String(describing: s), privacy: .public)")
+        observerID = conn.observe { [weak self, target] s in
+            appLog.info("connection \(target.value, privacy: .public): \(String(describing: s), privacy: .public)")
             self?.connectionState = s
-            self?.updateSubtitle()
+            self?.onChange?()
         }
-        Task { [weak self] in
-            let s = await registry.effectiveConfig(for: t)?.summary
+        Task { [weak self, target] in
+            let s = await registry.effectiveConfig(for: target)?.summary
             self?.summary = s
-            self?.updateSubtitle()
+            self?.onChange?()
         }
-        onTitle?(t.value)
-        onTargetChanged?(t)
         startTerminal()
     }
 
     private func startTerminal() {
-        guard let target, let connection else { return }
-        let settings = AppContext.shared.settings.hostSettings(for: target.value)
+        guard let connection else { return }
+        var settings = AppContext.shared.settings.hostSettings(for: target.value)
+        if let remoteCommandOverride { settings.remoteCommand = remoteCommandOverride }
         let statusFile = Self.newExitStatusPath()
         exitStatusFile = statusFile
         let launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
                                     settings: settings, exitStatusFile: statusFile)
-        appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
+        appLog.info("connect \(self.target.value, privacy: .public): \(launch.command, privacy: .public)")
         guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment) else {
             showBar(message: "无法创建终端")
             return
@@ -97,20 +118,20 @@ final class SessionViewController: NSViewController {
         surface = s
         ended = nil
         bar.isHidden = true
-        placeholder.isHidden = true
 
         let tv = s.view
         tv.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tv, positioned: .below, relativeTo: bar)
         NSLayoutConstraint.activate([
-            tv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
             tv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tv.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
             tv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
-        s.focus()
+        s.isHidden = view.isHidden
+        if !view.isHidden { s.focus() }
         connection.send(.terminalStarted)
-        updateSubtitle()
+        onChange?()
 
         eventsTask = Task { [weak self] in
             for await event in s.events {
@@ -120,17 +141,16 @@ final class SessionViewController: NSViewController {
     }
 
     func reconnect() {
-        guard target != nil else { return }
         tearDownSurface()
         startTerminal()
     }
 
+    /// Ends the session for good (tab closing).
     func closeSession() {
         tearDownSurface()
         if let id = observerID { connection?.removeObserver(id) }
         observerID = nil
-        if countedTab, let target { AppContext.shared.registry.tabClosed(target) }
-        countedTab = false
+        if connection != nil { AppContext.shared.registry.tabClosed(target) }
         connection = nil
     }
 
@@ -146,6 +166,21 @@ final class SessionViewController: NSViewController {
         exitStatusFile = nil
     }
 
+    /// Shown/hidden as the selected tab changes; hidden terminals stop rendering.
+    func setActive(_ active: Bool) {
+        view.isHidden = !active
+        surface?.isHidden = !active
+        if active { focus() }
+    }
+
+    func focus() {
+        if !bar.isHidden {
+            view.window?.makeFirstResponder(bar.reconnectButton)
+        } else {
+            surface?.focus()
+        }
+    }
+
     /// Types a command into the live terminal and presses Return.
     func typeInTerminal(_ text: String) {
         guard let surface, ended == nil else { NSSound.beep(); return }
@@ -153,49 +188,44 @@ final class SessionViewController: NSViewController {
         surface.focus()
     }
 
-    func settingsChanged(alias: String) {
-        // Settings apply to the next connection; nothing to do for a live terminal.
-        updateSubtitle()
-    }
-
-    func windowBecameKey() {
-        if let surface, bar.isHidden { surface.focus() }
-    }
-
     // MARK: Terminal events
 
     private func handle(_ event: TerminalEvent) {
         switch event {
         case .titleChanged(let t):
-            onTitle?(t)
-        case .pwdChanged:
-            break // M3: directory follow
+            terminalTitle = t
+            onChange?()
+        case .pwdChanged(let p):
+            if !p.isEmpty { pwd = p } // M3: directory follow
         case .childExited:
             // libghostty's exit code is always 0 on macOS (login(1)); use the wrapper's file.
             let status = exitStatusFile.flatMap(TerminalLaunch.consumeExitStatus(at:))
             let end = SessionEnd(status: status)
-            appLog.info("ssh exited \(self.target?.value ?? "-", privacy: .public) status=\(status.map(String.init) ?? "unknown", privacy: .public)")
+            appLog.info("ssh exited \(self.target.value, privacy: .public) status=\(status.map(String.init) ?? "unknown", privacy: .public)")
             ended = end
             connection?.send(.terminalExited(code: status ?? 255))
-            switch end {
-            case .clean where AppContext.shared.settings.preferences.closeTabOnCleanExit:
+            if end == .clean && AppContext.shared.settings.preferences.closeTabOnCleanExit {
                 onCloseTab?()
                 return
+            }
+            switch end {
             case .clean: showBar(message: "会话已结束")
             case .connectionLost: showBar(message: "连接已断开")
             case .remoteFailure(let s): showBar(message: "远端命令已退出（状态 \(s)）")
             case .unknown: showBar(message: "会话已结束（状态未知）")
             }
-            updateSubtitle()
+            onChange?()
         case .bell:
             NSSound.beep()
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         case .desktopNotification(let title, let body):
-            if !NSApp.isActive || !(view.window?.isKeyWindow ?? false) {
-                NotificationPresenter.shared.post(title: title.isEmpty ? (target?.value ?? "carTerm") : title, body: body)
+            if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
+                NotificationPresenter.shared.post(title: title.isEmpty ? target.value : title, body: body)
             }
-        case .closeRequested, .closeTabRequested, .closeWindowRequested:
+        case .closeRequested, .closeTabRequested:
             onCloseTab?()
+        case .closeWindowRequested:
+            view.window?.performClose(nil)
         case .newTabRequested:
             onNewTab?()
         case .newWindowRequested:
@@ -217,67 +247,17 @@ final class SessionViewController: NSViewController {
     private func showBar(message: String) {
         bar.message = message
         bar.isHidden = false
-        view.window?.makeFirstResponder(bar.reconnectButton)
+        if !view.isHidden { view.window?.makeFirstResponder(bar.reconnectButton) }
     }
-
-    private func updateSubtitle() {
-        guard let target else { onSubtitle?(""); return }
-        var parts = [summary ?? target.value]
-        if let ended {
-            parts.append(ended == .clean ? "已结束" : "已断开")
-        } else {
-            switch connectionState {
-            case .idle: break
-            case .authenticating: parts.append("连接中…")
-            case .ready: parts.append("已连接")
-            case .disconnected: parts.append("已断开")
-            case .failed(let why): parts.append("失败：\(why)")
-            }
-        }
-        if let cmd = AppContext.shared.settings.hostSettings(for: target.value).remoteCommand, !cmd.isEmpty {
-            parts.append(cmd)
-        }
-        onSubtitle?(parts.joined(separator: " · "))
-    }
-}
-
-/// Shown in an empty tab.
-@MainActor
-final class PlaceholderView: NSView {
-    var onChooseHost: (() -> Void)?
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        let title = NSTextField(labelWithString: "选择一台主机开始")
-        title.font = .systemFont(ofSize: 20, weight: .semibold)
-        let hint = NSTextField(labelWithString: "在左侧列表双击或按回车连接；在过滤框输入 user@host 可临时连接")
-        hint.textColor = .secondaryLabelColor
-        let button = NSButton(title: "选择主机", target: self, action: #selector(choose))
-        button.bezelStyle = .rounded
-        let stack = NSStackView(views: [title, hint, button])
-        stack.orientation = .vertical
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 20),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("not supported") }
-
-    @objc private func choose() { onChooseHost?() }
 }
 
 /// Bottom bar after the ssh exits. Takes first responder so keys never reach the dead
 /// surface (which would otherwise ask to close on any key).
 @MainActor
-final class ReconnectBar: NSVisualEffectView {
+final class ReconnectBar: SolidView {
     var onReconnect: (() -> Void)?
     var onClose: (() -> Void)?
-    let reconnectButton = NSButton(title: "重新连接", target: nil, action: nil)
+    let reconnectButton = NSButton(title: "重新连接 ⏎", target: nil, action: nil)
     private let label = NSTextField(labelWithString: "")
 
     var message: String {
@@ -287,32 +267,45 @@ final class ReconnectBar: NSVisualEffectView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        material = .headerView
-        blendingMode = .withinWindow
+        color = { $0.chrome }
         let icon = NSImageView(image: NSImage(systemSymbolName: "bolt.horizontal.circle", accessibilityDescription: nil) ?? NSImage())
         icon.contentTintColor = .systemOrange
+        label.font = Fonts.ui
         reconnectButton.target = self
         reconnectButton.action = #selector(reconnect)
         reconnectButton.keyEquivalent = "\r"
+        reconnectButton.controlSize = .small
         reconnectButton.bezelStyle = .rounded
         let close = NSButton(title: "关闭标签页", target: self, action: #selector(closeTab))
+        close.controlSize = .small
         close.bezelStyle = .rounded
         let spacer = NSView()
         let stack = NSStackView(views: [icon, label, spacer, close, reconnectButton])
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
         stack.translatesAutoresizingMaskIntoConstraints = false
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let top = SeparatorLine(vertical: false)
+        addSubview(top)
         addSubview(stack)
         NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo: topAnchor),
+            top.leadingAnchor.constraint(equalTo: leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.topAnchor.constraint(equalTo: top.bottomAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        paletteChanged()
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func paletteChanged() {
+        super.paletteChanged()
+        label.textColor = Palette.current.text
+    }
 
     @objc private func reconnect() { onReconnect?() }
     @objc private func closeTab() { onClose?() }

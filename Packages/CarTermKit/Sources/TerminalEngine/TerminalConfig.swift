@@ -14,12 +14,19 @@ public struct TerminalConfig: Equatable, Sendable {
     public var fontSize: Double
     public var theme: TerminalTheme
     public var optionAsAlt: OptionAsAlt
+    /// Selecting text copies it to the system clipboard.
+    public var copyOnSelect: Bool
+    /// Right click pastes (otherwise libghostty's selection behaviour, no menu).
+    public var rightClickPaste: Bool
 
-    public init(fontFamily: String? = nil, fontSize: Double = 13, theme: TerminalTheme = .defaultDark, optionAsAlt: OptionAsAlt = .off) {
+    public init(fontFamily: String? = nil, fontSize: Double = 13, theme: TerminalTheme = .defaultDark,
+                optionAsAlt: OptionAsAlt = .off, copyOnSelect: Bool = true, rightClickPaste: Bool = true) {
         self.fontFamily = fontFamily
         self.fontSize = fontSize
         self.theme = theme
         self.optionAsAlt = optionAsAlt
+        self.copyOnSelect = copyOnSelect
+        self.rightClickPaste = rightClickPaste
     }
 
     /// The config file contents. Fixed lines come first; user settings follow.
@@ -38,6 +45,9 @@ public struct TerminalConfig: Equatable, Sendable {
         }
         lines.append("font-size = \(Self.number(fontSize))")
         lines.append("macos-option-as-alt = \(optionAsAlt.rawValue)")
+        // ghostty 1.4: `clipboard` = system clipboard only (no selection clipboard on macOS).
+        lines.append("copy-on-select = \(copyOnSelect ? "clipboard" : "false")")
+        lines.append("right-click-action = \(rightClickPaste ? "paste" : "ignore")")
         lines += theme.configLines
         return lines.joined(separator: "\n") + "\n"
     }
