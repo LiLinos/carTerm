@@ -24,6 +24,8 @@ final class TabBarView: SolidView {
     var onMove: ((UUID, Int) -> Void)?
 
     private(set) var items: [Item] = []
+    /// Room for the traffic lights when the strip is leftmost in the title row.
+    var leadingInset: CGFloat = 0 { didSet { needsLayout = true } }
     private(set) var selected: UUID?
     private var tabViews: [TabView] = []
     private let plus: NSButton
@@ -74,8 +76,8 @@ final class TabBarView: SolidView {
         super.layout()
         let plusWidth: CGFloat = 30
         let n = CGFloat(max(tabViews.count, 1))
-        let w = floor(min(220, max(70, (bounds.width - plusWidth) / n)))
-        var x: CGFloat = 0
+        let w = floor(min(220, max(70, (bounds.width - leadingInset - plusWidth) / n)))
+        var x: CGFloat = leadingInset
         for v in tabViews {
             v.frame = NSRect(x: x, y: 1, width: w, height: bounds.height - 1)
             x += w
@@ -90,6 +92,9 @@ final class TabBarView: SolidView {
     }
 
     @objc private func newTab() { onNew?() }
+
+    /// The strip's empty area is title bar: drag the window, double-click to zoom.
+    override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
     private func dragEnded(_ id: UUID, atX x: CGFloat) {
         guard let from = items.firstIndex(where: { $0.id == id }) else { return }

@@ -1031,6 +1031,25 @@ extension MainWindowController {
             guard let v = w.standardWindowButton(b) else { continue }
             log("\(n): frame-in-window=\(NSStringFromRect(v.convert(v.bounds, to: nil))) superview=\(String(describing: type(of: v.superview!))) superH=\(v.superview!.frame.height)")
         }
+        func frame(_ v: NSView) -> String { NSStringFromRect(v.convert(v.bounds, to: nil)) }
+        func find<T: NSView>(_ t: T.Type, in v: NSView) -> T? {
+            if let x = v as? T { return x }
+            for s in v.subviews { if let f = find(t, in: s) { return f } }
+            return nil
+        }
+        if let h = find(PanelHeader.self, in: filesForTests.view) { log("files header \(frame(h)) inset=\(h.leadingInset)") }
+        if let h = find(PanelHeader.self, in: sessionsForTests.view) { log("sessions header \(frame(h))") }
+        if let t = find(TabBarView.self, in: centerForTests.view) { log("tab bar \(frame(t)) inset=\(t.leadingInset)") }
+        toggleFilesPanel(nil)
+        try? await Task.sleep(for: .milliseconds(300))
+        if let t = find(TabBarView.self, in: centerForTests.view) { log("files hidden: tab bar inset=\(t.leadingInset)") }
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot"), let theme = w.contentView?.superview,
+           let rep = theme.bitmapImageRepForCachingDisplay(in: theme.bounds) {
+            theme.cacheDisplay(in: theme.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot + "-nofiles.png"))
+        }
+        toggleFilesPanel(nil)
+        try? await Task.sleep(for: .milliseconds(300))
         if let theme = w.contentView?.superview, let shot = UserDefaults.standard.string(forKey: "selfTestShot"),
            let rep = theme.bitmapImageRepForCachingDisplay(in: theme.bounds) {
             theme.cacheDisplay(in: theme.bounds, to: rep)

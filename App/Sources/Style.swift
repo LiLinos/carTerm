@@ -220,7 +220,6 @@ final class PanelHeader: SolidView {
         }
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: Self.height),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 0.5),
             self.buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             self.buttons.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 0.5),
@@ -228,13 +227,26 @@ final class PanelHeader: SolidView {
             bottom.trailingAnchor.constraint(equalTo: trailingAnchor),
             bottom.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        labelLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
+        labelLeading?.isActive = true
         paletteChanged()
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    /// Shared with TabBarView.
-    static let height: CGFloat = 30
+    /// Shared with TabBarView. The top row is the window's title bar (fullSizeContentView),
+    /// so it matches the system title bar height; the traffic lights sit in it.
+    static let height: CGFloat = 32
+
+    /// Room for the traffic lights when this header is leftmost in the title row.
+    var leadingInset: CGFloat = 0 {
+        didSet { labelLeading?.constant = 10 + leadingInset; needsLayout = true }
+    }
+    private var labelLeading: NSLayoutConstraint?
+
+    // Empty header space behaves like a title bar: drag moves the window, double-click
+    // zooms or minimises per the system setting.
+    override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
     func setPriority(_ p: Int, for b: NSButton) { priority[ObjectIdentifier(b)] = p; needsLayout = true }
 
@@ -247,7 +259,7 @@ final class PanelHeader: SolidView {
     /// Shows as many wanted buttons as fit beside the title, highest priority first.
     override func layout() {
         let list = all
-        let avail = bounds.width - 10 - label.intrinsicContentSize.width - 8 - 6
+        let avail = bounds.width - 10 - leadingInset - label.intrinsicContentSize.width - 8 - 6
         let step: CGFloat = 22 + buttons.spacing
         var used: CGFloat = 0
         var show = Set<ObjectIdentifier>()
@@ -306,3 +318,22 @@ final class SeparatorLine: SolidView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 }
+
+/// Title-bar behaviour for our own top-row views (the window has no separate title bar).
+@MainActor
+enum TitleBarBehavior {
+    static func mouseDown(_ event: NSEvent, in window: NSWindow?) {
+        guard let window else { return }
+        if event.clickCount == 2 {
+            // System Settings › Desktop & Dock › "Double-click a window's title bar to".
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize" {
+            case "Minimize": window.performMiniaturize(nil)
+            case "None": break
+            default: window.performZoom(nil)
+            }
+        } else {
+            window.performDrag(with: event)
+        }
+    }
+}
+

@@ -437,6 +437,8 @@ final class RemoteFilesViewController: NSViewController {
 
     func focus() { view.window?.makeFirstResponder(outline) }
 
+    func setTitleInset(_ x: CGFloat) { if header.leadingInset != x { header.leadingInset = x } }
+
     weak var zoomTarget: AnyObject? { didSet { zoomButton?.target = zoomTarget } }
 
     /// The panel fills the window (pane zoom); the header button shows "restore".

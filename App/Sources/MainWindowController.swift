@@ -53,7 +53,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.title = "carTerm"
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
+        // One title row (§13 标题栏合一): the panels' headers and the tab strip are the
+        // window's top row, with the traffic lights in it.
+        window.styleMask.insert(.fullSizeContentView)
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.setFrameAutosaveName("CarTermMain")
         window.minSize = NSSize(width: 640, height: 360)
         super.init(window: window)
@@ -306,6 +311,43 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         updateLayoutIndicators()
     }
 
+    // MARK: Title row (traffic lights)
+
+    /// Whoever is leftmost in the top row makes room for the traffic lights; none in full
+    /// screen, where they are hidden.
+    func updateTrafficLightInset() {
+        guard let w = window else { return }
+        var inset: CGFloat = 0
+        if !w.styleMask.contains(.fullScreen), let zoom = w.standardWindowButton(.zoomButton) {
+            inset = ceil(zoom.convert(zoom.bounds, to: nil).maxX) + 10
+        }
+        let filesLeftmost = !files.view.isHidden && files.view.frame.width > 0
+        files.setTitleInset(filesLeftmost ? inset : 0)
+        center.setTitleInset(filesLeftmost ? 0 : inset)
+        alignTrafficLights()
+    }
+
+    /// Centres the traffic lights in our top row when the system title bar has another
+    /// height (28 pt on macOS 15; 32 pt, our row, on macOS 26+).
+    private func alignTrafficLights() {
+        guard let w = window, !w.styleMask.contains(.fullScreen) else { return }
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let b = w.standardWindowButton(type), let sv = b.superview else { continue }
+            let inWindow = b.convert(b.bounds, to: nil)
+            let topGap = w.frame.height - inWindow.maxY
+            let wanted = (PanelHeader.height - inWindow.height) / 2
+            let delta = topGap - wanted
+            guard abs(delta) > 0.5 else { continue }
+            var o = b.frame.origin
+            o.y += sv.isFlipped ? -delta : delta
+            b.setFrameOrigin(o)
+        }
+    }
+
+    func windowDidResize(_ notification: Notification) { updateTrafficLightInset() }
+    func windowDidEnterFullScreen(_ notification: Notification) { updateTrafficLightInset() }
+    func windowDidExitFullScreen(_ notification: Notification) { updateTrafficLightInset() }
+
     // MARK: Pane zoom
 
     /// ⇧⌘↩ (menu, status bar, or libghostty's toggle_split_zoom): maximise the pane that has
@@ -448,6 +490,7 @@ extension MainWindowController: NSSplitViewDelegate {
             files.view.frame = NSRect(x: 0, y: 0, width: total, height: h)
             center.view.frame = NSRect(x: total, y: 0, width: 0, height: h)
             sessions.view.frame = NSRect(x: total, y: 0, width: 0, height: h)
+            updateTrafficLightInset()
             return
         }
         let showFiles = !files.view.isHidden, showSessions = !sessions.view.isHidden
@@ -468,6 +511,7 @@ extension MainWindowController: NSSplitViewDelegate {
         sessions.view.frame = NSRect(x: total - sw, y: 0, width: sw, height: h)
         split.needsDisplay = true
         split.hideDividerLayers()
+        updateTrafficLightInset()
     }
 
     /// Divider 0 sits between files and the centre, divider 1 between the centre and sessions.

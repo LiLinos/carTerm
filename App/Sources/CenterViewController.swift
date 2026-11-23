@@ -297,6 +297,7 @@ final class CenterViewController: NSViewController {
     func focusActive() { active?.focus() }
 
     func setServerLoad(_ l: ServerLoad?) { status.updateLoad(l) }
+    func setTitleInset(_ x: CGFloat) { if tabBar.leadingInset != x { tabBar.leadingInset = x } }
     func setRunningForwards(_ f: [String]) { status.updateForwards(f) }
 
     static func duration(_ s: Double) -> String {
