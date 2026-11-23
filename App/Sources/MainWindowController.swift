@@ -181,6 +181,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     #if DEBUG
     func selfTestDragMove() async { await files.selfTestDragMove() }
+    func selfTestPanel() async { await files.selfTestPanel() }
     #endif
 
     func debugSend(_ text: String) -> Int {

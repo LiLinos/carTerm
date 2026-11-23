@@ -123,4 +123,41 @@ extension RemoteFilesViewController {
         setDraggedForTests([])
     }
 }
+extension RemoteFilesViewController {
+    /// `-selfTest panel` (local tab): stale hover after scrolling, no expansion during drags.
+    func selfTestPanel() async {
+        func log(_ s: String) { appLog.info("SELFTEST \(s, privacy: .public)") }
+        let ov = outlineForTests
+        for _ in 0..<50 where outlineRoots.count < 5 { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let folder = outlineRoots.first(where: { $0.isDirectory && !$0.isParentLink }) else { log("no folder"); return }
+
+        // Hover: mark several rows hovered (stale state), scroll, count.
+        let visible = ov.rows(in: ov.visibleRect)
+        for r in visible.location..<min(visible.location + 6, ov.numberOfRows) {
+            (ov.rowView(atRow: r, makeIfNecessary: false) as? FlatRowView)?.isHovered = true
+        }
+        ov.scroll(NSPoint(x: 0, y: 40))
+        try? await Task.sleep(for: .milliseconds(300))
+        var hovered: [Int] = []
+        ov.enumerateAvailableRowViews { rv, row in if (rv as? FlatRowView)?.isHovered == true { hovered.append(row) } }
+        let pointer = ov.convert(ov.window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        let underPointer = ov.visibleRect.contains(pointer) && ov.window?.isKeyWindow == true ? ov.row(at: pointer) : -1
+        log("hover after scroll: hovered rows=\(hovered) row under pointer=\(underPointer) -> \(hovered.isEmpty || hovered == [underPointer] ? "ok" : "STALE")")
+        ov.scroll(.zero)
+
+        // Expansion during a drag.
+        let pb = NSPasteboard(name: .init("carterm-selftest-\(UUID().uuidString)"))
+        pb.clearContents()
+        let drag = DebugSelfTests.StubDrag(source: ov, pasteboard: pb)
+        _ = ov.draggingEntered(drag)
+        ov.expandItem(folder)
+        try? await Task.sleep(for: .seconds(1))
+        log("expand \(folder.name) while dragging: expanded=\(ov.isItemExpanded(folder)) (expected false)")
+        ov.draggingExited(drag)
+        ov.expandItem(folder)
+        try? await Task.sleep(for: .seconds(1))
+        log("expand \(folder.name) after drag left: expanded=\(ov.isItemExpanded(folder)) (expected true)")
+        ov.collapseItem(folder)
+    }
+}
 #endif

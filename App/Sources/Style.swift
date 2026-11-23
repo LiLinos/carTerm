@@ -124,7 +124,39 @@ final class FlatRowView: NSTableRowView {
         super.updateTrackingAreas()
     }
 
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    // Scrolling moves rows under a still pointer without mouseExited, and row views are
+    // reused for other rows, so hover is recomputed from the pointer position instead of
+    // trusting enter/exit pairs (M4: rows stayed highlighted while scrolling).
+    private var scrollObserver: NSObjectProtocol?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let o = scrollObserver { NotificationCenter.default.removeObserver(o); scrollObserver = nil }
+        if let clip = enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            scrollObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.refreshHover() } }
+        }
+        refreshHover()
+    }
+
+    override func removeFromSuperview() {
+        if let o = scrollObserver { NotificationCenter.default.removeObserver(o); scrollObserver = nil }
+        super.removeFromSuperview()
+    }
+
+    override func setFrameOrigin(_ p: NSPoint) { super.setFrameOrigin(p); refreshHover() }
+    override func prepareForReuse() { super.prepareForReuse(); isHovered = false }
+
+    func refreshHover() {
+        guard let w = window, w.isKeyWindow, superview != nil, !isHidden else { isHovered = false; return }
+        let p = convert(w.mouseLocationOutsideOfEventStream, from: nil)
+        let visible = enclosingScrollView.map { convert($0.contentView.bounds, from: $0.contentView) } ?? bounds
+        isHovered = bounds.contains(p) && visible.contains(p)
+    }
+
+    override func mouseEntered(with event: NSEvent) { refreshHover() }
     override func mouseExited(with event: NSEvent) { isHovered = false }
 }
 

@@ -688,6 +688,8 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
+        // No spring-loaded expansion while something is dragged over the panel.
+        if outline.isDragDestination { return false }
         guard let n = item as? RemoteNode, n.children == nil else { return true }
         Task {
             do {

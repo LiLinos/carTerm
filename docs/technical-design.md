@@ -396,6 +396,7 @@ public actor SFTPClient {
 - 右键菜单：新建文件夹、重命名、删除（二次确认）、下载、上传到此处、复制路径、在终端中 `cd` 到此处。
 - 拖出到 Finder：`NSFilePromiseProvider`，系统给出目标位置后启动下载。
 - 从 Finder 拖入：行高亮指示目标目录，松手后上传。
+- 拖动经过文件夹时只高亮落点，不自动展开（NSOutlineView 默认会在悬停时展开，作者要求保持用户展开的样子）。
 - 面板内拖动：拖到文件夹行或顶部的 `..` 行即移动。先用 SFTP `rename`；目标在另一个文件系统时（例如 home 里指向另一块盘的符号链接目录），SFTP v3 只返回笼统的 `Failure`，这时改为经 mux 在服务器上执行 `mv -- 源 目标`。**[M4 实测]**
 - 本地标签页：面板改为浏览本机文件（同一套界面，后端换成 FileManager）。跟随目录读 libghostty 给出的前台进程 pid，再用 `proc_pidinfo(PROC_PIDVNODEPATHINFO)` 取它的 cwd，不需要 shell 集成；删除改为移到废纸篓；从访达拖入为拷贝；双击文件在新的本地标签里用 `$EDITOR` 打开；右键菜单提供“在访达中显示”和“用默认应用打开”。本机文件属性只用 `lstat`/`stat`（`FileManager.attributesOfItem` 会读扩展属性，实测在某个 home 项目上一直阻塞），列目录放到后台线程。**[M4 实测]**
 

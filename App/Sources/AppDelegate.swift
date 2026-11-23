@@ -45,6 +45,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { self.diagnoseLayout() }
             }
         }
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTest") == "panel" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPanel() } }
+            }
+        }
+        #endif
         // Debug aid: `-sendText <text>` sends through the sender to the current tab.
         if let text = UserDefaults.standard.string(forKey: "sendText") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {

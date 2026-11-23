@@ -289,6 +289,26 @@ final class KeyTableView: NSTableView {
 @MainActor
 final class KeyOutlineView: NSOutlineView {
     var onKey: ((NSEvent) -> Bool)?
+    /// A drag is over the outline (ours or from Finder). Hovering a folder during a drag
+    /// must not spring-load it open; the drop highlight is enough (author, M4).
+    private(set) var isDragDestination = false
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        isDragDestination = true
+        return super.draggingEntered(sender)
+    }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        isDragDestination = false
+        super.draggingExited(sender)
+    }
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        isDragDestination = false
+        super.draggingEnded(sender)
+    }
+    override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
+        isDragDestination = false
+        super.concludeDragOperation(sender)
+    }
     override func keyDown(with event: NSEvent) {
         if onKey?(event) == true { return }
         super.keyDown(with: event)
