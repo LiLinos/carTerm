@@ -1,0 +1,109 @@
+import Foundation
+import Testing
+@testable import SFTPCore
+
+/// Integration tests against the system's /usr/libexec/sftp-server (§3.2).
+@Suite(.serialized) struct LocalServerTests {
+    let dir: URL
+
+    init() throws {
+        dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("s2sftp-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    func connect() async throws -> SFTPClient {
+        try await SFTPClient.connect(ProcessTransport.localServer())
+    }
+
+    func randomFile(_ name: String, size: Int) throws -> URL {
+        var bytes = [UInt8](repeating: 0, count: size)
+        for i in 0..<size { bytes[i] = UInt8(truncatingIfNeeded: i &* 2654435761 >> 13) }
+        let url = dir.appendingPathComponent(name)
+        try Data(bytes).write(to: url)
+        return url
+    }
+
+    @Test func handshakeAndRealpath() async throws {
+        let c = try await connect()
+        defer { c.close() }
+        #expect(c.serverVersion == 3)
+        #expect(c.extensions["posix-rename@openssh.com"] != nil)
+        let p = try await c.realpath(dir.path)
+        #expect(p.hasSuffix(dir.lastPathComponent))
+        #expect(try await c.limits() != nil)
+    }
+
+    @Test func directoryOperations() async throws {
+        let c = try await connect()
+        defer { c.close() }
+        let sub = dir.appendingPathComponent("中文 目录 %").path
+        try await c.mkdir(sub)
+        #expect(try await c.stat(sub).isDirectory)
+        let names = try await c.list(dir.path).map(\.filename)
+        #expect(names.contains("中文 目录 %"))
+        try await c.rename(sub, sub + "2")
+        try await c.rmdir(sub + "2")
+        await #expect(throws: SFTPError.self) { try await c.stat(sub) }
+    }
+
+    @Test func missingFileIsNoSuchFile() async throws {
+        let c = try await connect()
+        defer { c.close() }
+        do {
+            _ = try await c.stat(dir.appendingPathComponent("nope").path)
+            Issue.record("expected failure")
+        } catch let SFTPError.status(code, _) {
+            #expect(code == SFTPStatusCode.noSuchFile.rawValue)
+        }
+    }
+
+    @Test(arguments: [(32 * 1024, 16), (7_000, 3), (261_120, 64)])
+    func uploadDownloadRoundTrip(chunk: Int, window: Int) async throws {
+        let c = try await connect()
+        defer { c.close() }
+        let src = try randomFile("src-\(chunk).bin", size: 5_000_003)
+        let remote = dir.appendingPathComponent("remote-\(chunk).bin").path
+        let back = dir.appendingPathComponent("back-\(chunk).bin")
+        let opts = TransferOptions(chunk: chunk, window: window)
+
+        let up = try await c.upload(src, to: remote, options: opts)
+        #expect(up.bytes == 5_000_003)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent(".remote-\(chunk).bin.carterm-part").path))
+        let down = try await c.download(remote, to: back, options: opts)
+        #expect(down.bytes == 5_000_003)
+        #expect(try Data(contentsOf: src) == Data(contentsOf: back))
+        let srcM = try FileManager.default.attributesOfItem(atPath: src.path)[.modificationDate] as! Date
+        let backM = try FileManager.default.attributesOfItem(atPath: back.path)[.modificationDate] as! Date
+        #expect(Int(srcM.timeIntervalSince1970) == Int(backM.timeIntervalSince1970))
+    }
+
+    @Test func uploadReplacesExistingTarget() async throws {
+        let c = try await connect()
+        defer { c.close() }
+        let remote = dir.appendingPathComponent("target.txt").path
+        try Data("old contents that are longer".utf8).write(to: URL(fileURLWithPath: remote))
+        let src = dir.appendingPathComponent("new.txt")
+        try Data("new".utf8).write(to: src)
+        _ = try await c.upload(src, to: remote)
+        #expect(try String(contentsOfFile: remote, encoding: .utf8) == "new")
+    }
+
+    @Test func emptyFileRoundTrip() async throws {
+        let c = try await connect()
+        defer { c.close() }
+        let src = try randomFile("empty.bin", size: 0)
+        let remote = dir.appendingPathComponent("empty-remote.bin").path
+        _ = try await c.upload(src, to: remote)
+        let back = dir.appendingPathComponent("empty-back.bin")
+        let r = try await c.download(remote, to: back)
+        #expect(r.bytes == 0)
+        #expect(try Data(contentsOf: back).isEmpty)
+    }
+
+    @Test func eofFailsPendingRequests() async throws {
+        let c = try await connect()
+        c.close()
+        await #expect(throws: SFTPError.self) { try await c.realpath(".") }
+    }
+}

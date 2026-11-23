@@ -1,0 +1,264 @@
+import Foundation
+
+/// Minimal SFTP v3 client. A reader thread parses packets and resumes the waiting request
+/// by request-id; writes are serialised by the transport. (§6.2 sketches an actor; for the
+/// spike the request table sits behind a lock so the reader thread can resume directly.)
+public final class SFTPClient: @unchecked Sendable {
+    public typealias Response = (type: UInt8, body: Data)
+
+    private let transport: ProcessTransport
+    private let lock = NSLock()
+    private var nextID: UInt32 = 1
+    private var pending: [UInt32: CheckedContinuation<Response, any Error>] = [:]
+    private var versionWaiter: CheckedContinuation<Data, any Error>?
+    private var framer = PacketFramer()
+    private var closedError: SFTPError?
+
+    public private(set) var serverVersion: UInt32 = 0
+    public private(set) var extensions: [String: String] = [:]
+
+    private init(transport: ProcessTransport) {
+        self.transport = transport
+    }
+
+    /// Starts the transport and performs INIT / VERSION.
+    public static func connect(_ transport: ProcessTransport) async throws -> SFTPClient {
+        signal(SIGPIPE, SIG_IGN)
+        let client = SFTPClient(transport: transport)
+        try transport.start(
+            onData: { [weak client] d in client?.receive(d) },
+            onEOF: { [weak client] in client?.fail(.connectionLost("EOF from sftp process")) })
+
+        let versionBody: Data = try await withCheckedThrowingContinuation { cont in
+            client.lock.withLock { client.versionWaiter = cont }
+            var w = WireWriter()
+            w.u32(5); w.u8(SFTPPacketType.initRequest); w.u32(3)
+            do { try transport.write(w.data) } catch { client.fail(.connectionLost("\(error)")) }
+        }
+        var r = WireReader(versionBody)
+        client.serverVersion = try r.u32()
+        while !r.isAtEnd {
+            let name = try r.string()
+            let data = try r.string()
+            client.extensions[name] = data
+        }
+        return client
+    }
+
+    public var stderrText: String { transport.stderrText }
+
+    public func close() {
+        transport.close()
+    }
+
+    // MARK: Reader side
+
+    private func receive(_ chunk: Data) {
+        let packets: [(type: UInt8, payload: Data)]
+        do {
+            lock.lock()
+            packets = try framer.feed(chunk)
+            lock.unlock()
+        } catch {
+            lock.unlock()
+            fail(.protocolError("\(error)"))
+            return
+        }
+        for p in packets {
+            if p.type == SFTPPacketType.version {
+                lock.lock(); let w = versionWaiter; versionWaiter = nil; lock.unlock()
+                w?.resume(returning: p.payload)
+                continue
+            }
+            guard p.payload.count >= 4 else { fail(.protocolError("short packet")); return }
+            let b = p.payload
+            let s = b.startIndex
+            let id = UInt32(b[s]) << 24 | UInt32(b[s + 1]) << 16 | UInt32(b[s + 2]) << 8 | UInt32(b[s + 3])
+            lock.lock(); let cont = pending.removeValue(forKey: id); lock.unlock()
+            cont?.resume(returning: (p.type, b.subdata(in: s + 4..<b.endIndex)))
+        }
+    }
+
+    private func fail(_ error: SFTPError) {
+        lock.lock()
+        if closedError == nil { closedError = error }
+        let waiters = pending
+        pending = [:]
+        let v = versionWaiter
+        versionWaiter = nil
+        lock.unlock()
+        for (_, c) in waiters { c.resume(throwing: error) }
+        v?.resume(throwing: error)
+    }
+
+    // MARK: Requests
+
+    public func request(_ type: UInt8, _ body: (inout WireWriter) -> Void) async throws -> Response {
+        let id = lock.withLock {
+            let id = nextID
+            nextID &+= 1
+            return id
+        }
+
+        var w = WireWriter()
+        w.u32(0) // length placeholder
+        w.u8(type)
+        w.u32(id)
+        body(&w)
+        var packet = w.data
+        let len = UInt32(packet.count - 4).bigEndian
+        withUnsafeBytes(of: len) { packet.replaceSubrange(0..<4, with: $0) }
+
+        return try await withCheckedThrowingContinuation { cont in
+            let closed: SFTPError? = lock.withLock {
+                if let e = closedError { return e }
+                pending[id] = cont
+                return nil
+            }
+            if let closed { cont.resume(throwing: closed); return }
+            do {
+                try transport.write(packet)
+            } catch {
+                let c = lock.withLock { pending.removeValue(forKey: id) }
+                c?.resume(throwing: error)
+            }
+        }
+    }
+
+    private static func statusError(_ body: Data) -> SFTPError {
+        var r = WireReader(body)
+        let code = (try? r.u32()) ?? SFTPStatusCode.failure.rawValue
+        let msg = (try? r.string()) ?? ""
+        return .status(code: code, message: msg)
+    }
+
+    private func expectStatusOK(_ resp: Response) throws {
+        guard resp.type == SFTPPacketType.status else { throw SFTPError.unexpectedPacket(type: resp.type) }
+        let e = Self.statusError(resp.body)
+        if case let .status(code, _) = e, code == SFTPStatusCode.ok.rawValue { return }
+        throw e
+    }
+
+    private func expect(_ type: UInt8, _ resp: Response) throws -> WireReader {
+        if resp.type == type { return WireReader(resp.body) }
+        if resp.type == SFTPPacketType.status { throw Self.statusError(resp.body) }
+        throw SFTPError.unexpectedPacket(type: resp.type)
+    }
+
+    // MARK: Operations
+
+    public func realpath(_ path: String) async throws -> String {
+        var r = try expect(SFTPPacketType.name, try await request(SFTPPacketType.realpath) { $0.string(path) })
+        guard try r.u32() >= 1 else { throw SFTPError.protocolError("empty NAME") }
+        return try r.string()
+    }
+
+    public func stat(_ path: String) async throws -> SFTPAttributes {
+        var r = try expect(SFTPPacketType.attrs, try await request(SFTPPacketType.stat) { $0.string(path) })
+        return try r.attrs()
+    }
+
+    public func lstat(_ path: String) async throws -> SFTPAttributes {
+        var r = try expect(SFTPPacketType.attrs, try await request(SFTPPacketType.lstat) { $0.string(path) })
+        return try r.attrs()
+    }
+
+    public func open(_ path: String, _ flags: SFTPOpenFlags, attrs: SFTPAttributes = .init()) async throws -> Data {
+        var r = try expect(SFTPPacketType.handle, try await request(SFTPPacketType.open) {
+            $0.string(path); $0.u32(flags.rawValue); $0.attrs(attrs)
+        })
+        return try r.bytes()
+    }
+
+    public func closeHandle(_ handle: Data) async throws {
+        try expectStatusOK(try await request(SFTPPacketType.close) { $0.bytes(handle) })
+    }
+
+    public func fstat(_ handle: Data) async throws -> SFTPAttributes {
+        var r = try expect(SFTPPacketType.attrs, try await request(SFTPPacketType.fstat) { $0.bytes(handle) })
+        return try r.attrs()
+    }
+
+    public func setstat(_ path: String, _ attrs: SFTPAttributes) async throws {
+        try expectStatusOK(try await request(SFTPPacketType.setstat) { $0.string(path); $0.attrs(attrs) })
+    }
+
+    /// Returns empty Data at EOF.
+    public func read(_ handle: Data, offset: UInt64, length: UInt32) async throws -> Data {
+        let resp = try await request(SFTPPacketType.read) { $0.bytes(handle); $0.u64(offset); $0.u32(length) }
+        if resp.type == SFTPPacketType.status {
+            let e = Self.statusError(resp.body)
+            if e.isEOF { return Data() }
+            throw e
+        }
+        var r = try expect(SFTPPacketType.data, resp)
+        return try r.bytes()
+    }
+
+    public func write(_ handle: Data, offset: UInt64, data: Data) async throws {
+        try expectStatusOK(try await request(SFTPPacketType.write) { $0.bytes(handle); $0.u64(offset); $0.bytes(data) })
+    }
+
+    public func list(_ path: String) async throws -> [SFTPEntry] {
+        var r = try expect(SFTPPacketType.handle, try await request(SFTPPacketType.opendir) { $0.string(path) })
+        let handle = try r.bytes()
+        var entries: [SFTPEntry] = []
+        do {
+            while true {
+                let resp = try await request(SFTPPacketType.readdir) { $0.bytes(handle) }
+                if resp.type == SFTPPacketType.status {
+                    let e = Self.statusError(resp.body)
+                    if e.isEOF { break }
+                    throw e
+                }
+                var nr = try expect(SFTPPacketType.name, resp)
+                let n = try nr.u32()
+                for _ in 0..<n {
+                    entries.append(SFTPEntry(filename: try nr.string(), longname: try nr.string(), attributes: try nr.attrs()))
+                }
+            }
+        } catch {
+            try? await closeHandle(handle)
+            throw error
+        }
+        try await closeHandle(handle)
+        return entries
+    }
+
+    public func mkdir(_ path: String, permissions: UInt32 = 0o755) async throws {
+        try expectStatusOK(try await request(SFTPPacketType.mkdir) {
+            $0.string(path); $0.attrs(SFTPAttributes(permissions: permissions))
+        })
+    }
+
+    public func rmdir(_ path: String) async throws {
+        try expectStatusOK(try await request(SFTPPacketType.rmdir) { $0.string(path) })
+    }
+
+    public func remove(_ path: String) async throws {
+        try expectStatusOK(try await request(SFTPPacketType.remove) { $0.string(path) })
+    }
+
+    public func rename(_ from: String, _ to: String) async throws {
+        try expectStatusOK(try await request(SFTPPacketType.rename) { $0.string(from); $0.string(to) })
+    }
+
+    /// `posix-rename@openssh.com`: atomically replaces `to`.
+    public func posixRename(_ from: String, _ to: String) async throws {
+        guard extensions["posix-rename@openssh.com"] != nil else {
+            throw SFTPError.status(code: SFTPStatusCode.opUnsupported.rawValue, message: "posix-rename not advertised")
+        }
+        try expectStatusOK(try await request(SFTPPacketType.extended) {
+            $0.string("posix-rename@openssh.com"); $0.string(from); $0.string(to)
+        })
+    }
+
+    public func limits() async throws -> SFTPLimits? {
+        guard extensions["limits@openssh.com"] != nil else { return nil }
+        var r = try expect(SFTPPacketType.extendedReply, try await request(SFTPPacketType.extended) {
+            $0.string("limits@openssh.com")
+        })
+        return SFTPLimits(maxPacketLength: try r.u64(), maxReadLength: try r.u64(),
+                          maxWriteLength: try r.u64(), maxOpenHandles: try r.u64())
+    }
+}
