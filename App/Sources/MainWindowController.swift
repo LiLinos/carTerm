@@ -185,6 +185,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var activeSessionForTests: SessionViewController? { center.active }
     var filesForTests: RemoteFilesViewController { files }
     var centerForTests: CenterViewController { center }
+    func selfTestFiles(root: String) async { await files.selfTestFiles(root: root) }
     func selfTestTreeKeep(in dir: String) async { await files.selfTestTreeKeep(in: dir) }
     #endif
 
@@ -249,6 +250,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
     @objc func showHistory(_ sender: Any?) { center.showDock(.history) }
     @objc func showQuickCommands(_ sender: Any?) { center.showDock(.quick) }
+    @objc func toggleHiddenFiles(_ sender: Any?) { files.toggleHiddenFiles(sender) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
@@ -256,6 +258,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return center.sessions.count > 1
+        case #selector(toggleHiddenFiles(_:)):
+            item.state = files.showHidden ? .on : .off
+            return true
         default: return true
         }
     }

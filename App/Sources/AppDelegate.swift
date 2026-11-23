@@ -33,6 +33,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTerminalDrop() } }
                 }
             }
+            if UserDefaults.standard.string(forKey: "selfTest") == "files" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFiles(root: "/tmp/carterm-filestest") } }
+                }
+            }
             if UserDefaults.standard.string(forKey: "selfTest") == "dragMove" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                     MainActor.assumeIsolated { Task { await self.windows.last?.selfTestDragMove() } }
@@ -57,6 +62,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     appLog.info("SELFTEST quit requested")
                     NSApp.terminate(nil)
                 }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "files", connectArg == nil,
+           let dir = UserDefaults.standard.string(forKey: "selfTestDir") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFiles(root: dir) } }
             }
         }
         if UserDefaults.standard.string(forKey: "selfTest") == "treeKeep",

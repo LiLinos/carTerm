@@ -18,6 +18,8 @@ protocol FileBackend: AnyObject {
     func move(_ from: String, _ to: String) async throws
     /// Deletes (remote) or moves to the Trash (local).
     func delete(_ path: String) async throws
+    /// Sets the permission bits (low 12 bits of `mode`).
+    func setMode(_ path: String, _ mode: UInt32) async throws
     var deleteVerb: String { get }
 }
 
@@ -46,6 +48,9 @@ final class RemoteBackend: FileBackend {
     func mkdir(_ path: String) async throws { try await c().mkdir(path) }
     func rename(_ from: String, _ to: String) async throws { try await c().rename(from, to) }
     func delete(_ path: String) async throws { try await c().removeRecursive(path) }
+    func setMode(_ path: String, _ mode: UInt32) async throws {
+        try await c().setstat(path, SFTPAttributes(permissions: mode & 0o7777))
+    }
 
     func move(_ from: String, _ to: String) async throws {
         do {
@@ -90,6 +95,9 @@ final class LocalBackend: FileBackend {
     func rename(_ from: String, _ to: String) async throws { try fm.moveItem(atPath: from, toPath: to) }
     func move(_ from: String, _ to: String) async throws { try fm.moveItem(atPath: from, toPath: to) }
     func delete(_ path: String) async throws { try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil) }
+    func setMode(_ path: String, _ mode: UInt32) async throws {
+        guard Darwin.chmod(path, mode_t(mode & 0o7777)) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EPERM) }
+    }
 
     /// Copies Finder items into `dir` (drops onto the local panel).
     func copy(_ urls: [URL], into dir: String) throws {

@@ -479,4 +479,73 @@ extension MainWindowController {
     }
 }
 
+
+extension RemoteFilesViewController {
+    /// `-selfTest files -selfTestDir <dir>` (local) or `-connect <host> -selfTest files`
+    /// (remote, in /tmp/carterm-filestest): hidden-file toggle keeps the tree, permissions,
+    /// bookmarks. Removes what it created; the hidden setting and bookmarks are restored.
+    func selfTestFiles(root: String) async {
+        func log(_ s: String) { appLog.info("SELFTEST files(\(self.isLocalForTests ? "local" : "remote")): \(s, privacy: .public)") }
+        guard let c = backendForTests else { log("no backend"); return }
+        func names() -> [String] {
+            (0..<outlineForTests.numberOfRows).compactMap { (outlineForTests.item(atRow: $0) as? RemoteNode)?.name }
+        }
+        func wait(_ what: String, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<60 { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            log("timed out: \(what)"); return false
+        }
+        let follow = followTerminal
+        setFollowForTests(false)
+        let hiddenBefore = showHidden
+        defer { setFollowForTests(follow) }
+        if c.isLocal { try? FileManager.default.removeItem(atPath: root) } else { try? await c.delete(root) }
+        do {
+            try await c.mkdir(root)
+            try await c.mkdir(root + "/sub")
+            for f in [".dot", "plain", "sub/.inner", "sub/visible"] {
+                if c.isLocal { FileManager.default.createFile(atPath: root + "/" + f, contents: Data("x".utf8)) }
+                else { try await service?.browser().writeFileAtomically(root + "/" + f, data: Data("x".utf8)) }
+            }
+            try await c.setMode(root + "/plain", 0o640)
+        } catch { log("setup failed: \(error)"); return }
+
+        if !showHidden { toggleHiddenFiles(nil) }
+        navigate(to: root)
+        guard await wait("listing", { names().contains("plain") }) else { return }
+        if let sub = outlineRoots.first(where: { $0.name == "sub" }) { outlineForTests.expandItem(sub) }
+        _ = await wait("expand", { names().contains("visible") })
+        log("shown: \(names())")
+        toggleHiddenFiles(nil)
+        _ = await wait("hide", { !names().contains(".dot") && !names().contains(".inner") })
+        let sub = outlineRoots.first { $0.name == "sub" }
+        log("hidden off: \(names()) subStillExpanded=\(sub.map { outlineForTests.isItemExpanded($0) } ?? false)")
+        toggleHiddenFiles(nil)
+        _ = await wait("show", { names().contains(".dot") && names().contains(".inner") })
+        log("hidden on again: \(names())")
+
+        if let plain = outlineRoots.first(where: { $0.name == "plain" }) {
+            let before = try? await c.stat(plain.path).permissions
+            await applyPermissions(0o755, to: [plain], using: c)
+            let after = try? await c.stat(plain.path).permissions
+            log("chmod plain: \(before.map { FileMode.octal($0) } ?? "?") -> \(after.map { FileMode.octal($0) } ?? "?") (expected 640 -> 755)")
+            _ = await wait("row refresh", { (outlineRoots.first { $0.name == "plain" }?.attrs.permissions ?? 0) & 0o777 == 0o755 })
+            log("row shows: \(FileMode.symbolic(outlineRoots.first { $0.name == "plain" }?.attrs.permissions ?? 0))")
+        }
+
+        if let host = bookmarkHostForTests {
+            let store = AppContext.shared.settings
+            let had = store.bookmarks(for: host).contains(root)
+            toggleBookmarkForTests(root)
+            let now = store.bookmarks(for: host).contains(root)
+            toggleBookmarkForTests(root)
+            log("bookmark \(root): added=\(now != had) restored=\(store.bookmarks(for: host).contains(root) == had)")
+        }
+
+        if showHidden != hiddenBefore { toggleHiddenFiles(nil) }
+        navigate(to: backendForTests?.home ?? "/")
+        if c.isLocal { try? FileManager.default.removeItem(atPath: root) } else { try? await service?.browser().removeRecursive(root) }
+        log("removed \(root): \((try? await c.lstat(root)) == nil)")
+    }
+}
+
 #endif

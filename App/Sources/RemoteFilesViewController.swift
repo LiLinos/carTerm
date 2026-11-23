@@ -66,6 +66,10 @@ final class RemoteFilesViewController: NSViewController {
     private var restoringExpansion = false
     /// Rows being dragged inside the panel (for drag-to-move).
     private var draggedNodes: [RemoteNode] = []
+    /// Show names starting with "." (global, default on; §6.4).
+    private(set) var showHidden = UserDefaults.standard.object(forKey: "filesShowHidden") as? Bool ?? true
+    private var hiddenButton: NSButton!
+    private var bookmarkButton: NSButton!
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter(); f.countStyle = .file; return f
@@ -96,8 +100,12 @@ final class RemoteFilesViewController: NSViewController {
             return b
         }
         followButton = PanelHeader.iconButton("link", "跟随终端目录", target: self, action: #selector(toggleFollow))
+        hiddenButton = PanelHeader.iconButton("eye", "显示隐藏文件（⇧⌘.）", target: self, action: #selector(toggleHiddenFiles(_:)))
+        bookmarkButton = button("star", "收藏的目录", #selector(showBookmarks(_:)))
         let header = PanelHeader(title: "文件", buttons: [
             followButton,
+            hiddenButton,
+            bookmarkButton,
             button("arrow.up", "上级目录（⌫）", #selector(goUp)),
             button("house", "主目录", #selector(goHome)),
             button("arrow.clockwise", "刷新（F5）", #selector(refresh)),
@@ -193,6 +201,10 @@ final class RemoteFilesViewController: NSViewController {
         let p = Palette.current
         followButton.contentTintColor = followTerminal ? p.accent : p.secondaryText
         followButton.toolTip = followTerminal ? "跟随终端目录：开（点击关闭）" : "跟随终端目录：关（点击开启）"
+        hiddenButton.image = NSImage(systemSymbolName: showHidden ? "eye" : "eye.slash", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        hiddenButton.contentTintColor = p.secondaryText
+        hiddenButton.toolTip = showHidden ? "隐藏文件：显示（⇧⌘.）" : "隐藏文件：不显示（⇧⌘.）"
         pathField.backgroundColor = p.panel
         pathField.textColor = p.text
         status.textColor = p.secondaryText
@@ -320,7 +332,7 @@ final class RemoteFilesViewController: NSViewController {
 
     private func load(_ dir: String, parent: RemoteNode?) async throws -> [RemoteNode] {
         guard let c = backend else { return [] }
-        let entries = try await c.entries(dir)
+        let entries = try await c.entries(dir).filter { showHidden || !$0.filename.hasPrefix(".") }
         let nodes = entries.map { RemoteNode(path: RemotePath.join(dir, $0.filename), name: $0.filename, attrs: $0.attributes, parent: parent) }
         // Resolve symlinks so links to directories can be opened (few per listing).
         for n in nodes where n.attrs.isSymlink { n.linkTarget = try? await c.stat(n.path) }
@@ -392,6 +404,90 @@ final class RemoteFilesViewController: NSViewController {
         return nil
     }
 
+    // MARK: Hidden files and bookmarks (§6.4)
+
+    /// Shows or hides dot files; re-lists the current level and every expanded folder in
+    /// place, so the tree keeps its shape.
+    @objc func toggleHiddenFiles(_ sender: Any?) {
+        showHidden.toggle()
+        UserDefaults.standard.set(showHidden, forKey: "filesShowHidden")
+        applyPalette()
+        guard let d = currentDir else { return }
+        reload(dir: d)
+        for n in expandedNodes() { reload(dir: n.path) }
+    }
+
+    /// Bookmark list key: the host alias, or this Mac.
+    private var bookmarkHost: String? {
+        isLocal ? SettingsStore.localBookmarksKey : service?.target.value
+    }
+
+    @objc private func showBookmarks(_ sender: NSButton) {
+        guard let host = bookmarkHost else { return }
+        let store = AppContext.shared.settings
+        let menu = NSMenu()
+        let list = store.bookmarks(for: host)
+        if list.isEmpty {
+            menu.addItem(withTitle: "还没有收藏的目录", action: nil, keyEquivalent: "").isEnabled = false
+        }
+        for p in list {
+            let item = menu.addItem(withTitle: p, action: #selector(openBookmark(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = p
+            item.state = p == currentDir ? .on : .off
+        }
+        menu.addItem(.separator())
+        if let d = currentDir {
+            let on = list.contains(d)
+            let item = menu.addItem(withTitle: on ? "取消收藏当前目录" : "收藏当前目录", action: #selector(toggleBookmark(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = d
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func openBookmark(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? String else { return }
+        navigate(to: p)
+    }
+
+    /// representedObject: the directory; nil = the selected folder.
+    @objc private func toggleBookmark(_ sender: NSMenuItem) {
+        guard let host = bookmarkHost,
+              let dir = sender.representedObject as? String ?? selectedNodes.first(where: \.isDirectory)?.path else { return }
+        let added = AppContext.shared.settings.toggleBookmark(dir, for: host)
+        appLog.info("bookmark \(added ? "added" : "removed", privacy: .public): \(dir, privacy: .public)")
+    }
+
+    // MARK: Permissions (§6.4)
+
+    @objc private func editPermissions() {
+        let nodes = selectedNodes
+        guard let first = nodes.first, let c = backend, let window = view.window else { return }
+        let start = (first.attrs.permissions ?? 0o644) & 0o777
+        let editor = PermissionsEditor(mode: start)
+        let a = NSAlert()
+        a.messageText = nodes.count == 1 ? "“\(first.name)”的权限" : "\(nodes.count) 个项目的权限"
+        a.informativeText = nodes.count == 1 ? first.path : "同一组权限会应用到全部选中项（各自的 setuid/setgid/sticky 位保持不变）。"
+        a.accessoryView = editor
+        a.addButton(withTitle: "应用")
+        a.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        a.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .alertFirstButtonReturn, let self, let rwx = editor.mode else { return }
+            Task { await self.applyPermissions(rwx, to: nodes, using: c) }
+        }
+    }
+
+    func applyPermissions(_ rwx: UInt32, to nodes: [RemoteNode], using c: FileBackend) async {
+        var dirs = Set<String>()
+        for n in nodes {
+            let mode = FileMode.applying(rwx, to: n.attrs.permissions ?? 0)
+            do { try await c.setMode(n.path, mode) } catch { showError("修改“\(n.name)”的权限失败", error); break }
+            dirs.insert(RemotePath.parent(n.path))
+        }
+        dirs.forEach { reload(dir: $0) }
+    }
+
     @objc private func goUp() { if let d = currentDir { navigate(to: RemotePath.parent(d)) } }
     @objc private func goHome() { if let h = backend?.home { navigate(to: h) } }
     @objc private func refresh() { if let d = currentDir { navigate(to: d) } }
@@ -428,6 +524,14 @@ final class RemoteFilesViewController: NSViewController {
     func setFollowForTests(_ on: Bool) { followTerminal = on }
     func refreshForTests() { refresh() }
     var currentDirForTests: String? { currentDir }
+    var backendForTests: FileBackend? { backend }
+    func toggleBookmarkForTests(_ dir: String) {
+        let item = NSMenuItem()
+        item.representedObject = dir
+        toggleBookmark(item)
+    }
+    var bookmarkHostForTests: String? { bookmarkHost }
+    var isLocalForTests: Bool { isLocal }
     #endif
 
     /// Row under the keyboard selection, including "..".
@@ -940,6 +1044,11 @@ extension RemoteFilesViewController: NSMenuDelegate {
         }
         add("新建文件夹…", #selector(newFolder))
         if sel.count == 1 { add("重命名…（F2）", #selector(renameSelected)) }
+        if !sel.isEmpty { add("权限…", #selector(editPermissions)) }
+        if sel.count == 1, sel[0].isDirectory, let host = bookmarkHost {
+            let on = AppContext.shared.settings.bookmarks(for: host).contains(sel[0].path)
+            add(on ? "取消收藏" : "加入收藏", #selector(toggleBookmark(_:)))
+        }
         menu.addItem(.separator())
         if !sel.isEmpty { add("拷贝路径", #selector(copyPath)) }
         add("在终端中 cd 到此处", #selector(cdHere))
@@ -947,6 +1056,10 @@ extension RemoteFilesViewController: NSMenuDelegate {
             menu.addItem(.separator())
             add("\(backend?.deleteVerb ?? "删除")…（⌦）", #selector(deleteSelected))
         }
+        menu.addItem(.separator())
+        let hidden = menu.addItem(withTitle: "显示隐藏文件", action: #selector(toggleHiddenFiles(_:)), keyEquivalent: "")
+        hidden.target = self
+        hidden.state = showHidden ? .on : .off
     }
 }
 
@@ -998,3 +1111,74 @@ final class FilePromiseDelegate: NSObject, NSFilePromiseProviderDelegate, @unche
         }
     }
 }
+
+/// rwx checkboxes for owner / group / others plus an octal field, kept in sync.
+@MainActor
+final class PermissionsEditor: NSView, NSTextFieldDelegate {
+    private var boxes: [NSButton] = []
+    private let octal = NSTextField(string: "")
+    private let symbolic = NSTextField(labelWithString: "")
+
+    /// nil while the octal field holds something invalid.
+    var mode: UInt32? { FileMode.parseOctal(octal.stringValue) }
+
+    init(mode: UInt32) {
+        super.init(frame: .zero)
+        var rows: [[NSView]] = [[NSGridCell.emptyContentView] + ["读", "写", "执行"].map { NSTextField(labelWithString: $0) }]
+        for (r, who) in ["所有者", "组", "其他"].enumerated() {
+            var row: [NSView] = [NSTextField(labelWithString: who)]
+            for c in 0..<3 {
+                let b = NSButton(checkboxWithTitle: "", target: self, action: #selector(boxChanged))
+                b.tag = 0o400 >> (r * 3 + c)
+                boxes.append(b)
+                row.append(b)
+            }
+            rows.append(row)
+        }
+        octal.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        octal.delegate = self
+        octal.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        symbolic.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        symbolic.textColor = .secondaryLabelColor
+        let grid = NSGridView(views: rows)
+        grid.rowSpacing = 6
+        grid.columnSpacing = 14
+        for c in 1...3 { grid.column(at: c).xPlacement = .center }
+        let line = NSStackView(views: [NSTextField(labelWithString: "八进制："), octal, symbolic])
+        let stack = NSStackView(views: [grid, line])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        set(mode)
+        frame = NSRect(origin: .zero, size: fittingSize)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    private func set(_ m: UInt32) {
+        for b in boxes { b.state = m & UInt32(b.tag) != 0 ? .on : .off }
+        octal.stringValue = FileMode.octal(m)
+        symbolic.stringValue = FileMode.symbolic(m)
+    }
+
+    @objc private func boxChanged() {
+        let m = boxes.reduce(UInt32(0)) { $0 | ($1.state == .on ? UInt32($1.tag) : 0) }
+        octal.stringValue = FileMode.octal(m)
+        symbolic.stringValue = FileMode.symbolic(m)
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let m = mode else { symbolic.stringValue = "无效"; return }
+        for b in boxes { b.state = m & UInt32(b.tag) != 0 ? .on : .off }
+        symbolic.stringValue = FileMode.symbolic(m)
+    }
+}
+
