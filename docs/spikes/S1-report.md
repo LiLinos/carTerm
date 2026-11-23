@@ -11,7 +11,7 @@
 | 项 | 版本 |
 |---|---|
 | macOS | 27.2.1（arm64） |
-| Xcode / Swift | Xcode 27.2（27B52）/ Swift 6.2，Swift 6 语言模式 |
+| Xcode / Swift | Xcode 27.2（27B52）/ Swift 6.4.2（Xcode 自带；初版误记为 6.2，那是 PATH 中 swiftly 的版本，S2 时更正），Swift 6 语言模式 |
 | OpenSSH（本机） | OpenSSH_10.5p1, LibreSSL 3.3.6 |
 | libghostty | `Lakr233/libghostty-spm` tag `2.2.2026112201`（commit `897b6df`），`exactVersion` 固定；内含上游 ghostty `5ebe501a`，`ghostty_info()` 报告 `1.4.1-HEAD+5ebe501a6`，ReleaseFast |
 | XCFramework 校验和 | `219749b57f4677c8a6bc6b18f3a9684a92fb7a35a0509dd32e6caff4b9e78450`（与 Package.swift 一致，已手工复核） |

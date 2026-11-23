@@ -26,6 +26,10 @@ public final class ProcessTransport: @unchecked Sendable {
             "-o", "ControlMaster=no", "-o", "ControlPath=\(controlPath)",
             "-o", "BatchMode=yes", "-o", "ForwardX11=no", "-o", "ForwardAgent=no",
             "-o", "ClearAllForwardings=yes",
+            // Without a live master, ControlMaster=no silently falls back to a direct
+            // connection (and a second authentication). A failing ProxyCommand is never
+            // used on the mux path but makes the fallback fail immediately. (S2 finding)
+            "-o", "ProxyCommand=/usr/bin/false",
         ]
         args += extraOptions
         args += ["-s", "--", host, "sftp"]

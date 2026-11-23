@@ -83,7 +83,8 @@ import Testing
         #expect(t.process.arguments == [
             "-o", "ControlMaster=no", "-o", "ControlPath=/x/%C",
             "-o", "BatchMode=yes", "-o", "ForwardX11=no", "-o", "ForwardAgent=no",
-            "-o", "ClearAllForwardings=yes", "-s", "--", "debian_NAS", "sftp",
+            "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false",
+            "-s", "--", "debian_NAS", "sftp",
         ])
     }
 }

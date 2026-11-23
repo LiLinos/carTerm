@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| 版本 | v0.3（并入 M0-S1 实测结论） |
+| 版本 | v0.4（并入 M0-S1、S2 实测结论） |
 | 日期 | 2026-11-23 |
 | 定位 | macOS（Apple Silicon）原生 SSH + SFTP 一体化终端，个人开源项目 |
 | 读者 | 项目作者（监督选型、试用产品）与负责实现的 Claude 会话（按本文档执行） |
@@ -293,10 +293,11 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 /usr/bin/ssh \
   -o ControlMaster=no -o ControlPath=<cm-dir>/%C \
   -o BatchMode=yes -o ForwardX11=no -o ForwardAgent=no -o ClearAllForwardings=yes \
+  -o ProxyCommand=/usr/bin/false \
   -s -- <alias> sftp
 ```
 
-同一别名下 `%C` 展开结果一致，SFTP 进程自动找到 master 的 socket，app 无需自己计算哈希。`BatchMode=yes` 保证 master 不可用时立即失败，由状态机处理。
+同一别名下 `%C` 展开结果一致，SFTP 进程自动找到 master 的 socket，app 无需自己计算哈希。**[S2 实测]** master 不存在时，`ControlMaster=no` 的 ssh 会回退为直连并自行认证，`BatchMode=yes` 只禁止交互式认证，公钥用户会悄悄建立第二条连接。`ProxyCommand=/usr/bin/false` 在 mux 路径上不被使用，却让回退立即失败（约 20 ms，rc=255）；命令行上的该选项也优先于 config 中的 `ProxyJump`。经 master 的 SFTP 握手 20–70 ms，`ssh -v` 只见 `mux_client_request_session`，无二次认证。
 
 **控制命令**：`ssh -o ControlPath=<cm-dir>/%C -O check <alias>`（退出码 0 表示 master 存活）、`-O exit`（关闭连接）。
 
@@ -314,7 +315,8 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
                            failed ◀──────────────────── disconnected ──重连──▶ authenticating
 ```
 
-- `authenticating` 期间每 300 ms 执行一次 `-O check`，上限 120 s；用户在终端里输入密码的时间计入其中。
+- `authenticating` 期间每 300 ms 执行一次 `-O check`，上限 120 s；用户在终端里输入密码的时间计入其中。**[S2 实测]** 公钥认证经 Tailscale 时，从启动终端 ssh 到 `-O check` 成功为 325–385 ms；之前发起的 SFTP 约 20 ms 即失败，不挂起。
+- **[S2 实测]** master 被强杀后 socket 文件残留：`-O check` 报 `Connection refused`（rc=255），SFTP 立即失败；新启动的终端 ssh（`ControlMaster=auto`）自动清理残留 socket 并成为新 master，app 无需自行删除。终端 ssh 退出后 master 按 ControlPersist 保留。
 - `ready` 后每 10 s 执行一次 `-O check` 作为保活探测，SFTP 管道 EOF 也立即触发检查。
 - 最后一个标签关闭时，按偏好设置选择保留 master（`ControlPersist` 到期自动退出）或立即 `-O exit`。app 退出时对自己启动的 master 统一 `-O exit`。
 
@@ -366,13 +368,14 @@ public actor SFTPClient {
 }
 ```
 
-- 请求表 `[UInt32: CheckedContinuation]`，读线程解出完整报文后按 request-id 唤醒。
+- 请求表 `[UInt32: CheckedContinuation]`，读线程解出完整报文后按 request-id 唤醒。**[S2 实测]** 请求表用锁保护、由读线程直接 resume，避免每个报文一次 actor 跳转；actor 只作为对外接口。Swift 6.4 在 async 上下文中须用 `withLock`。
+- 路径按 UTF-8 解码用于显示，同时保留原始字节用于后续请求（SFTP v3 不规定编码）。
 - 写操作经串行队列进入管道，保证报文不交错。
 - 任务取消时发送 `CLOSE` 回收句柄；管道 EOF 时让所有等待者以 `connectionLost` 失败。
 
 ### 6.3 传输引擎
 
-- **下载**：`FSTAT` 取大小，保持 N 个未决 `READ`（默认 16，块大小取 `limits` 通告值，缺省 32 KiB），按偏移 `pwrite` 到本地 `.part` 文件，完成后改名并恢复 mtime。
+- **下载**：`FSTAT` 取大小，保持 N 个未决 `READ`（默认 16，块大小取 `limits` 通告值；服务器不通告 `limits` 时用 32 KiB、窗口 64），按偏移 `pwrite` 到本地 `.part` 文件，完成后改名并恢复 mtime。**[S2 实测]** 100 MiB、6 轮交替中位数：上传 37.3 MiB/s（系统 `sftp` 38.0，98%），下载 75.5 MiB/s（系统 71.2，106%）；32 KiB × 16 下载只有约 54%，在途数据需 ≥ 2 MiB。OpenSSH 9.2 通告 read/write 上限 261120 字节。
 - **上传**：对称流程，写入远端 `.<name>.carterm-part`，完成后 `posix-rename` 覆盖目标。
 - **目录**：递归遍历生成任务清单后统一排队。
 - **通道**：浏览用一个 SFTP 进程，传输用另一个（首次传输时启动），大传输期间目录列表保持流畅。
@@ -505,7 +508,7 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 
 | 工具 | 版本 | 用途 |
 |---|---|---|
-| Xcode | 26 及以上（Swift 6.2） | 上游 Ghostty 与 libghostty-spm 的要求 **[已核实]**；S1 在 Xcode 27.2 / Swift 6.2（Swift 6 语言模式）构建通过 |
+| Xcode | 26 及以上（Swift 6.2） | 上游 Ghostty 与 libghostty-spm 的要求 **[已核实]**；S1、S2 在 Xcode 27.2（Swift 6.4.2，Swift 6 语言模式）构建通过。SwiftPM 一律用 `xcrun swift`：PATH 中可能有 swiftly 等其他工具链，与 Xcode SDK 不匹配 |
 | XcodeGen | 最新 | 由 `project.yml` 生成 `.xcodeproj`，工程文件不入库 |
 | Zig | 以固定的 Ghostty 版本 `build.zig.zon` 中 `minimum_zig_version` 为准（main 当前为 0.17.1） | 仅方式 B 需要 |
 
@@ -554,8 +557,8 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 | R2 | IME 细节（候选窗位置、组合键泄漏） | 核心体验 | 移植上游 AppKit 实现；§4.3 用例清单 | M0-S1：用例全部通过 |
 | R3 | Debian 12 自带 tmux 缺少应用内同步输出 | Claude Code 撕裂 | 服务器编译 tmux 3.8；doctor 脚本检测 | M0-S3 |
 | R4 | libghostty 丢弃远端 host 的 OSC 7 | 目录跟随失效 | `localhost` 形式；后续补丁；标题通道备选 | M0-S3 |
-| R5 | ControlPersist 下 master 就绪时机的判定 | SFTP 启动过早失败 | `-O check` 轮询 + 状态机 | M0-S2 |
-| R6 | 经 mux 的 SFTP 吞吐 | 传输速度 | 流水线读写；与系统 `sftp` 对比测速；必要时独立连接 | M0-S2 |
+| R5 | ControlPersist 下 master 就绪时机的判定 | SFTP 启动过早失败 | `-O check` 轮询 + 状态机；SFTP 加 `ProxyCommand=/usr/bin/false` 防止回退直连 | M0-S2：就绪约 0.35 s，过早启动快速失败 |
+| R6 | 经 mux 的 SFTP 吞吐 | 传输速度 | 流水线读写；与系统 `sftp` 对比测速；必要时独立连接 | M0-S2：上传 98%、下载 106% |
 | R7 | 传输与终端共用连接造成按键延迟 | 交互手感 | 并发窗口上限；独立连接选项 | M2 |
 | R8 | ControlPath 超出 104 字节 | 连接失败 | 短目录 + 启动时长度检查 | M1 |
 | R9 | libghostty-spm 二进制的来源信任 | 供应链 | M4 切换自建；期间固定版本并记录校验和 | M4 |
@@ -572,7 +575,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 | 实验 | 内容 | 通过标准 |
 |---|---|---|
 | S1 终端嵌入 | 单窗口 AppKit app，surface 运行 `ssh <host>` | 输入、缩放窗口、TrueColor、Retina 清晰；§4.3 的 IME 用例全部通过；tmux 内 vim 与 Claude Code 显示正常；OSC 52 复制可用。**结论：通过**（tmux 内 TrueColor 依赖 §8.3 的 `RGB`），见 `docs/spikes/S1-report.md` |
-| S2 连接复用与 SFTP | 命令行工具：接入已有 master，握手、列目录、上传下载 100 MB | 全程无二次认证；吞吐达到系统 `sftp` 的 80% 以上 |
+| S2 连接复用与 SFTP | 命令行工具：接入已有 master，握手、列目录、上传下载 100 MB | 全程无二次认证；吞吐达到系统 `sftp` 的 80% 以上。**结论：通过**，见 `docs/spikes/S2-report.md` |
 | S3 目录跟随 | 在 S1 中打印 PWD 事件 | 裸 shell、tmux 3.3a、tmux 3.8 三种环境下 `cd` 均触发事件；切换 pane 触发；中文路径正确；tmux 3.8 下 Claude Code 无撕裂 |
 
 S1 受阻时的退路：改用方式 B 的上游构建；仍受阻则评估 libghostty-vt 加自绘渲染或其他终端内核，并回到选型讨论。
