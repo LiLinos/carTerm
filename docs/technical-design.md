@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| 版本 | v0.6（并入 M0、M1 与 M2 实测结论） |
-| 日期 | 2026-11-23 |
-| 定位 | macOS（Apple Silicon）原生 SSH + SFTP 一体化终端，个人开源项目 |
+| 版本 | v0.7（并入 M0–M3 实测结论；M4 发布与第一档功能） |
+| 日期 | 2026-11-24 |
+| 定位 | macOS 15+（Apple Silicon）原生 SSH + SFTP 一体化终端，个人开源项目 |
 | 读者 | 项目作者（监督选型、试用产品）与负责实现的 Claude 会话（按本文档执行） |
 
 本文档中标注 **[已核实]** 的内容对照过源码或官方文档（基线见附录 A），标注 **[待验证]** 的内容是合理推断，由 M0 的实验确认。
@@ -36,7 +36,7 @@
 | SFTP | Swift 自实现 SFTP v3 客户端，经 `ssh -s … sftp` 管道通信 | 协议小；复用已认证连接 |
 | 目录跟随 | 服务器 shell 发 OSC 7，tmux 原生转发，libghostty 的 PWD 回调接收 | 全链路使用现成机制 |
 | 分发 | 非沙盒、ad-hoc 签名、GitHub Releases | 需要启动 `/usr/bin/ssh` 并读取 `~/.ssh`；作者没有付费开发者账号（§9.5） |
-| 最低系统 | macOS 14，arm64 | 作者日用 macOS 26；14 能覆盖更多社区用户，目前没有依赖更高版本的 API |
+| 最低系统 | macOS 15，arm64 | 2026-11-24 作者定为 macOS 15 及以上（原为 14）。所用 libghostty 预编译包里已有按 macOS 15 编译的目标文件（`libcxx-verbose-abort-compat.o`，minos 15.0） |
 | 开发方式 | 在 Mac 本地用 Claude Code 实现（§12） | 可以直接构建、跑测试、读编译错误 |
 | 许可证 | MIT | 与 Ghostty（MIT）一致，便于移植其 AppKit 视图代码 |
 
@@ -243,7 +243,19 @@ font-family = …                  # 来自偏好设置
 font-size = …
 theme = …
 macos-option-as-alt = …
+clipboard-paste-protection = …       # 多行粘贴确认，见下
+clipboard-paste-bracketed-safe = …
 ```
+
+**多行粘贴确认**（设置 → “粘贴多行文本前确认”）：
+
+| 选项 | 配置 | 何时询问 |
+|---|---|---|
+| 可能直接执行时（默认） | protection = true，bracketed-safe = true | 文本含换行，且当前程序没有开启 bracketed paste（换行会被直接当作回车执行）。bash ≥ 5.1、zsh、tmux 里的 Claude Code 都开启了 bracketed paste，所以平时不打扰 |
+| 总是 | protection = true，bracketed-safe = false | 只要含换行就询问 |
+| 从不 | protection = false | 不询问 |
+
+询问由 libghostty 通过 `confirm_read_clipboard_cb`（`GHOSTTY_CLIPBOARD_REQUEST_PASTE`）发起；carTerm 弹出附在窗口上的确认框，显示行数和前几行内容（等宽字体），按钮“粘贴”/“取消”。发送器、快捷命令、拖入路径走 `ghostty_surface_text` / 按键输入，属于用户主动操作，不经过这道确认。
 
 偏好设置变更时重新生成文件，`ghostty_config_new` → 加载 → `ghostty_app_update_config`。
 
@@ -264,6 +276,15 @@ public enum TerminalEvent { case pwdChanged(String), titleChanged(String), child
 
 GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换成"libghostty-vt + 上游渲染库"，改动范围限定在这个模块。
 
+
+### 4.6 终端内搜索
+
+参考 WindTerm：**每个终端各有一个搜索栏**，状态互不影响。标签页里的终端和底部“本地 Shell”都算一个终端；切换标签页后再切回来，搜索栏、关键词、匹配计数都保持原样。
+
+- **接口** **[已核实，libghostty-spm 2.2.2026112201 的头文件、二进制中的绑定名与其测试]**：搜索由 surface 上的绑定动作驱动：`search:<关键词>`（空关键词停止）、`navigate_search:next` / `:previous`、`end_search`、`start_search`、`search_selection`。结果经 action 回调回到发起的那个 surface：`START_SEARCH`（附带初始关键词，如选中的文字）、`END_SEARCH`、`SEARCH_TOTAL`（匹配总数，-1 为未知）、`SEARCH_SELECTED`（当前匹配序号，从 0 开始，-1 为无）。计数来自 libghostty 的搜索线程，晚于触发它的动作到达。匹配不区分 ASCII 大小写。
+- **TerminalEngine**：`TerminalSurface` 增加 `startSearch()`、`searchSelection()`、`search(_:)`、`searchNext()`、`searchPrevious()`、`endSearch()`，事件增加 `searchStarted(needle:)`、`searchEnded`、`searchTotal(Int?)`、`searchSelected(Int?)`。
+- **界面**：搜索栏浮在终端右上角：输入框、`当前/总数`（无匹配时显示“无匹配”）、上一个、下一个、关闭。输入即搜索；回车下一个，⇧回车上一个；Esc 关闭搜索栏、结束搜索并把焦点还给终端。
+- **快捷键**（“编辑”菜单，作用于当前拥有焦点的终端）：⌘F 查找，⌘E 用所选内容查找，⌘G / ⇧⌘G 下一个 / 上一个。焦点在搜索栏里时，这些快捷键作用于该搜索栏所属的终端。
 ---
 
 ## 5. SSH 层：OpenSSH ControlMaster
@@ -402,6 +423,9 @@ public actor SFTPClient {
 - 落点：文件夹行就是这个文件夹，文件行是它所在的文件夹，顶层空白处和顶层行之间是当前目录（整个列表高亮）。已在目标目录里的项目不接受放下。
 - 面板内拖动：拖到文件夹行或顶部的 `..` 行即移动。先用 SFTP `rename`；目标在另一个文件系统时（例如 home 里指向另一块盘的符号链接目录），SFTP v3 只返回笼统的 `Failure`，这时改为经 mux 在服务器上执行 `mv -- 源 目标`。**[M4 实测]**
 - 本地标签页：面板改为浏览本机文件（同一套界面，后端换成 FileManager）。跟随目录读 libghostty 给出的前台进程 pid，再用 `proc_pidinfo(PROC_PIDVNODEPATHINFO)` 取它的 cwd，不需要 shell 集成；删除改为移到废纸篓；从访达拖入为拷贝；双击文件在新的本地标签里用 `$EDITOR` 打开；右键菜单提供“在访达中显示”和“用默认应用打开”。本机文件属性只用 `lstat`/`stat`（`FileManager.attributesOfItem` 会读扩展属性，实测在某个 home 项目上一直阻塞），列目录放到后台线程。**[M4 实测]**
+- 隐藏文件：面板标题栏的“眼睛”按钮或“显示 → 显示隐藏文件”（⇧⌘.）切换是否显示以 `.` 开头的项目，全局保存，默认显示。
+- 修改权限：右键“权限…”，按所有者 / 组 / 其他 × 读 / 写 / 执行勾选，或直接输入八进制；多选时把同一组权限应用到全部选中项。远程走 SFTP `SETSTAT`（只带 permissions 字段，保留文件类型位以外的 setuid/setgid/sticky 位），本机走 `chmod(2)`。
+- 收藏目录：标题栏的“星标”菜单列出当前主机（或本机）的收藏，点选即进入；菜单里“收藏当前目录 / 取消收藏”，文件夹行右键“加入收藏”。按主机别名分别保存在 app 设置中，不写服务器。
 
 ---
 
@@ -566,7 +590,8 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 
 - `App/` 是 XcodeGen 定义的 macOS App target，依赖本地包 `Packages/CarTermKit`。
 - `Makefile` 目标：`bootstrap`（检查工具、生成工程）、`build`、`test`、`run`、`libghostty`（方式 B）。
-- CI（M4）：GitHub Actions macOS runner 跑 `make test` 与 Release 构建。
+- `make dist`：Release 构建、ad-hoc 签名，再由 `Scripts/dist/make-dmg.sh` 打成 `build/dist/carTerm-<版本>.dmg`（内含 `CarTerm.app` 与指向 `/Applications` 的链接）并写出 `.sha256`。`VERSION=` 覆盖 `project.yml` 的 `MARKETING_VERSION`。
+- CI（M4）：`.github/workflows/release.yml`，推送 `v*` tag（或手动触发并给出 tag）时在 GitHub 托管的 `macos-26` runner 上运行：选用已安装的最高版本 Xcode（优先 27，至少 26 / Swift 6.2，§9.1）→ `brew install xcodegen` → `make test` → `make dist VERSION=<tag 去掉 v>` → 用 `gh release create` 把 dmg 与校验和发布到该 tag。
 
 ### 9.4 C 桥接规则
 
@@ -583,7 +608,9 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 - 构建脚本用 `codesign --force --deep --sign -` 完成 ad-hoc 签名（Apple Silicon 要求所有可执行文件至少带 ad-hoc 签名）。
 - 自己从源码构建的 app 不带隔离属性，直接运行。
 - 从 GitHub Releases 下载的 app 会被 Gatekeeper 拦截。README 给出两种放行方式：在"系统设置 → 隐私与安全性"里点"仍要打开"，或执行 `xattr -dr com.apple.quarantine /Applications/CarTerm.app`。
-- M4 提供 Homebrew tap，安装命令里附带去除隔离属性的说明。
+- 发布物是 dmg：打开后把 carTerm 拖进“应用程序”。macOS 15 起，右键“打开”不再能放行未公证的 app，README 以“系统设置 → 隐私与安全性 → 仍要打开”为主，`xattr` 命令为备选。
+- Homebrew tap 暂不做（2026-11-24）。
+- `LICENSE`（MIT）与 `THIRD_PARTY_NOTICES.md` 随 app 打进 `Contents/Resources`，“关于 carTerm”窗口里有打开它们的链接。
 - 将来如果有了开发者账号，构建脚本增加 Developer ID 签名与 `notarytool` 步骤即可，工程结构不变。
 
 ---
@@ -636,7 +663,7 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 
 ### M4 发布准备
 
-自建 libghostty 流水线与 OSC 7 补丁；ad-hoc 签名的打包脚本与 Homebrew tap（§9.5）；CI；README 与截图；首个公开 Release。
+~~自建 libghostty 流水线与 OSC 7 补丁~~（2026-11-23 作者定：继续用预编译包）；ad-hoc 签名的 dmg 打包（`make dist`，§9.3）；推送 tag 触发的 GitHub Actions 发布（§9.5）；README；LICENSE 与第三方声明；“关于”窗口；第一档功能（§13）。
 
 ---
 
@@ -657,7 +684,7 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 |---|---|
 | SSH 层路线 | 系统 OpenSSH + ControlMaster |
 | 服务器 | Debian 12，`tmux 3.3a` |
-| 最低系统 | macOS 14 |
+| 最低系统 | ~~macOS 14~~ → macOS 15（2026-11-24 作者定：发布的 dmg 面向 macOS 15 及以上） |
 | 开发者账号 | 没有付费账号，采用 ad-hoc 签名 |
 | 协作方式 | Mac 本地 Claude Code 实现，作者验收 |
 | M0 | 三个实验全部通过，作者确认（2026-11-23） |
@@ -666,13 +693,17 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 | 多标签 | ~~macOS 原生窗口标签~~ → 窗口内自绘标签栏（2026-11-23 作者改定）；关闭最后一个标签时窗口保留，显示“新建会话”页 |
 | 布局与风格 | 参照 WindTerm 的布局与操作习惯（不复用其图标、名称等资产）：左侧文件面板（含上传、下载按钮），中间标签栏 + 终端 + 状态栏，右侧会话（主机）面板；紧凑扁平的配色由终端主题推导，不用系统毛玻璃与圆角样式 |
 | 鼠标与键盘 | 终端：选中即复制（`copy-on-select = clipboard`）、右键粘贴（`right-click-action = paste`），均可在设置中关闭。面板：方向键、回车打开、⌫ 上级、⌦ 删除、F2 重命名、F5 刷新；会话面板直接打字即过滤 |
-| 底部面板 | 终端下方可折叠、可拖动高度的停靠区（`⌥⌘B`），标签页：传输（全部主机的传输任务，从文件面板移来）、本地 Shell（libghostty 不带命令即运行本机登录 shell）、发送器（发往当前标签页 / 本窗口 / 所有窗口，可逐行回车）。命令大纲与历史依赖 shell 钩子，随 M3 |
+| 底部面板 | 终端下方可折叠、可拖动高度的停靠区（`⌥⌘B`），标签页：传输（全部主机的传输任务，从文件面板移来）、本地 Shell（libghostty 不带命令即运行本机登录 shell）、发送器（发往当前标签页 / 本窗口 / 所有窗口，可逐行回车）、快捷命令。命令大纲与历史依赖 shell 钩子，随 M3 |
+| 快捷命令（M4） | 底部面板“快捷命令”页（`⌥⌘5`）：保存常用命令（名称、命令、末尾是否回车），双击或“发送”发到当前标签页 / 本窗口 / 所有窗口（与发送器同一套投递逻辑；多行命令逐行发送）。保存在 app 设置中，增删改、上下移动排序 |
+| 主机颜色（M4） | 会话面板右键“标记颜色”：无、红、橙、黄、绿、蓝、紫。该主机的标签页顶部色条与背景淡色、会话列表的色点、状态栏的主机名都用这个颜色，用来区分生产机。按别名保存在会话设置（`HostSettings.color`）里，不改 `~/.ssh/config` |
 | 本地终端 | 标签页可以是本机登录 shell（libghostty 不带命令运行）。会话列表顶部固定“本机”；启动和新建窗口时默认打开一个本地标签（设置可关）；本地标签里 ⌘T 开新的本地标签，⌥⌘T 随时新建本地终端。文件面板跟随当前标签页：本地标签浏览本机文件（§6.4，2026-11-23 作者提出） |
 | 双击远端文件 | 新开同主机标签，以登录 shell 运行 `${VISUAL:-${EDITOR:-vim}} <文件>`；下载改为选中后点“下载”按钮或右键 |
 | 主题 | 内置少量配色，生成为 ghostty 配置中的颜色项，不依赖 ghostty 主题资源文件 |
 | 远端 LANG | 默认 `C.UTF-8`，会话设置可改；app 启动时清除继承的 `LC_*` |
 | libghostty 来源（M4） | 继续使用 libghostty-spm 预编译包（tag `2.2.2026112201`，校验和已记录），暂不自建（2026-11-23 作者定）；R9 接受 |
-| 远程仓库与 CI（M4） | 暂不推送远程，不做 GitHub Actions（2026-11-23 作者定） |
+| 远程仓库与 CI（M4） | ~~暂不推送远程，不做 GitHub Actions~~ → 推送 `v*` tag 时由 GitHub Actions 构建 dmg 并发布到该 tag 的 Release（2026-11-24 作者定，§9.5）。推送仍由作者自己操作 |
+| 分发形式（M4） | dmg（拖入“应用程序”），ad-hoc 签名；Homebrew tap 暂不做（2026-11-24） |
+| 第一档功能（M4） | 终端内搜索（每个终端各自一份，参考 WindTerm）、多行粘贴确认、主机颜色标记、快捷命令、文件面板的隐藏文件开关 / 修改权限 / 收藏目录（2026-11-24 作者定） |
 | 图标 | `Scripts/dev/make-icon.swift` 以代码绘制，`make icon` 生成 `App/Resources/Assets.xcassets/AppIcon.appiconset` |
 
 **未决**
