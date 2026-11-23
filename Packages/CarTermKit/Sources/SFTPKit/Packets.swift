@@ -78,6 +78,10 @@ public struct SFTPEntry: Sendable {
     public var filename: String
     public var longname: String
     public var attributes: SFTPAttributes
+
+    public init(filename: String, longname: String, attributes: SFTPAttributes) {
+        self.filename = filename; self.longname = longname; self.attributes = attributes
+    }
 }
 
 public enum SFTPStatusCode: UInt32, Sendable {

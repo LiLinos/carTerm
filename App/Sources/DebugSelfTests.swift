@@ -90,6 +90,31 @@ extension RemoteFilesViewController {
         let gone = (try? await c.stat(root + "/carterm-file")) == nil
         log("after drop onto sub: carterm-sub/carterm-file exists=\(inSub) carterm-file gone=\(gone)")
 
+        // 3. Across filesystems: a symlink to a directory on /dev/shm (tmpfs), like the
+        //    author's ~/projects -> /srv/storage. SFTP rename fails there; mv must take over.
+        let shm = "/dev/shm/carterm-dragtest-dst"
+        try? await c.removeRecursive(shm)
+        do {
+            try await c.mkdir(shm)
+            try await c.symlink(target: shm, link: root + "/carterm-link")
+            try await c.writeFileAtomically(root + "/carterm-file2", data: Data("cross\n".utf8))
+        } catch { log("cross-fs setup failed: \(error)") }
+        refreshForTests()
+        for _ in 0..<50 {
+            if outlineRoots.contains(where: { $0.name == "carterm-file2" }) && outlineRoots.contains(where: { $0.name == "carterm-link" && $0.isDirectory }) { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if let f2 = outlineRoots.first(where: { $0.name == "carterm-file2" }),
+           let link = outlineRoots.first(where: { $0.name == "carterm-link" }) {
+            setDraggedForTests([f2])
+            _ = outlineView(outlineForTests, acceptDrop: drag, item: link, childIndex: -1)
+            try? await Task.sleep(for: .seconds(2))
+            let arrived = (try? await c.stat(shm + "/carterm-file2")) != nil
+            let left = (try? await c.stat(root + "/carterm-file2")) == nil
+            log("cross-filesystem move into symlinked dir: arrived=\(arrived) source gone=\(left)")
+        } else { log("cross-fs listing failed: \(outlineRoots.map(\.name))") }
+        try? await c.removeRecursive(shm)
+
         let upOp = outlineView(outlineForTests, validateDrop: drag, proposedItem: up, proposedChildIndex: -1)
         log("validate test (already in /tmp/carterm-dragtest) onto ..: \(upOp.isEmpty ? "rejected" : "move") (parent is /tmp)")
 

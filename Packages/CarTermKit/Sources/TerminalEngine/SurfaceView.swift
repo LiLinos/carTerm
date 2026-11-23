@@ -616,6 +616,13 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         text.withCString { ghostty_surface_text(surface, $0, UInt(text.utf8.count)) }
     }
 
+    /// Foreground process of the terminal (local surfaces), or nil.
+    var foregroundPID: pid_t? {
+        guard let surface else { return nil }
+        let pid = ghostty_surface_foreground_pid(surface)
+        return pid > 0 && pid <= UInt64(Int32.max) ? pid_t(pid) : nil
+    }
+
     func updateConfig(_ cfg: ghostty_config_t) {
         guard let surface else { return }
         ghostty_surface_update_config(surface, cfg)

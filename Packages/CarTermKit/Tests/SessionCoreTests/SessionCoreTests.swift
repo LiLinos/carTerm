@@ -147,3 +147,44 @@ import Testing
         #expect(p.terminationStatus == 2)
     }
 }
+
+@Suite struct MoveAndLocalEditorTests {
+    func sh(_ script: String, env: [String: String] = [:]) throws -> (Int32, String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script]
+        p.environment = ["PATH": "/usr/bin:/bin"].merging(env) { $1 }
+        let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        try p.run(); p.waitUntilExit()
+        return (p.terminationStatus, String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+
+    @Test func moveCommandHandlesAwkwardNames() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mv-\(UUID().uuidString)")
+        let a = dir.appendingPathComponent("it's a $file"), b = dir.appendingPathComponent("中文 dest")
+        try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: a)
+        let (st, _) = try sh(RemoteEditor.moveCommand(from: a.path, to: b.appendingPathComponent(a.lastPathComponent).path))
+        #expect(st == 0)
+        #expect(FileManager.default.fileExists(atPath: b.appendingPathComponent("it's a $file").path))
+        #expect(!FileManager.default.fileExists(atPath: a.path))
+    }
+
+    @Test func localEditorCommandWorksUnderExecL() throws {
+        // libghostty runs `bash -c "exec -l <command>"`; emulate that with a fake editor.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("le-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let editor = dir.appendingPathComponent("ed").path
+        try "#!/bin/sh\nprintf %s \"$1\"\n".write(toFile: editor, atomically: true, encoding: .utf8)
+        chmod(editor, 0o755)
+        let cmd = RemoteEditor.localCommand(for: "/tmp/a 'b'.txt")
+        #expect(!cmd.hasPrefix("exec"))
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["--noprofile", "--norc", "-c", "exec -l \(cmd)"]
+        p.environment = ["PATH": "/usr/bin:/bin", "SHELL": "/bin/sh", "EDITOR": editor, "HOME": dir.path, "ENV": ""]
+        let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        try p.run(); p.waitUntilExit()
+        #expect(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) == "/tmp/a 'b'.txt")
+    }
+}

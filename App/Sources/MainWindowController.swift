@@ -127,8 +127,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Opens a remote file in the user's editor in a new tab on the same host.
     private func edit(_ path: String) {
-        guard let t = center.active?.target else { return }
-        center.openTab(t, remoteCommand: RemoteEditor.command(for: path), title: "✎ " + (path as NSString).lastPathComponent)
+        guard let active = center.active else { return }
+        let title = "✎ " + (path as NSString).lastPathComponent
+        if let t = active.target {
+            center.openTab(t, remoteCommand: RemoteEditor.command(for: path), title: title)
+        } else {
+            center.openTab(nil, remoteCommand: RemoteEditor.localCommand(for: path), title: title)
+        }
     }
 
     /// Sender: type into the chosen sessions without stealing focus from the sender.

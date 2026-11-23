@@ -255,6 +255,12 @@ public final class SFTPClient: @unchecked Sendable {
         try expectStatusOK(try await request(SFTPPacketType.rename) { $0.string(from); $0.string(to) })
     }
 
+    /// SSH_FXP_SYMLINK. OpenSSH's sftp-server reads the arguments in the opposite order
+    /// to draft-02 (target first, then link path); this follows OpenSSH.
+    public func symlink(target: String, link: String) async throws {
+        try expectStatusOK(try await request(SFTPPacketType.symlink) { $0.string(target); $0.string(link) })
+    }
+
     /// `posix-rename@openssh.com`: atomically replaces `to`.
     public func posixRename(_ from: String, _ to: String) async throws {
         guard extensions["posix-rename@openssh.com"] != nil else {

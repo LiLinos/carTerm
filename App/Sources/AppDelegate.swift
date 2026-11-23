@@ -26,15 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `open -a CarTerm --args -connect <alias>` connects the first window right away.
         if let alias = connectArg, let t = try? SSHTarget(alias) {
             windows.last?.connect(to: t)
-            // Debug aid: `-sendText <text>` sends through the sender to the current tab.
-            if let text = UserDefaults.standard.string(forKey: "sendText") {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                    MainActor.assumeIsolated {
-                        let n = self.windows.last?.debugSend(text) ?? 0
-                        appLog.info("DIAG sendText delivered to \(n) session(s)")
-                    }
-                }
-            }
+
             #if DEBUG
             if UserDefaults.standard.string(forKey: "selfTest") == "dragMove" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
@@ -51,6 +43,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.bool(forKey: "diag") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 MainActor.assumeIsolated { self.diagnoseLayout() }
+            }
+        }
+        // Debug aid: `-sendText <text>` sends through the sender to the current tab.
+        if let text = UserDefaults.standard.string(forKey: "sendText") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated {
+                    let n = self.windows.last?.debugSend(text) ?? 0
+                    appLog.info("DIAG sendText delivered to \(n) session(s)")
+                }
             }
         }
         // Debug aid: `-snapshot <png> [-snapshotDelay s]` renders the window's content.

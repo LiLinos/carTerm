@@ -69,6 +69,19 @@ public final class TerminalSurface {
         }
     }
 
+    /// Working directory of the terminal's foreground process (local shells; reads the
+    /// process table, so it needs no shell integration).
+    public var foregroundDirectory: String? {
+        guard let pid = surfaceView.foregroundPID else { return nil }
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        let path = withUnsafeBytes(of: info.pvi_cdir.vip_path) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return path.isEmpty ? nil : path
+    }
+
     /// Bracketed paste (not typing).
     public func paste(_ text: String) {
         surfaceView.pasteText(text)

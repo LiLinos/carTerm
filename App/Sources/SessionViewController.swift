@@ -140,7 +140,8 @@ final class SessionViewController: NSViewController {
 
     /// This Mac's login shell (libghostty runs it when no command is given).
     private func startLocalTerminal() {
-        guard let s = TerminalEngine.shared.makeSurface(command: nil) else {
+        // remoteCommandOverride is the editor command for local editor tabs.
+        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride) else {
             showBar(message: "无法创建终端")
             return
         }
@@ -228,6 +229,13 @@ final class SessionViewController: NSViewController {
     /// Zero-install follow: ask the server for this tab's directory; report it only when it
     /// changed, so browsing elsewhere in the files panel is not undone every second.
     func probeDirectory() {
+        if isLocal {
+            // Local shell: the foreground process's cwd straight from the process table.
+            guard let p = surface?.foregroundDirectory, p != pwd else { return }
+            pwd = p
+            onPwdChanged?(p)
+            return
+        }
         guard !probing, !reportsDirectory, isConnected == true, let target else { return }
         probing = true
         let marker = sessionMarker, cp = AppContext.shared.controlPath

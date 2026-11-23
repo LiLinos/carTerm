@@ -25,8 +25,9 @@ final class RemoteNode {
     var isDirectory: Bool { attrs.isDirectory || (linkTarget?.isDirectory ?? false) }
 }
 
-/// Left panel: remote file browser (technical-design.md §6.4) plus the transfer panel.
-/// Double-click / Return on a file opens it in the remote editor in a new tab.
+/// Left panel: file browser for the active tab — the SSH host over SFTP (technical-design.md
+/// §6.4) or, for a local tab, this Mac. Double-click / Return on a file opens it in the
+/// editor in a new tab.
 @MainActor
 final class RemoteFilesViewController: NSViewController {
     /// Types into the active tab's terminal (for "cd here").
@@ -35,7 +36,16 @@ final class RemoteFilesViewController: NSViewController {
     var onEditFile: ((String) -> Void)?
 
     private(set) var service: SFTPService?
+    private var backend: FileBackend?
     private var stateObserver: UUID?
+    private var uploadButton: NSButton!
+    private var downloadButton: NSButton!
+
+    private var isLocal: Bool { backend?.isLocal ?? false }
+    private var isReady: Bool {
+        guard let backend else { return false }
+        return backend.isLocal || service?.state == .ready
+    }
     private var currentDir: String?
     private var roots: [RemoteNode] = []
     private var loadTask: Task<Void, Never>?
@@ -89,8 +99,8 @@ final class RemoteFilesViewController: NSViewController {
             button("house", "主目录", #selector(goHome)),
             button("arrow.clockwise", "刷新（F5）", #selector(refresh)),
             button("folder.badge.plus", "新建文件夹", #selector(newFolder)),
-            button("arrow.up.doc", "上传…", #selector(uploadChoose)),
-            button("arrow.down.doc", "下载选中项到“下载”文件夹", #selector(downloadToDownloads)),
+            { uploadButton = button("arrow.up.doc", "上传…", #selector(uploadChoose)); return uploadButton }(),
+            { downloadButton = button("arrow.down.doc", "下载选中项到“下载”文件夹", #selector(downloadToDownloads)); return downloadButton }(),
         ])
 
         pathField.placeholderString = "远端路径"
@@ -201,37 +211,40 @@ final class RemoteFilesViewController: NSViewController {
 
     // MARK: Binding
 
-    private var boundLocal = false
-
+    /// Binds to a remote host's SFTP service, to this Mac (`local`), or to nothing.
     func bind(_ s: SFTPService?, local: Bool = false) {
-        guard s !== service || local != boundLocal else { return }
-        boundLocal = local
+        let unchanged = local ? (backend?.isLocal == true)
+                              : (backend?.isLocal != true && s === service && (s == nil) == (backend == nil))
+        guard !unchanged else { return }
         if let id = stateObserver { service?.removeObserver(id) }
+        stateObserver = nil
         service = s
+        backend = local ? LocalBackend() : s.map { RemoteBackend(service: $0, controlPath: AppContext.shared.controlPath) }
         roots = []
         currentDir = nil
         pendingFollow = nil
         outline.reloadData()
+        uploadButton.isHidden = local
+        downloadButton.isHidden = local
+        if local { apply(state: .ready); return }
         guard let s else { apply(state: .idle); return }
         stateObserver = s.observe { [weak self] st in self?.apply(state: st) }
     }
 
     private func apply(state: SFTPService.State) {
-        let ready = state == .ready
+        let ready = isLocal || state == .ready
         outline.alphaValue = ready ? 1 : 0.45
         outline.isEnabled = ready
         buttons.forEach { $0.isEnabled = ready }
         pathField.isEnabled = ready
         switch state {
-        case .idle: status.stringValue = service == nil
-            ? (boundLocal ? "本地终端\n远端文件面板只用于 SSH 会话" : "连接主机后显示远端文件")
-            : "等待连接…"
+        case .idle: status.stringValue = service == nil ? "打开一个会话后显示文件" : "等待连接…"
         case .connecting: status.stringValue = "正在打开 SFTP…"
         case .ready: status.stringValue = ""
         case .unavailable(let why): status.stringValue = "SFTP 不可用\n\(why)"
         }
         status.isHidden = ready && !roots.isEmpty || (ready && currentDir != nil)
-        if ready && currentDir == nil, let start = pendingFollow ?? service?.home {
+        if ready && currentDir == nil, let start = pendingFollow ?? backend?.home {
             pendingFollow = nil
             navigate(to: start)
         }
@@ -283,7 +296,7 @@ final class RemoteFilesViewController: NSViewController {
     /// or the panel already shows it; remembered until SFTP is ready.
     func terminalDirectoryChanged(_ path: String) {
         guard followTerminal else { return }
-        guard service?.state == .ready else { pendingFollow = path; return }
+        guard isReady else { pendingFollow = path; return }
         followWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
@@ -302,17 +315,11 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     private func load(_ dir: String, parent: RemoteNode?) async throws -> [RemoteNode] {
-        guard let c = try service?.browser() else { return [] }
+        guard let c = backend else { return [] }
         let entries = try await c.entries(dir)
         let nodes = entries.map { RemoteNode(path: RemotePath.join(dir, $0.filename), name: $0.filename, attrs: $0.attributes, parent: parent) }
-        // Resolve symlinks so links to directories can be opened.
-        await withTaskGroup(of: (Int, SFTPAttributes?).self) { group in
-            for (i, n) in nodes.enumerated() where n.attrs.isSymlink {
-                let path = n.path
-                group.addTask { (i, try? await c.stat(path)) }
-            }
-            for await (i, target) in group { nodes[i].linkTarget = target }
-        }
+        // Resolve symlinks so links to directories can be opened (few per listing).
+        for n in nodes where n.attrs.isSymlink { n.linkTarget = try? await c.stat(n.path) }
         return nodes
             .sorted { a, b in
                 if a.isDirectory != b.isDirectory { return a.isDirectory }
@@ -340,13 +347,13 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     @objc private func goUp() { if let d = currentDir { navigate(to: RemotePath.parent(d)) } }
-    @objc private func goHome() { if let h = service?.home { navigate(to: h) } }
+    @objc private func goHome() { if let h = backend?.home { navigate(to: h) } }
     @objc private func refresh() { if let d = currentDir { navigate(to: d) } }
 
     @objc private func pathEntered() {
         var p = pathField.stringValue.trimmingCharacters(in: .whitespaces)
         guard !p.isEmpty else { return }
-        if p == "~" || p.hasPrefix("~/"), let home = service?.home { p = home + p.dropFirst(1) }
+        if p == "~" || p.hasPrefix("~/"), let home = backend?.home { p = home + p.dropFirst(1) }
         navigate(to: p)
     }
 
@@ -373,6 +380,7 @@ final class RemoteFilesViewController: NSViewController {
     var outlineForTests: NSOutlineView { outline }
     func setDraggedForTests(_ nodes: [RemoteNode]) { draggedNodes = nodes }
     func setFollowForTests(_ on: Bool) { followTerminal = on }
+    func refreshForTests() { refresh() }
     var currentDirForTests: String? { currentDir }
     #endif
 
@@ -391,6 +399,7 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     @objc private func downloadToDownloads() {
+        guard !isLocal else { return }
         let nodes = selectedNodes
         guard !nodes.isEmpty else { NSSound.beep(); return }
         download(nodes, to: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0], reveal: nodes.count == 1)
@@ -429,7 +438,7 @@ final class RemoteFilesViewController: NSViewController {
     @objc private func newFolder() {
         guard let dir = targetDirectory else { return }
         prompt(title: "新建文件夹", message: "在 \(dir) 中", value: "新建文件夹") { [weak self] name in
-            guard let self, let c = try? self.service?.browser() else { return }
+            guard let self, let c = self.backend else { return }
             guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
             Task {
                 do {
@@ -443,7 +452,7 @@ final class RemoteFilesViewController: NSViewController {
     @objc private func renameSelected() {
         guard let node = selectedNodes.first else { return }
         prompt(title: "重命名", message: node.path, value: node.name) { [weak self] name in
-            guard let self, let c = try? self.service?.browser(), name != node.name else { return }
+            guard let self, let c = self.backend, name != node.name else { return }
             guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
             let parent = RemotePath.parent(node.path)
             let dest = RemotePath.join(parent, name)
@@ -451,10 +460,9 @@ final class RemoteFilesViewController: NSViewController {
                 do {
                     if (try? await c.lstat(dest)) != nil {
                         guard await self.confirm("“\(name)”已存在，要替换吗？", destructive: true) else { return }
-                        try await c.posixRename(node.path, dest)
-                    } else {
-                        try await c.rename(node.path, dest)
+                        try await c.delete(dest)
                     }
+                    try await c.rename(node.path, dest)
                     self.reload(dir: parent)
                 } catch { self.showError("重命名失败", error) }
             }
@@ -463,14 +471,16 @@ final class RemoteFilesViewController: NSViewController {
 
     @objc private func deleteSelected() {
         let nodes = selectedNodes
-        guard !nodes.isEmpty, let c = try? service?.browser() else { return }
+        guard !nodes.isEmpty, let c = backend else { return }
         let what = nodes.count == 1 ? "“\(nodes[0].name)”" : "\(nodes.count) 个项目"
         let hasDir = nodes.contains { $0.isDirectory }
+        let detail = c.isLocal ? "可以在废纸篓中恢复。"
+            : hasDir ? "文件夹会连同其中所有内容一起删除，无法撤销。" : "此操作无法撤销。"
         Task {
-            guard await confirm("确定要删除\(what)吗？", detail: hasDir ? "文件夹会连同其中所有内容一起删除，无法撤销。" : "此操作无法撤销。", destructive: true) else { return }
+            guard await confirm("确定要\(c.deleteVerb)\(what)吗？", detail: detail, destructive: true, ok: c.deleteVerb) else { return }
             var dirs = Set<String>()
             for n in nodes {
-                do { try await c.removeRecursive(n.path) } catch { showError("删除 \(n.name) 失败", error); break }
+                do { try await c.delete(n.path) } catch { showError("\(c.deleteVerb) \(n.name) 失败", error); break }
                 dirs.insert(RemotePath.parent(n.path))
             }
             dirs.forEach { reload(dir: $0) }
@@ -521,6 +531,7 @@ final class RemoteFilesViewController: NSViewController {
 
     /// Asks before replacing existing remote items, then queues the uploads.
     func upload(_ urls: [URL], to dir: String) {
+        if let local = backend as? LocalBackend { copyLocal(urls, into: dir, using: local); return }
         guard let c = try? service?.browser(), let q = service?.queue else { return }
         Task {
             var conflicts: [String] = []
@@ -542,9 +553,25 @@ final class RemoteFilesViewController: NSViewController {
         }
     }
 
-    /// Moves items into `dir` with SFTP rename; asks before replacing existing names.
+    /// Finder items dropped on the local panel are copied (like Finder across folders).
+    private func copyLocal(_ urls: [URL], into dir: String, using local: LocalBackend) {
+        Task {
+            let conflicts = urls.map(\.lastPathComponent).filter { FileManager.default.fileExists(atPath: RemotePath.join(dir, $0)) }
+            if !conflicts.isEmpty {
+                guard await confirm("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: "、"))",
+                                    detail: "原有项目会被移到废纸篓。", destructive: true, ok: "替换")
+                else { return }
+                for name in conflicts { try? await local.delete(RemotePath.join(dir, name)) }
+            }
+            do { try local.copy(urls, into: dir) } catch { showError("拷贝失败", error) }
+            reload(dir: dir)
+        }
+    }
+
+    /// Moves items into `dir` (SFTP rename, falling back to `mv` on the server across
+    /// filesystems; FileManager locally); asks before replacing existing names.
     private func move(_ nodes: [RemoteNode], into dir: String) {
-        guard let c = try? service?.browser(), !nodes.isEmpty else { return }
+        guard let c = backend, !nodes.isEmpty else { return }
         Task {
             var conflicts: [String] = []
             for n in nodes where (try? await c.lstat(RemotePath.join(dir, n.name))) != nil { conflicts.append(n.name) }
@@ -557,12 +584,8 @@ final class RemoteFilesViewController: NSViewController {
             for n in nodes {
                 let dest = RemotePath.join(dir, n.name)
                 do {
-                    if conflicts.contains(n.name) {
-                        if let a = try? await c.lstat(dest), a.isDirectory { try await c.removeRecursive(dest) }
-                        try await c.posixRename(n.path, dest)
-                    } else {
-                        try await c.rename(n.path, dest)
-                    }
+                    if conflicts.contains(n.name) { try await c.delete(dest) }
+                    try await c.move(n.path, dest)
                     touched.insert(RemotePath.parent(n.path))
                 } catch {
                     showError("移动 \(n.name) 失败", error)
@@ -571,6 +594,14 @@ final class RemoteFilesViewController: NSViewController {
             }
             touched.forEach { reload(dir: $0) }
         }
+    }
+
+    @objc private func revealInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting(selectedNodes.map { URL(fileURLWithPath: $0.path) })
+    }
+
+    @objc private func openWithDefaultApp() {
+        for n in selectedNodes { NSWorkspace.shared.open(URL(fileURLWithPath: n.path)) }
     }
 
     @objc private func copyPath() {
@@ -760,7 +791,8 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
 
     // Drag out to Finder: one file promise per item; Finder picks the destination.
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
-        guard let n = item as? RemoteNode, !n.isParentLink, service?.state == .ready else { return nil }
+        guard let n = item as? RemoteNode, !n.isParentLink, isReady else { return nil }
+        if isLocal { return NSURL(fileURLWithPath: n.path) }
         let type = n.isDirectory ? UTType.folder : (UTType(filenameExtension: (n.name as NSString).pathExtension) ?? .data)
         let p = NSFilePromiseProvider(fileType: type.identifier, delegate: promiseDelegate)
         p.userInfo = PromiseInfo(path: n.path, name: n.name)
@@ -781,7 +813,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
     // Drop from this panel: move onto a folder row (or the current directory).
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo,
                      proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
-        guard service?.state == .ready else { return [] }
+        guard isReady else { return [] }
         if info.draggingSource as? NSOutlineView === outline {
             // Target folder: the folder row under the pointer (on it, or between its
             // expanded children); a file row or the gaps at the top level mean nothing.
@@ -835,18 +867,25 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
 extension RemoteFilesViewController: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard service?.state == .ready else { return }
+        guard isReady else { return }
         let sel = selectedNodes
         func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
         if sel.contains(where: { !$0.isDirectory }) {
             add("用编辑器打开（新标签页）", #selector(editSelected))
             menu.addItem(.separator())
         }
-        if !sel.isEmpty {
-            add(sel.count == 1 ? "下载到“下载”文件夹" : "下载 \(sel.count) 个项目到“下载”文件夹", #selector(downloadToDownloads))
-            add("下载到…", #selector(downloadSelected))
+        if isLocal {
+            if !sel.isEmpty {
+                add("在访达中显示", #selector(revealInFinder))
+                add("用默认应用打开", #selector(openWithDefaultApp))
+            }
+        } else {
+            if !sel.isEmpty {
+                add(sel.count == 1 ? "下载到“下载”文件夹" : "下载 \(sel.count) 个项目到“下载”文件夹", #selector(downloadToDownloads))
+                add("下载到…", #selector(downloadSelected))
+            }
+            add("上传到此处…", #selector(uploadChoose))
         }
-        add("上传到此处…", #selector(uploadChoose))
         add("新建文件夹…", #selector(newFolder))
         if sel.count == 1 { add("重命名…（F2）", #selector(renameSelected)) }
         menu.addItem(.separator())
@@ -854,7 +893,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
         add("在终端中 cd 到此处", #selector(cdHere))
         if !sel.isEmpty {
             menu.addItem(.separator())
-            add("删除…（⌦）", #selector(deleteSelected))
+            add("\(backend?.deleteVerb ?? "删除")…（⌦）", #selector(deleteSelected))
         }
     }
 }

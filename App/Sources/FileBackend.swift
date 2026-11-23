@@ -1,0 +1,110 @@
+import AppKit
+import SessionCore
+import SFTPKit
+import SSHControl
+
+/// What the files panel browses: the active SSH host over SFTP, or this Mac.
+@MainActor
+protocol FileBackend: AnyObject {
+    var isLocal: Bool { get }
+    var home: String? { get }
+    func entries(_ dir: String) async throws -> [SFTPEntry]
+    func stat(_ path: String) async throws -> SFTPAttributes
+    func lstat(_ path: String) async throws -> SFTPAttributes
+    func mkdir(_ path: String) async throws
+    /// Rename without replacing an existing name.
+    func rename(_ from: String, _ to: String) async throws
+    /// Moves `from` to `to` (which must not exist), across filesystems if needed.
+    func move(_ from: String, _ to: String) async throws
+    /// Deletes (remote) or moves to the Trash (local).
+    func delete(_ path: String) async throws
+    var deleteVerb: String { get }
+}
+
+/// SFTP on the browsing channel; `mv` on the server when SFTP rename cannot cross
+/// filesystems (SFTP v3 only says "Failure" for EXDEV).
+@MainActor
+final class RemoteBackend: FileBackend {
+    let service: SFTPService
+    private let target: SSHTarget
+    private let controlPath: String
+
+    init(service: SFTPService, controlPath: String) {
+        self.service = service
+        self.target = service.target
+        self.controlPath = controlPath
+    }
+
+    var isLocal: Bool { false }
+    var home: String? { service.home }
+    var deleteVerb: String { "删除" }
+    private func c() throws -> SFTPClient { try service.browser() }
+
+    func entries(_ dir: String) async throws -> [SFTPEntry] { try await c().entries(dir) }
+    func stat(_ path: String) async throws -> SFTPAttributes { try await c().stat(path) }
+    func lstat(_ path: String) async throws -> SFTPAttributes { try await c().lstat(path) }
+    func mkdir(_ path: String) async throws { try await c().mkdir(path) }
+    func rename(_ from: String, _ to: String) async throws { try await c().rename(from, to) }
+    func delete(_ path: String) async throws { try await c().removeRecursive(path) }
+
+    func move(_ from: String, _ to: String) async throws {
+        do {
+            try await c().rename(from, to)
+        } catch {
+            appLog.info("SFTP rename failed (\(String(describing: error), privacy: .public)); trying mv on the server")
+            let r = await ProcessSSHRunner().run(SSHCommandLine.execArguments(
+                target, controlPath: controlPath, command: RemoteEditor.moveCommand(from: from, to: to)))
+            guard r.status == 0 else {
+                let why = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                throw SFTPError.status(code: SFTPStatusCode.failure.rawValue, message: why.isEmpty ? "mv 失败（\(r.status)）" : why)
+            }
+        }
+    }
+}
+
+/// This Mac's file system.
+@MainActor
+final class LocalBackend: FileBackend {
+    var isLocal: Bool { true }
+    var home: String? { NSHomeDirectory() }
+    var deleteVerb: String { "移到废纸篓" }
+    private let fm = FileManager.default
+
+    /// Off the main thread: a slow volume must not freeze the window.
+    func entries(_ dir: String) async throws -> [SFTPEntry] {
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.contentsOfDirectory(atPath: dir).map { name in
+                let path = (dir as NSString).appendingPathComponent(name)
+                return SFTPEntry(filename: name, longname: "", attributes: (try? localAttributes(path, follow: false)) ?? SFTPAttributes())
+            }
+        }.value
+    }
+
+    func stat(_ path: String) async throws -> SFTPAttributes { try localAttributes(path, follow: true) }
+    func lstat(_ path: String) async throws -> SFTPAttributes { try localAttributes(path, follow: false) }
+
+    func mkdir(_ path: String) async throws {
+        try fm.createDirectory(atPath: path, withIntermediateDirectories: false)
+    }
+
+    func rename(_ from: String, _ to: String) async throws { try fm.moveItem(atPath: from, toPath: to) }
+    func move(_ from: String, _ to: String) async throws { try fm.moveItem(atPath: from, toPath: to) }
+    func delete(_ path: String) async throws { try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil) }
+
+    /// Copies Finder items into `dir` (drops onto the local panel).
+    func copy(_ urls: [URL], into dir: String) throws {
+        for u in urls { try fm.copyItem(at: u, to: URL(fileURLWithPath: dir).appendingPathComponent(u.lastPathComponent)) }
+    }
+}
+
+/// stat(2)/lstat(2) only. FileManager.attributesOfItem also reads extended attributes,
+/// which blocked indefinitely on an item in the author's home folder (M4).
+nonisolated func localAttributes(_ path: String, follow: Bool) throws -> SFTPAttributes {
+    var st = stat()
+    let r = follow ? stat(path, &st) : lstat(path, &st)
+    guard r == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    return SFTPAttributes(size: UInt64(st.st_size), uid: st.st_uid, gid: st.st_gid,
+                          permissions: UInt32(st.st_mode),
+                          atime: UInt32(truncatingIfNeeded: st.st_atimespec.tv_sec),
+                          mtime: UInt32(truncatingIfNeeded: st.st_mtimespec.tv_sec))
+}
