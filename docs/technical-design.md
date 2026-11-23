@@ -283,7 +283,7 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 
 - **接口** **[已核实，libghostty-spm 2.2.2026112201 的头文件、二进制中的绑定名与其测试]**：搜索由 surface 上的绑定动作驱动：`search:<关键词>`（空关键词停止）、`navigate_search:next` / `:previous`、`end_search`、`start_search`、`search_selection`。结果经 action 回调回到发起的那个 surface：`START_SEARCH`（附带初始关键词，如选中的文字）、`END_SEARCH`、`SEARCH_TOTAL`（匹配总数，-1 为未知）、`SEARCH_SELECTED`（当前匹配序号，从 0 开始，-1 为无）。计数来自 libghostty 的搜索线程，晚于触发它的动作到达。匹配不区分 ASCII 大小写。
 - **TerminalEngine**：`TerminalSurface` 增加 `startSearch()`、`searchSelection()`、`search(_:)`、`searchNext()`、`searchPrevious()`、`endSearch()`，事件增加 `searchStarted(needle:)`、`searchEnded`、`searchTotal(Int?)`、`searchSelected(Int?)`。
-- **界面**：搜索栏浮在终端右上角：输入框、`当前/总数`（无匹配时显示“无匹配”）、上一个、下一个、关闭。输入即搜索；回车下一个，⇧回车上一个；Esc 关闭搜索栏、结束搜索并把焦点还给终端。
+- **界面**：搜索栏浮在终端右上角：输入框、`当前/总数`（尚未选中时为“共 N”，无匹配时为“无匹配”）、上一个、下一个、关闭。输入即搜索；回车下一个，⇧回车上一个；Esc 关闭搜索栏、结束搜索并把焦点还给终端。
 - **快捷键**（“编辑”菜单，作用于当前拥有焦点的终端）：⌘F 查找，⌘E 用所选内容查找，⌘G / ⇧⌘G 下一个 / 上一个。焦点在搜索栏里时，这些快捷键作用于该搜索栏所属的终端。
 ---
 
