@@ -1,0 +1,67 @@
+import Foundation
+import SSHControl
+import Testing
+@testable import SessionCore
+
+@Suite struct SettingsStoreTests {
+    func store() -> SettingsStore {
+        let name = "carterm-tests-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return SettingsStore(defaults: d)
+    }
+
+    @Test func preferencesRoundTrip() {
+        let s = store()
+        #expect(s.preferences == AppPreferences())
+        var p = AppPreferences()
+        p.fontFamily = "SF Mono"; p.fontSize = 15; p.themeID = "dracula"; p.optionAsAlt = "left"
+        s.preferences = p
+        #expect(s.preferences == p)
+    }
+
+    @Test func hostSettingsPerAlias() {
+        let s = store()
+        #expect(s.hostSettings(for: "a") == HostSettings())
+        s.setHostSettings(HostSettings(remoteCommand: "tmux new -A -s main", remoteLang: "en_AU.UTF-8"), for: "a")
+        #expect(s.hostSettings(for: "a").remoteCommand == "tmux new -A -s main")
+        #expect(s.hostSettings(for: "b") == HostSettings())
+        s.setHostSettings(HostSettings(), for: "a")
+        #expect(s.hostSettings(for: "a") == HostSettings())
+    }
+}
+
+@Suite struct TerminalLaunchTests {
+    @Test func defaultLaunch() throws {
+        let l = TerminalLaunch(target: try SSHTarget("debian_NAS"), controlPath: "/x/%C", settings: HostSettings())
+        #expect(l.command.contains("-o SetEnv=LANG=C.UTF-8"))
+        #expect(l.command.hasSuffix("-t -- debian_NAS"))
+        #expect(l.environment == ["LANG": "C.UTF-8"])
+    }
+
+    @Test func tmuxAndNoLang() throws {
+        let l = TerminalLaunch(target: try SSHTarget("h"), controlPath: "/x/%C",
+                               settings: HostSettings(remoteCommand: "tmux new -A -s main", remoteLang: "  "))
+        #expect(!l.command.contains("SetEnv"))
+        #expect(l.command.hasSuffix("-- h 'tmux new -A -s main'"))
+        #expect(l.environment.isEmpty)
+    }
+}
+
+@MainActor @Suite struct HostRegistryTests {
+    struct OKRunner: SSHRunner {
+        func run(_ arguments: [String]) async -> SSHRunResult {
+            SSHRunResult(status: 0, stdout: "user u\nhostname h.example\nport 2200\n")
+        }
+    }
+
+    @Test func sharesConnectionPerHostAndCountsTabs() async throws {
+        let r = HostRegistry(controlPath: "/x/%C", runner: OKRunner())
+        let t = try SSHTarget("h")
+        #expect(r.connection(for: t) === r.connection(for: t))
+        r.tabOpened(t); r.tabOpened(t)
+        #expect(r.tabClosed(t) == 1)
+        #expect(r.tabClosed(t) == 0)
+        #expect(await r.effectiveConfig(for: t)?.summary == "u@h.example:2200")
+    }
+}

@@ -1,0 +1,80 @@
+import AppKit
+import os
+
+let engineLog = Logger(subsystem: "dev.carterm.CarTerm", category: "TerminalEngine")
+
+/// Events a surface reports to its owner (technical-design.md §3.3, §4.5).
+public enum TerminalEvent: Sendable, Equatable {
+    case pwdChanged(String)
+    case titleChanged(String)
+    case childExited(code: UInt32)
+    case bell
+    case desktopNotification(title: String, body: String)
+    /// libghostty asked to close the surface (e.g. Cmd+W binding).
+    case closeRequested(processAlive: Bool)
+    case newTabRequested
+    case newWindowRequested
+    case closeTabRequested
+    case closeWindowRequested
+    case gotoTab(TabTarget)
+    case secureInput(Bool?)
+}
+
+public enum TabTarget: Sendable, Equatable {
+    case previous, next, last
+    /// 1-based.
+    case index(Int)
+}
+
+/// Actions libghostty targets at the whole app rather than a surface.
+public enum TerminalAppAction: Sendable, Equatable {
+    case quit
+    case newWindow
+}
+
+/// One terminal: an NSView plus an event stream. Main-thread only.
+@MainActor
+public final class TerminalSurface {
+    public let view: NSView
+    public let events: AsyncStream<TerminalEvent>
+    public private(set) var isClosed = false
+
+    private let surfaceView: SurfaceView
+    private let continuation: AsyncStream<TerminalEvent>.Continuation
+
+    init(surfaceView: SurfaceView) {
+        self.surfaceView = surfaceView
+        self.view = surfaceView
+        (events, continuation) = AsyncStream<TerminalEvent>.makeStream()
+        surfaceView.emit = { [continuation] event in continuation.yield(event) }
+    }
+
+    var isValid: Bool { surfaceView.surface != nil }
+
+    func applyConfig(_ update: (SurfaceView) -> Void) { update(surfaceView) }
+
+    /// Makes the terminal the window's first responder.
+    public func focus() {
+        surfaceView.window?.makeFirstResponder(surfaceView)
+    }
+
+    /// Bracketed paste (not typing).
+    public func paste(_ text: String) {
+        surfaceView.pasteText(text)
+    }
+
+    /// A ghostty binding action, e.g. `copy_to_clipboard`, `increase_font_size:1`.
+    public func runBindingAction(_ name: String) {
+        surfaceView.bindingAction(name)
+    }
+
+    /// Frees the libghostty surface (terminating its child) and ends the event stream.
+    public func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        surfaceView.emit = nil
+        surfaceView.free()
+        continuation.finish()
+        TerminalEngine.shared.surfaceClosed(self)
+    }
+}

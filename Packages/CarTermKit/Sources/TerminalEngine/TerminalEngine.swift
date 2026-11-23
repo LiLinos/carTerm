@@ -1,0 +1,421 @@
+// Portions adapted from Ghostty (macos/Sources/Ghostty/Ghostty.App.swift) at 5ebe501a.
+// Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors. MIT License.
+
+import AppKit
+import Carbon
+import GhosttyKit
+
+/// Owns the single `ghostty_app_t` for the process and creates surfaces. Main-thread only.
+/// This is the module boundary of technical-design.md §4.5: no GhosttyKit type is public.
+@MainActor
+public final class TerminalEngine {
+    public static let shared = TerminalEngine()
+
+    /// Actions libghostty targets at the app (Cmd+Q binding, Cmd+N with no focused surface).
+    public var onAppAction: ((TerminalAppAction) -> Void)?
+
+    private var app: ghostty_app_t?
+    /// Kept alive for the app's lifetime, as upstream does; replaced on `apply`.
+    private var config: ghostty_config_t?
+    private var surfaces: [ObjectIdentifier: Weak] = [:]
+    private var secureInputEnabled = false
+
+    private struct Weak { weak var surface: TerminalSurface? }
+
+    private init() {}
+
+    public var isStarted: Bool { app != nil }
+
+    /// Initialises libghostty with `config`. Call once, before creating surfaces.
+    public func start(config initial: TerminalConfig) {
+        guard app == nil else { return }
+        guard ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv) == GHOSTTY_SUCCESS else {
+            fatalError("ghostty_init failed")
+        }
+        let info = ghostty_info()
+        let version = String(
+            decoding: UnsafeRawBufferPointer(start: info.version, count: Int(info.version_len)), as: UTF8.self)
+        engineLog.info("libghostty \(version, privacy: .public)")
+
+        guard let cfg = makeConfig(initial) else { fatalError("ghostty_config_new failed") }
+        config = cfg
+
+        var runtime = ghostty_runtime_config_s(
+            userdata: Unmanaged.passUnretained(self).toOpaque(),
+            supports_selection_clipboard: false,
+            wakeup_cb: { ud in TerminalEngine.wakeup(ud) },
+            action_cb: { app, target, action in TerminalEngine.action(app, target, action) },
+            read_clipboard_cb: { ud, loc, state, mimes, len, list in
+                TerminalEngine.readClipboard(ud, loc, state, mimes, len, list)
+            },
+            confirm_read_clipboard_cb: { ud, confirm, state, req in
+                TerminalEngine.confirmReadClipboard(ud, confirm, state, req)
+            },
+            write_clipboard_cb: { ud, loc, content, len, confirm in
+                TerminalEngine.writeClipboard(ud, loc, content, len, confirm)
+            },
+            close_surface_cb: { ud, alive in TerminalEngine.closeSurface(ud, alive) }
+        )
+        guard let app = ghostty_app_new(&runtime, cfg) else { fatalError("ghostty_app_new failed") }
+        self.app = app
+        ghostty_app_set_focus(app, NSApp.isActive)
+
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { if let a = TerminalEngine.shared.app { ghostty_app_set_focus(a, true) } }
+        }
+        nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { if let a = TerminalEngine.shared.app { ghostty_app_set_focus(a, false) } }
+        }
+        nc.addObserver(forName: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { if let a = TerminalEngine.shared.app { ghostty_app_keyboard_changed(a) } }
+        }
+    }
+
+    /// Regenerates the config file and applies it to the app and every live surface.
+    public func apply(config new: TerminalConfig) {
+        guard let app, let cfg = makeConfig(new) else { return }
+        ghostty_app_update_config(app, cfg)
+        for case let s? in surfaces.values.map(\.surface) {
+            s.applyConfig { $0.updateConfig(cfg) }
+        }
+        if let old = config { ghostty_config_free(old) }
+        config = cfg
+    }
+
+    /// Creates a terminal running `command` (see `SSHCommandLine.terminalCommand`).
+    public func makeSurface(command: String, environment: [String: String] = [:], initialInput: String? = nil) -> TerminalSurface? {
+        guard let app else { return nil }
+        let view = SurfaceView(app: app, command: command, environment: environment, initialInput: initialInput)
+        let surface = TerminalSurface(surfaceView: view)
+        guard surface.isValid else { return nil }
+        surfaces[ObjectIdentifier(surface)] = Weak(surface: surface)
+        return surface
+    }
+
+    func surfaceClosed(_ s: TerminalSurface) {
+        surfaces[ObjectIdentifier(s)] = nil
+    }
+
+    /// technical-design.md §4.4: our own config file, never the user's Ghostty config.
+    private func makeConfig(_ c: TerminalConfig) -> ghostty_config_t? {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/carTerm", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let path = dir.appendingPathComponent("ghostty.conf")
+        do { try c.render().write(to: path, atomically: true, encoding: .utf8) } catch {
+            engineLog.error("writing ghostty.conf failed: \(error.localizedDescription, privacy: .public)")
+        }
+        guard let cfg = ghostty_config_new() else { return nil }
+        path.path.withCString { ghostty_config_load_file(cfg, $0) }
+        ghostty_config_finalize(cfg)
+        for i in 0..<ghostty_config_diagnostics_count(cfg) {
+            let d = ghostty_config_get_diagnostic(cfg, i)
+            engineLog.warning("config: \(String(cString: d.message), privacy: .public)")
+        }
+        return cfg
+    }
+
+    func tick() {
+        if let app { ghostty_app_tick(app) }
+    }
+
+    // MARK: C callbacks
+
+    /// May be called from any thread. Only posts one tick to the main queue (CLAUDE.md).
+    nonisolated static func wakeup(_ userdata: UnsafeMutableRawPointer?) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { TerminalEngine.shared.tick() }
+        }
+    }
+
+    nonisolated static func surfaceView(_ surface: ghostty_surface_t?) -> SurfaceView? {
+        guard let surface, let ud = ghostty_surface_userdata(surface) else { return nil }
+        return Unmanaged<SurfaceView>.fromOpaque(ud).takeUnretainedValue()
+    }
+
+    nonisolated static func surfaceView(userdata: UnsafeMutableRawPointer?) -> SurfaceView? {
+        guard let userdata else { return nil }
+        return Unmanaged<SurfaceView>.fromOpaque(userdata).takeUnretainedValue()
+    }
+
+    /// Called synchronously inside tick or a surface API call (main thread). Copies the
+    /// payload, then hands it to the view. Anything that needs to read surface state back
+    /// is deferred one main-queue turn by the view.
+    nonisolated static func action(
+        _ app: ghostty_app_t, _ target: ghostty_target_s, _ action: ghostty_action_s
+    ) -> Bool {
+        guard Thread.isMainThread else {
+            engineLog.fault("action_cb off main thread, tag \(action.tag.rawValue)")
+            return false
+        }
+        return MainActor.assumeIsolated {
+            let view: SurfaceView? =
+                target.tag == GHOSTTY_TARGET_SURFACE ? surfaceView(target.target.surface) : nil
+            return handle(action, view: view)
+        }
+    }
+
+    private static func handle(_ action: ghostty_action_s, view: SurfaceView?) -> Bool {
+        let a = action.action
+        let emit: (TerminalEvent) -> Bool = { e in
+            guard let view, let f = view.emit else { return false }
+            f(e)
+            return true
+        }
+        switch action.tag {
+        case GHOSTTY_ACTION_PWD:
+            return emit(.pwdChanged(String(cString: a.pwd.pwd)))
+
+        case GHOSTTY_ACTION_SET_TITLE:
+            return emit(.titleChanged(String(cString: a.set_title.title)))
+
+        case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
+            // Handled: the host shows its own reconnect bar instead of libghostty's message.
+            return emit(.childExited(code: a.child_exited.exit_code))
+
+        case GHOSTTY_ACTION_RING_BELL:
+            return emit(.bell)
+
+        case GHOSTTY_ACTION_DESKTOP_NOTIFICATION:
+            let n = a.desktop_notification
+            return emit(.desktopNotification(title: String(cString: n.title), body: String(cString: n.body)))
+
+        case GHOSTTY_ACTION_CELL_SIZE:
+            view?.cellSizeChanged(width: a.cell_size.width, height: a.cell_size.height)
+            return true
+
+        case GHOSTTY_ACTION_INITIAL_SIZE, GHOSTTY_ACTION_SIZE_LIMIT, GHOSTTY_ACTION_MOUSE_OVER_LINK,
+             GHOSTTY_ACTION_CONFIG_CHANGE, GHOSTTY_ACTION_COLOR_CHANGE:
+            return true
+
+        case GHOSTTY_ACTION_MOUSE_SHAPE:
+            view?.setCursorShape(a.mouse_shape)
+            return true
+
+        case GHOSTTY_ACTION_MOUSE_VISIBILITY:
+            if a.mouse_visibility == GHOSTTY_MOUSE_HIDDEN { NSCursor.setHiddenUntilMouseMoves(true) }
+            return true
+
+        case GHOSTTY_ACTION_OPEN_URL:
+            let u = a.open_url
+            let str = String(decoding: UnsafeRawBufferPointer(start: u.url, count: Int(u.len)), as: UTF8.self)
+            if let url = URL(string: str) { NSWorkspace.shared.open(url) }
+            return true
+
+        case GHOSTTY_ACTION_SECURE_INPUT:
+            shared.setSecureInput(a.secure_input)
+            return true
+
+        case GHOSTTY_ACTION_NEW_TAB:
+            return emit(.newTabRequested)
+
+        case GHOSTTY_ACTION_NEW_WINDOW:
+            if emit(.newWindowRequested) { return true }
+            shared.onAppAction?(.newWindow)
+            return true
+
+        case GHOSTTY_ACTION_CLOSE_TAB:
+            return emit(.closeTabRequested)
+
+        case GHOSTTY_ACTION_CLOSE_WINDOW:
+            return emit(.closeWindowRequested)
+
+        case GHOSTTY_ACTION_GOTO_TAB:
+            let raw = a.goto_tab.rawValue
+            let target: TabTarget
+            switch raw {
+            case GHOSTTY_GOTO_TAB_PREVIOUS.rawValue: target = .previous
+            case GHOSTTY_GOTO_TAB_NEXT.rawValue: target = .next
+            case GHOSTTY_GOTO_TAB_LAST.rawValue: target = .last
+            default: target = .index(Int(raw))
+            }
+            return emit(.gotoTab(target))
+
+        case GHOSTTY_ACTION_QUIT:
+            shared.onAppAction?(.quit)
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    /// `EnableSecureEventInput` is reference counted system-wide; keep exactly one reference.
+    private func setSecureInput(_ mode: ghostty_action_secure_input_e) {
+        let want: Bool
+        switch mode {
+        case GHOSTTY_SECURE_INPUT_ON: want = true
+        case GHOSTTY_SECURE_INPUT_OFF: want = false
+        default: want = !secureInputEnabled
+        }
+        guard want != secureInputEnabled else { return }
+        secureInputEnabled = want
+        if want { EnableSecureEventInput() } else { DisableSecureEventInput() }
+    }
+
+    nonisolated static func closeSurface(_ userdata: UnsafeMutableRawPointer?, _ processAlive: Bool) {
+        // C pointers are only touched on the main thread (callbacks run inside tick / surface calls).
+        nonisolated(unsafe) let userdata = userdata
+        MainActor.assumeIsolated {
+            surfaceView(userdata: userdata)?.emit?(.closeRequested(processAlive: processAlive))
+        }
+    }
+
+    // MARK: Clipboard
+
+    private static func pasteboard(_ loc: ghostty_clipboard_e) -> NSPasteboard? {
+        loc == GHOSTTY_CLIPBOARD_STANDARD ? .general : nil
+    }
+
+    private static func pasteboardType(forMime mime: String) -> NSPasteboard.PasteboardType? {
+        let base = mime.split(separator: ";").first.map(String.init) ?? mime
+        switch base {
+        case "text/plain": return .string
+        case "text/html": return .html
+        case "image/png": return .png
+        default: return nil
+        }
+    }
+
+    nonisolated static func readClipboard(
+        _ userdata: UnsafeMutableRawPointer?,
+        _ location: ghostty_clipboard_e,
+        _ state: UnsafeMutableRawPointer,
+        _ mimes: UnsafePointer<UnsafePointer<CChar>>,
+        _ mimesLen: Int,
+        _ list: Bool
+    ) -> ghostty_clipboard_read_result_e {
+        // C pointers are only touched on the main thread (callbacks run inside tick / surface calls).
+        nonisolated(unsafe) let userdata = userdata
+        nonisolated(unsafe) let mimes = mimes
+        nonisolated(unsafe) let state = state
+        return MainActor.assumeIsolated {
+            guard let view = surfaceView(userdata: userdata), let surface = view.surface,
+                  let pb = pasteboard(location) else { return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED }
+            var contents: [(String, Data)] = []
+            for i in 0..<mimesLen {
+                let mime = String(cString: mimes[i])
+                guard let t = pasteboardType(forMime: mime), let d = pb.data(forType: t) else { continue }
+                if !contents.contains(where: { $0.0 == mime }) { contents.append((mime, d)) }
+            }
+            var available: [String] = []
+            if list {
+                let types = pb.types ?? []
+                if types.contains(.string) { available.append("text/plain") }
+                if types.contains(.html) { available.append("text/html") }
+                if types.contains(.png) { available.append("image/png") }
+            }
+            if contents.isEmpty && !list { return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE }
+            complete(surface, contents: contents, available: available, state: state)
+            return GHOSTTY_CLIPBOARD_READ_STARTED
+        }
+    }
+
+    nonisolated static func confirmReadClipboard(
+        _ userdata: UnsafeMutableRawPointer?,
+        _ confirm: UnsafePointer<ghostty_clipboard_confirm_s>,
+        _ state: UnsafeMutableRawPointer,
+        _ request: ghostty_clipboard_request_e
+    ) {
+        // C pointers are only touched on the main thread (callbacks run inside tick / surface calls).
+        nonisolated(unsafe) let userdata = userdata
+        nonisolated(unsafe) let confirm = confirm
+        nonisolated(unsafe) let state = state
+        MainActor.assumeIsolated {
+            guard let view = surfaceView(userdata: userdata), let surface = view.surface else { return }
+            let c = confirm.pointee
+            var reps: [(String, Data)] = []
+            if let p = c.contents {
+                for i in 0..<c.contents_len {
+                    let e = p[i]
+                    reps.append((String(cString: e.mime), Data(bytes: e.data, count: e.len)))
+                }
+            }
+            var avail: [String] = []
+            if let p = c.available { for i in 0..<c.available_len { avail.append(String(cString: p[i])) } }
+
+            let text = reps.first(where: { $0.0.hasPrefix("text/plain") })
+                .flatMap { String(data: $0.1, encoding: .utf8) } ?? ""
+            let alert = NSAlert()
+            alert.messageText = request == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
+                ? "远端程序请求读取剪贴板" : "确认剪贴板操作"
+            alert.informativeText = String(text.prefix(500))
+            alert.addButton(withTitle: "允许")
+            alert.addButton(withTitle: "拒绝")
+            let finish: (NSApplication.ModalResponse) -> Void = { resp in
+                if resp == .alertFirstButtonReturn {
+                    complete(surface, contents: reps, available: avail, state: state, confirmed: true)
+                } else {
+                    ghostty_surface_deny_clipboard_request(surface, state)
+                }
+            }
+            if let w = view.window { alert.beginSheetModal(for: w, completionHandler: finish) }
+            else { finish(alert.runModal()) }
+        }
+    }
+
+    private static func complete(
+        _ surface: ghostty_surface_t,
+        contents: [(String, Data)],
+        available: [String],
+        state: UnsafeMutableRawPointer,
+        confirmed: Bool = false
+    ) {
+        var cStrings: [UnsafeMutablePointer<CChar>] = []
+        var buffers: [UnsafeMutableRawPointer] = []
+        defer {
+            cStrings.forEach { free($0) }
+            buffers.forEach { $0.deallocate() }
+        }
+        var cContents: [ghostty_clipboard_content_s] = []
+        for (mime, data) in contents {
+            guard let m = strdup(mime) else { continue }
+            cStrings.append(m)
+            let buf = UnsafeMutableRawPointer.allocate(byteCount: max(data.count, 1), alignment: 1)
+            buffers.append(buf)
+            data.withUnsafeBytes { if let b = $0.baseAddress { buf.copyMemory(from: b, byteCount: $0.count) } }
+            cContents.append(ghostty_clipboard_content_s(
+                mime: m, data: buf.assumingMemoryBound(to: CChar.self), len: data.count))
+        }
+        var cAvail: [UnsafePointer<CChar>] = []
+        for mime in available {
+            guard let s = strdup(mime) else { continue }
+            cStrings.append(s)
+            cAvail.append(UnsafePointer(s))
+        }
+        cContents.withUnsafeBufferPointer { cb in
+            cAvail.withUnsafeBufferPointer { ab in
+                var done = ghostty_clipboard_complete_s(
+                    contents: cb.baseAddress, contents_len: cb.count,
+                    available: ab.baseAddress, available_len: ab.count,
+                    confirmed: confirmed, remember: false)
+                ghostty_surface_complete_clipboard_request(surface, &done, state)
+            }
+        }
+    }
+
+    nonisolated static func writeClipboard(
+        _ userdata: UnsafeMutableRawPointer?,
+        _ location: ghostty_clipboard_e,
+        _ content: UnsafePointer<ghostty_clipboard_content_s>,
+        _ len: Int,
+        _ confirm: Bool
+    ) {
+        // C pointers are only touched on the main thread (callbacks run inside tick / surface calls).
+        nonisolated(unsafe) let content = content
+        MainActor.assumeIsolated {
+            guard let pb = pasteboard(location), len > 0 else { return }
+            var items: [(NSPasteboard.PasteboardType, Data, String)] = []
+            for i in 0..<len {
+                let e = content[i]
+                let mime = String(cString: e.mime)
+                guard let t = pasteboardType(forMime: mime) else { continue }
+                items.append((t, Data(bytes: e.data, count: e.len), mime))
+            }
+            // clipboard-write = allow, so `confirm` is expected to be false here.
+            pb.declareTypes(items.map(\.0), owner: nil)
+            for (t, d, _) in items { pb.setData(d, forType: t) }
+        }
+    }
+}
