@@ -28,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             windows.last?.connect(to: t)
 
             #if DEBUG
+            if UserDefaults.standard.string(forKey: "selfTest") == "termDrop" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTerminalDrop() } }
+                }
+            }
             if UserDefaults.standard.string(forKey: "selfTest") == "dragMove" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                     MainActor.assumeIsolated { Task { await self.windows.last?.selfTestDragMove() } }

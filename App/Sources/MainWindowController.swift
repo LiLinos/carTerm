@@ -182,6 +182,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     #if DEBUG
     func selfTestDragMove() async { await files.selfTestDragMove() }
     func selfTestPanel() async { await files.selfTestPanel() }
+    var activeSessionForTests: SessionViewController? { center.active }
+    var filesForTests: RemoteFilesViewController { files }
     func selfTestTreeKeep(in dir: String) async { await files.selfTestTreeKeep(in: dir) }
     #endif
 

@@ -34,6 +34,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     init(app: ghostty_app_t, command: String?, environment: [String: String], initialInput: String? = nil) {
         // Non-zero initial frame so the layer has bounds before the first layout.
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        registerForDraggedTypes(DroppedPaths.acceptedTypes)
 
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyUp]) { [weak self] event in
             guard let self else { return event }
@@ -594,6 +595,30 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     /// Types `text` as key input (like an IME commit), then optionally presses Return.
+    // MARK: Drops (carTerm addition): files panel rows or Finder files -> quoted paths.
+    // NSView has no implementation of these, so nothing is forwarded to super.
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        dropOperation(sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        dropOperation(sender)
+    }
+
+    private func dropOperation(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard !DroppedPaths.paths(on: sender.draggingPasteboard).isEmpty else { return [] }
+        return sender.draggingSourceOperationMask.contains(.copy) ? .copy : .generic
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let text = DroppedPaths.text(for: DroppedPaths.paths(on: sender.draggingPasteboard))
+        guard !text.isEmpty else { return false }
+        window?.makeFirstResponder(self)
+        typeText(text, pressReturn: false)
+        return true
+    }
+
     func typeText(_ text: String, pressReturn: Bool) {
         if !text.isEmpty { _ = committedTextAction(GHOSTTY_ACTION_PRESS, text: text) }
         guard pressReturn, let surface else { return }

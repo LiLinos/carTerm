@@ -1,6 +1,7 @@
 import AppKit
 import SessionCore
 import SFTPKit
+import TerminalEngine
 import UniformTypeIdentifiers
 
 /// One row of the remote tree. Children load lazily on expand.
@@ -140,7 +141,8 @@ final class RemoteFilesViewController: NSViewController {
         // files as file URLs. Registering only .fileURL silently disabled drag-to-move.
         outline.registerForDraggedTypes([.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
         outline.setDraggingSourceOperationMask(.copy, forLocal: false)
-        outline.setDraggingSourceOperationMask(.move, forLocal: true)
+        // Inside the app: move within the panel, copy = path typed into a terminal.
+        outline.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
         outline.columnAutoresizingStyle = .noColumnAutoresizing
         outline.onKey = { [weak self] e in self?.key(e) ?? false }
 
@@ -840,7 +842,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         guard let n = item as? RemoteNode, !n.isParentLink, isReady else { return nil }
         if isLocal { return NSURL(fileURLWithPath: n.path) }
         let type = n.isDirectory ? UTType.folder : (UTType(filenameExtension: (n.name as NSString).pathExtension) ?? .data)
-        let p = NSFilePromiseProvider(fileType: type.identifier, delegate: promiseDelegate)
+        let p = PathPromiseProvider(fileType: type.identifier, delegate: promiseDelegate)
         p.userInfo = PromiseInfo(path: n.path, name: n.name)
         return p
     }
@@ -949,6 +951,18 @@ extension RemoteFilesViewController: NSMenuDelegate {
 }
 
 /// Carries a remote path through NSFilePromiseProvider.userInfo.
+/// A file promise (for Finder) that also carries the remote path (for a terminal drop).
+final class PathPromiseProvider: NSFilePromiseProvider {
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        super.writableTypes(for: pasteboard) + [DroppedPaths.pasteboardType]
+    }
+
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        if type == DroppedPaths.pasteboardType { return (userInfo as? PromiseInfo)?.path }
+        return super.pasteboardPropertyList(forType: type)
+    }
+}
+
 final class PromiseInfo: NSObject, Sendable {
     let path: String
     let name: String

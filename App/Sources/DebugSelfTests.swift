@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import SFTPKit
+import TerminalEngine
 
 /// Debug-only checks for things that need a real window (launch with `-selfTest dragMove`).
 /// Synthesised mouse drags need Accessibility permission, so the drag is driven through the
@@ -242,6 +243,45 @@ extension RemoteFilesViewController {
         try? await Task.sleep(for: .milliseconds(300))
         log("f -> file row A/keep: validate=\(opFile == .move ? "move" : "rejected") \(state()) | A/f on disk=\(fm.fileExists(atPath: root + "/A/f"))")
         setDraggedForTests([])
+    }
+}
+extension MainWindowController {
+    /// `-connect <host> -selfTest termDrop`: drags the files panel's first file row (its real
+    /// pasteboard) onto the terminal; the shell writes what it received to
+    /// /tmp/carterm-droptest, read back over SFTP and removed.
+    func selfTestTerminalDrop() async {
+        func log(_ s: String) { appLog.info("SELFTEST \(s, privacy: .public)") }
+        guard let session = activeSessionForTests, let service = filesForTests.service else { log("no session"); return }
+        func firstFile() -> RemoteNode? { filesForTests.outlineRoots.first { !$0.isParentLink && !$0.isDirectory } }
+        for _ in 0..<50 where firstFile() == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let row = firstFile() else { log("no file row"); return }
+        let ov = filesForTests.outlineForTests
+        let pb = NSPasteboard(name: .init("carterm-selftest-\(UUID().uuidString)"))
+        pb.clearContents()
+        if let w = filesForTests.outlineView(ov, pasteboardWriterForItem: row) { pb.writeObjects([w]) }
+        log("row carries path type: \(pb.types?.contains(DroppedPaths.pasteboardType) == true)")
+
+        func surfaceView(in v: NSView) -> NSView? {
+            if v.registeredDraggedTypes.contains(DroppedPaths.pasteboardType) { return v }
+            for s in v.subviews { if let f = surfaceView(in: s) { return f } }
+            return nil
+        }
+        guard let target = surfaceView(in: session.view) else { log("no terminal view"); return }
+        let out = "/tmp/carterm-droptest"
+        _ = session.typeInTerminal("printf '%s\\n' ", pressReturn: false)
+        try? await Task.sleep(for: .milliseconds(300))
+        let drag = DebugSelfTests.StubDrag(source: ov, pasteboard: pb)
+        let op = target.draggingEntered(drag)
+        let ok = target.performDragOperation(drag)
+        log("terminal drop: validate=\(op == .copy ? "copy" : "rejected(\(op.rawValue))") performed=\(ok)")
+        try? await Task.sleep(for: .milliseconds(300))
+        _ = session.typeInTerminal("> \(out)", pressReturn: true)
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let c = try? service.browser() else { log("no SFTP"); return }
+        let got = (try? await c.readFile(out)).flatMap { $0 }.map { String(decoding: $0, as: UTF8.self) }
+        log("shell received: \(got.map { "\"" + $0.replacingOccurrences(of: "\n", with: "\\n") + "\"" } ?? "nothing") (expected \"\(row.path)\\n\")")
+        try? await c.remove(out)
+        log("removed \(out): \((try? await c.lstat(out)) == nil)")
     }
 }
 #endif
