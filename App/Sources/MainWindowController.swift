@@ -16,6 +16,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let sessions = SessionsPanelViewController()
     private var paletteObserver: NSObjectProtocol?
     private var probeTimer: Timer?
+    private var closeConfirmed = false
 
     /// Side panel widths, kept fixed while the window resizes; the terminal takes the rest.
     private var filesWidth: CGFloat
@@ -194,7 +195,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Menu actions (responder chain)
 
     @objc func closeTab(_ sender: Any?) {
-        if center.sessions.isEmpty { window?.performClose(nil) } else { center.closeTab() }
+        if center.sessions.isEmpty { window?.performClose(nil) } else { center.requestCloseTab() }
     }
 
     @objc func reconnect(_ sender: Any?) { center.active?.reconnect() }
@@ -242,6 +243,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: NSWindowDelegate
 
     func windowDidBecomeKey(_ notification: Notification) { center.focusActive() }
+
+    /// Closing a window with running sessions asks first (preference).
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        let n = center.runningCount
+        guard n > 0, !closeConfirmed, AppContext.shared.settings.preferences.confirmCloseRunning else { return true }
+        CloseConfirmation.ask("关闭窗口？", detail: "窗口中有 \(n) 个会话仍在运行，关闭后都会断开。", in: sender) { [weak self] ok in
+            guard ok, let self else { return }
+            self.closeConfirmed = true
+            sender.close()
+        }
+        return false
+    }
+
+    var runningCount: Int { center.runningCount }
 
     func windowWillClose(_ notification: Notification) {
         probeTimer?.invalidate()

@@ -67,7 +67,7 @@ final class CenterViewController: NSViewController {
         ])
         view = v
         tabBar.onSelect = { [weak self] id in self?.select(id) }
-        tabBar.onClose = { [weak self] id in self?.closeTab(id) }
+        tabBar.onClose = { [weak self] id in self?.requestCloseTab(id) }
         tabBar.onNew = { [weak self] in self?.newTabForCurrentHost() }
         tabBar.onMove = { [weak self] id, to in self?.move(id, to: to) }
         emptyPage.onShowSessions = { [weak self] in self?.onShowSessions?() }
@@ -115,7 +115,7 @@ final class CenterViewController: NSViewController {
         v.isHidden = true
         let id = s.id
         s.onChange = { [weak self] in self?.refresh() }
-        s.onCloseTab = { [weak self] in self?.closeTab(id) }
+        s.onCloseTab = { [weak self] in self?.requestCloseTab(id) }
         s.onNewTab = { [weak self] in self?.newTabForCurrentHost() }
         s.onNewWindow = { (NSApp.delegate as? AppDelegate)?.newWindow(nil) }
         s.onGotoTab = { [weak self] t in self?.goto(t) }
@@ -147,6 +147,18 @@ final class CenterViewController: NSViewController {
         }
         refresh()
     }
+
+    /// User-initiated close: asks first if the session is still running (preference).
+    func requestCloseTab(_ id: UUID? = nil) {
+        guard let id = id ?? activeID, let s = sessions.first(where: { $0.id == id }) else { return }
+        guard s.isRunning else { closeTab(id); return }
+        CloseConfirmation.ask("关闭“\(s.tabTitle)”？", detail: "该会话仍在运行，关闭后连接中的程序会被中断。",
+                              in: view.window) { [weak self] ok in
+            if ok { self?.closeTab(id) }
+        }
+    }
+
+    var runningCount: Int { sessions.filter(\.isRunning).count }
 
     func closeTab(_ id: UUID? = nil) {
         guard let id = id ?? activeID, let i = sessions.firstIndex(where: { $0.id == id }) else { return }

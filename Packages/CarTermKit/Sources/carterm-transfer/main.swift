@@ -20,9 +20,14 @@ func run() async -> Int32 {
     // CARTERM_CM: a different ControlPath (e.g. a second master = separate TCP connection).
     let controlPath = ProcessInfo.processInfo.environment["CARTERM_CM"]
         ?? ControlPath.pattern(inDirectory: ControlPath.directory(home: NSHomeDirectory(), uid: getuid()))
+    // CARTERM_SEPARATE=1: the app's "传输使用独立连接" path (own master, window 16).
+    let separate = ProcessInfo.processInfo.environment["CARTERM_SEPARATE"] == "1"
     let queue = TransferQueue {
-        try await SFTPClient.connect(ProcessTransport.ssh(arguments: SSHCommandLine.sftpArguments(target, controlPath: controlPath)))
+        let args = separate ? SSHCommandLine.separateSFTPArguments(target, controlPath: controlPath)
+                            : SSHCommandLine.sftpArguments(target, controlPath: controlPath)
+        return try await SFTPClient.connect(ProcessTransport.ssh(arguments: args))
     }
+    if separate { queue.windowOverride = 16 }
     // Experiments: CARTERM_WINDOW (requests per file), CARTERM_FILES (files in flight).
     let env = ProcessInfo.processInfo.environment
     if let w = env["CARTERM_WINDOW"].flatMap(Int.init) { queue.windowOverride = w }

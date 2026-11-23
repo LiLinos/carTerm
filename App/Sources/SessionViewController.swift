@@ -53,6 +53,9 @@ final class SessionViewController: NSViewController {
 
     var tabTitle: String { fixedTitle ?? terminalTitle.flatMap { $0.isEmpty ? nil : $0 } ?? target.value }
 
+    /// A live terminal whose ssh has not exited (closing it would cut the session).
+    var isRunning: Bool { surface != nil && ended == nil }
+
     var isConnected: Bool? {
         if ended != nil { return false }
         switch connectionState {

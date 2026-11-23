@@ -92,6 +92,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Close the masters we used (§5.3) before exiting; bounded so quit never hangs.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateNow }
+        let running = windows.reduce(0) { $0 + $1.runningCount }
+        if running > 0 && AppContext.shared.settings.preferences.confirmCloseRunning {
+            // No window: the alert runs modally and answers synchronously.
+            var ok = false
+            CloseConfirmation.ask("退出 carTerm？", detail: "有 \(running) 个会话仍在运行，退出后都会断开。", in: nil) { ok = $0 }
+            if !ok { return .terminateCancel }
+        }
         isTerminating = true
         for w in windows { w.closeAllSessions() }
         Task { @MainActor in

@@ -58,6 +58,15 @@ import Testing
         ])
     }
 
+    @Test func separateTransferConnection() {
+        #expect(SSHCommandLine.transferControlPath(from: "/Users/me/.carterm/cm/%C") == "/Users/me/.carterm/cm/x-%C")
+        let a = SSHCommandLine.separateSFTPArguments(t, controlPath: cp)
+        #expect(a.contains("ControlPath=/Users/me/.carterm/cm/x-%C"))
+        #expect(a.contains("BatchMode=yes") && a.contains("ControlMaster=auto"))
+        #expect(!a.contains { $0.hasPrefix("ProxyCommand") })
+        #expect(a.suffix(4) == ["-s", "--", "debian_NAS", "sftp"])
+    }
+
     @Test func controlArguments() {
         #expect(SSHCommandLine.controlArguments(t, controlPath: cp, .check)
             == ["-o", "ControlPath=/Users/me/.carterm/cm/%C", "-O", "check", "--", "debian_NAS"])

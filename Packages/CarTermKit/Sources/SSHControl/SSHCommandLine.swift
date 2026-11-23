@@ -96,6 +96,23 @@ public enum SSHCommandLine {
         ]
     }
 
+    /// The transfer connection's ControlPath: same directory, `x-` prefix.
+    public static func transferControlPath(from controlPath: String) -> String {
+        let dir = (controlPath as NSString).deletingLastPathComponent
+        return dir + "/x-%C"
+    }
+
+    /// SFTP over a connection of its own (opt-in): its own ControlMaster so later transfers
+    /// reuse it, BatchMode because nobody can type a password for it (key/agent only).
+    public static func separateSFTPArguments(_ target: SSHTarget, controlPath: String) -> [String] {
+        ["-o", "ControlMaster=auto"] + controlPathOption(transferControlPath(from: controlPath)) + [
+            "-o", "ControlPersist=120", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+            "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
+            "-s", "--", target.value, "sftp",
+        ]
+    }
+
     /// Runs a non-interactive remote command through the master only (same guards as SFTP).
     public static func execArguments(_ target: SSHTarget, controlPath: String, command: String) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [

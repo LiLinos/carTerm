@@ -13,6 +13,12 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     /// Mouse habits (author: select-to-copy, right-click paste).
     public var copyOnSelect: Bool = true
     public var rightClickPaste: Bool = true
+    /// Ask before closing a tab, window or the app while sessions are still running.
+    public var confirmCloseRunning: Bool = true
+    /// Transfers use their own SSH connection (key/agent auth only) at full window. M4
+    /// measurement on the author's link: download 67 vs 61 MiB/s, but keystroke echo during
+    /// download 21 vs 11 ms — the link, not the shared TCP, is the bottleneck. Off by default.
+    public var separateTransferConnection: Bool = false
 
     public init() {}
 
@@ -27,6 +33,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         closeTabOnCleanExit = try c.decodeIfPresent(Bool.self, forKey: .closeTabOnCleanExit) ?? d.closeTabOnCleanExit
         copyOnSelect = try c.decodeIfPresent(Bool.self, forKey: .copyOnSelect) ?? d.copyOnSelect
         rightClickPaste = try c.decodeIfPresent(Bool.self, forKey: .rightClickPaste) ?? d.rightClickPaste
+        confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
+        separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
     }
 }
 

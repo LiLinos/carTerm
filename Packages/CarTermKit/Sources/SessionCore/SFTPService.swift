@@ -22,6 +22,16 @@ public final class SFTPService {
     }
 
     private let controlPath: String
+    /// Transfers over a connection of their own (preference). Takes effect for the next
+    /// transfer channel; falls back to the shared connection if it cannot authenticate.
+    public var separateTransferConnection = false {
+        didSet {
+            guard separateTransferConnection != oldValue, queue.activeJobs.isEmpty else { return }
+            transfer?.close(); transfer = nil
+        }
+    }
+    /// Why the separate connection was not used, if it failed.
+    public private(set) var transferFallbackReason: String?
     private var browse: SFTPClient?
     private var transfer: SFTPClient?
     private var transferConnecting: Task<SFTPClient, Error>?
@@ -89,7 +99,21 @@ public final class SFTPService {
         if let pending = transferConnecting { return try await pending.value }
         guard state == .ready else { throw SFTPError.connectionLost("SFTP 未连接") }
         let gen = generation
-        let task = Task { try await self.openClient(gen: gen) }
+        let separate = separateTransferConnection
+        let task = Task { () throws -> SFTPClient in
+            if separate {
+                do {
+                    let c = try await self.openClient(gen: gen, separate: true)
+                    self.transferFallbackReason = nil
+                    self.queue.windowOverride = 16 // own TCP connection: full-throughput window
+                    return c
+                } catch {
+                    self.transferFallbackReason = String(describing: error)
+                }
+            }
+            self.queue.windowOverride = nil
+            return try await self.openClient(gen: gen)
+        }
         transferConnecting = task
         defer { transferConnecting = nil }
         let c = try await task.value
@@ -97,8 +121,16 @@ public final class SFTPService {
         return c
     }
 
-    private func openClient(gen: Int) async throws -> SFTPClient {
-        let args = SSHCommandLine.sftpArguments(target, controlPath: controlPath)
+    /// `-O exit` for the separate transfer connection's master, if one was started.
+    public func closeSeparateConnection(runner: any SSHRunner) async {
+        _ = await runner.run(SSHCommandLine.controlArguments(
+            target, controlPath: SSHCommandLine.transferControlPath(from: controlPath), .exit))
+    }
+
+    private func openClient(gen: Int, separate: Bool = false) async throws -> SFTPClient {
+        let args = separate
+            ? SSHCommandLine.separateSFTPArguments(target, controlPath: controlPath)
+            : SSHCommandLine.sftpArguments(target, controlPath: controlPath)
         let c = try await SFTPClient.connect(ProcessTransport.ssh(arguments: args))
         c.onClose = { [weak self] error in
             Task { @MainActor in

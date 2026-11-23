@@ -48,6 +48,8 @@ final class RemoteFilesViewController: NSViewController {
     private var pendingFollow: String?
     private var followWork: DispatchWorkItem?
     private lazy var promiseDelegate = FilePromiseDelegate(owner: self)
+    /// Rows being dragged inside the panel (for drag-to-move).
+    private var draggedNodes: [RemoteNode] = []
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter(); f.countStyle = .file; return f
@@ -121,7 +123,7 @@ final class RemoteFilesViewController: NSViewController {
         outline.menu = makeMenu()
         outline.registerForDraggedTypes([.fileURL])
         outline.setDraggingSourceOperationMask(.copy, forLocal: false)
-        outline.setDraggingSourceOperationMask([], forLocal: true)
+        outline.setDraggingSourceOperationMask(.move, forLocal: true)
         outline.columnAutoresizingStyle = .noColumnAutoresizing
         outline.onKey = { [weak self] e in self?.key(e) ?? false }
 
@@ -182,7 +184,11 @@ final class RemoteFilesViewController: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         guard let clip = outline.enclosingScrollView?.contentView, outline.tableColumns.count > 1 else { return }
-        let fixed = outline.tableColumns.dropFirst().reduce(CGFloat(0)) { $0 + $1.width }
+        // Narrow panel: drop the date column so names stay readable (needs ~150 pt).
+        let mtime = outline.tableColumns.first { $0.identifier.rawValue == "mtime" }
+        let sizeW = outline.tableColumns.first { $0.identifier.rawValue == "size" }?.width ?? 0
+        mtime?.isHidden = clip.bounds.width - sizeW - (mtime?.width ?? 0) - outline.indentationPerLevel - 20 < 150
+        let fixed = outline.tableColumns.dropFirst().filter { !$0.isHidden }.reduce(CGFloat(0)) { $0 + $1.width }
             + CGFloat(outline.numberOfColumns + 1) * outline.intercellSpacing.width
         let w = max(100, clip.bounds.width - fixed - outline.indentationPerLevel - 4)
         if abs(outline.tableColumns[0].width - w) > 0.5 { outline.tableColumns[0].width = w }
@@ -507,6 +513,37 @@ final class RemoteFilesViewController: NSViewController {
         }
     }
 
+    /// Moves items into `dir` with SFTP rename; asks before replacing existing names.
+    private func move(_ nodes: [RemoteNode], into dir: String) {
+        guard let c = try? service?.browser(), !nodes.isEmpty else { return }
+        Task {
+            var conflicts: [String] = []
+            for n in nodes where (try? await c.lstat(RemotePath.join(dir, n.name))) != nil { conflicts.append(n.name) }
+            if !conflicts.isEmpty {
+                guard await confirm("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: "、"))",
+                                    detail: "移动会替换它们（文件夹会被整个替换）。", destructive: true, ok: "替换")
+                else { return }
+            }
+            var touched = Set([dir])
+            for n in nodes {
+                let dest = RemotePath.join(dir, n.name)
+                do {
+                    if conflicts.contains(n.name) {
+                        if let a = try? await c.lstat(dest), a.isDirectory { try await c.removeRecursive(dest) }
+                        try await c.posixRename(n.path, dest)
+                    } else {
+                        try await c.rename(n.path, dest)
+                    }
+                    touched.insert(RemotePath.parent(n.path))
+                } catch {
+                    showError("移动 \(n.name) 失败", error)
+                    break
+                }
+            }
+            touched.forEach { reload(dir: $0) }
+        }
+    }
+
     @objc private func copyPath() {
         let paths = selectedNodes.map(\.path)
         guard !paths.isEmpty else { return }
@@ -692,10 +729,28 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         return p
     }
 
+    func outlineView(_ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
+                     willBeginAt screenPoint: NSPoint, forItems draggedItems: [Any]) {
+        draggedNodes = draggedItems.compactMap { $0 as? RemoteNode }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
+                     endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        draggedNodes = []
+    }
+
     // Drop from Finder: onto a folder row, or anywhere else = current directory.
+    // Drop from this panel: move onto a folder row (or the current directory).
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo,
                      proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
-        guard service?.state == .ready, info.draggingSource as? NSOutlineView !== outline else { return [] }
+        guard service?.state == .ready else { return [] }
+        if info.draggingSource as? NSOutlineView === outline {
+            let dir = (item as? RemoteNode).flatMap { $0.isDirectory ? $0.path : nil } ?? currentDir
+            guard let dir, !draggedNodes.isEmpty, draggedNodes.allSatisfy({ RemotePath.canMove($0.path, into: dir) }) else { return [] }
+            outlineView.setDropItem(item as? RemoteNode == nil || !(item as! RemoteNode).isDirectory ? nil : item,
+                                    dropChildIndex: NSOutlineViewDropOnItemIndex)
+            return .move
+        }
         if let n = item as? RemoteNode, n.isDirectory {
             outlineView.setDropItem(n, dropChildIndex: NSOutlineViewDropOnItemIndex)
         } else {
@@ -705,6 +760,11 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
+        if info.draggingSource as? NSOutlineView === outline {
+            guard let dir = (item as? RemoteNode)?.path ?? currentDir else { return false }
+            move(draggedNodes, into: dir)
+            return true
+        }
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         guard !urls.isEmpty, let dir = (item as? RemoteNode)?.path ?? currentDir else { return false }
         upload(urls, to: dir)

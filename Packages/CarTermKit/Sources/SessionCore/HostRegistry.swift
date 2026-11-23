@@ -10,6 +10,10 @@ public final class HostRegistry {
     private var connections: [SSHTarget: HostConnection] = [:]
     private var tabCounts: [SSHTarget: Int] = [:]
     private var sftpServices: [SSHTarget: SFTPService] = [:]
+    /// Applied to every SFTP service (preference "传输使用独立连接").
+    public var separateTransferConnection = false {
+        didSet { sftpServices.values.forEach { $0.separateTransferConnection = separateTransferConnection } }
+    }
 
     public init(controlPath: String, runner: any SSHRunner = ProcessSSHRunner()) {
         self.controlPath = controlPath
@@ -28,6 +32,7 @@ public final class HostRegistry {
     public func sftp(for target: SSHTarget) -> SFTPService {
         if let s = sftpServices[target] { return s }
         let s = SFTPService(target: target, controlPath: controlPath)
+        s.separateTransferConnection = separateTransferConnection
         sftpServices[target] = s
         connection(for: target).observe { [weak s] state in
             guard let s else { return }
@@ -65,7 +70,10 @@ public final class HostRegistry {
     /// App quit: close every master this run used (§5.3). ControlPath is carTerm-private,
     /// so any master there is ours.
     public func closeAllMasters() async {
-        for s in sftpServices.values { s.disconnect(reason: "退出") }
+        for s in sftpServices.values {
+            s.disconnect(reason: "退出")
+            await s.closeSeparateConnection(runner: runner)
+        }
         for c in connections.values { await c.closeMaster() }
     }
 

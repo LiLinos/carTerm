@@ -61,6 +61,8 @@ final class PreferencesWindowController: NSWindowController {
     private let closeOnExit = NSButton(checkboxWithTitle: "ssh 正常退出（exit）时自动关闭标签页", target: nil, action: nil)
     private let copyOnSelect = NSButton(checkboxWithTitle: "选中文字即复制到剪贴板", target: nil, action: nil)
     private let rightClickPaste = NSButton(checkboxWithTitle: "右键粘贴", target: nil, action: nil)
+    private let confirmClose = NSButton(checkboxWithTitle: "关闭仍在运行的会话前确认", target: nil, action: nil)
+    private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
 
     private static let optionChoices: [(String, String)] = [
         ("false", "关闭（Option 输入特殊字符）"), ("true", "两侧 Option 都作 Alt"),
@@ -68,7 +70,7 @@ final class PreferencesWindowController: NSWindowController {
     ]
 
     init() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 360),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "设置"
         w.isReleasedWhenClosed = false
@@ -98,7 +100,7 @@ final class PreferencesWindowController: NSWindowController {
         for c in [fontPopup, themePopup, optionPopup] as [NSControl] { c.target = self; c.action = #selector(changed) }
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
-        for b in [closeOnExit, copyOnSelect, rightClickPaste] { b.target = self; b.action = #selector(changed) }
+        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "字体："), fontPopup],
@@ -108,6 +110,8 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: "鼠标："), copyOnSelect],
             [NSGridCell.emptyContentView, rightClickPaste],
             [NSTextField(labelWithString: "标签页："), closeOnExit],
+            [NSGridCell.emptyContentView, confirmClose],
+            [NSTextField(labelWithString: "传输："), separateTransfers],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 10
@@ -133,6 +137,8 @@ final class PreferencesWindowController: NSWindowController {
         closeOnExit.state = p.closeTabOnCleanExit ? .on : .off
         copyOnSelect.state = p.copyOnSelect ? .on : .off
         rightClickPaste.state = p.rightClickPaste ? .on : .off
+        confirmClose.state = p.confirmCloseRunning ? .on : .off
+        separateTransfers.state = p.separateTransferConnection ? .on : .off
     }
 
     @objc private func sizeFieldChanged() { sizeStepper.doubleValue = sizeField.doubleValue; changed() }
@@ -147,6 +153,8 @@ final class PreferencesWindowController: NSWindowController {
         p.closeTabOnCleanExit = closeOnExit.state == .on
         p.copyOnSelect = copyOnSelect.state == .on
         p.rightClickPaste = rightClickPaste.state == .on
+        p.confirmCloseRunning = confirmClose.state == .on
+        p.separateTransferConnection = separateTransfers.state == .on
         AppContext.shared.updatePreferences(p)
     }
 
@@ -179,5 +187,31 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, S
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
+    }
+}
+
+/// "Close running session?" with a "don't ask again" checkbox that turns the preference off.
+@MainActor
+enum CloseConfirmation {
+    static func ask(_ title: String, detail: String, in window: NSWindow?, _ done: @escaping (Bool) -> Void) {
+        guard AppContext.shared.settings.preferences.confirmCloseRunning else { done(true); return }
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = detail
+        a.alertStyle = .warning
+        a.addButton(withTitle: "关闭").hasDestructiveAction = true
+        a.addButton(withTitle: "取消")
+        a.showsSuppressionButton = true
+        a.suppressionButton?.title = "不再询问"
+        let finish: (NSApplication.ModalResponse) -> Void = { resp in
+            let ok = resp == .alertFirstButtonReturn
+            if ok, a.suppressionButton?.state == .on {
+                var p = AppContext.shared.settings.preferences
+                p.confirmCloseRunning = false
+                AppContext.shared.updatePreferences(p)
+            }
+            done(ok)
+        }
+        if let window { a.beginSheetModal(for: window, completionHandler: finish) } else { finish(a.runModal()) }
     }
 }

@@ -27,6 +27,7 @@ final class AppContext {
             controlPath = ControlPath.pattern(inDirectory: ControlPath.directory(home: NSHomeDirectory(), uid: getuid()))
         }
         registry = HostRegistry(controlPath: controlPath)
+        registry.separateTransferConnection = settings.preferences.separateTransferConnection
         // Layout state saved by earlier builds (old window, and pane widths saved while the
         // tab strip was squeezing the centre column).
         for key in ["NSSplitView Subview Frames CarTermSplit", "NSWindow Frame CarTermMainWindow",
@@ -53,6 +54,7 @@ final class AppContext {
 
     func updatePreferences(_ p: AppPreferences) {
         settings.preferences = p
+        registry.separateTransferConnection = p.separateTransferConnection
         TerminalEngine.shared.apply(config: terminalConfig(p))
         Palette.update(theme: TerminalTheme.named(p.themeID))
     }

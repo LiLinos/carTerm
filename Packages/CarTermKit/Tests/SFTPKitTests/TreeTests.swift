@@ -99,3 +99,15 @@ import Testing
         #expect(try String(contentsOfFile: dir.appendingPathComponent("new.conf").path, encoding: .utf8) == "x")
     }
 }
+
+@Suite struct MoveRulesTests {
+    @Test func canMove() {
+        #expect(RemotePath.canMove("/a/b.txt", into: "/c"))
+        #expect(RemotePath.canMove("/a/dir", into: "/a/other"))
+        #expect(!RemotePath.canMove("/a/dir", into: "/a/dir"))          // itself
+        #expect(!RemotePath.canMove("/a/dir", into: "/a/dir/sub"))      // own descendant
+        #expect(!RemotePath.canMove("/a/b.txt", into: "/a"))            // already there
+        #expect(RemotePath.canMove("/a/dir", into: "/a/dirx"))          // prefix but not descendant
+        #expect(!RemotePath.canMove("/a/dir/", into: "/a/dir/x/"))
+    }
+}

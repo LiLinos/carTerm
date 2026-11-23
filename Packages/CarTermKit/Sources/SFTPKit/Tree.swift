@@ -179,3 +179,14 @@ extension SFTPAttributes {
         return s
     }
 }
+
+extension RemotePath {
+    /// Whether moving `source` into directory `dir` is meaningful: not into itself, not into
+    /// one of its own descendants, and not into the directory it is already in.
+    public static func canMove(_ source: String, into dir: String) -> Bool {
+        let s = source.hasSuffix("/") && source.count > 1 ? String(source.dropLast()) : source
+        let d = dir.hasSuffix("/") && dir.count > 1 ? String(dir.dropLast()) : dir
+        if d == s || d.hasPrefix(s == "/" ? "/" : s + "/") { return false }
+        return parent(s) != d
+    }
+}
