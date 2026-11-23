@@ -160,4 +160,56 @@ extension RemoteFilesViewController {
         ov.collapseItem(folder)
     }
 }
+extension RemoteFilesViewController {
+    /// `-selfTest treeKeep <dir>` (local tab): moving a file into a nested folder must keep
+    /// every expanded folder expanded. Builds <dir>/{A/B, C, f}, expands A, A/B and C, drags
+    /// f onto A/B, then A/B/f onto C.
+    func selfTestTreeKeep(in base: String) async {
+        func log(_ s: String) { appLog.info("SELFTEST \(s, privacy: .public)") }
+        let fm = FileManager.default
+        let root = base + "/carterm-tree"
+        try? fm.removeItem(atPath: root)
+        try? fm.createDirectory(atPath: root + "/A/B", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: root + "/C", withIntermediateDirectories: true)
+        fm.createFile(atPath: root + "/f", contents: Data("x".utf8))
+        fm.createFile(atPath: root + "/A/keep", contents: Data())
+        defer { try? fm.removeItem(atPath: root) }
+        setFollowForTests(false)
+        navigate(to: root)
+        let ov = outlineForTests
+        func node(_ path: String) -> RemoteNode? {
+            for r in 0..<ov.numberOfRows { if let n = ov.item(atRow: r) as? RemoteNode, n.path == path, !n.isParentLink { return n } }
+            return nil
+        }
+        func waitFor(_ cond: () -> Bool) async { for _ in 0..<40 where !cond() { try? await Task.sleep(for: .milliseconds(100)) } }
+        await waitFor { node(root + "/f") != nil }
+        for p in ["/A", "/A/B", "/C"] {
+            await waitFor { node(root + p) != nil }
+            if let n = node(root + p) { ov.expandItem(n) }
+            await waitFor { node(root + p).map { ov.isItemExpanded($0) } ?? false }
+        }
+        func state() -> String {
+            ["/A", "/A/B", "/C"].map { p in "\(p.dropFirst())=\(node(root + p).map { ov.isItemExpanded($0) ? "open" : "closed" } ?? "missing")" }
+                .joined(separator: " ")
+        }
+        log("before: \(state())")
+        let pb = NSPasteboard(name: .init("carterm-selftest-\(UUID().uuidString)"))
+        let drag = DebugSelfTests.StubDrag(source: ov, pasteboard: pb)
+
+        guard let f = node(root + "/f"), let b = node(root + "/A/B") else { log("setup failed"); return }
+        setDraggedForTests([f])
+        _ = outlineView(ov, acceptDrop: drag, item: b, childIndex: -1)
+        await waitFor { node(root + "/A/B/f") != nil && node(root + "/f") == nil }
+        try? await Task.sleep(for: .milliseconds(300))
+        log("after f -> A/B: \(state()) | A/B/f shown=\(node(root + "/A/B/f") != nil) f gone from root=\(node(root + "/f") == nil)")
+
+        guard let bf = node(root + "/A/B/f"), let c = node(root + "/C") else { log("second step setup failed"); return }
+        setDraggedForTests([bf])
+        _ = outlineView(ov, acceptDrop: drag, item: c, childIndex: -1)
+        await waitFor { node(root + "/C/f") != nil && node(root + "/A/B/f") == nil }
+        try? await Task.sleep(for: .milliseconds(300))
+        log("after A/B/f -> C: \(state()) | C/f shown=\(node(root + "/C/f") != nil) on disk=\(fm.fileExists(atPath: root + "/C/f"))")
+        setDraggedForTests([])
+    }
+}
 #endif

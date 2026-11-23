@@ -323,7 +323,7 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 - `authenticating` 期间每 300 ms 执行一次 `-O check`，上限 120 s；用户在终端里输入密码的时间计入其中。**[S2 实测]** 公钥认证经 Tailscale 时，从启动终端 ssh 到 `-O check` 成功为 325–385 ms；之前发起的 SFTP 约 20 ms 即失败，不挂起。
 - **[S2 实测]** master 被强杀后 socket 文件残留：`-O check` 报 `Connection refused`（rc=255），SFTP 立即失败；新启动的终端 ssh（`ControlMaster=auto`）自动清理残留 socket 并成为新 master，app 无需自行删除。终端 ssh 退出后 master 按 ControlPersist 保留。
 - `ready` 后每 10 s 执行一次 `-O check` 作为保活探测，SFTP 管道 EOF 也立即触发检查。
-- 最后一个标签关闭时，按偏好设置选择保留 master（`ControlPersist` 到期自动退出）或立即 `-O exit`。app 退出时对自己启动的 master 统一 `-O exit`。
+- 最后一个标签关闭时，按偏好设置选择保留 master（`ControlPersist` 到期自动退出）或立即 `-O exit`。app 退出时对自己启动的 master 统一 `-O exit`：在 `applicationShouldTerminate` 里同步、并行地执行，最多等 1.5 秒，然后直接退出。不使用 `terminateLater` 加异步任务：退出请求如果来自主队列上的代码（libghostty 的动作就是），主线程 Task 永远得不到执行，退出会一直卡住。**[M4 实测]**
 
 ### 5.4 认证
 
@@ -396,6 +396,7 @@ public actor SFTPClient {
 - 右键菜单：新建文件夹、重命名、删除（二次确认）、下载、上传到此处、复制路径、在终端中 `cd` 到此处。
 - 拖出到 Finder：`NSFilePromiseProvider`，系统给出目标位置后启动下载。
 - 从 Finder 拖入：行高亮指示目标目录，松手后上传。
+- 文件操作后只重新列出受影响的目录，并复用原有节点，用户展开的目录保持展开（M4 作者要求）。
 - 拖动经过文件夹时只高亮落点，不自动展开（NSOutlineView 默认会在悬停时展开，作者要求保持用户展开的样子）。
 - 面板内拖动：拖到文件夹行或顶部的 `..` 行即移动。先用 SFTP `rename`；目标在另一个文件系统时（例如 home 里指向另一块盘的符号链接目录），SFTP v3 只返回笼统的 `Failure`，这时改为经 mux 在服务器上执行 `mv -- 源 目标`。**[M4 实测]**
 - 本地标签页：面板改为浏览本机文件（同一套界面，后端换成 FileManager）。跟随目录读 libghostty 给出的前台进程 pid，再用 `proc_pidinfo(PROC_PIDVNODEPATHINFO)` 取它的 cwd，不需要 shell 集成；删除改为移到废纸篓；从访达拖入为拷贝；双击文件在新的本地标签里用 `$EDITOR` 打开；右键菜单提供“在访达中显示”和“用默认应用打开”。本机文件属性只用 `lstat`/`stat`（`FileManager.attributesOfItem` 会读扩展属性，实测在某个 home 项目上一直阻塞），列目录放到后台线程。**[M4 实测]**

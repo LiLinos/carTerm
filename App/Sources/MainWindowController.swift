@@ -182,6 +182,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     #if DEBUG
     func selfTestDragMove() async { await files.selfTestDragMove() }
     func selfTestPanel() async { await files.selfTestPanel() }
+    func selfTestTreeKeep(in dir: String) async { await files.selfTestTreeKeep(in: dir) }
     #endif
 
     func debugSend(_ text: String) -> Int {

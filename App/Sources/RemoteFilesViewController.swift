@@ -61,6 +61,8 @@ final class RemoteFilesViewController: NSViewController {
     private var pendingFollow: String?
     private var followWork: DispatchWorkItem?
     private lazy var promiseDelegate = FilePromiseDelegate(owner: self)
+    /// Set while re-expanding after a reload (allowed even during a drag).
+    private var restoringExpansion = false
     /// Rows being dragged inside the panel (for drag-to-move).
     private var draggedNodes: [RemoteNode] = []
 
@@ -327,14 +329,56 @@ final class RemoteFilesViewController: NSViewController {
             }
     }
 
-    /// Reloads `dir` wherever it is shown (root or an expanded node).
+    /// Re-lists `dir` wherever it is shown (the root level or a loaded node) after a file
+    /// operation, keeping the tree as the user left it: existing rows keep their node
+    /// objects (so their loaded children stay), only added/removed names change, and
+    /// folders that were expanded are expanded again (M4: a move used to rebuild the root
+    /// and collapse everything).
     private func reload(dir: String) {
-        if dir == currentDir { navigate(to: dir); return }
-        if let node = findNode(dir, in: roots), node.children != nil {
-            Task {
-                node.children = try? await load(dir, parent: node)
-                outline.reloadItem(node, reloadChildren: true)
+        let node: RemoteNode? = dir == currentDir ? nil : findNode(dir, in: roots)
+        guard dir == currentDir || node?.children != nil else { return }
+        Task {
+            guard let fresh = try? await load(dir, parent: node) else { return }
+            let expanded = expandedNodes()
+            let old = node?.children ?? roots.filter { !$0.isParentLink }
+            var byName: [String: RemoteNode] = [:]
+            for o in old { byName[o.name] = o }
+            let merged = fresh.map { f -> RemoteNode in
+                guard let o = byName[f.name], o.isDirectory == f.isDirectory else { return f }
+                o.attrs = f.attrs
+                o.linkTarget = f.linkTarget
+                return o
             }
+            if let node {
+                node.children = merged
+                outline.reloadItem(node, reloadChildren: true)
+            } else {
+                guard currentDir == dir else { return }
+                roots = roots.filter(\.isParentLink) + merged
+                outline.reloadData()
+            }
+            restoreExpansion(expanded)
+        }
+    }
+
+    /// Expanded folders, parents before children.
+    private func expandedNodes() -> [RemoteNode] {
+        var out: [RemoteNode] = []
+        func walk(_ nodes: [RemoteNode]) {
+            for n in nodes where n.children != nil && outline.isItemExpanded(n) {
+                out.append(n)
+                walk(n.children ?? [])
+            }
+        }
+        walk(roots)
+        return out
+    }
+
+    private func restoreExpansion(_ nodes: [RemoteNode]) {
+        restoringExpansion = true
+        defer { restoringExpansion = false }
+        for n in nodes where outline.row(forItem: n) >= 0 && !outline.isItemExpanded(n) {
+            outline.expandItem(n)
         }
     }
 
@@ -689,7 +733,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
 
     func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
         // No spring-loaded expansion while something is dragged over the panel.
-        if outline.isDragDestination { return false }
+        if outline.isDragDestination && !restoringExpansion { return false }
         guard let n = item as? RemoteNode, n.children == nil else { return true }
         Task {
             do {

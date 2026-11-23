@@ -46,6 +46,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTest") == "quit" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                MainActor.assumeIsolated {
+                    appLog.info("SELFTEST quit requested")
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "treeKeep",
+           let dir = UserDefaults.standard.string(forKey: "selfTestDir") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTreeKeep(in: dir) } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "panel" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPanel() } }
@@ -109,21 +123,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateNow }
         let running = windows.reduce(0) { $0 + $1.runningCount }
-        if running > 0 && AppContext.shared.settings.preferences.confirmCloseRunning {
+        var confirm = AppContext.shared.settings.preferences.confirmCloseRunning
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTest") == "quit" { confirm = false }
+        #endif
+        if running > 0 && confirm {
             // No window: the alert runs modally and answers synchronously.
             var ok = false
             CloseConfirmation.ask("退出 carTerm？", detail: "有 \(running) 个会话仍在运行，退出后都会断开。", in: nil) { ok = $0 }
             if !ok { return .terminateCancel }
         }
         isTerminating = true
+        let quitStart = ContinuousClock.now
         for w in windows { w.closeAllSessions() }
-        Task { @MainActor in
-            let closing = Task { await AppContext.shared.registry.closeAllMasters() }
-            let timeout = Task { try? await Task.sleep(for: .seconds(2)) }
-            _ = await (closing.value, timeout.value)
-            NSApp.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
+        appLog.info("quit: sessions closed after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
+        let r = AppContext.shared.registry.closeAllMastersForQuit()
+        appLog.info("quit: \(r.finished)/\(r.total) masters closed, terminating after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
+        return .terminateNow
     }
 
     // MARK: Windows and tabs

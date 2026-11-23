@@ -69,6 +69,42 @@ public final class HostRegistry {
 
     /// App quit: close every master this run used (§5.3). ControlPath is carTerm-private,
     /// so any master there is ours.
+    /// App quit, synchronously: drops SFTP, then runs every `ssh -O exit` in parallel and
+    /// waits at most `timeout` (a local socket answers in milliseconds). Synchronous on
+    /// purpose: during `terminateLater` AppKit spins a nested run loop, and if quit was
+    /// requested from a main-queue block (libghostty actions are) a main-actor Task never
+    /// runs, so the reply never came and quit hung (M4).
+    /// Returns how many exit commands finished in time.
+    @discardableResult
+    public func closeAllMastersForQuit(timeout: TimeInterval = 1.5) -> (finished: Int, total: Int) {
+        var argLists: [[String]] = []
+        for (target, s) in sftpServices {
+            s.disconnect(reason: "退出")
+            if separateTransferConnection {
+                argLists.append(SSHCommandLine.controlArguments(
+                    target, controlPath: SSHCommandLine.transferControlPath(from: controlPath), .exit))
+            }
+        }
+        for (target, c) in connections {
+            c.stopPolling()
+            argLists.append(SSHCommandLine.controlArguments(target, controlPath: controlPath, .exit))
+        }
+        let procs: [Process] = argLists.compactMap { args in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: SSHCommandLine.sshPath)
+            p.arguments = args
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            return (try? p.run()) != nil ? p : nil
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        while procs.contains(where: \.isRunning), Date() < deadline { usleep(10_000) }
+        let finished = procs.filter { !$0.isRunning }.count
+        for p in procs where p.isRunning { p.terminate() }
+        return (finished, procs.count)
+    }
+
     public func closeAllMasters() async {
         for s in sftpServices.values {
             s.disconnect(reason: "退出")
