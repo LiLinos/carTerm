@@ -306,17 +306,34 @@ final class PanelHeader: SolidView {
     }
 }
 
-/// 1-pt line in the separator colour.
+/// Hairline in the separator colour: one device pixel (0.5 pt on Retina; author, M5).
 @MainActor
 final class SeparatorLine: SolidView {
+    private var thickness: NSLayoutConstraint!
+
     init(vertical: Bool) {
         super.init(frame: .zero)
         color = { $0.separator }
         translatesAutoresizingMaskIntoConstraints = false
-        (vertical ? widthAnchor : heightAnchor).constraint(equalToConstant: 1).isActive = true
+        thickness = (vertical ? widthAnchor : heightAnchor).constraint(equalToConstant: Self.hairline(nil))
+        thickness.isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    static func hairline(_ window: NSWindow?) -> CGFloat {
+        1 / (window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        thickness.constant = Self.hairline(window)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        thickness.constant = Self.hairline(window)
+    }
 }
 
 /// Title-bar behaviour for our own top-row views (the window has no separate title bar).

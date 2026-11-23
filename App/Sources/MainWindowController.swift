@@ -612,7 +612,8 @@ final class ThinSplitView: NSSplitView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    override var dividerThickness: CGFloat { 1 }
+    /// One device pixel, like the other separators.
+    override var dividerThickness: CGFloat { SeparatorLine.hairline(window) }
     override var dividerColor: NSColor { .clear }
     override func drawDivider(in rect: NSRect) {}
     override var wantsUpdateLayer: Bool { true }

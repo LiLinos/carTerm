@@ -168,7 +168,7 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         selectionBackground: "#701a75", selectionForeground: "#fafafa",
         palette: ["#3f3f46", "#f87171", "#4ade80", "#facc15", "#60a5fa", "#e879f9", "#22d3ee", "#d4d4d8",
                   "#71717a", "#fca5a5", "#86efac", "#fde047", "#93c5fd", "#f0abfc", "#67e8f9", "#fafafa"],
-        ui: UI(panel: "#111113", chrome: "#18181b", separator: "#1f1f22", hover: "#1f1f23",
+        ui: UI(panel: "#111113", chrome: "#18181b", separator: "#030304", hover: "#1f1f23",
                selection: "#3b1240", text: "#e4e4e7", secondaryText: "#a1a1aa",
                accent: "#facc15", accent2: "#e879f9"))
 

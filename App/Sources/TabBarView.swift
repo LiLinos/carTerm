@@ -78,8 +78,9 @@ final class TabBarView: SolidView {
         let n = CGFloat(max(tabViews.count, 1))
         let w = floor(min(220, max(70, (bounds.width - leadingInset - plusWidth) / n)))
         var x: CGFloat = leadingInset
+        let line = SeparatorLine.hairline(window)   // the bottom separator
         for v in tabViews {
-            v.frame = NSRect(x: x, y: 1, width: w, height: bounds.height - 1)
+            v.frame = NSRect(x: x, y: line, width: w, height: bounds.height - line)
             x += w
         }
         plus.frame = NSRect(x: min(x + 4, bounds.width - 26), y: (bounds.height - 20) / 2, width: 22, height: 20)
