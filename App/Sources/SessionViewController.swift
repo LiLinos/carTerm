@@ -37,8 +37,12 @@ final class SessionViewController: NSViewController {
     private(set) var needsAttention = false
     /// OSC 9;4 progress reported by the program, until it removes it.
     private(set) var progress: TerminalProgress?
-    /// The shell reports its directory itself (server integration installed): no polling.
-    private(set) var reportsDirectory = false
+    /// When the shell last reported its directory itself (OSC 7). Probing goes on regardless
+    /// — one stray OSC 7 used to stop it for good (M5) — but stays quiet right after one, so
+    /// the probe's physical path does not undo the shell's logical one.
+    private var lastOSC7: ContinuousClock.Instant?
+    /// The probe's own previous answer: it reports when that changes.
+    private var lastProbe: String?
     /// Marks this tab's remote processes for the zero-install directory probe.
     var sessionMarker: String { id.uuidString.lowercased() }
     private var probing = false
@@ -256,14 +260,17 @@ final class SessionViewController: NSViewController {
             onPwdChanged?(p)
             return
         }
-        guard !probing, !reportsDirectory, isConnected == true, let target else { return }
+        guard !probing, isConnected == true, let target else { return }
         probing = true
         let marker = sessionMarker, cp = AppContext.shared.controlPath
         Task { [weak self] in
             let p = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
             guard let self else { return }
             self.probing = false
-            guard let p, p != self.pwd, !self.reportsDirectory else { return }
+            guard let p, p != self.lastProbe else { return }
+            self.lastProbe = p
+            if let t = self.lastOSC7, ContinuousClock.now - t < .seconds(3) { return }
+            guard p != self.pwd else { return }
             appLog.info("follow (probe) \(target.value, privacy: .public): \(p, privacy: .public)")
             self.pwd = p
             self.onPwdChanged?(p)
@@ -280,7 +287,7 @@ final class SessionViewController: NSViewController {
         case .pwdChanged(let p):
             // tmux sends an empty path for a new pane before its shell reports (S3).
             guard !p.isEmpty else { return }
-            reportsDirectory = true
+            lastOSC7 = .now
             guard p != pwd else { return }
             pwd = p
             onPwdChanged?(p)

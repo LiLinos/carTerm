@@ -302,6 +302,13 @@ final class RemoteFilesViewController: NSViewController {
     /// panel stays where it was and says so in the path bar instead of an alert (§7.5).
     func navigate(to dir: String, quiet: Bool = false) {
         let previous = currentDir
+        // The filter belongs to the directory it was typed in (§7.5): a leftover one made a
+        // followed directory look empty.
+        if dir != previous && !filterField.stringValue.isEmpty {
+            filterField.stringValue = ""
+            filterMatcher = nil
+            filterExpanded = []
+        }
         currentDir = dir
         pathField.stringValue = dir
         pathField.toolTip = nil
@@ -355,10 +362,15 @@ final class RemoteFilesViewController: NSViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
+    /// The active terminal's directory, as last reported (the window provides it).
+    var terminalDirectory: (() -> String?)?
+
     @objc private func toggleFollow() {
         followTerminal.toggle()
         UserDefaults.standard.set(followTerminal, forKey: "followTerminal")
         applyPalette()
+        // Back on: go to where the terminal is now, not after the next cd (§7.5).
+        if followTerminal, let p = terminalDirectory?() { terminalDirectoryChanged(p) }
     }
 
     private func load(_ dir: String, parent: RemoteNode?) async throws -> [RemoteNode] {
@@ -615,6 +627,8 @@ final class RemoteFilesViewController: NSViewController {
     var outlineForTests: NSOutlineView { outline }
     func setDraggedForTests(_ nodes: [RemoteNode]) { draggedNodes = nodes }
     func setFollowForTests(_ on: Bool) { followTerminal = on }
+    func toggleFollowForTests() { toggleFollow() }
+    var filterTextForTests: String { filterField.stringValue }
     func refreshForTests() { refresh() }
     var currentDirForTests: String? { currentDir }
     var backendForTests: FileBackend? { backend }

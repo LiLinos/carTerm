@@ -1157,6 +1157,33 @@ extension MainWindowController {
         _ = s.typeInTerminal("cd \(dirs[2])")
         let ok3 = await wait { files.currentDirForTests == dirs[2] }
         log("cd \(dirs[2]): followed=\(ok3) panel=\(files.currentDirForTests ?? "-") pwd=\(s.pwd ?? "-")")
+
+        // 1. Follow off, cd, follow on: the panel catches up at once.
+        files.toggleFollowForTests()
+        _ = s.typeInTerminal("cd /usr/share")
+        try? await Task.sleep(for: .seconds(2.5))
+        let stayed = files.currentDirForTests
+        files.toggleFollowForTests()
+        let caught = await wait(3) { files.currentDirForTests == "/usr/share" }
+        log("follow off + cd: panel stayed at \(stayed ?? "-"); follow back on: synced=\(caught) panel=\(files.currentDirForTests ?? "-")")
+
+        // 2. A leftover filter is dropped when the panel moves on.
+        files.setFilterForTests("zzz")
+        _ = s.typeInTerminal("cd /usr/bin")
+        _ = await wait { files.currentDirForTests == "/usr/bin" }
+        _ = await wait(3) { files.outlineRoots.count > 3 }
+        log("filter 'zzz' then cd /usr/bin: panel=\(files.currentDirForTests ?? "-") filter=[\(files.filterTextForTests)] rows=\(files.outlineForTests.numberOfRows)")
+
+        // 3. One stray OSC 7, then none: probing still follows (remote; local never stopped).
+        if !s.isLocal {
+            _ = s.typeInTerminal("printf '\\033]7;file://localhost/tmp\\007'")
+            _ = await wait(3) { files.currentDirForTests == "/tmp" }
+            log("one OSC 7 to /tmp: panel=\(files.currentDirForTests ?? "-")")
+            try? await Task.sleep(for: .seconds(4))
+            _ = s.typeInTerminal("cd /usr/lib")
+            let ok = await wait(6) { files.currentDirForTests == "/usr/lib" }
+            log("then cd /usr/lib (no more OSC 7): followed=\(ok) panel=\(files.currentDirForTests ?? "-")")
+        }
         log("done")
     }
 }

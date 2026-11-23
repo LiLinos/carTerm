@@ -109,6 +109,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let s = self?.center.active, s.typeInTerminal(cmd, pressReturn: run) else { NSSound.beep(); return }
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
+        files.terminalDirectory = { [weak self] in self?.center.active?.pwd }
         center.onExitZoom = { [weak self] in self?.setZoom(nil) }
         center.setLayoutTarget(self)
         files.zoomTarget = self
