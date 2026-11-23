@@ -28,6 +28,8 @@ final class CenterViewController: NSViewController {
     }()
     private var transferObserver: NSObjectProtocol?
     private var hostObserver: NSObjectProtocol?
+    /// Dock height when the current divider drag began (restored if the drag collapses it).
+    private var heightAtDragStart: CGFloat?
 
     var active: SessionViewController? { sessions.first { $0.id == activeID } }
 
@@ -72,6 +74,7 @@ final class CenterViewController: NSViewController {
         // Terminal area above, dock below; laid out by the split view delegate.
         vsplit.isVertical = false
         vsplit.delegate = self
+        vsplit.onDragBegan = { [weak self] in self?.heightAtDragStart = self?.dockHeight }
         addChild(dock)
         container.translatesAutoresizingMaskIntoConstraints = true
         dock.view.translatesAutoresizingMaskIntoConstraints = true
@@ -305,9 +308,31 @@ extension CenterViewController: NSSplitViewDelegate {
         let th = max(0, total - dh - (dock.view.isHidden ? 0 : d))
         container.frame = NSRect(x: 0, y: 0, width: w, height: th)
         dock.view.frame = NSRect(x: 0, y: total - dh, width: w, height: dh)
+        vsplit.needsDisplay = true
     }
 
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) { layoutSplit() }
+
+    func splitView(_ splitView: NSSplitView, shouldHideDividerAt i: Int) -> Bool {
+        dock.view.isHidden || container.isHidden
+    }
+
+    /// Dragging the dock's divider past half its minimum height collapses the dock: the same state as ⌥⌘B (§13 面板布局).
+    func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
+        zoom == nil && subview === dock.view
+    }
+
+
+    func syncCollapsedDock() {
+        guard zoom == nil else { return }
+        let collapsed = dock.view.isHidden || dock.view.frame.height < 1
+        guard collapsed != dockPreferredHidden else { return }
+        if collapsed, let h = heightAtDragStart {
+            dockHeight = h
+            UserDefaults.standard.set(Double(h), forKey: "bottomDockHeight")
+        }
+        DispatchQueue.main.async { [weak self] in self?.setDockHidden(collapsed) }
+    }
 
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat { 120 }
 
@@ -316,6 +341,7 @@ extension CenterViewController: NSSplitViewDelegate {
     }
 
     func splitViewDidResizeSubviews(_ notification: Notification) {
+        syncCollapsedDock()
         guard zoom != .dock, notification.userInfo?["NSSplitViewDividerIndex"] != nil,
               let type = NSApp.currentEvent?.type, type == .leftMouseDragged || type == .leftMouseUp,
               !dock.view.isHidden else { return }

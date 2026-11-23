@@ -25,6 +25,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// Side panel widths, kept fixed while the window resizes; the terminal takes the rest.
     private var filesWidth: CGFloat
     private var sessionsWidth: CGFloat
+    /// Widths when the current divider drag began: a drag that ends in a collapse restores
+    /// them, so the panel reopens at the size it had, not squeezed to its minimum.
+    private var widthsAtDragStart: (CGFloat, CGFloat)?
     private enum Limits {
         static let files: ClosedRange<CGFloat> = 200...640
         static let sessions: ClosedRange<CGFloat> = 160...440
@@ -53,6 +56,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // panes through internal wrapper views that ignore constraints on the pane views.
         split.isVertical = true
         split.delegate = self
+        split.onDragBegan = { [weak self] in
+            guard let self else { return }
+            self.widthsAtDragStart = (self.filesWidth, self.sessionsWidth)
+        }
         let rootView = NSView()
         split.frame = rootView.bounds
         split.autoresizingMask = [.width, .height]
@@ -194,6 +201,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var centerForTests: CenterViewController { center }
     var sessionsForTests: SessionsPanelViewController { sessions }
     var splitForTests: NSSplitView { split }
+    func syncCollapsedForTests() { syncCollapsedPanes() }
     func selfTestFiles(root: String) async { await files.selfTestFiles(root: root) }
     func selfTestTreeKeep(in dir: String) async { await files.selfTestTreeKeep(in: dir) }
     #endif
@@ -368,7 +376,8 @@ extension MainWindowController: NSSplitViewDelegate {
         let showFiles = !files.view.isHidden, showSessions = !sessions.view.isHidden
         var fw = showFiles ? filesWidth : 0
         var sw = showSessions ? sessionsWidth : 0
-        let dividers = d * 2
+        // A hidden panel takes no divider either (a 1-pt line used to stay behind, M4).
+        let dividers = (showFiles ? d : 0) + (showSessions ? d : 0)
         var excess = fw + sw + dividers + Limits.center - total
         if excess > 0 && showSessions {
             let give = min(excess, sw - Limits.sessions.lowerBound); sw -= give; excess -= give
@@ -378,8 +387,43 @@ extension MainWindowController: NSSplitViewDelegate {
         }
         let cw = max(0, total - fw - sw - dividers)
         files.view.frame = NSRect(x: 0, y: 0, width: fw, height: h)
-        center.view.frame = NSRect(x: fw + d, y: 0, width: cw, height: h)
+        center.view.frame = NSRect(x: showFiles ? fw + d : 0, y: 0, width: cw, height: h)
         sessions.view.frame = NSRect(x: total - sw, y: 0, width: sw, height: h)
+        split.needsDisplay = true
+    }
+
+    /// Divider 0 sits between files and the centre, divider 1 between the centre and sessions.
+    func splitView(_ splitView: NSSplitView, shouldHideDividerAt i: Int) -> Bool {
+        center.view.isHidden || (i == 0 ? files.view.isHidden : sessions.view.isHidden)
+    }
+
+    /// Dragging a side panel's divider past half its minimum width collapses it — the same
+    /// state as its toggle (§13 面板布局).
+    func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
+        zoomed == nil && (subview === files.view || subview === sessions.view)
+    }
+
+
+    /// A collapse by NSSplitView (drag or double-click) becomes the saved "collapsed" state.
+    private func syncCollapsedPanes() {
+        guard zoomed == nil else { return }
+        let d = UserDefaults.standard
+        var changed = false
+        for (v, key) in [(files.view, "filesPanelCollapsed"), (sessions.view, "sessionsPanelCollapsed")] {
+            let collapsed = v.isHidden || v.frame.width < 1
+            if collapsed && !v.isHidden { v.isHidden = true }
+            if collapsed != d.bool(forKey: key) {
+                d.set(collapsed, forKey: key)
+                changed = true
+                if collapsed, let w = widthsAtDragStart {
+                    if v === files.view { filesWidth = w.0; d.set(Double(w.0), forKey: "filesPanelWidth") }
+                    else { sessionsWidth = w.1; d.set(Double(w.1), forKey: "sessionsPanelWidth") }
+                }
+            }
+        }
+        guard changed else { return }
+        updateLayoutIndicators()
+        DispatchQueue.main.async { [weak self] in self?.layoutPanes() }
     }
 
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
@@ -405,6 +449,7 @@ extension MainWindowController: NSSplitViewDelegate {
 
     /// A divider drag: remember the new widths.
     func splitViewDidResizeSubviews(_ notification: Notification) {
+        syncCollapsedPanes()
         // Only a real mouse drag counts: NSSplitView also posts this (with a divider index)
         // while laying out, when panes may be temporarily squeezed.
         guard zoomed != .files, notification.userInfo?["NSSplitViewDividerIndex"] != nil,
@@ -423,6 +468,12 @@ extension MainWindowController: NSSplitViewDelegate {
 
 /// Split view with 1-pt dividers in the palette's separator colour.
 final class ThinSplitView: NSSplitView {
+    /// A divider drag is starting (before NSSplitView's tracking loop).
+    var onDragBegan: (() -> Void)?
     override var dividerThickness: CGFloat { 1 }
+    override func mouseDown(with event: NSEvent) {
+        onDragBegan?()
+        super.mouseDown(with: event)
+    }
     override var dividerColor: NSColor { MainActor.assumeIsolated { Palette.current.separator } }
 }

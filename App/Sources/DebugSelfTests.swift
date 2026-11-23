@@ -664,4 +664,84 @@ extension MainWindowController {
     }
 }
 
+
+extension MainWindowController {
+    /// `-selfTest collapse`: real divider drags (mouse events posted into our own queue, then
+    /// NSSplitView's tracking loop runs), header overflow, no divider for hidden panes.
+    func selfTestCollapse() async {
+        func log(_ s: String) { appLog.info("SELFTEST collapse: \(s, privacy: .public)") }
+        guard let window else { return }
+        let keys = ["filesPanelCollapsed", "sessionsPanelCollapsed", "bottomDockHidden", "filesPanelWidth"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (k, v) in zip(keys, saved) {
+                if let v { UserDefaults.standard.set(v, forKey: k) } else { UserDefaults.standard.removeObject(forKey: k) }
+            }
+        }
+        let split = splitForTests, center = centerForTests, files = filesForTests
+        let vsplit = center.vsplitForTests as! NSSplitView
+
+        /// Drags divider `i` of `sv` so it ends at `to` (split-view coordinates).
+        func drag(_ sv: NSSplitView, _ i: Int, to: NSPoint) async {
+            let a = sv.arrangedSubviews.isEmpty ? sv.subviews : sv.arrangedSubviews
+            let f = a[i].frame
+            let start = sv.isVertical ? NSPoint(x: f.maxX + 0.5, y: sv.bounds.midY) : NSPoint(x: sv.bounds.midX, y: f.maxY + 0.5)
+            func ev(_ t: NSEvent.EventType, _ p: NSPoint) -> NSEvent? {
+                NSEvent.mouseEvent(with: t, location: sv.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            for k in 1...8 {
+                let t = CGFloat(k) / 8
+                if let e = ev(.leftMouseDragged, NSPoint(x: start.x + (to.x - start.x) * t, y: start.y + (to.y - start.y) * t)) { NSApp.postEvent(e, atStart: false) }
+            }
+            if let e = ev(.leftMouseUp, to) { NSApp.postEvent(e, atStart: false) }
+            if let down = ev(.leftMouseDown, start) { sv.mouseDown(with: down) }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        func state() -> String {
+            let d = UserDefaults.standard
+            return "files=\(!files.view.isHidden)(\(Int(files.view.frame.width))) sessions=\(!sessionsForTests.view.isHidden) dock=\(!center.dock.view.isHidden) " +
+                "saved[f,s,d]=\([d.bool(forKey: keys[0]), d.bool(forKey: keys[1]), d.bool(forKey: keys[2])]) " +
+                "center x=\(Int(center.view.frame.minX))..\(Int(center.view.frame.maxX))/\(Int(split.bounds.width)) buttons=\(center.statusForTests.layoutStateForTests)"
+        }
+        if files.view.isHidden { toggleFilesPanel(nil) }
+        if sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
+        if center.dock.view.isHidden { center.setDockHidden(false) }
+        try? await Task.sleep(for: .milliseconds(300))
+        log("start: \(state())")
+
+        for w in [400.0, 270, 200] {
+            await drag(split, 0, to: NSPoint(x: w, y: split.bounds.midY))
+            files.view.layoutSubtreeIfNeeded()
+            let h = files.headerForTests
+            log("files width \(Int(files.view.frame.width)): buttons shown=\(h.visibleButtonsForTests.count) overlap=\(h.overlapsForTests)")
+        }
+
+        await drag(split, 0, to: NSPoint(x: 320, y: split.bounds.midY))
+        log("files set to \(Int(files.view.frame.width)) before collapsing")
+        await drag(split, 0, to: NSPoint(x: 50, y: split.bounds.midY))
+        log("files dragged to 50: \(state()) divider0Hidden=\(splitView(split, shouldHideDividerAt: 0))")
+        toggleFilesPanel(nil)
+        try? await Task.sleep(for: .milliseconds(200))
+        log("cmd-opt-F after drag-collapse: \(state())")
+
+        await drag(split, 1, to: NSPoint(x: split.bounds.width - 30, y: split.bounds.midY))
+        log("sessions dragged to the edge: \(state()) divider1Hidden=\(splitView(split, shouldHideDividerAt: 1))")
+        toggleFilesPanel(nil)
+        try? await Task.sleep(for: .milliseconds(200))
+        log("both hidden via drag + toggle: \(state())")
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
+        toggleFilesPanel(nil)
+        toggleSessionsPanel(nil)
+
+        let vb = vsplit.bounds
+        await drag(vsplit, 0, to: NSPoint(x: vb.midX, y: vb.maxY - 15))
+        log("dock dragged to the bottom: \(state())")
+        toggleBottomDock(nil)
+        try? await Task.sleep(for: .milliseconds(200))
+        log("cmd-opt-B after drag-collapse: \(state()) dockHeight=\(Int(center.dock.view.frame.height))")
+        log("done")
+    }
+}
+
 #endif

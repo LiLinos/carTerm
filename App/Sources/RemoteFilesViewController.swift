@@ -79,6 +79,7 @@ final class RemoteFilesViewController: NSViewController {
     private var hiddenButton: NSButton!
     private var bookmarkButton: NSButton!
     private var zoomButton: NSButton!
+    private var header: PanelHeader!
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter(); f.countStyle = .file; return f
@@ -125,6 +126,14 @@ final class RemoteFilesViewController: NSViewController {
             { downloadButton = button("arrow.down.doc", "下载选中项到“下载”文件夹", #selector(downloadToDownloads)); return downloadButton }(),
             zoomButton,
         ])
+        self.header = header
+        // Overflow order when the panel is narrow (§13 面板布局): the rest is in the context
+        // menu or on a shortcut.
+        // buttons: bookmark, up, home, refresh, new folder, upload, download.
+        for (b, p) in [(zoomButton!, 9), (followButton!, 8), (buttons[1], 7), (buttons[3], 6), (buttons[2], 5),
+                       (hiddenButton!, 4), (bookmarkButton!, 3), (buttons[4], 2), (uploadButton!, 1), (downloadButton!, 1)] {
+            header.setPriority(p, for: b)
+        }
 
         pathField.placeholderString = "远端路径"
         pathField.lineBreakMode = .byTruncatingHead
@@ -261,8 +270,8 @@ final class RemoteFilesViewController: NSViewController {
         currentDir = nil
         pendingFollow = nil
         outline.reloadData()
-        uploadButton.isHidden = local
-        downloadButton.isHidden = local
+        header.setWanted(uploadButton, !local)
+        header.setWanted(downloadButton, !local)
         if local { apply(state: .ready); return }
         guard let s else { apply(state: .idle); return }
         stateObserver = s.observe { [weak self] st in self?.apply(state: st) }
@@ -612,6 +621,7 @@ final class RemoteFilesViewController: NSViewController {
     }
     var bookmarkHostForTests: String? { bookmarkHost }
     var isLocalForTests: Bool { isLocal }
+    var headerForTests: PanelHeader { header }
     func setFilterForTests(_ q: String) { filterField.stringValue = q; applyFilter() }
     var filterFieldForTests: NSSearchField { filterField }
     var statusForTests: String { status.isHidden ? "" : status.stringValue }

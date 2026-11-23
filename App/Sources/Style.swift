@@ -174,19 +174,29 @@ final class FlatRowView: NSTableRowView {
     override func mouseExited(with event: NSEvent) { isHovered = false }
 }
 
-/// "文件" / "会话" header strip with trailing icon buttons.
+/// "文件" / "会话" header strip with trailing icon buttons. When the panel is too narrow
+/// for all of them, the lowest-priority buttons are hidden so nothing overlaps the title
+/// (technical-design.md §13 面板布局).
 @MainActor
 final class PanelHeader: SolidView {
     private let label = NSTextField(labelWithString: "")
     let buttons: NSStackView
+    /// Higher stays longer; default 0.
+    private var priority: [ObjectIdentifier: Int] = [:]
+    /// Buttons their owner has hidden (e.g. upload on a local tab); never shown by overflow.
+    private var unwanted = Set<ObjectIdentifier>()
+    private let all: [NSButton]
 
     init(title: String, buttons: [NSButton]) {
         self.buttons = NSStackView(views: buttons)
+        all = buttons
         super.init(frame: .zero)
         color = { $0.chrome }
         label.stringValue = title
         label.font = Fonts.header
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
         self.buttons.spacing = 2
+        self.buttons.detachesHiddenViews = true
         for v in [label, self.buttons] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
@@ -202,6 +212,43 @@ final class PanelHeader: SolidView {
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    func setPriority(_ p: Int, for b: NSButton) { priority[ObjectIdentifier(b)] = p; needsLayout = true }
+
+    /// The owner's own visibility for a button (overflow may still hide a wanted one).
+    func setWanted(_ b: NSButton, _ wanted: Bool) {
+        if wanted { unwanted.remove(ObjectIdentifier(b)) } else { unwanted.insert(ObjectIdentifier(b)) }
+        needsLayout = true
+    }
+
+    /// Shows as many wanted buttons as fit beside the title, highest priority first.
+    override func layout() {
+        let list = all
+        let avail = bounds.width - 10 - label.intrinsicContentSize.width - 8 - 6
+        let step: CGFloat = 22 + buttons.spacing
+        var used: CGFloat = 0
+        var show = Set<ObjectIdentifier>()
+        for b in list.filter({ !unwanted.contains(ObjectIdentifier($0)) })
+            .sorted(by: { (priority[ObjectIdentifier($0)] ?? 0) > (priority[ObjectIdentifier($1)] ?? 0) }) {
+            if used + step - buttons.spacing <= avail { show.insert(ObjectIdentifier(b)); used += step }
+        }
+        for b in list {
+            let hide = !show.contains(ObjectIdentifier(b))
+            if b.isHidden != hide { b.isHidden = hide }
+        }
+        super.layout()
+    }
+
+    #if DEBUG
+    var visibleButtonsForTests: [String] {
+        all.filter { !$0.isHidden }.map { $0.toolTip ?? "?" }
+    }
+    var overlapsForTests: Bool {
+        let shown = all.filter { !$0.isHidden }
+        guard let first = shown.first else { return false }
+        return convert(first.frame, from: buttons).minX < label.frame.maxX
+    }
+    #endif
 
     override func paletteChanged() {
         super.paletteChanged()
