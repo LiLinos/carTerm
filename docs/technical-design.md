@@ -234,7 +234,8 @@ app 在 `~/Library/Application Support/carTerm/ghostty.conf` 生成配置并用 
 
 ```
 term = xterm-256color            # 远端无需安装 xterm-ghostty terminfo
-shell-integration = none         # 运行的是 ssh，本地不注入 shell 集成
+shell-integration = detect       # 只对本地 zsh 生效，见下文“本地 shell 的 prompt 标记”；ssh 标签不注入
+shell-integration-features = no-cursor,no-sudo,no-title,no-path
 window-inherit-working-directory = false
 confirm-close-surface = false
 clipboard-write = allow          # tmux / Claude Code 经 OSC 52 复制
@@ -246,6 +247,21 @@ macos-option-as-alt = …
 clipboard-paste-protection = …       # 多行粘贴确认，见下
 clipboard-paste-bracketed-safe = …
 ```
+
+**本地 shell 的 prompt 标记**（M4，作者反馈：本地 oh-my-zsh/powerlevel10k 的 prompt 在改变面板宽度时叠加成一片）：
+
+- 原因：终端变窄时，libghostty 会把整行宽的 prompt 第一行重新折返成多行，而 zsh 在 SIGWINCH 后只按原来的行数上移重画，多出来的行留在屏幕上。每改一次宽度就多一份残片，拖动分隔线时会改几十次宽度。
+- libghostty 的解决机制 **[已核实 `Screen.zig` 的 `promptRedrawStart` / `clearPromptForRedraw`]**：shell 用 OSC 133 标出 prompt 后，光标位于 prompt 时调整尺寸，终端先清空这段 prompt，再由 shell 干净地重画。这需要 shell 发出 OSC 133 标记。
+- 做法：`shell-integration = detect`，并在进程启动、调用 `ghostty_init` 之前设置 `GHOSTTY_RESOURCES_DIR=<app>/Contents/Resources/ghostty`。libghostty 检测到本地 shell 是 zsh 时，会把 `ZDOTDIR` 指向 `ghostty/shell-integration/zsh`。
+- 该目录里放的是 **carTerm 自己写的脚本（MIT）**，没有使用 Ghostty 自带的集成脚本：后者源自 Kitty，许可证是 GPLv3。
+  - `.zshenv` 先恢复原来的 `ZDOTDIR`，再加载用户自己的 `.zshenv`；交互式 shell 再加载 `carterm-integration`。
+  - `carterm-integration` 发出 OSC 133：A 标 prompt 起点，`P;k=s` 标续行，B 标输入起点，C/D 标命令开始与结束及退出码。
+  - 标记钩子要排在主题的钩子之后，因为主题会在 precmd 里改写 PS1。powerlevel10k 每次都会把自己挪回钩子列表最后，这种情况下脚本直接向终端输出 A 标记。
+  - 主题没有改过 PS1 时，先还原成未标记的 PS1 再重新标记，避免标记越叠越多。
+- 副作用：本地 shell 多了 `GHOSTTY_RESOURCES_DIR`、`TERMINFO`（指向一个不存在的目录，ncurses 会回退到系统 terminfo，实测 `tput colors`=256、`infocmp xterm-256color` 正常）、`XDG_DATA_DIRS` 与 `MANPATH` 的追加项。本地标签由此获得 COMMAND_FINISHED 事件，状态栏也会显示上一条命令的结果。
+- ssh 标签运行的不是 libghostty 能识别的 shell，不注入任何东西，零安装原则不变。
+- 只支持 zsh（macOS 默认 shell）。其他 shell 找不到对应脚本，libghostty 会跳过。
+- 设置环境变量 `CARTERM_NO_SHELL_INTEGRATION=1` 可关闭此功能（用于对比测试和排查问题）。
 
 **多行粘贴确认**（设置 → “粘贴多行文本前确认”）：
 
@@ -695,7 +711,7 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 | 鼠标与键盘 | 终端：选中即复制（`copy-on-select = clipboard`）、右键粘贴（`right-click-action = paste`），均可在设置中关闭。面板：方向键、回车打开、⌫ 上级、⌦ 删除、F2 重命名、F5 刷新；会话面板直接打字即过滤 |
 | 底部面板 | 终端下方可折叠、可拖动高度的停靠区（`⌥⌘B`），标签页：传输（全部主机的传输任务，从文件面板移来）、本地 Shell（libghostty 不带命令即运行本机登录 shell）、发送器（发往当前标签页 / 本窗口 / 所有窗口，可逐行回车）、快捷命令。命令大纲与历史依赖 shell 钩子，随 M3 |
 | 面板查找（M4） | ⌘F 作用于焦点所在的面板（2026-11-24 作者提出“文件树和主机列表也应能查询”）：终端 → 该终端的搜索栏（§4.6）；文件面板 → 面板顶部的过滤框；会话面板 → 其过滤框。文件过滤框：不区分大小写的包含匹配，含 `*` / `?` 时按通配符匹配整个名称；作用于当前层和已展开的文件夹——一行在名称匹配、或其已展开的子孙中有匹配时显示，不改变展开状态；`..` 行始终显示；切换目录后过滤词保留；Esc 清空，↓ 回到列表。列表获得焦点时直接打字也进入过滤框（与会话面板一致） |
-| 面板布局（M4） | 状态栏右侧四个按钮：显示/隐藏文件面板（⌥⌘F）、底部面板（⌥⌘B）、会话面板（⌥⌘S），以及“最大化当前面板”（⇧⌘↩，再按还原）。最大化对象按焦点决定：终端（隐藏两侧和底部面板）、底部面板（占满终端区域，两侧隐藏）、文件面板（占满整个窗口）；会话面板获得焦点时按终端处理。最大化是临时状态，不写入各面板的显示设置，还原后回到之前的布局；最大化期间切换某个面板的显示，先还原再显示它。终端里的 ⇧⌘↩ 是 libghostty 的 `toggle_split_zoom`，经 `GHOSTTY_ACTION_TOGGLE_SPLIT_ZOOM` 转为同一操作。文件面板与底部面板标题栏也各有一个最大化按钮。**拖动收起**（2026-11-24 作者提出）：两侧面板和底部面板的分隔线拖过该面板最小尺寸的一半即整块收起（NSSplitView 的 collapse）；收起与点按钮、快捷键收起是同一个状态（写入同一组设置），之后用状态栏按钮或 ⌥⌘F / ⌥⌘S / ⌥⌘B 展开。隐藏的面板不占分隔线、也不画分隔线。面板标题栏宽度不够时按优先级隐藏次要按钮（被隐藏的功能在右键菜单或快捷键里都有），标题不与按钮重叠 |
+| 面板布局（M4） | 状态栏右侧四个按钮：显示/隐藏文件面板（⌥⌘F）、底部面板（⌥⌘B）、会话面板（⌥⌘S），以及“最大化当前面板”（⇧⌘↩，再按还原）。最大化对象按焦点决定：终端（隐藏两侧和底部面板）、底部面板（占满终端区域，两侧隐藏）、文件面板（占满整个窗口）；会话面板获得焦点时按终端处理。最大化是临时状态，不写入各面板的显示设置，还原后回到之前的布局；最大化期间切换某个面板的显示，先还原再显示它。终端里的 ⇧⌘↩ 是 libghostty 的 `toggle_split_zoom`，经 `GHOSTTY_ACTION_TOGGLE_SPLIT_ZOOM` 转为同一操作。文件面板与底部面板标题栏也各有一个最大化按钮。**拖动收起**（2026-11-24 作者提出）：两侧面板和底部面板的分隔线拖过该面板最小尺寸的一半即整块收起（NSSplitView 的 collapse）；收起与点按钮、快捷键收起是同一个状态（写入同一组设置），之后用状态栏按钮或 ⌥⌘F / ⌥⌘S / ⌥⌘B 展开。隐藏的面板不占分隔线、也不画分隔线：NSSplitView 把分隔线画在自己的子图层里，并且只在它自己的布局过程中更新这些图层；我们由代理手动布局面板，隐藏面板后这些图层会留在原位、盖在终端上。现在这些图层一律隐藏，分隔线改由 split view 的背景色从面板之间 1 pt 的空隙里显示；面板隐藏后不留空隙，也就没有线。面板标题栏宽度不够时按优先级隐藏次要按钮（被隐藏的功能在右键菜单或快捷键里都有），标题不与按钮重叠 |
 | 快捷命令（M4） | 底部面板“快捷命令”页（`⌥⌘5`）：保存常用命令（名称、命令、末尾是否回车），双击或“发送”发到当前标签页 / 本窗口 / 所有窗口（与发送器同一套投递逻辑；多行命令逐行发送）。保存在 app 设置中，增删改、上下移动排序 |
 | 主机颜色（M4） | 会话面板右键“标记颜色”：无、红、橙、黄、绿、蓝、紫。该主机的标签页顶部色条与背景淡色、会话列表的色点、状态栏的主机名都用这个颜色，用来区分生产机。按别名保存在会话设置（`HostSettings.color`）里，不改 `~/.ssh/config` |
 | 本地终端 | 标签页可以是本机登录 shell（libghostty 不带命令运行）。会话列表顶部固定“本机”；启动和新建窗口时默认打开一个本地标签（设置可关）；本地标签里 ⌘T 开新的本地标签，⌥⌘T 随时新建本地终端。文件面板跟随当前标签页：本地标签浏览本机文件（§6.4，2026-11-23 作者提出） |

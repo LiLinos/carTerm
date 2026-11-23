@@ -96,6 +96,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
         center.onExitZoom = { [weak self] in self?.setZoom(nil) }
+        center.setLayoutTarget(self)
+        files.zoomTarget = self
         center.onLayoutChanged = { [weak self] in self?.updateLayoutIndicators() }
         updateLayoutIndicators()
 
@@ -390,6 +392,7 @@ extension MainWindowController: NSSplitViewDelegate {
         center.view.frame = NSRect(x: showFiles ? fw + d : 0, y: 0, width: cw, height: h)
         sessions.view.frame = NSRect(x: total - sw, y: 0, width: sw, height: h)
         split.needsDisplay = true
+        split.hideDividerLayers()
     }
 
     /// Divider 0 sits between files and the centre, divider 1 between the centre and sessions.
@@ -467,13 +470,54 @@ extension MainWindowController: NSSplitViewDelegate {
 }
 
 /// Split view with 1-pt dividers in the palette's separator colour.
+///
+/// The line is the split view's own background showing through the 1-pt gap between two
+/// panes. NSSplitView draws dividers into separate sublayers that it only repositions in its
+/// own layout pass; our panes are laid out by the delegate, so after hiding a pane those
+/// layers stayed where the divider used to be — a line over the terminal (M4). They are
+/// kept transparent; a hidden pane leaves no gap and so no line.
 final class ThinSplitView: NSSplitView {
     /// A divider drag is starting (before NSSplitView's tracking loop).
     var onDragBegan: (() -> Void)?
+    private var observer: NSObjectProtocol?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        observer = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.needsDisplay = true }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
     override var dividerThickness: CGFloat { 1 }
+    override var dividerColor: NSColor { .clear }
+    override func drawDivider(in rect: NSRect) {}
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.backgroundColor = MainActor.assumeIsolated { Palette.current.separator.cgColor }
+        hideDividerLayers()
+    }
+
+    override func layout() {
+        super.layout()
+        hideDividerLayers()
+    }
+
+    /// NSSplitView's own divider sublayers (not view backing layers) carry a grip mark even
+    /// when the divider colour is clear; they are never shown.
+    func hideDividerLayers() {
+        for l in layer?.sublayers ?? [] where !l.isHidden {
+            // Backing layers of the panes belong to subviews; the divider layers belong to
+            // the split view itself (or to nothing).
+            let owner = l.delegate as? NSView
+            if owner == nil || owner === self { l.isHidden = true }
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         onDragBegan?()
         super.mouseDown(with: event)
     }
-    override var dividerColor: NSColor { MainActor.assumeIsolated { Palette.current.separator } }
 }

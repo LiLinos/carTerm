@@ -80,6 +80,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestCollapse() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "dividers" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestDividers() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "prompt" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPrompt() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "treeKeep",
            let dir = UserDefaults.standard.string(forKey: "selfTestDir") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {

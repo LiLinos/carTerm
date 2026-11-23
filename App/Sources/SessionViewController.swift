@@ -230,6 +230,10 @@ final class SessionViewController: NSViewController {
 
     func runBinding(_ action: String) { surface?.runBindingAction(action) }
 
+    #if DEBUG
+    var surfaceForTests: TerminalSurface? { surface }
+    #endif
+
     // MARK: Search menu items (responder chain: the terminal or this tab's search field)
 
     @objc func terminalFind(_ sender: Any?) { search.find() }

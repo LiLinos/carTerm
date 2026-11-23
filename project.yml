@@ -32,7 +32,13 @@ targets:
     platform: macOS
     sources:
       - App/Sources
-      - App/Resources
+      - path: App/Resources
+        excludes:
+          - "ghostty/**"
+      # Copied as a folder: libghostty expects ghostty/shell-integration/zsh/.zshenv.
+      - path: App/Resources/ghostty
+        type: folder
+        buildPhase: resources
       # Shipped inside the app; the About window links to them.
       - path: LICENSE
         buildPhase: resources

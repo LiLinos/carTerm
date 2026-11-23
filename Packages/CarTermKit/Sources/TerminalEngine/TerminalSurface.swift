@@ -124,6 +124,11 @@ public final class TerminalSurface {
     public func searchPrevious() { surfaceView.bindingAction("navigate_search:previous") }
     public func endSearch() { surfaceView.bindingAction("end_search") }
 
+    #if DEBUG
+    /// The visible screen as text (debug self-tests).
+    public var visibleTextForTests: String? { surfaceView.visibleText() }
+    #endif
+
     /// Frees the libghostty surface (terminating its child) and ends the event stream.
     public func close() {
         guard !isClosed else { return }

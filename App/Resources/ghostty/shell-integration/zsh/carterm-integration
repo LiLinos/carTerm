@@ -1,0 +1,54 @@
+# carTerm local shell integration (zsh). MIT License, part of carTerm.
+#
+# Marks the prompt with OSC 133 so the terminal knows where it starts. When the terminal is
+# resized at a prompt, libghostty clears the marked prompt before reflowing, and zsh redraws
+# it cleanly — without the marks, a full-width or multi-line prompt (oh-my-zsh,
+# powerlevel10k) is reflowed and the redraw stacks copies of it (M4). Also reports command
+# start (C) and exit status (D).
+[[ -n $__carterm_integration ]] && return 0
+typeset -g __carterm_integration=1 __carterm_ran=
+
+# First precmd hook: report the previous command's status before anything else runs.
+__carterm_status() {
+    local ret=$?
+    [[ -n $__carterm_ran ]] && builtin print -n "\e]133;D;$ret\a"
+    __carterm_ran=
+}
+
+# Last precmd hook. Themes rewrite PS1 in their own precmd hooks, so the marks are added
+# after them: A at the start, P;k=s on continuation lines (no fresh-line), B at the end.
+# Marks inside PS1 are re-sent whenever zsh redraws the prompt, including after SIGWINCH.
+__carterm_mark_prompt() {
+    builtin emulate -L zsh -o no_aliases
+    if [[ ${precmd_functions[1]} != __carterm_status ]]; then
+        precmd_functions=(__carterm_status ${precmd_functions:#__carterm_status})
+    fi
+    if [[ ${precmd_functions[-1]} != __carterm_mark_prompt ]]; then
+        # Not last yet: on the first prompt the theme's hooks (added by .zshrc, after us)
+        # still run after this one. Mark the prompt start directly this time; from the
+        # next prompt on this hook runs last and marks PS1 itself.
+        precmd_functions=(${precmd_functions:#__carterm_mark_prompt} __carterm_mark_prompt)
+        builtin print -n $'\e]133;A\a'
+        return
+    fi
+    # Start from the theme's own PS1 when nothing has changed it since we marked it.
+    if [[ -n ${__carterm_marked_ps1+x} && $PS1 == "$__carterm_marked_ps1" ]]; then
+        PS1=$__carterm_plain_ps1
+    fi
+    typeset -g __carterm_plain_ps1=$PS1
+    local a=$'%{\e]133;A\a%}' cont=$'%{\e]133;P;k=s\a%}' b=$'%{\e]133;B\a%}' nl=$'\n'
+    # A trailing lone % would swallow the { of the B mark.
+    [[ $PS1 == *[^%]% || $PS1 == % ]] && PS1+=%
+    PS1="$a${PS1//$nl/$nl$cont}$b"
+    typeset -g __carterm_marked_ps1=$PS1
+}
+
+__carterm_preexec() {
+    __carterm_ran=1
+    builtin print -n "\e]133;C\a"
+}
+
+builtin autoload -Uz add-zsh-hook
+add-zsh-hook precmd __carterm_mark_prompt
+add-zsh-hook preexec __carterm_preexec
+precmd_functions=(__carterm_status $precmd_functions)

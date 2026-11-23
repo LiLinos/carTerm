@@ -26,6 +26,7 @@ final class BottomDockViewController: NSViewController {
 
     private(set) var page: Page = .transfers
     private var zoomButton: NSButton!
+    weak var zoomTarget: AnyObject? { didSet { zoomButton?.target = zoomTarget } }
 
     /// The dock fills the terminal area (pane zoom); the header button shows "restore".
     func setZoomed(_ z: Bool) {

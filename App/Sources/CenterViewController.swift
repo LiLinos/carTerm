@@ -64,6 +64,13 @@ final class CenterViewController: NSViewController {
     var vsplitForTests: NSView { vsplit }
     #endif
 
+    /// The window controller handles the status bar's layout buttons (an explicit target
+    /// rather than the key window's responder chain).
+    func setLayoutTarget(_ t: AnyObject) {
+        status.layoutTarget = t
+        dock.zoomTarget = t
+    }
+
     func updateLayoutButtons(files: Bool, sessions: Bool, zoomed: Bool) {
         status.setLayout(files: files, dock: !dock.view.isHidden, sessions: sessions, zoomed: zoomed)
     }
@@ -309,6 +316,7 @@ extension CenterViewController: NSSplitViewDelegate {
         container.frame = NSRect(x: 0, y: 0, width: w, height: th)
         dock.view.frame = NSRect(x: 0, y: total - dh, width: w, height: dh)
         vsplit.needsDisplay = true
+        vsplit.hideDividerLayers()
     }
 
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) { layoutSplit() }
@@ -424,6 +432,8 @@ final class StatusBarView: SolidView {
 
     func updateRight(_ text: String) { right.stringValue = text }
 
+    weak var layoutTarget: AnyObject? { didSet { layoutButtons.forEach { $0.target = layoutTarget } } }
+
     /// Lit = shown; the zoom button turns into "restore" while zoomed.
     func setLayout(files: Bool, dock: Bool, sessions: Bool, zoomed: Bool) {
         layoutState = [files, dock, sessions, zoomed]
@@ -436,6 +446,7 @@ final class StatusBarView: SolidView {
 
     #if DEBUG
     var layoutStateForTests: [Bool] { layoutState }
+    var layoutButtonsForTests: [NSButton] { layoutButtons }
     #endif
 
     override func paletteChanged() {

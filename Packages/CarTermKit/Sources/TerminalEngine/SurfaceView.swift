@@ -589,6 +589,20 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     @objc func paste(_ sender: Any?) { bindingAction("paste_from_clipboard") }
     @objc override func selectAll(_ sender: Any?) { bindingAction("select_all") }
 
+    #if DEBUG
+    /// The visible screen as text (self-tests only).
+    func visibleText() -> String? {
+        guard let surface else { return nil }
+        let tl = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0)
+        let br = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT, x: 0, y: 0)
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, ghostty_selection_s(top_left: tl, bottom_right: br, rectangle: false), &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        guard let p = text.text else { return nil }
+        return String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self)
+    }
+    #endif
+
     @discardableResult
     func bindingAction(_ name: String) -> Bool {
         guard let surface else { return false }

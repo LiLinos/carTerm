@@ -744,4 +744,106 @@ extension MainWindowController {
     }
 }
 
+
+extension MainWindowController {
+    /// `-selfTest dividers`: clicks the status bar's layout buttons every 3 s so a script can
+    /// screen-capture the window (real on-screen pixels, unlike cacheDisplay). Writes the
+    /// window number to $TMPDIR/carterm-wid.
+    func selfTestDividers() async {
+        func log(_ s: String) { appLog.info("SELFTEST dividers: \(s, privacy: .public)") }
+        guard let window else { return }
+        NSApp.activate()
+        window.orderFrontRegardless()
+        window.makeKey()
+        // Screen rect for `screencapture -R` (top-left origin, points).
+        let f = window.frame, top = (NSScreen.screens.first?.frame.height ?? 0)
+        try? "\(Int(f.minX)),\(Int(top - f.maxY)),\(Int(f.width)),\(Int(f.height))"
+            .write(toFile: NSTemporaryDirectory() + "carterm-wid", atomically: true, encoding: .utf8)
+        let keys = ["filesPanelCollapsed", "sessionsPanelCollapsed", "bottomDockHidden"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (k, v) in zip(keys, saved) {
+                if let v { UserDefaults.standard.set(v, forKey: k) } else { UserDefaults.standard.removeObject(forKey: k) }
+            }
+        }
+        func dump(_ v: NSView, _ name: String) {
+            log("\(name) subviews=\(v.subviews.map { String(describing: type(of: $0)) }) sublayers=\(v.layer?.sublayers?.map { "\(type(of: $0)):\($0.name ?? "-"):\(Int($0.frame.minX)),\(Int($0.frame.minY)),\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? [])")
+        }
+        dump(splitForTests, "split")
+        dump(centerForTests.vsplitForTests, "vsplit")
+        let b = centerForTests.statusForTests.layoutButtonsForTests
+        let steps: [(String, Int)] = [("start", -1), ("files off", 0), ("sessions off", 2), ("dock off", 1),
+                                      ("files on", 0), ("sessions on", 2), ("dock on", 1)]
+        for (name, idx) in steps {
+            if idx >= 0 { b[idx].performClick(nil) }
+            log("step \(name): files=\(!filesForTests.view.isHidden) sessions=\(!sessionsForTests.view.isHidden) dock=\(!centerForTests.dock.view.isHidden)")
+            try? await Task.sleep(for: .seconds(3))
+        }
+        log("done")
+    }
+}
+
+
+extension MainWindowController {
+    /// `-selfTest prompt` (local tab, the user's own zsh config): width changes at a prompt
+    /// must not leave stacked copies of the prompt. Launch with CARTERM_NO_SHELL_INTEGRATION=1
+    /// for the before picture.
+    func selfTestPrompt() async {
+        func log(_ s: String) { appLog.info("SELFTEST prompt: \(s, privacy: .public)") }
+        guard let a = centerForTests.active, a.isLocal, let surface = a.surfaceForTests else { log("needs the launch local tab"); return }
+        let keys = ["filesPanelCollapsed", "sessionsPanelCollapsed", "filesPanelWidth"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (k, v) in zip(keys, saved) {
+                if let v { UserDefaults.standard.set(v, forKey: k) } else { UserDefaults.standard.removeObject(forKey: k) }
+            }
+        }
+        let dir = NSTemporaryDirectory() + "carterm-prompttest"
+        let info = dir + "/info"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        try? await Task.sleep(for: .seconds(3))   // oh-my-zsh startup
+        let fresh = UserDefaults.standard.bool(forKey: "selfTestFresh")
+        if !fresh { _ = a.typeInTerminal("cd \(dir) && print -r -- \"ZDOTDIR=${ZDOTDIR-unset} integration=${__carterm_integration-none} lastHook=${precmd_functions[-1]} TERMINFO=${TERMINFO-unset} colors=$(tput colors) infocmp=$(infocmp xterm-256color >/dev/null 2>&1 && echo ok)\" > info && clear") }
+        try? await Task.sleep(for: .seconds(2))
+        log("shell: \((try? String(contentsOfFile: info, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "no info")")
+        let out = UserDefaults.standard.string(forKey: "selfTestOut")
+        func dumpScreen(_ tag: String) {
+            guard let out else { return }
+            try? (surface.visibleTextForTests ?? "").write(toFile: "\(out)/\(tag).txt", atomically: true, encoding: .utf8)
+        }
+        if let w = window {
+            let f = w.frame, top = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(Int(f.minX)),\(Int(top - f.maxY)),\(Int(f.width)),\(Int(f.height))"
+                .write(toFile: NSTemporaryDirectory() + "carterm-wid", atomically: true, encoding: .utf8)
+            NSApp.activate(); w.orderFrontRegardless()
+        }
+        func prompts() -> Int {
+            (surface.visibleTextForTests ?? "").split(separator: "\n").filter { $0.contains(fresh ? "╭─" : "carterm-prompttest") }.count
+        }
+        log("before resizing: prompt lines=\(prompts())")
+        dumpScreen("0-before")
+        for k in 0..<3 {
+            let pause = Duration.milliseconds(fresh ? 1500 : 700)
+            toggleFilesPanel(nil); try? await Task.sleep(for: pause)
+            toggleSessionsPanel(nil); try? await Task.sleep(for: pause)
+            toggleFilesPanel(nil); try? await Task.sleep(for: pause)
+            toggleSessionsPanel(nil); try? await Task.sleep(for: pause)
+            log("after toggle round \(k + 1): prompt lines=\(prompts())")
+            dumpScreen("\(k + 1)-round")
+        }
+        // A divider drag: many small width changes.
+        for x in Array(stride(from: 260.0, through: 420, by: 8)) + Array(stride(from: 420.0, through: 260, by: -8)) {
+            splitForTests.setPosition(x, ofDividerAt: 0)
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        try? await Task.sleep(for: .seconds(1))
+        log("after a 40-step drag: prompt lines=\(prompts())")
+        dumpScreen("9-drag")
+        log("screen:\n\((surface.visibleTextForTests ?? "").split(separator: "\n").prefix(12).joined(separator: "\n"))")
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
+        log("done")
+    }
+}
+
 #endif

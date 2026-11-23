@@ -32,6 +32,14 @@ public final class TerminalEngine {
     /// Initialises libghostty with `config`. Call once, before creating surfaces.
     public func start(config initial: TerminalConfig) {
         guard app == nil else { return }
+        // Where libghostty finds shell-integration/ (release builds read this variable).
+        // Our bundle ships only carTerm's own zsh script there (technical-design.md §4.4).
+        // CARTERM_NO_SHELL_INTEGRATION=1 turns it off (comparison runs, troubleshooting).
+        if ProcessInfo.processInfo.environment["CARTERM_NO_SHELL_INTEGRATION"] == nil,
+           let res = Bundle.main.resourceURL?.appendingPathComponent("ghostty", isDirectory: true),
+           FileManager.default.fileExists(atPath: res.appendingPathComponent("shell-integration/zsh/.zshenv").path) {
+            setenv("GHOSTTY_RESOURCES_DIR", res.path, 1)
+        }
         guard ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv) == GHOSTTY_SUCCESS else {
             fatalError("ghostty_init failed")
         }
