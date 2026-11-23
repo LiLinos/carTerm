@@ -288,6 +288,7 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 
 - 从其他终端用 `open` 启动时会继承调用者的环境（实测 `LC_TERMINAL=iTerm2` 被转发）。app 启动时显式构造子进程环境，至少去掉 `LC_TERMINAL`、`LC_TERMINAL_VERSION`。
 - Finder 启动时没有 `LANG`，按系统区域推导可能得到服务器不存在的 locale（作者机器为 `en_CN.UTF-8`，服务器只有 `en_AU.UTF-8`、`C.utf8`）。M1 提供会话级"远端 LANG"设置，`carterm-doctor.sh` 检查远端是否存在该 locale。
+- **[M1 实测]** 终端命令行带 `-o SetEnv=LANG=<值>`（默认 `C.UTF-8`），子进程环境中的 `LANG` 设为同一值；`SetEnv` 经 mux 客户端同样生效。Debian 的 sshd 经 PAM 读取 `/etc/default/locale`，会覆盖客户端发来的 `LANG`（作者服务器最终为 `en_AU.UTF-8`），因此效果是"服务器配置了默认 locale 时以服务器为准，否则为 `C.UTF-8`"。客户端发来的 `LC_*` 不会被覆盖：从终端启动 app 时继承的 `LC_CTYPE=UTF-8` 会在服务器上报 `Cannot set LC_CTYPE`，所以 app 启动时清除全部 `LC_*`。
 
 **SFTP**（参照 `sftp(1)` 自身调用 ssh 的方式）：
 

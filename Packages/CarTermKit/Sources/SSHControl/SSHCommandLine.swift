@@ -1,0 +1,109 @@
+import Foundation
+
+/// A host argument for ssh: an alias from `~/.ssh/config` or a validated `user@host`.
+public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
+    public let value: String
+
+    public enum ValidationError: Error, Equatable {
+        case empty
+        case tooLong
+        case leadingDash
+        case invalidCharacter(Character)
+    }
+
+    /// Rejects anything ssh could read as an option or that has no business in a host name.
+    /// Shell safety is handled separately by quoting.
+    public init(_ raw: String) throws {
+        guard !raw.isEmpty else { throw ValidationError.empty }
+        guard raw.utf8.count <= 255 else { throw ValidationError.tooLong }
+        guard !raw.hasPrefix("-") else { throw ValidationError.leadingDash }
+        for ch in raw {
+            let ok = ch.isLetter || ch.isNumber || "._-@:%+[]".contains(ch)
+            if !ok { throw ValidationError.invalidCharacter(ch) }
+        }
+        value = raw
+    }
+
+    public var description: String { value }
+}
+
+/// Command lines from technical-design.md §5.1.
+public enum SSHCommandLine {
+    public static let sshPath = "/usr/bin/ssh"
+
+    public struct TerminalOptions: Sendable, Equatable {
+        public var controlPersistSeconds = 600
+        public var serverAliveInterval = 15
+        public var serverAliveCountMax = 3
+        /// Sent with `SetEnv`; a server whose PAM sets LANG (Debian /etc/default/locale) wins.
+        public var remoteLang: String? = "C.UTF-8"
+        /// Optional remote command, e.g. `tmux new -A -s main`.
+        public var remoteCommand: String?
+
+        public init(remoteLang: String? = "C.UTF-8", remoteCommand: String? = nil) {
+            self.remoteLang = remoteLang
+            self.remoteCommand = remoteCommand
+        }
+    }
+
+    public static func controlPathOption(_ controlPath: String) -> [String] {
+        ["-o", "ControlPath=\(controlPath)"]
+    }
+
+    /// Arguments for the terminal ssh (the first one becomes the ControlPersist master).
+    public static func terminalArguments(_ target: SSHTarget, controlPath: String, options: TerminalOptions) -> [String] {
+        var args = ["-o", "ControlMaster=auto"]
+        args += controlPathOption(controlPath)
+        args += [
+            "-o", "ControlPersist=\(options.controlPersistSeconds)",
+            "-o", "ServerAliveInterval=\(options.serverAliveInterval)",
+            "-o", "ServerAliveCountMax=\(options.serverAliveCountMax)",
+        ]
+        if let lang = options.remoteLang, !lang.isEmpty {
+            args += ["-o", "SetEnv=LANG=\(lang)"]
+        }
+        args += ["-t", "--", target.value]
+        if let cmd = options.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines), !cmd.isEmpty {
+            args.append(cmd)
+        }
+        return args
+    }
+
+    /// The string handed to libghostty's surface `command`. On macOS libghostty runs it as
+    /// `login … bash -c "exec -l <command>"`, so it must be a single simple command and must
+    /// not start with `exec` (S1 finding).
+    public static func terminalCommand(_ target: SSHTarget, controlPath: String, options: TerminalOptions) -> String {
+        ([sshPath] + terminalArguments(target, controlPath: controlPath, options: options))
+            .map(shellQuoteIfNeeded)
+            .joined(separator: " ")
+    }
+
+    /// `ssh -s … sftp` joining the master only. `ProxyCommand=/usr/bin/false` makes the
+    /// no-master case fail fast instead of silently opening a second connection (S2 finding).
+    public static func sftpArguments(_ target: SSHTarget, controlPath: String) -> [String] {
+        ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
+            "-o", "BatchMode=yes", "-o", "ForwardX11=no", "-o", "ForwardAgent=no",
+            "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false",
+            "-s", "--", target.value, "sftp",
+        ]
+    }
+
+    public enum ControlOperation: String, Sendable {
+        case check, exit
+    }
+
+    public static func controlArguments(_ target: SSHTarget, controlPath: String, _ op: ControlOperation) -> [String] {
+        controlPathOption(controlPath) + ["-O", op.rawValue, "--", target.value]
+    }
+
+    /// POSIX single-quote escaping.
+    public static func shellQuote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// Leaves plainly safe words unquoted so command lines stay readable in logs.
+    public static func shellQuoteIfNeeded(_ s: String) -> String {
+        let safe = !s.isEmpty && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "/._-=:,+@".contains($0)) }
+        return safe ? s : shellQuote(s)
+    }
+}
