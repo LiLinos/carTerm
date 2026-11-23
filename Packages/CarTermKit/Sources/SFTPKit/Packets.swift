@@ -89,6 +89,7 @@ public enum SFTPError: Error, Sendable, CustomStringConvertible {
     case unexpectedPacket(type: UInt8)
     case connectionLost(String)
     case protocolError(String)
+    case localIO(String)
 
     public var description: String {
         switch self {
@@ -98,6 +99,7 @@ public enum SFTPError: Error, Sendable, CustomStringConvertible {
         case let .unexpectedPacket(t): return "unexpected packet type \(t)"
         case let .connectionLost(why): return "connection lost: \(why)"
         case let .protocolError(why): return "protocol error: \(why)"
+        case let .localIO(why): return "local file error: \(why)"
         }
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import SFTPKit
 import SSHControl
 
 /// One `HostConnection` per host, shared by all of that host's tabs.
@@ -8,6 +9,7 @@ public final class HostRegistry {
     private let runner: any SSHRunner
     private var connections: [SSHTarget: HostConnection] = [:]
     private var tabCounts: [SSHTarget: Int] = [:]
+    private var sftpServices: [SSHTarget: SFTPService] = [:]
 
     public init(controlPath: String, runner: any SSHRunner = ProcessSSHRunner()) {
         self.controlPath = controlPath
@@ -19,6 +21,24 @@ public final class HostRegistry {
         let c = HostConnection(target: target, controlPath: controlPath, runner: runner)
         connections[target] = c
         return c
+    }
+
+    /// The host's SFTP service, following its connection: connects when the master is ready
+    /// and drops when it goes away.
+    public func sftp(for target: SSHTarget) -> SFTPService {
+        if let s = sftpServices[target] { return s }
+        let s = SFTPService(target: target, controlPath: controlPath)
+        sftpServices[target] = s
+        connection(for: target).observe { [weak s] state in
+            guard let s else { return }
+            switch state {
+            case .ready: s.connect()
+            case .disconnected: s.disconnect(reason: "连接已断开")
+            case .failed(let why): s.disconnect(reason: why)
+            case .idle, .authenticating: break
+            }
+        }
+        return s
     }
 
     public func tabOpened(_ target: SSHTarget) {
@@ -40,6 +60,7 @@ public final class HostRegistry {
     /// App quit: close every master this run used (§5.3). ControlPath is carTerm-private,
     /// so any master there is ours.
     public func closeAllMasters() async {
+        for s in sftpServices.values { s.disconnect(reason: "退出") }
         for c in connections.values { await c.closeMaster() }
     }
 

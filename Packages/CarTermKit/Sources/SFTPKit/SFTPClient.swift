@@ -16,6 +16,14 @@ public final class SFTPClient: @unchecked Sendable {
 
     public private(set) var serverVersion: UInt32 = 0
     public private(set) var extensions: [String: String] = [:]
+    /// Fires once, on any thread, when the connection ends (EOF, protocol error, close()).
+    public var onClose: (@Sendable (SFTPError) -> Void)? {
+        get { lock.withLock { _onClose } }
+        set { lock.withLock { _onClose = newValue } }
+    }
+    private var _onClose: (@Sendable (SFTPError) -> Void)?
+
+    public var isClosed: Bool { lock.withLock { closedError != nil } }
 
     private init(transport: ProcessTransport) {
         self.transport = transport
@@ -48,6 +56,7 @@ public final class SFTPClient: @unchecked Sendable {
     public var stderrText: String { transport.stderrText }
 
     public func close() {
+        fail(.connectionLost("closed"))
         transport.close()
     }
 
@@ -81,7 +90,9 @@ public final class SFTPClient: @unchecked Sendable {
 
     private func fail(_ error: SFTPError) {
         lock.lock()
-        if closedError == nil { closedError = error }
+        let first = closedError == nil
+        if first { closedError = error }
+        let notify = first ? _onClose : nil
         let waiters = pending
         pending = [:]
         let v = versionWaiter
@@ -89,6 +100,7 @@ public final class SFTPClient: @unchecked Sendable {
         lock.unlock()
         for (_, c) in waiters { c.resume(throwing: error) }
         v?.resume(throwing: error)
+        notify?(error)
     }
 
     // MARK: Requests

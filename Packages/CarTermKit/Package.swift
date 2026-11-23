@@ -23,10 +23,10 @@ let package = Package(
         ),
         .target(name: "SSHControl"),
         .target(name: "SFTPKit"),
-        .target(name: "SessionCore", dependencies: ["SSHControl"]),
+        .target(name: "SessionCore", dependencies: ["SSHControl", "SFTPKit"]),
         .testTarget(name: "TerminalEngineTests", dependencies: ["TerminalEngine"]),
         .testTarget(name: "SSHControlTests", dependencies: ["SSHControl"]),
         .testTarget(name: "SFTPKitTests", dependencies: ["SFTPKit"]),
-        .testTarget(name: "SessionCoreTests", dependencies: ["SessionCore"]),
+        .testTarget(name: "SessionCoreTests", dependencies: ["SessionCore", "SFTPKit"]),
     ]
 )
