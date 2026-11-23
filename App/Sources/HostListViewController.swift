@@ -24,7 +24,9 @@ final class HostListViewController: NSViewController, NSTableViewDataSource, NST
         filter.translatesAutoresizingMaskIntoConstraints = false
 
         let column = NSTableColumn(identifier: .init("host"))
+        column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.headerView = nil
         table.style = .sourceList
         table.rowHeight = 24
@@ -106,9 +108,16 @@ final class HostListViewController: NSViewController, NSTableViewDataSource, NST
             text.translatesAutoresizingMaskIntoConstraints = false
             c.addSubview(image); c.addSubview(text)
             c.imageView = image; c.textField = text
+            // Fixed icon size; the label takes the remaining width (an unconstrained
+            // NSImageView stretches and draws the symbol centred, misaligning rows).
+            image.setContentHuggingPriority(.required, for: .horizontal)
+            text.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             NSLayoutConstraint.activate([
                 image.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 4),
                 image.centerYAnchor.constraint(equalTo: c.centerYAnchor),
+                image.widthAnchor.constraint(equalToConstant: 16),
+                image.heightAnchor.constraint(equalToConstant: 16),
                 text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
                 text.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -4),
                 text.centerYAnchor.constraint(equalTo: c.centerYAnchor),

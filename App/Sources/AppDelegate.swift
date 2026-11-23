@@ -25,6 +25,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let alias = UserDefaults.standard.string(forKey: "connect"), let t = try? SSHTarget(alias) {
             windows.last?.connect(to: t)
         }
+        // Debug aid: `-snapshot <png>` renders the key window's content after 2 s.
+        if let path = UserDefaults.standard.string(forKey: "snapshot") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { Self.snapshot(to: path) }
+            }
+        }
+    }
+
+    static func snapshot(to path: String) {
+        guard let view = NSApp.windows.first(where: { $0.isVisible })?.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
