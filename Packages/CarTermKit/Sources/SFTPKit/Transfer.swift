@@ -11,13 +11,18 @@ public struct TransferOptions: Sendable {
         self.window = window
     }
 
-    /// §6.3 (S2-measured): the server's `limits@openssh.com` length with 16 requests in
-    /// flight; without limits, 32 KiB with 64 in flight (≥ 2 MiB outstanding).
+    /// §6.3: the server's `limits@openssh.com` length with 4 requests in flight (~1 MiB);
+    /// without limits, 32 KiB × 32. M2 measured on the author's link: window 4 keeps upload
+    /// at full speed and download at ~85%, while halving keystroke echo latency on the
+    /// shared connection compared with window 16 (S2's throughput-only choice).
     public static func recommended(for limits: SFTPLimits?) -> TransferOptions {
-        guard let l = limits else { return TransferOptions(chunk: 32 * 1024, window: 64) }
+        guard let l = limits else { return TransferOptions(chunk: 32 * 1024, window: 32) }
         let len = Int(min(l.maxReadLength, l.maxWriteLength, 1 << 20))
-        return TransferOptions(chunk: max(len, 4096), window: 16)
+        return TransferOptions(chunk: max(len, 4096), window: 4)
     }
+
+    /// Bytes one file can have outstanding.
+    public var bytesInFlight: Int { chunk * window }
 }
 
 public struct TransferResult: Sendable {

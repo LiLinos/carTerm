@@ -24,6 +24,8 @@ let package = Package(
         .target(name: "SSHControl"),
         .target(name: "SFTPKit"),
         .target(name: "SessionCore", dependencies: ["SSHControl", "SFTPKit"]),
+        // Development tool: the app's transfer path from the command line (M2 acceptance).
+        .executableTarget(name: "carterm-transfer", dependencies: ["SessionCore", "SFTPKit", "SSHControl"]),
         .testTarget(name: "TerminalEngineTests", dependencies: ["TerminalEngine"]),
         .testTarget(name: "SSHControlTests", dependencies: ["SSHControl"]),
         .testTarget(name: "SFTPKitTests", dependencies: ["SFTPKit"]),
