@@ -32,6 +32,12 @@ enum MainMenu {
         shell.addItem(withTitle: "重新连接", action: #selector(MainWindowController.reconnect(_:)), keyEquivalent: "r")
             .keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(withTitle: "会话设置…", action: #selector(MainWindowController.editSessionSettings(_:)), keyEquivalent: "")
+        shell.addItem(withTitle: "服务器集成…", action: #selector(MainWindowController.serverIntegration(_:)), keyEquivalent: "")
+        shell.addItem(.separator())
+        // ⌘⇧↑/↓ are libghostty's own bindings when the terminal has focus; listed here for discovery.
+        let prev = shell.addItem(withTitle: "上一条命令（⌘⇧↑）", action: #selector(MainWindowController.previousCommand(_:)), keyEquivalent: "")
+        let next = shell.addItem(withTitle: "下一条命令（⌘⇧↓）", action: #selector(MainWindowController.nextCommand(_:)), keyEquivalent: "")
+        _ = (prev, next)
         shell.addItem(.separator())
         shell.addItem(withTitle: "关闭标签页", action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
         shell.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -55,6 +61,8 @@ enum MainMenu {
         view.addItem(withTitle: "本地 Shell", action: #selector(MainWindowController.showLocalShell(_:)), keyEquivalent: "2")
             .keyEquivalentModifierMask = [.command, .option]
         view.addItem(withTitle: "发送器", action: #selector(MainWindowController.showSender(_:)), keyEquivalent: "3")
+            .keyEquivalentModifierMask = [.command, .option]
+        view.addItem(withTitle: "命令历史", action: #selector(MainWindowController.showHistory(_:)), keyEquivalent: "4")
             .keyEquivalentModifierMask = [.command, .option]
         view.addItem(.separator())
         view.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")

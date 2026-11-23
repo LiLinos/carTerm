@@ -11,6 +11,8 @@ final class CenterViewController: NSViewController {
     var onActiveTargetChanged: ((SSHTarget?) -> Void)?
     var onTitleChanged: ((String) -> Void)?
     var onShowSessions: (() -> Void)?
+    /// Working directory of the active tab (on cd, and when switching tabs).
+    var onActivePwdChanged: ((String) -> Void)?
 
     private(set) var sessions: [SessionViewController] = []
     private(set) var activeID: UUID?
@@ -117,6 +119,9 @@ final class CenterViewController: NSViewController {
         s.onNewTab = { [weak self] in self?.newTabForCurrentHost() }
         s.onNewWindow = { (NSApp.delegate as? AppDelegate)?.newWindow(nil) }
         s.onGotoTab = { [weak self] t in self?.goto(t) }
+        s.onPwdChanged = { [weak self] p in
+            if self?.activeID == id { self?.onActivePwdChanged?(p) }
+        }
         if let i = sessions.firstIndex(where: { $0.id == activeID }) {
             sessions.insert(s, at: i + 1)
         } else {
@@ -136,7 +141,10 @@ final class CenterViewController: NSViewController {
         let changed = activeID != id
         activeID = id
         for s in sessions { s.setActive(s.id == id) }
-        if changed { onActiveTargetChanged?(active?.target) }
+        if changed {
+            onActiveTargetChanged?(active?.target)
+            if let p = active?.pwd { onActivePwdChanged?(p) }
+        }
         refresh()
     }
 
@@ -188,7 +196,12 @@ final class CenterViewController: NSViewController {
             .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.target.value, connected: $0.isConnected)
         }, selected: activeID)
         if let a = active {
-            status.update(left: "\(a.target.value)  ·  \(a.summary ?? "")  ·  \(a.stateText)", connected: a.isConnected)
+            var left = "\(a.target.value)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
+            if let last = a.lastCommand {
+                let code = last.exitCode.map { $0 == 0 ? "成功" : "退出 \($0)" } ?? "结束"
+                left += "  ·  上一条命令：\(code)，\(Self.duration(last.seconds))"
+            }
+            status.update(left: left, connected: a.isConnected)
             onTitleChanged?(a.tabTitle)
         } else {
             status.update(left: "未连接", connected: nil)
@@ -209,6 +222,12 @@ final class CenterViewController: NSViewController {
     }
 
     func focusActive() { active?.focus() }
+
+    static func duration(_ s: Double) -> String {
+        if s < 1 { return String(format: "%.0f ms", s * 1000) }
+        if s < 60 { return String(format: "%.1f s", s) }
+        return String(format: "%d 分 %02d 秒", Int(s) / 60, Int(s) % 60)
+    }
 }
 
 extension CenterViewController: NSSplitViewDelegate {

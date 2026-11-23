@@ -18,6 +18,8 @@ public enum TerminalEvent: Sendable, Equatable {
     case closeWindowRequested
     case gotoTab(TabTarget)
     case secureInput(Bool?)
+    /// OSC 133 D from the shell integration: exit status (nil if not reported) and runtime.
+    case commandFinished(exitCode: Int?, seconds: Double)
 }
 
 public enum TabTarget: Sendable, Equatable {

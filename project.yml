@@ -39,6 +39,8 @@ targets:
         product: SSHControl
       - package: CarTermKit
         product: SessionCore
+      - package: CarTermKit
+        product: SFTPKit
     info:
       path: App/Generated/Info.plist
       properties:

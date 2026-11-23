@@ -1,5 +1,6 @@
 import AppKit
 import SessionCore
+import SFTPKit
 import SSHControl
 import TerminalEngine
 
@@ -70,10 +71,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         center.onTitleChanged = { [weak self] t in self?.window?.title = t }
         center.onShowSessions = { [weak self] in self?.showSessions() }
+        center.onActivePwdChanged = { [weak self] p in self?.files.terminalDirectoryChanged(p) }
         files.typeInTerminal = { [weak self] text in
             if self?.center.active?.typeInTerminal(text) != true { NSSound.beep() }
         }
         center.dock.onSend = { [weak self] text, scope, perLine in self?.send(text, scope: scope, perLine: perLine) ?? 0 }
+        center.dock.history.onLoad = { [weak self] in await self?.loadHistory() ?? .success([]) }
+        center.dock.history.onUse = { [weak self] cmd, run in
+            guard let s = self?.center.active, s.typeInTerminal(cmd, pressReturn: run) else { NSSound.beep(); return }
+        }
         files.onEditFile = { [weak self] path in self?.edit(path) }
 
         applyPalette()
@@ -131,6 +137,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     var sessionControllers: [SessionViewController] { center.sessions }
 
+    /// The active host's shell history over SFTP (bash, then zsh).
+    private func loadHistory() async -> Result<[String], Error> {
+        guard let t = center.active?.target else { return .success([]) }
+        let service = AppContext.shared.registry.sftp(for: t)
+        do {
+            let c = try service.browser()
+            guard let home = service.home else { return .success([]) }
+            for name in [".bash_history", ".zsh_history"] {
+                if let data = try await c.readFile(RemotePath.join(home, name), maxBytes: 16 << 20) {
+                    return .success(ShellHistory.parse(String(decoding: data, as: UTF8.self)))
+                }
+            }
+            return .success([])
+        } catch {
+            return .failure(error)
+        }
+    }
+
     func debugSend(_ text: String) -> Int {
         center.showDock(.sender)
         return send(text, scope: .current, perLine: true)
@@ -180,13 +204,23 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func focusSessions(_ sender: Any?) { showSessions() }
 
     @objc func toggleBottomDock(_ sender: Any?) { center.toggleDock() }
+    @objc func previousCommand(_ sender: Any?) { center.active?.runBinding("jump_to_prompt:-1") }
+    @objc func nextCommand(_ sender: Any?) { center.active?.runBinding("jump_to_prompt:1") }
+
+    @objc func serverIntegration(_ sender: Any?) {
+        guard let window, let t = center.active?.target else { NSSound.beep(); return }
+        ServerIntegrationWindow.present(for: t, in: window)
+    }
     @objc func showTransfers(_ sender: Any?) { center.showDock(.transfers) }
     @objc func showLocalShell(_ sender: Any?) { center.showDock(.localShell) }
     @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
+    @objc func showHistory(_ sender: Any?) { center.showDock(.history) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(reconnect(_:)), #selector(editSessionSettings(_:)): return center.active != nil
+        case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
+             #selector(previousCommand(_:)), #selector(nextCommand(_:)):
+            return center.active != nil
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return center.sessions.count > 1
         default: return true
         }

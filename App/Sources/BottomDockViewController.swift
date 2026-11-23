@@ -6,10 +6,11 @@ import TerminalEngine
 @MainActor
 final class BottomDockViewController: NSViewController {
     enum Page: Int, CaseIterable {
-        case transfers, localShell, sender
+        case transfers, localShell, sender, history
         var title: String {
             switch self {
             case .transfers: "传输"
+            case .history: "历史"
             case .localShell: "本地 Shell"
             case .sender: "发送器"
             }
@@ -19,6 +20,7 @@ final class BottomDockViewController: NSViewController {
     /// Sends text to sessions chosen by scope; returns how many sessions received it.
     var onSend: ((String, SenderView.Scope, Bool) -> Int)?
     var onCollapse: (() -> Void)?
+    let history = HistoryView()
 
     private(set) var page: Page = .transfers
     private let header = SolidView()
@@ -76,7 +78,7 @@ final class BottomDockViewController: NSViewController {
             content.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             content.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
-        for page in [transfers, shell, sender] as [NSView] {
+        for page in [transfers, shell, sender, history] as [NSView] {
             page.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(page)
             NSLayoutConstraint.activate([
@@ -111,12 +113,14 @@ final class BottomDockViewController: NSViewController {
         transfers.isHidden = p != .transfers
         shell.setVisible(p == .localShell)
         sender.isHidden = p != .sender
+        history.isHidden = p != .history
+        if p == .history { history.reload() }
         updateTabs()
         guard focus else { return }
         switch p {
         case .localShell: shell.focus()
         case .sender: sender.focus()
-        case .transfers: break
+        case .transfers, .history: break
         }
     }
 

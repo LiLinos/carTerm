@@ -20,12 +20,15 @@ final class SessionViewController: NSViewController {
     var onNewTab: (() -> Void)?
     var onNewWindow: (() -> Void)?
     var onGotoTab: ((TabTarget) -> Void)?
+    /// The shell reported a new working directory (OSC 7, non-empty).
+    var onPwdChanged: ((String) -> Void)?
 
     private(set) var terminalTitle: String?
     private(set) var connectionState: ConnectionState = .idle
     private(set) var ended: SessionEnd?
     private(set) var summary: String?
     private(set) var pwd: String?
+    private(set) var lastCommand: (exitCode: Int?, seconds: Double)?
 
     private var surface: TerminalSurface?
     private var eventsTask: Task<Void, Never>?
@@ -191,6 +194,8 @@ final class SessionViewController: NSViewController {
         return true
     }
 
+    func runBinding(_ action: String) { surface?.runBindingAction(action) }
+
     // MARK: Terminal events
 
     private func handle(_ event: TerminalEvent) {
@@ -199,7 +204,13 @@ final class SessionViewController: NSViewController {
             terminalTitle = t
             onChange?()
         case .pwdChanged(let p):
-            if !p.isEmpty { pwd = p } // M3: directory follow
+            // tmux sends an empty path for a new pane before its shell reports (S3).
+            guard !p.isEmpty, p != pwd else { return }
+            pwd = p
+            onPwdChanged?(p)
+        case .commandFinished(let code, let seconds):
+            lastCommand = (code, seconds)
+            onChange?()
         case .childExited:
             // libghostty's exit code is always 0 on macOS (login(1)); use the wrapper's file.
             let status = exitStatusFile.flatMap(TerminalLaunch.consumeExitStatus(at:))

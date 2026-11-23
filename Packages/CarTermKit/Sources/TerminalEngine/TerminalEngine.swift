@@ -233,6 +233,11 @@ public final class TerminalEngine {
             }
             return emit(.gotoTab(target))
 
+        case GHOSTTY_ACTION_COMMAND_FINISHED:
+            let c = a.command_finished
+            return emit(.commandFinished(exitCode: c.exit_code < 0 ? nil : Int(c.exit_code),
+                                         seconds: Double(c.duration) / 1e9))
+
         case GHOSTTY_ACTION_QUIT:
             shared.onAppAction?(.quit)
             return true

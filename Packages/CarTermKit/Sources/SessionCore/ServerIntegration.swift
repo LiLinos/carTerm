@@ -190,3 +190,37 @@ public enum ServerIntegration {
         return b.lowerBound..<e.upperBound
     }
 }
+
+/// Parses shell history files for the history pane.
+public enum ShellHistory {
+    /// Newest first, duplicates removed (latest kept). Handles bash (`#timestamp` lines with
+    /// HISTTIMEFORMAT) and zsh extended history (`: 1700000000:0;cmd`, `\` continuations).
+    public static func parse(_ text: String, limit: Int = 2000) -> [String] {
+        var commands: [String] = []
+        var pendingZsh: String?
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+            if var p = pendingZsh {
+                p += "\n" + raw
+                if raw.hasSuffix("\\") { pendingZsh = String(p.dropLast()) } else { commands.append(p); pendingZsh = nil }
+                continue
+            }
+            var line = raw
+            if line.hasPrefix(": "), let semi = line.firstIndex(of: ";") {
+                line = String(line[line.index(after: semi)...])
+                if line.hasSuffix("\\") { pendingZsh = String(line.dropLast()); continue }
+            } else if line.hasPrefix("#"), line.dropFirst().allSatisfy(\.isNumber), line.count > 1 {
+                continue // bash timestamp comment
+            }
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty { commands.append(t) }
+        }
+        var seen = Set<String>()
+        var out: [String] = []
+        for c in commands.reversed() where !seen.contains(c) {
+            seen.insert(c)
+            out.append(c)
+            if out.count >= limit { break }
+        }
+        return out
+    }
+}

@@ -84,3 +84,20 @@ import Testing
         #expect(out.components(separatedBy: "__carterm_prompt").count == 2)
     }
 }
+
+@Suite struct ShellHistoryTests {
+    @Test func bashWithTimestampsAndDuplicates() {
+        let h = "ls\n#1700000000\ncd /tmp\nls\n  \ngit status\n"
+        #expect(ShellHistory.parse(h) == ["git status", "ls", "cd /tmp"])
+    }
+
+    @Test func zshExtendedWithContinuation() {
+        let h = ": 1700000000:0;echo a\n: 1700000001:0;for i in 1 2; do\\\necho $i\\\ndone\n: 1700000002:0;echo a\n"
+        #expect(ShellHistory.parse(h) == ["echo a", "for i in 1 2; do\necho $i\ndone"])
+    }
+
+    @Test func limit() {
+        let h = (0..<50).map { "cmd\($0)" }.joined(separator: "\n")
+        #expect(ShellHistory.parse(h, limit: 3) == ["cmd49", "cmd48", "cmd47"])
+    }
+}

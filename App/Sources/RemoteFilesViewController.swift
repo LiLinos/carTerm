@@ -42,6 +42,11 @@ final class RemoteFilesViewController: NSViewController {
     private let status = NSTextField(labelWithString: "")
     private var buttons: [NSButton] = []
     private var paletteObserver: NSObjectProtocol?
+    private var followButton: NSButton!
+    /// Follow the active terminal's directory (technical-design.md §7.5).
+    private var followTerminal = UserDefaults.standard.object(forKey: "followTerminal") as? Bool ?? true
+    private var pendingFollow: String?
+    private var followWork: DispatchWorkItem?
     private lazy var promiseDelegate = FilePromiseDelegate(owner: self)
 
     private static let sizeFormatter: ByteCountFormatter = {
@@ -72,7 +77,9 @@ final class RemoteFilesViewController: NSViewController {
             buttons.append(b)
             return b
         }
+        followButton = PanelHeader.iconButton("link", "跟随终端目录", target: self, action: #selector(toggleFollow))
         let header = PanelHeader(title: "文件", buttons: [
+            followButton,
             button("arrow.up", "上级目录（⌫）", #selector(goUp)),
             button("house", "主目录", #selector(goHome)),
             button("arrow.clockwise", "刷新（F5）", #selector(refresh)),
@@ -163,6 +170,8 @@ final class RemoteFilesViewController: NSViewController {
 
     private func applyPalette() {
         let p = Palette.current
+        followButton.contentTintColor = followTerminal ? p.accent : p.secondaryText
+        followButton.toolTip = followTerminal ? "跟随终端目录：开（点击关闭）" : "跟随终端目录：关（点击开启）"
         pathField.backgroundColor = p.panel
         pathField.textColor = p.text
         status.textColor = p.secondaryText
@@ -187,6 +196,7 @@ final class RemoteFilesViewController: NSViewController {
         service = s
         roots = []
         currentDir = nil
+        pendingFollow = nil
         outline.reloadData()
         guard let s else { apply(state: .idle); return }
         stateObserver = s.observe { [weak self] st in self?.apply(state: st) }
@@ -205,14 +215,21 @@ final class RemoteFilesViewController: NSViewController {
         case .unavailable(let why): status.stringValue = "SFTP 不可用\n\(why)"
         }
         status.isHidden = ready && !roots.isEmpty || (ready && currentDir != nil)
-        if ready && currentDir == nil, let home = service?.home { navigate(to: home) }
+        if ready && currentDir == nil, let start = pendingFollow ?? service?.home {
+            pendingFollow = nil
+            navigate(to: start)
+        }
     }
 
     // MARK: Navigation and loading
 
-    func navigate(to dir: String) {
+    /// `quiet`: a follow-the-terminal navigation. On failure (no permission, deleted) the
+    /// panel stays where it was and says so in the path bar instead of an alert (§7.5).
+    func navigate(to dir: String, quiet: Bool = false) {
+        let previous = currentDir
         currentDir = dir
         pathField.stringValue = dir
+        pathField.toolTip = nil
         loadTask?.cancel()
         loadTask = Task { [weak self] in
             guard let self else { return }
@@ -225,9 +242,41 @@ final class RemoteFilesViewController: NSViewController {
                 if nodes.isEmpty { self.status.stringValue = "（空目录）"; self.status.isHidden = false }
             } catch is CancellationError {
             } catch {
-                self.showError("无法打开 \(dir)", error)
+                if quiet, let previous {
+                    self.currentDir = previous
+                    self.pathField.stringValue = previous
+                    self.pathField.toolTip = "无法跟随到 \(dir)：\(error)"
+                    self.pathField.textColor = .systemOrange
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                        MainActor.assumeIsolated { self.pathField.textColor = Palette.current.text }
+                    }
+                } else {
+                    self.showError("无法打开 \(dir)", error)
+                }
             }
         }
+    }
+
+    /// The active terminal reported `path`. Debounced 150 ms; ignored when following is off
+    /// or the panel already shows it; remembered until SFTP is ready.
+    func terminalDirectoryChanged(_ path: String) {
+        guard followTerminal else { return }
+        guard service?.state == .ready else { pendingFollow = path; return }
+        followWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.followTerminal, path != self.currentDir else { return }
+                self.navigate(to: path, quiet: true)
+            }
+        }
+        followWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    @objc private func toggleFollow() {
+        followTerminal.toggle()
+        UserDefaults.standard.set(followTerminal, forKey: "followTerminal")
+        applyPalette()
     }
 
     private func load(_ dir: String, parent: RemoteNode?) async throws -> [RemoteNode] {
