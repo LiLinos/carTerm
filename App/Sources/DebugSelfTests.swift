@@ -1,0 +1,101 @@
+#if DEBUG
+import AppKit
+import SFTPKit
+
+/// Debug-only checks for things that need a real window (launch with `-selfTest dragMove`).
+/// Synthesised mouse drags need Accessibility permission, so the drag is driven through the
+/// outline's data-source entry points with a stub NSDraggingInfo; the pasteboard is the real
+/// one our rows produce.
+@MainActor
+enum DebugSelfTests {
+    final class StubDrag: NSObject, NSDraggingInfo {
+        let source: AnyObject
+        let pasteboard: NSPasteboard
+        init(source: AnyObject, pasteboard: NSPasteboard) { self.source = source; self.pasteboard = pasteboard }
+        var draggingDestinationWindow: NSWindow? { nil }
+        var draggingSourceOperationMask: NSDragOperation { [.move, .copy] }
+        var draggingLocation: NSPoint { .zero }
+        var draggedImageLocation: NSPoint { .zero }
+        var draggedImage: NSImage? { nil }
+        var draggingPasteboard: NSPasteboard { pasteboard }
+        var draggingSource: Any? { source }
+        var draggingSequenceNumber: Int { 1 }
+        func slideDraggedImage(to screenPoint: NSPoint) {}
+        var draggingFormation: NSDraggingFormation = .default
+        var animatesToDestination = false
+        var numberOfValidItemsForDrop = 1
+        func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions = [], for view: NSView?,
+                                    classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
+                                    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+        var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+        func resetSpringLoading() {}
+    }
+}
+
+extension RemoteFilesViewController {
+    /// Creates /tmp/carterm-dragtest/{test, sub/} through SFTP, "drags" `test` onto `sub`
+    /// and onto "..", and logs what happened. Cleans up afterwards.
+    func selfTestDragMove() async {
+        func log(_ s: String) { appLog.info("SELFTEST \(s, privacy: .public)") }
+        guard let c = try? service?.browser() else { log("no SFTP"); return }
+        let root = "/tmp/carterm-dragtest"
+        try? await c.removeRecursive(root)
+        do {
+            try await c.mkdir(root)
+            try await c.mkdir(root + "/carterm-sub")
+            try await c.writeFileAtomically(root + "/carterm-file", data: Data("hello\n".utf8))
+        } catch { log("setup failed: \(error)"); return }
+
+        let follow = followTerminal
+        setFollowForTests(false) // the terminal's directory would pull the panel away
+        defer { setFollowForTests(follow) }
+        log("navigating to \(root) (currentDir was \(currentDirForTests ?? "nil"))")
+        navigate(to: root)
+        // Wait until the rows really are the test directory's ("..", file, sub; ".." → /tmp).
+        for _ in 0..<50 {
+            let r = outlineRoots
+            if r.count == 3, r.contains(where: { $0.isParentLink && $0.path == "/tmp" }),
+               r.contains(where: { $0.name == "carterm-file" }) { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard let file = outlineRoots.first(where: { $0.name == "carterm-file" }),
+              let sub = outlineRoots.first(where: { $0.name == "carterm-sub" }),
+              let up = outlineRoots.first(where: { $0.isParentLink }) else {
+            log("listing failed: currentDir=\(currentDirForTests ?? "nil") state=\(String(describing: service?.state)) roots=\(outlineRoots.map(\.name))")
+            do { _ = try await c.entries(root); log("direct list of \(root) works") } catch { log("direct list failed: \(error)") }
+            try? await c.removeRecursive(root)
+            return
+        }
+
+        // 1. What our rows put on the pasteboard vs. what the outline accepts.
+        let pb = NSPasteboard(name: .init("carterm-selftest-\(UUID().uuidString)"))
+        pb.clearContents()
+        if let writer = outlineView(outlineForTests, pasteboardWriterForItem: file) { pb.writeObjects([writer]) }
+        let produced = Set(pb.types ?? [])
+        let accepted = Set(outlineForTests.registeredDraggedTypes)
+        log("row types=\(produced.map(\.rawValue).sorted())")
+        log("contains public.file-url (the only type registered before the fix): \(produced.contains(.fileURL))")
+        log("accepted ∩ row types now: \(produced.intersection(accepted).map(\.rawValue).sorted())")
+
+        // 2. Drop onto "sub", then from sub onto ".." (back to the parent).
+        let drag = DebugSelfTests.StubDrag(source: outlineForTests, pasteboard: pb)
+        setDraggedForTests([file])
+        let op = outlineView(outlineForTests, validateDrop: drag, proposedItem: sub, proposedChildIndex: -1)
+        log("validate onto sub: \(op.rawValue == NSDragOperation.move.rawValue ? "move" : "rejected(\(op.rawValue))")")
+        let opFile = outlineView(outlineForTests, validateDrop: drag, proposedItem: file, proposedChildIndex: -1)
+        log("validate onto a file row: \(opFile.isEmpty ? "rejected (expected)" : "accepted?!")")
+        _ = outlineView(outlineForTests, acceptDrop: drag, item: sub, childIndex: -1)
+        try? await Task.sleep(for: .seconds(1.5))
+        let inSub = (try? await c.stat(root + "/carterm-sub/carterm-file")) != nil
+        let gone = (try? await c.stat(root + "/carterm-file")) == nil
+        log("after drop onto sub: carterm-sub/carterm-file exists=\(inSub) carterm-file gone=\(gone)")
+
+        let upOp = outlineView(outlineForTests, validateDrop: drag, proposedItem: up, proposedChildIndex: -1)
+        log("validate test (already in /tmp/carterm-dragtest) onto ..: \(upOp.isEmpty ? "rejected" : "move") (parent is /tmp)")
+
+        try? await c.removeRecursive(root)
+        log("cleaned up \(root)")
+        setDraggedForTests([])
+    }
+}
+#endif

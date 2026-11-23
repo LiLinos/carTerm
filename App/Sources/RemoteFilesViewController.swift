@@ -13,9 +13,12 @@ final class RemoteNode {
     var linkTarget: SFTPAttributes?
     var children: [RemoteNode]?
     weak var parent: RemoteNode?
+    /// The ".." row at the top of the list (go up; drop here to move up a level).
+    let isParentLink: Bool
 
-    init(path: String, name: String, attrs: SFTPAttributes, parent: RemoteNode?) {
+    init(path: String, name: String, attrs: SFTPAttributes, parent: RemoteNode?, isParentLink: Bool = false) {
         self.path = path; self.name = name; self.attrs = attrs; self.parent = parent
+        self.isParentLink = isParentLink
     }
 
     /// Directories and symlinks to directories (navigable).
@@ -121,7 +124,9 @@ final class RemoteFilesViewController: NSViewController {
         outline.target = self
         outline.doubleAction = #selector(doubleClicked)
         outline.menu = makeMenu()
-        outline.registerForDraggedTypes([.fileURL])
+        // Our own rows travel as file promises (so they can also go to Finder); Finder's
+        // files as file URLs. Registering only .fileURL silently disabled drag-to-move.
+        outline.registerForDraggedTypes([.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
         outline.setDraggingSourceOperationMask(.copy, forLocal: false)
         outline.setDraggingSourceOperationMask(.move, forLocal: true)
         outline.columnAutoresizingStyle = .noColumnAutoresizing
@@ -242,17 +247,23 @@ final class RemoteFilesViewController: NSViewController {
         pathField.stringValue = dir
         pathField.toolTip = nil
         loadTask?.cancel()
+        appLog.debug("navigate start \(dir, privacy: .public)")
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let nodes = try await self.load(dir, parent: nil)
+                appLog.debug("navigate loaded \(dir, privacy: .public) n=\(nodes.count) current=\(self.currentDir ?? "nil", privacy: .public) cancelled=\(Task.isCancelled)")
                 guard self.currentDir == dir else { return }
-                self.roots = nodes
+                let up = dir == "/" ? [] : [RemoteNode(path: RemotePath.parent(dir), name: "..",
+                                                       attrs: SFTPAttributes(permissions: 0o040755), parent: nil, isParentLink: true)]
+                self.roots = up + nodes
                 self.outline.reloadData()
                 self.status.isHidden = true
                 if nodes.isEmpty { self.status.stringValue = "（空目录）"; self.status.isHidden = false }
             } catch is CancellationError {
+                appLog.debug("navigate cancelled \(dir, privacy: .public)")
             } catch {
+                appLog.debug("navigate failed \(dir, privacy: .public): \(String(describing: error), privacy: .public)")
                 if quiet, let previous {
                     self.currentDir = previous
                     self.pathField.stringValue = previous
@@ -321,7 +332,7 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     private func findNode(_ path: String, in nodes: [RemoteNode]) -> RemoteNode? {
-        for n in nodes {
+        for n in nodes where !n.isParentLink {
             if n.path == path { return n }
             if path.hasPrefix(n.path + "/"), let kids = n.children, let f = findNode(path, in: kids) { return f }
         }
@@ -349,12 +360,25 @@ final class RemoteFilesViewController: NSViewController {
     private var selectedNodes: [RemoteNode] {
         var rows = outline.selectedRowIndexes
         if outline.clickedRow >= 0 && !rows.contains(outline.clickedRow) { rows = [outline.clickedRow] }
-        return rows.compactMap { outline.item(atRow: $0) as? RemoteNode }
+        return rows.compactMap { outline.item(atRow: $0) as? RemoteNode }.filter { !$0.isParentLink }
     }
 
     @objc private func doubleClicked() {
         guard let node = outline.item(atRow: outline.clickedRow) as? RemoteNode else { return }
         open(node)
+    }
+
+    #if DEBUG
+    var outlineRoots: [RemoteNode] { roots }
+    var outlineForTests: NSOutlineView { outline }
+    func setDraggedForTests(_ nodes: [RemoteNode]) { draggedNodes = nodes }
+    func setFollowForTests(_ on: Bool) { followTerminal = on }
+    var currentDirForTests: String? { currentDir }
+    #endif
+
+    /// Row under the keyboard selection, including "..".
+    private var focusedNode: RemoteNode? {
+        outline.selectedRow >= 0 ? outline.item(atRow: outline.selectedRow) as? RemoteNode : nil
     }
 
     /// Directories navigate; files open in the remote editor in a new tab.
@@ -378,7 +402,7 @@ final class RemoteFilesViewController: NSViewController {
         let cmd = e.modifierFlags.contains(.command)
         switch e.keyCode {
         case 36, 76: // Return / Enter: open
-            if let n = selectedNodes.first { open(n) }
+            if let n = focusedNode { open(n) }
             return true
         case 125 where cmd: // Cmd+Down: open
             if let n = selectedNodes.first { open(n) }
@@ -628,7 +652,8 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        (item as? RemoteNode)?.isDirectory ?? false
+        guard let n = item as? RemoteNode else { return false }
+        return n.isDirectory && !n.isParentLink
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
@@ -652,9 +677,17 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         let p = Palette.current
         cell.textField?.textColor = col == "name" ? p.text : p.secondaryText
         switch col {
+        case "name" where n.isParentLink:
+            cell.textField?.stringValue = ".."
+            cell.imageView?.image = NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: "上级目录")
+            cell.imageView?.contentTintColor = p.secondaryText
+            cell.toolTip = "上级目录：\(n.path)（双击进入；把文件拖到这里即移到上级目录）"
+        case _ where n.isParentLink:
+            cell.textField?.stringValue = ""
         case "name":
             cell.textField?.stringValue = n.name
             cell.imageView?.image = icon(for: n)
+            cell.imageView?.contentTintColor = nil
             cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? "（符号链接）" : "")"
         case "size":
             cell.textField?.stringValue = n.isDirectory ? "—" : Self.sizeFormatter.string(fromByteCount: Int64(n.attrs.size ?? 0))
@@ -727,7 +760,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
 
     // Drag out to Finder: one file promise per item; Finder picks the destination.
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
-        guard let n = item as? RemoteNode, service?.state == .ready else { return nil }
+        guard let n = item as? RemoteNode, !n.isParentLink, service?.state == .ready else { return nil }
         let type = n.isDirectory ? UTType.folder : (UTType(filenameExtension: (n.name as NSString).pathExtension) ?? .data)
         let p = NSFilePromiseProvider(fileType: type.identifier, delegate: promiseDelegate)
         p.userInfo = PromiseInfo(path: n.path, name: n.name)
@@ -750,12 +783,18 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
                      proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
         guard service?.state == .ready else { return [] }
         if info.draggingSource as? NSOutlineView === outline {
-            let dir = (item as? RemoteNode).flatMap { $0.isDirectory ? $0.path : nil } ?? currentDir
-            guard let dir, !draggedNodes.isEmpty, draggedNodes.allSatisfy({ RemotePath.canMove($0.path, into: dir) }) else { return [] }
-            outlineView.setDropItem(item as? RemoteNode == nil || !(item as! RemoteNode).isDirectory ? nil : item,
-                                    dropChildIndex: NSOutlineViewDropOnItemIndex)
+            // Target folder: the folder row under the pointer (on it, or between its
+            // expanded children); a file row or the gaps at the top level mean nothing.
+            let node = item as? RemoteNode
+            guard let folder = node, folder.isDirectory else { return [] }
+            guard !draggedNodes.isEmpty,
+                  draggedNodes.allSatisfy({ RemotePath.canMove($0.path, into: folder.path) }) else { return [] }
+            outlineView.setDropItem(folder, dropChildIndex: NSOutlineViewDropOnItemIndex)
             return .move
         }
+        // From outside: only real files (not other apps' promises).
+        guard info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        else { return [] }
         if let n = item as? RemoteNode, n.isDirectory {
             outlineView.setDropItem(n, dropChildIndex: NSOutlineViewDropOnItemIndex)
         } else {
@@ -766,8 +805,9 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
         if info.draggingSource as? NSOutlineView === outline {
-            guard let dir = (item as? RemoteNode)?.path ?? currentDir else { return false }
-            move(draggedNodes, into: dir)
+            guard let folder = item as? RemoteNode, folder.isDirectory else { return false }
+            appLog.info("move \(self.draggedNodes.map(\.path), privacy: .public) -> \(folder.path, privacy: .public)")
+            move(draggedNodes, into: folder.path)
             return true
         }
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []

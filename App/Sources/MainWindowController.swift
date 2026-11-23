@@ -174,6 +174,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    #if DEBUG
+    func selfTestDragMove() async { await files.selfTestDragMove() }
+    #endif
+
     func debugSend(_ text: String) -> Int {
         center.showDock(.sender)
         return send(text, scope: .current, perLine: true)

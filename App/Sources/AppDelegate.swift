@@ -35,6 +35,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "selfTest") == "dragMove" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    MainActor.assumeIsolated { Task { await self.windows.last?.selfTestDragMove() } }
+                }
+            }
+            #endif
             if let path = UserDefaults.standard.string(forKey: "editFile") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     MainActor.assumeIsolated { self.windows.last?.debugEdit(path) }
