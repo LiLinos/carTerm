@@ -78,3 +78,24 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: src.path))
     }
 }
+
+@Suite(.serialized) struct FileIOTests {
+    @Test func readWriteAtomicKeepsMode() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fio-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let path = dir.appendingPathComponent(".bashrc").path
+        let c = try await SFTPClient.connect(ProcessTransport.localServer())
+        defer { c.close() }
+        #expect(try await c.readFile(path) == nil)
+        try Data("old\n".utf8).write(to: URL(fileURLWithPath: path))
+        chmod(path, 0o600)
+        let big = Data((0..<100_000).map { UInt8(truncatingIfNeeded: $0) })
+        try await c.writeFileAtomically(path, data: big)
+        #expect(try await c.readFile(path) == big)
+        let mode = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as! NSNumber
+        #expect(mode.intValue == 0o600)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("..bashrc.carterm-tmp").path))
+        try await c.writeFileAtomically(dir.appendingPathComponent("new.conf").path, data: Data("x".utf8))
+        #expect(try String(contentsOfFile: dir.appendingPathComponent("new.conf").path, encoding: .utf8) == "x")
+    }
+}

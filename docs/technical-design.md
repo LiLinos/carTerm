@@ -428,7 +428,7 @@ bash/zsh 提示符钩子 ──OSC 7──▶ tmux（记入 pane 的 path）
 
 ### 7.3 服务器 shell 片段
 
-bash 版本（已在 bash 5.2 上用含空格、中文、`%` 的路径测试，输出与标准 URL 编码一致；S3 在服务器 bash 5.2.15 上端到端验证）：
+bash 版本（已在 bash 5.2 上用含空格、中文、`%` 的路径测试，输出与标准 URL 编码一致；S3 在服务器 bash 5.2.15 上端到端验证。**[M3 修正]** 原写法 `printf '%%%02X'` 加 `${c: -3}` 在 bash 3.2 上把 ≥0x80 的字节符号扩展为 `FFFFFFE4`，取到 `FE4`；改为取最后两位十六进制再补 `%`，单元测试在 macOS 的 bash 3.2 与 zsh 上实跑验证）：
 
 ```bash
 # ~/.config/carterm/osc7.bash，在 ~/.bashrc 末尾 source
@@ -438,7 +438,7 @@ __carterm_osc7() {
     c="${s:i:1}"
     case "$c" in
       [a-zA-Z0-9/._~-]) out+="$c" ;;
-      *) printf -v c '%%%02X' "'$c"; out+="${c: -3}" ;;
+      *) printf -v c '%02X' "'$c"; out+="%${c: -2}" ;;
     esac
   done
   printf '\033]7;file://%s%s\033\\' "${CARTERM_OSC7_HOST:-localhost}" "$out"

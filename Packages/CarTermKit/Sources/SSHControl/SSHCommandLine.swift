@@ -88,6 +88,13 @@ public enum SSHCommandLine {
         ]
     }
 
+    /// Runs a non-interactive remote command through the master only (same guards as SFTP).
+    public static func execArguments(_ target: SSHTarget, controlPath: String, command: String) -> [String] {
+        ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
+            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false", "-T", "--", target.value, command,
+        ]
+    }
+
     public enum ControlOperation: String, Sendable {
         case check, exit
     }
