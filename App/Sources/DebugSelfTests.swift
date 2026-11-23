@@ -989,4 +989,29 @@ extension MainWindowController {
     }
 }
 
+
+extension MainWindowController {
+    /// `-selfTest headers`: window-space bottom edge of each pane's top bar.
+    func selfTestHeaders() async {
+        func log(_ s: String) { appLog.info("SELFTEST headers: \(s, privacy: .public)") }
+        try? await Task.sleep(for: .seconds(1))
+        func headers(in v: NSView, _ name: String) -> [String] {
+            var out: [String] = []
+            func walk(_ x: NSView) {
+                if x is PanelHeader || x is TabBarView {
+                    let r = x.convert(x.bounds, to: nil)
+                    out.append("\(name):\(type(of: x)) top=\(Int(r.maxY)) bottom=\(Int(r.minY)) h=\(Int(r.height))")
+                }
+                x.subviews.forEach(walk)
+            }
+            walk(v)
+            return out
+        }
+        for line in headers(in: filesForTests.view, "files") + headers(in: centerForTests.view, "center") + headers(in: sessionsForTests.view, "sessions") {
+            log(line)
+        }
+        log("done")
+    }
+}
+
 #endif
