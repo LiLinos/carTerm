@@ -8,7 +8,7 @@ macOS（Apple Silicon）原生的 SSH + SFTP 一体化终端：Swift + AppKit �
 
 ## 当前阶段
 
-M0 技术验证：S1 终端嵌入 → S2 连接复用与 SFTP → S3 目录跟随。阶段切换时更新这一节。
+M1 可日用的终端（M0 已完成，报告见 `docs/spikes/`）。阶段切换时更新这一节。
 
 ## 架构约定
 

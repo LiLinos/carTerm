@@ -629,11 +629,16 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 | 最低系统 | macOS 14 |
 | 开发者账号 | 没有付费账号，采用 ad-hoc 签名 |
 | 协作方式 | Mac 本地 Claude Code 实现，作者验收 |
+| M0 | 三个实验全部通过，作者确认（2026-11-23） |
+| 服务器 tmux | 继续使用系统 tmux 3.3a；S3 编译的 3.8 已删除 |
+| 服务器配置 | carTerm 不要求用户修改 `~/.bashrc`、`~/.tmux.conf`；目录跟随所需的 shell 钩子与 tmux 选项由 carTerm 在连接时注入（M3 设计，见下） |
+| 多标签 | 使用 macOS 原生窗口标签（NSWindow tabbing） |
+| 主题 | 内置少量配色，生成为 ghostty 配置中的颜色项，不依赖 ghostty 主题资源文件 |
+| 远端 LANG | 默认 `C.UTF-8`，会话设置可改；app 启动时清除继承的 `LC_*` |
 
 **未决**
 
-1. 是否把 tmux 3.8 作为服务器日常 tmux。S3 已编译到 `~/.local/opt/tmux-3.8`（不在 PATH），两版本下 Claude Code 验收均通过，待作者决定。
-2. 是否把 §8.3 基线配置与 §7.3 OSC 7 片段正式写入 `~/.tmux.conf`、`~/.bashrc`（S3 仅用 `~/.config/carterm/` 下的测试文件）。
+1. M3 的注入方式（作者要求不改用户配置文件）。候选：连接时由 carTerm 通过 SFTP 部署自管文件（如 `~/.config/carterm/`）并以 `bash --rcfile` 方式加载，tmux 选项在运行时用 `tmux set` 下发；或在 tmux 内改用 tmux 自身已知的 `pane_current_path`（无需 shell 钩子）经标题或控制通道获取。M3 开始时评估并由作者决定。
 
 ---
 
