@@ -27,6 +27,8 @@ enum MainMenu {
         let shell = submenu(main, "会话")
         shell.addItem(withTitle: "新建窗口", action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
         shell.addItem(withTitle: "新建标签页", action: #selector(AppDelegate.newTab(_:)), keyEquivalent: "t")
+        shell.addItem(withTitle: "新建本地终端", action: #selector(MainWindowController.newLocalTab(_:)), keyEquivalent: "t")
+            .keyEquivalentModifierMask = [.command, .option]
         shell.addItem(.separator())
         shell.addItem(withTitle: "连接到主机…", action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
         shell.addItem(withTitle: "重新连接", action: #selector(MainWindowController.reconnect(_:)), keyEquivalent: "r")

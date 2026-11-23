@@ -71,6 +71,7 @@ final class CenterViewController: NSViewController {
         tabBar.onNew = { [weak self] in self?.newTabForCurrentHost() }
         tabBar.onMove = { [weak self] id, to in self?.move(id, to: to) }
         emptyPage.onShowSessions = { [weak self] in self?.onShowSessions?() }
+        emptyPage.onOpenLocal = { [weak self] in self?.openTab(nil) }
         transferObserver = NotificationCenter.default.addObserver(
             forName: TransferQueue.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.updateTransferSummary() } }
@@ -100,7 +101,7 @@ final class CenterViewController: NSViewController {
     // MARK: Tabs
 
     @discardableResult
-    func openTab(_ target: SSHTarget, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
+    func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
         let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title)
         addChild(s)
         let v = s.view
@@ -133,7 +134,8 @@ final class CenterViewController: NSViewController {
     }
 
     func newTabForCurrentHost() {
-        if let t = active?.target { openTab(t) } else { onShowSessions?() }
+        // Same host as the active tab; a local tab (or no tab) opens a local shell.
+        openTab(active?.target)
     }
 
     func select(_ id: UUID) {
@@ -205,10 +207,10 @@ final class CenterViewController: NSViewController {
     func refresh() {
         emptyPage.isHidden = !sessions.isEmpty
         tabBar.update(items: sessions.map {
-            .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.target.value, connected: $0.isConnected)
+            .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.displayName, connected: $0.isConnected)
         }, selected: activeID)
         if let a = active {
-            var left = "\(a.target.value)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
+            var left = a.isLocal ? "本机  ·  \(a.stateText)" : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
             if let last = a.lastCommand {
                 let code = last.exitCode.map { $0 == 0 ? "成功" : "退出 \($0)" } ?? "结束"
                 left += "  ·  上一条命令：\(code)，\(Self.duration(last.seconds))"
@@ -337,8 +339,9 @@ final class StatusBarView: SolidView {
 @MainActor
 final class NewSessionPage: SolidView {
     var onShowSessions: (() -> Void)?
+    var onOpenLocal: (() -> Void)?
     private let title = NSTextField(labelWithString: "新建会话")
-    private let hint = NSTextField(labelWithString: "在右侧「会话」列表中双击主机，或选中后按回车")
+    private let hint = NSTextField(labelWithString: "打开本地终端，或在右侧「会话」列表中双击主机")
     private let shortcut = NSTextField(labelWithString: "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌥⌘F / ⌥⌘S 显示或隐藏两侧面板")
 
     override init(frame: NSRect) {
@@ -347,12 +350,16 @@ final class NewSessionPage: SolidView {
         title.font = .systemFont(ofSize: 18, weight: .semibold)
         hint.font = Fonts.ui
         shortcut.font = Fonts.uiSmall
+        let local = NSButton(title: "打开本地终端", target: self, action: #selector(openLocal))
+        local.controlSize = .small
+        local.keyEquivalent = "\r"
         let button = NSButton(title: "选择主机", target: self, action: #selector(show))
         button.controlSize = .small
-        let stack = NSStackView(views: [title, hint, button, shortcut])
+        let buttons = NSStackView(views: [local, button])
+        let stack = NSStackView(views: [title, hint, buttons, shortcut])
         stack.orientation = .vertical
         stack.spacing = 10
-        stack.setCustomSpacing(18, after: button)
+        stack.setCustomSpacing(18, after: buttons)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
@@ -372,4 +379,5 @@ final class NewSessionPage: SolidView {
     }
 
     @objc private func show() { onShowSessions?() }
+    @objc private func openLocal() { onOpenLocal?() }
 }

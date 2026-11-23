@@ -196,8 +196,11 @@ final class RemoteFilesViewController: NSViewController {
 
     // MARK: Binding
 
-    func bind(_ s: SFTPService?) {
-        guard s !== service else { return }
+    private var boundLocal = false
+
+    func bind(_ s: SFTPService?, local: Bool = false) {
+        guard s !== service || local != boundLocal else { return }
+        boundLocal = local
         if let id = stateObserver { service?.removeObserver(id) }
         service = s
         roots = []
@@ -215,7 +218,9 @@ final class RemoteFilesViewController: NSViewController {
         buttons.forEach { $0.isEnabled = ready }
         pathField.isEnabled = ready
         switch state {
-        case .idle: status.stringValue = service == nil ? "连接主机后显示远端文件" : "等待连接…"
+        case .idle: status.stringValue = service == nil
+            ? (boundLocal ? "本地终端\n远端文件面板只用于 SSH 会话" : "连接主机后显示远端文件")
+            : "等待连接…"
         case .connecting: status.stringValue = "正在打开 SFTP…"
         case .ready: status.stringValue = ""
         case .unavailable(let why): status.stringValue = "SFTP 不可用\n\(why)"

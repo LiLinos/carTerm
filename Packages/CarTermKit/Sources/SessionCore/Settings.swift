@@ -19,6 +19,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     /// measurement on the author's link: download 67 vs 61 MiB/s, but keystroke echo during
     /// download 21 vs 11 ms — the link, not the shared TCP, is the bottleneck. Off by default.
     public var separateTransferConnection: Bool = false
+    /// Open a local shell tab when a window opens (author: a terminal should work locally
+    /// out of the box).
+    public var openLocalOnLaunch: Bool = true
 
     public init() {}
 
@@ -35,6 +38,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         rightClickPaste = try c.decodeIfPresent(Bool.self, forKey: .rightClickPaste) ?? d.rightClickPaste
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
         separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
+        openLocalOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .openLocalOnLaunch) ?? d.openLocalOnLaunch
     }
 }
 

@@ -3,12 +3,16 @@ import SessionCore
 import SSHControl
 import TerminalEngine
 
-/// One tab: a terminal connected to a host, with a reconnect bar after the ssh exits
-/// (technical-design.md §3.4 断线).
+/// One tab: a terminal connected to a host (or a local shell when `target` is nil), with a
+/// reconnect bar after the ssh exits (technical-design.md §3.4 断线).
 @MainActor
 final class SessionViewController: NSViewController {
     let id = UUID()
-    let target: SSHTarget
+    /// nil = this Mac's login shell.
+    let target: SSHTarget?
+    var isLocal: Bool { target == nil }
+    /// Host alias, or "本机".
+    var displayName: String { target?.value ?? "本机" }
     /// Replaces the host's configured remote command (editor tabs).
     let remoteCommandOverride: String?
     /// Fixed title (editor tabs); otherwise the terminal's title.
@@ -42,7 +46,7 @@ final class SessionViewController: NSViewController {
     private var exitStatusFile: String?
     private let bar = ReconnectBar()
 
-    init(target: SSHTarget, remoteCommand: String? = nil, title: String? = nil) {
+    init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) {
         self.target = target
         self.remoteCommandOverride = remoteCommand
         self.fixedTitle = title
@@ -51,7 +55,7 @@ final class SessionViewController: NSViewController {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    var tabTitle: String { fixedTitle ?? terminalTitle.flatMap { $0.isEmpty ? nil : $0 } ?? target.value }
+    var tabTitle: String { fixedTitle ?? terminalTitle.flatMap { $0.isEmpty ? nil : $0 } ?? displayName }
 
     /// A live terminal whose ssh has not exited (closing it would cut the session).
     var isRunning: Bool { surface != nil && ended == nil }
@@ -66,6 +70,7 @@ final class SessionViewController: NSViewController {
     }
 
     var stateText: String {
+        if isLocal { return ended == nil ? "本地终端" : "已结束" }
         if let ended { return ended == .clean ? "已结束" : "已断开" }
         switch connectionState {
         case .idle: return "空闲"
@@ -96,6 +101,7 @@ final class SessionViewController: NSViewController {
 
     func start() {
         _ = view
+        guard let target else { startTerminal(); return }
         let registry = AppContext.shared.registry!
         registry.tabOpened(target)
         let conn = registry.connection(for: target)
@@ -114,6 +120,7 @@ final class SessionViewController: NSViewController {
     }
 
     private func startTerminal() {
+        guard let target else { startLocalTerminal(); return }
         guard let connection else { return }
         var settings = AppContext.shared.settings.hostSettings(for: target.value)
         if let remoteCommandOverride { settings.remoteCommand = remoteCommandOverride }
@@ -121,11 +128,27 @@ final class SessionViewController: NSViewController {
         exitStatusFile = statusFile
         let launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
                                     settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker)
-        appLog.info("connect \(self.target.value, privacy: .public): \(launch.command, privacy: .public)")
+        appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
         guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment) else {
             showBar(message: "无法创建终端")
             return
         }
+        attach(s)
+        connection.send(.terminalStarted)
+        onChange?()
+    }
+
+    /// This Mac's login shell (libghostty runs it when no command is given).
+    private func startLocalTerminal() {
+        guard let s = TerminalEngine.shared.makeSurface(command: nil) else {
+            showBar(message: "无法创建终端")
+            return
+        }
+        attach(s)
+        onChange?()
+    }
+
+    private func attach(_ s: TerminalSurface) {
         surface = s
         ended = nil
         bar.isHidden = true
@@ -141,8 +164,6 @@ final class SessionViewController: NSViewController {
         ])
         s.isHidden = view.isHidden
         if !view.isHidden { s.focus() }
-        connection.send(.terminalStarted)
-        onChange?()
 
         eventsTask = Task { [weak self] in
             for await event in s.events {
@@ -161,7 +182,7 @@ final class SessionViewController: NSViewController {
         tearDownSurface()
         if let id = observerID { connection?.removeObserver(id) }
         observerID = nil
-        if connection != nil { AppContext.shared.registry.tabClosed(target) }
+        if connection != nil, let target { AppContext.shared.registry.tabClosed(target) }
         connection = nil
     }
 
@@ -207,15 +228,15 @@ final class SessionViewController: NSViewController {
     /// Zero-install follow: ask the server for this tab's directory; report it only when it
     /// changed, so browsing elsewhere in the files panel is not undone every second.
     func probeDirectory() {
-        guard !probing, !reportsDirectory, isConnected == true else { return }
+        guard !probing, !reportsDirectory, isConnected == true, let target else { return }
         probing = true
-        let target = self.target, marker = sessionMarker, cp = AppContext.shared.controlPath
+        let marker = sessionMarker, cp = AppContext.shared.controlPath
         Task { [weak self] in
             let p = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
             guard let self else { return }
             self.probing = false
             guard let p, p != self.pwd, !self.reportsDirectory else { return }
-            appLog.info("follow (probe) \(self.target.value, privacy: .public): \(p, privacy: .public)")
+            appLog.info("follow (probe) \(target.value, privacy: .public): \(p, privacy: .public)")
             self.pwd = p
             self.onPwdChanged?(p)
         }
@@ -240,9 +261,10 @@ final class SessionViewController: NSViewController {
             onChange?()
         case .childExited:
             // libghostty's exit code is always 0 on macOS (login(1)); use the wrapper's file.
-            let status = exitStatusFile.flatMap(TerminalLaunch.consumeExitStatus(at:))
+            // A local shell has no wrapper: its end is always "clean".
+            let status = isLocal ? 0 : exitStatusFile.flatMap(TerminalLaunch.consumeExitStatus(at:))
             let end = SessionEnd(status: status)
-            appLog.info("ssh exited \(self.target.value, privacy: .public) status=\(status.map(String.init) ?? "unknown", privacy: .public)")
+            appLog.info("session ended \(self.displayName, privacy: .public) status=\(status.map(String.init) ?? "unknown", privacy: .public)")
             ended = end
             connection?.send(.terminalExited(code: status ?? 255))
             if end == .clean && AppContext.shared.settings.preferences.closeTabOnCleanExit {
@@ -261,7 +283,7 @@ final class SessionViewController: NSViewController {
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         case .desktopNotification(let title, let body):
             if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
-                NotificationPresenter.shared.post(title: title.isEmpty ? target.value : title, body: body)
+                NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body)
             }
         case .closeRequested, .closeTabRequested:
             onCloseTab?()

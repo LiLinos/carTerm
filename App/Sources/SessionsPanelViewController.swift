@@ -6,6 +6,9 @@ import SSHControl
 @MainActor
 final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     var onConnect: ((SSHTarget) -> Void)?
+    var onOpenLocal: (() -> Void)?
+    /// Row id of the pinned "本机" entry.
+    static let localRow = "\u{0}local"
     var onEditSettings: ((String) -> Void)?
 
     private let filter = NSSearchField()
@@ -111,9 +114,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private func applyFilter() {
         let q = filter.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let selected = selectedAlias
-        shown = q.isEmpty ? allHosts : allHosts.filter {
+        let local = q.isEmpty || "本机 local localhost mac".contains(q) ? [Self.localRow] : []
+        shown = local + (q.isEmpty ? allHosts : allHosts.filter {
             $0.lowercased().contains(q) || (summaries[$0] ?? "").lowercased().contains(q)
-        }
+        })
         table.reloadData()
         if let selected, let i = shown.firstIndex(of: selected) {
             table.selectRowIndexes([i], byExtendingSelection: false)
@@ -128,6 +132,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     }
 
     private func connect(_ alias: String) {
+        if alias == Self.localRow { onOpenLocal?(); return }
         do { onConnect?(try SSHTarget(alias)) } catch { NSSound.beep() }
     }
 
@@ -168,7 +173,11 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let id = NSUserInterfaceItemIdentifier("host")
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
-        cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "")
+        if shown[row] == Self.localRow {
+            cell.configure(alias: "本机", summary: Host.current().localizedName ?? "", symbol: "laptopcomputer")
+        } else {
+            cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "")
+        }
         return cell
     }
 
@@ -207,7 +216,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     @objc private func reloadTapped() { summaries = [:]; reload() }
     @objc private func menuConnect() { if let a = selectedAlias { connect(a) } }
-    @objc private func menuSettings() { if let a = selectedAlias { onEditSettings?(a) } }
+    @objc private func menuSettings() { if let a = selectedAlias, a != Self.localRow { onEditSettings?(a) } }
     @objc private func menuCopy() {
         guard let a = selectedAlias else { return }
         NSPasteboard.general.clearContents()
@@ -254,7 +263,9 @@ final class HostCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    func configure(alias: String, summary: String) {
+    func configure(alias: String, summary: String, symbol: String = "terminal") {
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
         name.stringValue = alias
         detail.stringValue = summary
         toolTip = summary.isEmpty ? alias : "\(alias)\n\(summary)"

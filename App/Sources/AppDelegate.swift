@@ -21,9 +21,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
-        newWindow(nil)
+        let connectArg = UserDefaults.standard.string(forKey: "connect")
+        openWindow(withLocalTab: connectArg == nil)
         // `open -a CarTerm --args -connect <alias>` connects the first window right away.
-        if let alias = UserDefaults.standard.string(forKey: "connect"), let t = try? SSHTarget(alias) {
+        if let alias = connectArg, let t = try? SSHTarget(alias) {
             windows.last?.connect(to: t)
             // Debug aid: `-sendText <text>` sends through the sender to the current tab.
             if let text = UserDefaults.standard.string(forKey: "sendText") {
@@ -123,8 +124,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func newWindow(_ sender: Any?) {
+        openWindow(withLocalTab: true)
+    }
+
+    /// New window; starts with a local shell tab when the preference says so.
+    private func openWindow(withLocalTab: Bool) {
         let wc = makeWindow()
         wc.showWindow(nil)
+        if withLocalTab && AppContext.shared.settings.preferences.openLocalOnLaunch { wc.openLocal() }
     }
 
     /// Cmd+T from a panel (the terminal handles its own Cmd+T through libghostty).

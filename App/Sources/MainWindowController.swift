@@ -67,9 +67,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.delegate = self
 
         sessions.onConnect = { [weak self] t in self?.center.openTab(t) }
+        sessions.onOpenLocal = { [weak self] in self?.openLocal() }
         sessions.onEditSettings = { [weak self] alias in self?.editSettings(alias: alias) }
         center.onActiveTargetChanged = { [weak self] t in
-            self?.files.bind(t.map { AppContext.shared.registry.sftp(for: $0) })
+            self?.files.bind(t.map { AppContext.shared.registry.sftp(for: $0) }, local: self?.center.active?.isLocal ?? false)
         }
         center.onTitleChanged = { [weak self] t in self?.window?.title = t }
         center.onShowSessions = { [weak self] in self?.showSessions() }
@@ -114,6 +115,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Sessions
 
     func connect(to target: SSHTarget) { center.openTab(target) }
+
+    func openLocal() { center.openTab(nil) }
+
+    @objc func newLocalTab(_ sender: Any?) { openLocal() }
 
     /// Debug aid (`-editFile <path>` with `-connect`): open a remote file in an editor tab.
     func debugEdit(_ path: String) { edit(path) }
