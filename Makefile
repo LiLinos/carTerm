@@ -6,7 +6,7 @@ INSTALL_DIR ?= /Applications
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: bootstrap project build test run release install logs clean
+.PHONY: bootstrap project build test run release install logs clean icon
 
 bootstrap:
 	@command -v xcodebuild >/dev/null || { echo "Xcode is required (xcode-select --install / App Store)"; exit 1; }
@@ -40,6 +40,14 @@ install: release
 	rm -rf "$(INSTALL_DIR)/CarTerm.app"
 	cp -R "$(REL_APP)" "$(INSTALL_DIR)/"
 	@echo "installed to $(INSTALL_DIR)/CarTerm.app"
+
+# Regenerates the app icon set from Scripts/dev/make-icon.swift.
+ICONSET := App/Resources/Assets.xcassets/AppIcon.appiconset
+icon:
+	@mkdir -p "$(ICONSET)"
+	xcrun swift Scripts/dev/make-icon.swift "$(ICONSET)/icon_1024.png"
+	@for s in 16 32 64 128 256 512; do sips -z $$s $$s "$(ICONSET)/icon_1024.png" --out "$(ICONSET)/icon_$$s.png" >/dev/null; done
+	@echo "icon set updated"
 
 # Live log of the running app.
 logs:

@@ -32,6 +32,7 @@ targets:
     platform: macOS
     sources:
       - App/Sources
+      - App/Resources
     dependencies:
       - package: CarTermKit
         product: TerminalEngine
@@ -62,3 +63,4 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.carterm.CarTerm
         PRODUCT_NAME: CarTerm
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

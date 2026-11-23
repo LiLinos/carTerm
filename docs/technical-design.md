@@ -664,6 +664,9 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 | 双击远端文件 | 新开同主机标签，以登录 shell 运行 `${VISUAL:-${EDITOR:-vim}} <文件>`；下载改为选中后点“下载”按钮或右键 |
 | 主题 | 内置少量配色，生成为 ghostty 配置中的颜色项，不依赖 ghostty 主题资源文件 |
 | 远端 LANG | 默认 `C.UTF-8`，会话设置可改；app 启动时清除继承的 `LC_*` |
+| libghostty 来源（M4） | 继续使用 libghostty-spm 预编译包（tag `2.2.2026112201`，校验和已记录），暂不自建（2026-11-23 作者定）；R9 接受 |
+| 远程仓库与 CI（M4） | 暂不推送远程，不做 GitHub Actions（2026-11-23 作者定） |
+| 图标 | `Scripts/dev/make-icon.swift` 以代码绘制，`make icon` 生成 `App/Resources/Assets.xcassets/AppIcon.appiconset` |
 
 **未决**
 
