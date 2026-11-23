@@ -1,8 +1,8 @@
 import AppKit
 import SessionCore
 
-/// Bottom of the file sidebar: one row per transfer with progress, speed and cancel
-/// (technical-design.md §6.3 队列 UI). Collapses to a header line when idle.
+/// Transfer list (technical-design.md §6.3 队列 UI): one row per job with progress, speed,
+/// cancel and reveal. Lives in the bottom dock's "传输" tab and fills it.
 @MainActor
 final class TransferPanelView: SolidView {
     var onCancel: ((TransferJob) -> Void)?
@@ -13,13 +13,13 @@ final class TransferPanelView: SolidView {
     private let clearButton = NSButton(title: "清除已完成", target: nil, action: nil)
     private let rowsStack = NSStackView()
     private var rows: [UUID: TransferRowView] = [:]
-    private var heightConstraint: NSLayoutConstraint!
+    /// Host shown in front of each row title.
+    var hostLabel: ((TransferJob) -> String?)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        color = { $0.chrome }
+        color = { $0.panel }
 
-        let separator = SeparatorLine(vertical: false)
         header.font = Fonts.header
         clearButton.controlSize = .small
         clearButton.bezelStyle = .inline
@@ -39,15 +39,10 @@ final class TransferPanelView: SolidView {
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
 
-        for v in [separator, top, scroll, rowsStack, doc] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
-        addSubview(separator); addSubview(top); addSubview(scroll)
-        heightConstraint = heightAnchor.constraint(equalToConstant: 26)
+        for v in [top, scroll, rowsStack, doc] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        addSubview(top); addSubview(scroll)
         NSLayoutConstraint.activate([
-            heightConstraint,
-            separator.topAnchor.constraint(equalTo: topAnchor),
-            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-            top.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 4),
+            top.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             top.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             top.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 4),
@@ -90,13 +85,13 @@ final class TransferPanelView: SolidView {
                 rows[job.id] = r
                 return r
             }()
+            row.host = hostLabel?(job)
             row.refresh()
         }
         let active = jobs.filter { !$0.state.isFinished }.count
-        header.stringValue = jobs.isEmpty ? "传输：无" : active > 0 ? "传输：\(active) 个进行中" : "传输：已全部完成"
+        header.stringValue = jobs.isEmpty ? "没有传输任务。在左侧文件面板上传、下载，或与访达互相拖拽。"
+            : active > 0 ? "\(active) 个进行中，共 \(jobs.count) 个" : "全部完成，共 \(jobs.count) 个"
         clearButton.isHidden = jobs.allSatisfy { !$0.state.isFinished }
-        let visibleRows = min(jobs.count, 4)
-        heightConstraint.constant = jobs.isEmpty ? 26 : CGFloat(32 + visibleRows * 44)
     }
 
     @objc private func clear() { onClear?() }
@@ -107,6 +102,7 @@ final class TransferPanelView: SolidView {
 final class TransferRowView: NSView {
     var onCancel: (() -> Void)?
     var onReveal: ((URL) -> Void)?
+    var host: String?
     private let job: TransferJob
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
@@ -158,7 +154,7 @@ final class TransferRowView: NSView {
 
     func refresh() {
         let arrow = job.direction == .upload ? "↑" : "↓"
-        title.stringValue = "\(arrow) \(job.title)"
+        title.stringValue = "\(arrow) \(job.title)" + (host.map { "  ·  \($0)" } ?? "")
         bar.doubleValue = job.fractionDone
         bar.isIndeterminate = job.state == .planning || job.state == .queued
         if bar.isIndeterminate { bar.startAnimation(nil) } else { bar.stopAnimation(nil) }

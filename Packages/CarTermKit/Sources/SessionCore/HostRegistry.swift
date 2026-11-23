@@ -41,6 +41,11 @@ public final class HostRegistry {
         return s
     }
 
+    /// Every SFTP service created so far (for the app-wide transfer list).
+    public var allSFTPServices: [SFTPService] {
+        sftpServices.values.sorted { $0.target.value < $1.target.value }
+    }
+
     public func tabOpened(_ target: SSHTarget) {
         tabCounts[target, default: 0] += 1
     }

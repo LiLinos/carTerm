@@ -70,7 +70,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         center.onTitleChanged = { [weak self] t in self?.window?.title = t }
         center.onShowSessions = { [weak self] in self?.showSessions() }
-        files.typeInTerminal = { [weak self] text in self?.center.active?.typeInTerminal(text) }
+        files.typeInTerminal = { [weak self] text in
+            if self?.center.active?.typeInTerminal(text) != true { NSSound.beep() }
+        }
+        center.dock.onSend = { [weak self] text, scope, perLine in self?.send(text, scope: scope, perLine: perLine) ?? 0 }
         files.onEditFile = { [weak self] path in self?.edit(path) }
 
         applyPalette()
@@ -101,6 +104,36 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private func edit(_ path: String) {
         guard let t = center.active?.target else { return }
         center.openTab(t, remoteCommand: RemoteEditor.command(for: path), title: "✎ " + (path as NSString).lastPathComponent)
+    }
+
+    /// Sender: type into the chosen sessions without stealing focus from the sender.
+    private func send(_ text: String, scope: SenderView.Scope, perLine: Bool) -> Int {
+        let targets: [SessionViewController]
+        switch scope {
+        case .current: targets = center.active.map { [$0] } ?? []
+        case .window: targets = center.sessions
+        case .all: targets = (NSApp.delegate as? AppDelegate)?.allSessions ?? center.sessions
+        }
+        var lines = text.components(separatedBy: "\n")
+        if lines.last == "" { lines.removeLast() }
+        var sent = 0
+        for s in targets {
+            var ok = true
+            if perLine {
+                for line in lines where ok { ok = s.typeInTerminal(line, pressReturn: true, focus: false) }
+            } else {
+                ok = s.typeInTerminal(text, pressReturn: false, focus: false)
+            }
+            if ok { sent += 1 }
+        }
+        return sent
+    }
+
+    var sessionControllers: [SessionViewController] { center.sessions }
+
+    func debugSend(_ text: String) -> Int {
+        center.showDock(.sender)
+        return send(text, scope: .current, perLine: true)
     }
 
     private func showSessions() {
@@ -145,6 +178,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func focusSessions(_ sender: Any?) { showSessions() }
+
+    @objc func toggleBottomDock(_ sender: Any?) { center.toggleDock() }
+    @objc func showTransfers(_ sender: Any?) { center.showDock(.transfers) }
+    @objc func showLocalShell(_ sender: Any?) { center.showDock(.localShell) }
+    @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {

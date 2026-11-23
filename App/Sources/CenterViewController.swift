@@ -18,14 +18,30 @@ final class CenterViewController: NSViewController {
     private let container = SolidView()
     private let status = StatusBarView()
     private let emptyPage = NewSessionPage()
-    private var transferObserver: SFTPService?
+    let dock = BottomDockViewController()
+    private let vsplit = ThinSplitView()
+    private var dockHeight: CGFloat = {
+        let h = UserDefaults.standard.double(forKey: "bottomDockHeight")
+        return h >= 80 ? h : 190
+    }()
+    private var transferObserver: NSObjectProtocol?
 
     var active: SessionViewController? { sessions.first { $0.id == activeID } }
 
     override func loadView() {
         let v = NSView()
         container.color = { $0.terminalBackground }
-        for sub in [tabBar, container, status] as [NSView] {
+        // Terminal area above, dock below; laid out by the split view delegate.
+        vsplit.isVertical = false
+        vsplit.delegate = self
+        addChild(dock)
+        container.translatesAutoresizingMaskIntoConstraints = true
+        dock.view.translatesAutoresizingMaskIntoConstraints = true
+        vsplit.addSubview(container)
+        vsplit.addSubview(dock.view)
+        dock.view.isHidden = UserDefaults.standard.bool(forKey: "bottomDockHidden")
+        dock.onCollapse = { [weak self] in self?.toggleDock() }
+        for sub in [tabBar, vsplit, status] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -35,10 +51,10 @@ final class CenterViewController: NSViewController {
             tabBar.topAnchor.constraint(equalTo: v.topAnchor),
             tabBar.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            container.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
-            container.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            container.bottomAnchor.constraint(equalTo: status.topAnchor),
+            vsplit.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            vsplit.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            vsplit.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            vsplit.bottomAnchor.constraint(equalTo: status.topAnchor),
             status.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             status.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             status.bottomAnchor.constraint(equalTo: v.bottomAnchor),
@@ -53,7 +69,30 @@ final class CenterViewController: NSViewController {
         tabBar.onNew = { [weak self] in self?.newTabForCurrentHost() }
         tabBar.onMove = { [weak self] id, to in self?.move(id, to: to) }
         emptyPage.onShowSessions = { [weak self] in self?.onShowSessions?() }
+        transferObserver = NotificationCenter.default.addObserver(
+            forName: TransferQueue.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.updateTransferSummary() } }
         refresh()
+        dock.dockVisibilityChanged(!dock.view.isHidden)
+    }
+
+    // MARK: Dock
+
+    func toggleDock() {
+        setDockHidden(!dock.view.isHidden)
+    }
+
+    func setDockHidden(_ hidden: Bool) {
+        dock.view.isHidden = hidden
+        UserDefaults.standard.set(hidden, forKey: "bottomDockHidden")
+        layoutSplit()
+        dock.dockVisibilityChanged(!hidden)
+        if hidden { focusActive() }
+    }
+
+    func showDock(_ page: BottomDockViewController.Page) {
+        if dock.view.isHidden { setDockHidden(false) }
+        dock.show(page)
     }
 
     // MARK: Tabs
@@ -170,6 +209,33 @@ final class CenterViewController: NSViewController {
     }
 
     func focusActive() { active?.focus() }
+}
+
+extension CenterViewController: NSSplitViewDelegate {
+    /// The dock keeps its height; the terminal area gets the rest (at least 120 pt).
+    func layoutSplit() {
+        let w = vsplit.bounds.width, total = vsplit.bounds.height, d = vsplit.dividerThickness
+        let dh = dock.view.isHidden ? 0 : min(dockHeight, max(0, total - 120 - d))
+        let th = max(0, total - dh - (dock.view.isHidden ? 0 : d))
+        container.frame = NSRect(x: 0, y: 0, width: w, height: th)
+        dock.view.frame = NSRect(x: 0, y: total - dh, width: w, height: dh)
+    }
+
+    func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) { layoutSplit() }
+
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat { 120 }
+
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat {
+        splitView.bounds.height - 80
+    }
+
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        guard notification.userInfo?["NSSplitViewDividerIndex"] != nil,
+              let type = NSApp.currentEvent?.type, type == .leftMouseDragged || type == .leftMouseUp,
+              !dock.view.isHidden else { return }
+        dockHeight = dock.view.frame.height
+        UserDefaults.standard.set(Double(dockHeight), forKey: "bottomDockHeight")
+    }
 }
 
 /// Bottom status line: connection dot + host, transfer summary on the right.

@@ -25,6 +25,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `open -a CarTerm --args -connect <alias>` connects the first window right away.
         if let alias = UserDefaults.standard.string(forKey: "connect"), let t = try? SSHTarget(alias) {
             windows.last?.connect(to: t)
+            // Debug aid: `-sendText <text>` sends through the sender to the current tab.
+            if let text = UserDefaults.standard.string(forKey: "sendText") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    MainActor.assumeIsolated {
+                        let n = self.windows.last?.debugSend(text) ?? 0
+                        appLog.info("DIAG sendText delivered to \(n) session(s)")
+                    }
+                }
+            }
             if let path = UserDefaults.standard.string(forKey: "editFile") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     MainActor.assumeIsolated { self.windows.last?.debugEdit(path) }
@@ -115,6 +124,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func newTab(_ sender: Any?) {
         if let wc = keyWindowController { wc.newTabForCurrentHost() } else { newWindow(nil) }
     }
+
+    /// Every tab in every window (sender "所有窗口").
+    var allSessions: [SessionViewController] { windows.flatMap(\.sessionControllers) }
 
     var keyWindowController: MainWindowController? {
         NSApp.keyWindow?.windowController as? MainWindowController

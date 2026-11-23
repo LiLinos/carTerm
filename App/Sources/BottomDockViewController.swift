@@ -1,0 +1,374 @@
+import AppKit
+import SessionCore
+import TerminalEngine
+
+/// Bottom dock under the terminal (WindTerm-style): transfers, a local shell, a command sender.
+@MainActor
+final class BottomDockViewController: NSViewController {
+    enum Page: Int, CaseIterable {
+        case transfers, localShell, sender
+        var title: String {
+            switch self {
+            case .transfers: "传输"
+            case .localShell: "本地 Shell"
+            case .sender: "发送器"
+            }
+        }
+    }
+
+    /// Sends text to sessions chosen by scope; returns how many sessions received it.
+    var onSend: ((String, SenderView.Scope, Bool) -> Int)?
+    var onCollapse: (() -> Void)?
+
+    private(set) var page: Page = .transfers
+    private let header = SolidView()
+    private var tabButtons: [FlatTabButton] = []
+    private let content = NSView()
+    private let transfers = TransferPanelView()
+    private let shell = LocalShellView()
+    private let sender = SenderView()
+    private var observers: [NSObjectProtocol] = []
+
+    override func loadView() {
+        let v = SolidView()
+        v.color = { $0.panel }
+        header.color = { $0.chrome }
+
+        let tabs = NSStackView()
+        tabs.spacing = 0
+        for p in Page.allCases {
+            let b = FlatTabButton(title: p.title) { [weak self] in self?.show(p) }
+            tabButtons.append(b)
+            tabs.addArrangedSubview(b)
+        }
+        let collapse = PanelHeader.iconButton("chevron.down", "隐藏底部面板（⌥⌘B）", target: self, action: #selector(collapseTapped))
+        let top = SeparatorLine(vertical: false)
+        let bottom = SeparatorLine(vertical: false)
+        for sub in [top, tabs, collapse, bottom] as [NSView] {
+            sub.translatesAutoresizingMaskIntoConstraints = false
+            header.addSubview(sub)
+        }
+        NSLayoutConstraint.activate([
+            header.heightAnchor.constraint(equalToConstant: 26),
+            top.topAnchor.constraint(equalTo: header.topAnchor),
+            top.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            tabs.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 4),
+            tabs.topAnchor.constraint(equalTo: top.bottomAnchor),
+            tabs.bottomAnchor.constraint(equalTo: bottom.topAnchor),
+            collapse.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -6),
+            collapse.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            bottom.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+            bottom.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            bottom.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+        ])
+
+        for sub in [header, content] as [NSView] {
+            sub.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(sub)
+        }
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: v.topAnchor),
+            header.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            content.topAnchor.constraint(equalTo: header.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            content.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
+        for page in [transfers, shell, sender] as [NSView] {
+            page.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(page)
+            NSLayoutConstraint.activate([
+                page.topAnchor.constraint(equalTo: content.topAnchor),
+                page.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                page.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                page.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            ])
+        }
+        view = v
+
+        transfers.onCancel = { $0.cancel() }
+        transfers.onClear = { AppContext.shared.registry.allSFTPServices.forEach { $0.queue.clearFinished() } }
+        transfers.onReveal = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+        sender.onSend = { [weak self] text, scope, newline in self?.onSend?(text, scope, newline) ?? 0 }
+
+        observers.append(NotificationCenter.default.addObserver(
+            forName: TransferQueue.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.reloadTransfers() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: Palette.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.updateTabs() } })
+
+        let saved = Page(rawValue: UserDefaults.standard.integer(forKey: "bottomDockPage")) ?? .transfers
+        show(saved, focus: false)
+        reloadTransfers()
+    }
+
+    func show(_ p: Page, focus: Bool = true) {
+        page = p
+        UserDefaults.standard.set(p.rawValue, forKey: "bottomDockPage")
+        transfers.isHidden = p != .transfers
+        shell.setVisible(p == .localShell)
+        sender.isHidden = p != .sender
+        updateTabs()
+        guard focus else { return }
+        switch p {
+        case .localShell: shell.focus()
+        case .sender: sender.focus()
+        case .transfers: break
+        }
+    }
+
+    /// The dock became visible or hidden (the local shell stops rendering when hidden).
+    func dockVisibilityChanged(_ visible: Bool) {
+        shell.setVisible(visible && page == .localShell)
+    }
+
+    private func updateTabs() {
+        for (b, p) in zip(tabButtons, Page.allCases) { b.isSelected = p == page }
+    }
+
+    private func reloadTransfers() {
+        let services = AppContext.shared.registry.allSFTPServices
+        var hostOf: [UUID: String] = [:]
+        var jobs: [TransferJob] = []
+        for s in services {
+            for j in s.queue.jobs { hostOf[j.id] = s.target.value; jobs.append(j) }
+        }
+        transfers.hostLabel = { hostOf[$0.id] }
+        transfers.update(jobs: jobs)
+        let active = jobs.filter { !$0.state.isFinished }.count
+        tabButtons.first?.title = active > 0 ? "传输 (\(active))" : "传输"
+    }
+
+    @objc private func collapseTapped() { onCollapse?() }
+}
+
+/// Flat text tab in the dock header.
+@MainActor
+final class FlatTabButton: NSView {
+    var title: String { didSet { label.stringValue = title } }
+    var isSelected = false { didSet { refresh() } }
+    private let label = NSTextField(labelWithString: "")
+    private let underline = NSView()
+    private let action: () -> Void
+
+    init(title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+        super.init(frame: .zero)
+        label.stringValue = title
+        label.font = Fonts.uiSmall
+        underline.wantsLayer = true
+        for v in [label, underline] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            underline.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            underline.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            underline.bottomAnchor.constraint(equalTo: bottomAnchor),
+            underline.heightAnchor.constraint(equalToConstant: 2),
+        ])
+        refresh()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    private func refresh() {
+        let p = Palette.current
+        label.textColor = isSelected ? p.text : p.secondaryText
+        underline.layer?.backgroundColor = (isSelected ? p.accent : .clear).cgColor
+    }
+
+    override func mouseDown(with event: NSEvent) { action() }
+}
+
+/// A local login shell, started the first time the page is shown and restartable.
+@MainActor
+final class LocalShellView: SolidView {
+    private var surface: TerminalSurface?
+    private var events: Task<Void, Never>?
+    private let exited = NSStackView()
+    private var visible = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        color = { $0.terminalBackground }
+        let label = NSTextField(labelWithString: "本地 shell 已退出")
+        label.font = Fonts.ui
+        label.textColor = Palette.current.secondaryText
+        let restart = NSButton(title: "重新启动", target: self, action: #selector(restart))
+        restart.controlSize = .small
+        restart.keyEquivalent = "\r"
+        exited.setViews([label, restart], in: .center)
+        exited.orientation = .vertical
+        exited.isHidden = true
+        exited.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(exited)
+        NSLayoutConstraint.activate([
+            exited.centerXAnchor.constraint(equalTo: centerXAnchor),
+            exited.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    func setVisible(_ v: Bool) {
+        visible = v
+        isHidden = !v
+        if v && surface == nil && exited.isHidden { start() }
+        surface?.isHidden = !v
+    }
+
+    func focus() { surface?.focus() }
+
+    private func start() {
+        guard let s = TerminalEngine.shared.makeSurface(command: nil) else { return }
+        surface = s
+        exited.isHidden = true
+        let tv = s.view
+        tv.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(tv, positioned: .below, relativeTo: exited)
+        NSLayoutConstraint.activate([
+            tv.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            tv.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            tv.trailingAnchor.constraint(equalTo: trailingAnchor),
+            tv.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        s.isHidden = !visible
+        events = Task { [weak self] in
+            for await e in s.events {
+                if case .childExited = e { self?.stop() }
+            }
+        }
+    }
+
+    private func stop() {
+        events?.cancel()
+        surface?.view.removeFromSuperview()
+        surface?.close()
+        surface = nil
+        exited.isHidden = false
+    }
+
+    @objc private func restart() {
+        exited.isHidden = true
+        start()
+        focus()
+    }
+}
+
+/// Command sender: type once, send to the current tab, this window's tabs or every tab.
+@MainActor
+final class SenderView: SolidView {
+    enum Scope: Int, CaseIterable {
+        case current, window, all
+        var title: String {
+            switch self {
+            case .current: "当前标签页"
+            case .window: "本窗口全部标签页"
+            case .all: "所有窗口的全部标签页"
+            }
+        }
+    }
+
+    var onSend: ((String, Scope, Bool) -> Int)?
+    private let text = SenderTextView()
+    private let scope = NSPopUpButton()
+    private let perLine = NSButton(checkboxWithTitle: "逐行发送并回车", target: nil, action: nil)
+    private let result = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        color = { $0.panel }
+        text.font = Fonts.mono
+        text.isRichText = false
+        text.isAutomaticQuoteSubstitutionEnabled = false
+        text.isAutomaticDashSubstitutionEnabled = false
+        text.isAutomaticTextReplacementEnabled = false
+        text.allowsUndo = true
+        text.drawsBackground = false
+        text.textContainerInset = NSSize(width: 6, height: 6)
+        text.onSend = { [weak self] in self?.send() }
+        let scroll = NSScrollView()
+        scroll.documentView = text
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        text.autoresizingMask = [.width]
+        text.isVerticallyResizable = true
+        text.textContainer?.widthTracksTextView = true
+
+        for s in Scope.allCases { scope.addItem(withTitle: s.title) }
+        scope.controlSize = .small
+        scope.selectItem(at: UserDefaults.standard.integer(forKey: "senderScope"))
+        scope.target = self
+        scope.action = #selector(scopeChanged)
+        perLine.controlSize = .small
+        perLine.state = .on
+        let send = NSButton(title: "发送 ⌘↩", target: self, action: #selector(sendTapped))
+        send.controlSize = .small
+        let clear = NSButton(title: "清空", target: self, action: #selector(clear))
+        clear.controlSize = .small
+        result.font = Fonts.uiSmall
+        let controls = NSStackView(views: [NSTextField(labelWithString: "发送到："), scope, perLine, result, NSView(), clear, send])
+        controls.spacing = 8
+        controls.views.forEach { ($0 as? NSTextField)?.font = Fonts.uiSmall }
+        controls.views[4].setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        for v in [scroll, controls] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            controls.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
+            controls.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+        ])
+        paletteChanged()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func paletteChanged() {
+        super.paletteChanged()
+        text.textColor = Palette.current.text
+        text.insertionPointColor = Palette.current.text
+        result.textColor = Palette.current.secondaryText
+    }
+
+    func focus() { window?.makeFirstResponder(text) }
+
+    @objc private func scopeChanged() { UserDefaults.standard.set(scope.indexOfSelectedItem, forKey: "senderScope") }
+    @objc private func sendTapped() { send() }
+    @objc private func clear() { text.string = ""; result.stringValue = "" }
+
+    private func send() {
+        let s = text.string
+        guard !s.isEmpty, let sc = Scope(rawValue: scope.indexOfSelectedItem) else { NSSound.beep(); return }
+        let n = onSend?(s, sc, perLine.state == .on) ?? 0
+        result.stringValue = n == 0 ? "没有可发送的会话" : "已发送到 \(n) 个会话"
+    }
+}
+
+/// Cmd+Return sends.
+@MainActor
+final class SenderTextView: NSTextView {
+    var onSend: (() -> Void)?
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command) && (event.keyCode == 36 || event.keyCode == 76) {
+            onSend?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+}

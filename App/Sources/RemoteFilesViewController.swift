@@ -40,7 +40,6 @@ final class RemoteFilesViewController: NSViewController {
     private let outline = KeyOutlineView()
     private let pathField = NSTextField()
     private let status = NSTextField(labelWithString: "")
-    private let transfers = TransferPanelView()
     private var buttons: [NSButton] = []
     private var paletteObserver: NSObjectProtocol?
     private lazy var promiseDelegate = FilePromiseDelegate(owner: self)
@@ -131,12 +130,8 @@ final class RemoteFilesViewController: NSViewController {
         status.lineBreakMode = .byWordWrapping
         status.maximumNumberOfLines = 4
 
-        transfers.onCancel = { job in job.cancel() }
-        transfers.onClear = { [weak self] in self?.service?.queue.clearFinished() }
-        transfers.onReveal = { url in NSWorkspace.shared.activateFileViewerSelecting([url]) }
-
         let pathSep = SeparatorLine(vertical: false)
-        for sub in [header, pathField, pathSep, scroll, status, transfers] as [NSView] {
+        for sub in [header, pathField, pathSep, scroll, status] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -153,13 +148,10 @@ final class RemoteFilesViewController: NSViewController {
             scroll.topAnchor.constraint(equalTo: pathSep.bottomAnchor, constant: 2),
             scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: transfers.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: v.bottomAnchor),
             status.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             status.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 16),
             status.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16),
-            transfers.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            transfers.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            transfers.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
         view = v
         paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
@@ -192,15 +184,12 @@ final class RemoteFilesViewController: NSViewController {
     func bind(_ s: SFTPService?) {
         guard s !== service else { return }
         if let id = stateObserver { service?.removeObserver(id) }
-        service?.queue.onChange = nil
         service = s
         roots = []
         currentDir = nil
         outline.reloadData()
-        guard let s else { apply(state: .idle); transfers.update(jobs: []); return }
+        guard let s else { apply(state: .idle); return }
         stateObserver = s.observe { [weak self] st in self?.apply(state: st) }
-        s.queue.onChange = { [weak self] in self?.transfersChanged() }
-        transfersChanged()
     }
 
     private func apply(state: SFTPService.State) {
@@ -489,12 +478,6 @@ final class RemoteFilesViewController: NSViewController {
         let m = NSMenu()
         m.delegate = self
         return m
-    }
-
-    // MARK: Transfers
-
-    private func transfersChanged() {
-        transfers.update(jobs: service?.queue.jobs ?? [])
     }
 
     // MARK: Dialogs

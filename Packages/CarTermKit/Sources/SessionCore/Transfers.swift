@@ -98,8 +98,17 @@ public final class TransferJob: Identifiable {
 /// faster than 4, and 5–6× faster than `sftp -r`.
 @MainActor
 public final class TransferQueue {
+    /// Posted (object: the queue) whenever jobs or their progress change; throttled to 4/s
+    /// while transfers run. Any number of views can observe it.
+    public static let didChangeNotification = Notification.Name("CarTermTransferQueueDidChange")
+
     public private(set) var jobs: [TransferJob] = []
     public var onChange: (() -> Void)?
+
+    private func changed() {
+        onChange?()
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+    }
     public var maxConcurrentFiles = 16
     /// Overrides the per-file request window (nil = `TransferOptions.recommended`).
     public var windowOverride: Int?
@@ -126,7 +135,7 @@ public final class TransferQueue {
 
     public func clearFinished() {
         jobs.removeAll { $0.state.isFinished }
-        onChange?()
+        changed()
     }
 
     public func cancelAll() {
@@ -135,7 +144,7 @@ public final class TransferQueue {
 
     private func add(_ job: TransferJob) -> TransferJob {
         jobs.append(job)
-        onChange?()
+        changed()
         pump()
         return job
     }
@@ -151,7 +160,7 @@ public final class TransferQueue {
             await self?.run(next)
             guard let self else { return }
             self.running = nil
-            self.onChange?()
+            self.changed()
             self.pump()
         }
     }
@@ -159,7 +168,7 @@ public final class TransferQueue {
     private func startTimer() {
         guard timer == nil else { return }
         let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onChange?() }
+            MainActor.assumeIsolated { self?.changed() }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -173,7 +182,7 @@ public final class TransferQueue {
     private func run(_ job: TransferJob) async {
         job.startedAt = Date()
         job.state = .planning
-        onChange?()
+        changed()
         do {
             let c = try await client()
             var tuned = TransferOptions.recommended(for: try? await c.limits())
@@ -200,7 +209,7 @@ public final class TransferQueue {
             job.totalFiles = plan.fileCount
             job.skipped = plan.skipped
             job.state = .running
-            onChange?()
+            changed()
 
             for item in plan.items where item.kind == .directory {
                 try Task.checkCancellation()
@@ -252,7 +261,7 @@ public final class TransferQueue {
         } catch {
             job.state = Task.isCancelled ? .cancelled : .failed(String(describing: error))
         }
-        onChange?()
+        changed()
     }
 }
 

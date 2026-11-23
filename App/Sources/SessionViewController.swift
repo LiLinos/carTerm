@@ -181,11 +181,14 @@ final class SessionViewController: NSViewController {
         }
     }
 
-    /// Types a command into the live terminal and presses Return.
-    func typeInTerminal(_ text: String) {
-        guard let surface, ended == nil else { NSSound.beep(); return }
-        surface.typeText(text, pressReturn: true)
-        surface.focus()
+    /// Types text into the live terminal, optionally pressing Return. Returns false if the
+    /// session has ended.
+    @discardableResult
+    func typeInTerminal(_ text: String, pressReturn: Bool = true, focus: Bool = true) -> Bool {
+        guard let surface, ended == nil else { return false }
+        surface.typeText(text, pressReturn: pressReturn)
+        if focus { surface.focus() }
+        return true
     }
 
     // MARK: Terminal events

@@ -83,8 +83,9 @@ public final class TerminalEngine {
         config = cfg
     }
 
-    /// Creates a terminal running `command` (see `SSHCommandLine.terminalCommand`).
-    public func makeSurface(command: String, environment: [String: String] = [:], initialInput: String? = nil) -> TerminalSurface? {
+    /// Creates a terminal running `command` (see `SSHCommandLine.terminalCommand`); nil runs
+    /// the user's local login shell.
+    public func makeSurface(command: String?, environment: [String: String] = [:], initialInput: String? = nil) -> TerminalSurface? {
         guard let app else { return nil }
         let view = SurfaceView(app: app, command: command, environment: environment, initialInput: initialInput)
         let surface = TerminalSurface(surfaceView: view)

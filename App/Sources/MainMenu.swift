@@ -47,6 +47,15 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .option]
         view.addItem(withTitle: "显示/隐藏会话面板", action: #selector(MainWindowController.toggleSessionsPanel(_:)), keyEquivalent: "s")
             .keyEquivalentModifierMask = [.command, .option]
+        view.addItem(withTitle: "显示/隐藏底部面板", action: #selector(MainWindowController.toggleBottomDock(_:)), keyEquivalent: "b")
+            .keyEquivalentModifierMask = [.command, .option]
+        view.addItem(.separator())
+        view.addItem(withTitle: "传输", action: #selector(MainWindowController.showTransfers(_:)), keyEquivalent: "1")
+            .keyEquivalentModifierMask = [.command, .option]
+        view.addItem(withTitle: "本地 Shell", action: #selector(MainWindowController.showLocalShell(_:)), keyEquivalent: "2")
+            .keyEquivalentModifierMask = [.command, .option]
+        view.addItem(withTitle: "发送器", action: #selector(MainWindowController.showSender(_:)), keyEquivalent: "3")
+            .keyEquivalentModifierMask = [.command, .option]
         view.addItem(.separator())
         view.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .control]

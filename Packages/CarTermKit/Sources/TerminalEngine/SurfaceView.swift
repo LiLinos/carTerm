@@ -31,7 +31,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     override var acceptsFirstResponder: Bool { true }
 
-    init(app: ghostty_app_t, command: String, environment: [String: String], initialInput: String? = nil) {
+    init(app: ghostty_app_t, command: String?, environment: [String: String], initialInput: String? = nil) {
         // Non-zero initial frame so the layer has bounds before the first layout.
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
 
@@ -65,13 +65,18 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         surface = envVars.withUnsafeMutableBufferPointer { envBuf in
             cfg.env_vars = envBuf.baseAddress
             cfg.env_var_count = envBuf.count
-            return command.withCString { cmd in
-                cfg.command = cmd
+            // nil command: libghostty runs the user's login shell.
+            let make: () -> ghostty_surface_t? = {
                 guard let initialInput else { return ghostty_surface_new(app, &cfg) }
                 return initialInput.withCString { input in
                     cfg.initial_input = input
                     return ghostty_surface_new(app, &cfg)
                 }
+            }
+            guard let command else { return make() }
+            return command.withCString { cmd in
+                cfg.command = cmd
+                return make()
             }
         }
         if surface == nil { engineLog.error("ghostty_surface_new failed") }
