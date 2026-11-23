@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| 版本 | v0.2（作者确认项已并入；M0 验证后再修订） |
+| 版本 | v0.3（并入 M0-S1 实测结论） |
 | 日期 | 2026-11-23 |
 | 定位 | macOS（Apple Silicon）原生 SSH + SFTP 一体化终端，个人开源项目 |
 | 读者 | 项目作者（监督选型、试用产品）与负责实现的 Claude 会话（按本文档执行） |
@@ -144,7 +144,7 @@ carTerm/
 
 ## 4. 终端层：libghostty 嵌入
 
-### 4.1 API 面 **[已核实，ghostty main@7424140]**
+### 4.1 API 面 **[已核实，ghostty main@7424140；S1 以 libghostty-spm 2.2.2026112201（上游 5ebe501a）实测]**
 
 **初始化**
 
@@ -154,7 +154,7 @@ ghostty_config_new → ghostty_config_load_file(path) → ghostty_config_finaliz
 ghostty_app_new(&runtime_config, config)
 ```
 
-`ghostty_runtime_config_s` 的回调：`wakeup_cb`、`action_cb`、`read_clipboard_cb`、`confirm_read_clipboard_cb`、`write_clipboard_cb`、`close_surface_cb`。
+`ghostty_runtime_config_s` 的回调：`wakeup_cb`、`action_cb`、`read_clipboard_cb`、`confirm_read_clipboard_cb`、`write_clipboard_cb`、`close_surface_cb`。**[S1 实测]** 剪贴板回调按 MIME 传递内容：`read_clipboard_cb(ud, loc, state, mimes[], mimes_len, list)` 返回 `ghostty_clipboard_read_result_e`，宿主用 `ghostty_surface_complete_clipboard_request(surface, &complete, state)` 完成；`write_clipboard_cb` 传 `ghostty_clipboard_content_s[]`（mime、data、len）。剪贴板与 `close_surface_cb` 收到的 userdata 是 **surface** 的 userdata。
 
 **创建 surface**：`ghostty_surface_config_new()` 返回默认配置，填写后传给 `ghostty_surface_new(app, &cfg)`。
 
@@ -163,7 +163,9 @@ ghostty_app_new(&runtime_config, config)
 | `platform_tag` / `platform.macos.nsview` | 宿主 `NSView` 指针，libghostty 在其上挂 Metal layer |
 | `userdata` | 指回 Swift 侧 surface 对象（`Unmanaged`） |
 | `scale_factor`、`font_size` | 屏幕缩放与字号 |
-| `command` | ssh 命令行。该字段始终经 `/bin/sh -c` 执行，并自动开启 wait-after-command |
+| `backend` | `GHOSTTY_SURFACE_IO_BACKEND_EXEC`（另一个 `HOST_MANAGED` 来自 libghostty-spm 补丁，本项目不用） |
+| `command` | ssh 命令行，自动开启 wait-after-command。**[S1 实测]** macOS 上实际执行 `/usr/bin/login -flp $USER /bin/bash --noprofile --norc -c "exec -l <command>"`：命令开头不能再写 `exec`，且只有第一条简单命令会执行 |
+| `wait_after_command` | 显式开关；设置了 `command` 时自动为真 |
 | `env_vars` / `env_var_count` | 附加环境变量 |
 | `working_directory`、`initial_input`、`context` | 按需 |
 
@@ -186,7 +188,6 @@ ghostty_app_new(&runtime_config, config)
 | `GHOSTTY_ACTION_PWD` | 目录跟随事件源 |
 | `GHOSTTY_ACTION_SET_TITLE` | 标签标题 |
 | `GHOSTTY_ACTION_SHOW_CHILD_EXITED` | 断线状态与重连条 |
-| `GHOSTTY_ACTION_RENDER` | 请求重绘 |
 | `GHOSTTY_ACTION_CELL_SIZE`、`INITIAL_SIZE` | 窗口尺寸步进；二者会在 `ghostty_surface_new` 内同步触发，surface 对象要在调用前完成注册 |
 | `GHOSTTY_ACTION_MOUSE_SHAPE` / `MOUSE_VISIBILITY` / `MOUSE_OVER_LINK` | 光标样式、链接悬停 |
 | `GHOSTTY_ACTION_OPEN_URL` | `NSWorkspace` 打开 |
@@ -195,7 +196,7 @@ ghostty_app_new(&runtime_config, config)
 | `GHOSTTY_ACTION_SECURE_INPUT` | 密码输入时启用系统安全输入 |
 | `NEW_TAB`、`NEW_WINDOW`、`NEW_SPLIT`、`CLOSE_TAB` 等 | MVP 映射到自己的标签逻辑或返回 `false` |
 
-`action_cb` 的返回值表示"宿主是否已处理"，未处理的动作返回 `false`。
+`action_cb` 的返回值表示"宿主是否已处理"，未处理的动作返回 `false`。`GHOSTTY_ACTION_RENDER` 上游 macOS app 不处理（Metal 层由 libghostty 渲染线程直接绘制），本项目同样返回 `false`。`SHOW_CHILD_EXITED` 返回 `false` 时 libghostty 在终端内显示自带的退出提示。**[S1 实测]** `action_cb` 全部在主线程触发。
 
 ### 4.2 TerminalSurfaceView
 
@@ -208,14 +209,14 @@ ghostty_app_new(&runtime_config, config)
 
 ### 4.3 键盘与中文 IME
 
-沿用上游已被大量 CJK 用户验证过的流程 **[已核实其结构]**：
+沿用上游已被大量 CJK 用户验证过的流程 **[已核实其结构；S1 实测全部用例通过]**：
 
 1. `keyDown`：记录 `markedTextBefore`，创建 `keyTextAccumulator = []`，调用 `interpretKeyEvents([event])`。
 2. IME 在此期间回调：
    - `setMarkedText` → 更新 `markedText`；
-   - `insertText` → 处于 `keyDown` 内则追加到 accumulator，否则（候选框点选、表情面板）直接提交。
+   - `insertText` → 处于 `keyDown` 内则追加到 accumulator，否则（候选框点选、表情面板）以"无物理键的 key 事件"（`keycode = 0`，带 text）提交，不走粘贴路径。
 3. `interpretKeyEvents` 返回后调用 `syncPreedit`：有预编辑文本就 `ghostty_surface_preedit(utf8)`，否则清空。libghostty 把预编辑文本内联画在光标处。
-4. accumulator 非空：逐段以 `ghostty_surface_key` 发送（带 text，`composing = false`）。为空：发送原始按键，`composing` 取"当前或之前是否在组合中"，组合期间的退格、方向键、回车由此留在 IME 内。
+4. accumulator 非空：逐段以 `ghostty_surface_key` 发送（带 text，`composing = false`）。为空：发送原始按键，`composing` 取"当前或之前是否在组合中"，组合期间的退格、方向键、回车由此留在 IME 内。按键前已在组合中、而 IME 在本次按键里提交了文本时，提交文本按无物理键的 key 事件发送，随后仅对 ↑↓→（及带修饰的 ←）重放原按键。组合中出现的单个 C0 控制字符一律丢弃。若本次按键切换了输入源（如 Ctrl+Space），按键不发往终端。
 5. `firstRect(forCharacterRange:)` 用 `ghostty_surface_ime_point` 取光标像素位置并换算到屏幕坐标，候选窗跟随光标。
 6. `doCommand(by:)` 留空，避免未处理命令触发系统提示音。
 
@@ -268,7 +269,7 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 **终端**（填入 surface 的 `command`）：
 
 ```sh
-exec /usr/bin/ssh \
+/usr/bin/ssh \
   -o ControlMaster=auto \
   -o ControlPath=<cm-dir>/%C \
   -o ControlPersist=600 \
@@ -279,6 +280,12 @@ exec /usr/bin/ssh \
 - 命令行 `-o` 的优先级高于 `~/.ssh/config`，用户已有的 ControlMaster 设置不受影响也不产生冲突。
 - `<alias>` 只接受 ssh config 里出现的别名或经过校验的 `user@host`，统一做单引号转义后拼入命令串。
 - 可选"远程命令"用于自动接入 tmux，例如 `tmux new-session -A -s main`，作为会话配置项。
+- 不以 `exec` 开头：libghostty 在 macOS 上已用 `exec -l` 执行该命令（§4.1）。**[S1 实测]**
+
+**子进程环境** **[S1 实测]**：libghostty 把 app 进程的环境原样传给子进程，再加上 `TERM`、`COLORTERM`、`TERM_PROGRAM`、`GHOSTTY_*`；系统 `ssh_config.d/100-macos.conf` 的 `SendEnv LANG LC_*` 会把 `LANG` 和全部 `LC_*` 转发到服务器。
+
+- 从其他终端用 `open` 启动时会继承调用者的环境（实测 `LC_TERMINAL=iTerm2` 被转发）。app 启动时显式构造子进程环境，至少去掉 `LC_TERMINAL`、`LC_TERMINAL_VERSION`。
+- Finder 启动时没有 `LANG`，按系统区域推导可能得到服务器不存在的 locale（作者机器为 `en_CN.UTF-8`，服务器只有 `en_AU.UTF-8`、`C.utf8`）。M1 提供会话级"远端 LANG"设置，`carterm-doctor.sh` 检查远端是否存在该 locale。
 
 **SFTP**（参照 `sftp(1)` 自身调用 ssh 的方式）：
 
@@ -484,7 +491,7 @@ set -s  focus-events on
 # tmux ≥ 3.4 追加： set -as terminal-features ",xterm-256color:hyperlinks"
 ```
 
-carTerm 把 `TERM` 设为 `xterm-256color`，老版本 tmux 不认识 Ghostty，所以用 terminal-features 显式声明外层终端的能力。
+carTerm 把 `TERM` 设为 `xterm-256color`，老版本 tmux 不认识 Ghostty，所以用 terminal-features 显式声明外层终端的能力。**[S1 实测]** 作者现有配置下 tmux 3.3a 对该客户端检测到的特性为 `bpaste,ccolour,clipboard,cstyle,focus,title`，缺 `RGB`，tmux 内的 24 位色被降为 256 色；仅追加 `xterm-256color:RGB` 后特性中出现 `RGB`。
 
 ### 8.4 `carterm-doctor.sh`
 
@@ -498,7 +505,7 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 
 | 工具 | 版本 | 用途 |
 |---|---|---|
-| Xcode | 26 及以上（Swift 6.2） | 上游 Ghostty 与 libghostty-spm 的要求 **[已核实]** |
+| Xcode | 26 及以上（Swift 6.2） | 上游 Ghostty 与 libghostty-spm 的要求 **[已核实]**；S1 在 Xcode 27.2 / Swift 6.2（Swift 6 语言模式）构建通过 |
 | XcodeGen | 最新 | 由 `project.yml` 生成 `.xcodeproj`，工程文件不入库 |
 | Zig | 以固定的 Ghostty 版本 `build.zig.zon` 中 `minimum_zig_version` 为准（main 当前为 0.17.1） | 仅方式 B 需要 |
 
@@ -506,7 +513,7 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 
 | | 方式 A：SPM 二进制依赖 | 方式 B：自建 |
 |---|---|---|
-| 来源 | `Lakr233/libghostty-spm` 的 `GhosttyKit` product（预编译 XCFramework + `ghostty.h` 再导出），用 `exact:` 固定版本 | 上游 tag（当前最新 `v1.4.0`），`Scripts/build-libghostty.sh` 调用 `zig build -Demit-xcframework=true -Demit-macos-app=false -Dxcframework-target=native -Doptimize=ReleaseFast` **[flags 已核实，产物路径待验证]** |
+| 来源 | `Lakr233/libghostty-spm` 的 `GhosttyKit` product（预编译 XCFramework + `ghostty.h` 再导出），用 `exact:` 固定版本。**[S1 实测]** 该仓库的版本 tag 形如 `2.2.2026112201`（对应 commit `897b6df`、上游 `5ebe501a`），可直接用于 `exact:`；XCFramework 校验和 `219749b5…e78450`；无需额外链接参数 | 上游 tag（当前最新 `v1.4.0`），`Scripts/build-libghostty.sh` 调用 `zig build -Demit-xcframework=true -Demit-macos-app=false -Dxcframework-target=native -Doptimize=ReleaseFast` **[flags 已核实，产物路径待验证]** |
 | 优点 | 无需 Zig，几分钟内出画面 | 来源可审计；可携带自己的补丁（§7.2） |
 | 代价 | 该 fork 每周跟随上游 main，并带约 20 个补丁（关闭 inspector、自定义 shader、i18n 等） | 构建耗时；Zig 版本需与 pin 匹配 |
 | 使用阶段 | M0–M3 | M4 起，产物上传到本仓库 Releases 供贡献者下载 |
@@ -544,7 +551,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 | # | 风险 | 影响 | 规避 | 验证点 |
 |---|---|---|---|---|
 | R1 | 嵌入 API 属上游内部接口，升级会破坏编译 | 升级成本 | 固定版本；全部调用收敛在 `TerminalEngine`；跟踪上游渲染库进展 | 持续 |
-| R2 | IME 细节（候选窗位置、组合键泄漏） | 核心体验 | 移植上游 AppKit 实现；§4.3 用例清单 | M0-S1 |
+| R2 | IME 细节（候选窗位置、组合键泄漏） | 核心体验 | 移植上游 AppKit 实现；§4.3 用例清单 | M0-S1：用例全部通过 |
 | R3 | Debian 12 自带 tmux 缺少应用内同步输出 | Claude Code 撕裂 | 服务器编译 tmux 3.8；doctor 脚本检测 | M0-S3 |
 | R4 | libghostty 丢弃远端 host 的 OSC 7 | 目录跟随失效 | `localhost` 形式；后续补丁；标题通道备选 | M0-S3 |
 | R5 | ControlPersist 下 master 就绪时机的判定 | SFTP 启动过早失败 | `-O check` 轮询 + 状态机 | M0-S2 |
@@ -552,7 +559,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 | R7 | 传输与终端共用连接造成按键延迟 | 交互手感 | 并发窗口上限；独立连接选项 | M2 |
 | R8 | ControlPath 超出 104 字节 | 连接失败 | 短目录 + 启动时长度检查 | M1 |
 | R9 | libghostty-spm 二进制的来源信任 | 供应链 | M4 切换自建；期间固定版本并记录校验和 | M4 |
-| R10 | 第三方 fork 的补丁改变 exec 后端行为 | 终端异常 | S1 即用 exec 后端跑 ssh；有问题提前切方式 B | M0-S1 |
+| R10 | 第三方 fork 的补丁改变 exec 后端行为 | 终端异常 | S1 即用 exec 后端跑 ssh；有问题提前切方式 B | M0-S1：未发现异常 |
 
 ---
 
@@ -564,7 +571,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 
 | 实验 | 内容 | 通过标准 |
 |---|---|---|
-| S1 终端嵌入 | 单窗口 AppKit app，surface 运行 `ssh <host>` | 输入、缩放窗口、TrueColor、Retina 清晰；§4.3 的 IME 用例全部通过；tmux 内 vim 与 Claude Code 显示正常；OSC 52 复制可用 |
+| S1 终端嵌入 | 单窗口 AppKit app，surface 运行 `ssh <host>` | 输入、缩放窗口、TrueColor、Retina 清晰；§4.3 的 IME 用例全部通过；tmux 内 vim 与 Claude Code 显示正常；OSC 52 复制可用。**结论：通过**（tmux 内 TrueColor 依赖 §8.3 的 `RGB`），见 `docs/spikes/S1-report.md` |
 | S2 连接复用与 SFTP | 命令行工具：接入已有 master，握手、列目录、上传下载 100 MB | 全程无二次认证；吞吐达到系统 `sftp` 的 80% 以上 |
 | S3 目录跟随 | 在 S1 中打印 PWD 事件 | 裸 shell、tmux 3.3a、tmux 3.8 三种环境下 `cd` 均触发事件；切换 pane 触发；中文路径正确；tmux 3.8 下 Claude Code 无撕裂 |
 
@@ -623,7 +630,7 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 | 对象 | 版本 | 核实内容 |
 |---|---|---|
 | ghostty-org/ghostty | main `74241405`（2026-11-22）；最新 tag `v1.4.0`、`vt-1.0.1` | `include/ghostty.h` 全部 API 与 action；`src/termio/`（仅 Exec 后端）；`stream_handler.zig` 的 OSC 7 校验；`os/hostname.zig` 的 `isLocal`；`apprt/embedded.zig` 的 `command` 语义；`build.zig.zon`；`src/build/Config.zig` 的 xcframework 选项；`SurfaceView_AppKit.swift` 的 IME 结构 |
-| Lakr233/libghostty-spm | `897b6df`（2026-11-22），上游 pin `5ebe501a` | `Package.swift`、补丁列表、平台与工具链要求 |
+| Lakr233/libghostty-spm | `897b6df`（2026-11-22，tag `2.2.2026112201`），上游 pin `5ebe501a` | `Package.swift`、补丁列表、平台与工具链要求；S1 实际使用并对照其 `ghostty.h` 与上游 `5ebe501a` 的 macOS 源码 |
 | tmux/tmux | master `dbeb9ae`（2026-11-22）；tag `3.3a`、`3.8` | `CHANGES` 各版本条目；`tty-features.c`；`server-client.c` 的 `server_client_set_path`；`input.c` 的 OSC 7 处理 |
 | Debian | bookworm：tmux 3.3a；bookworm-backports：3.5a | sources.debian.org |
 | bash 片段 | bash 5.2.21 | 含空格、中文、`%` 的路径编码 |
