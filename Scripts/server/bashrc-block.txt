@@ -1,0 +1,4 @@
+# Appended to ~/.bashrc (zsh: ~/.zshrc with shell-integration.zsh)
+# >>> carTerm >>>
+[ -f ~/.config/carterm/shell-integration.bash ] && . ~/.config/carterm/shell-integration.bash
+# <<< carTerm <<<
