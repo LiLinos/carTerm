@@ -27,6 +27,7 @@ final class AppContext {
             controlPath = ControlPath.pattern(inDirectory: ControlPath.directory(home: NSHomeDirectory(), uid: getuid()))
         }
         registry = HostRegistry(controlPath: controlPath)
+        registry.settingsStore = settings
         registry.separateTransferConnection = settings.preferences.separateTransferConnection
         // Layout state saved by earlier builds (old window, and pane widths saved while the
         // tab strip was squeezing the centre column).

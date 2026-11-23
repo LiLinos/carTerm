@@ -61,6 +61,17 @@ public enum HostColor: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// A forwarding in a host's list; `autoStart` applies it whenever the connection is ready.
+public struct SavedForward: Codable, Equatable, Sendable {
+    public var forward: PortForward
+    public var autoStart: Bool
+
+    public init(_ forward: PortForward, autoStart: Bool = false) {
+        self.forward = forward
+        self.autoStart = autoStart
+    }
+}
+
 /// Per-host session settings.
 public struct HostSettings: Codable, Equatable, Sendable {
     /// e.g. `tmux new -A -s main`; empty or nil = plain login shell.
@@ -69,11 +80,26 @@ public struct HostSettings: Codable, Equatable, Sendable {
     public var remoteLang: String? = "C.UTF-8"
     /// Tab, status bar and session-list colour; nil = none.
     public var color: HostColor?
+    /// Saved port forwardings (technical-design.md §5.7).
+    public var forwards: [SavedForward] = []
 
-    public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil) {
+    public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil,
+                forwards: [SavedForward] = []) {
         self.remoteCommand = remoteCommand
         self.remoteLang = remoteLang
         self.color = color
+        self.forwards = forwards
+    }
+
+    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards }
+
+    // Settings stored by earlier versions lack the newer keys.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        remoteCommand = try c.decodeIfPresent(String.self, forKey: .remoteCommand)
+        remoteLang = try c.decodeIfPresent(String.self, forKey: .remoteLang)
+        color = try c.decodeIfPresent(HostColor.self, forKey: .color)
+        forwards = try c.decodeIfPresent([SavedForward].self, forKey: .forwards) ?? []
     }
 }
 

@@ -1,0 +1,198 @@
+import Darwin
+import Foundation
+import SSHControl
+
+/// A host's port forwardings, applied to its running master (technical-design.md §5.7).
+/// The saved list lives in `HostSettings.forwards`; what runs follows the connection: all
+/// stop when it drops, and on reconnect the ones that were running (or auto-start) return.
+@MainActor
+public final class PortForwards {
+    public enum State: Equatable, Sendable {
+        case stopped
+        case starting
+        case running
+        case failed(String)
+    }
+
+    public struct Item: Equatable, Sendable {
+        public var forward: PortForward
+        public var autoStart: Bool
+        public var state: State
+    }
+
+    public let target: SSHTarget
+    private let controlPath: String
+    private let runner: any SSHRunner
+    private let store: SettingsStore
+    /// Tests replace the local port check.
+    var isLocalPortFree: (Int) -> Bool = PortForwards.localPortFree
+    private var states: [PortForward: State] = [:]
+    /// Should run whenever the connection is ready (started by the user, or auto-start).
+    private var wanted = Set<PortForward>()
+    private var connectionReady = false
+    private var observers: [UUID: () -> Void] = [:]
+
+    public init(target: SSHTarget, controlPath: String, runner: any SSHRunner, store: SettingsStore, connection: HostConnection) {
+        self.target = target
+        self.controlPath = controlPath
+        self.runner = runner
+        self.store = store
+        wanted = Set(saved.filter(\.autoStart).map(\.forward))
+        connection.observe { [weak self] state in self?.connectionChanged(state == .ready) }
+    }
+
+    // MARK: State
+
+    private var saved: [SavedForward] { store.hostSettings(for: target.value).forwards }
+
+    public var items: [Item] {
+        saved.map { Item(forward: $0.forward, autoStart: $0.autoStart, state: states[$0.forward] ?? .stopped) }
+    }
+
+    public var runningCount: Int { states.values.filter { $0 == .running }.count }
+    public var isConnected: Bool { connectionReady }
+
+    @discardableResult
+    public func observe(_ f: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        observers[id] = f
+        return id
+    }
+
+    public func removeObserver(_ id: UUID) { observers[id] = nil }
+    private func notify() { observers.values.forEach { $0() } }
+
+    private func setState(_ f: PortForward, _ s: State) {
+        states[f] = s
+        notify()
+    }
+
+    private func connectionChanged(_ ready: Bool) {
+        guard ready != connectionReady else { return }
+        connectionReady = ready
+        if ready {
+            Task { for f in saved.map(\.forward) where wanted.contains(f) { await apply(f) } }
+        } else {
+            // The master is gone and its forwardings with it; `wanted` brings them back.
+            for f in states.keys { states[f] = .stopped }
+            notify()
+        }
+    }
+
+    // MARK: List
+
+    /// Adds `f` to the saved list (no duplicates) and optionally starts it.
+    public func add(_ f: PortForward, autoStart: Bool = false, start: Bool = true) async -> String? {
+        var h = store.hostSettings(for: target.value)
+        if !h.forwards.contains(where: { $0.forward == f }) {
+            h.forwards.append(SavedForward(f, autoStart: autoStart))
+            store.setHostSettings(h, for: target.value)
+        }
+        notify()
+        return start ? await self.start(f) : nil
+    }
+
+    public func remove(_ f: PortForward) async {
+        await stop(f)
+        var h = store.hostSettings(for: target.value)
+        h.forwards.removeAll { $0.forward == f }
+        store.setHostSettings(h, for: target.value)
+        states[f] = nil
+        notify()
+    }
+
+    public func setAutoStart(_ f: PortForward, _ on: Bool) {
+        var h = store.hostSettings(for: target.value)
+        guard let i = h.forwards.firstIndex(where: { $0.forward == f }) else { return }
+        h.forwards[i].autoStart = on
+        store.setHostSettings(h, for: target.value)
+        notify()
+    }
+
+    // MARK: Start / stop
+
+    /// Returns an error message, or nil when the forwarding runs.
+    @discardableResult
+    public func start(_ f: PortForward) async -> String? {
+        wanted.insert(f)
+        guard connectionReady else {
+            setState(f, .failed("未连接"))
+            return "未连接到 \(target.value)"
+        }
+        return await apply(f)
+    }
+
+    public func stop(_ f: PortForward) async {
+        wanted.remove(f)
+        guard states[f] == .running, connectionReady else { setState(f, .stopped); return }
+        _ = await runner.run(SSHCommandLine.forwardArguments(target, controlPath: controlPath, .cancel, f))
+        setState(f, .stopped)
+    }
+
+    @discardableResult
+    private func apply(_ f: PortForward) async -> String? {
+        guard f.isValid else { setState(f, .failed("参数无效")); return "参数无效" }
+        // Already applied, or being applied (the reconnect restore and a user start can race).
+        if states[f] == .running || states[f] == .starting { return nil }
+        // A busy local port would make the master print "bind: Address already in use"
+        // into the host's first terminal; refuse it here instead.
+        if f.kind != .remote && !isLocalPortFree(f.listenPort) {
+            let why = "本机端口 \(f.listenPort) 已被占用"
+            setState(f, .failed(why))
+            return why
+        }
+        setState(f, .starting)
+        let r = await runner.run(SSHCommandLine.forwardArguments(target, controlPath: controlPath, .forward, f))
+        guard r.status == 0 else {
+            let msg = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            let why = msg.isEmpty ? "ssh -O forward 失败（\(r.status)）" : msg
+            setState(f, .failed(why))
+            return why
+        }
+        setState(f, .running)
+        return nil
+    }
+
+    // MARK: Server listeners
+
+    /// Listening TCP ports on the server (read-only command over the master).
+    public func listeners() async -> Result<[RemoteListener], ListenerError> {
+        guard connectionReady else { return .failure(.notConnected) }
+        let r = await runner.run(SSHCommandLine.execArguments(target, controlPath: controlPath, command: RemoteListeners.command))
+        guard r.status == 0 else { return .failure(.command(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))) }
+        return .success(RemoteListeners.parse(r.stdout))
+    }
+
+    public enum ListenerError: Error, Equatable {
+        case notConnected
+        case command(String)
+    }
+
+    /// A forward for `l` on the same local port, or the first free one above it.
+    public func suggestedForward(for l: RemoteListener) -> PortForward {
+        var port = l.port < 1024 ? l.port + 8000 : l.port
+        while port <= 65535 && (!isLocalPortFree(port) || saved.contains(where: { $0.forward.kind != .remote && $0.forward.listenPort == port })) {
+            port += 1
+        }
+        return .local(min(port, 65535), to: l.forwardHost, l.port)
+    }
+
+    // MARK: Local ports
+
+    /// Whether 127.0.0.1:`port` can be bound right now.
+    public nonisolated static func localPortFree(_ port: Int) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(truncatingIfNeeded: port)).bigEndian
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+            }
+        }
+    }
+}

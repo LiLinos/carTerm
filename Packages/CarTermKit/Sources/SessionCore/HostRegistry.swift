@@ -46,6 +46,22 @@ public final class HostRegistry {
         return s
     }
 
+    private var forwardManagers: [SSHTarget: PortForwards] = [:]
+    /// Settings the forwardings are saved in (the app's store; tests inject their own).
+    public var settingsStore = SettingsStore()
+
+    /// The host's port forwardings (technical-design.md §5.7), following its connection.
+    public func forwards(for target: SSHTarget) -> PortForwards {
+        if let f = forwardManagers[target] { return f }
+        let f = PortForwards(target: target, controlPath: controlPath, runner: runner, store: settingsStore,
+                             connection: connection(for: target))
+        forwardManagers[target] = f
+        return f
+    }
+
+    /// Managers created so far (status bar count, auto-start on launch).
+    public var existingForwards: [PortForwards] { Array(forwardManagers.values) }
+
     /// Every SFTP service created so far (for the app-wide transfer list).
     public var allSFTPServices: [SFTPService] {
         sftpServices.values.sorted { $0.target.value < $1.target.value }
