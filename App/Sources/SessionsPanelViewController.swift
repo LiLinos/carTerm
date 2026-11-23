@@ -301,9 +301,14 @@ final class KeyOutlineView: NSOutlineView {
         isDragDestination = false
         super.draggingExited(sender)
     }
+    // NSOutlineView does not implement draggingEnded: (only NSDraggingDestination declares
+    // it). AppKit sends it because we do; forwarding to super unconditionally raised
+    // "unrecognized selector" and crashed at the end of a drag (M4).
     override func draggingEnded(_ sender: any NSDraggingInfo) {
         isDragDestination = false
-        super.draggingEnded(sender)
+        if NSOutlineView.instancesRespond(to: #selector(NSDraggingDestination.draggingEnded(_:))) {
+            super.draggingEnded(sender)
+        }
     }
     override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
         isDragDestination = false

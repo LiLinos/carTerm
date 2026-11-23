@@ -158,6 +158,15 @@ extension RemoteFilesViewController {
         try? await Task.sleep(for: .seconds(1))
         log("expand \(folder.name) after drag left: expanded=\(ov.isItemExpanded(folder)) (expected true)")
         ov.collapseItem(folder)
+
+        // The end of a drag, as AppKit delivers it to the destination (crashed in M4).
+        _ = ov.draggingEntered(drag)
+        ov.draggingExited(drag)
+        ov.draggingEnded(drag)
+        _ = ov.draggingEntered(drag)
+        ov.concludeDragOperation(drag)
+        ov.draggingEnded(drag)
+        log("drag end sequence survived; isDragDestination=\((ov as? KeyOutlineView)?.isDragDestination ?? true) (expected false)")
     }
 }
 extension RemoteFilesViewController {

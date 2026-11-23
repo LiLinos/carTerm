@@ -38,6 +38,7 @@
 - **作者反馈：退出很卡；拖进嵌套目录后整棵树折叠**。
   - 退出：原实现返回 `terminateLater`，在主线程 Task 里关闭 master，并想用 2 秒做上限。实际有两个错误：一是 `await (关闭, 计时)` 要等两者都完成，每次退出至少 2 秒；二是退出请求如果发自主队列上的代码（自测里就是这样，libghostty 的退出动作也是），AppKit 等待回复期间主队列无法执行，Task 永远不运行，进程卡死（自测中 5 分钟未退出，采样确认）。改为在 `applicationShouldTerminate` 里同步、并行执行 `ssh -O exit`，最多等 1.5 秒。实测（连着 debian_NAS）：从请求退出到退出 41 ms，master 已关闭。
   - 目录树：文件操作后，如果刷新的是当前所在的那一层，原代码走重新进入目录，整棵树被重建。改为原地合并：同名项复用原节点（保留已加载的子目录），只增删有变化的项，再恢复原先展开的目录。Debug 自测 `-selfTest treeKeep <目录>`（本机临时目录）：展开 A、A/B、C 后把 f 拖进 A/B，再拖进 C。旧代码第一步之后全部折叠，新代码三个目录始终保持展开。
+- **作者反馈：把文件从嵌套目录拖出来时 app 崩溃**。崩溃报告：`-[KeyOutlineView draggingEnded:]: unrecognized selector`。上一轮为禁止拖动时自动展开，在 KeyOutlineView 里重写了几个拖动目标方法并调用父类实现，但 NSOutlineView 并没有实现 `draggingEnded:`（脚本核实：其余几个都有）。子类实现了这个方法，AppKit 就会在拖动结束时调用；转发给父类时抛出异常，app 崩溃。上一轮的自测只调用了拖入和拖离，没有覆盖拖动结束，所以没测出来。修复：父类确实实现时才转发。`-selfTest panel` 增加了 AppKit 结束拖动时的调用序列：旧代码在这一步崩溃退出，新代码正常。
 - **本地标签的文件面板**（作者：连本机时左侧不显示本机目录树）：面板抽出 `FileBackend`，远程走 SFTP，本机走 FileManager，界面和操作共用（见设计文档 §6.4）。跟随目录读前台进程的 cwd，不需要 shell 集成。开发中发现 `FileManager.attributesOfItem` 在 home 下某个项目上卡死主线程（sample 显示阻塞在读扩展属性），改为 `lstat`/`stat` 并在后台列目录。截图确认：本地标签执行 `cd /usr/share` 后，面板自动切到 `/usr/share`。
 
 ## 待做
