@@ -44,7 +44,7 @@ final class RemoteFilesViewController: NSViewController {
     private var paletteObserver: NSObjectProtocol?
     private var followButton: NSButton!
     /// Follow the active terminal's directory (technical-design.md §7.5).
-    private var followTerminal = UserDefaults.standard.object(forKey: "followTerminal") as? Bool ?? true
+    private(set) var followTerminal = UserDefaults.standard.object(forKey: "followTerminal") as? Bool ?? true
     private var pendingFollow: String?
     private var followWork: DispatchWorkItem?
     private lazy var promiseDelegate = FilePromiseDelegate(owner: self)

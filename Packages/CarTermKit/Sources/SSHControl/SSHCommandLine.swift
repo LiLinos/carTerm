@@ -39,12 +39,18 @@ public enum SSHCommandLine {
         public var remoteLang: String? = "C.UTF-8"
         /// Optional remote command, e.g. `tmux new -A -s main`.
         public var remoteCommand: String?
+        /// Marks this connection's remote processes (`LC_CARTERM_SESSION`, accepted by the
+        /// usual `AcceptEnv LANG LC_*`) so carTerm can find them without installing anything.
+        public var sessionMarker: String?
 
-        public init(remoteLang: String? = "C.UTF-8", remoteCommand: String? = nil) {
+        public init(remoteLang: String? = "C.UTF-8", remoteCommand: String? = nil, sessionMarker: String? = nil) {
             self.remoteLang = remoteLang
             self.remoteCommand = remoteCommand
+            self.sessionMarker = sessionMarker
         }
     }
+
+    public static let sessionMarkerVariable = "LC_CARTERM_SESSION"
 
     public static func controlPathOption(_ controlPath: String) -> [String] {
         ["-o", "ControlPath=\(controlPath)"]
@@ -59,9 +65,11 @@ public enum SSHCommandLine {
             "-o", "ServerAliveInterval=\(options.serverAliveInterval)",
             "-o", "ServerAliveCountMax=\(options.serverAliveCountMax)",
         ]
-        if let lang = options.remoteLang, !lang.isEmpty {
-            args += ["-o", "SetEnv=LANG=\(lang)"]
-        }
+        // One SetEnv option for all variables (ssh keeps the first SetEnv it sees).
+        var env: [String] = []
+        if let lang = options.remoteLang, !lang.isEmpty { env.append("LANG=\(lang)") }
+        if let m = options.sessionMarker, !m.isEmpty { env.append("\(sessionMarkerVariable)=\(m)") }
+        if !env.isEmpty { args += ["-o", "SetEnv=" + env.joined(separator: " ")] }
         args += ["-t", "--", target.value]
         if let cmd = options.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines), !cmd.isEmpty {
             args.append(cmd)

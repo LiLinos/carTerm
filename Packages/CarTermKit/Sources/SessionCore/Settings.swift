@@ -90,9 +90,11 @@ public struct TerminalLaunch: Equatable, Sendable {
     /// child's exit status on: `SHOW_CHILD_EXITED` always reports 0 (M1 finding). With
     /// `exitStatusFile`, the ssh runs inside `/bin/sh -c '…; echo $? > file'` — still a
     /// single simple command for libghostty's `exec -l` — and the status is read back.
-    public init(target: SSHTarget, controlPath: String, settings: HostSettings, exitStatusFile: String? = nil) {
+    public init(target: SSHTarget, controlPath: String, settings: HostSettings, exitStatusFile: String? = nil,
+                sessionMarker: String? = nil) {
         let lang = settings.remoteLang.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
-        let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: settings.remoteCommand)
+        let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: settings.remoteCommand,
+                                                     sessionMarker: sessionMarker)
         let ssh = SSHCommandLine.terminalCommand(target, controlPath: controlPath, options: options)
         if let exitStatusFile {
             let script = "\(ssh); echo $? > \(SSHCommandLine.shellQuote(exitStatusFile))"

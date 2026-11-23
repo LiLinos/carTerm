@@ -29,6 +29,11 @@ final class SessionViewController: NSViewController {
     private(set) var summary: String?
     private(set) var pwd: String?
     private(set) var lastCommand: (exitCode: Int?, seconds: Double)?
+    /// The shell reports its directory itself (server integration installed): no polling.
+    private(set) var reportsDirectory = false
+    /// Marks this tab's remote processes for the zero-install directory probe.
+    var sessionMarker: String { id.uuidString.lowercased() }
+    private var probing = false
 
     private var surface: TerminalSurface?
     private var eventsTask: Task<Void, Never>?
@@ -112,7 +117,7 @@ final class SessionViewController: NSViewController {
         let statusFile = Self.newExitStatusPath()
         exitStatusFile = statusFile
         let launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
-                                    settings: settings, exitStatusFile: statusFile)
+                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker)
         appLog.info("connect \(self.target.value, privacy: .public): \(launch.command, privacy: .public)")
         guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment) else {
             showBar(message: "无法创建终端")
@@ -196,6 +201,23 @@ final class SessionViewController: NSViewController {
 
     func runBinding(_ action: String) { surface?.runBindingAction(action) }
 
+    /// Zero-install follow: ask the server for this tab's directory; report it only when it
+    /// changed, so browsing elsewhere in the files panel is not undone every second.
+    func probeDirectory() {
+        guard !probing, !reportsDirectory, isConnected == true else { return }
+        probing = true
+        let target = self.target, marker = sessionMarker, cp = AppContext.shared.controlPath
+        Task { [weak self] in
+            let p = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
+            guard let self else { return }
+            self.probing = false
+            guard let p, p != self.pwd, !self.reportsDirectory else { return }
+            appLog.info("follow (probe) \(self.target.value, privacy: .public): \(p, privacy: .public)")
+            self.pwd = p
+            self.onPwdChanged?(p)
+        }
+    }
+
     // MARK: Terminal events
 
     private func handle(_ event: TerminalEvent) {
@@ -205,7 +227,9 @@ final class SessionViewController: NSViewController {
             onChange?()
         case .pwdChanged(let p):
             // tmux sends an empty path for a new pane before its shell reports (S3).
-            guard !p.isEmpty, p != pwd else { return }
+            guard !p.isEmpty else { return }
+            reportsDirectory = true
+            guard p != pwd else { return }
             pwd = p
             onPwdChanged?(p)
         case .commandFinished(let code, let seconds):

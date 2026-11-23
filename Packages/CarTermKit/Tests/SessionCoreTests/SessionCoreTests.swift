@@ -122,3 +122,28 @@ import Testing
         #expect(got == path)
     }
 }
+
+@Suite struct DirectoryProbeTests {
+    @Test func markerTravelsInOneSetEnv() throws {
+        let l = TerminalLaunch(target: try SSHTarget("h"), controlPath: "/x/%C", settings: HostSettings(),
+                               sessionMarker: "0a1b2c3d-0000-4000-8000-123456789abc")
+        #expect(l.command.contains("-o 'SetEnv=LANG=C.UTF-8 LC_CARTERM_SESSION=0a1b2c3d-0000-4000-8000-123456789abc'"))
+    }
+
+    @Test func scriptIsValidShell() throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-n", "-c", DirectoryProbe.script(marker: UUID().uuidString.lowercased())]
+        try p.run(); p.waitUntilExit()
+        #expect(p.terminationStatus == 0)
+    }
+
+    @Test func nonLinuxReportsNothing() async throws {
+        // macOS has no /proc: the script exits 2 and the probe yields nil.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", DirectoryProbe.script(marker: "abc")]
+        try p.run(); p.waitUntilExit()
+        #expect(p.terminationStatus == 2)
+    }
+}

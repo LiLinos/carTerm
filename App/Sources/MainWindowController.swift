@@ -15,6 +15,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let center = CenterViewController()
     private let sessions = SessionsPanelViewController()
     private var paletteObserver: NSObjectProtocol?
+    private var probeTimer: Timer?
 
     /// Side panel widths, kept fixed while the window resizes; the terminal takes the rest.
     private var filesWidth: CGFloat
@@ -86,6 +87,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyPalette() }
         }
+        // Zero-install directory follow: poll the active tab once a second while it matters.
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.probeTick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        probeTimer = t
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -95,6 +102,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window?.appearance = p.appearance
         window?.backgroundColor = p.chrome
         split.needsDisplay = true
+    }
+
+    private func probeTick() {
+        guard NSApp.isActive, window?.isVisible == true, !files.view.isHidden, files.followTerminal,
+              let s = center.active else { return }
+        s.probeDirectory()
     }
 
     // MARK: Sessions
@@ -231,6 +244,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) { center.focusActive() }
 
     func windowWillClose(_ notification: Notification) {
+        probeTimer?.invalidate()
         center.closeAll()
         onClose?()
     }
