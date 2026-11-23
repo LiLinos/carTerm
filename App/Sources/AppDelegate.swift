@@ -25,9 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let alias = UserDefaults.standard.string(forKey: "connect"), let t = try? SSHTarget(alias) {
             windows.last?.connect(to: t)
         }
-        // Debug aid: `-snapshot <png>` renders the key window's content after 2 s.
+        // Debug aid: `-snapshot <png> [-snapshotDelay s]` renders the window's content.
         if let path = UserDefaults.standard.string(forKey: "snapshot") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            let delay = UserDefaults.standard.double(forKey: "snapshotDelay")
+            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 2)) {
                 MainActor.assumeIsolated { Self.snapshot(to: path) }
             }
         }

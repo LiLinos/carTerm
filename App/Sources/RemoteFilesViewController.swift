@@ -1,0 +1,692 @@
+import AppKit
+import SessionCore
+import SFTPKit
+import UniformTypeIdentifiers
+
+/// One row of the remote tree. Children load lazily on expand.
+@MainActor
+final class RemoteNode {
+    let path: String
+    let name: String
+    var attrs: SFTPAttributes
+    /// For symlinks: what the link points to (nil if dangling or not a link).
+    var linkTarget: SFTPAttributes?
+    var children: [RemoteNode]?
+    weak var parent: RemoteNode?
+
+    init(path: String, name: String, attrs: SFTPAttributes, parent: RemoteNode?) {
+        self.path = path; self.name = name; self.attrs = attrs; self.parent = parent
+    }
+
+    /// Directories and symlinks to directories (navigable).
+    var isDirectory: Bool { attrs.isDirectory || (linkTarget?.isDirectory ?? false) }
+}
+
+/// Right sidebar: remote file browser (technical-design.md §6.4) plus the transfer panel.
+@MainActor
+final class RemoteFilesViewController: NSViewController {
+    /// Types into the owning tab's terminal (for "cd here").
+    var typeInTerminal: ((String) -> Void)?
+
+    private(set) var service: SFTPService?
+    private var stateObserver: UUID?
+    private var currentDir: String?
+    private var roots: [RemoteNode] = []
+    private var loadTask: Task<Void, Never>?
+
+    private let outline = NSOutlineView()
+    private let pathField = NSTextField()
+    private let status = NSTextField(labelWithString: "")
+    private let transfers = TransferPanelView()
+    private var buttons: [NSButton] = []
+    private lazy var promiseDelegate = FilePromiseDelegate(owner: self)
+
+    private static let sizeFormatter: ByteCountFormatter = {
+        let f = ByteCountFormatter(); f.countStyle = .file; return f
+    }()
+    private static let thisYear: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"; return f
+    }()
+    private static let otherYear: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f
+    }()
+
+    static func shortDate(_ d: Date) -> String {
+        let cal = Calendar.current
+        return cal.component(.year, from: d) == cal.component(.year, from: Date())
+            ? thisYear.string(from: d) : otherYear.string(from: d)
+    }
+
+    // MARK: View
+
+    override func loadView() {
+        let v = NSView()
+        v.widthAnchor.constraint(greaterThanOrEqualToConstant: 260).isActive = true
+
+        func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
+            let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(),
+                             target: self, action: action)
+            b.bezelStyle = .texturedRounded
+            b.isBordered = false
+            b.toolTip = tip
+            buttons.append(b)
+            return b
+        }
+        let bar = NSStackView(views: [
+            button("arrow.up", "上级目录", #selector(goUp)),
+            button("house", "主目录", #selector(goHome)),
+            button("arrow.clockwise", "刷新", #selector(refresh)),
+            NSView(),
+            button("folder.badge.plus", "新建文件夹", #selector(newFolder)),
+            button("square.and.arrow.up", "上传…", #selector(uploadChoose)),
+        ])
+        bar.spacing = 4
+        (bar.views[3]).setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        pathField.placeholderString = "远端路径"
+        pathField.lineBreakMode = .byTruncatingHead
+        pathField.target = self
+        pathField.action = #selector(pathEntered)
+        pathField.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+
+        // Permissions live in the name tooltip; three columns fit the default sidebar width.
+        let columns: [(String, String, CGFloat)] = [
+            ("name", "名称", 160), ("size", "大小", 58), ("mtime", "修改时间", 86),
+        ]
+        for (id, title, width) in columns {
+            let c = NSTableColumn(identifier: .init(id))
+            c.title = title
+            c.width = width
+            c.minWidth = 40
+            if id == "name" { c.resizingMask = .autoresizingMask }
+            outline.addTableColumn(c)
+            if id == "name" { outline.outlineTableColumn = c }
+        }
+        outline.style = .inset
+        outline.usesAlternatingRowBackgroundColors = false
+        outline.rowHeight = 22
+        outline.allowsMultipleSelection = true
+        outline.dataSource = self
+        outline.delegate = self
+        outline.target = self
+        outline.doubleAction = #selector(doubleClicked)
+        outline.menu = makeMenu()
+        outline.registerForDraggedTypes([.fileURL])
+        outline.setDraggingSourceOperationMask(.copy, forLocal: false)
+        outline.setDraggingSourceOperationMask([], forLocal: true)
+        outline.columnAutoresizingStyle = .noColumnAutoresizing
+
+        let scroll = NSScrollView()
+        scroll.documentView = outline
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+
+        status.textColor = .secondaryLabelColor
+        status.alignment = .center
+        status.lineBreakMode = .byWordWrapping
+        status.maximumNumberOfLines = 4
+
+        transfers.onCancel = { job in job.cancel() }
+        transfers.onClear = { [weak self] in self?.service?.queue.clearFinished() }
+        transfers.onReveal = { url in NSWorkspace.shared.activateFileViewerSelecting([url]) }
+
+        for sub in [bar, pathField, scroll, status, transfers] as [NSView] {
+            sub.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(sub)
+        }
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 6),
+            bar.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
+            bar.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+            pathField.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 6),
+            pathField.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
+            pathField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+            scroll.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 6),
+            scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: transfers.topAnchor),
+            status.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            status.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 16),
+            status.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16),
+            transfers.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            transfers.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            transfers.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
+        view = v
+        apply(state: .idle)
+    }
+
+    /// The name column takes whatever the fixed columns leave.
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard let clip = outline.enclosingScrollView?.contentView, outline.tableColumns.count > 1 else { return }
+        let fixed = outline.tableColumns.dropFirst().reduce(CGFloat(0)) { $0 + $1.width }
+            + CGFloat(outline.numberOfColumns + 1) * outline.intercellSpacing.width
+        // The .inset style pads rows on both sides; keep that space free.
+        let w = max(100, clip.bounds.width - fixed - 26)
+        if abs(outline.tableColumns[0].width - w) > 0.5 { outline.tableColumns[0].width = w }
+    }
+
+    // MARK: Binding
+
+    func bind(_ s: SFTPService?) {
+        guard s !== service else { return }
+        if let id = stateObserver { service?.removeObserver(id) }
+        service?.queue.onChange = nil
+        service = s
+        roots = []
+        currentDir = nil
+        outline.reloadData()
+        guard let s else { apply(state: .idle); transfers.update(jobs: []); return }
+        stateObserver = s.observe { [weak self] st in self?.apply(state: st) }
+        s.queue.onChange = { [weak self] in self?.transfersChanged() }
+        transfersChanged()
+    }
+
+    private func apply(state: SFTPService.State) {
+        let ready = state == .ready
+        outline.alphaValue = ready ? 1 : 0.45
+        outline.isEnabled = ready
+        buttons.forEach { $0.isEnabled = ready }
+        pathField.isEnabled = ready
+        switch state {
+        case .idle: status.stringValue = service == nil ? "连接主机后显示远端文件" : "等待连接…"
+        case .connecting: status.stringValue = "正在打开 SFTP…"
+        case .ready: status.stringValue = ""
+        case .unavailable(let why): status.stringValue = "SFTP 不可用\n\(why)"
+        }
+        status.isHidden = ready && !roots.isEmpty || (ready && currentDir != nil)
+        if ready && currentDir == nil, let home = service?.home { navigate(to: home) }
+    }
+
+    // MARK: Navigation and loading
+
+    func navigate(to dir: String) {
+        currentDir = dir
+        pathField.stringValue = dir
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let nodes = try await self.load(dir, parent: nil)
+                guard self.currentDir == dir else { return }
+                self.roots = nodes
+                self.outline.reloadData()
+                self.status.isHidden = true
+                if nodes.isEmpty { self.status.stringValue = "（空目录）"; self.status.isHidden = false }
+            } catch is CancellationError {
+            } catch {
+                self.showError("无法打开 \(dir)", error)
+            }
+        }
+    }
+
+    private func load(_ dir: String, parent: RemoteNode?) async throws -> [RemoteNode] {
+        guard let c = try service?.browser() else { return [] }
+        let entries = try await c.entries(dir)
+        let nodes = entries.map { RemoteNode(path: RemotePath.join(dir, $0.filename), name: $0.filename, attrs: $0.attributes, parent: parent) }
+        // Resolve symlinks so links to directories can be opened.
+        await withTaskGroup(of: (Int, SFTPAttributes?).self) { group in
+            for (i, n) in nodes.enumerated() where n.attrs.isSymlink {
+                let path = n.path
+                group.addTask { (i, try? await c.stat(path)) }
+            }
+            for await (i, target) in group { nodes[i].linkTarget = target }
+        }
+        return nodes
+            .sorted { a, b in
+                if a.isDirectory != b.isDirectory { return a.isDirectory }
+                return a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+    }
+
+    /// Reloads `dir` wherever it is shown (root or an expanded node).
+    private func reload(dir: String) {
+        if dir == currentDir { navigate(to: dir); return }
+        if let node = findNode(dir, in: roots), node.children != nil {
+            Task {
+                node.children = try? await load(dir, parent: node)
+                outline.reloadItem(node, reloadChildren: true)
+            }
+        }
+    }
+
+    private func findNode(_ path: String, in nodes: [RemoteNode]) -> RemoteNode? {
+        for n in nodes {
+            if n.path == path { return n }
+            if path.hasPrefix(n.path + "/"), let kids = n.children, let f = findNode(path, in: kids) { return f }
+        }
+        return nil
+    }
+
+    @objc private func goUp() { if let d = currentDir { navigate(to: RemotePath.parent(d)) } }
+    @objc private func goHome() { if let h = service?.home { navigate(to: h) } }
+    @objc private func refresh() { if let d = currentDir { navigate(to: d) } }
+
+    @objc private func pathEntered() {
+        var p = pathField.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !p.isEmpty else { return }
+        if p == "~" || p.hasPrefix("~/"), let home = service?.home { p = home + p.dropFirst(1) }
+        navigate(to: p)
+    }
+
+    /// The directory a toolbar/menu action targets: the selected directory, else current.
+    private var targetDirectory: String? {
+        let sel = selectedNodes
+        if sel.count == 1, sel[0].isDirectory { return sel[0].path }
+        return currentDir
+    }
+
+    private var selectedNodes: [RemoteNode] {
+        var rows = outline.selectedRowIndexes
+        if outline.clickedRow >= 0 && !rows.contains(outline.clickedRow) { rows = [outline.clickedRow] }
+        return rows.compactMap { outline.item(atRow: $0) as? RemoteNode }
+    }
+
+    @objc private func doubleClicked() {
+        guard let node = outline.item(atRow: outline.clickedRow) as? RemoteNode else { return }
+        if node.isDirectory {
+            navigate(to: node.path)
+        } else {
+            download([node], to: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0], reveal: true)
+        }
+    }
+
+    // MARK: File operations
+
+    @objc private func newFolder() {
+        guard let dir = targetDirectory else { return }
+        prompt(title: "新建文件夹", message: "在 \(dir) 中", value: "新建文件夹") { [weak self] name in
+            guard let self, let c = try? self.service?.browser() else { return }
+            guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
+            Task {
+                do {
+                    try await c.mkdir(RemotePath.join(dir, name))
+                    self.reload(dir: dir)
+                } catch { self.showError("新建文件夹失败", error) }
+            }
+        }
+    }
+
+    @objc private func renameSelected() {
+        guard let node = selectedNodes.first else { return }
+        prompt(title: "重命名", message: node.path, value: node.name) { [weak self] name in
+            guard let self, let c = try? self.service?.browser(), name != node.name else { return }
+            guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
+            let parent = RemotePath.parent(node.path)
+            let dest = RemotePath.join(parent, name)
+            Task {
+                do {
+                    if (try? await c.lstat(dest)) != nil {
+                        guard await self.confirm("“\(name)”已存在，要替换吗？", destructive: true) else { return }
+                        try await c.posixRename(node.path, dest)
+                    } else {
+                        try await c.rename(node.path, dest)
+                    }
+                    self.reload(dir: parent)
+                } catch { self.showError("重命名失败", error) }
+            }
+        }
+    }
+
+    @objc private func deleteSelected() {
+        let nodes = selectedNodes
+        guard !nodes.isEmpty, let c = try? service?.browser() else { return }
+        let what = nodes.count == 1 ? "“\(nodes[0].name)”" : "\(nodes.count) 个项目"
+        let hasDir = nodes.contains { $0.isDirectory }
+        Task {
+            guard await confirm("确定要删除\(what)吗？", detail: hasDir ? "文件夹会连同其中所有内容一起删除，无法撤销。" : "此操作无法撤销。", destructive: true) else { return }
+            var dirs = Set<String>()
+            for n in nodes {
+                do { try await c.removeRecursive(n.path) } catch { showError("删除 \(n.name) 失败", error); break }
+                dirs.insert(RemotePath.parent(n.path))
+            }
+            dirs.forEach { reload(dir: $0) }
+        }
+    }
+
+    @objc private func downloadSelected() {
+        let nodes = selectedNodes
+        guard !nodes.isEmpty, let window = view.window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "下载到这里"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let dir = panel.url else { return }
+            self?.download(nodes, to: dir, reveal: false)
+        }
+    }
+
+    private func download(_ nodes: [RemoteNode], to dir: URL, reveal: Bool) {
+        guard let q = service?.queue else { return }
+        for n in nodes {
+            let job = q.download(n.path, toDirectory: dir, as: uniqueLocalName(n.name, in: dir))
+            if reveal {
+                Task {
+                    await job.wait()
+                    if job.state == .done, let u = job.resultURL { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+                }
+            }
+        }
+    }
+
+    @objc private func uploadChoose() {
+        guard let dir = targetDirectory, let window = view.window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "上传"
+        panel.message = "上传到 \(dir)"
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK else { return }
+            self?.upload(panel.urls, to: dir)
+        }
+    }
+
+    /// Asks before replacing existing remote items, then queues the uploads.
+    func upload(_ urls: [URL], to dir: String) {
+        guard let c = try? service?.browser(), let q = service?.queue else { return }
+        Task {
+            var conflicts: [String] = []
+            for u in urls where (try? await c.lstat(RemotePath.join(dir, u.lastPathComponent))) != nil {
+                conflicts.append(u.lastPathComponent)
+            }
+            if !conflicts.isEmpty {
+                let list = conflicts.prefix(5).joined(separator: "、") + (conflicts.count > 5 ? " 等" : "")
+                guard await confirm("\(dir) 中已有同名项目：\(list)", detail: "上传会覆盖同名文件，文件夹会合并。", destructive: true, ok: "覆盖")
+                else { return }
+            }
+            for u in urls {
+                let job = q.upload(u, toDirectory: dir)
+                Task {
+                    await job.wait()
+                    if job.state == .done { reload(dir: dir) }
+                }
+            }
+        }
+    }
+
+    @objc private func copyPath() {
+        let paths = selectedNodes.map(\.path)
+        guard !paths.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(paths.joined(separator: "\n"), forType: .string)
+    }
+
+    @objc private func cdHere() {
+        guard let dir = targetDirectory else { return }
+        typeInTerminal?("cd " + Self.shellQuote(dir))
+    }
+
+    static func shellQuote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private func makeMenu() -> NSMenu {
+        let m = NSMenu()
+        m.delegate = self
+        return m
+    }
+
+    // MARK: Transfers
+
+    private func transfersChanged() {
+        transfers.update(jobs: service?.queue.jobs ?? [])
+    }
+
+    // MARK: Dialogs
+
+    private func prompt(title: String, message: String, value: String, _ done: @escaping (String) -> Void) {
+        guard let window = view.window else { return }
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = message
+        let field = NSTextField(string: value)
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        a.accessoryView = field
+        a.addButton(withTitle: "确定")
+        a.addButton(withTitle: "取消")
+        a.window.initialFirstResponder = field
+        a.beginSheetModal(for: window) { resp in
+            let v = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if resp == .alertFirstButtonReturn && !v.isEmpty { done(v) }
+        }
+    }
+
+    private func confirm(_ text: String, detail: String = "", destructive: Bool = false, ok: String = "确定") async -> Bool {
+        guard let window = view.window else { return false }
+        let a = NSAlert()
+        a.messageText = text
+        a.informativeText = detail
+        a.alertStyle = destructive ? .warning : .informational
+        let b = a.addButton(withTitle: ok)
+        b.hasDestructiveAction = destructive
+        a.addButton(withTitle: "取消")
+        return await withCheckedContinuation { cont in
+            a.beginSheetModal(for: window) { cont.resume(returning: $0 == .alertFirstButtonReturn) }
+        }
+    }
+
+    private func showError(_ title: String, _ error: Error) {
+        appLog.error("\(title, privacy: .public): \(String(describing: error), privacy: .public)")
+        guard let window = view.window else { return }
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = String(describing: error)
+        a.beginSheetModal(for: window)
+    }
+}
+
+// MARK: - Outline data source / delegate
+
+extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDelegate {
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        guard let n = item as? RemoteNode else { return roots.count }
+        return n.children?.count ?? 0
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        guard let n = item as? RemoteNode else { return roots[index] }
+        return n.children![index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        (item as? RemoteNode)?.isDirectory ?? false
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
+        guard let n = item as? RemoteNode, n.children == nil else { return true }
+        Task {
+            do {
+                n.children = try await load(n.path, parent: n)
+                outline.reloadItem(n, reloadChildren: true)
+                outline.expandItem(n)
+            } catch { showError("无法打开 \(n.path)", error) }
+        }
+        return false
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let n = item as? RemoteNode, let col = tableColumn?.identifier.rawValue else { return nil }
+        let id = NSUserInterfaceItemIdentifier("cell-\(col)")
+        let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? makeCell(id, withIcon: col == "name")
+        switch col {
+        case "name":
+            cell.textField?.stringValue = n.name
+            cell.imageView?.image = icon(for: n)
+            cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? "（符号链接）" : "")"
+        case "size":
+            cell.textField?.stringValue = n.isDirectory ? "—" : Self.sizeFormatter.string(fromByteCount: Int64(n.attrs.size ?? 0))
+        case "mtime":
+            cell.textField?.stringValue = n.attrs.mtime.map { Self.shortDate(Date(timeIntervalSince1970: TimeInterval($0))) } ?? ""
+        default:
+            cell.textField?.stringValue = n.attrs.permissionString
+        }
+        return cell
+    }
+
+    private func makeCell(_ id: NSUserInterfaceItemIdentifier, withIcon: Bool) -> NSTableCellView {
+        let c = NSTableCellView()
+        c.identifier = id
+        let text = NSTextField(labelWithString: "")
+        text.lineBreakMode = .byTruncatingMiddle
+        text.translatesAutoresizingMaskIntoConstraints = false
+        text.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        c.addSubview(text)
+        c.textField = text
+        if withIcon {
+            let image = NSImageView()
+            image.translatesAutoresizingMaskIntoConstraints = false
+            c.addSubview(image)
+            c.imageView = image
+            NSLayoutConstraint.activate([
+                image.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 2),
+                image.centerYAnchor.constraint(equalTo: c.centerYAnchor),
+                image.widthAnchor.constraint(equalToConstant: 16),
+                image.heightAnchor.constraint(equalToConstant: 16),
+                text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
+            ])
+        } else {
+            text.textColor = .secondaryLabelColor
+            text.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            text.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 2).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            text.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -2),
+            text.centerYAnchor.constraint(equalTo: c.centerYAnchor),
+        ])
+        return c
+    }
+
+    private func icon(for n: RemoteNode) -> NSImage {
+        if n.isDirectory {
+            let folder = NSWorkspace.shared.icon(for: .folder)
+            return n.attrs.isSymlink ? Self.badged(folder) : folder
+        }
+        if n.attrs.isSymlink && n.linkTarget == nil {
+            return NSImage(systemSymbolName: "link", accessibilityDescription: "断开的链接") ?? NSImage()
+        }
+        let ext = (n.name as NSString).pathExtension
+        return NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
+    }
+
+    /// Folder icon with a small link arrow, like Finder aliases.
+    private static func badged(_ base: NSImage) -> NSImage {
+        let size = NSSize(width: 16, height: 16)
+        return NSImage(size: size, flipped: false) { rect in
+            base.draw(in: rect)
+            if let arrow = NSImage(systemSymbolName: "arrow.turn.up.right", accessibilityDescription: nil) {
+                arrow.draw(in: NSRect(x: 0, y: 0, width: 8, height: 8))
+            }
+            return true
+        }
+    }
+
+    // Drag out to Finder: one file promise per item; Finder picks the destination.
+    func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
+        guard let n = item as? RemoteNode, service?.state == .ready else { return nil }
+        let type = n.isDirectory ? UTType.folder : (UTType(filenameExtension: (n.name as NSString).pathExtension) ?? .data)
+        let p = NSFilePromiseProvider(fileType: type.identifier, delegate: promiseDelegate)
+        p.userInfo = PromiseInfo(path: n.path, name: n.name)
+        return p
+    }
+
+    // Drop from Finder: onto a folder row, or anywhere else = current directory.
+    func outlineView(_ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo,
+                     proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
+        guard service?.state == .ready, info.draggingSource as? NSOutlineView !== outline else { return [] }
+        if let n = item as? RemoteNode, n.isDirectory {
+            outlineView.setDropItem(n, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        } else {
+            outlineView.setDropItem(nil, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        }
+        return .copy
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard !urls.isEmpty, let dir = (item as? RemoteNode)?.path ?? currentDir else { return false }
+        upload(urls, to: dir)
+        return true
+    }
+
+
+    /// Called by the promise delegate on the main actor.
+    func fulfil(_ info: PromiseInfo, at url: URL) async -> Error? {
+        guard let q = service?.queue else { return SFTPError.connectionLost("SFTP 未连接") }
+        let job = q.download(info.path, toDirectory: url.deletingLastPathComponent(), as: url.lastPathComponent)
+        await job.wait()
+        switch job.state {
+        case .done: return nil
+        case .failed(let why): return SFTPError.localIO(why)
+        default: return CocoaError(.userCancelled)
+        }
+    }
+}
+
+// MARK: - Context menu (built on open so it reflects the selection)
+
+extension RemoteFilesViewController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard service?.state == .ready else { return }
+        let sel = selectedNodes
+        func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
+        if !sel.isEmpty {
+            add(sel.count == 1 ? "下载…" : "下载 \(sel.count) 个项目…", #selector(downloadSelected))
+        }
+        add("上传到此处…", #selector(uploadChoose))
+        add("新建文件夹…", #selector(newFolder))
+        if sel.count == 1 { add("重命名…", #selector(renameSelected)) }
+        menu.addItem(.separator())
+        if !sel.isEmpty { add("拷贝路径", #selector(copyPath)) }
+        add("在终端中 cd 到此处", #selector(cdHere))
+        if !sel.isEmpty {
+            menu.addItem(.separator())
+            add("删除…", #selector(deleteSelected))
+        }
+    }
+}
+
+/// Carries a remote path through NSFilePromiseProvider.userInfo.
+final class PromiseInfo: NSObject, Sendable {
+    let path: String
+    let name: String
+    init(path: String, name: String) { self.path = path; self.name = name }
+}
+
+/// NSFilePromiseProviderDelegate runs on a background operation queue; it hops to the
+/// main actor and waits for the queued download.
+final class FilePromiseDelegate: NSObject, NSFilePromiseProviderDelegate, @unchecked Sendable {
+    private weak var owner: RemoteFilesViewController?
+
+    init(owner: RemoteFilesViewController) { self.owner = owner }
+
+    private let queue: OperationQueue = {
+        let q = OperationQueue()
+        q.qualityOfService = .userInitiated
+        q.maxConcurrentOperationCount = 4
+        return q
+    }()
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
+        (provider.userInfo as? PromiseInfo)?.name ?? "download"
+    }
+
+    func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { queue }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL,
+                             completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        guard let info = provider.userInfo as? PromiseInfo else { completionHandler(CocoaError(.fileNoSuchFile)); return }
+        Task { @MainActor [weak self] in
+            guard let owner = self?.owner else { completionHandler(CocoaError(.fileNoSuchFile)); return }
+            completionHandler(await owner.fulfil(info, at: url))
+        }
+    }
+}

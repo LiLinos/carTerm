@@ -11,6 +11,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private let split = NSSplitViewController()
     private let hostList = HostListViewController()
     private let content = SessionViewController()
+    private let files = RemoteFilesViewController()
+    private var filesItem: NSSplitViewItem!
 
     var sessionTarget: SSHTarget? { content.target }
 
@@ -33,9 +35,16 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         sidebar.isCollapsed = UserDefaults.standard.bool(forKey: "sidebarCollapsed")
         split.addSplitViewItem(sidebar)
         split.addSplitViewItem(NSSplitViewItem(viewController: content))
+        filesItem = NSSplitViewItem(inspectorWithViewController: files)
+        filesItem.minimumThickness = 280
+        filesItem.maximumThickness = 700
+        filesItem.preferredThicknessFraction = 0.32
+        filesItem.canCollapse = true
+        filesItem.isCollapsed = UserDefaults.standard.object(forKey: "filesCollapsed") as? Bool ?? false
+        split.addSplitViewItem(filesItem)
         split.splitView.autosaveName = "CarTermSplit"
         window.contentViewController = split
-        window.setContentSize(NSSize(width: 1100, height: 700))
+        window.setContentSize(NSSize(width: 1280, height: 760))
         window.delegate = self
 
         hostList.onConnect = { [weak self] target, newTab in self?.open(target, inNewTab: newTab) }
@@ -47,6 +56,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         content.onNewWindow = { (NSApp.delegate as? AppDelegate)?.newWindow(nil) }
         content.onGotoTab = { [weak self] t in self?.gotoTab(t) }
         content.onSidebarFocus = { [weak self] in self?.focusHostList() }
+        content.onTargetChanged = { [weak self] t in
+            self?.files.bind(t.map { AppContext.shared.registry.sftp(for: $0) })
+        }
+        files.typeInTerminal = { [weak self] text in self?.content.typeInTerminal(text) }
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -94,6 +107,12 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         SessionSettingsSheet.present(alias: alias, in: window) { [weak self] in
             self?.content.settingsChanged(alias: alias)
         }
+    }
+
+    @objc func toggleFileSidebar(_ sender: Any?) {
+        let collapse = !filesItem.isCollapsed
+        filesItem.animator().isCollapsed = collapse
+        UserDefaults.standard.set(collapse, forKey: "filesCollapsed")
     }
 
     @objc func toggleSidebar(_ sender: Any?) {

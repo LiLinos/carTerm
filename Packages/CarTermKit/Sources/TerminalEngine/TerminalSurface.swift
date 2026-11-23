@@ -63,6 +63,12 @@ public final class TerminalSurface {
         surfaceView.pasteText(text)
     }
 
+    /// Types text into the terminal as keyboard input (not a paste), optionally followed by
+    /// Return — e.g. `cd '/path'` from the file sidebar.
+    public func typeText(_ text: String, pressReturn: Bool = false) {
+        surfaceView.typeText(text, pressReturn: pressReturn)
+    }
+
     /// A ghostty binding action, e.g. `copy_to_clipboard`, `increase_font_size:1`.
     public func runBindingAction(_ name: String) {
         surfaceView.bindingAction(name)

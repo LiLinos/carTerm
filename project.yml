@@ -51,6 +51,10 @@ targets:
         NSHighResolutionCapable: true
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: "MIT License"
+        # UI strings are Chinese; system-provided strings (byte counts, panels, auto menu
+        # items) follow the declared localization.
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.carterm.CarTerm

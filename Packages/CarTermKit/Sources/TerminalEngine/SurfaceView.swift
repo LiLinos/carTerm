@@ -582,6 +582,23 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         _ = name.withCString { ghostty_surface_binding_action(surface, $0, UInt(name.utf8.count)) }
     }
 
+    /// Types `text` as key input (like an IME commit), then optionally presses Return.
+    func typeText(_ text: String, pressReturn: Bool) {
+        if !text.isEmpty { _ = committedTextAction(GHOSTTY_ACTION_PRESS, text: text) }
+        guard pressReturn, let surface else { return }
+        for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
+            var k = ghostty_input_key_s()
+            k.action = action
+            k.keycode = 0x24 // kVK_Return; libghostty encodes Enter from the physical key
+            k.mods = GHOSTTY_MODS_NONE
+            k.consumed_mods = GHOSTTY_MODS_NONE
+            k.text = nil
+            k.composing = false
+            k.unshifted_codepoint = 0x0D
+            _ = ghostty_surface_key(surface, k)
+        }
+    }
+
     /// Bracketed paste via libghostty (`ghostty_surface_text` is treated as a paste).
     func pasteText(_ text: String) {
         guard let surface else { return }

@@ -14,6 +14,7 @@ final class SessionViewController: NSViewController {
     var onNewWindow: (() -> Void)?
     var onGotoTab: ((TabTarget) -> Void)?
     var onSidebarFocus: (() -> Void)?
+    var onTargetChanged: ((SSHTarget?) -> Void)?
 
     private(set) var target: SSHTarget?
     private var surface: TerminalSurface?
@@ -77,6 +78,7 @@ final class SessionViewController: NSViewController {
             self?.updateSubtitle()
         }
         onTitle?(t.value)
+        onTargetChanged?(t)
         startTerminal()
     }
 
@@ -142,6 +144,13 @@ final class SessionViewController: NSViewController {
         surface = nil
         if let f = exitStatusFile { try? FileManager.default.removeItem(atPath: f) }
         exitStatusFile = nil
+    }
+
+    /// Types a command into the live terminal and presses Return.
+    func typeInTerminal(_ text: String) {
+        guard let surface, ended == nil else { NSSound.beep(); return }
+        surface.typeText(text, pressReturn: true)
+        surface.focus()
     }
 
     func settingsChanged(alias: String) {

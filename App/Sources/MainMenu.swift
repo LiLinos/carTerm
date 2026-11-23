@@ -42,6 +42,8 @@ enum MainMenu {
         let view = submenu(main, "显示")
         view.addItem(withTitle: "显示/隐藏侧边栏", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
             .keyEquivalentModifierMask = [.command, .control]
+        view.addItem(withTitle: "显示/隐藏文件侧边栏", action: #selector(TerminalWindowController.toggleFileSidebar(_:)), keyEquivalent: "f")
+            .keyEquivalentModifierMask = [.command, .option]
         view.addItem(.separator())
         view.addItem(withTitle: "显示标签页栏", action: #selector(NSWindow.toggleTabBar(_:)), keyEquivalent: "")
         view.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
