@@ -1,0 +1,682 @@
+// Adapted from Ghostty (macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift,
+// Ghostty.Input.swift, NSEvent+Extension.swift, Helpers/KeyboardLayout.swift) at
+// ghostty-org/ghostty 5ebe501a. Splits, inspector, search, Quick Look, accessibility,
+// services and drag-and-drop were removed for the spike.
+//
+// Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors. MIT License.
+
+import AppKit
+import Carbon
+import GhosttyKit
+
+@MainActor
+final class TerminalSurfaceView: NSView, @preconcurrency NSTextInputClient {
+    private(set) var surface: ghostty_surface_t?
+
+    private var focused = false
+    private var markedText = NSMutableAttributedString()
+    /// Non-nil only while inside keyDown; collects text committed by the IME.
+    private var keyTextAccumulator: [String]?
+    private var leadSurrogate: UTF16Char?
+    private var cellSize = NSSize(width: 0, height: 0)
+    private var contentSize = NSSize(width: 800, height: 600)
+    private var lastPerformKeyEvent: TimeInterval?
+    private var prevPressureStage = 0
+    private var eventMonitor: Any?
+    private var observers: [NSObjectProtocol] = []
+
+    var onTitle: ((String) -> Void)?
+    var onPwd: ((String) -> Void)?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    init(app: ghostty_app_t, command: String) {
+        // Non-zero initial frame so the layer has bounds before the first layout.
+        super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyUp]) { [weak self] event in
+            guard let self else { return event }
+            // Command+key never delivers keyUp to the responder chain.
+            if event.modifierFlags.contains(.command), self.focused {
+                self.keyUp(with: event)
+                return nil
+            }
+            return event
+        }
+
+        var cfg = ghostty_surface_config_new()
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        cfg.userdata = me
+        cfg.platform_tag = GHOSTTY_PLATFORM_MACOS
+        cfg.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(nsview: me))
+        cfg.backend = GHOSTTY_SURFACE_IO_BACKEND_EXEC
+        cfg.scale_factor = Double(NSScreen.main?.backingScaleFactor ?? 2)
+        cfg.font_size = 0
+        cfg.context = GHOSTTY_SURFACE_CONTEXT_WINDOW
+        // CELL_SIZE / INITIAL_SIZE fire synchronously inside ghostty_surface_new; userdata
+        // already points at self, which is fully initialised at this point.
+        surface = command.withCString { cmd in
+            cfg.command = cmd
+            return ghostty_surface_new(app, &cfg)
+        }
+        if surface == nil { EventLog.log("ERROR", "ghostty_surface_new failed") }
+        EventLog.log("surface", "created command=\(command)")
+        updateTrackingAreas()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    func free() {
+        if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
+        eventMonitor = nil
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        if let surface { ghostty_surface_free(surface) }
+        surface = nil
+    }
+
+    // MARK: Events from the runtime
+
+    func pwdChanged(_ pwd: String) { onPwd?(pwd) }
+    func titleChanged(_ title: String) { onTitle?(title) }
+
+    func cellSizeChanged(width: UInt32, height: UInt32) {
+        let backing = NSSize(width: Double(width), height: Double(height))
+        cellSize = convertFromBacking(backing)
+        window?.contentResizeIncrements = cellSize
+    }
+
+    func setCursorShape(_ shape: ghostty_action_mouse_shape_e) {
+        switch shape {
+        case GHOSTTY_MOUSE_SHAPE_DEFAULT: NSCursor.arrow.set()
+        case GHOSTTY_MOUSE_SHAPE_TEXT: NSCursor.iBeam.set()
+        case GHOSTTY_MOUSE_SHAPE_POINTER: NSCursor.pointingHand.set()
+        case GHOSTTY_MOUSE_SHAPE_CROSSHAIR: NSCursor.crosshair.set()
+        case GHOSTTY_MOUSE_SHAPE_GRAB: NSCursor.openHand.set()
+        case GHOSTTY_MOUSE_SHAPE_GRABBING: NSCursor.closedHand.set()
+        case GHOSTTY_MOUSE_SHAPE_NOT_ALLOWED, GHOSTTY_MOUSE_SHAPE_NO_DROP: NSCursor.operationNotAllowed.set()
+        case GHOSTTY_MOUSE_SHAPE_EW_RESIZE, GHOSTTY_MOUSE_SHAPE_COL_RESIZE: NSCursor.resizeLeftRight.set()
+        case GHOSTTY_MOUSE_SHAPE_NS_RESIZE, GHOSTTY_MOUSE_SHAPE_ROW_RESIZE: NSCursor.resizeUpDown.set()
+        default: break
+        }
+    }
+
+    // MARK: Size, scale, screen, focus
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        sizeDidChange(newSize)
+    }
+
+    private func sizeDidChange(_ size: NSSize) {
+        contentSize = size
+        guard let surface else { return }
+        let px = convertToBacking(size)
+        ghostty_surface_set_size(surface, UInt32(px.width), UInt32(px.height))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        guard let window else { return }
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windowDidChangeScreen() }
+        })
+        observers.append(nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let surface = self.surface, let w = self.window else { return }
+                ghostty_surface_set_occlusion(surface, w.occlusionState.contains(.visible))
+            }
+        })
+        windowDidChangeScreen()
+    }
+
+    private func windowDidChangeScreen() {
+        guard let surface, let screen = window?.screen else { return }
+        let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 ?? 0
+        ghostty_surface_set_display_id(surface, id)
+        DispatchQueue.main.async { [weak self] in self?.viewDidChangeBackingProperties() }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if let window {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer?.contentsScale = window.backingScaleFactor
+            CATransaction.commit()
+        }
+        guard let surface, frame.width > 0, frame.height > 0 else { return }
+        let fb = convertToBacking(frame)
+        ghostty_surface_set_content_scale(surface, fb.width / frame.width, fb.height / frame.height)
+        let px = convertToBacking(contentSize)
+        ghostty_surface_set_size(surface, UInt32(px.width), UInt32(px.height))
+        EventLog.log("scale", "x=\(fb.width / frame.width) px=\(Int(px.width))x\(Int(px.height))")
+    }
+
+    private func focusDidChange(_ f: Bool) {
+        guard focused != f, let surface else { return }
+        focused = f
+        ghostty_surface_set_focus(surface, f)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let r = super.becomeFirstResponder()
+        if r { focusDidChange(true) }
+        return r
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let r = super.resignFirstResponder()
+        if r { focusDidChange(false) }
+        return r
+    }
+
+    // MARK: Mouse
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(
+            rect: frame,
+            options: [.mouseEnteredAndExited, .mouseMoved, .inVisibleRect, .activeAlways],
+            owner: self, userInfo: nil))
+        super.updateTrackingAreas()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let surface else { return }
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, Self.mods(event.modifierFlags))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        prevPressureStage = 0
+        guard let surface else { return }
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, Self.mods(event.modifierFlags))
+        ghostty_surface_mouse_pressure(surface, 0, 0)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard let surface,
+              ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, Self.mods(event.modifierFlags))
+        else { return super.rightMouseDown(with: event) }
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        guard let surface,
+              ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, Self.mods(event.modifierFlags))
+        else { return super.rightMouseUp(with: event) }
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        guard let surface else { return }
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, Self.button(event.buttonNumber), Self.mods(event.modifierFlags))
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        guard let surface else { return }
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, Self.button(event.buttonNumber), Self.mods(event.modifierFlags))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        sendMousePos(event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard let surface, NSEvent.pressedMouseButtons == 0 else { return }
+        ghostty_surface_mouse_pos(surface, -1, -1, Self.mods(event.modifierFlags))
+    }
+
+    override func mouseMoved(with event: NSEvent) { sendMousePos(event) }
+    override func mouseDragged(with event: NSEvent) { sendMousePos(event) }
+    override func rightMouseDragged(with event: NSEvent) { sendMousePos(event) }
+    override func otherMouseDragged(with event: NSEvent) { sendMousePos(event) }
+
+    private func sendMousePos(_ event: NSEvent) {
+        guard let surface else { return }
+        let pos = convert(event.locationInWindow, from: nil)
+        ghostty_surface_mouse_pos(surface, pos.x, frame.height - pos.y, Self.mods(event.modifierFlags))
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let surface else { return }
+        var x = event.scrollingDeltaX
+        var y = event.scrollingDeltaY
+        let precision = event.hasPreciseScrollingDeltas
+        if precision { x *= 2; y *= 2 }
+        var mods: Int32 = precision ? 1 : 0
+        mods |= Int32(Self.momentum(event.momentumPhase)) << 1
+        ghostty_surface_mouse_scroll(surface, x, y, mods)
+    }
+
+    override func pressureChange(with event: NSEvent) {
+        guard let surface else { return }
+        ghostty_surface_mouse_pressure(surface, UInt32(event.stage), Double(event.pressure))
+        prevPressureStage = event.stage
+    }
+
+    // MARK: Keyboard (technical-design.md §4.3)
+
+    override func keyDown(with event: NSEvent) {
+        guard let surface else {
+            interpretKeyEvents([event])
+            return
+        }
+
+        // Translate mods for option-as-alt etc. Must reuse the original event object when
+        // nothing changed, otherwise Korean input breaks (upstream note).
+        let translationModsGhostty = Self.flags(ghostty_surface_key_translation_mods(surface, Self.mods(event.modifierFlags)))
+        var translationMods = event.modifierFlags
+        for flag in [NSEvent.ModifierFlags.shift, .control, .option, .command] {
+            if translationModsGhostty.contains(flag) { translationMods.insert(flag) } else { translationMods.remove(flag) }
+        }
+        let translationEvent: NSEvent
+        if translationMods == event.modifierFlags {
+            translationEvent = event
+        } else {
+            translationEvent = NSEvent.keyEvent(
+                with: event.type, location: event.locationInWindow, modifierFlags: translationMods,
+                timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
+                characters: event.characters(byApplyingModifiers: translationMods) ?? "",
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "",
+                isARepeat: event.isARepeat, keyCode: event.keyCode) ?? event
+        }
+
+        let action = event.isARepeat ? GHOSTTY_ACTION_REPEAT : GHOSTTY_ACTION_PRESS
+
+        keyTextAccumulator = []
+        defer { keyTextAccumulator = nil }
+
+        let markedTextBefore = markedText.length > 0
+        let keyboardIdBefore: String? = markedTextBefore ? nil : Self.keyboardLayoutID
+
+        lastPerformKeyEvent = nil
+        interpretKeyEvents([translationEvent])
+
+        // Input source switched by this key (e.g. Ctrl+Space): the IME consumed it.
+        if !markedTextBefore && keyboardIdBefore != Self.keyboardLayoutID { return }
+
+        syncPreedit(clearIfNeeded: markedTextBefore)
+
+        // Composing if preedit exists now, or existed before this key (the key ended or
+        // cancelled composition and must not be encoded — e.g. Esc, Backspace, Enter).
+        let composing = markedText.length > 0 || markedTextBefore
+
+        if markedTextBefore, let list = keyTextAccumulator, !list.isEmpty {
+            for text in list where !Self.suppressComposingControl(text, composing: composing) {
+                _ = committedTextAction(action, text: text)
+            }
+            if shouldReplayCommittedPreeditKey(translationEvent) {
+                _ = keyAction(action, event: event, translationEvent: translationEvent, composing: false)
+            }
+            return
+        }
+
+        if let list = keyTextAccumulator, !list.isEmpty {
+            for text in list where !Self.suppressComposingControl(text, composing: composing) {
+                _ = keyAction(action, event: event, translationEvent: translationEvent, text: text)
+            }
+        } else {
+            if Self.suppressComposingControl(event.characters, composing: composing) { return }
+            _ = keyAction(action, event: event, translationEvent: translationEvent,
+                          text: Self.ghosttyCharacters(translationEvent), composing: composing)
+        }
+    }
+
+    override func keyUp(with event: NSEvent) {
+        _ = keyAction(GHOSTTY_ACTION_RELEASE, event: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, focused, let surface else { return false }
+
+        // Ghostty bindings (Cmd+C/V/Q/W, Cmd +/- ...) are handled by libghostty itself.
+        var kev = Self.keyEvent(event, GHOSTTY_ACTION_PRESS)
+        var flags = ghostty_binding_flags_e(0)
+        let isBinding = (event.characters ?? "").withCString { ptr in
+            kev.text = ptr
+            return ghostty_surface_key_is_binding(surface, kev, &flags)
+        }
+        if isBinding {
+            keyDown(with: event)
+            return true
+        }
+
+        let equivalent: String
+        switch event.charactersIgnoringModifiers {
+        case "\r":
+            if !event.modifierFlags.contains(.control) { return false }
+            equivalent = "\r"
+        case "/":
+            if !event.modifierFlags.contains(.control) ||
+                !event.modifierFlags.isDisjoint(with: [.shift, .command, .option]) { return false }
+            equivalent = "_"
+        default:
+            if event.timestamp == 0 { return false }
+            if !event.modifierFlags.contains(.command) && !event.modifierFlags.contains(.control) {
+                lastPerformKeyEvent = nil
+                return false
+            }
+            if let last = lastPerformKeyEvent {
+                lastPerformKeyEvent = nil
+                if last == event.timestamp {
+                    equivalent = event.characters ?? ""
+                    break
+                }
+            }
+            lastPerformKeyEvent = event.timestamp
+            return false
+        }
+
+        guard let finalEvent = NSEvent.keyEvent(
+            with: .keyDown, location: event.locationInWindow, modifierFlags: event.modifierFlags,
+            timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
+            characters: equivalent, charactersIgnoringModifiers: equivalent,
+            isARepeat: event.isARepeat, keyCode: event.keyCode) else { return false }
+        keyDown(with: finalEvent)
+        return true
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        let mod: UInt32
+        switch event.keyCode {
+        case 0x39: mod = GHOSTTY_MODS_CAPS.rawValue
+        case 0x38, 0x3C: mod = GHOSTTY_MODS_SHIFT.rawValue
+        case 0x3B, 0x3E: mod = GHOSTTY_MODS_CTRL.rawValue
+        case 0x3A, 0x3D: mod = GHOSTTY_MODS_ALT.rawValue
+        case 0x37, 0x36: mod = GHOSTTY_MODS_SUPER.rawValue
+        default: return
+        }
+        // Shift toggles Chinese/English in pinyin IMEs; never forward mods mid-composition.
+        if hasMarkedText() { return }
+
+        let mods = Self.mods(event.modifierFlags)
+        var action = GHOSTTY_ACTION_RELEASE
+        if mods.rawValue & mod != 0 {
+            let raw = event.modifierFlags.rawValue
+            let sidePressed: Bool
+            switch event.keyCode {
+            case 0x3C: sidePressed = raw & UInt(NX_DEVICERSHIFTKEYMASK) != 0
+            case 0x3E: sidePressed = raw & UInt(NX_DEVICERCTLKEYMASK) != 0
+            case 0x3D: sidePressed = raw & UInt(NX_DEVICERALTKEYMASK) != 0
+            case 0x36: sidePressed = raw & UInt(NX_DEVICERCMDKEYMASK) != 0
+            default: sidePressed = true
+            }
+            if sidePressed { action = GHOSTTY_ACTION_PRESS }
+        }
+        _ = keyAction(action, event: event)
+    }
+
+    private func keyAction(
+        _ action: ghostty_input_action_e,
+        event: NSEvent,
+        translationEvent: NSEvent? = nil,
+        text: String? = nil,
+        composing: Bool = false
+    ) -> Bool {
+        guard let surface else { return false }
+        var kev = Self.keyEvent(event, action, translationMods: translationEvent?.modifierFlags)
+        kev.composing = composing
+        if let text = Self.keyEventText(text) {
+            return text.withCString { ptr in
+                kev.text = ptr
+                return ghostty_surface_key(surface, kev)
+            }
+        }
+        return ghostty_surface_key(surface, kev)
+    }
+
+    private func shouldReplayCommittedPreeditKey(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 0x7D, 0x7C, 0x7E: return true // down, right, up
+        case 0x7B: return !event.modifierFlags.isDisjoint(with: [.shift, .control, .option, .command]) // left
+        default: return false
+        }
+    }
+
+    /// Text committed by the IME, sent as a key event with no physical key.
+    private func committedTextAction(_ action: ghostty_input_action_e, text: String) -> Bool {
+        guard let surface else { return false }
+        var kev = ghostty_input_key_s()
+        kev.action = action
+        kev.keycode = 0
+        kev.composing = false
+        kev.mods = GHOSTTY_MODS_NONE
+        kev.consumed_mods = GHOSTTY_MODS_NONE
+        kev.unshifted_codepoint = 0
+        return text.withCString { ptr in
+            kev.text = ptr
+            return ghostty_surface_key(surface, kev)
+        }
+    }
+
+    private func syncPreedit(clearIfNeeded: Bool = true) {
+        guard let surface else { return }
+        if markedText.length > 0 {
+            let str = markedText.string
+            let len = str.utf8CString.count
+            if len > 0 {
+                str.withCString { ghostty_surface_preedit(surface, $0, UInt(len - 1)) }
+            }
+        } else if clearIfNeeded {
+            ghostty_surface_preedit(surface, nil, 0)
+        }
+    }
+
+    // MARK: NSTextInputClient
+
+    func hasMarkedText() -> Bool { markedText.length > 0 }
+
+    func markedRange() -> NSRange {
+        markedText.length > 0 ? NSRange(location: 0, length: markedText.length) : NSRange()
+    }
+
+    func selectedRange() -> NSRange {
+        guard let surface else { return NSRange() }
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_selection(surface, &text) else { return NSRange() }
+        defer { ghostty_surface_free_text(surface, &text) }
+        return NSRange(location: Int(text.offset_start), length: Int(text.offset_len))
+    }
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        switch string {
+        case let v as NSAttributedString: markedText = NSMutableAttributedString(attributedString: v)
+        case let v as String: markedText = NSMutableAttributedString(string: v)
+        default: return
+        }
+        // Outside keyDown (e.g. layout switch mid-composition) update immediately.
+        if keyTextAccumulator == nil { syncPreedit() }
+    }
+
+    func unmarkText() {
+        if markedText.length > 0 {
+            markedText.mutableString.setString("")
+            syncPreedit()
+        }
+    }
+
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        nil
+    }
+
+    func characterIndex(for point: NSPoint) -> Int { 0 }
+
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard let surface else { return NSRect(origin: frame.origin, size: .zero) }
+        var x: Double = 0, y: Double = 0
+        var width: Double = cellSize.width, height: Double = cellSize.height
+        ghostty_surface_ime_point(surface, &x, &y, &width, &height)
+        if range.length == 0, width > 0 {
+            width = 0
+            x += cellSize.width * Double(range.location + range.length)
+        }
+        // Ghostty's origin is top-left; AppKit's is bottom-left.
+        let viewRect = NSRect(x: x, y: frame.size.height - y, width: width, height: max(height, cellSize.height))
+        let winRect = convert(viewRect, to: nil)
+        guard let window else { return winRect }
+        return window.convertToScreen(winRect)
+    }
+
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        guard NSApp.currentEvent != nil else { return }
+        var chars = ""
+        switch string {
+        case let v as NSAttributedString:
+            chars = v.string
+        case let v as NSString:
+            if v.length == 1, UTF16.isLeadSurrogate(v.character(at: 0)) {
+                leadSurrogate = v.character(at: 0)
+                chars = ""
+            } else if v.length == 1, UTF16.isTrailSurrogate(v.character(at: 0)) {
+                if let lead = leadSurrogate { chars = String(decoding: [lead, v.character(at: 0)], as: UTF16.self) }
+                leadSurrogate = nil
+            } else {
+                chars = v as String
+                leadSurrogate = nil
+            }
+        default:
+            return
+        }
+
+        unmarkText()
+
+        if var acc = keyTextAccumulator {
+            acc.append(chars)
+            keyTextAccumulator = acc
+            return
+        }
+        // Outside keyDown (candidate clicked with the mouse, emoji picker): typed input,
+        // never a paste.
+        if !chars.isEmpty { _ = committedTextAction(GHOSTTY_ACTION_PRESS, text: chars) }
+    }
+
+    /// Swallow unhandled commands (no NSBeep); re-dispatch Cmd/Ctrl keys we deferred.
+    override func doCommand(by selector: Selector) {
+        if let last = lastPerformKeyEvent, let current = NSApp.currentEvent, last == current.timestamp {
+            NSApp.sendEvent(current)
+        }
+    }
+
+    // MARK: Menu actions
+
+    @objc func copy(_ sender: Any?) { binding("copy_to_clipboard") }
+    @objc func paste(_ sender: Any?) { binding("paste_from_clipboard") }
+    @objc override func selectAll(_ sender: Any?) { binding("select_all") }
+
+    private func binding(_ name: String) {
+        guard let surface else { return }
+        _ = name.withCString { ghostty_surface_binding_action(surface, $0, UInt(name.utf8.count)) }
+    }
+
+    // MARK: Helpers (ported)
+
+    static func mods(_ flags: NSEvent.ModifierFlags) -> ghostty_input_mods_e {
+        var m: UInt32 = GHOSTTY_MODS_NONE.rawValue
+        if flags.contains(.shift) { m |= GHOSTTY_MODS_SHIFT.rawValue }
+        if flags.contains(.control) { m |= GHOSTTY_MODS_CTRL.rawValue }
+        if flags.contains(.option) { m |= GHOSTTY_MODS_ALT.rawValue }
+        if flags.contains(.command) { m |= GHOSTTY_MODS_SUPER.rawValue }
+        if flags.contains(.capsLock) { m |= GHOSTTY_MODS_CAPS.rawValue }
+        let raw = flags.rawValue
+        if raw & UInt(NX_DEVICERSHIFTKEYMASK) != 0 { m |= GHOSTTY_MODS_SHIFT_RIGHT.rawValue }
+        if raw & UInt(NX_DEVICERCTLKEYMASK) != 0 { m |= GHOSTTY_MODS_CTRL_RIGHT.rawValue }
+        if raw & UInt(NX_DEVICERALTKEYMASK) != 0 { m |= GHOSTTY_MODS_ALT_RIGHT.rawValue }
+        if raw & UInt(NX_DEVICERCMDKEYMASK) != 0 { m |= GHOSTTY_MODS_SUPER_RIGHT.rawValue }
+        return ghostty_input_mods_e(m)
+    }
+
+    static func flags(_ mods: ghostty_input_mods_e) -> NSEvent.ModifierFlags {
+        var f = NSEvent.ModifierFlags(rawValue: 0)
+        if mods.rawValue & GHOSTTY_MODS_SHIFT.rawValue != 0 { f.insert(.shift) }
+        if mods.rawValue & GHOSTTY_MODS_CTRL.rawValue != 0 { f.insert(.control) }
+        if mods.rawValue & GHOSTTY_MODS_ALT.rawValue != 0 { f.insert(.option) }
+        if mods.rawValue & GHOSTTY_MODS_SUPER.rawValue != 0 { f.insert(.command) }
+        return f
+    }
+
+    static func keyEvent(
+        _ event: NSEvent, _ action: ghostty_input_action_e, translationMods: NSEvent.ModifierFlags? = nil
+    ) -> ghostty_input_key_s {
+        var k = ghostty_input_key_s()
+        k.action = action
+        k.keycode = UInt32(event.keyCode)
+        k.text = nil
+        k.composing = false
+        k.mods = mods(event.modifierFlags)
+        // Heuristic from upstream: control and command never contribute to text translation.
+        k.consumed_mods = mods((translationMods ?? event.modifierFlags).subtracting([.control, .command]))
+        k.unshifted_codepoint = 0
+        if event.type == .keyDown || event.type == .keyUp,
+           let chars = event.characters(byApplyingModifiers: []),
+           let cp = chars.unicodeScalars.first {
+            k.unshifted_codepoint = cp.value
+        }
+        return k
+    }
+
+    static func ghosttyCharacters(_ event: NSEvent) -> String? {
+        guard let characters = event.characters else { return nil }
+        if characters.count == 1, let scalar = characters.unicodeScalars.first {
+            if scalar.value < 0x20 {
+                return event.characters(byApplyingModifiers: event.modifierFlags.subtracting(.control))
+            }
+            if scalar.value >= 0xF700 && scalar.value <= 0xF8FF { return nil }
+        }
+        return characters
+    }
+
+    /// nil for empty text or text starting with an ASCII control character; Ghostty encodes
+    /// those itself from the physical key.
+    static func keyEventText(_ s: String?) -> String? {
+        guard let s, let first = s.unicodeScalars.first else { return nil }
+        if first.value < 0x20 || first.value == 0x7F { return nil }
+        return s
+    }
+
+    static func suppressComposingControl(_ text: String?, composing: Bool) -> Bool {
+        guard composing, let text else { return false }
+        let scalars = text.unicodeScalars
+        guard let scalar = scalars.first, scalars.index(after: scalars.startIndex) == scalars.endIndex else { return false }
+        return scalar.value < 0x20
+    }
+
+    static var keyboardLayoutID: String? {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let ptr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
+        return Unmanaged<CFString>.fromOpaque(ptr).takeUnretainedValue() as String
+    }
+
+    static func button(_ n: Int) -> ghostty_input_mouse_button_e {
+        switch n {
+        case 0: return GHOSTTY_MOUSE_LEFT
+        case 1: return GHOSTTY_MOUSE_RIGHT
+        case 2: return GHOSTTY_MOUSE_MIDDLE
+        case 3: return GHOSTTY_MOUSE_EIGHT
+        case 4: return GHOSTTY_MOUSE_NINE
+        case 5: return GHOSTTY_MOUSE_SIX
+        case 6: return GHOSTTY_MOUSE_SEVEN
+        case 7: return GHOSTTY_MOUSE_FOUR
+        case 8: return GHOSTTY_MOUSE_FIVE
+        case 9: return GHOSTTY_MOUSE_TEN
+        case 10: return GHOSTTY_MOUSE_ELEVEN
+        default: return GHOSTTY_MOUSE_UNKNOWN
+        }
+    }
+
+    static func momentum(_ phase: NSEvent.Phase) -> UInt8 {
+        switch phase {
+        case .began: return 1
+        case .stationary: return 2
+        case .changed: return 3
+        case .ended: return 4
+        case .cancelled: return 5
+        case .mayBegin: return 6
+        default: return 0
+        }
+    }
+}

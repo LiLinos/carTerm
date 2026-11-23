@@ -27,3 +27,6 @@ Spikes/**/out/
 # Editors
 .vscode/
 .idea/
+
+# XcodeGen generated Info.plist
+Spikes/**/Generated/
