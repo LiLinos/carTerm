@@ -1,0 +1,4 @@
+# ~/.config/carterm/test-bashrc — S3 only. Used via `bash --rcfile`, so ~/.bashrc itself
+# is never modified: load the normal bashrc, then the OSC 7 snippet.
+[ -f ~/.bashrc ] && . ~/.bashrc
+. ~/.config/carterm/osc7.bash

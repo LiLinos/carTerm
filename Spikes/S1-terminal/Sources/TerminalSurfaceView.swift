@@ -30,7 +30,7 @@ final class TerminalSurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     override var acceptsFirstResponder: Bool { true }
 
-    init(app: ghostty_app_t, command: String) {
+    init(app: ghostty_app_t, command: String, initialInput: String? = nil) {
         // Non-zero initial frame so the layer has bounds before the first layout.
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
 
@@ -57,7 +57,11 @@ final class TerminalSurfaceView: NSView, @preconcurrency NSTextInputClient {
         // already points at self, which is fully initialised at this point.
         surface = command.withCString { cmd in
             cfg.command = cmd
-            return ghostty_surface_new(app, &cfg)
+            guard let initialInput else { return ghostty_surface_new(app, &cfg) }
+            return initialInput.withCString { input in
+                cfg.initial_input = input
+                return ghostty_surface_new(app, &cfg)
+            }
         }
         if surface == nil { EventLog.log("ERROR", "ghostty_surface_new failed") }
         EventLog.log("surface", "created command=\(command)")

@@ -1,0 +1,18 @@
+command list-clients: -F expects an argument
+== tmux 3.8  client features: 
+== set-titles: on  messages: 
+[06:55:33.727] STEP cd plain (pane 1)
+[06:55:34.958] STEP cd 中文 目录 (pane 1)
+[06:55:36.203] STEP split -h, new pane cd a%b
+[06:55:37.442] STEP   (pane 2) cd a%b
+[06:55:38.688] STEP select-pane -L (pane 1)
+[06:55:39.931] STEP select-pane -R (pane 2)
+[06:55:41.178] STEP new-window (cwd ~)
+[06:55:42.466] STEP   (window 2) cd sp ace
+[06:55:43.715] STEP previous-window
+[06:55:44.962] STEP next-window
+[06:55:46.208] STEP set-titles off
+[06:55:47.453] STEP   cd plain with titles off
+[06:55:48.757] STEP   previous-window (off)
+[06:55:49.999] STEP set-titles on
+[06:55:51.245] STEP   cd ~ with titles on

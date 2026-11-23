@@ -5,6 +5,8 @@ import AppKit
 /// Launch arguments (NSArgumentDomain):
 ///   -host <alias>        ssh alias (default: debian_NAS)
 ///   -remote "<command>"  optional remote command, e.g. "tmux new -A -s s1"
+///   -input "<text>"      typed into the terminal after start ("\n" = Enter)
+///   -log <path>          event log file
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
@@ -21,7 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let command = UserDefaults.standard.string(forKey: "cmd")
             ?? SSHCommand.terminal(host: host, remoteCommand: remote)
 
-        let view = TerminalSurfaceView(app: app, command: command)
+        // -input "<text>": typed into the pty after start (S3 automation); "\n" = Enter.
+        let input = UserDefaults.standard.string(forKey: "input")?
+            .replacingOccurrences(of: "\\n", with: "\n")
+        let view = TerminalSurfaceView(app: app, command: command, initialInput: input)
         view.autoresizingMask = [.width, .height]
         surfaceView = view
 

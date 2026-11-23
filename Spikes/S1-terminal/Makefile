@@ -1,5 +1,6 @@
 HOST ?= debian_NAS
 REMOTE ?=
+INPUT ?=
 DERIVED := $(CURDIR)/out/DerivedData
 APP := $(DERIVED)/Build/Products/Debug/S1Terminal.app
 LOG := $(HOME)/Library/Logs/carTerm/S1-events.log
@@ -18,7 +19,7 @@ build: project
 run: build stop
 	@mkdir -p "$(dir $(LOG))"
 	@echo "events -> $(LOG)"
-	@open -n "$(APP)" --args -log "$(LOG)" -host "$(HOST)" $(if $(REMOTE),-remote "$(REMOTE)")
+	@open -n "$(APP)" --args -log "$(LOG)" -host "$(HOST)" $(if $(REMOTE),-remote "$(REMOTE)") $(if $(INPUT),-input "$(INPUT)")
 
 stop:
 	@pkill -x S1Terminal || true

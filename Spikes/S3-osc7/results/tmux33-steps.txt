@@ -1,0 +1,17 @@
+== tmux 3.3a  client features: /dev/pts/0: s3 [119x35 xterm-256color] (attached,focused,UTF-8)
+== set-titles: on  messages: 
+[06:54:48.129] STEP cd plain (pane 1)
+[06:54:49.365] STEP cd 中文 目录 (pane 1)
+[06:54:50.615] STEP split -h, new pane cd a%b
+[06:54:51.859] STEP   (pane 2) cd a%b
+[06:54:53.185] STEP select-pane -L (pane 1)
+[06:54:54.433] STEP select-pane -R (pane 2)
+[06:54:55.678] STEP new-window (cwd ~)
+[06:54:56.918] STEP   (window 2) cd sp ace
+[06:54:58.170] STEP previous-window
+[06:54:59.478] STEP next-window
+[06:55:00.722] STEP set-titles off
+[06:55:01.957] STEP   cd plain with titles off
+[06:55:03.203] STEP   previous-window (off)
+[06:55:04.451] STEP set-titles on
+[06:55:05.767] STEP   cd ~ with titles on

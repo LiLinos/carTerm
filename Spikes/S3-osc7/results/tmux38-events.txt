@@ -1,0 +1,16 @@
+[06:55:29.818] PWD 
+[06:55:29.856] PWD /home/linos
+[06:55:33.749] PWD /tmp/carterm-s3/plain
+[06:55:34.993] PWD /tmp/carterm-s3/中文 目录
+[06:55:36.231] PWD 
+[06:55:36.243] PWD /home/linos
+[06:55:37.475] PWD /tmp/carterm-s3/a%b
+[06:55:38.719] PWD /tmp/carterm-s3/中文 目录
+[06:55:39.964] PWD /tmp/carterm-s3/a%b
+[06:55:41.256] PWD 
+[06:55:41.264] PWD /home/linos
+[06:55:42.501] PWD /tmp/carterm-s3/sp ace
+[06:55:43.750] PWD /tmp/carterm-s3/a%b
+[06:55:44.998] PWD /tmp/carterm-s3/sp ace
+[06:55:50.033] PWD /tmp/carterm-s3/a%b
+[06:55:51.276] PWD /home/linos
