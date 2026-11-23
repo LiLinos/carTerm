@@ -363,12 +363,17 @@ public final class TerminalEngine {
 
             let text = reps.first(where: { $0.0.hasPrefix("text/plain") })
                 .flatMap { String(data: $0.1, encoding: .utf8) } ?? ""
-            let alert = NSAlert()
-            alert.messageText = request == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
-                ? "远端程序请求读取剪贴板" : "确认剪贴板操作"
-            alert.informativeText = String(text.prefix(500))
-            alert.addButton(withTitle: "允许")
-            alert.addButton(withTitle: "拒绝")
+            let alert = request == GHOSTTY_CLIPBOARD_REQUEST_PASTE
+                ? pasteAlert(text)
+                : {
+                    let a = NSAlert()
+                    a.messageText = request == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
+                        ? "远端程序请求读取剪贴板" : "确认剪贴板操作"
+                    a.informativeText = String(text.prefix(500))
+                    a.addButton(withTitle: "允许")
+                    a.addButton(withTitle: "拒绝")
+                    return a
+                }()
             let finish: (NSApplication.ModalResponse) -> Void = { resp in
                 if resp == .alertFirstButtonReturn {
                     complete(surface, contents: reps, available: avail, state: state, confirmed: true)
@@ -379,6 +384,29 @@ public final class TerminalEngine {
             if let w = view.window { alert.beginSheetModal(for: w, completionHandler: finish) }
             else { finish(alert.runModal()) }
         }
+    }
+
+    /// Multi-line paste confirmation (technical-design.md §4.4): line count and a preview.
+    private static func pasteAlert(_ text: String) -> NSAlert {
+        var lines = text.components(separatedBy: .newlines)
+        if lines.last == "" { lines.removeLast() }
+        let a = NSAlert()
+        a.messageText = "粘贴 \(lines.count) 行文本？"
+        a.informativeText = "文本中的换行可能会被当作回车，逐行直接执行。"
+        let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 440, height: 10))
+        preview.string = String(text.prefix(4000))
+        preview.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        preview.isEditable = false
+        preview.textContainerInset = NSSize(width: 4, height: 4)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 440, height: min(180, CGFloat(lines.count) * 15 + 12)))
+        scroll.documentView = preview
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        preview.autoresizingMask = [.width]
+        a.accessoryView = scroll
+        a.addButton(withTitle: "粘贴")
+        a.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        return a
     }
 
     private static func complete(

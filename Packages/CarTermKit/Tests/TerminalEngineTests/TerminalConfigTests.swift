@@ -37,4 +37,14 @@ import Testing
         #expect(Set(TerminalTheme.builtIn.map(\.id)).count == TerminalTheme.builtIn.count)
         #expect(TerminalTheme.named("nope") == .defaultDark)
     }
+
+    @Test func pasteProtectionModes() {
+        func lines(_ m: TerminalConfig.PasteProtection) -> [String] {
+            TerminalConfig(pasteProtection: m).render().split(separator: "\n").map(String.init)
+                .filter { $0.hasPrefix("clipboard-paste") }
+        }
+        #expect(lines(.unsafe) == ["clipboard-paste-protection = true", "clipboard-paste-bracketed-safe = true"])
+        #expect(lines(.multiline) == ["clipboard-paste-protection = true", "clipboard-paste-bracketed-safe = false"])
+        #expect(lines(.off) == ["clipboard-paste-protection = false", "clipboard-paste-bracketed-safe = true"])
+    }
 }

@@ -49,7 +49,8 @@ final class AppContext {
             theme: TerminalTheme.named(p.themeID),
             optionAsAlt: TerminalConfig.OptionAsAlt(rawValue: p.optionAsAlt) ?? .off,
             copyOnSelect: p.copyOnSelect,
-            rightClickPaste: p.rightClickPaste)
+            rightClickPaste: p.rightClickPaste,
+            pasteProtection: TerminalConfig.PasteProtection(rawValue: p.pasteProtection) ?? .unsafe)
     }
 
     func updatePreferences(_ p: AppPreferences) {

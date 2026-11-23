@@ -22,6 +22,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     /// Open a local shell tab when a window opens (author: a terminal should work locally
     /// out of the box).
     public var openLocalOnLaunch: Bool = true
+    /// `unsafe`, `multiline` or `off` (TerminalConfig.PasteProtection).
+    public var pasteProtection: String = "unsafe"
 
     public init() {}
 
@@ -39,6 +41,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
         separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
         openLocalOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .openLocalOnLaunch) ?? d.openLocalOnLaunch
+        pasteProtection = try c.decodeIfPresent(String.self, forKey: .pasteProtection) ?? d.pasteProtection
     }
 }
 

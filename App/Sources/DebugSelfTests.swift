@@ -349,4 +349,67 @@ extension MainWindowController {
         log("done")
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest paste` (local tab): the multi-line paste confirmation per mode
+    /// (technical-design.md §4.4). Applies each mode to libghostty without saving it, and
+    /// restores the clipboard afterwards.
+    func selfTestPaste() async {
+        func log(_ s: String) { appLog.info("SELFTEST paste: \(s, privacy: .public)") }
+        guard let a = centerForTests.active, a.isLocal, let window else { log("needs the launch local tab"); return }
+        let pb = NSPasteboard.general
+        let saved: [[NSPasteboard.PasteboardType: Data]] = (pb.pasteboardItems ?? []).map { item in
+            var d: [NSPasteboard.PasteboardType: Data] = [:]
+            for t in item.types { d[t] = item.data(forType: t) }
+            return d
+        }
+        let prefs = AppContext.shared.settings.preferences
+        defer {
+            TerminalEngine.shared.apply(config: AppContext.shared.terminalConfig(prefs))
+            pb.clearContents()
+            pb.writeObjects(saved.map { d in
+                let item = NSPasteboardItem()
+                for (t, v) in d { item.setData(v, forType: t) }
+                return item
+            })
+        }
+        let marker = NSTemporaryDirectory() + "carterm-paste-\(UUID().uuidString)"
+        let text = "touch \(marker)\necho second-line\n"
+        let fm = FileManager.default
+
+        func run(_ mode: String, answer: NSApplication.ModalResponse?) async {
+            var p = prefs
+            p.pasteProtection = mode
+            TerminalEngine.shared.apply(config: AppContext.shared.terminalConfig(p))
+            pb.clearContents()
+            pb.setString(text, forType: .string)
+            a.focus()
+            a.runBinding("paste_from_clipboard")
+            try? await Task.sleep(for: .milliseconds(600))
+            let sheet = window.attachedSheet
+            let title = sheet.flatMap { s in
+                (s.contentView?.subviews ?? []).compactMap { ($0 as? NSTextField)?.stringValue }.first { $0.hasPrefix("粘贴") }
+            }
+            if let sheet { window.endSheet(sheet, returnCode: answer ?? .alertSecondButtonReturn) }
+            try? await Task.sleep(for: .milliseconds(400))
+            _ = a.typeInTerminal("", pressReturn: true)   // run whatever reached the prompt
+            try? await Task.sleep(for: .seconds(1))
+            let ran = fm.fileExists(atPath: marker)
+            try? fm.removeItem(atPath: marker)
+            let choice = answer == .alertFirstButtonReturn ? "粘贴" : answer == nil ? "-" : "取消"
+            log("mode=\(mode) asked=\(sheet != nil) title=\(title ?? "-") answer=\(choice) commandRan=\(ran)")
+        }
+        await run("multiline", answer: .alertSecondButtonReturn)
+        await run("multiline", answer: .alertFirstButtonReturn)
+        await run("unsafe", answer: nil)
+        await run("off", answer: nil)
+        // /bin/sh has no bracketed paste: the default mode must ask there.
+        _ = a.typeInTerminal("/bin/sh")
+        try? await Task.sleep(for: .seconds(1))
+        await run("unsafe", answer: .alertSecondButtonReturn)
+        _ = a.typeInTerminal("exit")
+        log("done")
+    }
+}
+
 #endif

@@ -58,6 +58,10 @@ final class PreferencesWindowController: NSWindowController {
     private let sizeStepper = NSStepper()
     private let themePopup = NSPopUpButton()
     private let optionPopup = NSPopUpButton()
+    private let pastePopup = NSPopUpButton()
+    static let pasteChoices: [(TerminalConfig.PasteProtection, String)] = [
+        (.unsafe, "可能直接执行时（推荐）"), (.multiline, "总是"), (.off, "从不"),
+    ]
     private let closeOnExit = NSButton(checkboxWithTitle: "ssh 正常退出（exit）时自动关闭标签页", target: nil, action: nil)
     private let copyOnSelect = NSButton(checkboxWithTitle: "选中文字即复制到剪贴板", target: nil, action: nil)
     private let rightClickPaste = NSButton(checkboxWithTitle: "右键粘贴", target: nil, action: nil)
@@ -97,8 +101,10 @@ final class PreferencesWindowController: NSWindowController {
 
         for t in TerminalTheme.builtIn { themePopup.addItem(withTitle: t.name) }
         for (_, title) in Self.optionChoices { optionPopup.addItem(withTitle: title) }
+        for (_, title) in Self.pasteChoices { pastePopup.addItem(withTitle: title) }
+        pastePopup.toolTip = "“可能直接执行时”：文本含换行、且当前程序没有开启 bracketed paste（换行会被当作回车直接执行）时询问。"
 
-        for c in [fontPopup, themePopup, optionPopup] as [NSControl] { c.target = self; c.action = #selector(changed) }
+        for c in [fontPopup, themePopup, optionPopup, pastePopup] as [NSControl] { c.target = self; c.action = #selector(changed) }
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
         for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal] { b.target = self; b.action = #selector(changed) }
@@ -110,6 +116,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: "Option 键："), optionPopup],
             [NSTextField(labelWithString: "鼠标："), copyOnSelect],
             [NSGridCell.emptyContentView, rightClickPaste],
+            [NSTextField(labelWithString: "粘贴多行文本前确认："), pastePopup],
             [NSTextField(labelWithString: "标签页："), closeOnExit],
             [NSGridCell.emptyContentView, confirmClose],
             [NSGridCell.emptyContentView, openLocal],
@@ -139,6 +146,7 @@ final class PreferencesWindowController: NSWindowController {
         closeOnExit.state = p.closeTabOnCleanExit ? .on : .off
         copyOnSelect.state = p.copyOnSelect ? .on : .off
         rightClickPaste.state = p.rightClickPaste ? .on : .off
+        pastePopup.selectItem(at: Self.pasteChoices.firstIndex { $0.0.rawValue == p.pasteProtection } ?? 0)
         confirmClose.state = p.confirmCloseRunning ? .on : .off
         openLocal.state = p.openLocalOnLaunch ? .on : .off
         separateTransfers.state = p.separateTransferConnection ? .on : .off
@@ -156,6 +164,7 @@ final class PreferencesWindowController: NSWindowController {
         p.closeTabOnCleanExit = closeOnExit.state == .on
         p.copyOnSelect = copyOnSelect.state == .on
         p.rightClickPaste = rightClickPaste.state == .on
+        p.pasteProtection = Self.pasteChoices[max(0, pastePopup.indexOfSelectedItem)].0.rawValue
         p.confirmCloseRunning = confirmClose.state == .on
         p.openLocalOnLaunch = openLocal.state == .on
         p.separateTransferConnection = separateTransfers.state == .on

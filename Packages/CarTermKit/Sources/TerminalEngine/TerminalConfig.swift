@@ -9,6 +9,15 @@ public struct TerminalConfig: Equatable, Sendable {
         case right
     }
 
+    /// When pasting multi-line text asks first (technical-design.md §4.4).
+    public enum PasteProtection: String, CaseIterable, Sendable {
+        /// Only when the newlines would run as commands (no bracketed paste). libghostty's default.
+        case unsafe
+        /// Whenever the text contains a newline.
+        case multiline
+        case off
+    }
+
     /// nil = libghostty's built-in default (JetBrains Mono).
     public var fontFamily: String?
     public var fontSize: Double
@@ -18,15 +27,18 @@ public struct TerminalConfig: Equatable, Sendable {
     public var copyOnSelect: Bool
     /// Right click pastes (otherwise libghostty's selection behaviour, no menu).
     public var rightClickPaste: Bool
+    public var pasteProtection: PasteProtection
 
     public init(fontFamily: String? = nil, fontSize: Double = 13, theme: TerminalTheme = .defaultDark,
-                optionAsAlt: OptionAsAlt = .off, copyOnSelect: Bool = true, rightClickPaste: Bool = true) {
+                optionAsAlt: OptionAsAlt = .off, copyOnSelect: Bool = true, rightClickPaste: Bool = true,
+                pasteProtection: PasteProtection = .unsafe) {
         self.fontFamily = fontFamily
         self.fontSize = fontSize
         self.theme = theme
         self.optionAsAlt = optionAsAlt
         self.copyOnSelect = copyOnSelect
         self.rightClickPaste = rightClickPaste
+        self.pasteProtection = pasteProtection
     }
 
     /// The config file contents. Fixed lines come first; user settings follow.
@@ -48,6 +60,8 @@ public struct TerminalConfig: Equatable, Sendable {
         // ghostty 1.4: `clipboard` = system clipboard only (no selection clipboard on macOS).
         lines.append("copy-on-select = \(copyOnSelect ? "clipboard" : "false")")
         lines.append("right-click-action = \(rightClickPaste ? "paste" : "ignore")")
+        lines.append("clipboard-paste-protection = \(pasteProtection != .off)")
+        lines.append("clipboard-paste-bracketed-safe = \(pasteProtection != .multiline)")
         lines += theme.configLines
         return lines.joined(separator: "\n") + "\n"
     }
