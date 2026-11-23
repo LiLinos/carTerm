@@ -31,11 +31,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if UserDefaults.standard.bool(forKey: "diag") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { self.diagnoseLayout() }
+            }
+        }
         // Debug aid: `-snapshot <png> [-snapshotDelay s]` renders the window's content.
         if let path = UserDefaults.standard.string(forKey: "snapshot") {
             let delay = UserDefaults.standard.double(forKey: "snapshotDelay")
             DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 2)) {
                 MainActor.assumeIsolated { Self.snapshot(to: path) }
+            }
+        }
+    }
+
+    /// Debug aid (`-diag`): zoom the window and log what limits its size.
+    func diagnoseLayout() {
+        guard let w = windows.last?.window, let screen = w.screen else { return }
+        func dump(_ tag: String) {
+            let split = w.contentView?.subviews.first as? NSSplitView
+            let widths = split?.subviews.map { Int($0.frame.width) } ?? []
+            appLog.info("DIAG \(tag, privacy: .public): frame=\(NSStringFromRect(w.frame), privacy: .public) visible=\(NSStringFromRect(screen.visibleFrame), privacy: .public) contentMax=\(NSStringFromSize(w.contentMaxSize), privacy: .public) maxSize=\(NSStringFromSize(w.maxSize), privacy: .public) panes=\(widths, privacy: .public)")
+        }
+        dump("before")
+        w.zoom(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            MainActor.assumeIsolated {
+                dump("zoomed")
+                if let cv = w.contentView {
+                    let fit = cv.fittingSize
+                    appLog.info("DIAG fitting=\(NSStringFromSize(fit), privacy: .public)")
+                }
             }
         }
     }

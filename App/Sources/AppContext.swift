@@ -27,6 +27,13 @@ final class AppContext {
             controlPath = ControlPath.pattern(inDirectory: ControlPath.directory(home: NSHomeDirectory(), uid: getuid()))
         }
         registry = HostRegistry(controlPath: controlPath)
+        // Layout state saved by earlier builds (old window, and pane widths saved while the
+        // tab strip was squeezing the centre column).
+        for key in ["NSSplitView Subview Frames CarTermSplit", "NSWindow Frame CarTermMainWindow",
+                    "NSSplitView Subview Frames CarTermPanes", "NSSplitView Subview Frames CarTermPanes2",
+                    "sidebarCollapsed", "filesCollapsed"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         // Exit-status files from a previous run (a closing tab's wrapper may write late).
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory
             .appendingPathComponent("carTerm-exit", isDirectory: true))

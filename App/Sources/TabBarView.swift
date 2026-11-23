@@ -20,7 +20,6 @@ final class TabBarView: SolidView {
     private(set) var items: [Item] = []
     private(set) var selected: UUID?
     private var tabViews: [TabView] = []
-    private let stack = NSStackView()
     private let plus: NSButton
 
     override init(frame: NSRect) {
@@ -29,21 +28,15 @@ final class TabBarView: SolidView {
         color = { $0.chrome }
         plus.target = self
         plus.action = #selector(newTab)
-        stack.spacing = 0
-        stack.distribution = .fillProportionally
+        // Tabs are laid out by frame in layout(): width constraints tied to the bar's width
+        // pulled the whole centre column down to its minimum (and capped window zoom).
+        plus.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(plus)
         let bottom = SeparatorLine(vertical: false)
-        for v in [stack, plus, bottom] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(v)
-        }
+        bottom.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(bottom)
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 30),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
-            plus.leadingAnchor.constraint(equalTo: stack.trailingAnchor, constant: 4),
-            plus.centerYAnchor.constraint(equalTo: centerYAnchor),
-            plus.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
             bottom.leadingAnchor.constraint(equalTo: leadingAnchor),
             bottom.trailingAnchor.constraint(equalTo: trailingAnchor),
             bottom.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -61,20 +54,27 @@ final class TabBarView: SolidView {
                 v.onSelect = { [weak self] id in self?.onSelect?(id) }
                 v.onClose = { [weak self] id in self?.onClose?(id) }
                 v.onDragEnded = { [weak self] id, x in self?.dragEnded(id, atX: x) }
-                stack.addArrangedSubview(v)
+                addSubview(v)
                 return v
             }
-            // Equal widths, capped like a browser tab strip.
-            for v in tabViews {
-                let w = v.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 1 / CGFloat(max(new.count, 1)), constant: -32 / CGFloat(max(new.count, 1)))
-                w.priority = .defaultHigh
-                w.isActive = true
-                v.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
-                v.widthAnchor.constraint(greaterThanOrEqualToConstant: 70).isActive = true
-            }
+            needsLayout = true
         }
         items = new
         for (v, item) in zip(tabViews, new) { v.configure(item, selected: item.id == sel) }
+    }
+
+    /// Equal-width tabs (70…220 pt) like a browser strip, then the "+" button.
+    override func layout() {
+        super.layout()
+        let plusWidth: CGFloat = 30
+        let n = CGFloat(max(tabViews.count, 1))
+        let w = floor(min(220, max(70, (bounds.width - plusWidth) / n)))
+        var x: CGFloat = 0
+        for v in tabViews {
+            v.frame = NSRect(x: x, y: 1, width: w, height: bounds.height - 1)
+            x += w
+        }
+        plus.frame = NSRect(x: min(x + 4, bounds.width - 26), y: (bounds.height - 20) / 2, width: 22, height: 20)
     }
 
     override func paletteChanged() {

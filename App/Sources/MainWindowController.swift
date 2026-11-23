@@ -8,31 +8,28 @@ import TerminalEngine
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
 
-    private let split = NSSplitViewController()
+    private let root = NSViewController()
+    private let split = ThinSplitView()
     private let files = RemoteFilesViewController()
     private let center = CenterViewController()
     private let sessions = SessionsPanelViewController()
-    private var filesItem: NSSplitViewItem!
-    private var sessionsItem: NSSplitViewItem!
     private var paletteObserver: NSObjectProtocol?
 
-    var currentTarget: SSHTarget? { center.active?.target }
-    private var initialWidths: [NSLayoutConstraint] = []
-
-    override func showWindow(_ sender: Any?) {
-        super.showWindow(sender)
-        guard !initialWidths.isEmpty else { return }
-        window?.layoutIfNeeded()
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                self?.initialWidths.forEach { $0.isActive = false }
-                self?.initialWidths = []
-            }
-        }
+    /// Side panel widths, kept fixed while the window resizes; the terminal takes the rest.
+    private var filesWidth: CGFloat
+    private var sessionsWidth: CGFloat
+    private enum Limits {
+        static let files: ClosedRange<CGFloat> = 200...640
+        static let sessions: ClosedRange<CGFloat> = 160...440
+        static let center: CGFloat = 360
     }
 
+    var currentTarget: SSHTarget? { center.active?.target }
 
     init() {
+        let d = UserDefaults.standard
+        filesWidth = d.double(forKey: "filesPanelWidth") > 0 ? d.double(forKey: "filesPanelWidth") : 270
+        sessionsWidth = d.double(forKey: "sessionsPanelWidth") > 0 ? d.double(forKey: "sessionsPanelWidth") : 240
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1360, height: 820),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -45,38 +42,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.minSize = NSSize(width: 640, height: 360)
         super.init(window: window)
 
-        split.splitView = ThinSplitView()
-        split.splitView.isVertical = true
-        filesItem = NSSplitViewItem(viewController: files)
-        filesItem.canCollapse = true
-        filesItem.minimumThickness = 220
-        filesItem.maximumThickness = 640
-        filesItem.holdingPriority = .init(260)
-        let centerItem = NSSplitViewItem(viewController: center)
-        centerItem.minimumThickness = 360
-        sessionsItem = NSSplitViewItem(viewController: sessions)
-        sessionsItem.canCollapse = true
-        sessionsItem.minimumThickness = 170
-        sessionsItem.maximumThickness = 420
-        sessionsItem.holdingPriority = .init(260)
-        split.addSplitViewItem(filesItem)
-        split.addSplitViewItem(centerItem)
-        split.addSplitViewItem(sessionsItem)
-        // First run (no saved pane frames): side widths are enforced for the first layout,
-        // then relaxed so dividers can be dragged and the terminal absorbs window resizes.
-        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames CarTermPanes") == nil {
-            for (v, w) in [(files.view, CGFloat(270)), (sessions.view, CGFloat(240))] {
-                let c = v.widthAnchor.constraint(equalToConstant: w)
-                c.priority = .init(999)
-                c.isActive = true
-                initialWidths.append(c)
-            }
+        // A plain NSSplitView laid out by its delegate (below). NSSplitViewController sizes
+        // panes through internal wrapper views that ignore constraints on the pane views.
+        split.isVertical = true
+        split.delegate = self
+        let rootView = NSView()
+        split.frame = rootView.bounds
+        split.autoresizingMask = [.width, .height]
+        rootView.addSubview(split)
+        root.view = rootView
+        for vc in [files, center, sessions] as [NSViewController] {
+            root.addChild(vc)
+            vc.view.translatesAutoresizingMaskIntoConstraints = true
+            split.addSubview(vc.view)
         }
-        split.splitView.autosaveName = "CarTermPanes"
-        window.contentViewController = split
+        files.view.isHidden = d.bool(forKey: "filesPanelCollapsed")
+        sessions.view.isHidden = d.bool(forKey: "sessionsPanelCollapsed")
+        window.contentViewController = root
         window.setContentSize(NSSize(width: 1360, height: 820))
-        filesItem.isCollapsed = UserDefaults.standard.bool(forKey: "filesPanelCollapsed")
-        sessionsItem.isCollapsed = UserDefaults.standard.bool(forKey: "sessionsPanelCollapsed")
+        layoutPanes()
         window.delegate = self
 
         sessions.onConnect = { [weak self] t in self?.center.openTab(t) }
@@ -101,7 +85,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let p = Palette.current
         window?.appearance = p.appearance
         window?.backgroundColor = p.chrome
-        split.splitView.needsDisplay = true
+        split.needsDisplay = true
     }
 
     // MARK: Sessions
@@ -120,7 +104,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func showSessions() {
-        if sessionsItem.isCollapsed { setCollapsed(sessionsItem, false, key: "sessionsPanelCollapsed") }
+        if sessions.view.isHidden { setHidden(sessions.view, false, key: "sessionsPanelCollapsed") }
         sessions.focus()
     }
 
@@ -131,9 +115,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         SessionSettingsSheet.present(alias: alias, in: window) {}
     }
 
-    private func setCollapsed(_ item: NSSplitViewItem, _ collapsed: Bool, key: String) {
-        item.animator().isCollapsed = collapsed
-        UserDefaults.standard.set(collapsed, forKey: key)
+    private func setHidden(_ v: NSView, _ hidden: Bool, key: String) {
+        v.isHidden = hidden
+        UserDefaults.standard.set(hidden, forKey: key)
+        layoutPanes()
     }
 
     // MARK: Menu actions (responder chain)
@@ -152,11 +137,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func selectPreviousTab(_ sender: Any?) { center.goto(.previous) }
 
     @objc func toggleFilesPanel(_ sender: Any?) {
-        setCollapsed(filesItem, !filesItem.isCollapsed, key: "filesPanelCollapsed")
+        setHidden(files.view, !files.view.isHidden, key: "filesPanelCollapsed")
     }
 
     @objc func toggleSessionsPanel(_ sender: Any?) {
-        setCollapsed(sessionsItem, !sessionsItem.isCollapsed, key: "sessionsPanelCollapsed")
+        setHidden(sessions.view, !sessions.view.isHidden, key: "sessionsPanelCollapsed")
     }
 
     @objc func focusSessions(_ sender: Any?) { showSessions() }
@@ -176,6 +161,69 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         center.closeAll()
         onClose?()
+    }
+}
+
+// MARK: - Pane layout
+
+extension MainWindowController: NSSplitViewDelegate {
+    /// Side panels keep their widths; the terminal gets the rest. If the window is too narrow
+    /// for that, the side panels give way down to their minimums before the terminal does.
+    func layoutPanes() {
+        let total = split.bounds.width, h = split.bounds.height, d = split.dividerThickness
+        let showFiles = !files.view.isHidden, showSessions = !sessions.view.isHidden
+        var fw = showFiles ? filesWidth : 0
+        var sw = showSessions ? sessionsWidth : 0
+        let dividers = d * 2
+        var excess = fw + sw + dividers + Limits.center - total
+        if excess > 0 && showSessions {
+            let give = min(excess, sw - Limits.sessions.lowerBound); sw -= give; excess -= give
+        }
+        if excess > 0 && showFiles {
+            let give = min(excess, fw - Limits.files.lowerBound); fw -= give; excess -= give
+        }
+        let cw = max(0, total - fw - sw - dividers)
+        files.view.frame = NSRect(x: 0, y: 0, width: fw, height: h)
+        center.view.frame = NSRect(x: fw + d, y: 0, width: cw, height: h)
+        sessions.view.frame = NSRect(x: total - sw, y: 0, width: sw, height: h)
+    }
+
+    func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
+        layoutPanes()
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat {
+        i == 0 ? Limits.files.lowerBound : files.view.frame.maxX + splitView.dividerThickness + Limits.center
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat {
+        let total = splitView.bounds.width
+        if i == 0 {
+            let sw = sessions.view.isHidden ? 0 : sessions.view.frame.width
+            return min(Limits.files.upperBound, total - sw - 2 * splitView.dividerThickness - Limits.center)
+        }
+        return total - Limits.sessions.lowerBound - splitView.dividerThickness
+    }
+
+    func splitView(_ splitView: NSSplitView, shouldAdjustSizeOfSubview view: NSView) -> Bool {
+        view === center.view
+    }
+
+    /// A divider drag: remember the new widths.
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        // Only a real mouse drag counts: NSSplitView also posts this (with a divider index)
+        // while laying out, when panes may be temporarily squeezed.
+        guard notification.userInfo?["NSSplitViewDividerIndex"] != nil,
+              let type = NSApp.currentEvent?.type, type == .leftMouseDragged || type == .leftMouseUp
+        else { return }
+        if !files.view.isHidden && files.view.frame.width > 0 {
+            filesWidth = min(max(files.view.frame.width, Limits.files.lowerBound), Limits.files.upperBound)
+            UserDefaults.standard.set(Double(filesWidth), forKey: "filesPanelWidth")
+        }
+        if !sessions.view.isHidden && sessions.view.frame.width > 0 {
+            sessionsWidth = min(max(sessions.view.frame.width, Limits.sessions.lowerBound), Limits.sessions.upperBound)
+            UserDefaults.standard.set(Double(sessionsWidth), forKey: "sessionsPanelWidth")
+        }
     }
 }
 
