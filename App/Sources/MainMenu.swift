@@ -49,6 +49,13 @@ enum MainMenu {
         edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        // Per terminal (technical-design.md §4.6): the focused terminal's own search bar.
+        edit.addItem(withTitle: "查找…", action: #selector(SessionViewController.terminalFind(_:)), keyEquivalent: "f")
+        edit.addItem(withTitle: "查找下一个", action: #selector(SessionViewController.terminalFindNext(_:)), keyEquivalent: "g")
+        edit.addItem(withTitle: "查找上一个", action: #selector(SessionViewController.terminalFindPrevious(_:)), keyEquivalent: "g")
+            .keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(withTitle: "用所选内容查找", action: #selector(SessionViewController.terminalFindSelection(_:)), keyEquivalent: "e")
 
         let view = submenu(main, "显示")
         view.addItem(withTitle: "显示/隐藏文件面板", action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "f")

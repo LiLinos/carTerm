@@ -589,9 +589,10 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     @objc func paste(_ sender: Any?) { bindingAction("paste_from_clipboard") }
     @objc override func selectAll(_ sender: Any?) { bindingAction("select_all") }
 
-    func bindingAction(_ name: String) {
-        guard let surface else { return }
-        _ = name.withCString { ghostty_surface_binding_action(surface, $0, UInt(name.utf8.count)) }
+    @discardableResult
+    func bindingAction(_ name: String) -> Bool {
+        guard let surface else { return false }
+        return name.withCString { ghostty_surface_binding_action(surface, $0, UInt(name.utf8.count)) }
     }
 
     /// Types `text` as key input (like an IME commit), then optionally presses Return.

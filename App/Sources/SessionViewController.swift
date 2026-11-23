@@ -45,6 +45,8 @@ final class SessionViewController: NSViewController {
     private var observerID: UUID?
     private var exitStatusFile: String?
     private let bar = ReconnectBar()
+    /// This tab's own search (technical-design.md §4.6).
+    let search = TerminalSearch()
 
     init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) {
         self.target = target
@@ -93,6 +95,7 @@ final class SessionViewController: NSViewController {
             bar.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
+        search.install(in: v)
         bar.onReconnect = { [weak self] in self?.reconnect() }
         bar.onClose = { [weak self] in self?.onCloseTab?() }
     }
@@ -164,6 +167,7 @@ final class SessionViewController: NSViewController {
             tv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         s.isHidden = view.isHidden
+        search.attach(s)
         if !view.isHidden { s.focus() }
 
         eventsTask = Task { [weak self] in
@@ -225,6 +229,13 @@ final class SessionViewController: NSViewController {
     }
 
     func runBinding(_ action: String) { surface?.runBindingAction(action) }
+
+    // MARK: Search menu items (responder chain: the terminal or this tab's search field)
+
+    @objc func terminalFind(_ sender: Any?) { search.find() }
+    @objc func terminalFindSelection(_ sender: Any?) { search.findSelection() }
+    @objc func terminalFindNext(_ sender: Any?) { search.next() }
+    @objc func terminalFindPrevious(_ sender: Any?) { search.previous() }
 
     /// Zero-install follow: ask the server for this tab's directory; report it only when it
     /// changed, so browsing elsewhere in the files panel is not undone every second.
@@ -305,6 +316,8 @@ final class SessionViewController: NSViewController {
             onGotoTab?(t)
         case .secureInput:
             break
+        case .searchStarted, .searchEnded, .searchTotal, .searchSelected:
+            search.handle(event)
         }
     }
 

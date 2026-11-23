@@ -65,6 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTreeKeep(in: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "search" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSearch() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "panel" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPanel() } }

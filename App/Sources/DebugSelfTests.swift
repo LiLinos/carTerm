@@ -284,4 +284,69 @@ extension MainWindowController {
         log("removed \(out): \((try? await c.lstat(out)) == nil)")
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest search` (local tabs only): every terminal keeps its own search
+    /// (technical-design.md §4.6).
+    func selfTestSearch() async {
+        func log(_ s: String) { appLog.info("SELFTEST search: \(s, privacy: .public)") }
+        func wait(_ what: String, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<60 { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            log("timed out waiting for \(what)"); return false
+        }
+        let center = centerForTests
+        guard let a = center.active, a.isLocal else { log("needs the launch local tab"); return }
+        // Needles never appear in the typed command lines, only in the output.
+        _ = a.typeInTerminal("printf 'wom%s\\n' bat1 bat2 bat3")
+        try? await Task.sleep(for: .seconds(1))
+        a.terminalFind(nil)
+        a.search.setQueryForTests("wombat")
+        _ = await wait("tab A total") { a.search.total == 3 }
+        a.terminalFindNext(nil)
+        _ = await wait("tab A selection") { a.search.selected != nil }
+        log("tab A: open=\(a.search.isOpen) query=\(a.search.query) count=\(a.search.countTextForTests)")
+
+        let b = center.openTab(nil)
+        try? await Task.sleep(for: .seconds(1.5))
+        _ = b.typeInTerminal("printf 'kang%s\\n' aroo1 aroo2")
+        try? await Task.sleep(for: .seconds(1))
+        b.terminalFind(nil)
+        b.search.setQueryForTests("kangaroo")
+        _ = await wait("tab B total") { b.search.total == 2 }
+        log("tab B: open=\(b.search.isOpen) query=\(b.search.query) count=\(b.search.countTextForTests)")
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
+        log("tab A while hidden: open=\(a.search.isOpen) query=\(a.search.query) count=\(a.search.countTextForTests)")
+
+        center.select(a.id)
+        try? await Task.sleep(for: .milliseconds(300))
+        log("back on tab A: open=\(a.search.isOpen) barVisible=\(!a.search.bar.isHiddenOrHasHiddenAncestor) query=\(a.search.query) count=\(a.search.countTextForTests)")
+        a.search.close()
+        log("tab A closed: open=\(a.search.isOpen); tab B still open=\(b.search.isOpen) query=\(b.search.query)")
+
+        // ⌘F through the window, with the terminal focused: libghostty's binding or the menu.
+        a.focus()
+        try? await Task.sleep(for: .milliseconds(200))
+        if let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                     windowNumber: window?.windowNumber ?? 0, context: nil, characters: "f",
+                                     charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3) {
+            let byTerminal = window?.performKeyEquivalent(with: ev) ?? false
+            let byMenu = byTerminal ? false : (NSApp.mainMenu?.performKeyEquivalent(with: ev) ?? false)
+            try? await Task.sleep(for: .milliseconds(300))
+            log("cmd-F: handled by terminal binding=\(byTerminal) menu=\(byMenu) -> tab A open=\(a.search.isOpen) query=\(a.search.query) fieldFocused=\(window?.firstResponder is NSTextView)")
+        }
+        a.search.close()
+
+        // The dock's local shell has a search of its own.
+        center.showDock(.localShell)
+        try? await Task.sleep(for: .seconds(1.5))
+        let shell = center.dock.shellForTests
+        shell.terminalFind(nil)
+        shell.search.setQueryForTests("zzz-not-there")
+        _ = await wait("dock total") { shell.search.total != nil }
+        log("dock shell: open=\(shell.search.isOpen) count=\(shell.search.countTextForTests); tab B query still=\(b.search.query)")
+        shell.search.close()
+        center.closeTab(b.id)
+        log("done")
+    }
+}
 #endif

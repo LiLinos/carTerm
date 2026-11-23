@@ -147,6 +147,10 @@ final class BottomDockViewController: NSViewController {
     }
 
     @objc private func collapseTapped() { onCollapse?() }
+
+    #if DEBUG
+    var shellForTests: LocalShellView { shell }
+    #endif
 }
 
 /// Flat text tab in the dock header.
@@ -199,6 +203,8 @@ final class LocalShellView: SolidView {
     private var events: Task<Void, Never>?
     private let exited = NSStackView()
     private var visible = false
+    /// The dock shell's own search, independent of the tabs' (technical-design.md §4.6).
+    let search = TerminalSearch()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -218,6 +224,7 @@ final class LocalShellView: SolidView {
             exited.centerXAnchor.constraint(equalTo: centerXAnchor),
             exited.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        search.install(in: self)
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -230,6 +237,10 @@ final class LocalShellView: SolidView {
     }
 
     func focus() { surface?.focus() }
+
+    #if DEBUG
+    var surfaceForTests: TerminalSurface? { surface }
+    #endif
 
     private func start() {
         guard let s = TerminalEngine.shared.makeSurface(command: nil) else { return }
@@ -245,9 +256,10 @@ final class LocalShellView: SolidView {
             tv.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         s.isHidden = !visible
+        search.attach(s)
         events = Task { [weak self] in
             for await e in s.events {
-                if case .childExited = e { self?.stop() }
+                if case .childExited = e { self?.stop() } else { self?.search.handle(e) }
             }
         }
     }
@@ -259,6 +271,11 @@ final class LocalShellView: SolidView {
         surface = nil
         exited.isHidden = false
     }
+
+    @objc func terminalFind(_ sender: Any?) { search.find() }
+    @objc func terminalFindSelection(_ sender: Any?) { search.findSelection() }
+    @objc func terminalFindNext(_ sender: Any?) { search.next() }
+    @objc func terminalFindPrevious(_ sender: Any?) { search.previous() }
 
     @objc private func restart() {
         exited.isHidden = true

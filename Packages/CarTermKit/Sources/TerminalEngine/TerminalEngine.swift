@@ -242,6 +242,22 @@ public final class TerminalEngine {
             return emit(.commandFinished(exitCode: c.exit_code < 0 ? nil : Int(c.exit_code),
                                          seconds: Double(c.duration) / 1e9))
 
+        case GHOSTTY_ACTION_START_SEARCH:
+            let p: UnsafePointer<CChar>? = a.start_search.needle
+            let needle = p.map { String(cString: $0) } ?? ""
+            return emit(.searchStarted(needle: needle.isEmpty ? nil : needle))
+
+        case GHOSTTY_ACTION_END_SEARCH:
+            return emit(.searchEnded)
+
+        case GHOSTTY_ACTION_SEARCH_TOTAL:
+            let t = a.search_total.total
+            return emit(.searchTotal(t < 0 ? nil : Int(t)))
+
+        case GHOSTTY_ACTION_SEARCH_SELECTED:
+            let s = a.search_selected.selected
+            return emit(.searchSelected(s < 0 ? nil : Int(s)))
+
         case GHOSTTY_ACTION_QUIT:
             shared.onAppAction?(.quit)
             return true

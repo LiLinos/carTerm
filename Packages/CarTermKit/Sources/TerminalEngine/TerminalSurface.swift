@@ -20,6 +20,15 @@ public enum TerminalEvent: Sendable, Equatable {
     case secureInput(Bool?)
     /// OSC 133 D from the shell integration: exit status (nil if not reported) and runtime.
     case commandFinished(exitCode: Int?, seconds: Double)
+    /// A binding asked to show this terminal's search (⌘F, or ⌘E with the selection as
+    /// `needle`). technical-design.md §4.6.
+    case searchStarted(needle: String?)
+    /// `end_search` ran (reported whether or not a search was running).
+    case searchEnded
+    /// Matches found by the running search; nil while unknown or stopped.
+    case searchTotal(Int?)
+    /// 0-based index of the selected match; nil when none is selected.
+    case searchSelected(Int?)
 }
 
 public enum TabTarget: Sendable, Equatable {
@@ -97,6 +106,21 @@ public final class TerminalSurface {
     public func runBindingAction(_ name: String) {
         surfaceView.bindingAction(name)
     }
+
+    // MARK: Search (technical-design.md §4.6). Each surface searches its own scrollback.
+
+    /// Asks libghostty to start a search; it answers with `.searchStarted`.
+    public func startSearch() { surfaceView.bindingAction("start_search") }
+    /// Starts a search for the selected text (`.searchStarted` carries it).
+    public func searchSelection() { surfaceView.bindingAction("search_selection") }
+    /// Searches for `needle` (ASCII case-insensitive); an empty needle stops the search.
+    public func search(_ needle: String) {
+        let flat = needle.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
+        surfaceView.bindingAction("search:" + flat)
+    }
+    public func searchNext() { surfaceView.bindingAction("navigate_search:next") }
+    public func searchPrevious() { surfaceView.bindingAction("navigate_search:previous") }
+    public func endSearch() { surfaceView.bindingAction("end_search") }
 
     /// Frees the libghostty surface (terminating its child) and ends the event stream.
     public func close() {

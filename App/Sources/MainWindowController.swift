@@ -184,6 +184,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func selfTestPanel() async { await files.selfTestPanel() }
     var activeSessionForTests: SessionViewController? { center.active }
     var filesForTests: RemoteFilesViewController { files }
+    var centerForTests: CenterViewController { center }
     func selfTestTreeKeep(in dir: String) async { await files.selfTestTreeKeep(in: dir) }
     #endif
 
