@@ -132,9 +132,14 @@ extension RemoteFilesViewController {
         func log(_ s: String) { appLog.info("SELFTEST \(s, privacy: .public)") }
         let ov = outlineForTests
         for _ in 0..<50 where outlineRoots.count < 5 { try? await Task.sleep(for: .milliseconds(100)) }
-        guard let folder = outlineRoots.first(where: { $0.isDirectory && !$0.isParentLink }) else { log("no folder"); return }
 
-        // Hover: mark several rows hovered (stale state), scroll, count.
+        // Hover: mark several rows hovered (stale state), scroll, count. Needs a list
+        // longer than the panel: /usr/bin.
+        let follow = followTerminal
+        setFollowForTests(false)
+        let startDir = currentDirForTests
+        navigate(to: "/usr/bin")
+        for _ in 0..<50 where outlineRoots.count < 100 { try? await Task.sleep(for: .milliseconds(100)) }
         let visible = ov.rows(in: ov.visibleRect)
         for r in visible.location..<min(visible.location + 6, ov.numberOfRows) {
             (ov.rowView(atRow: r, makeIfNecessary: false) as? FlatRowView)?.isHovered = true
@@ -145,8 +150,13 @@ extension RemoteFilesViewController {
         ov.enumerateAvailableRowViews { rv, row in if (rv as? FlatRowView)?.isHovered == true { hovered.append(row) } }
         let pointer = ov.convert(ov.window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
         let underPointer = ov.visibleRect.contains(pointer) && ov.window?.isKeyWindow == true ? ov.row(at: pointer) : -1
-        log("hover after scroll: hovered rows=\(hovered) row under pointer=\(underPointer) -> \(hovered.isEmpty || hovered == [underPointer] ? "ok" : "STALE")")
+        let scrolled = ov.enclosingScrollView?.contentView.bounds.origin.y ?? 0
+        log("hover after scroll (clip y=\(Int(scrolled)), rows=\(ov.numberOfRows), dir=\(currentDirForTests ?? "-")): hovered rows=\(hovered) row under pointer=\(underPointer) -> \(scrolled == 0 ? "NOT SCROLLED (list fits; test inconclusive)" : hovered.isEmpty || hovered == [underPointer] ? "ok" : "STALE")")
         ov.scroll(.zero)
+        if let startDir { navigate(to: startDir) }
+        for _ in 0..<50 where outlineRoots.count > 100 || outlineRoots.count < 2 { try? await Task.sleep(for: .milliseconds(100)) }
+        setFollowForTests(follow)
+        guard let folder = outlineRoots.first(where: { $0.isDirectory && !$0.isParentLink }) else { log("no folder"); return }
 
         // Expansion during a drag.
         let pb = NSPasteboard(name: .init("carterm-selftest-\(UUID().uuidString)"))
@@ -545,6 +555,112 @@ extension RemoteFilesViewController {
         navigate(to: backendForTests?.home ?? "/")
         if c.isLocal { try? FileManager.default.removeItem(atPath: root) } else { try? await service?.browser().removeRecursive(root) }
         log("removed \(root): \((try? await c.lstat(root)) == nil)")
+    }
+}
+
+
+extension MainWindowController {
+    /// `-selfTest layout -selfTestDir <dir>` (local): files filter, ⌘F routing per panel,
+    /// sessions filter, pane zoom and restore. Saved panel visibility must be untouched.
+    func selfTestLayout(dir: String) async {
+        func log(_ s: String) { appLog.info("SELFTEST layout: \(s, privacy: .public)") }
+        guard let window else { return }
+        let files = filesForTests, outline = files.outlineForTests
+        let keys = ["filesPanelCollapsed", "sessionsPanelCollapsed", "bottomDockHidden"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) as? Bool }
+        func names() -> [String] { (0..<outline.numberOfRows).compactMap { (outline.item(atRow: $0) as? RemoteNode)?.name } }
+        func wait(_ cond: () -> Bool) async { for _ in 0..<50 { if cond() { return }; try? await Task.sleep(for: .milliseconds(100)) } }
+        func vis() -> String {
+            "files=\(!filesForTests.view.isHidden) sessions=\(!sessionsForTests.view.isHidden) dock=\(!centerForTests.dock.view.isHidden) " +
+            "terminalArea=\(centerForTests.active?.view.isHiddenOrHasHiddenAncestor == false) buttons=\(centerForTests.statusForTests.layoutStateForTests)"
+        }
+        defer {
+            for (k, v) in zip(keys, saved) {
+                if let v { UserDefaults.standard.set(v, forKey: k) } else { UserDefaults.standard.removeObject(forKey: k) }
+            }
+            try? FileManager.default.removeItem(atPath: dir)
+        }
+        let fm = FileManager.default
+        try? fm.removeItem(atPath: dir)
+        try? fm.createDirectory(atPath: dir + "/sub", withIntermediateDirectories: true)
+        for f in ["a.log", "b.txt", "sub/c.log", "sub/d.txt"] { fm.createFile(atPath: dir + "/" + f, contents: Data()) }
+
+        // Files filter
+        files.setFollowForTests(false)
+        files.navigate(to: dir)
+        await wait { names().contains("a.log") }
+        if let sub = files.outlineRoots.first(where: { $0.name == "sub" }) { outline.expandItem(sub) }
+        await wait { names().contains("c.log") }
+        log("files all: \(names())")
+        files.setFilterForTests("*.log")
+        log("files *.log: \(names())")
+        files.setFilterForTests("TXT")
+        log("files TXT: \(names())")
+        files.setFilterForTests("zzz")
+        log("files zzz: \(names()) status=\(files.statusForTests)")
+        files.setFilterForTests("")
+        let sub = files.outlineRoots.first { $0.name == "sub" }
+        log("files cleared: \(names()) subExpanded=\(sub.map { outline.isItemExpanded($0) } ?? false) status=[\(files.statusForTests)]")
+
+        // ⌘F goes to the focused panel
+        func editing(_ f: NSTextField) -> Bool { (window.firstResponder as? NSTextView)?.delegate === f }
+        window.makeFirstResponder(outline)
+        _ = window.firstResponder?.tryToPerform(#selector(SessionViewController.terminalFind(_:)), with: nil)
+        log("cmd-F in files -> files filter focused=\(editing(files.filterFieldForTests))")
+        let sp = sessionsForTests
+        window.makeFirstResponder(sp.tableForTests)
+        _ = window.firstResponder?.tryToPerform(#selector(SessionViewController.terminalFind(_:)), with: nil)
+        log("cmd-F in sessions -> sessions filter focused=\(editing(sp.filterForTests))")
+        let all = sp.shownForTests.count
+        sp.setFilterForTests("debian")
+        log("sessions filter 'debian': \(all) -> \(sp.shownForTests.count) rows (all contain it: \(sp.shownForTests.allSatisfy { $0.lowercased().contains("debian") }))")
+        sp.setFilterForTests("")
+
+        // Zoom
+        centerForTests.setDockHidden(false)
+        log("before zoom: \(vis())")
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") {
+            try? await Task.sleep(for: .milliseconds(300))
+            AppDelegate.snapshot(to: shot + "-normal.png")
+        }
+        centerForTests.focusActive()
+        toggleZoom(nil)
+        log("zoom terminal: \(vis())")
+        toggleZoom(nil)
+        log("restored: \(vis())")
+        files.focus()
+        toggleZoom(nil)
+        log("zoom files: files width=\(Int(filesForTests.view.frame.width)) of \(Int(splitForTests.bounds.width)) center hidden=\(centerForTests.view.isHidden) \(vis())")
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") {
+            files.setFilterForTests("*.log")
+            try? await Task.sleep(for: .milliseconds(500))
+            AppDelegate.snapshot(to: shot)
+            files.setFilterForTests("")
+        }
+        toggleZoom(nil)
+        centerForTests.showDock(.quick)
+        toggleZoom(nil)
+        log("zoom dock: dock height=\(Int(centerForTests.dock.view.frame.height)) of \(Int(centerForTests.vsplitForTests.bounds.height)) \(vis())")
+        toggleZoom(nil)
+        centerForTests.focusActive()
+        toggleZoom(nil)
+        toggleFilesPanel(nil)
+        log("zoomed terminal, then cmd-opt-F: zoomed=\(zoomed.map { "\($0)" } ?? "nil") \(vis())")
+
+        // libghostty's own ⇧⌘↩ in the terminal
+        centerForTests.focusActive()
+        try? await Task.sleep(for: .milliseconds(200))
+        if let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                                     characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+            let handled = window.performKeyEquivalent(with: ev)
+            try? await Task.sleep(for: .milliseconds(300))
+            log("shift-cmd-Return in terminal: handledByTerminal=\(handled) zoomed=\(zoomed.map { "\($0)" } ?? "nil")")
+        }
+        if zoomed != nil { setZoom(nil) }
+        let after = keys.map { UserDefaults.standard.object(forKey: $0) as? Bool }
+        log("saved visibility unchanged by zoom: \(after == saved || keys.indices.allSatisfy { (after[$0] ?? false) == (saved[$0] ?? false) })")
+        log("done")
     }
 }
 

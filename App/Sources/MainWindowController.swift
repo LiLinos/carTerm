@@ -18,6 +18,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var probeTimer: Timer?
     private var closeConfirmed = false
 
+    /// Pane zoom (§13 面板布局): temporary, never written to the panels' saved visibility.
+    enum ZoomPane { case terminal, dock, files }
+    private(set) var zoomed: ZoomPane?
+
     /// Side panel widths, kept fixed while the window resizes; the terminal takes the rest.
     private var filesWidth: CGFloat
     private var sessionsWidth: CGFloat
@@ -84,6 +88,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let s = self?.center.active, s.typeInTerminal(cmd, pressReturn: run) else { NSSound.beep(); return }
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
+        center.onExitZoom = { [weak self] in self?.setZoom(nil) }
+        center.onLayoutChanged = { [weak self] in self?.updateLayoutIndicators() }
+        updateLayoutIndicators()
 
         applyPalette()
         paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
@@ -185,6 +192,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var activeSessionForTests: SessionViewController? { center.active }
     var filesForTests: RemoteFilesViewController { files }
     var centerForTests: CenterViewController { center }
+    var sessionsForTests: SessionsPanelViewController { sessions }
+    var splitForTests: NSSplitView { split }
     func selfTestFiles(root: String) async { await files.selfTestFiles(root: root) }
     func selfTestTreeKeep(in dir: String) async { await files.selfTestTreeKeep(in: dir) }
     #endif
@@ -195,6 +204,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func showSessions() {
+        if zoomed != nil { setZoom(nil) }
         if sessions.view.isHidden { setHidden(sessions.view, false, key: "sessionsPanelCollapsed") }
         sessions.focus()
     }
@@ -210,6 +220,52 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         v.isHidden = hidden
         UserDefaults.standard.set(hidden, forKey: key)
         layoutPanes()
+        updateLayoutIndicators()
+    }
+
+    // MARK: Pane zoom
+
+    /// ⇧⌘↩ (menu, status bar, or libghostty's toggle_split_zoom): maximise the pane that has
+    /// the focus, or restore.
+    @objc func toggleZoom(_ sender: Any?) {
+        if zoomed != nil { setZoom(nil); return }
+        let r = window?.firstResponder as? NSView
+        if let r, r.isDescendant(of: files.view) { setZoom(.files) }
+        else if let r, r.isDescendant(of: center.dock.view) { setZoom(.dock) }
+        else { setZoom(.terminal) }
+    }
+
+    @objc func zoomFilesPanel(_ sender: Any?) { setZoom(zoomed == .files ? nil : .files) }
+    @objc func zoomDock(_ sender: Any?) { setZoom(zoomed == .dock ? nil : .dock) }
+
+    func setZoom(_ z: ZoomPane?) {
+        let d = UserDefaults.standard
+        zoomed = z
+        switch z {
+        case nil:
+            files.view.isHidden = d.bool(forKey: "filesPanelCollapsed")
+            sessions.view.isHidden = d.bool(forKey: "sessionsPanelCollapsed")
+            center.view.isHidden = false
+            center.setZoom(nil)
+        case .terminal?, .dock?:
+            files.view.isHidden = true
+            sessions.view.isHidden = true
+            center.view.isHidden = false
+            center.setZoom(z == .dock ? .dock : .terminal)
+        case .files?:
+            files.view.isHidden = false
+            sessions.view.isHidden = true
+            center.view.isHidden = true
+            center.setZoom(nil)
+        }
+        files.setZoomed(z == .files)
+        layoutPanes()
+        updateLayoutIndicators()
+        if z == .files { files.focus() }
+    }
+
+    private func updateLayoutIndicators() {
+        center.updateLayoutButtons(files: !files.view.isHidden, sessions: !sessions.view.isHidden, zoomed: zoomed != nil)
     }
 
     // MARK: Menu actions (responder chain)
@@ -227,11 +283,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func selectNextTab(_ sender: Any?) { center.goto(.next) }
     @objc func selectPreviousTab(_ sender: Any?) { center.goto(.previous) }
 
+    /// While zoomed, a panel toggle ends the zoom and shows that panel.
     @objc func toggleFilesPanel(_ sender: Any?) {
+        if zoomed != nil { setZoom(nil); if files.view.isHidden { setHidden(files.view, false, key: "filesPanelCollapsed") }; return }
         setHidden(files.view, !files.view.isHidden, key: "filesPanelCollapsed")
     }
 
     @objc func toggleSessionsPanel(_ sender: Any?) {
+        if zoomed != nil { setZoom(nil); if sessions.view.isHidden { setHidden(sessions.view, false, key: "sessionsPanelCollapsed") }; return }
         setHidden(sessions.view, !sessions.view.isHidden, key: "sessionsPanelCollapsed")
     }
 
@@ -260,6 +319,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return center.sessions.count > 1
         case #selector(toggleHiddenFiles(_:)):
             item.state = files.showHidden ? .on : .off
+            return true
+        case #selector(toggleZoom(_:)):
+            item.title = zoomed == nil ? "最大化当前面板" : "还原面板布局"
             return true
         default: return true
         }
@@ -297,6 +359,12 @@ extension MainWindowController: NSSplitViewDelegate {
     /// for that, the side panels give way down to their minimums before the terminal does.
     func layoutPanes() {
         let total = split.bounds.width, h = split.bounds.height, d = split.dividerThickness
+        if zoomed == .files {
+            files.view.frame = NSRect(x: 0, y: 0, width: total, height: h)
+            center.view.frame = NSRect(x: total, y: 0, width: 0, height: h)
+            sessions.view.frame = NSRect(x: total, y: 0, width: 0, height: h)
+            return
+        }
         let showFiles = !files.view.isHidden, showSessions = !sessions.view.isHidden
         var fw = showFiles ? filesWidth : 0
         var sw = showSessions ? sessionsWidth : 0
@@ -339,7 +407,7 @@ extension MainWindowController: NSSplitViewDelegate {
     func splitViewDidResizeSubviews(_ notification: Notification) {
         // Only a real mouse drag counts: NSSplitView also posts this (with a divider index)
         // while laying out, when panes may be temporarily squeezed.
-        guard notification.userInfo?["NSSplitViewDividerIndex"] != nil,
+        guard zoomed != .files, notification.userInfo?["NSSplitViewDividerIndex"] != nil,
               let type = NSApp.currentEvent?.type, type == .leftMouseDragged || type == .leftMouseUp
         else { return }
         if !files.view.isHidden && files.view.frame.width > 0 {

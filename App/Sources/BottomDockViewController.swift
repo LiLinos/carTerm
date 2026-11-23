@@ -25,6 +25,15 @@ final class BottomDockViewController: NSViewController {
     let history = HistoryView()
 
     private(set) var page: Page = .transfers
+    private var zoomButton: NSButton!
+
+    /// The dock fills the terminal area (pane zoom); the header button shows "restore".
+    func setZoomed(_ z: Bool) {
+        guard let zoomButton else { return }
+        zoomButton.image = NSImage(systemSymbolName: z ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                   accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        zoomButton.toolTip = z ? "还原（⇧⌘↩）" : "最大化底部面板（⇧⌘↩）"
+    }
     private let header = SolidView()
     private var tabButtons: [FlatTabButton] = []
     private let content = NSView()
@@ -47,9 +56,11 @@ final class BottomDockViewController: NSViewController {
             tabs.addArrangedSubview(b)
         }
         let collapse = PanelHeader.iconButton("chevron.down", "隐藏底部面板（⌥⌘B）", target: self, action: #selector(collapseTapped))
+        zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", "最大化底部面板（⇧⌘↩）", target: nil,
+                                            action: #selector(MainWindowController.zoomDock(_:)))
         let top = SeparatorLine(vertical: false)
         let bottom = SeparatorLine(vertical: false)
-        for sub in [top, tabs, collapse, bottom] as [NSView] {
+        for sub in [top, tabs, zoomButton, collapse, bottom] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             header.addSubview(sub)
         }
@@ -63,6 +74,8 @@ final class BottomDockViewController: NSViewController {
             tabs.bottomAnchor.constraint(equalTo: bottom.topAnchor),
             collapse.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -6),
             collapse.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            zoomButton.trailingAnchor.constraint(equalTo: collapse.leadingAnchor, constant: -2),
+            zoomButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             bottom.bottomAnchor.constraint(equalTo: header.bottomAnchor),
             bottom.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             bottom.trailingAnchor.constraint(equalTo: header.trailingAnchor),
@@ -265,7 +278,11 @@ final class LocalShellView: SolidView {
         search.attach(s)
         events = Task { [weak self] in
             for await e in s.events {
-                if case .childExited = e { self?.stop() } else { self?.search.handle(e) }
+                switch e {
+                case .childExited: self?.stop()
+                case .zoomRequested: (self?.window?.windowController as? MainWindowController)?.toggleZoom(nil)
+                default: self?.search.handle(e)
+                }
             }
         }
     }

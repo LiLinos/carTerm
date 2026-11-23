@@ -53,6 +53,14 @@ final class RemoteFilesViewController: NSViewController {
 
     private let outline = KeyOutlineView()
     private let pathField = NSTextField()
+    /// Filters the loaded tree by name (§13 面板查找); empty = everything.
+    private let filterField = NSSearchField()
+    private var filterMatcher: ((String) -> Bool)?
+    /// Folders the user had expanded while a filter is on. A folder the filter hides drops
+    /// out of the outline (and its expansion), so this is what restores it afterwards; the
+    /// filter also consults it, since the outline's own expansion is in flux while reloading.
+    private var filterExpanded: [RemoteNode] = []
+    private var applyingFilter = false
     private let status = NSTextField(labelWithString: "")
     private var buttons: [NSButton] = []
     private var paletteObserver: NSObjectProtocol?
@@ -70,6 +78,7 @@ final class RemoteFilesViewController: NSViewController {
     private(set) var showHidden = UserDefaults.standard.object(forKey: "filesShowHidden") as? Bool ?? true
     private var hiddenButton: NSButton!
     private var bookmarkButton: NSButton!
+    private var zoomButton: NSButton!
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter(); f.countStyle = .file; return f
@@ -102,6 +111,8 @@ final class RemoteFilesViewController: NSViewController {
         followButton = PanelHeader.iconButton("link", "跟随终端目录", target: self, action: #selector(toggleFollow))
         hiddenButton = PanelHeader.iconButton("eye", "显示隐藏文件（⇧⌘.）", target: self, action: #selector(toggleHiddenFiles(_:)))
         bookmarkButton = button("star", "收藏的目录", #selector(showBookmarks(_:)))
+        zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", "最大化文件面板（⇧⌘↩）", target: nil,
+                                            action: #selector(MainWindowController.zoomFilesPanel(_:)))
         let header = PanelHeader(title: "文件", buttons: [
             followButton,
             hiddenButton,
@@ -112,6 +123,7 @@ final class RemoteFilesViewController: NSViewController {
             button("folder.badge.plus", "新建文件夹", #selector(newFolder)),
             { uploadButton = button("arrow.up.doc", "上传…", #selector(uploadChoose)); return uploadButton }(),
             { downloadButton = button("arrow.down.doc", "下载选中项到“下载”文件夹", #selector(downloadToDownloads)); return downloadButton }(),
+            zoomButton,
         ])
 
         pathField.placeholderString = "远端路径"
@@ -123,6 +135,12 @@ final class RemoteFilesViewController: NSViewController {
         pathField.isBordered = false
         pathField.drawsBackground = true
         pathField.focusRingType = .none
+
+        filterField.placeholderString = "过滤（⌘F，支持 * ?）"
+        filterField.controlSize = .small
+        filterField.font = Fonts.ui
+        filterField.sendsSearchStringImmediately = true
+        filterField.delegate = self
 
         // No header row: size and date are dimmed and right-aligned; permissions in tooltips.
         let columns: [(String, CGFloat)] = [("name", 160), ("size", 58), ("mtime", 86)]
@@ -167,7 +185,7 @@ final class RemoteFilesViewController: NSViewController {
         status.maximumNumberOfLines = 4
 
         let pathSep = SeparatorLine(vertical: false)
-        for sub in [header, pathField, pathSep, scroll, status] as [NSView] {
+        for sub in [header, pathField, filterField, pathSep, scroll, status] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -178,7 +196,10 @@ final class RemoteFilesViewController: NSViewController {
             pathField.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
             pathField.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
             pathField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
-            pathSep.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 4),
+            filterField.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 4),
+            filterField.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 6),
+            filterField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6),
+            pathSep.topAnchor.constraint(equalTo: filterField.bottomAnchor, constant: 5),
             pathSep.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             pathSep.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: pathSep.bottomAnchor, constant: 2),
@@ -289,6 +310,7 @@ final class RemoteFilesViewController: NSViewController {
                 self.outline.reloadData()
                 self.status.isHidden = true
                 if nodes.isEmpty { self.status.stringValue = "（空目录）"; self.status.isHidden = false }
+                else { self.updateFilterStatus() }
             } catch is CancellationError {
                 appLog.debug("navigate cancelled \(dir, privacy: .public)")
             } catch {
@@ -402,6 +424,64 @@ final class RemoteFilesViewController: NSViewController {
             if path.hasPrefix(n.path + "/"), let kids = n.children, let f = findNode(path, in: kids) { return f }
         }
         return nil
+    }
+
+    func focus() { view.window?.makeFirstResponder(outline) }
+
+    /// The panel fills the window (pane zoom); the header button shows "restore".
+    func setZoomed(_ z: Bool) {
+        guard let zoomButton else { return }
+        zoomButton.image = NSImage(systemSymbolName: z ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                   accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        zoomButton.toolTip = z ? "还原（⇧⌘↩）" : "最大化文件面板（⇧⌘↩）"
+    }
+
+    // MARK: Filter (§13 面板查找)
+
+    /// Rows passing the filter: the name matches, or an expanded folder holds a match. The
+    /// ".." row always stays. Expansion itself is never changed by filtering.
+    private func shown(_ nodes: [RemoteNode]) -> [RemoteNode] {
+        guard let m = filterMatcher else { return nodes }
+        return nodes.filter { $0.isParentLink || passes($0, m) }
+    }
+
+    private func passes(_ n: RemoteNode, _ m: (String) -> Bool) -> Bool {
+        if m(n.name) { return true }
+        guard filterExpanded.contains(where: { $0 === n }) || outline.isItemExpanded(n), let kids = n.children else { return false }
+        return kids.contains { passes($0, m) }
+    }
+
+    private func applyFilter() {
+        let wasFiltering = filterMatcher != nil
+        let now = expandedNodes()
+        filterExpanded = wasFiltering ? filterExpanded + now.filter { n in !filterExpanded.contains { $0 === n } } : now
+        filterMatcher = NameFilter(filterField.stringValue).map { f in { f.matches($0) } }
+        applyingFilter = true
+        outline.reloadData()
+        // Parents first, so a child's row exists when it is expanded.
+        let depth: (RemoteNode) -> Int = { var d = 0, p = $0.parent; while let q = p { d += 1; p = q.parent }; return d }
+        restoreExpansion(filterExpanded.sorted { depth($0) < depth($1) })
+        applyingFilter = false
+        if filterMatcher == nil { filterExpanded = [] }
+        updateFilterStatus()
+    }
+
+    private func updateFilterStatus() {
+        guard filterMatcher != nil else {
+            // Filter cleared: drop its "no match" note (the empty-directory note stays).
+            if status.stringValue.hasPrefix("没有匹配") { status.stringValue = ""; status.isHidden = true }
+            return
+        }
+        guard currentDir != nil else { return }
+        let any = shown(roots).contains { !$0.isParentLink }
+        status.stringValue = any ? "" : "没有匹配“\(filterField.stringValue)”的项目"
+        status.isHidden = any
+    }
+
+    /// ⌘F with the files panel focused (the Edit menu's 查找 reaches the focused panel).
+    @objc func terminalFind(_ sender: Any?) {
+        view.window?.makeFirstResponder(filterField)
+        filterField.currentEditor()?.selectAll(nil)
     }
 
     // MARK: Hidden files and bookmarks (§6.4)
@@ -532,6 +612,9 @@ final class RemoteFilesViewController: NSViewController {
     }
     var bookmarkHostForTests: String? { bookmarkHost }
     var isLocalForTests: Bool { isLocal }
+    func setFilterForTests(_ q: String) { filterField.stringValue = q; applyFilter() }
+    var filterFieldForTests: NSSearchField { filterField }
+    var statusForTests: String { status.isHidden ? "" : status.stringValue }
     #endif
 
     /// Row under the keyboard selection, including "..".
@@ -578,9 +661,23 @@ final class RemoteFilesViewController: NSViewController {
         case 96: // F5: refresh
             refresh()
             return true
+        case 53 where !filterField.stringValue.isEmpty: // Esc clears the filter
+            filterField.stringValue = ""
+            applyFilter()
+            return true
         default:
-            return false
+            break
         }
+        // Printable characters start (or extend) the filter, like the sessions panel.
+        if e.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           let ch = e.characters, ch.count == 1, let sc = ch.unicodeScalars.first, sc.value >= 0x21, sc.value < 0x7f {
+            filterField.stringValue += ch
+            applyFilter()
+            view.window?.makeFirstResponder(filterField)
+            filterField.currentEditor()?.selectedRange = NSRange(location: filterField.stringValue.utf16.count, length: 0)
+            return true
+        }
+        return false
     }
 
     // MARK: File operations
@@ -823,13 +920,13 @@ final class RemoteFilesViewController: NSViewController {
 
 extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        guard let n = item as? RemoteNode else { return roots.count }
-        return n.children?.count ?? 0
+        guard let n = item as? RemoteNode else { return shown(roots).count }
+        return shown(n.children ?? []).count
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        guard let n = item as? RemoteNode else { return roots[index] }
-        return n.children![index]
+        guard let n = item as? RemoteNode else { return shown(roots)[index] }
+        return shown(n.children ?? [])[index]
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
@@ -1179,6 +1276,39 @@ final class PermissionsEditor: NSView, NSTextFieldDelegate {
         guard let m = mode else { symbolic.stringValue = "无效"; return }
         for b in boxes { b.state = m & UInt32(b.tag) != 0 ? .on : .off }
         symbolic.stringValue = FileMode.symbolic(m)
+    }
+}
+
+// MARK: - Filter field
+
+extension RemoteFilesViewController: NSSearchFieldDelegate {
+    func outlineViewItemDidCollapse(_ notification: Notification) {
+        guard !applyingFilter, let n = notification.userInfo?["NSObject"] as? RemoteNode else { return }
+        filterExpanded.removeAll { $0 === n }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard (obj.object as? NSSearchField) === filterField else { return }
+        applyFilter()
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard control === filterField else { return false }
+        switch selector {
+        case #selector(NSResponder.cancelOperation(_:)):
+            filterField.stringValue = ""
+            applyFilter()
+            view.window?.makeFirstResponder(outline)
+            return true
+        case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertNewline(_:)):
+            view.window?.makeFirstResponder(outline)
+            if outline.selectedRow < 0, let i = (0..<outline.numberOfRows).first(where: { !((outline.item(atRow: $0) as? RemoteNode)?.isParentLink ?? true) }) {
+                outline.selectRowIndexes([i], byExtendingSelection: false)
+            }
+            return true
+        default:
+            return false
+        }
     }
 }
 

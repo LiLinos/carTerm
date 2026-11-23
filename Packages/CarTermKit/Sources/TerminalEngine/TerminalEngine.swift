@@ -258,6 +258,9 @@ public final class TerminalEngine {
             let s = a.search_selected.selected
             return emit(.searchSelected(s < 0 ? nil : Int(s)))
 
+        case GHOSTTY_ACTION_TOGGLE_SPLIT_ZOOM:
+            return emit(.zoomRequested)
+
         case GHOSTTY_ACTION_QUIT:
             shared.onAppAction?(.quit)
             return true

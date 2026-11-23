@@ -31,6 +31,41 @@ final class CenterViewController: NSViewController {
 
     var active: SessionViewController? { sessions.first { $0.id == activeID } }
 
+    /// Pane zoom inside the centre column (owned by the window, §13 面板布局).
+    enum Zoom { case terminal, dock }
+    private(set) var zoom: Zoom?
+    /// The dock was toggled while zoomed: the window ends the zoom first.
+    var onExitZoom: (() -> Void)?
+    /// Dock shown/hidden or zoom changed: the window refreshes its layout buttons.
+    var onLayoutChanged: (() -> Void)?
+
+    /// What the user chose for the dock, regardless of a zoom.
+    var dockPreferredHidden: Bool { UserDefaults.standard.bool(forKey: "bottomDockHidden") }
+
+    func setZoom(_ z: Zoom?) {
+        zoom = z
+        switch z {
+        case .terminal?: dock.view.isHidden = true
+        case .dock?: dock.view.isHidden = false
+        case nil: dock.view.isHidden = dockPreferredHidden
+        }
+        container.isHidden = z == .dock
+        layoutSplit()
+        dock.dockVisibilityChanged(!dock.view.isHidden)
+        dock.setZoomed(z == .dock)
+        let inDock = (view.window?.firstResponder as? NSView)?.isDescendant(of: dock.view) ?? false
+        if z == .dock { if !inDock { dock.show(dock.page) } } else if !inDock || dock.view.isHidden { focusActive() }
+    }
+
+    #if DEBUG
+    var statusForTests: StatusBarView { status }
+    var vsplitForTests: NSView { vsplit }
+    #endif
+
+    func updateLayoutButtons(files: Bool, sessions: Bool, zoomed: Bool) {
+        status.setLayout(files: files, dock: !dock.view.isHidden, sessions: sessions, zoomed: zoomed)
+    }
+
     override func loadView() {
         let v = NSView()
         container.color = { $0.terminalBackground }
@@ -85,7 +120,13 @@ final class CenterViewController: NSViewController {
 
     // MARK: Dock
 
+    /// While zoomed, toggling ends the zoom and shows the dock (§13 面板布局).
     func toggleDock() {
+        if zoom != nil {
+            onExitZoom?()
+            if dock.view.isHidden { setDockHidden(false) }
+            return
+        }
         setDockHidden(!dock.view.isHidden)
     }
 
@@ -95,9 +136,11 @@ final class CenterViewController: NSViewController {
         layoutSplit()
         dock.dockVisibilityChanged(!hidden)
         if hidden { focusActive() }
+        onLayoutChanged?()
     }
 
     func showDock(_ page: BottomDockViewController.Page) {
+        if zoom == .terminal { onExitZoom?() }
         if dock.view.isHidden { setDockHidden(false) }
         dock.show(page)
     }
@@ -253,6 +296,11 @@ extension CenterViewController: NSSplitViewDelegate {
     /// The dock keeps its height; the terminal area gets the rest (at least 120 pt).
     func layoutSplit() {
         let w = vsplit.bounds.width, total = vsplit.bounds.height, d = vsplit.dividerThickness
+        if zoom == .dock {
+            container.frame = NSRect(x: 0, y: 0, width: w, height: 0)
+            dock.view.frame = NSRect(x: 0, y: 0, width: w, height: total)
+            return
+        }
         let dh = dock.view.isHidden ? 0 : min(dockHeight, max(0, total - 120 - d))
         let th = max(0, total - dh - (dock.view.isHidden ? 0 : d))
         container.frame = NSRect(x: 0, y: 0, width: w, height: th)
@@ -268,7 +316,7 @@ extension CenterViewController: NSSplitViewDelegate {
     }
 
     func splitViewDidResizeSubviews(_ notification: Notification) {
-        guard notification.userInfo?["NSSplitViewDividerIndex"] != nil,
+        guard zoom != .dock, notification.userInfo?["NSSplitViewDividerIndex"] != nil,
               let type = NSApp.currentEvent?.type, type == .leftMouseDragged || type == .leftMouseUp,
               !dock.view.isHidden else { return }
         dockHeight = dock.view.frame.height
@@ -283,6 +331,8 @@ final class StatusBarView: SolidView {
     private let left = NSTextField(labelWithString: "")
     private let right = NSTextField(labelWithString: "")
     private var connected: Bool?
+    private var layoutButtons: [NSButton] = []
+    private var layoutState: [Bool] = [true, true, true, false]
     /// Host colour tag: tints the bar so a production host stands out.
     private var hostTag: NSColor?
 
@@ -300,7 +350,20 @@ final class StatusBarView: SolidView {
         }
         left.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let top = SeparatorLine(vertical: false)
-        for v in [top, dot, left, right] as [NSView] {
+        // Pane toggles and zoom (§13 面板布局); nil target: the window controller handles them.
+        for (symbol, tip, action) in [
+            ("sidebar.left", "显示/隐藏文件面板（⌥⌘F）", #selector(MainWindowController.toggleFilesPanel(_:))),
+            ("rectangle.bottomthird.inset.filled", "显示/隐藏底部面板（⌥⌘B）", #selector(MainWindowController.toggleBottomDock(_:))),
+            ("sidebar.right", "显示/隐藏会话面板（⌥⌘S）", #selector(MainWindowController.toggleSessionsPanel(_:))),
+            ("arrow.up.left.and.arrow.down.right", "最大化当前面板（⇧⌘↩）", #selector(MainWindowController.toggleZoom(_:))),
+        ] as [(String, String, Selector)] {
+            let b = PanelHeader.iconButton(symbol, tip, target: nil, action: action)
+            b.heightAnchor.constraint(equalToConstant: 18).isActive = true
+            layoutButtons.append(b)
+        }
+        let buttons = NSStackView(views: layoutButtons)
+        buttons.spacing = 0
+        for v in [top, dot, left, right, buttons] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -316,8 +379,10 @@ final class StatusBarView: SolidView {
             left.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
             left.centerYAnchor.constraint(equalTo: centerYAnchor),
             left.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -12),
-            right.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            right.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -10),
             right.centerYAnchor.constraint(equalTo: centerYAnchor),
+            buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            buttons.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         paletteChanged()
     }
@@ -333,11 +398,26 @@ final class StatusBarView: SolidView {
 
     func updateRight(_ text: String) { right.stringValue = text }
 
+    /// Lit = shown; the zoom button turns into "restore" while zoomed.
+    func setLayout(files: Bool, dock: Bool, sessions: Bool, zoomed: Bool) {
+        layoutState = [files, dock, sessions, zoomed]
+        let z = layoutButtons[3]
+        z.image = NSImage(systemSymbolName: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                          accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        z.toolTip = zoomed ? "还原面板布局（⇧⌘↩）" : "最大化当前面板（⇧⌘↩）"
+        paletteChanged()
+    }
+
+    #if DEBUG
+    var layoutStateForTests: [Bool] { layoutState }
+    #endif
+
     override func paletteChanged() {
         super.paletteChanged()
         let p = Palette.current
         left.textColor = hostTag == nil ? p.secondaryText : p.text
         right.textColor = hostTag == nil ? p.secondaryText : p.text
+        for (b, on) in zip(layoutButtons, layoutState) { b.contentTintColor = on ? p.accent : p.secondaryText }
         dot.layer?.backgroundColor = switch connected {
         case true?: NSColor.systemGreen.cgColor
         case false?: NSColor.systemOrange.cgColor

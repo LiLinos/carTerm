@@ -29,6 +29,8 @@ public enum TerminalEvent: Sendable, Equatable {
     case searchTotal(Int?)
     /// 0-based index of the selected match; nil when none is selected.
     case searchSelected(Int?)
+    /// libghostty's `toggle_split_zoom` (⇧⌘↩): the host maximises the pane instead.
+    case zoomRequested
 }
 
 public enum TabTarget: Sendable, Equatable {

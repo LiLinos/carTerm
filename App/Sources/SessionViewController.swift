@@ -318,6 +318,8 @@ final class SessionViewController: NSViewController {
             break
         case .searchStarted, .searchEnded, .searchTotal, .searchSelected:
             search.handle(event)
+        case .zoomRequested:
+            (view.window?.windowController as? MainWindowController)?.toggleZoom(nil)
         }
     }
 

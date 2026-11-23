@@ -229,6 +229,19 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         }
     }
 
+    #if DEBUG
+    func setFilterForTests(_ q: String) { filter.stringValue = q; applyFilter() }
+    var shownForTests: [String] { shown }
+    var tableForTests: NSTableView { table }
+    var filterForTests: NSSearchField { filter }
+    #endif
+
+    /// ⌘F with the sessions panel focused.
+    @objc func terminalFind(_ sender: Any?) {
+        view.window?.makeFirstResponder(filter)
+        filter.currentEditor()?.selectAll(nil)
+    }
+
     // MARK: Menu
 
     @objc private func reloadTapped() { summaries = [:]; reload() }

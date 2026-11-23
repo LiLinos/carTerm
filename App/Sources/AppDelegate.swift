@@ -70,6 +70,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFiles(root: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "layout", let dir = UserDefaults.standard.string(forKey: "selfTestDir") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "treeKeep",
            let dir = UserDefaults.standard.string(forKey: "selfTestDir") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
