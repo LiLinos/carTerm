@@ -626,6 +626,8 @@ final class RemoteFilesViewController: NSViewController {
     var bookmarkHostForTests: String? { bookmarkHost }
     var isLocalForTests: Bool { isLocal }
     var headerForTests: PanelHeader { header }
+    var hiddenButtonForTests: NSButton { hiddenButton }
+    var followForTests: Bool { followTerminal }
     func setFilterForTests(_ q: String) { filterField.stringValue = q; applyFilter() }
     var filterFieldForTests: NSSearchField { filterField }
     var statusForTests: String { status.isHidden ? "" : status.stringValue }

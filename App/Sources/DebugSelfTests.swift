@@ -1127,4 +1127,38 @@ extension MainWindowController {
     }
 }
 
+
+extension MainWindowController {
+    /// `-selfTest follow [-connect host]`: the files panel follows `cd`, before and after
+    /// hidden files are switched off and on again with the header button.
+    func selfTestFollow() async {
+        func log(_ s: String) { appLog.info("SELFTEST follow: \(s, privacy: .public)") }
+        func wait(_ secs: Double = 8, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(secs * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return false
+        }
+        guard let s = centerForTests.active else { return }
+        if s.target != nil { _ = await wait(20) { s.isConnected == true } }
+        let files = filesForTests
+        try? await Task.sleep(for: .seconds(3))
+        let dirs = s.isLocal ? ["/usr/share", "/usr/bin", "/usr/lib"] : ["/usr/share", "/usr/bin", "/usr/lib"]
+        log("start: follow=\(files.followForTests) panel=\(files.currentDirForTests ?? "-") pwd=\(s.pwd ?? "-")")
+        _ = s.typeInTerminal("cd \(dirs[0])")
+        let ok1 = await wait { files.currentDirForTests == dirs[0] }
+        log("cd \(dirs[0]): followed=\(ok1) panel=\(files.currentDirForTests ?? "-")")
+        files.hiddenButtonForTests.performClick(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        files.hiddenButtonForTests.performClick(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        log("hidden toggled twice: showHidden=\(files.showHidden) follow=\(files.followForTests) panel=\(files.currentDirForTests ?? "-") firstResponder=\(String(describing: type(of: window?.firstResponder as Any)))")
+        _ = s.typeInTerminal("cd \(dirs[1])")
+        let ok2 = await wait { files.currentDirForTests == dirs[1] }
+        log("cd \(dirs[1]): followed=\(ok2) panel=\(files.currentDirForTests ?? "-") pwd=\(s.pwd ?? "-")")
+        _ = s.typeInTerminal("cd \(dirs[2])")
+        let ok3 = await wait { files.currentDirForTests == dirs[2] }
+        log("cd \(dirs[2]): followed=\(ok3) panel=\(files.currentDirForTests ?? "-") pwd=\(s.pwd ?? "-")")
+        log("done")
+    }
+}
+
 #endif
