@@ -183,6 +183,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ?? NSApp.mainWindow?.windowController as? MainWindowController
     }
 
+    /// Standard About panel plus what it cannot show by itself: the terminal engine and
+    /// links to the bundled license texts.
+    @objc func showAbout(_ sender: Any?) {
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        let base: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para,
+        ]
+        let credits = NSMutableAttributedString(string: "macOS 原生的 SSH + SFTP 终端\n终端引擎：libghostty \(TerminalEngine.shared.version)\n\n", attributes: base)
+        func link(_ title: String, _ resource: String) {
+            guard let url = Bundle.main.url(forResource: resource, withExtension: nil) else { return }
+            var a = base
+            a[.link] = url
+            credits.append(NSAttributedString(string: title, attributes: a))
+        }
+        link("许可证（MIT）", "LICENSE")
+        credits.append(NSAttributedString(string: "  ·  ", attributes: base))
+        link("第三方声明", "THIRD_PARTY_NOTICES.md")
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.activate()
+    }
+
     @objc func showPreferences(_ sender: Any?) {
         if preferencesWindow == nil { preferencesWindow = PreferencesWindowController() }
         preferencesWindow?.showWindow(nil)

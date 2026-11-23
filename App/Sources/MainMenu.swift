@@ -8,7 +8,7 @@ enum MainMenu {
         let main = NSMenu()
 
         let app = submenu(main, "carTerm")
-        app.addItem(withTitle: "关于 carTerm", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "关于 carTerm", action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "设置…", action: #selector(AppDelegate.showPreferences(_:)), keyEquivalent: ",")
         app.addItem(.separator())

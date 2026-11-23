@@ -1,6 +1,6 @@
 # carTerm
 
-macOS（Apple Silicon）原生的 SSH + SFTP 一体化终端：Swift + AppKit 外壳，libghostty 渲染，系统 OpenSSH（ControlMaster）承载连接，Swift 自实现 SFTP v3。个人开源项目，MIT。
+macOS 15+（Apple Silicon）原生的 SSH + SFTP 一体化终端：Swift + AppKit 外壳，libghostty 渲染，系统 OpenSSH（ControlMaster）承载连接，Swift 自实现 SFTP v3。个人开源项目，MIT。
 
 ## 事实来源
 
@@ -42,5 +42,6 @@ M4 发布准备（M0–M3 已完成，2026-11-23；报告见 `docs/spikes/`、`d
 - `make build` / `make run`：Debug 构建 / 构建并启动。
 - `make test`：`Packages/CarTermKit` 的全部单元测试（`xcrun swift test`；不要用 PATH 里可能存在的 swiftly `swift`）。
 - `make release` / `make install`：ad-hoc 签名的 Release 构建 / 安装到 `/Applications`（`INSTALL_DIR=` 可改）。
+- `make dist`：打包 `build/dist/carTerm-<版本>.dmg` 与 `.sha256`（`VERSION=` 覆盖版本号）。推送 `v*` tag 时 `.github/workflows/release.yml` 在 GitHub 上做同样的事并发布 Release；推送由作者操作。
 - `make logs`：实时查看 app 日志（subsystem `dev.carterm.CarTerm`）。zsh 里 `log` 可能被同名函数遮蔽，命令行请用 `/usr/bin/log`。
 - 启动参数 `-connect <别名>`：启动后直接连接该主机。

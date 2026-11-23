@@ -1,0 +1,62 @@
+# carTerm
+
+macOS 原生的 SSH + SFTP 一体化终端。终端用 [libghostty](https://github.com/ghostty-org/ghostty) 渲染，连接交给系统自带的 OpenSSH（ControlMaster 复用），文件面板用 Swift 实现的 SFTP v3 走同一条连接。
+
+A native macOS SSH + SFTP terminal: libghostty rendering, the system OpenSSH with connection multiplexing, and a built-in SFTP file panel on the same connection.
+
+## 功能
+
+- **终端**：libghostty 渲染（Metal、TrueColor、连字），中文输入法原生体验，tmux 与 Claude Code 等 TUI 显示正常。选中即复制、右键粘贴（可在设置里关闭）。
+- **主机**：直接读取 `~/.ssh/config`；公钥、密码、ssh-agent、ProxyJump、Tailscale SSH 均可用。同一主机的多个标签页和文件面板共用一条连接，只认证一次。
+- **本地终端**：标签页也可以是本机的登录 shell，启动时默认打开一个。
+- **文件面板**：浏览远程主机（或本机）的目录树；新建、重命名、删除、上传、下载；面板内拖动即移动；与访达互相拖拽；把文件拖到终端即插入它的路径。
+- **目录跟随**：在终端里 `cd`，文件面板跟着切到同一目录。默认不需要在服务器上安装任何东西；可选的“服务器集成”提供即时跟随与命令边界。
+- **底部面板**：传输队列、本地 Shell、发送器（一次输入发往多个标签页）、命令历史。
+- **断线处理**：连接断开时显示重连条，一键重连。
+
+## 安装
+
+要求 **macOS 15 或更高版本，Apple Silicon（M 系列芯片）**。
+
+1. 从 [Releases](../../releases) 下载 `carTerm-<版本>.dmg`，打开后把 **carTerm** 拖进“应用程序”。
+2. carTerm 只有 ad-hoc 签名，没有经过 Apple 公证（作者没有付费开发者账号），第一次打开会被系统拦下。放行方法：
+   - 先双击打开一次，看到提示后点“完成”；
+   - 打开 **系统设置 → 隐私与安全性**，在页面下方找到 carTerm，点 **仍要打开**，输入密码确认。
+   - 或者在终端执行：
+
+     ```sh
+     xattr -dr com.apple.quarantine /Applications/CarTerm.app
+     ```
+
+可以用同目录下的 `.sha256` 文件核对下载：`shasum -a 256 -c carTerm-<版本>.dmg.sha256`。
+
+## 从源码构建
+
+需要 Xcode 26 或更高版本（Swift 6.2+）和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）。
+
+```sh
+make bootstrap   # 检查工具并生成 CarTerm.xcodeproj
+make run         # Debug 构建并启动
+make test        # 单元测试
+make install     # Release 构建，安装到 /Applications（INSTALL_DIR= 可改）
+make dist        # 打包 build/dist/carTerm-<版本>.dmg（VERSION= 可覆盖版本号）
+```
+
+自己构建的 app 不带隔离属性，可以直接运行。
+
+## 发布
+
+推送形如 `v0.2.0` 的 tag，GitHub Actions（`.github/workflows/release.yml`）会运行单元测试、构建 dmg，并把 dmg 与校验和发布到该 tag 的 Release。也可以在 Actions 页面手动运行，并填入一个已有的 tag。
+
+## 服务器集成（可选）
+
+默认零安装：carTerm 不在服务器上写任何东西，目录跟随靠只读查询实现。在“会话 → 服务器集成…”里可以主动开启增强：把 shell 钩子放到 `~/.config/carterm/`，并在 rc 文件和 `~/.tmux.conf` 末尾追加带标记的一段（改前备份，可一键移除），换来即时的目录跟随和命令边界（跳到上/下一条命令、上一条命令的退出码与耗时）。
+
+## 文档
+
+- [技术方案](docs/technical-design.md)：架构、决策与实测结论。
+- [里程碑报告](docs/milestones/)
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。第三方组件（Ghostty、libghostty-spm 及 libghostty 内含的字体和库）见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

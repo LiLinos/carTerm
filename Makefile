@@ -3,10 +3,13 @@ DERIVED   := $(CURDIR)/build/DerivedData
 DEBUG_APP := $(DERIVED)/Build/Products/Debug/CarTerm.app
 REL_APP   := $(DERIVED)/Build/Products/Release/CarTerm.app
 INSTALL_DIR ?= /Applications
+# Release version; defaults to project.yml's MARKETING_VERSION (CI passes the tag).
+VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
+BUILD_NUMBER ?= 1
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: bootstrap project build test run release install logs clean icon
+.PHONY: bootstrap project build test run release dist install logs clean icon
 
 bootstrap:
 	@command -v xcodebuild >/dev/null || { echo "Xcode is required (xcode-select --install / App Store)"; exit 1; }
@@ -31,9 +34,14 @@ run: build
 	open -n "$(DEBUG_APP)"
 
 release: project
-	$(XCB) -configuration Release build
+	$(XCB) -configuration Release MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) build
 	codesign --force --deep --sign - "$(REL_APP)"
+	codesign --verify --deep --strict "$(REL_APP)"
 	@echo "$(REL_APP)"
+
+# build/dist/carTerm-<version>.dmg (+ .sha256); technical-design.md §9.3, §9.5.
+dist: release
+	Scripts/dist/make-dmg.sh "$(REL_APP)" "$(VERSION)" "$(CURDIR)/build/dist"
 
 install: release
 	@pkill -x CarTerm || true

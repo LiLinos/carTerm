@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "CarTermKit",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "TerminalEngine", targets: ["TerminalEngine"]),
         .library(name: "SSHControl", targets: ["SSHControl"]),

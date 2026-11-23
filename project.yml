@@ -3,7 +3,7 @@ name: CarTerm
 options:
   bundleIdPrefix: dev.carterm
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "15.0"
   createIntermediateGroups: true
 
 packages:
@@ -13,7 +13,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
     ARCHS: arm64
     ONLY_ACTIVE_ARCH: YES
     # Ad-hoc signing (technical-design.md §9.5); non-sandboxed.
@@ -33,6 +33,11 @@ targets:
     sources:
       - App/Sources
       - App/Resources
+      # Shipped inside the app; the About window links to them.
+      - path: LICENSE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     dependencies:
       - package: CarTermKit
         product: TerminalEngine
@@ -49,11 +54,11 @@ targets:
         CFBundleDisplayName: carTerm
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        LSMinimumSystemVersion: "14.0"
+        LSMinimumSystemVersion: "15.0"
         NSPrincipalClass: NSApplication
         NSHighResolutionCapable: true
         LSApplicationCategoryType: public.app-category.developer-tools
-        NSHumanReadableCopyright: "MIT License"
+        NSHumanReadableCopyright: "Copyright © 2026 Africar-Lee · MIT License"
         # UI strings are Chinese; system-provided strings (byte counts, panels, auto menu
         # items) follow the declared localization.
         CFBundleDevelopmentRegion: zh-Hans

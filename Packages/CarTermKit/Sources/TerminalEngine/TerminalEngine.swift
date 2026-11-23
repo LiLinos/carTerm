@@ -26,6 +26,9 @@ public final class TerminalEngine {
 
     public var isStarted: Bool { app != nil }
 
+    /// libghostty's version string (shown in the About window).
+    public private(set) var version = ""
+
     /// Initialises libghostty with `config`. Call once, before creating surfaces.
     public func start(config initial: TerminalConfig) {
         guard app == nil else { return }
@@ -36,6 +39,7 @@ public final class TerminalEngine {
         let version = String(
             decoding: UnsafeRawBufferPointer(start: info.version, count: Int(info.version_len)), as: UTF8.self)
         engineLog.info("libghostty \(version, privacy: .public)")
+        self.version = version
 
         guard let cfg = makeConfig(initial) else { fatalError("ghostty_config_new failed") }
         config = cfg

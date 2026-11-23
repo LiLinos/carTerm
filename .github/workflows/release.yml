@@ -1,0 +1,75 @@
+# Builds carTerm-<version>.dmg and publishes it to the GitHub Release of a tag
+# (technical-design.md §9.3, §9.5). Push a tag like v0.2.0, or run it by hand for an
+# existing tag.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and release, e.g. v0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  dmg:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Version from tag
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "tag must look like v1.2.3: $TAG" >&2; exit 1 ;; esac
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      # Swift 6.2 (Xcode 26) is the floor (§9.1); the app is developed on Xcode 27, so the
+      # newest installed Xcode wins.
+      - name: Select Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sed -E 's/.*Xcode_([0-9.]+)\.app/\1 &/' \
+            | grep -E '^(2[6-9]|[3-9][0-9])\.' | sort -V | tail -1 | cut -d' ' -f2)
+          [ -n "$xcode" ] || { echo "no Xcode 26 or newer on this runner" >&2; ls -d /Applications/Xcode*; exit 1; }
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcrun swift --version
+
+      - name: Tools
+        run: brew install xcodegen
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: build/DerivedData/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('Packages/CarTermKit/Package.resolved') }}
+
+      - name: Unit tests
+        run: make test
+
+      - name: Build dmg
+        run: make dist VERSION="$VERSION" BUILD_NUMBER="${{ github.run_number }}"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dmg="build/dist/carTerm-$VERSION.dmg"
+          sed "s/{{VERSION}}/$VERSION/g" Scripts/dist/release-notes.md > "$RUNNER_TEMP/notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$dmg" "$dmg.sha256" --clobber
+          else
+            gh release create "$TAG" "$dmg" "$dmg.sha256" --verify-tag \
+              --title "carTerm $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
