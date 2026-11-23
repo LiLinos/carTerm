@@ -5,7 +5,8 @@ import SSHControl
 public struct AppPreferences: Codable, Equatable, Sendable {
     public var fontFamily: String?
     public var fontSize: Double = 13
-    public var themeID: String = "default"
+    /// "carterm" follows the system appearance (carTerm dark / light).
+    public var themeID: String = "carterm"
     /// `false`, `true`, `left` or `right` (ghostty `macos-option-as-alt`).
     public var optionAsAlt: String = "false"
     /// Close a tab automatically when its ssh exits with status 0 (the user typed `exit`).

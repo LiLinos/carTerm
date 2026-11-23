@@ -214,7 +214,8 @@ final class FlatTabButton: NSView {
     private func refresh() {
         let p = Palette.current
         label.textColor = isSelected ? p.text : p.secondaryText
-        underline.layer?.backgroundColor = (isSelected ? p.accent : .clear).cgColor
+        // Secondary navigation: magenta (yellow marks the terminal tabs above).
+        underline.layer?.backgroundColor = (isSelected ? p.accent2 : .clear).cgColor
     }
 
     override func mouseDown(with event: NSEvent) { action() }

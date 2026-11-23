@@ -18,12 +18,16 @@ struct Palette {
     let selection: NSColor
     let hover: NSColor
     let accent: NSColor
+    /// Second accent (magenta in carTerm's themes): attention dots.
+    let accent2: NSColor
 
-    static private(set) var current = Palette(theme: .defaultDark)
+    static private(set) var current = Palette(theme: .carTermDark)
+    static private(set) var currentTheme = TerminalTheme.carTermDark
 
     static let didChange = Notification.Name("CarTermPaletteDidChange")
 
     static func update(theme: TerminalTheme) {
+        currentTheme = theme
         current = Palette(theme: theme)
         NotificationCenter.default.post(name: didChange, object: nil)
     }
@@ -34,6 +38,16 @@ struct Palette {
         let fg = NSColor(hex: theme.foreground ?? "#ffffff") ?? .white
         isDark = theme.isDark
         terminalBackground = bg
+        if let ui = theme.ui {
+            // carTerm's own themes give their interface colours directly (§4.4 主题).
+            func c(_ h: String) -> NSColor { NSColor(hex: h) ?? bg }
+            panel = c(ui.panel); chrome = c(ui.chrome); separator = c(ui.separator)
+            selection = c(ui.selection); hover = c(ui.hover)
+            text = c(ui.text); secondaryText = c(ui.secondaryText)
+            accent = c(ui.accent); accent2 = c(ui.accent2)
+            return
+        }
+        accent2 = .systemOrange
         if isDark {
             panel = bg.blended(withFraction: 0.22, of: .black) ?? bg
             chrome = bg.blended(withFraction: 0.38, of: .black) ?? bg
@@ -197,21 +211,30 @@ final class PanelHeader: SolidView {
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         self.buttons.spacing = 2
         self.buttons.detachesHiddenViews = true
-        for v in [label, self.buttons] as [NSView] {
+        // Same height and bottom line as the tab strip, so the three top bars end on one
+        // line (author, M5).
+        let bottom = SeparatorLine(vertical: false)
+        for v in [label, self.buttons, bottom] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 26),
+            heightAnchor.constraint(equalToConstant: Self.height),
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 0.5),
             self.buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            self.buttons.centerYAnchor.constraint(equalTo: centerYAnchor),
+            self.buttons.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 0.5),
+            bottom.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bottom.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bottom.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         paletteChanged()
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    /// Shared with TabBarView.
+    static let height: CGFloat = 30
 
     func setPriority(_ p: Int, for b: NSButton) { priority[ObjectIdentifier(b)] = p; needsLayout = true }
 

@@ -1010,6 +1010,11 @@ extension MainWindowController {
         for line in headers(in: filesForTests.view, "files") + headers(in: centerForTests.view, "center") + headers(in: sessionsForTests.view, "sessions") {
             log(line)
         }
+        centerForTests.showDock(.quick)
+        filesForTests.outlineForTests.selectRowIndexes([3], byExtendingSelection: false)
+        sessionsForTests.tableForTests.selectRowIndexes([3], byExtendingSelection: false)
+        try? await Task.sleep(for: .milliseconds(500))
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
         log("done")
     }
 }

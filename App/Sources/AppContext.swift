@@ -45,7 +45,23 @@ final class AppContext {
         // Exit-status files from a previous run (a closing tab's wrapper may write late).
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory
             .appendingPathComponent("carTerm-exit", isDirectory: true))
-        Palette.update(theme: TerminalTheme.named(settings.preferences.themeID))
+        // The old default ("Ghostty Default") becomes the new one once (M5, author's choice).
+        if !UserDefaults.standard.bool(forKey: "themeMigratedToCarterm") {
+            UserDefaults.standard.set(true, forKey: "themeMigratedToCarterm")
+            var p = settings.preferences
+            if p.themeID == "default" { p.themeID = TerminalTheme.automaticID; settings.preferences = p }
+        }
+        Palette.update(theme: currentTheme(settings.preferences))
+        // The automatic theme follows macOS dark / light.
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { _, _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let p = AppContext.shared.settings.preferences
+                    guard p.themeID == TerminalTheme.automaticID else { return }
+                    AppContext.shared.applyTheme(p)
+                }
+            }
+        }
         TerminalEngine.shared.start(config: terminalConfig(settings.preferences))
     }
 
@@ -53,7 +69,7 @@ final class AppContext {
         TerminalConfig(
             fontFamily: p.fontFamily,
             fontSize: p.fontSize,
-            theme: TerminalTheme.named(p.themeID),
+            theme: currentTheme(p),
             optionAsAlt: TerminalConfig.OptionAsAlt(rawValue: p.optionAsAlt) ?? .off,
             copyOnSelect: p.copyOnSelect,
             rightClickPaste: p.rightClickPaste,
@@ -64,12 +80,31 @@ final class AppContext {
         settings.preferences = p
         registry.separateTransferConnection = p.separateTransferConnection
         TerminalEngine.shared.apply(config: terminalConfig(p))
-        Palette.update(theme: TerminalTheme.named(p.themeID))
+        Palette.update(theme: currentTheme(p))
     }
 
     /// The host's colour tag (nil for local tabs and untagged hosts).
     func hostColor(_ target: SSHTarget?) -> HostColor? {
         target.flatMap { settings.hostSettings(for: $0.value).color }
+    }
+
+    private var appearanceObservation: NSKeyValueObservation?
+
+    /// The theme in effect: the automatic one resolved for the system appearance.
+    func currentTheme(_ p: AppPreferences) -> TerminalTheme {
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        #if DEBUG
+        // Screenshots of a theme without touching the saved preference.
+        if let id = UserDefaults.standard.string(forKey: "selfTestTheme") { return TerminalTheme.resolved(id, dark: dark) }
+        #endif
+        return TerminalTheme.resolved(p.themeID, dark: dark)
+    }
+
+    private func applyTheme(_ p: AppPreferences) {
+        let theme = currentTheme(p)
+        guard theme != Palette.currentTheme else { return }
+        TerminalEngine.shared.apply(config: terminalConfig(p))
+        Palette.update(theme: theme)
     }
 
     func hostAliases() -> [String] {

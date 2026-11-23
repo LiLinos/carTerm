@@ -42,7 +42,7 @@ final class TabBarView: SolidView {
         bottom.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bottom)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 30),
+            heightAnchor.constraint(equalToConstant: PanelHeader.height),
             bottom.leadingAnchor.constraint(equalTo: leadingAnchor),
             bottom.trailingAnchor.constraint(equalTo: trailingAnchor),
             bottom.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -256,7 +256,7 @@ private final class TabBadge: NSView {
         let p = Palette.current
         ring.removeAnimation(forKey: "spin")
         dot.isHidden = !(attention && progress == nil)
-        dot.backgroundColor = NSColor.systemOrange.cgColor
+        dot.backgroundColor = p.accent2.cgColor
         track.strokeColor = p.secondaryText.withAlphaComponent(0.3).cgColor
         var fraction: CGFloat = 0
         var color = p.accent

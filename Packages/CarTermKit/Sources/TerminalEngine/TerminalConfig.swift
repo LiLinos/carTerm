@@ -84,6 +84,23 @@ public struct TerminalConfig: Equatable, Sendable {
 /// A colour scheme written as explicit ghostty colour keys, so no theme resource files are
 /// needed. Palettes are the published values of each scheme (all MIT licensed).
 public struct TerminalTheme: Equatable, Sendable, Identifiable {
+    /// Interface colours a theme may set itself instead of having them derived from the
+    /// terminal background (carTerm's own themes; technical-design.md §4.4 主题).
+    public struct UI: Equatable, Sendable {
+        public var panel: String
+        public var chrome: String
+        public var separator: String
+        public var hover: String
+        /// Selected list rows.
+        public var selection: String
+        public var text: String
+        public var secondaryText: String
+        /// Yellow (ochre in light): current tab, lit toggles, progress.
+        public var accent: String
+        /// Magenta: selected rows' tint, attention dots.
+        public var accent2: String
+    }
+
     public let id: String
     public let name: String
     public let isDark: Bool
@@ -94,6 +111,7 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
     public let selectionForeground: String?
     /// ANSI 0–15, or empty for libghostty defaults.
     public let palette: [String]
+    public var ui: UI? = nil
 
     public var configLines: [String] {
         var l: [String] = []
@@ -143,9 +161,38 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         "#002b36", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3",
     ]
 
-    public static let builtIn: [TerminalTheme] = [defaultDark, solarizedDark, solarizedLight, dracula, gruvboxDark]
+    /// Tailwind CSS v3 palette: zinc neutrals, yellow, fuchsia (contrast in §4.4).
+    public static let carTermDark = TerminalTheme(
+        id: "carterm-dark", name: "carTerm 深色", isDark: true,
+        background: "#09090b", foreground: "#e4e4e7", cursor: "#facc15",
+        selectionBackground: "#701a75", selectionForeground: "#fafafa",
+        palette: ["#3f3f46", "#f87171", "#4ade80", "#facc15", "#60a5fa", "#e879f9", "#22d3ee", "#d4d4d8",
+                  "#71717a", "#fca5a5", "#86efac", "#fde047", "#93c5fd", "#f0abfc", "#67e8f9", "#fafafa"],
+        ui: UI(panel: "#111113", chrome: "#18181b", separator: "#27272a", hover: "#1f1f23",
+               selection: "#3b1240", text: "#e4e4e7", secondaryText: "#a1a1aa",
+               accent: "#facc15", accent2: "#e879f9"))
+
+    public static let carTermLight = TerminalTheme(
+        id: "carterm-light", name: "carTerm 浅色", isDark: false,
+        background: "#ffffff", foreground: "#27272a", cursor: "#a16207",
+        selectionBackground: "#fae8ff", selectionForeground: "#18181b",
+        palette: ["#27272a", "#dc2626", "#15803d", "#a16207", "#1d4ed8", "#a21caf", "#0e7490", "#52525b",
+                  "#71717a", "#b91c1c", "#166534", "#854d0e", "#1e40af", "#86198f", "#155e75", "#a1a1aa"],
+        ui: UI(panel: "#fafafa", chrome: "#f4f4f5", separator: "#e4e4e7", hover: "#ededf0",
+               selection: "#f5d0fe", text: "#27272a", secondaryText: "#52525b",
+               accent: "#a16207", accent2: "#a21caf"))
+
+    /// Follows the system appearance: carTerm dark or light.
+    public static let automaticID = "carterm"
+
+    public static let builtIn: [TerminalTheme] = [carTermDark, carTermLight, defaultDark, solarizedDark, solarizedLight, dracula, gruvboxDark]
 
     public static func named(_ id: String) -> TerminalTheme {
         builtIn.first { $0.id == id } ?? defaultDark
+    }
+
+    /// `id` with the automatic theme resolved for the current appearance.
+    public static func resolved(_ id: String, dark: Bool) -> TerminalTheme {
+        id == automaticID ? (dark ? carTermDark : carTermLight) : named(id)
     }
 }

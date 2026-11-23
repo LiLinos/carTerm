@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import TerminalEngine
 
@@ -46,5 +47,40 @@ import Testing
         #expect(lines(.unsafe) == ["clipboard-paste-protection = true", "clipboard-paste-bracketed-safe = true"])
         #expect(lines(.multiline) == ["clipboard-paste-protection = true", "clipboard-paste-bracketed-safe = false"])
         #expect(lines(.off) == ["clipboard-paste-protection = false", "clipboard-paste-bracketed-safe = true"])
+    }
+
+    /// WCAG 2 contrast ratio of two #rrggbb colours.
+    static func contrast(_ a: String, _ b: String) -> Double {
+        func lum(_ h: String) -> Double {
+            let v = Int(h.dropFirst(), radix: 16)!
+            func lin(_ x: Int) -> Double {
+                let c = Double(x & 0xff) / 255
+                return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            let r: Double = lin(v >> 16), g: Double = lin(v >> 8), b: Double = lin(v)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        let (x, y) = (lum(a), lum(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    @Test func carTermThemesAreReadable() throws {
+        for t in [TerminalTheme.carTermDark, .carTermLight] {
+            let bg = try #require(t.background), ui = try #require(t.ui)
+            #expect(Self.contrast(try #require(t.foreground), bg) >= 7, "\(t.id) foreground")
+            for i in 1...6 { #expect(Self.contrast(t.palette[i], bg) >= 4.5, "\(t.id) ANSI \(i)") }
+            for i in 9...14 { #expect(Self.contrast(t.palette[i], bg) >= 4.5, "\(t.id) ANSI \(i)") }
+            #expect(Self.contrast(t.selectionForeground!, t.selectionBackground!) >= 7, "\(t.id) selection")
+            for surface in [ui.panel, ui.chrome] {
+                #expect(Self.contrast(ui.text, surface) >= 7, "\(t.id) UI text")
+                #expect(Self.contrast(ui.secondaryText, surface) >= 4.5, "\(t.id) UI secondary text")
+                #expect(Self.contrast(ui.accent, surface) >= 3, "\(t.id) accent (graphics)")
+                #expect(Self.contrast(ui.accent2, surface) >= 3, "\(t.id) accent2 (graphics)")
+            }
+            #expect(Self.contrast(ui.text, ui.selection) >= 7, "\(t.id) text on selected row")
+        }
+        #expect(TerminalTheme.resolved("carterm", dark: true) == .carTermDark)
+        #expect(TerminalTheme.resolved("carterm", dark: false) == .carTermLight)
+        #expect(TerminalTheme.resolved("dracula", dark: false) == .dracula)
     }
 }

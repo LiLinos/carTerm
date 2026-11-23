@@ -59,6 +59,8 @@ final class PreferencesWindowController: NSWindowController {
     private let themePopup = NSPopUpButton()
     private let optionPopup = NSPopUpButton()
     private let pastePopup = NSPopUpButton()
+    static let themeChoices: [(String, String)] = [(TerminalTheme.automaticID, "carTerm（跟随系统外观）")]
+        + TerminalTheme.builtIn.map { ($0.id, $0.name) }
     static let pasteChoices: [(TerminalConfig.PasteProtection, String)] = [
         (.unsafe, "可能直接执行时（推荐）"), (.multiline, "总是"), (.off, "从不"),
     ]
@@ -100,7 +102,7 @@ final class PreferencesWindowController: NSWindowController {
         sizeStepper.minValue = 6; sizeStepper.maxValue = 72; sizeStepper.increment = 1
         let sizeRow = NSStackView(views: [sizeField, sizeStepper, NSTextField(labelWithString: "pt")])
 
-        for t in TerminalTheme.builtIn { themePopup.addItem(withTitle: t.name) }
+        for (_, title) in Self.themeChoices { themePopup.addItem(withTitle: title) }
         for (_, title) in Self.optionChoices { optionPopup.addItem(withTitle: title) }
         for (_, title) in Self.pasteChoices { pastePopup.addItem(withTitle: title) }
         pastePopup.toolTip = "“可能直接执行时”：文本含换行、且当前程序没有开启 bracketed paste（换行会被当作回车直接执行）时询问。"
@@ -143,7 +145,7 @@ final class PreferencesWindowController: NSWindowController {
         if let f = p.fontFamily, fontPopup.itemTitles.contains(f) { fontPopup.selectItem(withTitle: f) } else { fontPopup.selectItem(at: 0) }
         sizeField.doubleValue = p.fontSize
         sizeStepper.doubleValue = p.fontSize
-        themePopup.selectItem(at: TerminalTheme.builtIn.firstIndex { $0.id == p.themeID } ?? 0)
+        themePopup.selectItem(at: Self.themeChoices.firstIndex { $0.0 == p.themeID } ?? 0)
         optionPopup.selectItem(at: Self.optionChoices.firstIndex { $0.0 == p.optionAsAlt } ?? 0)
         closeOnExit.state = p.closeTabOnCleanExit ? .on : .off
         copyOnSelect.state = p.copyOnSelect ? .on : .off
@@ -162,7 +164,7 @@ final class PreferencesWindowController: NSWindowController {
         var p = AppContext.shared.settings.preferences
         p.fontFamily = fontPopup.indexOfSelectedItem <= 0 ? nil : fontPopup.titleOfSelectedItem
         p.fontSize = min(72, max(6, sizeField.doubleValue))
-        p.themeID = TerminalTheme.builtIn[max(0, themePopup.indexOfSelectedItem)].id
+        p.themeID = Self.themeChoices[max(0, themePopup.indexOfSelectedItem)].0
         p.optionAsAlt = Self.optionChoices[max(0, optionPopup.indexOfSelectedItem)].0
         p.closeTabOnCleanExit = closeOnExit.state == .on
         p.copyOnSelect = copyOnSelect.state == .on
