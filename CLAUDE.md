@@ -1,0 +1,41 @@
+# carTerm
+
+macOS（Apple Silicon）原生的 SSH + SFTP 一体化终端：Swift + AppKit 外壳，libghostty 渲染，系统 OpenSSH（ControlMaster）承载连接，Swift 自实现 SFTP v3。个人开源项目，MIT。
+
+## 事实来源
+
+`docs/technical-design.md` 是方案的唯一事实来源，开工前完整阅读。实现中发现与文档不符的事实，先更新文档再改代码。
+
+## 当前阶段
+
+M0 技术验证：S1 终端嵌入 → S2 连接复用与 SFTP → S3 目录跟随。阶段切换时更新这一节。
+
+## 架构约定
+
+- 只有 `TerminalEngine` 模块可以 `import GhosttyKit`，GhosttyKit 的类型不出现在它的公开接口里。
+- `ghostty_app_*`、`ghostty_surface_*` 只在主线程调用；`wakeup_cb` 只做一次到主队列的 `ghostty_app_tick` 投递；`action_cb` 里只拷贝参数并投递事件。
+- SSH 一律通过 `/usr/bin/ssh` + ControlMaster。项目里不引入 libssh2、swift-nio-ssh 或任何加密库。
+- libghostty 依赖用精确版本固定，升级是一次单独的、带 IME 回归的改动。
+- 移植自 Ghostty 的代码保留 MIT 版权声明。
+
+## 操作边界
+
+- 不读取 `~/.ssh` 下的私钥内容，不修改用户的 `~/.ssh/config` 和 `known_hosts`。
+- 服务器上的改动（装包、编译 tmux、修改 rc 文件或 tmux 配置）先给出命令，得到作者同意后再执行。
+- 不自行安装系统级工具（Xcode、Homebrew 包、Zig），缺少时告诉作者安装命令。
+- §2 的技术决策（终端内核、SSH 方式、分发方式）走不通时，停下来说明原因并给出备选，由作者决定。
+- 小步提交到本地 git；不 push，除非作者要求。
+
+## 验收方式
+
+- 纯逻辑（SFTP 编解码、ssh 命令行生成、路径处理）写单元测试，自己跑通。
+- 需要真人操作的部分（IME、渲染观感、拖拽）：把 app 构建并启动，给作者一份逐条可勾选的清单，等待反馈。
+- 每个实验或里程碑结束时写 `docs/spikes/` 或 `docs/milestones/` 下的报告，然后停下来等作者确认。
+
+## 语言
+
+与作者交流、文档用中文；代码标识符、注释、commit message 用英文。
+
+## 常用命令
+
+工程骨架建立后在此补全（`make bootstrap` / `build` / `test` / `run`）。

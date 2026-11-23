@@ -1,0 +1,29 @@
+# macOS
+.DS_Store
+
+# Xcode / XcodeGen (project files are generated, not committed)
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+build/
+
+# SwiftPM
+.build/
+.swiftpm/
+Package.resolved.bak
+
+# libghostty build artifacts (method B)
+Vendor/
+*.xcframework/
+zig-cache/
+.zig-cache/
+zig-out/
+
+# Spike scratch output (large test files etc.)
+Spikes/**/out/
+*.bin
+
+# Editors
+.vscode/
+.idea/

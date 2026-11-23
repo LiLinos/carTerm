@@ -1,0 +1,639 @@
+# carTerm 技术方案
+
+| | |
+|---|---|
+| 版本 | v0.2（作者确认项已并入；M0 验证后再修订） |
+| 日期 | 2026-11-23 |
+| 定位 | macOS（Apple Silicon）原生 SSH + SFTP 一体化终端，个人开源项目 |
+| 读者 | 项目作者（监督选型、试用产品）与负责实现的 Claude 会话（按本文档执行） |
+
+本文档中标注 **[已核实]** 的内容对照过源码或官方文档（基线见附录 A），标注 **[待验证]** 的内容是合理推断，由 M0 的实验确认。
+
+---
+
+## 1. 目标与范围
+
+**核心场景**：经 Tailscale 等低延迟网络连接远程 Debian 服务器，在 `tmux` 内长时间运行 Claude Code 这类重型 TUI，同时用侧边栏浏览和传输远程文件。
+
+**MVP 包含**
+
+1. SSH 会话：读取 `~/.ssh/config` 的主机列表，公钥、密码、agent、ProxyJump、Tailscale SSH 全部可用。
+2. 终端：libghostty 渲染，中文 IME 原生体验，TrueColor，`tmux` 内 TUI 正常显示。
+3. SFTP 侧边栏：与终端共用一条 SSH 连接，目录树浏览、新建、重命名、删除、上传、下载、与 Finder 互相拖拽。
+4. 目录跟随：终端内 `cd` 后侧边栏自动切到同一目录，在 `tmux` 内同样生效。
+
+**MVP 之后**：分屏、远程文件就地编辑、端口转发管理、传输断点续传、会话密码存 Keychain、iOS 版。
+
+---
+
+## 2. 已确认的决策
+
+| 主题 | 决定 | 理由 |
+|---|---|---|
+| UI 层 | Swift + AppKit | 原生 `NSOutlineView`、`NSTextInputClient`、拖拽 |
+| 终端内核 | libghostty 完整嵌入 API（`ghostty.h`），固定版本 | 自带 Metal 渲染、字体整形、现代协议支持 |
+| SSH 传输 | 系统 `/usr/bin/ssh` + ControlMaster 连接复用 | 与嵌入 API 的 exec 后端天然匹配；`~/.ssh/config` 全量兼容；项目内零加密代码 |
+| SFTP | Swift 自实现 SFTP v3 客户端，经 `ssh -s … sftp` 管道通信 | 协议小；复用已认证连接 |
+| 目录跟随 | 服务器 shell 发 OSC 7，tmux 原生转发，libghostty 的 PWD 回调接收 | 全链路使用现成机制 |
+| 分发 | 非沙盒、ad-hoc 签名、GitHub Releases | 需要启动 `/usr/bin/ssh` 并读取 `~/.ssh`；作者没有付费开发者账号（§9.5） |
+| 最低系统 | macOS 14，arm64 | 作者日用 macOS 26；14 能覆盖更多社区用户，目前没有依赖更高版本的 API |
+| 开发方式 | 在 Mac 本地用 Claude Code 实现（§12） | 可以直接构建、跑测试、读编译错误 |
+| 许可证 | MIT | 与 Ghostty（MIT）一致，便于移植其 AppKit 视图代码 |
+
+### 2.1 libghostty 的现状（决策背景）
+
+- 上游把 libghostty 拆成多个库。**libghostty-vt 1.0**（2026-11-06 发布）有稳定 C ABI，范围是 VT 解析和终端状态；渲染、字体、IME、PTY 由宿主实现。
+- 带 Metal 渲染的是**完整嵌入 API**。`include/ghostty.h` 头部注明它是 "libghostty-internal"，面向 Ghostty 自己的 macOS app，签名随版本变化。**[已核实]**
+- 嵌入 API 的 I/O 后端只有 `Exec`（`src/termio/` 下仅 `Exec.zig`）：由 libghostty 启动本地进程并持有 pty。**[已核实]** 这正好用来运行 `ssh`。
+- 上游路线图中有 GPU 渲染库和 Swift 终端视图框架，尚未发布。发布后可评估迁移，所以本项目用 `TerminalEngine` 模块隔离全部 libghostty 调用（§4.5）。
+
+---
+
+## 3. 整体架构
+
+### 3.1 进程与组件
+
+```
+┌────────────────────────── CarTerm.app ──────────────────────────┐
+│  AppKit 外壳（MainActor）                                        │
+│  ┌──────────────┐  ┌────────────────────┐  ┌─────────────────┐  │
+│  │ 会话列表      │  │ TerminalSurfaceView│  │ SFTP 侧边栏      │  │
+│  │ (ssh config) │  │ (NSView + IME)     │  │ (NSOutlineView) │  │
+│  └──────┬───────┘  └─────────┬──────────┘  └────────┬────────┘  │
+│         │        SessionController（每会话一个）      │           │
+│         │     ┌──────────────┼───────────────────────┤           │
+│  ┌──────▼─────▼─┐   ┌────────▼────────┐    ┌─────────▼────────┐  │
+│  │ SSHControl   │   │ TerminalEngine  │    │ SFTPKit (actor)  │  │
+│  │ 进程/连接状态 │   │ libghostty 封装  │    │ 协议 + 传输队列   │  │
+│  └──────┬───────┘   └────────┬────────┘    └─────────┬────────┘  │
+└─────────┼────────────────────┼───────────────────────┼───────────┘
+          │ -O check/exit      │ pty                   │ stdin/stdout 管道
+          ▼                    ▼                       ▼
+   ┌─────────────┐      ┌─────────────┐         ┌──────────────┐
+   │ ssh 控制命令 │      │ ssh（终端）  │         │ ssh -s sftp  │
+   └──────┬──────┘      └──────┬──────┘         └──────┬───────┘
+          └───────── ControlPath unix socket ──────────┘
+                               │
+                    ┌──────────▼──────────┐
+                    │ ssh master（后台）   │── 一条 TCP/SSH 连接 ──▶ sshd
+                    └─────────────────────┘      ├─ channel: shell（tmux）
+                                                 └─ channel: sftp 子系统
+```
+
+第一个终端标签的 `ssh` 完成认证后，由 `ControlPersist` 把 master 转入后台；之后的终端标签和 SFTP 进程都作为 mux 客户端接入同一条连接，各占一个 SSH channel，免二次认证。
+
+### 3.2 模块划分
+
+```
+carTerm/
+├── project.yml                 # XcodeGen 工程描述
+├── Makefile                    # bootstrap / build / test / run
+├── App/                        # App target：窗口、标签、菜单、偏好设置
+├── Packages/CarTermKit/        # SwiftPM 本地包
+│   ├── Sources/
+│   │   ├── TerminalEngine/     # 唯一 import GhosttyKit 的模块
+│   │   ├── SSHControl/         # ssh 进程、ControlMaster、ssh config 读取
+│   │   ├── SFTPKit/            # SFTP v3 编解码、客户端 actor、传输引擎（纯 Foundation）
+│   │   └── SessionCore/        # 会话模型、事件流、目录跟随策略
+│   └── Tests/
+├── Scripts/
+│   ├── build-libghostty.sh     # 从上游源码构建 XCFramework
+│   └── server/                 # carterm-doctor.sh、osc7 片段、tmux 基线配置
+├── Spikes/                     # M0 实验工程（验证后归档）
+└── docs/
+```
+
+| 模块 | 职责 | 依赖 |
+|---|---|---|
+| `TerminalEngine` | libghostty 生命周期、`TerminalSurfaceView`、输入与 IME、把 action 回调转成 Swift 事件 | GhosttyKit、AppKit |
+| `SSHControl` | 生成 ssh 命令行、管理 ControlPath、连接状态机、列出 `~/.ssh/config` 主机 | Foundation |
+| `SFTPKit` | 报文编解码、请求复用、流水线读写、传输队列 | Foundation |
+| `SessionCore` | `SessionController`：把一个终端 surface、一条连接、一个 SFTP 客户端组合成会话；目录跟随 | 上面三者的协议 |
+| `App` | 窗口与视图控制器、菜单、偏好、拖拽 | 全部 |
+
+`SFTPKit` 和 `SSHControl` 的命令行生成部分是纯逻辑，用 `swift test` 做单元测试；SFTP 编解码可以对着本机 `sftp-server` 二进制做集成测试。
+
+### 3.3 线程模型
+
+| 执行上下文 | 承载内容 | 规则 |
+|---|---|---|
+| 主线程（`@MainActor`） | AppKit、`ghostty_app_tick`、全部 `ghostty_surface_*` 调用、会话状态 | libghostty 的 app/surface API 一律在主线程调用 |
+| libghostty 内部线程 | 每个 surface 一个 IO 线程（读 pty、解析）和一个渲染线程 | 对宿主不透明 |
+| `wakeup_cb` | 任意线程触发 | 只做一件事：`DispatchQueue.main.async { ghostty_app_tick(app) }` |
+| `action_cb` | 在 tick 内或 surface API 调用栈内同步触发 | 回调里只读取参数并投递事件；需要回读 surface 状态的操作延后一个主队列回合（部分回调触发时 libghostty 持有渲染锁） |
+| `SFTPClient` actor | 请求表、协议状态 | 读循环在专用线程阻塞读管道，按 request-id 唤醒等待者 |
+| 传输任务 | 分块读写、本地文件 I/O | actor 内的子任务，进度节流后回主线程 |
+| `Process` 终止回调 | ssh 进程退出 | 任意队列触发，转入所属 actor 处理 |
+
+事件流向是单向的：`TerminalEngine` 产出 `AsyncStream<TerminalEvent>`（`pwdChanged`、`titleChanged`、`childExited`、`bell`…），`SessionController` 在主线程消费并驱动侧边栏。项目内不设全局事件总线。
+
+### 3.4 关键流程
+
+**建立会话**
+
+1. 用户在会话列表选中主机别名 `H`。
+2. `SSHControl` 生成终端命令（§5.1），`TerminalEngine` 以该命令创建 surface。认证提示（密码、主机指纹确认、2FA）直接显示在终端里。
+3. `SSHControl` 轮询 `ssh -O check`，成功即判定连接就绪。
+4. `SFTPKit` 启动 `ssh -s … sftp` 子进程，完成 `INIT/VERSION` 握手，侧边栏加载远端 home 目录。
+
+**目录跟随**：shell 提示符钩子发 OSC 7 → tmux 记录到 pane 并转发给外层 → libghostty 解析后触发 `GHOSTTY_ACTION_PWD` → `SessionController` 防抖 150 ms → 侧边栏导航。
+
+**断线**：终端的 ssh 退出触发 `GHOSTTY_ACTION_SHOW_CHILD_EXITED`；SFTP 管道 EOF。会话进入"已断开"状态，终端区显示重连条，侧边栏置灰并保留最后一次列表。重连即重新执行"建立会话"。
+
+---
+
+## 4. 终端层：libghostty 嵌入
+
+### 4.1 API 面 **[已核实，ghostty main@7424140]**
+
+**初始化**
+
+```
+ghostty_init(argc, argv)                         // 进程内一次
+ghostty_config_new → ghostty_config_load_file(path) → ghostty_config_finalize
+ghostty_app_new(&runtime_config, config)
+```
+
+`ghostty_runtime_config_s` 的回调：`wakeup_cb`、`action_cb`、`read_clipboard_cb`、`confirm_read_clipboard_cb`、`write_clipboard_cb`、`close_surface_cb`。
+
+**创建 surface**：`ghostty_surface_config_new()` 返回默认配置，填写后传给 `ghostty_surface_new(app, &cfg)`。
+
+| 字段 | 用法 |
+|---|---|
+| `platform_tag` / `platform.macos.nsview` | 宿主 `NSView` 指针，libghostty 在其上挂 Metal layer |
+| `userdata` | 指回 Swift 侧 surface 对象（`Unmanaged`） |
+| `scale_factor`、`font_size` | 屏幕缩放与字号 |
+| `command` | ssh 命令行。该字段始终经 `/bin/sh -c` 执行，并自动开启 wait-after-command |
+| `env_vars` / `env_var_count` | 附加环境变量 |
+| `working_directory`、`initial_input`、`context` | 按需 |
+
+**运行期**
+
+| 类别 | 函数 |
+|---|---|
+| 尺寸与显示 | `ghostty_surface_set_size`（像素）、`_set_content_scale`、`_set_display_id`、`_set_occlusion`、`_set_focus`、`_set_color_scheme` |
+| 键盘 | `ghostty_surface_key`、`_key_is_binding`、`_key_translation_mods`、`ghostty_app_keyboard_changed` |
+| 文本与 IME | `ghostty_surface_text`（按粘贴处理）、`_paste_text`、`_preedit`、`_ime_point` |
+| 鼠标 | `ghostty_surface_mouse_button` / `_mouse_pos` / `_mouse_scroll` / `_mouse_pressure`、`_mouse_captured` |
+| 选区与剪贴板 | `_has_selection`、`_read_selection`、`_read_text`、`_complete_clipboard_request`、`_deny_clipboard_request` |
+| 动作 | `ghostty_surface_binding_action(surface, "copy_to_clipboard", …)` 这类字符串动作 |
+| 生命周期 | `_process_exited`、`_request_close`、`_free` |
+
+**本项目处理的 action**
+
+| Action | 处理 |
+|---|---|
+| `GHOSTTY_ACTION_PWD` | 目录跟随事件源 |
+| `GHOSTTY_ACTION_SET_TITLE` | 标签标题 |
+| `GHOSTTY_ACTION_SHOW_CHILD_EXITED` | 断线状态与重连条 |
+| `GHOSTTY_ACTION_RENDER` | 请求重绘 |
+| `GHOSTTY_ACTION_CELL_SIZE`、`INITIAL_SIZE` | 窗口尺寸步进；二者会在 `ghostty_surface_new` 内同步触发，surface 对象要在调用前完成注册 |
+| `GHOSTTY_ACTION_MOUSE_SHAPE` / `MOUSE_VISIBILITY` / `MOUSE_OVER_LINK` | 光标样式、链接悬停 |
+| `GHOSTTY_ACTION_OPEN_URL` | `NSWorkspace` 打开 |
+| `GHOSTTY_ACTION_RING_BELL`、`DESKTOP_NOTIFICATION` | 提示音、通知（Claude Code 完成提醒） |
+| `GHOSTTY_ACTION_COLOR_CHANGE`、`CONFIG_CHANGE` | 同步窗口背景色 |
+| `GHOSTTY_ACTION_SECURE_INPUT` | 密码输入时启用系统安全输入 |
+| `NEW_TAB`、`NEW_WINDOW`、`NEW_SPLIT`、`CLOSE_TAB` 等 | MVP 映射到自己的标签逻辑或返回 `false` |
+
+`action_cb` 的返回值表示"宿主是否已处理"，未处理的动作返回 `false`。
+
+### 4.2 TerminalSurfaceView
+
+以上游 `macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift`（MIT，约 2500 行）为蓝本移植，保留版权声明，去掉分屏、Quick Look、Inspector 等 MVP 用不到的部分。要点：
+
+- `viewDidChangeBackingProperties` 和 `setFrameSize` 时用 `convertToBacking` 后的像素尺寸调用 `set_size`，同时更新 `set_content_scale`。
+- 窗口换屏时更新 `set_display_id`，供 libghostty 的显示同步使用。
+- `becomeFirstResponder` / `resignFirstResponder` 对应 `set_focus`；窗口被遮挡时 `set_occlusion(false)` 以停止渲染。
+- 包一层 `NSScrollView` 风格的滚动条视图是可选项，MVP 先用 libghostty 自身的滚动处理。
+
+### 4.3 键盘与中文 IME
+
+沿用上游已被大量 CJK 用户验证过的流程 **[已核实其结构]**：
+
+1. `keyDown`：记录 `markedTextBefore`，创建 `keyTextAccumulator = []`，调用 `interpretKeyEvents([event])`。
+2. IME 在此期间回调：
+   - `setMarkedText` → 更新 `markedText`；
+   - `insertText` → 处于 `keyDown` 内则追加到 accumulator，否则（候选框点选、表情面板）直接提交。
+3. `interpretKeyEvents` 返回后调用 `syncPreedit`：有预编辑文本就 `ghostty_surface_preedit(utf8)`，否则清空。libghostty 把预编辑文本内联画在光标处。
+4. accumulator 非空：逐段以 `ghostty_surface_key` 发送（带 text，`composing = false`）。为空：发送原始按键，`composing` 取"当前或之前是否在组合中"，组合期间的退格、方向键、回车由此留在 IME 内。
+5. `firstRect(forCharacterRange:)` 用 `ghostty_surface_ime_point` 取光标像素位置并换算到屏幕坐标，候选窗跟随光标。
+6. `doCommand(by:)` 留空，避免未处理命令触发系统提示音。
+
+打字始终走 `ghostty_surface_key`；`ghostty_surface_text` 被当作粘贴（带 bracketed paste），只用于粘贴和拖入。
+
+**IME 验收用例**（M0 逐条过）：拼音输入时预编辑内联显示；候选窗紧贴光标且在 tmux 分屏内位置正确；Esc 取消组合且远端收不到 ESC；回车提交英文原文且远端收不到 CR；组合中退格只删拼音；Shift 切换中英文；组合中切换输入法；在 Claude Code 输入框内连续输入中英混排。
+
+### 4.4 libghostty 配置
+
+app 在 `~/Library/Application Support/carTerm/ghostty.conf` 生成配置并用 `ghostty_config_load_file` 加载，与用户本机 Ghostty 的配置互不影响。
+
+```
+term = xterm-256color            # 远端无需安装 xterm-ghostty terminfo
+shell-integration = none         # 运行的是 ssh，本地不注入 shell 集成
+window-inherit-working-directory = false
+confirm-close-surface = false
+clipboard-write = allow          # tmux / Claude Code 经 OSC 52 复制
+clipboard-read = ask
+font-family = …                  # 来自偏好设置
+font-size = …
+theme = …
+macos-option-as-alt = …
+```
+
+偏好设置变更时重新生成文件，`ghostty_config_new` → 加载 → `ghostty_app_update_config`。
+
+### 4.5 隔离层
+
+`TerminalEngine` 对外只暴露 Swift 类型：
+
+```swift
+@MainActor public protocol TerminalSurface: AnyObject {
+    var view: NSView { get }
+    var events: AsyncStream<TerminalEvent> { get }
+    func paste(_ text: String)
+    func runBindingAction(_ name: String)
+    func close()
+}
+public enum TerminalEvent { case pwdChanged(String), titleChanged(String), childExited(code: UInt32), bell, … }
+```
+
+GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换成"libghostty-vt + 上游渲染库"，改动范围限定在这个模块。
+
+---
+
+## 5. SSH 层：OpenSSH ControlMaster
+
+### 5.1 命令行约定
+
+**终端**（填入 surface 的 `command`）：
+
+```sh
+exec /usr/bin/ssh \
+  -o ControlMaster=auto \
+  -o ControlPath=<cm-dir>/%C \
+  -o ControlPersist=600 \
+  -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+  -t -- <alias> [远程命令]
+```
+
+- 命令行 `-o` 的优先级高于 `~/.ssh/config`，用户已有的 ControlMaster 设置不受影响也不产生冲突。
+- `<alias>` 只接受 ssh config 里出现的别名或经过校验的 `user@host`，统一做单引号转义后拼入命令串。
+- 可选"远程命令"用于自动接入 tmux，例如 `tmux new-session -A -s main`，作为会话配置项。
+
+**SFTP**（参照 `sftp(1)` 自身调用 ssh 的方式）：
+
+```sh
+/usr/bin/ssh \
+  -o ControlMaster=no -o ControlPath=<cm-dir>/%C \
+  -o BatchMode=yes -o ForwardX11=no -o ForwardAgent=no -o ClearAllForwardings=yes \
+  -s -- <alias> sftp
+```
+
+同一别名下 `%C` 展开结果一致，SFTP 进程自动找到 master 的 socket，app 无需自己计算哈希。`BatchMode=yes` 保证 master 不可用时立即失败，由状态机处理。
+
+**控制命令**：`ssh -o ControlPath=<cm-dir>/%C -O check <alias>`（退出码 0 表示 master 存活）、`-O exit`（关闭连接）。
+
+### 5.2 ControlPath
+
+macOS 的 unix socket 路径上限 104 字节，ssh 创建 socket 时还会附加临时后缀。`<cm-dir>` 取 `~/.carterm/cm`（权限 0700），典型长度约 30 + 40（`%C`）+ 17（临时后缀）字节。启动时计算实际长度，超限则改用 `/tmp/carterm-<uid>`（同样 0700）。
+
+### 5.3 连接状态机
+
+```
+idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)──▶ ready
+                              │                              │
+                        ssh 退出(≠0)                   终端 ssh 退出 / check 失败
+                              ▼                              ▼
+                           failed ◀──────────────────── disconnected ──重连──▶ authenticating
+```
+
+- `authenticating` 期间每 300 ms 执行一次 `-O check`，上限 120 s；用户在终端里输入密码的时间计入其中。
+- `ready` 后每 10 s 执行一次 `-O check` 作为保活探测，SFTP 管道 EOF 也立即触发检查。
+- 最后一个标签关闭时，按偏好设置选择保留 master（`ControlPersist` 到期自动退出）或立即 `-O exit`。app 退出时对自己启动的 master 统一 `-O exit`。
+
+### 5.4 认证
+
+MVP 阶段所有交互式认证都发生在终端里，体验与直接使用 `ssh` 相同。后续版本增加 Keychain 存密码：实现一个 askpass 辅助程序，通过 `SSH_ASKPASS` + `SSH_ASKPASS_REQUIRE=force` 让 ssh 向 app 索取口令。
+
+### 5.5 读取 `~/.ssh/config`
+
+- 主机列表：扫描 `~/.ssh/config` 及其 `Include` 文件里的 `Host` 行，取不含通配符的别名。
+- 生效配置：对选中别名执行 `ssh -G <alias>`，解析输出得到 `hostname`、`user`、`port`、`proxyjump` 用于界面展示。匹配规则完全交给 ssh，项目里不实现 `Match` 语义。
+
+### 5.6 已知约束
+
+| 约束 | 影响 | 处理 |
+|---|---|---|
+| sshd `MaxSessions` 默认 10 | 一条连接上的标签数 + SFTP 通道数有上限 | 新 session 被拒时给出明确提示；SFTP 通道数固定为 2 |
+| 多 channel 共享一条 TCP | 大文件传输会抬高终端按键延迟 | 传输并发窗口设上限（默认 16 个未决请求）；偏好项"大传输使用独立连接" |
+| master 进程崩溃 | 该主机全部标签同时断开 | 状态机统一进入 `disconnected`，一键重连 |
+
+---
+
+## 6. SFTP 层
+
+### 6.1 协议范围
+
+SFTP v3（draft-ietf-secsh-filexfer-02），报文为 `uint32 length | byte type | uint32 request-id | payload`。
+
+| 用途 | 报文 |
+|---|---|
+| 握手 | `INIT` / `VERSION`（解析扩展列表） |
+| 目录 | `OPENDIR`、`READDIR`、`REALPATH`、`MKDIR`、`RMDIR` |
+| 文件 | `OPEN`、`CLOSE`、`READ`、`WRITE`、`REMOVE`、`RENAME` |
+| 属性 | `STAT`、`LSTAT`、`FSTAT`、`SETSTAT`、`FSETSTAT`、`READLINK`、`SYMLINK` |
+| 响应 | `STATUS`、`HANDLE`、`DATA`、`NAME`、`ATTRS`、`EXTENDED_REPLY` |
+
+按服务端通告启用的 OpenSSH 扩展：`limits@openssh.com`（读写长度上限）、`posix-rename@openssh.com`（原子覆盖重命名）、`statvfs@openssh.com`（磁盘空间）、`fsync@openssh.com`、`users-groups-by-id@openssh.com`（uid/gid 显示为名字）。
+
+### 6.2 客户端结构
+
+```swift
+public actor SFTPClient {
+    public init(transport: SFTPTransport)          // 生产环境：ssh 子进程管道；测试：本机 sftp-server
+    public func list(_ path: String) async throws -> [SFTPEntry]
+    public func stat(_ path: String) async throws -> SFTPAttributes
+    public func mkdir / remove / rmdir / rename / realpath …
+    public func download(_ remote: String, to local: URL, progress: …) async throws
+    public func upload(_ local: URL, to remote: String, progress: …) async throws
+}
+```
+
+- 请求表 `[UInt32: CheckedContinuation]`，读线程解出完整报文后按 request-id 唤醒。
+- 写操作经串行队列进入管道，保证报文不交错。
+- 任务取消时发送 `CLOSE` 回收句柄；管道 EOF 时让所有等待者以 `connectionLost` 失败。
+
+### 6.3 传输引擎
+
+- **下载**：`FSTAT` 取大小，保持 N 个未决 `READ`（默认 16，块大小取 `limits` 通告值，缺省 32 KiB），按偏移 `pwrite` 到本地 `.part` 文件，完成后改名并恢复 mtime。
+- **上传**：对称流程，写入远端 `.<name>.carterm-part`，完成后 `posix-rename` 覆盖目标。
+- **目录**：递归遍历生成任务清单后统一排队。
+- **通道**：浏览用一个 SFTP 进程，传输用另一个（首次传输时启动），大传输期间目录列表保持流畅。
+- **队列 UI**：侧边栏底部显示当前任务、速率、取消按钮。
+
+### 6.4 侧边栏
+
+- `NSOutlineView`，子节点展开时才 `list`；列：名称、大小、修改时间、权限。
+- 顶部路径栏可直接输入路径；"跟随终端"开关（§7.5）。
+- 右键菜单：新建文件夹、重命名、删除（二次确认）、下载、上传到此处、复制路径、在终端中 `cd` 到此处。
+- 拖出到 Finder：`NSFilePromiseProvider`，系统给出目标位置后启动下载。
+- 从 Finder 拖入：行高亮指示目标目录，松手后上传。
+
+---
+
+## 7. 目录跟随
+
+### 7.1 链路 **[各环节已对照源码核实，端到端行为待 M0 验证]**
+
+```
+bash/zsh 提示符钩子 ──OSC 7──▶ tmux（记入 pane 的 path）
+      ──set-titles on 时，对活动 pane 的 path 变化经 Swd 能力原样转发──▶ ssh ──▶ libghostty
+      ──校验 scheme 与 host──▶ GHOSTTY_ACTION_PWD ──▶ SessionController ──▶ 侧边栏
+```
+
+- tmux 自 3.3 起具备这项转发：`osc7` terminal feature 提供 `Swd` 能力，`server_client_set_path` 在客户端重绘时把当前窗口活动 pane 的路径发给外层终端，与标题共用 `set-titles` 开关。切换 pane 或窗口时活动 pane 改变，路径随之重发。
+- 不使用 tmux 时，OSC 7 直接到达 libghostty，链路更短。
+
+### 7.2 libghostty 的 host 校验
+
+`src/termio/stream_handler.zig` 只接受 scheme 为 `file` 或 `kitty-shell-cwd`、且 host 等于 `localhost` 或本机 `gethostname()` 的 OSC 7，其余丢弃并记日志 `OSC 7 host (...) must be local`。**[已核实]**
+
+远端 shell 按惯例发送的是远端主机名，会被丢弃。两种处理方式分阶段采用：
+
+| 阶段 | 做法 | 说明 |
+|---|---|---|
+| M0–M3 | 服务器片段发送 `file://localhost/<path>` | 零补丁打通链路 |
+| M4（自建 libghostty 之后） | 给固定版本打一个小补丁：增加配置项放行远端 host；服务器片段改回标准主机名 | fish、vte.sh 等自带的标准 OSC 7 可直接使用 |
+
+备选通道（上述方式在 M0 受阻时启用）：tmux `set-titles-string` 携带 `#{pane_current_path}`，由 `GHOSTTY_ACTION_SET_TITLE` 接收后解析。
+
+### 7.3 服务器 shell 片段
+
+bash 版本（已在 bash 5.2 上用含空格、中文、`%` 的路径测试，输出与标准 URL 编码一致）：
+
+```bash
+# ~/.config/carterm/osc7.bash，在 ~/.bashrc 末尾 source
+__carterm_osc7() {
+  local LC_ALL=C s="$PWD" out="" c i
+  for ((i = 0; i < ${#s}; i++)); do
+    c="${s:i:1}"
+    case "$c" in
+      [a-zA-Z0-9/._~-]) out+="$c" ;;
+      *) printf -v c '%%%02X' "'$c"; out+="${c: -3}" ;;
+    esac
+  done
+  printf '\033]7;file://%s%s\033\\' "${CARTERM_OSC7_HOST:-localhost}" "$out"
+}
+PROMPT_COMMAND="__carterm_osc7${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+```
+
+zsh 版本用 `chpwd` + `precmd` 钩子实现同一逻辑，M3 交付并测试。
+
+### 7.4 tmux 配置
+
+见 §8.3，目录跟随依赖其中两行：`set -g set-titles on` 和 terminal-features 里的 `title:osc7`。
+
+### 7.5 跟随策略
+
+- 防抖 150 ms，路径与侧边栏当前目录相同则忽略。
+- 侧边栏有"跟随终端"开关；用户手动导航到别处后保持跟随开启，下一次 `cd` 仍会带走侧边栏；关闭开关后侧边栏独立。
+- 目标目录无权限或已删除时，侧边栏保留原位置并在路径栏显示状态。
+
+---
+
+## 8. 服务器侧基线（Debian 12）
+
+### 8.1 tmux 版本与能力 **[已核实，对照 tmux CHANGES 与 3.3a 源码]**
+
+Claude Code 在 tmux 内运行时，对话的终端是 tmux；外层终端负责把 tmux 的重绘画好。应用层的协议支持由 tmux 版本决定。
+
+| 能力 | 3.3a（Debian 12 自带） | 3.5a（bookworm-backports） | 3.7 及以上 |
+|---|---|---|---|
+| OSC 7 转发到外层（`osc7` feature） | ✓ | ✓ | ✓ |
+| tmux 自身重绘使用同步输出（`sync` feature） | ✓ | ✓ | ✓ |
+| **应用内 DECSET 2026 同步输出** | — | — | ✓（3.7 新增） |
+| extended-keys（Shift+Enter 等组合键） | ✓ | ✓，并支持 `extended-keys-format csi-u` | ✓ |
+| OSC 8 超链接 | — | ✓（3.4 新增） | ✓ |
+| OSC 52 剪贴板 | ✓ | ✓ | ✓ |
+| Kitty 键盘协议（面向应用） | — | — | —（master 也尚未提供） |
+
+作者服务器实测为 `tmux 3.3a`。
+
+**结论**：Debian 12 仓库里的 tmux 缺少应用内同步输出，Claude Code 的高频重绘在这些版本下会有撕裂，这一点与外层终端无关。建议在服务器上编译 tmux 3.8 到用户目录。
+
+### 8.2 编译 tmux 3.8
+
+```sh
+sudo apt install -y build-essential pkg-config bison libevent-dev libncurses-dev
+curl -LO https://github.com/tmux/tmux/releases/download/3.8/tmux-3.8.tar.gz
+tar xf tmux-3.8.tar.gz && cd tmux-3.8
+./configure --prefix="$HOME/.local" && make -j"$(nproc)" && make install
+# 确认 ~/.local/bin 在 PATH 前部；tmux kill-server 后新版本生效
+```
+
+### 8.3 tmux 基线配置
+
+```tmux
+# carTerm 基线，适用于 tmux ≥ 3.3
+set -s  default-terminal "tmux-256color"
+set -as terminal-features ",xterm-256color:RGB:title:osc7:sync:extkeys:clipboard:focus:usstyle:cstyle:ccolour"
+set -g  set-titles on          # 同时开启 OSC 7 转发
+set -s  extended-keys on
+set -s  set-clipboard on
+set -s  focus-events on
+# tmux ≥ 3.4 追加： set -as terminal-features ",xterm-256color:hyperlinks"
+```
+
+carTerm 把 `TERM` 设为 `xterm-256color`，老版本 tmux 不认识 Ghostty，所以用 terminal-features 显式声明外层终端的能力。
+
+### 8.4 `carterm-doctor.sh`
+
+M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照上表给出结论；检查 tmux 选项是否符合基线；检查 shell 是否已安装 OSC 7 片段；发出一次测试 OSC 7。app 内提供"复制安装命令"入口。
+
+---
+
+## 9. 构建与桥接
+
+### 9.1 工具链
+
+| 工具 | 版本 | 用途 |
+|---|---|---|
+| Xcode | 26 及以上（Swift 6.2） | 上游 Ghostty 与 libghostty-spm 的要求 **[已核实]** |
+| XcodeGen | 最新 | 由 `project.yml` 生成 `.xcodeproj`，工程文件不入库 |
+| Zig | 以固定的 Ghostty 版本 `build.zig.zon` 中 `minimum_zig_version` 为准（main 当前为 0.17.1） | 仅方式 B 需要 |
+
+### 9.2 获取 libghostty
+
+| | 方式 A：SPM 二进制依赖 | 方式 B：自建 |
+|---|---|---|
+| 来源 | `Lakr233/libghostty-spm` 的 `GhosttyKit` product（预编译 XCFramework + `ghostty.h` 再导出），用 `exact:` 固定版本 | 上游 tag（当前最新 `v1.4.0`），`Scripts/build-libghostty.sh` 调用 `zig build -Demit-xcframework=true -Demit-macos-app=false -Dxcframework-target=native -Doptimize=ReleaseFast` **[flags 已核实，产物路径待验证]** |
+| 优点 | 无需 Zig，几分钟内出画面 | 来源可审计；可携带自己的补丁（§7.2） |
+| 代价 | 该 fork 每周跟随上游 main，并带约 20 个补丁（关闭 inspector、自定义 shader、i18n 等） | 构建耗时；Zig 版本需与 pin 匹配 |
+| 使用阶段 | M0–M3 | M4 起，产物上传到本仓库 Releases 供贡献者下载 |
+
+两种方式暴露同一份 `ghostty.h`，`TerminalEngine` 的代码不受切换影响。只使用该包的 `GhosttyKit` 目标；其 `GhosttyTerminal` Swift 封装层不引入，视图层自行实现以掌握 IME 细节。
+
+### 9.3 工程组织
+
+- `App/` 是 XcodeGen 定义的 macOS App target，依赖本地包 `Packages/CarTermKit`。
+- `Makefile` 目标：`bootstrap`（检查工具、生成工程）、`build`、`test`、`run`、`libghostty`（方式 B）。
+- CI（M4）：GitHub Actions macOS runner 跑 `make test` 与 Release 构建。
+
+### 9.4 C 桥接规则
+
+1. **指针所有权**：`userdata` 用 `Unmanaged.passUnretained`，surface 对象的生命周期由 `SessionController` 持有，并在 `ghostty_surface_free` 之后才释放。
+2. **字符串**：传入 libghostty 的 C 字符串在调用期间保持存活（`withCString` 包裹整个调用）；surface config 里的 `command`、`env_vars` 在 `ghostty_surface_new` 返回前有效即可。libghostty 返回的 `ghostty_string_s`、`ghostty_text_s` 用对应的 `*_free` 释放。
+3. **回调**：C 回调是无捕获的全局函数，通过 `userdata` 找回 Swift 对象；回调体内只做参数拷贝与事件投递。
+4. **线程**：`ghostty_app_*`、`ghostty_surface_*` 只在主线程调用；`wakeup_cb` 可来自任意线程。
+5. **版本锁定**：`ghostty.h` 的签名随上游变化，升级 pin 时对 `TerminalEngine` 做一次编译与 IME 用例回归。
+
+### 9.5 签名与分发
+
+Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99 美元。作者没有该账号，发布采用 ad-hoc 签名：
+
+- 构建脚本用 `codesign --force --deep --sign -` 完成 ad-hoc 签名（Apple Silicon 要求所有可执行文件至少带 ad-hoc 签名）。
+- 自己从源码构建的 app 不带隔离属性，直接运行。
+- 从 GitHub Releases 下载的 app 会被 Gatekeeper 拦截。README 给出两种放行方式：在"系统设置 → 隐私与安全性"里点"仍要打开"，或执行 `xattr -dr com.apple.quarantine /Applications/CarTerm.app`。
+- M4 提供 Homebrew tap，安装命令里附带去除隔离属性的说明。
+- 将来如果有了开发者账号，构建脚本增加 Developer ID 签名与 `notarytool` 步骤即可，工程结构不变。
+
+---
+
+## 10. 风险清单
+
+| # | 风险 | 影响 | 规避 | 验证点 |
+|---|---|---|---|---|
+| R1 | 嵌入 API 属上游内部接口，升级会破坏编译 | 升级成本 | 固定版本；全部调用收敛在 `TerminalEngine`；跟踪上游渲染库进展 | 持续 |
+| R2 | IME 细节（候选窗位置、组合键泄漏） | 核心体验 | 移植上游 AppKit 实现；§4.3 用例清单 | M0-S1 |
+| R3 | Debian 12 自带 tmux 缺少应用内同步输出 | Claude Code 撕裂 | 服务器编译 tmux 3.8；doctor 脚本检测 | M0-S3 |
+| R4 | libghostty 丢弃远端 host 的 OSC 7 | 目录跟随失效 | `localhost` 形式；后续补丁；标题通道备选 | M0-S3 |
+| R5 | ControlPersist 下 master 就绪时机的判定 | SFTP 启动过早失败 | `-O check` 轮询 + 状态机 | M0-S2 |
+| R6 | 经 mux 的 SFTP 吞吐 | 传输速度 | 流水线读写；与系统 `sftp` 对比测速；必要时独立连接 | M0-S2 |
+| R7 | 传输与终端共用连接造成按键延迟 | 交互手感 | 并发窗口上限；独立连接选项 | M2 |
+| R8 | ControlPath 超出 104 字节 | 连接失败 | 短目录 + 启动时长度检查 | M1 |
+| R9 | libghostty-spm 二进制的来源信任 | 供应链 | M4 切换自建；期间固定版本并记录校验和 | M4 |
+| R10 | 第三方 fork 的补丁改变 exec 后端行为 | 终端异常 | S1 即用 exec 后端跑 ssh；有问题提前切方式 B | M0-S1 |
+
+---
+
+## 11. 里程碑
+
+### M0 技术验证
+
+三个独立实验，产物放在 `Spikes/`，各自有通过标准。
+
+| 实验 | 内容 | 通过标准 |
+|---|---|---|
+| S1 终端嵌入 | 单窗口 AppKit app，surface 运行 `ssh <host>` | 输入、缩放窗口、TrueColor、Retina 清晰；§4.3 的 IME 用例全部通过；tmux 内 vim 与 Claude Code 显示正常；OSC 52 复制可用 |
+| S2 连接复用与 SFTP | 命令行工具：接入已有 master，握手、列目录、上传下载 100 MB | 全程无二次认证；吞吐达到系统 `sftp` 的 80% 以上 |
+| S3 目录跟随 | 在 S1 中打印 PWD 事件 | 裸 shell、tmux 3.3a、tmux 3.8 三种环境下 `cd` 均触发事件；切换 pane 触发；中文路径正确；tmux 3.8 下 Claude Code 无撕裂 |
+
+S1 受阻时的退路：改用方式 B 的上游构建；仍受阻则评估 libghostty-vt 加自绘渲染或其他终端内核，并回到选型讨论。
+
+### M1 可日用的终端
+
+工程骨架与模块划分落地；会话列表（ssh config）；多标签；连接状态机与重连条；偏好设置（字体、主题、Option 键行为）；会话级"自动接入 tmux"。
+**验收**：作者把它作为主力终端连续使用一周，记录问题清单。
+
+### M2 SFTP 侧边栏
+
+`SFTPKit` 完整实现与测试；目录树；基础文件操作；传输队列；与 Finder 双向拖拽。
+**验收**：1 GB 单文件与含 5000 个小文件的目录上传下载成功，传输期间终端输入流畅。
+
+### M3 目录跟随与服务器工具
+
+PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`；app 内的服务器配置引导。
+**验收**：tmux 多 pane 环境下，侧边栏始终对应活动 pane 的目录。
+
+### M4 发布准备
+
+自建 libghostty 流水线与 OSC 7 补丁；ad-hoc 签名的打包脚本与 Homebrew tap（§9.5）；CI；README 与截图；首个公开 Release。
+
+---
+
+## 12. 开发协作方式
+
+- **实现**：在 Mac 上用 Claude Code 打开本仓库，按本文档逐个里程碑实现。它可以直接运行 `xcodebuild`、`swift test`、`ssh`，读取编译错误并迭代。仓库根目录的 `CLAUDE.md` 是它每次启动时自动加载的工作约定。
+- **作者**：监督技术选型；做 GUI 相关验收（IME、渲染、拖拽这些需要人眼和真实输入法的部分）；在服务器上执行需要 sudo 或会改动环境的操作。
+- **验收**：每个实验和里程碑结束时，Claude Code 给出试用清单并把结论写进 `docs/`，作者确认后再进入下一阶段。
+- **文档**：本文件是方案的唯一事实来源。实现中发现与文档不符的事实，先改文档再改代码。M0 结束时把全部"待验证"项更新为实测结论。
+
+---
+
+## 13. 确认记录与未决项
+
+**已确认（2026-11-23）**
+
+| 事项 | 结论 |
+|---|---|
+| SSH 层路线 | 系统 OpenSSH + ControlMaster |
+| 服务器 | Debian 12，`tmux 3.3a` |
+| 最低系统 | macOS 14 |
+| 开发者账号 | 没有付费账号，采用 ad-hoc 签名 |
+| 协作方式 | Mac 本地 Claude Code 实现，作者验收 |
+
+**未决**
+
+1. 是否在服务器上编译 tmux 3.8。M0-S3 会在 3.3a 与 3.8 下各跑一遍 Claude Code，用实际观感决定。
+
+---
+
+## 附录 A：核实基线
+
+| 对象 | 版本 | 核实内容 |
+|---|---|---|
+| ghostty-org/ghostty | main `74241405`（2026-11-22）；最新 tag `v1.4.0`、`vt-1.0.1` | `include/ghostty.h` 全部 API 与 action；`src/termio/`（仅 Exec 后端）；`stream_handler.zig` 的 OSC 7 校验；`os/hostname.zig` 的 `isLocal`；`apprt/embedded.zig` 的 `command` 语义；`build.zig.zon`；`src/build/Config.zig` 的 xcframework 选项；`SurfaceView_AppKit.swift` 的 IME 结构 |
+| Lakr233/libghostty-spm | `897b6df`（2026-11-22），上游 pin `5ebe501a` | `Package.swift`、补丁列表、平台与工具链要求 |
+| tmux/tmux | master `dbeb9ae`（2026-11-22）；tag `3.3a`、`3.8` | `CHANGES` 各版本条目；`tty-features.c`；`server-client.c` 的 `server_client_set_path`；`input.c` 的 OSC 7 处理 |
+| Debian | bookworm：tmux 3.3a；bookworm-backports：3.5a | sources.debian.org |
+| bash 片段 | bash 5.2.21 | 含空格、中文、`%` 的路径编码 |
+
+## 附录 B：参考
+
+- Ghostty 源码与嵌入头文件：https://github.com/ghostty-org/ghostty
+- libghostty-spm：https://github.com/Lakr233/libghostty-spm
+- tmux CHANGES：https://github.com/tmux/tmux/blob/master/CHANGES
+- OpenSSH 复用协议：https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.mux
+- SFTP v3 草案：draft-ietf-secsh-filexfer-02
+- 同类项目对嵌入 API 的评估：https://github.com/kloostermanw/wietty/issues/79 、https://github.com/XueshiQiao/Attache/issues/38
+- 经 `ssh -s sftp` 管道实现 SFTP 的先例：https://docs.rs/crate/mounter/latest/source/src/sftp.rs
