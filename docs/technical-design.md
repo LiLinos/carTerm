@@ -282,7 +282,7 @@ clipboard-paste-bracketed-safe = …
 | 选区 | fuchsia-900 `#701a75` 上 zinc-50 文字（9.6） | fuchsia-100 `#fae8ff` 上 zinc-900 文字（15.2） |
 | ANSI 0–7 | zinc-700、red-400、green-400、yellow-400、blue-400、fuchsia-400、cyan-400、zinc-300（彩色 ≥ 7.2） | zinc-800、red-600、green-700、yellow-700、blue-700、fuchsia-700、cyan-700、zinc-600（彩色 ≥ 4.8） |
 | ANSI 8–15 | zinc-500（4.1，作暗淡文字）、各色 -300、zinc-50 | zinc-500（4.8）、各色 -700/-800、zinc-400 |
-| 面板 / 标题栏 / 分隔线 | `#111113` / zinc-900 / zinc-800 | zinc-50 / zinc-100 / zinc-200 |
+| 面板 / 标题栏 / 分隔线 | `#111113` / zinc-900 / `#1f1f22`（与面板 1.15、与终端 1.21，接近 VS Code 深色主题的 1.18；最初用 zinc-800，在近黑底上作者觉得刺眼） | zinc-50 / zinc-100 / zinc-200 |
 | 次要文字 | zinc-400（≥ 6.9） | zinc-600（≥ 7.3；zinc-500 在 zinc-100 上只有 4.40） |
 | 强调色（黄） | yellow-400（标题栏上 11.6） | yellow-700（标题栏上 4.5） |
 | 第二强调色（洋红） | fuchsia-400 | fuchsia-700 |
