@@ -67,11 +67,52 @@ public final class SettingsStore: @unchecked Sendable {
 public struct TerminalLaunch: Equatable, Sendable {
     public var command: String
     public var environment: [String: String]
+    /// Where the wrapper writes ssh's exit status, when requested.
+    public var exitStatusFile: String?
 
-    public init(target: SSHTarget, controlPath: String, settings: HostSettings) {
+    /// On macOS libghostty runs the command under `/usr/bin/login`, which does not pass the
+    /// child's exit status on: `SHOW_CHILD_EXITED` always reports 0 (M1 finding). With
+    /// `exitStatusFile`, the ssh runs inside `/bin/sh -c '…; echo $? > file'` — still a
+    /// single simple command for libghostty's `exec -l` — and the status is read back.
+    public init(target: SSHTarget, controlPath: String, settings: HostSettings, exitStatusFile: String? = nil) {
         let lang = settings.remoteLang.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: settings.remoteCommand)
-        command = SSHCommandLine.terminalCommand(target, controlPath: controlPath, options: options)
+        let ssh = SSHCommandLine.terminalCommand(target, controlPath: controlPath, options: options)
+        if let exitStatusFile {
+            let script = "\(ssh); echo $? > \(SSHCommandLine.shellQuote(exitStatusFile))"
+            command = "/bin/sh -c \(SSHCommandLine.shellQuote(script))"
+        } else {
+            command = ssh
+        }
+        self.exitStatusFile = exitStatusFile
         environment = ChildEnvironment.terminalVariables(remoteLang: lang)
+    }
+
+    /// Reads and removes the status file. nil = unknown (killed before writing, or no file).
+    public static func consumeExitStatus(at path: String) -> Int32? {
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        guard let s = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        return Int32(s.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
+/// How a tab's ssh ended.
+public enum SessionEnd: Equatable, Sendable {
+    /// Status 0: the user left the shell (`exit`, Ctrl+D).
+    case clean
+    /// 255: ssh itself failed or the connection dropped.
+    case connectionLost
+    /// Any other status from the remote command.
+    case remoteFailure(Int32)
+    /// No status (process killed).
+    case unknown
+
+    public init(status: Int32?) {
+        switch status {
+        case 0?: self = .clean
+        case 255?: self = .connectionLost
+        case let s?: self = .remoteFailure(s)
+        case nil: self = .unknown
+        }
     }
 }

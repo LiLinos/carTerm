@@ -1,0 +1,58 @@
+name: CarTerm
+
+options:
+  bundleIdPrefix: dev.carterm
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+packages:
+  CarTermKit:
+    path: Packages/CarTermKit
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    # Ad-hoc signing (technical-design.md §9.5); non-sandboxed.
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    ENABLE_APP_SANDBOX: NO
+    DEAD_CODE_STRIPPING: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  CarTerm:
+    type: application
+    platform: macOS
+    sources:
+      - App/Sources
+    dependencies:
+      - package: CarTermKit
+        product: TerminalEngine
+      - package: CarTermKit
+        product: SSHControl
+      - package: CarTermKit
+        product: SessionCore
+    info:
+      path: App/Generated/Info.plist
+      properties:
+        CFBundleName: CarTerm
+        CFBundleDisplayName: carTerm
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: "14.0"
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSHumanReadableCopyright: "MIT License"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.carterm.CarTerm
+        PRODUCT_NAME: CarTerm
+        GENERATE_INFOPLIST_FILE: NO

@@ -30,3 +30,6 @@ Spikes/**/out/
 
 # XcodeGen generated Info.plist
 Spikes/**/Generated/
+
+# App
+App/Generated/

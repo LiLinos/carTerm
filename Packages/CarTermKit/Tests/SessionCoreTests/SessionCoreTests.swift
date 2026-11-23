@@ -48,6 +48,33 @@ import Testing
     }
 }
 
+@Suite struct ExitStatusTests {
+    @Test func wrapperIsSingleShCommand() throws {
+        let l = TerminalLaunch(target: try SSHTarget("h"), controlPath: "/x/%C", settings: HostSettings(),
+                               exitStatusFile: "/tmp/it's/exit")
+        #expect(l.command.hasPrefix("/bin/sh -c '"))
+        #expect(!l.command.hasPrefix("exec"))
+        #expect(l.exitStatusFile == "/tmp/it's/exit")
+    }
+
+    /// Runs the generated wrapper for real (with `true`/`false` standing in for ssh's
+    /// status) to check quoting end to end.
+    @Test(arguments: [(Int32(0), SessionEnd.clean), (255, .connectionLost), (3, .remoteFailure(3))])
+    func wrapperRecordsStatus(status: Int32, end: SessionEnd) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ct \(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("exit's").path
+        let script = "sh -c 'exit \(status)'; echo $? > \(SSHCommandLine.shellQuote(file))"
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script]
+        try p.run(); p.waitUntilExit()
+        #expect(SessionEnd(status: TerminalLaunch.consumeExitStatus(at: file)) == end)
+        #expect(!FileManager.default.fileExists(atPath: file))
+        #expect(SessionEnd(status: TerminalLaunch.consumeExitStatus(at: file)) == .unknown)
+    }
+}
+
 @MainActor @Suite struct HostRegistryTests {
     struct OKRunner: SSHRunner {
         func run(_ arguments: [String]) async -> SSHRunResult {

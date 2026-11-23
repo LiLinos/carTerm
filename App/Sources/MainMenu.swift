@@ -1,0 +1,71 @@
+import AppKit
+
+/// Menu bar. Terminal key bindings (Cmd+C/V, Cmd+±, Cmd+1…9 …) are handled by libghostty
+/// first; these items cover the same actions for mouse users and the responder chain.
+@MainActor
+enum MainMenu {
+    static func build() -> NSMenu {
+        let main = NSMenu()
+
+        let app = submenu(main, "carTerm")
+        app.addItem(withTitle: "关于 carTerm", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "设置…", action: #selector(AppDelegate.showPreferences(_:)), keyEquivalent: ",")
+        app.addItem(.separator())
+        let services = NSMenuItem(title: "服务", action: nil, keyEquivalent: "")
+        services.submenu = NSMenu()
+        NSApp.servicesMenu = services.submenu
+        app.addItem(services)
+        app.addItem(.separator())
+        app.addItem(withTitle: "隐藏 carTerm", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = app.addItem(withTitle: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "退出 carTerm", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let shell = submenu(main, "会话")
+        shell.addItem(withTitle: "新建窗口", action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
+        shell.addItem(withTitle: "新建标签页", action: #selector(AppDelegate.newTab(_:)), keyEquivalent: "t")
+        shell.addItem(.separator())
+        shell.addItem(withTitle: "重新连接", action: #selector(TerminalWindowController.reconnect(_:)), keyEquivalent: "r")
+            .keyEquivalentModifierMask = [.command, .shift]
+        shell.addItem(withTitle: "会话设置…", action: #selector(TerminalWindowController.editSessionSettings(_:)), keyEquivalent: "")
+        shell.addItem(.separator())
+        shell.addItem(withTitle: "关闭标签页", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+
+        let edit = submenu(main, "编辑")
+        edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let view = submenu(main, "显示")
+        view.addItem(withTitle: "显示/隐藏侧边栏", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
+            .keyEquivalentModifierMask = [.command, .control]
+        view.addItem(.separator())
+        view.addItem(withTitle: "显示标签页栏", action: #selector(NSWindow.toggleTabBar(_:)), keyEquivalent: "")
+        view.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+            .keyEquivalentModifierMask = [.command, .control]
+
+        let window = submenu(main, "窗口")
+        window.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(withTitle: "显示上一个标签页", action: #selector(NSWindow.selectPreviousTab(_:)), keyEquivalent: "{")
+        window.addItem(withTitle: "显示下一个标签页", action: #selector(NSWindow.selectNextTab(_:)), keyEquivalent: "}")
+        window.addItem(withTitle: "合并所有窗口", action: #selector(NSWindow.mergeAllWindows(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(withTitle: "前置全部窗口", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        NSApp.windowsMenu = window
+
+        return main
+    }
+
+    private static func submenu(_ main: NSMenu, _ title: String) -> NSMenu {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        item.submenu = menu
+        main.addItem(item)
+        return menu
+    }
+}

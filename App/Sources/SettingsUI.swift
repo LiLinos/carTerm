@@ -1,0 +1,175 @@
+import AppKit
+import SessionCore
+import TerminalEngine
+import UserNotifications
+
+/// Per-host settings: auto-attach command and remote LANG.
+@MainActor
+enum SessionSettingsSheet {
+    static func present(alias: String, in window: NSWindow, onSave: @escaping () -> Void) {
+        let store = AppContext.shared.settings
+        var s = store.hostSettings(for: alias)
+
+        let command = NSTextField(string: s.remoteCommand ?? "")
+        command.placeholderString = "留空为普通登录 shell，例如 tmux new -A -s main"
+        let lang = NSTextField(string: s.remoteLang ?? "")
+        lang.placeholderString = "留空则不发送"
+        for f in [command, lang] { f.widthAnchor.constraint(equalToConstant: 320).isActive = true }
+
+        let note = NSTextField(wrappingLabelWithString:
+            "设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。")
+        note.textColor = .secondaryLabelColor
+        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        note.preferredMaxLayoutWidth = 420
+
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: "自动执行命令："), command],
+            [NSTextField(labelWithString: "远端 LANG："), lang],
+        ])
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowSpacing = 8
+        let stack = NSStackView(views: [grid, note])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.frame = NSRect(x: 0, y: 0, width: 440, height: 110)
+
+        let alert = NSAlert()
+        alert.messageText = "会话设置：\(alias)"
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "取消")
+        alert.beginSheetModal(for: window) { resp in
+            guard resp == .alertFirstButtonReturn else { return }
+            let cmd = command.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let l = lang.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            s.remoteCommand = cmd.isEmpty ? nil : cmd
+            s.remoteLang = l.isEmpty ? nil : l
+            store.setHostSettings(s, for: alias)
+            onSave()
+        }
+    }
+}
+
+/// carTerm ▸ 设置…: font, size, theme, Option key, tab behaviour. Applied live.
+@MainActor
+final class PreferencesWindowController: NSWindowController {
+    private let fontPopup = NSPopUpButton()
+    private let sizeField = NSTextField()
+    private let sizeStepper = NSStepper()
+    private let themePopup = NSPopUpButton()
+    private let optionPopup = NSPopUpButton()
+    private let closeOnExit = NSButton(checkboxWithTitle: "ssh 正常退出（exit）时自动关闭标签页", target: nil, action: nil)
+
+    private static let optionChoices: [(String, String)] = [
+        ("false", "关闭（Option 输入特殊字符）"), ("true", "两侧 Option 都作 Alt"),
+        ("left", "仅左侧 Option 作 Alt"), ("right", "仅右侧 Option 作 Alt"),
+    ]
+
+    init() {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 240),
+                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.title = "设置"
+        w.isReleasedWhenClosed = false
+        super.init(window: w)
+        build()
+        load()
+        w.center()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    private func build() {
+        fontPopup.addItem(withTitle: "默认（JetBrains Mono）")
+        fontPopup.menu?.addItem(.separator())
+        for f in Self.monospacedFamilies() { fontPopup.addItem(withTitle: f) }
+
+        sizeField.formatter = {
+            let n = NumberFormatter(); n.minimum = 6; n.maximum = 72; n.maximumFractionDigits = 1; return n
+        }()
+        sizeField.widthAnchor.constraint(equalToConstant: 56).isActive = true
+        sizeStepper.minValue = 6; sizeStepper.maxValue = 72; sizeStepper.increment = 1
+        let sizeRow = NSStackView(views: [sizeField, sizeStepper, NSTextField(labelWithString: "pt")])
+
+        for t in TerminalTheme.builtIn { themePopup.addItem(withTitle: t.name) }
+        for (_, title) in Self.optionChoices { optionPopup.addItem(withTitle: title) }
+
+        for c in [fontPopup, themePopup, optionPopup] as [NSControl] { c.target = self; c.action = #selector(changed) }
+        sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
+        sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
+        closeOnExit.target = self; closeOnExit.action = #selector(changed)
+
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: "字体："), fontPopup],
+            [NSTextField(labelWithString: "字号："), sizeRow],
+            [NSTextField(labelWithString: "配色："), themePopup],
+            [NSTextField(labelWithString: "Option 键："), optionPopup],
+            [NSGridCell.emptyContentView, closeOnExit],
+        ])
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowSpacing = 10
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        let v = NSView()
+        v.addSubview(grid)
+        NSLayoutConstraint.activate([
+            grid.topAnchor.constraint(equalTo: v.topAnchor, constant: 20),
+            grid.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 20),
+            grid.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -20),
+            grid.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -20),
+        ])
+        window?.contentView = v
+    }
+
+    private func load() {
+        let p = AppContext.shared.settings.preferences
+        if let f = p.fontFamily, fontPopup.itemTitles.contains(f) { fontPopup.selectItem(withTitle: f) } else { fontPopup.selectItem(at: 0) }
+        sizeField.doubleValue = p.fontSize
+        sizeStepper.doubleValue = p.fontSize
+        themePopup.selectItem(at: TerminalTheme.builtIn.firstIndex { $0.id == p.themeID } ?? 0)
+        optionPopup.selectItem(at: Self.optionChoices.firstIndex { $0.0 == p.optionAsAlt } ?? 0)
+        closeOnExit.state = p.closeTabOnCleanExit ? .on : .off
+    }
+
+    @objc private func sizeFieldChanged() { sizeStepper.doubleValue = sizeField.doubleValue; changed() }
+    @objc private func stepperChanged() { sizeField.doubleValue = sizeStepper.doubleValue; changed() }
+
+    @objc private func changed() {
+        var p = AppContext.shared.settings.preferences
+        p.fontFamily = fontPopup.indexOfSelectedItem <= 0 ? nil : fontPopup.titleOfSelectedItem
+        p.fontSize = min(72, max(6, sizeField.doubleValue))
+        p.themeID = TerminalTheme.builtIn[max(0, themePopup.indexOfSelectedItem)].id
+        p.optionAsAlt = Self.optionChoices[max(0, optionPopup.indexOfSelectedItem)].0
+        p.closeTabOnCleanExit = closeOnExit.state == .on
+        AppContext.shared.updatePreferences(p)
+    }
+
+    /// Installed fixed-pitch families.
+    static func monospacedFamilies() -> [String] {
+        let names = NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? []
+        let families = Set(names.compactMap { NSFont(name: $0, size: 12)?.familyName })
+            .filter { !$0.hasPrefix(".") }
+        return families.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+}
+
+/// Desktop notifications from OSC 9/777 (e.g. Claude Code finishing) when not focused.
+final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    static let shared = NotificationPresenter()
+
+    func post(title: String, body: String) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+            guard granted else { return }
+            let c = UNMutableNotificationContent()
+            c.title = title
+            c.body = body
+            c.sound = .default
+            try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+}

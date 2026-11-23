@@ -1,0 +1,49 @@
+# carTerm — see docs/technical-design.md §9.3.
+DERIVED   := $(CURDIR)/build/DerivedData
+DEBUG_APP := $(DERIVED)/Build/Products/Debug/CarTerm.app
+REL_APP   := $(DERIVED)/Build/Products/Release/CarTerm.app
+INSTALL_DIR ?= /Applications
+XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
+       -destination 'platform=macOS,arch=arm64' -quiet
+
+.PHONY: bootstrap project build test run release install logs clean
+
+bootstrap:
+	@command -v xcodebuild >/dev/null || { echo "Xcode is required (xcode-select --install / App Store)"; exit 1; }
+	@command -v xcodegen  >/dev/null || { echo "XcodeGen is required: brew install xcodegen"; exit 1; }
+	@test -x /usr/bin/ssh || { echo "/usr/bin/ssh missing"; exit 1; }
+	@xcodebuild -version | head -1
+	@$(MAKE) project
+
+project:
+	xcodegen generate --quiet
+
+build: project
+	$(XCB) -configuration Debug build
+
+# SwiftPM through Xcode's toolchain (a swiftly `swift` on PATH does not match the SDK).
+test:
+	cd Packages/CarTermKit && xcrun swift test
+
+run: build
+	@pkill -x CarTerm || true
+	@sleep 0.5
+	open -n "$(DEBUG_APP)"
+
+release: project
+	$(XCB) -configuration Release build
+	codesign --force --deep --sign - "$(REL_APP)"
+	@echo "$(REL_APP)"
+
+install: release
+	@pkill -x CarTerm || true
+	rm -rf "$(INSTALL_DIR)/CarTerm.app"
+	cp -R "$(REL_APP)" "$(INSTALL_DIR)/"
+	@echo "installed to $(INSTALL_DIR)/CarTerm.app"
+
+# Live log of the running app.
+logs:
+	log stream --style compact --predicate 'subsystem == "dev.carterm.CarTerm"'
+
+clean:
+	rm -rf build CarTerm.xcodeproj App/Generated

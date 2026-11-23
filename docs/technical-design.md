@@ -138,7 +138,7 @@ carTerm/
 
 **目录跟随**：shell 提示符钩子发 OSC 7 → tmux 记录到 pane 并转发给外层 → libghostty 解析后触发 `GHOSTTY_ACTION_PWD` → `SessionController` 防抖 150 ms → 侧边栏导航。
 
-**断线**：终端的 ssh 退出触发 `GHOSTTY_ACTION_SHOW_CHILD_EXITED`；SFTP 管道 EOF。会话进入"已断开"状态，终端区显示重连条，侧边栏置灰并保留最后一次列表。重连即重新执行"建立会话"。
+**断线**：终端的 ssh 退出触发 `GHOSTTY_ACTION_SHOW_CHILD_EXITED`；SFTP 管道 EOF。会话进入"已断开"状态，终端区显示重连条，侧边栏置灰并保留最后一次列表。重连即重新执行"建立会话"。退出原因按包装脚本记录的 ssh 退出码区分（§4.1）：0 为用户正常退出（按偏好自动关闭标签页），255 为连接中断，其他为远端命令的退出状态，读不到按中断处理。**[M1 实测]** master 被强杀时终端 ssh 退出码为 255，状态机经 `-O check` 进入 `disconnected`。
 
 ---
 
@@ -166,6 +166,8 @@ ghostty_app_new(&runtime_config, config)
 | `backend` | `GHOSTTY_SURFACE_IO_BACKEND_EXEC`（另一个 `HOST_MANAGED` 来自 libghostty-spm 补丁，本项目不用） |
 | `command` | ssh 命令行，自动开启 wait-after-command。**[S1 实测]** macOS 上实际执行 `/usr/bin/login -flp $USER /bin/bash --noprofile --norc -c "exec -l <command>"`：命令开头不能再写 `exec`，且只有第一条简单命令会执行 |
 | `wait_after_command` | 显式开关；设置了 `command` 时自动为真 |
+
+**[M1 实测]** 由于子进程是 `/usr/bin/login`，`GHOSTTY_ACTION_SHOW_CHILD_EXITED` 报告的 `exit_code` 在 macOS 上恒为 0（`/bin/sh -c 'exit 7'` 也报 0）。需要真实退出码时，把命令包成 `/bin/sh -c '<ssh 命令>; echo $? > <状态文件>'`（仍是单条命令），子进程退出后读取状态文件。
 | `env_vars` / `env_var_count` | 附加环境变量 |
 | `working_directory`、`initial_input`、`context` | 按需 |
 

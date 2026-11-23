@@ -38,4 +38,9 @@ M1 可日用的终端（M0 已完成，报告见 `docs/spikes/`）。阶段切�
 
 ## 常用命令
 
-工程骨架建立后在此补全（`make bootstrap` / `build` / `test` / `run`）。
+- `make bootstrap`：检查 Xcode、XcodeGen、/usr/bin/ssh 并生成 `CarTerm.xcodeproj`（工程文件不入库）。
+- `make build` / `make run`：Debug 构建 / 构建并启动。
+- `make test`：`Packages/CarTermKit` 的全部单元测试（`xcrun swift test`；不要用 PATH 里可能存在的 swiftly `swift`）。
+- `make release` / `make install`：ad-hoc 签名的 Release 构建 / 安装到 `/Applications`（`INSTALL_DIR=` 可改）。
+- `make logs`：实时查看 app 日志（subsystem `dev.carterm.CarTerm`）。zsh 里 `log` 可能被同名函数遮蔽，命令行请用 `/usr/bin/log`。
+- 启动参数 `-connect <别名>`：启动后直接连接该主机。

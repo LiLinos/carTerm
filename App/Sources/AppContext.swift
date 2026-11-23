@@ -1,0 +1,52 @@
+import AppKit
+import os
+import SessionCore
+import SSHControl
+import TerminalEngine
+
+let appLog = Logger(subsystem: "dev.carterm.CarTerm", category: "App")
+
+/// Process-wide services. Main-thread only.
+@MainActor
+final class AppContext {
+    static let shared = AppContext()
+
+    let settings = SettingsStore()
+    private(set) var registry: HostRegistry!
+    private(set) var controlPath = ""
+
+    private init() {}
+
+    func start() {
+        // Before libghostty copies our environment into children (§5.1 子进程环境).
+        ChildEnvironment.scrubProcessEnvironment()
+        do {
+            controlPath = try ControlPath.prepareDefault()
+        } catch {
+            appLog.error("ControlPath directory: \(error.localizedDescription, privacy: .public)")
+            controlPath = ControlPath.pattern(inDirectory: ControlPath.directory(home: NSHomeDirectory(), uid: getuid()))
+        }
+        registry = HostRegistry(controlPath: controlPath)
+        // Exit-status files from a previous run (a closing tab's wrapper may write late).
+        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory
+            .appendingPathComponent("carTerm-exit", isDirectory: true))
+        TerminalEngine.shared.start(config: terminalConfig(settings.preferences))
+    }
+
+    func terminalConfig(_ p: AppPreferences) -> TerminalConfig {
+        TerminalConfig(
+            fontFamily: p.fontFamily,
+            fontSize: p.fontSize,
+            theme: TerminalTheme.named(p.themeID),
+            optionAsAlt: TerminalConfig.OptionAsAlt(rawValue: p.optionAsAlt) ?? .off)
+    }
+
+    func updatePreferences(_ p: AppPreferences) {
+        settings.preferences = p
+        TerminalEngine.shared.apply(config: terminalConfig(p))
+    }
+
+    func hostAliases() -> [String] {
+        SSHConfigHostLister().hosts()
+    }
+}
