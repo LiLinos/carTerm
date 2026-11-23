@@ -84,6 +84,15 @@ import Testing
         #expect(lines(e.out.appendingPathComponent("vim.args")) == ["--cmd", RemoteEditor.vimSettings, "-p", "--", "/x"])
     }
 
+    @Test func editorPathWithSpacesIsOneCommand() throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        let spaced = e.bin.appendingPathComponent("my vim")
+        try FileManager.default.copyItem(at: e.bin.appendingPathComponent("vim"), to: spaced)
+        try run(e, shell: "/bin/zsh", editor: spaced.path, path: "/x")
+        #expect(lines(e.out.appendingPathComponent("vim.args")) == ["--cmd", RemoteEditor.vimSettings, "--", "/x"])
+    }
+
     @Test func viThatIsNotVimIsLeftAlone() throws {
         let e = try makeEnv()
         defer { try? FileManager.default.removeItem(at: e.root) }

@@ -39,7 +39,9 @@ public enum RemoteEditor {
           done
         fi
         [ -n "$ed" ] || ed=vi
-        set -- $ed
+        # A whole path that runs (even with spaces) is the editor; otherwise words, as in
+        # EDITOR="vim -p".
+        if [ -x "$ed" ]; then set -- "$ed"; else set -- $ed; fi
         bin=$1; shift
         case ${bin##*/} in
           nano|rnano)

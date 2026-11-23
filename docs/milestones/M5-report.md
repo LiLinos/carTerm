@@ -102,3 +102,4 @@
 - 在 debian_NAS 上用真实编辑器测试（`-selfTest editor`，测试文件放在 `/tmp/carterm-edittest`，结束后删除）：
   - vim：显示行号，`mouse=a`、`hlsearch` 生效；作者的 `~/.vimrc` 照常加载，`fileencodings`（含 cp936）和相对行号以作者的配置为准；没有生成临时文件。
   - nano 7.2：显示行号；编辑期间有 1 个临时目录，按 ^X 退出后为 0；nano 打开时直接关闭标签（SIGHUP），临时目录同样被删除；服务器上没有生成 `~/.nanorc`。
+- 失误记录：上一次提交（095a2f3）时，原有测试 `RemoteEditorTests.passesPathVerbatim` 是失败的。原因是新脚本把 `$EDITOR` 按空格拆开，以支持“命令加参数”，导致带空格的编辑器路径被拆坏；而提交命令和测试命令串在一起，没有因为测试失败而停下。已修正：`$EDITOR` 整体是一个可执行路径时不拆分，否则按“命令加参数”拆分；补充了用例 `editorPathWithSpacesIsOneCommand`。全部单元测试通过。
