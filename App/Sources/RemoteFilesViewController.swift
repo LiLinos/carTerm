@@ -860,36 +860,40 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo,
                      proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
         guard isReady else { return [] }
+        guard let target = dropTarget(for: item) else { return [] }
         if info.draggingSource as? NSOutlineView === outline {
-            // Target folder: the folder row under the pointer (on it, or between its
-            // expanded children); a file row or the gaps at the top level mean nothing.
-            let node = item as? RemoteNode
-            guard let folder = node, folder.isDirectory else { return [] }
             guard !draggedNodes.isEmpty,
-                  draggedNodes.allSatisfy({ RemotePath.canMove($0.path, into: folder.path) }) else { return [] }
-            outlineView.setDropItem(folder, dropChildIndex: NSOutlineViewDropOnItemIndex)
+                  draggedNodes.allSatisfy({ RemotePath.canMove($0.path, into: target.dir) }) else { return [] }
+            outlineView.setDropItem(target.node, dropChildIndex: NSOutlineViewDropOnItemIndex)
             return .move
         }
         // From outside: only real files (not other apps' promises).
         guard info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         else { return [] }
-        if let n = item as? RemoteNode, n.isDirectory {
-            outlineView.setDropItem(n, dropChildIndex: NSOutlineViewDropOnItemIndex)
-        } else {
-            outlineView.setDropItem(nil, dropChildIndex: NSOutlineViewDropOnItemIndex)
-        }
+        outlineView.setDropItem(target.node, dropChildIndex: NSOutlineViewDropOnItemIndex)
         return .copy
+    }
+
+    /// The directory a drop at `item` goes to: a folder row is that folder, a file row is
+    /// the folder it is in, and the top level (empty space, between top-level rows) is the
+    /// current directory. `node` is the row to highlight (nil: the whole list).
+    private func dropTarget(for item: Any?) -> (dir: String, node: RemoteNode?)? {
+        guard let n = item as? RemoteNode else { return currentDir.map { ($0, nil) } }
+        if n.isDirectory { return (n.path, n) }
+        if let p = n.parent { return (p.path, p) }
+        return currentDir.map { ($0, nil) }
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
         if info.draggingSource as? NSOutlineView === outline {
-            guard let folder = item as? RemoteNode, folder.isDirectory else { return false }
-            appLog.info("move \(self.draggedNodes.map(\.path), privacy: .public) -> \(folder.path, privacy: .public)")
-            move(draggedNodes, into: folder.path)
+            guard let dir = dropTarget(for: item)?.dir,
+                  draggedNodes.allSatisfy({ RemotePath.canMove($0.path, into: dir) }) else { return false }
+            appLog.info("move \(self.draggedNodes.map(\.path), privacy: .public) -> \(dir, privacy: .public)")
+            move(draggedNodes, into: dir)
             return true
         }
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        guard !urls.isEmpty, let dir = (item as? RemoteNode)?.path ?? currentDir else { return false }
+        guard !urls.isEmpty, let dir = dropTarget(for: item)?.dir else { return false }
         upload(urls, to: dir)
         return true
     }

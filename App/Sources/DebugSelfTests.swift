@@ -218,6 +218,29 @@ extension RemoteFilesViewController {
         await waitFor { node(root + "/C/f") != nil && node(root + "/A/B/f") == nil }
         try? await Task.sleep(for: .milliseconds(300))
         log("after A/B/f -> C: \(state()) | C/f shown=\(node(root + "/C/f") != nil) on disk=\(fm.fileExists(atPath: root + "/C/f"))")
+
+        // Top level (empty space / between top-level rows: item nil) = the current directory.
+        guard let cf = node(root + "/C/f") else { log("third step setup failed"); return }
+        setDraggedForTests([cf])
+        let opTop = outlineView(ov, validateDrop: drag, proposedItem: nil, proposedChildIndex: 2)
+        _ = outlineView(ov, acceptDrop: drag, item: nil, childIndex: -1)
+        await waitFor { node(root + "/f") != nil && node(root + "/C/f") == nil }
+        try? await Task.sleep(for: .milliseconds(300))
+        log("C/f -> top level: validate=\(opTop == .move ? "move" : "rejected") \(state()) | f at top=\(fm.fileExists(atPath: root + "/f"))")
+
+        // Already at the top level: dropping on the top level again is refused (no-op).
+        guard let topF = node(root + "/f") else { return }
+        setDraggedForTests([topF])
+        let opSame = outlineView(ov, validateDrop: drag, proposedItem: nil, proposedChildIndex: 0)
+        log("f (top) -> top level again: \(opSame.isEmpty ? "rejected (expected)" : "accepted?!")")
+
+        // On a file row inside an expanded folder = that folder.
+        guard let keep = node(root + "/A/keep") else { return }
+        let opFile = outlineView(ov, validateDrop: drag, proposedItem: keep, proposedChildIndex: -1)
+        _ = outlineView(ov, acceptDrop: drag, item: node(root + "/A"), childIndex: -1)
+        await waitFor { node(root + "/A/f") != nil }
+        try? await Task.sleep(for: .milliseconds(300))
+        log("f -> file row A/keep: validate=\(opFile == .move ? "move" : "rejected") \(state()) | A/f on disk=\(fm.fileExists(atPath: root + "/A/f"))")
         setDraggedForTests([])
     }
 }
