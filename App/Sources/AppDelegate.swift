@@ -90,6 +90,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "shot",
+           let shot = UserDefaults.standard.string(forKey: "selfTestShot") {
+            // Snapshot of the main window's layout, then quit on its own (a second copy of
+            // the app must not linger next to the author's).
+            let delay = UserDefaults.standard.double(forKey: "selfTestDelay")
+            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4)) {
+                MainActor.assumeIsolated {
+                    if let w = self.windows.last?.window, let v = w.contentView?.superview,
+                       let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                        v.cacheDisplay(in: v.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot))
+                        appLog.info("SELFTEST shot written: \(NSStringFromRect(w.frame), privacy: .public)")
+                    }
+                    NSApp.terminate(nil)
+                }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "agentSetup" {
             // Opens settings and the agent setup window and logs their frames (for
             // screencapture -R). Read-only: runs `claude mcp get` at most.

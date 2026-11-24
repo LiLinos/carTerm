@@ -3,8 +3,11 @@ import SessionCore
 import SSHControl
 import TerminalEngine
 
-/// Tab strip + the selected session + status bar. With no tabs the window stays open on
-/// the new-session page (author: closing the last session must not leave the app windowless).
+/// Tab strip + the selected session. Also owns the dock and the status bar, which the window
+/// places full width below the side panels (WindTerm-style, §13 面板布局): `dockSplit` has
+/// the window's three-column split on top and the dock below. With no tabs the window stays
+/// open on the new-session page (author: closing the last session must not leave the app
+/// windowless).
 @MainActor
 final class CenterViewController: NSViewController {
     /// Active tab's host changed (nil = no tab).
@@ -18,10 +21,13 @@ final class CenterViewController: NSViewController {
     private(set) var activeID: UUID?
     private let tabBar = TabBarView()
     private let container = SolidView()
-    private let status = StatusBarView()
+    let status = StatusBarView()
     private let emptyPage = NewSessionPage()
     let dock = BottomDockViewController()
-    private let vsplit = ThinSplitView()
+    /// Window-wide split: the side panels and this column on top, the dock below.
+    let dockSplit = ThinSplitView()
+    /// The window's three-column split, the top pane of `dockSplit`.
+    private var top = NSView()
     private var dockHeight: CGFloat = {
         let h = UserDefaults.standard.double(forKey: "bottomDockHeight")
         return h >= 80 ? h : 190
@@ -62,7 +68,7 @@ final class CenterViewController: NSViewController {
 
     #if DEBUG
     var statusForTests: StatusBarView { status }
-    var vsplitForTests: NSView { vsplit }
+    var vsplitForTests: NSView { dockSplit }
     var tabBarForTests: TabBarView { tabBar }
     #endif
 
@@ -80,18 +86,16 @@ final class CenterViewController: NSViewController {
     override func loadView() {
         let v = NSView()
         container.color = { $0.terminalBackground }
-        // Terminal area above, dock below; laid out by the split view delegate.
-        vsplit.isVertical = false
-        vsplit.delegate = self
-        vsplit.onDragBegan = { [weak self] in self?.heightAtDragStart = self?.dockHeight }
+        // The window's columns above, dock below (installDockSplit); laid out by the split
+        // view delegate.
+        dockSplit.isVertical = false
+        dockSplit.delegate = self
+        dockSplit.onDragBegan = { [weak self] in self?.heightAtDragStart = self?.dockHeight }
         addChild(dock)
-        container.translatesAutoresizingMaskIntoConstraints = true
         dock.view.translatesAutoresizingMaskIntoConstraints = true
-        vsplit.addSubview(container)
-        vsplit.addSubview(dock.view)
         dock.view.isHidden = UserDefaults.standard.bool(forKey: "bottomDockHidden")
         dock.onCollapse = { [weak self] in self?.toggleDock() }
-        for sub in [tabBar, vsplit, status] as [NSView] {
+        for sub in [tabBar, container] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -101,13 +105,10 @@ final class CenterViewController: NSViewController {
             tabBar.topAnchor.constraint(equalTo: v.topAnchor),
             tabBar.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            vsplit.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
-            vsplit.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            vsplit.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            vsplit.bottomAnchor.constraint(equalTo: status.topAnchor),
-            status.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            status.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            status.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            container.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            container.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            container.bottomAnchor.constraint(equalTo: v.bottomAnchor),
             emptyPage.topAnchor.constraint(equalTo: container.topAnchor),
             emptyPage.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             emptyPage.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -133,6 +134,15 @@ final class CenterViewController: NSViewController {
         status.background.action = #selector(showBackgroundHistory(_:))
         refresh()
         dock.dockVisibilityChanged(!dock.view.isHidden)
+    }
+
+    /// Puts the window's column split above the dock.
+    func installDockSplit(top: NSView) {
+        self.top = top
+        top.translatesAutoresizingMaskIntoConstraints = true
+        dockSplit.addSubview(top)
+        dockSplit.addSubview(dock.view)
+        layoutSplit()
     }
 
     /// Recent background work (all hosts), anchored at the status bar.
@@ -326,26 +336,33 @@ final class CenterViewController: NSViewController {
 }
 
 extension CenterViewController: NSSplitViewDelegate {
-    /// The dock keeps its height; the terminal area gets the rest (at least 120 pt).
+    /// Smallest top part: the title row plus 120 pt of terminal.
+    private var minTop: CGFloat { PanelHeader.height + 120 }
+
+    /// The dock keeps its height; the columns above get the rest. Zoomed into the dock, the
+    /// top keeps only its title row (tab strip and traffic lights).
     func layoutSplit() {
-        let w = vsplit.bounds.width, total = vsplit.bounds.height, d = vsplit.dividerThickness
+        let w = dockSplit.bounds.width, total = dockSplit.bounds.height, d = dockSplit.dividerThickness
         if zoom == .dock {
-            container.frame = NSRect(x: 0, y: 0, width: w, height: 0)
-            dock.view.frame = NSRect(x: 0, y: 0, width: w, height: total)
+            let th = min(PanelHeader.height, total)
+            top.frame = NSRect(x: 0, y: 0, width: w, height: th)
+            dock.view.frame = NSRect(x: 0, y: th, width: w, height: max(0, total - th))
+            dockSplit.needsDisplay = true
+            dockSplit.hideDividerLayers()
             return
         }
-        let dh = dock.view.isHidden ? 0 : min(dockHeight, max(0, total - 120 - d))
+        let dh = dock.view.isHidden ? 0 : min(dockHeight, max(0, total - minTop - d))
         let th = max(0, total - dh - (dock.view.isHidden ? 0 : d))
-        container.frame = NSRect(x: 0, y: 0, width: w, height: th)
+        top.frame = NSRect(x: 0, y: 0, width: w, height: th)
         dock.view.frame = NSRect(x: 0, y: total - dh, width: w, height: dh)
-        vsplit.needsDisplay = true
-        vsplit.hideDividerLayers()
+        dockSplit.needsDisplay = true
+        dockSplit.hideDividerLayers()
     }
 
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) { layoutSplit() }
 
     func splitView(_ splitView: NSSplitView, shouldHideDividerAt i: Int) -> Bool {
-        dock.view.isHidden || container.isHidden
+        dock.view.isHidden
     }
 
     /// Dragging the dock's divider past half its minimum height collapses the dock: the same state as ⌥⌘B (§13 面板布局).
@@ -365,7 +382,7 @@ extension CenterViewController: NSSplitViewDelegate {
         DispatchQueue.main.async { [weak self] in self?.setDockHidden(collapsed) }
     }
 
-    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat { 120 }
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat { minTop }
 
     func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat {
         splitView.bounds.height - 80

@@ -4,7 +4,8 @@ import SFTPKit
 import SSHControl
 import TerminalEngine
 
-/// One window: files panel (left) | tab strip + terminal + status bar | sessions panel (right).
+/// One window (WindTerm-style, §13 面板布局): files panel | tab strip + terminal | sessions
+/// panel on top; the dock below them and the status bar at the bottom, both full width.
 @MainActor
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
@@ -72,15 +73,28 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             self.widthsAtDragStart = (self.filesWidth, self.sessionsWidth)
         }
         let rootView = NSView()
-        split.frame = rootView.bounds
-        split.autoresizingMask = [.width, .height]
-        rootView.addSubview(split)
         root.view = rootView
         for vc in [files, center, sessions] as [NSViewController] {
             root.addChild(vc)
             vc.view.translatesAutoresizingMaskIntoConstraints = true
             split.addSubview(vc.view)
         }
+        // Columns above, dock below (full width), status bar at the very bottom.
+        center.installDockSplit(top: split)
+        let dockSplit = center.dockSplit, status = center.status
+        for v in [dockSplit, status] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            rootView.addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            dockSplit.topAnchor.constraint(equalTo: rootView.topAnchor),
+            dockSplit.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            dockSplit.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            dockSplit.bottomAnchor.constraint(equalTo: status.topAnchor),
+            status.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            status.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            status.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+        ])
         files.view.isHidden = d.bool(forKey: "filesPanelCollapsed")
         sessions.view.isHidden = d.bool(forKey: "sessionsPanelCollapsed")
         window.contentViewController = root
@@ -408,7 +422,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             files.view.isHidden = false
             sessions.view.isHidden = true
             center.view.isHidden = true
-            center.setZoom(nil)
+            // The dock spans the window now: a files zoom hides it too.
+            center.setZoom(.terminal)
         }
         files.setZoomed(z == .files)
         layoutPanes()
