@@ -952,7 +952,7 @@ extension MainWindowController {
         try? await Task.sleep(for: .seconds(3.5))
         log("background tab after bell + progress 40: attention=\(b.needsAttention) progress=\(String(describing: b.progress))")
         func shotTabs(_ suffix: String) {
-            let bar = centerForTests.tabBarForTests
+            guard let bar = centerForTests.tabBarForTests else { return }
             if let shot = UserDefaults.standard.string(forKey: "selfTestShot"), let rep = bar.bitmapImageRepForCachingDisplay(in: bar.bounds) {
                 bar.cacheDisplay(in: bar.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot + suffix))
@@ -1203,108 +1203,7 @@ extension MainWindowController {
 
 #endif
 
-extension MainWindowController {
-    /// `-selfTest tabDrag [-selfTestShot png]`: three local tabs; the first is dragged right
-    /// by two tab widths and must end up last. Quits afterwards.
-    func selfTestTabDrag() async {
-        func log(_ s: String) { appLog.info("SELFTEST tabDrag: \(s, privacy: .public)") }
-        while centerForTests.sessions.count < 3 { openLocal() }
-        try? await Task.sleep(for: .milliseconds(800))
-        func order() -> String { centerForTests.sessions.map { String($0.id.uuidString.prefix(4)) }.joined(separator: " ") }
-        let first = String(centerForTests.sessions[0].id.uuidString.prefix(4))
-        log("before: \(order()) (dragging \(first))")
-        let bar = centerForTests.tabBarForTests
-        let shot = UserDefaults.standard.string(forKey: "selfTestShot")
-        bar.dragForTests(index: 0, dx: bar.tabWidthForTests * 2.2) { _ in
-            if let shot { AppDelegate.snapshot(to: shot) }
-        }
-        try? await Task.sleep(for: .milliseconds(400))
-        let last = String(centerForTests.sessions.last!.id.uuidString.prefix(4))
-        log("after: \(order()) first-now-last=\(last == first)")
-        bar.dragForTests(index: 2, dx: -bar.tabWidthForTests * 0.3)
-        try? await Task.sleep(for: .milliseconds(300))
-        log("small drag (stays): \(order())")
 
-        // What the window itself sees under the mouse on a tab: must be the tab (not its
-        // title label, which counted as draggable title bar and moved the window).
-        if let w = window, let frameView = w.contentView?.superview {
-            for i in 0..<centerForTests.tabs.count {
-                guard let p = bar.tabCentreForTests(i) else { continue }
-                for dx in [-40.0, 0, 30] {
-                    let q = NSPoint(x: p.x + dx, y: p.y)
-                    let hit = frameView.hitTest(q)
-                    log("hit tab \(i) dx=\(Int(dx)): \(hit.map { String(describing: type(of: $0)) } ?? "nil") moves window=\(hit?.mouseDownCanMoveWindow ?? true)")
-                }
-            }
-        }
-
-        log("views inside tabs that could move the window: \(bar.movableInsideTabsForTests) (expect [])")
-        // Drag tab 1 (B) down into the right half of tab 0's (A's) terminal: B joins A.
-        centerForTests.select(centerForTests.tabs[0].id)
-        try? await Task.sleep(for: .milliseconds(300))
-        let a = centerForTests.tabs[0]
-        guard let pane = a.panes.first else { NSApp.terminate(nil); return }
-        let f = pane.view.convert(pane.view.bounds, to: nil)
-        let target = NSPoint(x: f.maxX - 30, y: f.midY)
-        let before = centerForTests.tabs.count
-        bar.dragForTests(index: 1, to: target)
-        try? await Task.sleep(for: .milliseconds(500))
-        log("drag tab into right half: tabs \(before) -> \(centerForTests.tabs.count), panes in A=\(a.panes.count) vertical=\(a.root.vertical) frames=\(a.ordered.map { Int(a.frame(of: $0).minX) })")
-        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot + "-merged.png") }
-        // A drag that ends back in the strip only reorders.
-        let n = centerForTests.tabs.count
-        if n > 1, let c = bar.tabCentreForTests(0) { bar.dragForTests(index: 0, to: NSPoint(x: c.x + 5, y: c.y)) }
-        log("drag inside strip keeps tabs: \(centerForTests.tabs.count == n)")
-        NSApp.terminate(nil)
-    }
-}
-
-extension MainWindowController {
-    /// `-selfTest splits [-selfTestShot png]` (local panes only): split right, then down;
-    /// navigation by direction; files panel follows the top-left pane, then a chosen one;
-    /// closing panes collapses the tree. Quits afterwards.
-    func selfTestSplits() async {
-        func log(_ s: String) { appLog.info("SELFTEST splits: \(s, privacy: .public)") }
-        let c = centerForTests
-        if c.sessions.isEmpty { openLocal() }
-        try? await Task.sleep(for: .milliseconds(800))
-        guard let tab = c.activeTab, let a = c.active else { log("no tab"); NSApp.terminate(nil); return }
-        func name(_ s: SessionViewController?) -> String {
-            guard let s else { return "-" }
-            return ["A", "B", "C", "D"][tab.ordered.firstIndex { $0 === s } ?? 3]
-        }
-        func frames() -> String {
-            tab.ordered.map { p in let f = tab.frame(of: p); return "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))" }
-                .joined(separator: " | ")
-        }
-        c.split(a.id, .right)
-        try? await Task.sleep(for: .milliseconds(500))
-        let b = c.active
-        c.split(b?.id, .down)
-        try? await Task.sleep(for: .milliseconds(700))
-        log("panes=\(tab.panes.count) order focus=\(name(c.active)) frames: \(frames())")
-        log("followed=\(name(c.followed)) (expect A, top-left)")
-        let lower = c.active
-        c.gotoPane(.direction(.up)); log("up from lower-right -> \(name(c.active)) (expect B)")
-        c.gotoPane(.direction(.left)); log("left -> \(name(c.active)) (expect A)")
-        c.gotoPane(.direction(.right)); log("right -> \(name(c.active)) (expect B or C)")
-        c.gotoPane(.next); log("next -> \(name(c.active))")
-        if let lower { c.follow(lower.id) }
-        log("after follow lower-right: followed=\(name(c.followed)) (expect C)")
-        tab.resize(a, .right, by: 80)
-        try? await Task.sleep(for: .milliseconds(200))
-        log("after resize A right +80: \(frames())")
-        try? await Task.sleep(for: .milliseconds(400))
-        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
-        if let lower { c.closePane(lower.id) }
-        try? await Task.sleep(for: .milliseconds(300))
-        log("closed C: panes=\(tab.panes.count) followed=\(name(c.followed)) (expect A) root vertical=\(tab.root.vertical) children=\(tab.root.children.count) frames: \(frames())")
-        if let b { c.closePane(b.id) }
-        try? await Task.sleep(for: .milliseconds(300))
-        log("closed B: panes=\(tab.panes.count) split=\(tab.isSplit) frames: \(frames()) tabs=\(c.tabs.count)")
-        NSApp.terminate(nil)
-    }
-}
 
 extension MainWindowController {
     /// `-selfTest zoomLayout`: frames in each zoom state (temporary state only, no saved
@@ -1343,39 +1242,49 @@ extension MainWindowController {
         w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 720, width: 1200, height: 720), display: true)
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
-        while centerForTests.tabs.count < 3 { openLocal() }
+        let want = max(1, UserDefaults.standard.integer(forKey: "selfTestTabs") > 0 ? UserDefaults.standard.integer(forKey: "selfTestTabs") : 3)
+        while centerForTests.sessions.count < want { openLocal() }
+        // -selfTestSelect <n>: which tab is selected before the drag (0-based).
+        let sel = UserDefaults.standard.integer(forKey: "selfTestSelect")
+        if UserDefaults.standard.object(forKey: "selfTestSelect") != nil, centerForTests.sessions.indices.contains(sel) {
+            centerForTests.select(centerForTests.sessions[sel].id)
+        }
         try? await Task.sleep(for: .milliseconds(1200))
         func global(_ p: NSPoint) -> [Double] {
             let s = w.convertPoint(toScreen: p)
             return [Double(s.x), Double(screen.frame.height - s.y)]
         }
-        let bar = centerForTests.tabBarForTests
-        var tabs: [[Double]] = []
-        for i in 0..<centerForTests.tabs.count { if let c = bar.tabCentreForTests(i) { tabs.append(global(c)) } }
-        let last = bar.tabCentreForTests(centerForTests.tabs.count - 1) ?? .zero
-        let empty = global(NSPoint(x: last.x + bar.tabWidthForTests * 1.5, y: last.y))
-        let term = centerForTests.view.convert(NSPoint(x: centerForTests.view.bounds.midX, y: centerForTests.view.bounds.midY), to: nil)
-        let info: [String: Any] = ["pid": Int(ProcessInfo.processInfo.processIdentifier), "tabs": tabs, "empty": empty,
-                                   "terminal": global(term), "tabWidth": Double(bar.tabWidthForTests)]
-        if let out = UserDefaults.standard.string(forKey: "selfTestOut"),
-           let d = try? JSONSerialization.data(withJSONObject: info) { try? d.write(to: URL(fileURLWithPath: out)) }
-        // What AppKit's title-bar drag logic sees for the strip and a tab.
-        for (name, v) in [("strip", bar as NSView), ("tab0", bar.subviews.first { String(describing: type(of: $0)) == "TabView" } ?? bar)] {
-            let sel = NSSelectorFromString("_opaqueRectForWindowMoveWhenInTitlebar")
-            var rect = "n/a"
-            if v.responds(to: sel), let imp = v.method(for: sel) {
-                typealias F = @convention(c) (AnyObject, Selector) -> NSRect
-                rect = NSStringFromRect(unsafeBitCast(imp, to: F.self)(v, sel))
+        // Positions for the driver, rewritten every second (drags change the layout).
+        func writeInfo() {
+            guard let bar = centerForTests.tabBarForTests else { return }
+            var tabs: [[Double]] = []
+            for i in 0..<(centerForTests.groups.first?.sessions.count ?? 0) { if let c = bar.tabCentreForTests(i) { tabs.append(global(c)) } }
+            let last = bar.tabCentreForTests(max(0, tabs.count - 1)) ?? .zero
+            let empty = global(NSPoint(x: last.x + bar.tabWidthForTests * 1.5, y: last.y))
+            var groups: [[String: Any]] = []
+            for g in centerForTests.groups {
+                var centres: [[Double]] = []
+                for i in 0..<g.sessions.count { if let c = g.bar.tabCentreForTests(i) { centres.append(global(c)) } }
+                let content = g.view.content.convert(g.view.content.bounds, to: nil)
+                groups.append(["tabs": centres, "content": [global(NSPoint(x: content.minX, y: content.maxY)), global(NSPoint(x: content.maxX, y: content.minY))],
+                               "strip": global(g.bar.convert(NSPoint(x: g.bar.bounds.midX, y: g.bar.bounds.midY), to: nil))])
             }
-            appLog.info("SELFTEST dragHarness \(name, privacy: .public): isOpaque=\(v.isOpaque) canMove=\(v.mouseDownCanMoveWindow) opaqueRectForMove=\(rect, privacy: .public) bounds=\(NSStringFromRect(v.bounds), privacy: .public)")
+            let term = centerForTests.view.convert(NSPoint(x: centerForTests.view.bounds.midX, y: centerForTests.view.bounds.midY), to: nil)
+            let info: [String: Any] = ["pid": Int(ProcessInfo.processInfo.processIdentifier), "tabs": tabs, "empty": empty,
+                                       "terminal": global(term), "tabWidth": Double(bar.tabWidthForTests), "groups": groups]
+            if let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+               let d = try? JSONSerialization.data(withJSONObject: info) { try? d.write(to: URL(fileURLWithPath: out)) }
         }
-        appLog.info("SELFTEST dragHarness active=\(NSApp.isActive) key=\(w.isKeyWindow)")
+        writeInfo()
+        let bar = centerForTests.tabBarForTests ?? TabBarView()
         appLog.info("SELFTEST dragHarness ready")
         // Report the tab order and split state now and then, for the driver to read.
-        for _ in 0..<60 {
-            try? await Task.sleep(for: .seconds(1))
-            let order = centerForTests.tabs.map { t in "\(t.id.uuidString.prefix(4))x\(t.panes.count)" }.joined(separator: ",")
-            appLog.info("SELFTEST dragHarness state tabs=\(self.centerForTests.tabs.count) panes=\(order, privacy: .public) frame=\(NSStringFromRect(w.frame), privacy: .public)")
+        for _ in 0..<120 {
+            try? await Task.sleep(for: .milliseconds(500))
+            // Groups left to right / top to bottom, each with its tabs (short ids).
+            let order = centerForTests.groups.map { g in "[" + g.sessions.map { String($0.id.uuidString.prefix(4)) }.joined(separator: " ") + "]" }.joined(separator: " ")
+            writeInfo()
+            appLog.info("SELFTEST dragHarness state groups=\(self.centerForTests.groups.count) \(order, privacy: .public) frame=\(NSStringFromRect(w.frame), privacy: .public)")
         }
         NSApp.terminate(nil)
     }

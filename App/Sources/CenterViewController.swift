@@ -19,20 +19,19 @@ final class CenterViewController: NSViewController {
     /// The pane the files panel follows changed (its host may be the same).
     var onFollowedChanged: ((SessionViewController?) -> Void)?
 
-    /// Tabs, each a tree of panes (technical-design.md §13 标签页分屏).
-    private(set) var tabs: [PaneTab] = []
-    /// Every pane of every tab, tab by tab in reading order.
-    var sessions: [SessionViewController] { tabs.flatMap(\.ordered) }
-    /// The selected tab.
-    private(set) var activeID: UUID?
+    /// Split regions, each with its own tab strip (technical-design.md §13 分屏与标签组).
+    private var tree: GroupTree!
+    var groups: [TabGroup] { tree?.ordered ?? [] }
+    /// Every tab of every group, group by group in reading order.
+    var sessions: [SessionViewController] { groups.flatMap(\.sessions) }
+    private var focusedGroupID: UUID?
+    /// The group the files panel follows; nil = the top-left one.
+    private var followedGroupID: UUID?
     private var lastFollowed: SessionViewController?
-    /// The tab that was selected before the current one (a tab drag selects its tab first).
-    private var previousActiveID: UUID?
-    /// While a tab is dragged over the terminal: the tab it would join, and where.
-    private var dragOrigin: UUID?
-    private var pendingDrop: (pane: UUID, dir: SplitDirection)?
+    /// While a tab is dragged out of its strip: where it would land.
+    private enum DropTarget { case strip(TabGroup, Int), into(TabGroup), split(TabGroup, SplitDirection) }
+    private var pendingDrop: DropTarget?
     private let dropZone = PassThroughView()
-    private let tabBar = TabBarView()
     private let container = SolidView()
     let status = StatusBarView()
     private let emptyPage = NewSessionPage()
@@ -51,11 +50,13 @@ final class CenterViewController: NSViewController {
     /// Dock height when the current divider drag began (restored if the drag collapses it).
     private var heightAtDragStart: CGFloat?
 
-    var activeTab: PaneTab? { tabs.first { $0.id == activeID } }
-    /// The focused pane of the selected tab: keyboard, status bar, sender "current".
-    var active: SessionViewController? { activeTab?.focused }
-    /// The pane of the selected tab that the files panel follows (top-left by default).
-    var followed: SessionViewController? { activeTab?.followed }
+    var focusedGroup: TabGroup? { groups.first { $0.id == focusedGroupID } ?? groups.first }
+    var isSplit: Bool { tree?.isSplit ?? false }
+    /// The focused group's selected tab: keyboard, status bar, sender "current".
+    var active: SessionViewController? { focusedGroup?.active }
+    private var followedGroup: TabGroup? { groups.first { $0.id == followedGroupID } ?? groups.first }
+    /// The tab the files panel follows: the followed group's selected tab.
+    var followed: SessionViewController? { followedGroup?.active }
 
     /// Pane zoom inside the centre column (owned by the window, §13 面板布局).
     enum Zoom { case terminal, dock }
@@ -86,7 +87,7 @@ final class CenterViewController: NSViewController {
     #if DEBUG
     var statusForTests: StatusBarView { status }
     var vsplitForTests: NSView { dockSplit }
-    var tabBarForTests: TabBarView { tabBar }
+    var tabBarForTests: TabBarView? { groups.first?.bar }
     #endif
 
     /// The window controller handles the status bar's layout buttons (an explicit target
@@ -112,32 +113,31 @@ final class CenterViewController: NSViewController {
         dock.view.translatesAutoresizingMaskIntoConstraints = true
         dock.view.isHidden = UserDefaults.standard.bool(forKey: "bottomDockHidden")
         dock.onCollapse = { [weak self] in self?.toggleDock() }
-        for sub in [tabBar, container] as [NSView] {
-            sub.translatesAutoresizingMaskIntoConstraints = false
-            v.addSubview(sub)
-        }
+        container.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(container)
+        // One group to start with; its strip is the title row's tab strip.
+        let first = makeGroup()
+        tree = GroupTree(first)
+        focusedGroupID = first.id
+        tree.root.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(tree.root)
         emptyPage.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(emptyPage)
         NSLayoutConstraint.activate([
-            tabBar.topAnchor.constraint(equalTo: v.topAnchor),
-            tabBar.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            tabBar.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            container.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            tree.root.topAnchor.constraint(equalTo: container.topAnchor),
+            tree.root.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            tree.root.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            tree.root.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            container.topAnchor.constraint(equalTo: v.topAnchor),
             container.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             container.bottomAnchor.constraint(equalTo: v.bottomAnchor),
-            emptyPage.topAnchor.constraint(equalTo: container.topAnchor),
+            emptyPage.topAnchor.constraint(equalTo: container.topAnchor, constant: PanelHeader.height),
             emptyPage.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             emptyPage.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             emptyPage.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
         view = v
-        tabBar.onSelect = { [weak self] id in self?.select(id) }
-        tabBar.onClose = { [weak self] id in self?.requestCloseTab(id) }
-        tabBar.onNew = { [weak self] in self?.newTabForCurrentHost() }
-        tabBar.onMove = { [weak self] id, to in self?.move(id, to: to) }
-        tabBar.onDragOutside = { [weak self] id, p in self?.tabDragged(id, over: p) }
-        tabBar.onDropOutside = { [weak self] id, p in self?.tabDropped(id, at: p) }
         dropZone.wantsLayer = true
         dropZone.isHidden = true
         dropZone.layer?.cornerRadius = 4
@@ -205,41 +205,51 @@ final class CenterViewController: NSViewController {
         dock.show(page)
     }
 
-    // MARK: Tabs
+    // MARK: Groups and tabs (§13 分屏与标签组)
 
+    private func makeGroup() -> TabGroup {
+        let g = TabGroup()
+        let gid = g.id
+        g.bar.onSelect = { [weak self] id in self?.select(id) }
+        g.bar.onClose = { [weak self] id in self?.requestCloseTab(id) }
+        g.bar.onNew = { [weak self] in
+            guard let self, let g = self.groups.first(where: { $0.id == gid }) else { return }
+            self.focusedGroupID = gid
+            self.openTab(g.active?.target)
+        }
+        g.bar.onMove = { [weak self] id, to in
+            self?.groups.first { $0.id == gid }?.move(id, to: to)
+            self?.refresh()
+        }
+        g.bar.onDragOutside = { [weak self] id, p in self?.tabDragged(id, over: p) }
+        g.bar.onDropOutside = { [weak self] id, p in self?.tabDropped(id, at: p) }
+        g.bar.onFollow = { [weak self] in self?.followGroup(gid) }
+        return g
+    }
+
+    func group(containing id: UUID) -> TabGroup? { groups.first { $0.contains(id) } }
+
+    /// A new tab in the focused group, after its selected tab.
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
-        let s = makePane(target, remoteCommand: remoteCommand, title: title)
-        let tab = PaneTab(s)
-        let v = tab.root
-        v.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(v)
-        NSLayoutConstraint.activate([
-            v.topAnchor.constraint(equalTo: container.topAnchor),
-            v.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            v.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            v.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-        ])
-        v.isHidden = true
-        if let i = tabs.firstIndex(where: { $0.id == activeID }) {
-            tabs.insert(tab, at: i + 1)
-        } else {
-            tabs.append(tab)
-        }
-        select(tab.id)
+        let s = makeSession(target, remoteCommand: remoteCommand, title: title)
+        let g = focusedGroup ?? groups[0]
+        let i = g.sessions.firstIndex { $0.id == g.activeID }.map { $0 + 1 }
+        g.insert(s, at: i)
+        select(s.id)
         s.start()
         return s
     }
 
-    /// A session wired to this column; the caller puts its view into a tab.
-    private func makePane(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
+    /// A session wired to this column; the caller puts it into a group.
+    private func makeSession(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
         let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title)
         addChild(s)
         _ = s.view
         s.view.isHidden = true
         let id = s.id
         s.onChange = { [weak self] in self?.refresh() }
-        s.onCloseTab = { [weak self] in self?.requestClosePane(id) }
+        s.onCloseTab = { [weak self] in self?.requestCloseTab(id) }
         s.onNewTab = { [weak self] in self?.newTabForCurrentHost() }
         s.onNewWindow = { (NSApp.delegate as? AppDelegate)?.newWindow(nil) }
         s.onGotoTab = { [weak self] t in self?.goto(t) }
@@ -247,158 +257,194 @@ final class CenterViewController: NSViewController {
             if self?.followed?.id == id { self?.onActivePwdChanged?(p) }
         }
         s.onSplit = { [weak self] d in self?.split(id, d) }
-        s.onGotoSplit = { [weak self] t in self?.gotoPane(t, from: id) }
+        s.onGotoSplit = { [weak self] t in self?.gotoPane(t) }
         s.onResizeSplit = { [weak self] d, n in
-            guard let self, let tab = self.tab(containing: id), let p = tab.panes.first(where: { $0.id == id }) else { return }
+            guard let self, let g = self.group(containing: id) else { return }
             // libghostty's amount is in cells; about 8 pt each is close enough.
-            tab.resize(p, d, by: CGFloat(n) * 8)
+            self.tree.resize(g, d, by: CGFloat(n) * 8)
         }
-        s.onEqualizeSplits = { [weak self] in self?.tab(containing: id)?.equalize() }
-        s.onFocused = { [weak self] in self?.paneFocused(id) }
-        s.onFollowTapped = { [weak self] in self?.follow(id) }
+        s.onEqualizeSplits = { [weak self] in self?.tree.equalize() }
+        s.onFocused = { [weak self] in self?.sessionFocused(id) }
         return s
     }
 
-    private func tab(containing pane: UUID) -> PaneTab? { tabs.first { $0.contains(pane) } }
+    func newTabForCurrentHost() {
+        // Same host as the focused tab; a local tab (or no tab) opens a local shell.
+        openTab(active?.target)
+    }
+
+    /// Selects tab `id` in its group and focuses that group.
+    func select(_ id: UUID) {
+        guard let g = group(containing: id) else { return }
+        g.activeID = id
+        focusedGroupID = g.id
+        showActiveTabs()
+        refresh()
+        notifyActiveChanges()
+    }
+
+    /// Each group shows its selected tab; the focused group's takes the keyboard.
+    private func showActiveTabs(focus: Bool = true) {
+        for g in groups {
+            let a = g.active
+            for s in g.sessions { s.setActive(s === a, focus: focus && s === a && g.id == focusedGroupID) }
+        }
+    }
+
+    /// A tab's terminal took the keyboard (click, or focus moved there).
+    private func sessionFocused(_ id: UUID) {
+        guard let g = group(containing: id), focusedGroupID != g.id || g.activeID != id else { return }
+        focusedGroupID = g.id
+        g.activeID = id
+        refresh()
+        notifyActiveChanges()
+    }
 
     // MARK: Splits
 
-    /// A new pane next to `pane` on the same host (this Mac for a local pane).
-    func split(_ paneID: UUID? = nil, _ dir: SplitDirection) {
-        guard let id = paneID ?? active?.id, let tab = tab(containing: id),
-              let p = tab.panes.first(where: { $0.id == id }) else { return }
-        let new = makePane(p.target)
-        tab.split(p, adding: new, dir)
-        tab.focusedID = new.id
-        tab.root.layoutSubtreeIfNeeded()
-        new.setActive(tab.id == activeID, focus: true)
+    /// A new group next to the one holding `tabID` (default: the focused tab), with a new tab
+    /// on the same host (this Mac for a local tab).
+    func split(_ tabID: UUID? = nil, _ dir: SplitDirection) {
+        guard let id = tabID ?? active?.id, let g = group(containing: id),
+              let s = g.sessions.first(where: { $0.id == id }) else { return }
+        let new = makeSession(s.target)
+        let ng = makeGroup()
+        tree.insert(ng, beside: g, dir)
+        ng.insert(new)
+        ng.activeID = new.id
+        focusedGroupID = ng.id
+        tree.root.layoutSubtreeIfNeeded()
+        showActiveTabs()
         new.start()
         refresh()
         notifyActiveChanges()
     }
 
-    func gotoPane(_ t: SplitTarget, from paneID: UUID? = nil) {
-        guard let tab = activeTab, tab.isSplit, let from = tab.panes.first(where: { $0.id == (paneID ?? tab.focusedID) }) else { return }
-        let order = tab.ordered
+    func gotoPane(_ t: SplitTarget) {
+        guard isSplit, let from = focusedGroup else { return }
+        let order = groups
         let i = order.firstIndex { $0 === from } ?? 0
-        let next: SessionViewController? = switch t {
+        let next: TabGroup? = switch t {
         case .previous: order[(i - 1 + order.count) % order.count]
         case .next: order[(i + 1) % order.count]
-        case .direction(let d): tab.neighbour(of: from, d)
+        case .direction(let d): tree.neighbour(of: from, d)
         }
-        guard let next else { NSSound.beep(); return }
-        focusPane(next.id)
+        guard let next, let a = next.active else { NSSound.beep(); return }
+        select(a.id)
     }
 
-    func focusPane(_ id: UUID) {
-        guard let tab = tab(containing: id), let p = tab.panes.first(where: { $0.id == id }) else { return }
-        if tab.id != activeID { select(tab.id) }
-        tab.focusedID = id
-        p.focus()
+    /// The files panel follows the group holding `tabID` (default: the focused group).
+    func follow(_ tabID: UUID? = nil) {
+        guard let g = tabID.flatMap({ group(containing: $0) }) ?? focusedGroup else { return }
+        followGroup(g.id)
+    }
+
+    private func followGroup(_ id: UUID) {
+        followedGroupID = groups.first?.id == id ? nil : id
         refresh()
         notifyActiveChanges()
     }
 
-    /// A pane's terminal took the keyboard (click, or focus moved there).
-    private func paneFocused(_ id: UUID) {
-        guard let tab = tab(containing: id), tab.id == activeID, tab.focusedID != id else { return }
-        tab.focusedID = id
-        refresh()
-        notifyActiveChanges()
-    }
+    func equalizeSplits() { tree.equalize() }
 
-    /// The files panel follows `pane` (default: the active tab's focused pane).
-    func follow(_ paneID: UUID? = nil) {
-        guard let id = paneID ?? active?.id, let tab = tab(containing: id) else { return }
-        tab.followedID = tab.ordered.first?.id == id ? nil : id
-        refresh()
-        notifyActiveChanges()
-    }
+    // MARK: Dragging tabs between groups
 
-    func equalizeSplits() { activeTab?.equalize() }
-
-    // MARK: Dragging a tab into a split (§13 标签页分屏)
-
-    /// Tab `id` is dragged over the terminal at `p` (window coordinates), or back into the
-    /// strip (nil). The terminal shows the tab that was selected before, with the half of
-    /// the pane under the mouse highlighted.
+    /// Tab `id` is dragged out of its strip, at `p` (window coordinates), or back (nil):
+    /// highlights where it would land.
     private func tabDragged(_ id: UUID, over p: NSPoint?) {
-        if dragOrigin == nil {
-            guard let prev = previousActiveID, prev != id, tabs.contains(where: { $0.id == prev }) else { return }
-            dragOrigin = prev
-        }
-        guard let origin = dragOrigin, let tab = tabs.first(where: { $0.id == origin }) else { return }
-        if activeID != origin { select(origin) }
-        guard let p else { pendingDrop = nil; dropZone.isHidden = true; return }
-        let local = container.convert(p, from: nil)
-        guard let pane = tab.panes.first(where: { $0.view.convert($0.view.bounds, to: container).contains(local) }) else {
-            pendingDrop = nil; dropZone.isHidden = true; return
-        }
-        let f = pane.view.convert(pane.view.bounds, to: container)
-        let dir = Self.dropDirection(local, in: f)
-        pendingDrop = (pane.id, dir)
-        var zone = f
-        switch dir {
-        case .left: zone.size.width /= 2
-        case .right: zone.size.width /= 2; zone.origin.x += zone.width
-        case .down, .up:
-            // container is not flipped: "up" is the upper half (larger y).
-            zone.size.height /= 2
-            if dir == .up { zone.origin.y += zone.height }
+        guard let p, let source = group(containing: id) else { pendingDrop = nil; dropZone.isHidden = true; return }
+        pendingDrop = dropTarget(at: p, source: source)
+        guard let t = pendingDrop else { dropZone.isHidden = true; return }
+        var zone: NSRect
+        switch t {
+        case .strip(let g, _):
+            zone = g.bar.convert(g.bar.bounds, to: container)
+        case .into(let g):
+            zone = g.view.content.convert(g.view.content.bounds, to: container)
+        case .split(let g, let dir):
+            zone = g.view.content.convert(g.view.content.bounds, to: container)
+            switch dir {
+            case .left: zone.size.width /= 2
+            case .right: zone.size.width /= 2; zone.origin.x += zone.width
+            case .up: zone.size.height /= 2; zone.origin.y += zone.height    // not flipped: up = larger y
+            case .down: zone.size.height /= 2
+            }
         }
         let accent = Palette.current.accent
         dropZone.layer?.backgroundColor = accent.withAlphaComponent(0.16).cgColor
         dropZone.layer?.borderColor = accent.withAlphaComponent(0.8).cgColor
-        dropZone.frame = zone.insetBy(dx: 3, dy: 3)
+        dropZone.frame = zone.insetBy(dx: 2, dy: 2)
         container.addSubview(dropZone, positioned: .above, relativeTo: nil)
         dropZone.isHidden = false
     }
 
-    /// Nearest edge of `f` to `p`, as the side the dropped tab goes to.
-    static func dropDirection(_ p: NSPoint, in f: NSRect) -> SplitDirection {
-        let dl = (p.x - f.minX) / max(f.width, 1), dr = (f.maxX - p.x) / max(f.width, 1)
-        let db = (p.y - f.minY) / max(f.height, 1), dt = (f.maxY - p.y) / max(f.height, 1)
-        let m = min(dl, dr, db, dt)
-        return m == dl ? .left : m == dr ? .right : m == dt ? .up : .down
+    /// What is under `p`: another group's strip (with the slot), a group's terminal centre
+    /// (move in) or near its edges (new group on that side). Moves that change nothing are nil.
+    private func dropTarget(at p: NSPoint, source: TabGroup) -> DropTarget? {
+        for g in groups {
+            let bar = g.bar.convert(g.bar.bounds, to: nil)
+            if bar.contains(p) {
+                guard g !== source else { return nil }
+                let x = g.bar.convert(p, from: nil).x
+                let w = max(g.bar.bounds.width / CGFloat(max(g.sessions.count + 1, 1)), 1)
+                return .strip(g, max(0, min(g.sessions.count, Int(x / w))))
+            }
+            let content = g.view.content.convert(g.view.content.bounds, to: nil)
+            guard content.contains(p) else { continue }
+            let dl = (p.x - content.minX) / max(content.width, 1), dr = (content.maxX - p.x) / max(content.width, 1)
+            let db = (p.y - content.minY) / max(content.height, 1), dt = (content.maxY - p.y) / max(content.height, 1)
+            let m = min(dl, dr, db, dt)
+            if m < 0.25 {
+                // Splitting a group off its only tab changes nothing.
+                if g === source && g.sessions.count == 1 { return nil }
+                return .split(g, m == dl ? .left : m == dr ? .right : m == dt ? .up : .down)
+            }
+            return g === source ? nil : .into(g)
+        }
+        return nil
     }
 
     private func tabDropped(_ id: UUID, at p: NSPoint) {
         tabDragged(id, over: p)
-        let origin = dragOrigin, drop = pendingDrop
-        dragOrigin = nil
+        let t = pendingDrop
         pendingDrop = nil
         dropZone.isHidden = true
-        guard let origin, let drop else {
-            // Not over a pane: nothing moves; the dragged tab stays selected.
-            select(id)
-            return
+        guard let t, let source = group(containing: id), let s = source.sessions.first(where: { $0.id == id }) else { return }
+        let target: TabGroup
+        switch t {
+        case .strip(let g, let i):
+            source.remove(s)
+            g.insert(s, at: i)
+            target = g
+        case .into(let g):
+            source.remove(s)
+            g.insert(s)
+            target = g
+        case .split(let g, let dir):
+            source.remove(s)
+            let ng = makeGroup()
+            tree.insert(ng, beside: g, dir)
+            ng.insert(s)
+            target = ng
         }
-        mergeTab(id, into: origin, beside: drop.pane, drop.dir)
+        target.activeID = s.id
+        removeIfEmpty(source)
+        tree.root.layoutSubtreeIfNeeded()
+        select(s.id)
     }
 
-    /// Moves every pane of tab `source` next to pane `paneID` of tab `target`.
-    func mergeTab(_ source: UUID, into target: UUID, beside paneID: UUID, _ dir: SplitDirection) {
-        guard source != target, let si = tabs.firstIndex(where: { $0.id == source }),
-              let t = tabs.first(where: { $0.id == target }),
-              let pane = t.panes.first(where: { $0.id == paneID }) else { return }
-        let src = tabs[si]
-        let moved = src.panes
-        let focus = src.focusedID
-        let node = src.detachContent()
-        t.insert(node, panes: moved, beside: pane, dir)
-        // A split source moved its root itself; otherwise drop the emptied root.
-        if node !== src.root { src.root.removeFromSuperview() }
-        tabs.remove(at: si)
-        t.focusedID = focus
-        select(t.id)
-        t.root.layoutSubtreeIfNeeded()
-        t.focused?.focus()
+    /// An emptied group leaves the tree (the last group stays, showing the new-session page).
+    private func removeIfEmpty(_ g: TabGroup) {
+        guard g.sessions.isEmpty, tree.isSplit else { return }
+        tree.remove(g)
+        if focusedGroupID == g.id { focusedGroupID = groups.first?.id }
+        if followedGroupID == g.id { followedGroupID = nil }
     }
 
     private var lastActive: SessionViewController?
 
-    /// Tells the window what changed: the focused pane (status, load, forwards) and the
-    /// followed pane (files panel).
+    /// Tells the window what changed: the focused tab (status, load, forwards) and the
+    /// followed tab (files panel).
     private func notifyActiveChanges() {
         let a = active, f = followed
         if a !== lastActive {
@@ -413,138 +459,71 @@ final class CenterViewController: NSViewController {
         }
     }
 
-    func newTabForCurrentHost() {
-        // Same host as the active tab; a local tab (or no tab) opens a local shell.
-        openTab(active?.target)
-    }
-
-    /// Selects a tab by its id, or the tab holding pane `id` (focusing that pane).
-    func select(_ id: UUID) {
-        let tab: PaneTab
-        if let t = tabs.first(where: { $0.id == id }) {
-            tab = t
-        } else if let t = tabs.first(where: { $0.contains(id) }) {
-            tab = t
-            t.focusedID = id
-        } else { return }
-        if activeID != tab.id { previousActiveID = activeID }
-        activeID = tab.id
-        for t in tabs {
-            let shown = t === tab
-            t.root.isHidden = !shown
-            for p in t.panes { p.setActive(shown, focus: shown && p.id == t.focusedID) }
-        }
-        refresh()
-        notifyActiveChanges()
-    }
-
-    /// Tab strip ×: closes the whole tab, asking first if anything in it still runs.
+    /// User-initiated close of one tab: asks first if it is still running.
     func requestCloseTab(_ id: UUID? = nil) {
-        guard let tab = tabs.first(where: { $0.id == (id ?? activeID) }) else { return }
-        let running = tab.panes.filter(\.isRunning)
-        guard !running.isEmpty else { closeTab(tab.id); return }
-        let what = tab.isSplit ? "这个标签页（\(tab.panes.count) 个分屏）" : "“\(tab.focused?.tabTitle ?? "")”"
-        CloseConfirmation.ask("关闭\(what)？", detail: "其中仍有会话在运行，关闭后连接中的程序会被中断。",
+        guard let tid = id ?? active?.id, let s = sessions.first(where: { $0.id == tid }) else { return }
+        guard s.isRunning else { closeTab(tid); return }
+        CloseConfirmation.ask("关闭“\(s.tabTitle)”？", detail: "该会话仍在运行，关闭后连接中的程序会被中断。",
                               in: view.window) { [weak self] ok in
-            if ok { self?.closeTab(tab.id) }
+            if ok { self?.closeTab(tid) }
         }
     }
 
-    /// ⌘W, a pane's own close request, or its ssh ending: closes that pane (the tab with
-    /// its last pane). Asks first if it is still running.
-    func requestClosePane(_ id: UUID? = nil) {
-        guard let pid = id ?? active?.id, let tab = tab(containing: pid),
-              let p = tab.panes.first(where: { $0.id == pid }) else { return }
-        guard p.isRunning else { closePane(pid); return }
-        CloseConfirmation.ask("关闭“\(p.tabTitle)”？", detail: "该会话仍在运行，关闭后连接中的程序会被中断。",
-                              in: view.window) { [weak self] ok in
-            if ok { self?.closePane(pid) }
-        }
-    }
+    /// ⌘W: the focused tab.
+    func requestClosePane(_ id: UUID? = nil) { requestCloseTab(id) }
 
     var runningCount: Int { sessions.filter(\.isRunning).count }
 
-    func closePane(_ id: UUID) {
-        guard let tab = tab(containing: id), let p = tab.panes.first(where: { $0.id == id }) else { return }
-        guard tab.isSplit else { closeTab(tab.id); return }
-        // Focus moves to the pane that takes the space, before the tree changes.
-        let order = tab.ordered
-        let i = order.firstIndex { $0 === p } ?? 0
-        tab.remove(p)
-        p.closeSession()
-        p.removeFromParent()
-        if tab.focusedID == id || !tab.contains(tab.focusedID) {
-            let rest = tab.ordered
-            tab.focusedID = rest[min(max(i - 1, 0), rest.count - 1)].id
-        }
-        if tab.id == activeID { tab.focused?.focus() }
-        refresh()
-        notifyActiveChanges()
-    }
-
     func closeTab(_ id: UUID? = nil) {
-        guard let i = tabs.firstIndex(where: { $0.id == (id ?? activeID) }) else { return }
-        let tab = tabs.remove(at: i)
-        for p in tab.panes {
-            p.closeSession()
-            p.removeFromParent()
+        guard let tid = id ?? active?.id, let g = group(containing: tid),
+              let s = g.sessions.first(where: { $0.id == tid }) else { return }
+        g.remove(s)
+        s.closeSession()
+        s.removeFromParent()
+        removeIfEmpty(g)
+        if let next = (groups.contains { $0 === g } ? g : focusedGroup)?.active {
+            select(next.id)
+        } else {
+            showActiveTabs()
+            refresh()
+            notifyActiveChanges()
         }
-        tab.root.removeFromSuperview()
-        if activeID == tab.id {
-            activeID = nil
-            if !tabs.isEmpty {
-                select(tabs[min(i, tabs.count - 1)].id)
-            } else {
-                notifyActiveChanges()
-            }
-        }
-        refresh()
     }
 
     func closeAll() {
         for s in sessions { s.closeSession() }
     }
 
-    private func move(_ id: UUID, to: Int) {
-        guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
-        let t = tabs.remove(at: from)
-        tabs.insert(t, at: min(to, tabs.count))
-        refresh()
-    }
-
+    /// ⇧⌘[ / ⇧⌘] / ⌘1…9: within the focused group.
     func goto(_ t: TabTarget) {
-        guard !tabs.isEmpty else { return }
-        let i = tabs.firstIndex { $0.id == activeID } ?? 0
-        let n = tabs.count
+        guard let g = focusedGroup, !g.sessions.isEmpty else { return }
+        let list = g.sessions
+        let i = list.firstIndex { $0.id == g.activeID } ?? 0
+        let n = list.count
         switch t {
-        case .previous: select(tabs[(i - 1 + n) % n].id)
-        case .next: select(tabs[(i + 1) % n].id)
-        case .last: select(tabs[n - 1].id)
-        case .index(let k): if k >= 1 && k <= n { select(tabs[k - 1].id) }
+        case .previous: select(list[(i - 1 + n) % n].id)
+        case .next: select(list[(i + 1) % n].id)
+        case .last: select(list[n - 1].id)
+        case .index(let k): if k >= 1 && k <= n { select(list[k - 1].id) }
         }
     }
 
     // MARK: Display
 
     func refresh() {
-        emptyPage.isHidden = !tabs.isEmpty
-        tabBar.update(items: tabs.compactMap { tab -> TabBarView.Item? in
-            guard let f = tab.focused else { return nil }
-            let panes = tab.panes
-            let busy = panes.contains { $0.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true }
-            return .init(id: tab.id, title: tab.isSplit ? "◫\(panes.count)  \(f.tabTitle)" : f.tabTitle,
-                         subtitle: f.summary ?? f.displayName, connected: f.isConnected,
-                         color: AppContext.shared.hostColor(f.target)?.nsColor,
-                         attention: panes.contains(where: \.needsAttention),
-                         progress: panes.lazy.compactMap(\.progress).first ?? (busy ? .indeterminate : nil))
-        }, selected: activeID)
-        for tab in tabs {
-            let followed = tab.followed
-            for p in tab.panes {
-                p.setSplitState(dimmed: tab.isSplit && p.id != tab.focusedID,
-                                mark: !tab.isSplit ? .hidden : p === followed ? .followed : .other)
-            }
+        emptyPage.isHidden = !sessions.isEmpty
+        let split = isSplit, followedID = followedGroup?.id
+        for g in groups {
+            g.bar.update(items: g.sessions.map { s in
+                let busy = s.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true
+                return .init(id: s.id, title: s.tabTitle, subtitle: s.summary ?? s.displayName, connected: s.isConnected,
+                             color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
+                             progress: s.progress ?? (busy ? .indeterminate : nil))
+            }, selected: g.activeID)
+            g.bar.setFollow(!split ? .hidden : g.id == followedID ? .followed : .other)
+            for s in g.sessions { s.setSplitState(dimmed: split && g.id != focusedGroupID, mark: .hidden) }
         }
+        applyTitleInset()
         if let a = active {
             var left = a.isLocal ? "本机  ·  \(a.stateText)" : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
             if let last = a.lastCommand {
@@ -576,7 +555,21 @@ final class CenterViewController: NSViewController {
     func focusActive() { active?.focus() }
 
     func setServerLoad(_ l: ServerLoad?) { status.updateLoad(l) }
-    func setTitleInset(_ x: CGFloat) { if tabBar.leadingInset != x { tabBar.leadingInset = x } }
+    /// Room for the traffic lights, given to the strip in the window's top-left corner.
+    private var titleInset: CGFloat = 0
+    func setTitleInset(_ x: CGFloat) {
+        titleInset = x
+        applyTitleInset()
+    }
+
+    private func applyTitleInset() {
+        for g in groups {
+            let f = tree.frame(of: g)
+            let corner = f.minX < 1 && f.minY < 1    // the tree is flipped: minY 0 is the top
+            let want = corner ? titleInset : 0
+            if g.bar.leadingInset != want { g.bar.leadingInset = want }
+        }
+    }
     func setRunningForwards(_ f: [String]) { status.updateForwards(f) }
 
     static func duration(_ s: Double) -> String {

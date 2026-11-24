@@ -527,13 +527,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil
-        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return center.tabs.count > 1
+        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return (center.focusedGroup?.sessions.count ?? 0) > 1
         case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
         case #selector(previousPane(_:)), #selector(nextPane(_:)), #selector(equalizePanes(_:)), #selector(followThisPane(_:)):
-            return center.activeTab?.isSplit == true
-        case #selector(closeTab(_:)):
-            item.title = center.activeTab?.isSplit == true ? "关闭分屏" : "关闭标签页"
-            return true
+            return center.isSplit
         case #selector(toggleHiddenFiles(_:)):
             item.state = files.showHidden ? .on : .off
             return true

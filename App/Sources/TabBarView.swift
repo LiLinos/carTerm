@@ -22,25 +22,36 @@ final class TabBarView: SolidView {
     var onClose: ((UUID) -> Void)?
     var onNew: (() -> Void)?
     var onMove: ((UUID, Int) -> Void)?
-    /// A tab dragged below the strip, over the terminal (window coordinates); nil when it
-    /// comes back into the strip (§13 标签页分屏：拖标签成分屏).
+    /// A tab dragged out of this strip (window coordinates): over another group's strip or
+    /// a terminal (§13 分屏与标签组); nil when it comes back into this strip.
     var onDragOutside: ((UUID, NSPoint?) -> Void)?
-    /// Released below the strip.
+    /// Released outside this strip.
     var onDropOutside: ((UUID, NSPoint) -> Void)?
+    /// The folder button: make the files panel follow this group.
+    var onFollow: (() -> Void)?
 
+    enum Follow { case hidden, followed, other }
     private(set) var items: [Item] = []
     /// Room for the traffic lights when the strip is leftmost in the title row.
     var leadingInset: CGFloat = 0 { didSet { needsLayout = true } }
     private(set) var selected: UUID?
     private var tabViews: [TabView] = []
     private let plus: NSButton
+    private let followButton: NSButton
+    private var follow: Follow = .hidden
 
     override init(frame: NSRect) {
         plus = PanelHeader.iconButton("plus", "新建标签页（⌘T）", target: nil, action: nil)
+        followButton = PanelHeader.iconButton("folder", "让文件面板跟随这个区域（⌥⌘L）", target: nil, action: nil)
         super.init(frame: frame)
         color = { $0.chrome }
         plus.target = self
         plus.action = #selector(newTab)
+        followButton.target = self
+        followButton.action = #selector(followTapped)
+        followButton.translatesAutoresizingMaskIntoConstraints = true
+        followButton.isHidden = true
+        addSubview(followButton)
         // Tabs are laid out by frame in layout(): width constraints tied to the bar's width
         // pulled the whole centre column down to its minimum (and capped window zoom).
         plus.translatesAutoresizingMaskIntoConstraints = true
@@ -83,8 +94,29 @@ final class TabBarView: SolidView {
 
     private var tabWidth: CGFloat {
         let n = CGFloat(max(tabViews.count, 1))
-        return floor(min(220, max(70, (bounds.width - leadingInset - 30) / n)))
+        let reserved: CGFloat = 30 + (follow == .hidden ? 0 : 30)
+        return floor(min(220, max(70, (bounds.width - leadingInset - reserved) / n)))
     }
+
+    /// Shown while the centre column has several groups (§13 分屏与标签组).
+    func setFollow(_ f: Follow) {
+        guard f != follow else { return }
+        follow = f
+        followButton.isHidden = f == .hidden
+        updateFollowButton()
+        needsLayout = true
+    }
+
+    private func updateFollowButton() {
+        let p = Palette.current
+        let followed = follow == .followed
+        followButton.image = NSImage(systemSymbolName: followed ? "folder.fill" : "folder", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        followButton.contentTintColor = followed ? p.accent : p.secondaryText
+        followButton.toolTip = followed ? "文件面板跟随这个区域" : "让文件面板跟随这个区域（⌥⌘L）"
+    }
+
+    @objc private func followTapped() { onFollow?() }
 
     /// Where a dragged tab would land: the slot under its centre.
     private func dropIndex(for id: UUID, offset: CGFloat) -> Int? {
@@ -128,36 +160,21 @@ final class TabBarView: SolidView {
             }
         }
         let x = leadingInset + CGFloat(tabViews.count) * w
-        plus.frame = NSRect(x: min(x + 4, bounds.width - 26), y: (bounds.height - 20) / 2, width: 22, height: 20)
+        let right = follow == .hidden ? bounds.width : bounds.width - 30
+        plus.frame = NSRect(x: min(x + 4, right - 26), y: (bounds.height - 20) / 2, width: 22, height: 20)
+        followButton.frame = NSRect(x: bounds.width - 28, y: (bounds.height - 20) / 2, width: 22, height: 20)
     }
 
     override func paletteChanged() {
         super.paletteChanged()
         plus.contentTintColor = Palette.current.secondaryText
+        updateFollowButton()
         for (v, item) in zip(tabViews, items) { v.configure(item, selected: item.id == selected) }
     }
 
     @objc private func newTab() { onNew?() }
 
     #if DEBUG
-    /// Drags tab `index` by `dx` points through the tab's own mouse handlers.
-    func dragForTests(index: Int, dx: CGFloat, snapshot: ((Int) -> Void)? = nil) {
-        guard tabViews.indices.contains(index), let w = window else { return }
-        let v = tabViews[index]
-        let start = v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil)
-        func event(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: NSPoint(x: start.x + x, y: start.y), modifierFlags: [],
-                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
-                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        }
-        v.mouseDown(with: event(.leftMouseDown, 0))
-        let steps = 8
-        for i in 1...steps {
-            v.mouseDragged(with: event(.leftMouseDragged, dx * CGFloat(i) / CGFloat(steps)))
-            if i == steps / 2 { snapshot?(i) }
-        }
-        v.mouseUp(with: event(.leftMouseUp, dx))
-    }
     var tabWidthForTests: CGFloat { tabWidth }
     /// Views inside tabs that would still count as draggable title bar (must be none).
     var movableInsideTabsForTests: [String] {
@@ -175,34 +192,19 @@ final class TabBarView: SolidView {
         let v = tabViews[index]
         return v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil)
     }
-    /// Drags tab `index` to `target` (window coordinates) through its mouse handlers.
-    func dragForTests(index: Int, to target: NSPoint) {
-        guard tabViews.indices.contains(index), let w = window, let start = tabCentreForTests(index) else { return }
-        let v = tabViews[index]
-        func event(_ type: NSEvent.EventType, _ p: NSPoint) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                               windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        }
-        v.mouseDown(with: event(.leftMouseDown, start))
-        for i in 1...10 {
-            let t = CGFloat(i) / 10
-            v.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: start.x + (target.x - start.x) * t, y: start.y + (target.y - start.y) * t)))
-        }
-        v.mouseUp(with: event(.leftMouseUp, target))
-    }
     #endif
 
     /// The strip's empty area is title bar: drag the window, double-click to zoom.
     override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
-    /// Below the strip by more than this: docking into a split instead of reordering.
+    /// Beyond this strip by more than this (above/below; any distance sideways): the tab is
+    /// over another group's strip or a terminal, not being reordered.
     private static let outsideMargin: CGFloat = 10
     private var outside = false
 
     private func isOutside(_ windowPoint: NSPoint) -> Bool {
         let p = convert(windowPoint, from: nil)
-        // Not flipped: y grows upwards, the terminal is below y = 0.
-        return p.y < -Self.outsideMargin
+        return p.y < -Self.outsideMargin || p.y > bounds.height + Self.outsideMargin || p.x < 0 || p.x > bounds.width
     }
 
     private func drag(_ id: UUID, by dx: CGFloat, at windowPoint: NSPoint) {

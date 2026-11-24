@@ -185,81 +185,125 @@ final class PaneSplitView: NSView {
     override func mouseUp(with event: NSEvent) { dragging = nil }
 }
 
-/// One tab's panes: a tree of PaneSplitViews whose leaves are sessions. `root` always
-/// exists; it holds one child when the tab is not split.
+/// A split region with its own tab strip (technical-design.md §13 分屏与标签组): the strip on
+/// top, the selected tab's terminal below.
 @MainActor
-final class PaneTab {
+final class TabGroup {
     let id = UUID()
-    let root = PaneSplitView(vertical: true)
-    private(set) var panes: [SessionViewController] = []
-    var focusedID: UUID
-    /// The pane the files panel follows; nil = the top-left one.
-    var followedID: UUID?
+    let view = TabGroupView()
+    var bar: TabBarView { view.bar }
+    private(set) var sessions: [SessionViewController] = []
+    var activeID: UUID?
 
-    init(_ first: SessionViewController) {
-        focusedID = first.id
-        panes = [first]
+    var active: SessionViewController? { sessions.first { $0.id == activeID } ?? sessions.first }
+    func contains(_ id: UUID) -> Bool { sessions.contains { $0.id == id } }
+
+    /// Adds `s` (its view goes into this group's content area) at `index`, or at the end.
+    func insert(_ s: SessionViewController, at index: Int? = nil) {
+        let i = min(index ?? sessions.count, sessions.count)
+        sessions.insert(s, at: i)
+        let v = s.view
+        v.removeFromSuperview()
+        v.translatesAutoresizingMaskIntoConstraints = false
+        view.content.addSubview(v)
+        NSLayoutConstraint.activate([
+            v.topAnchor.constraint(equalTo: view.content.topAnchor),
+            v.bottomAnchor.constraint(equalTo: view.content.bottomAnchor),
+            v.leadingAnchor.constraint(equalTo: view.content.leadingAnchor),
+            v.trailingAnchor.constraint(equalTo: view.content.trailingAnchor),
+        ])
+    }
+
+    /// Takes `s` out (its view leaves the content area). The neighbour becomes active.
+    func remove(_ s: SessionViewController) {
+        guard let i = sessions.firstIndex(where: { $0 === s }) else { return }
+        sessions.remove(at: i)
+        s.view.removeFromSuperview()
+        if activeID == s.id { activeID = sessions.isEmpty ? nil : sessions[min(max(i - 1, 0), sessions.count - 1)].id }
+    }
+
+    func move(_ id: UUID, to index: Int) {
+        guard let from = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let s = sessions.remove(at: from)
+        sessions.insert(s, at: min(index, sessions.count))
+    }
+}
+
+/// Tab strip above a content area.
+@MainActor
+final class TabGroupView: NSView {
+    let bar = TabBarView()
+    let content = SolidView()
+
+    init() {
+        super.init(frame: .zero)
+        content.color = { $0.terminalBackground }
+        for v in [bar, content] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: topAnchor),
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+}
+
+/// The groups of the centre column: a tree of PaneSplitViews whose leaves are group views.
+@MainActor
+final class GroupTree {
+    let root = PaneSplitView(vertical: true)
+    private(set) var groups: [TabGroup] = []
+
+    init(_ first: TabGroup) {
+        groups = [first]
         root.insert(first.view, at: 0)
     }
 
-    var isSplit: Bool { panes.count > 1 }
-    var focused: SessionViewController? { panes.first { $0.id == focusedID } ?? ordered.first }
-    var followed: SessionViewController? { followedID.flatMap { id in panes.first { $0.id == id } } ?? ordered.first }
+    var isSplit: Bool { groups.count > 1 }
 
-    /// Leaves in reading order: depth first, left/top before right/bottom. The first is the
-    /// top-left pane.
-    var ordered: [SessionViewController] {
-        var out: [SessionViewController] = []
+    /// Groups in reading order: depth first, left/top before right/bottom. The first is the
+    /// top-left one.
+    var ordered: [TabGroup] {
+        var out: [TabGroup] = []
         func walk(_ s: PaneSplitView) {
             for c in s.children {
-                if let sub = c as? PaneSplitView { walk(sub) } else if let p = panes.first(where: { $0.view === c }) { out.append(p) }
+                if let sub = c as? PaneSplitView { walk(sub) } else if let g = groups.first(where: { $0.view === c }) { out.append(g) }
             }
         }
         walk(root)
         return out
     }
 
-    func contains(_ id: UUID) -> Bool { panes.contains { $0.id == id } }
-
-    /// Adds `new` next to `pane` (right/down after it, left/up before it).
-    func split(_ pane: SessionViewController, adding new: SessionViewController, _ dir: SplitDirection) {
-        insert(new.view, panes: [new], beside: pane, dir)
-    }
-
-    /// Puts `node` (a pane's view, or a whole split from another tab) next to `pane`, and
-    /// takes over `moved` panes.
-    func insert(_ node: NSView, panes moved: [SessionViewController], beside pane: SessionViewController, _ dir: SplitDirection) {
-        guard let parent = pane.view.superview as? PaneSplitView else { return }
+    /// Puts `new` next to `group` (right/down after it, left/up before it).
+    func insert(_ new: TabGroup, beside group: TabGroup, _ dir: SplitDirection) {
+        guard let parent = group.view.superview as? PaneSplitView else { return }
         let sideBySide = dir == .right || dir == .left
         let after = dir == .right || dir == .down
-        panes.append(contentsOf: moved)
-        node.removeFromSuperview()
+        groups.append(new)
         if parent.children.count == 1 { parent.vertical = sideBySide }
         if parent.vertical == sideBySide {
-            parent.insert(node, besides: pane.view, after: after)
+            parent.insert(new.view, besides: group.view, after: after)
         } else {
             let sub = PaneSplitView(vertical: sideBySide)
-            parent.replace(pane.view, with: sub)
-            sub.insert(pane.view, at: 0)
-            sub.insert(node, besides: pane.view, after: after)
+            parent.replace(group.view, with: sub)
+            sub.insert(group.view, at: 0)
+            sub.insert(new.view, besides: group.view, after: after)
         }
     }
 
-    /// This tab's content as one node for another tab: its only child, or the root split.
-    func detachContent() -> NSView {
-        if root.children.count == 1, let only = root.children.first {
-            root.remove(only)
-            return only
-        }
-        root.removeFromSuperview()
-        return root
-    }
-
-    /// Takes `pane` out; a split left with one child is replaced by that child.
-    func remove(_ pane: SessionViewController) {
-        guard let parent = pane.view.superview as? PaneSplitView else { panes.removeAll { $0 === pane }; return }
-        panes.removeAll { $0 === pane }
-        parent.remove(pane.view)
+    /// Takes `group` out; a split left with one child is replaced by that child.
+    func remove(_ group: TabGroup) {
+        guard groups.count > 1, let parent = group.view.superview as? PaneSplitView else { return }
+        groups.removeAll { $0 === group }
+        parent.remove(group.view)
         if parent !== root, parent.children.count == 1, let only = parent.children.first,
            let grand = parent.superview as? PaneSplitView {
             parent.remove(only)
@@ -273,42 +317,39 @@ final class PaneTab {
             root.vertical = sub.vertical
             root.setChildren(kids, ratios: ratios)
         }
-        if followedID == pane.id { followedID = nil }
-        if focusedID == pane.id { focusedID = ordered.first?.id ?? focusedID }
     }
 
-    /// Frame of `pane` in the tab's coordinates.
-    func frame(of pane: SessionViewController) -> NSRect { pane.view.convert(pane.view.bounds, to: root) }
+    /// Frame of `group` in the tree's (flipped) coordinates.
+    func frame(of group: TabGroup) -> NSRect { group.view.convert(group.view.bounds, to: root) }
 
-    /// The pane next to `from` in direction `dir`: on that side, overlapping most.
-    func neighbour(of from: SessionViewController, _ dir: SplitDirection) -> SessionViewController? {
+    /// The group next to `from` in direction `dir`: on that side, overlapping most.
+    func neighbour(of from: TabGroup, _ dir: SplitDirection) -> TabGroup? {
         let f = frame(of: from)
-        var best: (SessionViewController, CGFloat, CGFloat)?
-        for p in panes where p !== from {
-            let g = frame(of: p)
+        var best: (TabGroup, CGFloat, CGFloat)?
+        for g in groups where g !== from {
+            let r = frame(of: g)
             let distance: CGFloat, overlap: CGFloat
             switch dir {
-            case .right: distance = g.minX - f.maxX; overlap = min(f.maxY, g.maxY) - max(f.minY, g.minY)
-            case .left: distance = f.minX - g.maxX; overlap = min(f.maxY, g.maxY) - max(f.minY, g.minY)
-            case .down: distance = g.minY - f.maxY; overlap = min(f.maxX, g.maxX) - max(f.minX, g.minX)
-            case .up: distance = f.minY - g.maxY; overlap = min(f.maxX, g.maxX) - max(f.minX, g.minX)
+            case .right: distance = r.minX - f.maxX; overlap = min(f.maxY, r.maxY) - max(f.minY, r.minY)
+            case .left: distance = f.minX - r.maxX; overlap = min(f.maxY, r.maxY) - max(f.minY, r.minY)
+            case .down: distance = r.minY - f.maxY; overlap = min(f.maxX, r.maxX) - max(f.minX, r.minX)
+            case .up: distance = f.minY - r.maxY; overlap = min(f.maxX, r.maxX) - max(f.minX, r.minX)
             }
             guard distance > -2, overlap > 0 else { continue }
             if best == nil || distance < best!.1 - 1 || (abs(distance - best!.1) <= 1 && overlap > best!.2) {
-                best = (p, distance, overlap)
+                best = (g, distance, overlap)
             }
         }
         return best?.0
     }
 
-    /// Moves the nearest divider on `dir`'s axis next to `pane` by `amount` points in `dir`.
-    func resize(_ pane: SessionViewController, _ dir: SplitDirection, by amount: CGFloat) {
+    /// Moves the nearest divider on `dir`'s axis next to `group` by `amount` points in `dir`.
+    func resize(_ group: TabGroup, _ dir: SplitDirection, by amount: CGFloat) {
         let sideBySide = dir == .left || dir == .right
         let sign: CGFloat = dir == .right || dir == .down ? 1 : -1
-        var child: NSView = pane.view
+        var child: NSView = group.view
         while let s = child.superview as? PaneSplitView {
             if s.vertical == sideBySide, s.children.count > 1, let i = s.children.firstIndex(of: child) {
-                // The divider after this branch if there is one, else the one before it.
                 let d = i < s.children.count - 1 ? i : i - 1
                 s.moveDivider(d, by: sign * amount)
                 return
@@ -326,4 +367,3 @@ final class PaneTab {
         walk(root)
     }
 }
-
