@@ -5,9 +5,7 @@ import Testing
 
 @Suite struct SettingsStoreTests {
     func store() -> SettingsStore {
-        let name = "carterm-tests-\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
+        let d = InMemoryDefaults()
         return SettingsStore(defaults: d)
     }
 

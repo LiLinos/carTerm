@@ -29,9 +29,7 @@ final class ForwardRunner: SSHRunner, @unchecked Sendable {
 
 @MainActor @Suite struct PortForwardsTests {
     func make(_ runner: ForwardRunner, saved: [SavedForward] = []) throws -> (PortForwards, HostConnection, SettingsStore) {
-        let name = "carterm-tests-\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
+        let d = InMemoryDefaults()
         let store = SettingsStore(defaults: d)
         if !saved.isEmpty { store.setHostSettings(HostSettings(forwards: saved), for: "nas") }
         var timing = HostConnection.Timing()
