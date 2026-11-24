@@ -277,14 +277,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let base: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para,
         ]
-        let credits = NSMutableAttributedString(string: "macOS 原生的 SSH + SFTP 终端\n终端引擎：libghostty \(TerminalEngine.shared.version)\n\n", attributes: base)
+        let credits = NSMutableAttributedString(string: "macOS 原生的 SSH + SFTP 终端\n作者：Africar Li <lafricar@gmail.com>\n终端引擎：libghostty \(TerminalEngine.shared.version)\n\n", attributes: base)
         func link(_ title: String, _ resource: String) {
             guard let url = Bundle.main.url(forResource: resource, withExtension: nil) else { return }
             var a = base
             a[.link] = url
             credits.append(NSAttributedString(string: title, attributes: a))
         }
-        link("许可证（MIT）", "LICENSE")
+        link("许可证（Apache 2.0）", "LICENSE")
+        credits.append(NSAttributedString(string: "  ·  ", attributes: base))
+        link("NOTICE", "NOTICE")
         credits.append(NSAttributedString(string: "  ·  ", attributes: base))
         link("第三方声明", "THIRD_PARTY_NOTICES.md")
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])

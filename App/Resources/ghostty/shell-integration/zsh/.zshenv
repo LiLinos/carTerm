@@ -1,4 +1,4 @@
-# carTerm local shell integration (zsh). MIT License, part of carTerm.
+# carTerm local shell integration (zsh). Part of carTerm, Apache License 2.0.
 # libghostty starts a local zsh with ZDOTDIR pointing here (shell-integration = detect,
 # GHOSTTY_RESOURCES_DIR = carTerm's bundle); see technical-design.md §4.4.
 #

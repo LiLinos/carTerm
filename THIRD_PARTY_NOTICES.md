@@ -1,6 +1,6 @@
 # Third-party notices
 
-carTerm is MIT licensed (see `LICENSE`). It includes the following third-party
+carTerm is licensed under the Apache License 2.0 (see `LICENSE` and `NOTICE`). It includes the following third-party
 software. The terminal engine, libghostty, is linked statically from the
 libghostty-spm prebuilt package (tag `2.2.2026112201`, Ghostty `5ebe501a`); the
 components listed under it are the ones identifiable in that binary.

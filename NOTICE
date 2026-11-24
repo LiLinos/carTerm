@@ -1,0 +1,10 @@
+carTerm
+Copyright 2026 Africar Li <lafricar@gmail.com>
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Redistributions, modified or not, must keep this NOTICE file (Apache License 2.0,
+section 4(d)).
+
+carTerm includes third-party software under their own licenses, among them code
+adapted from Ghostty (MIT License, Copyright (c) 2024 Mitchell Hashimoto, Ghostty
+contributors). See THIRD_PARTY_NOTICES.md for the full list and license texts.

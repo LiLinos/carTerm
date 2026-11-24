@@ -65,4 +65,8 @@ make dist        # 打包 build/dist/carTerm-<版本>.dmg（VERSION= 可覆盖�
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。第三方组件（Ghostty、libghostty-spm 及 libghostty 内含的字体和库）见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Apache License 2.0，见 [LICENSE](LICENSE)；作者信息见 [NOTICE](NOTICE)，再分发（无论是否修改）时须保留。可以商用、复制和分发。
+
+Copyright 2026 Africar Li <lafricar@gmail.com>
+
+第三方组件（Ghostty、libghostty-spm 及 libghostty 内含的字体和库）见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

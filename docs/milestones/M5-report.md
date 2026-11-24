@@ -136,3 +136,12 @@
 - `layout`、`headers` 自测与单元测试通过。
 
 失误记录：几轮自测结束后，我用 `defaults delete` 删掉了 `filesShowHidden`，把作者自己设的“不显示隐藏文件”重置成了默认的“显示”。已恢复为“不显示”。自测改为结束时把这项设置恢复为测试前的值。
+
+## 2026-11-24：许可证改为 Apache 2.0（作者决定）
+
+- `LICENSE` 换成 Apache License 2.0 官方全文（取自 apache.org，SHA-256 `cfc7749b…3d30`，与通行的标准文本一致）。
+- 新增 `NOTICE`：`carTerm / Copyright 2026 Africar Li <lafricar@gmail.com>`，注明再分发须保留（Apache 2.0 第 4(d) 条），并说明含有来自 Ghostty 的 MIT 代码。
+- app 内：`NSHumanReadableCopyright` 改为 “Copyright © 2026 Africar Li · Apache License 2.0”；“关于”窗口显示作者和邮箱，并链接许可证、NOTICE、第三方声明；NOTICE 打进 `Contents/Resources`。
+- README、THIRD_PARTY_NOTICES.md、自带的 zsh 集成脚本文件头、技术方案 §2 / §9.5 / §13、CLAUDE.md 同步修改。
+- 移植自 Ghostty 的源文件（`SurfaceView.swift`、`TerminalEngine.swift`）保留原有的 MIT 版权声明。
+- 里程碑报告里提到 MIT 的历史记录保持原样。
