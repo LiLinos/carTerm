@@ -2,16 +2,18 @@ import AppKit
 import SessionCore
 import TerminalEngine
 
-/// Bottom dock under the terminal (WindTerm-style): transfers, a local shell, a command sender.
+/// Bottom dock under the terminal (WindTerm-style): transfers, a local shell, the command
+/// sender (with saved commands), history, port forwards.
 @MainActor
 final class BottomDockViewController: NSViewController {
     enum Page: Int, CaseIterable {
-        // Raw values are saved (bottomDockPage): append new pages at the end.
-        case transfers, localShell, sender, history, quick, forwards
+        // Raw values are saved (bottomDockPage): never renumber. 4 was 快捷命令, now part of
+        // the sender (2026-11-24).
+        case transfers = 0, localShell = 1, sender = 2, history = 3, forwards = 5
+        static let mergedQuickPage = 4
         var title: String {
             switch self {
             case .forwards: "端口转发"
-            case .quick: "快捷命令"
             case .transfers: "传输"
             case .history: "历史"
             case .localShell: "本地 Shell"
@@ -41,8 +43,7 @@ final class BottomDockViewController: NSViewController {
     private let content = NSView()
     private let transfers = TransferPanelView()
     private let shell = LocalShellView()
-    private let sender = SenderView()
-    let quick = QuickCommandsView()
+    let sender = SenderView()
     let forwards = PortForwardsView()
     private var observers: [NSObjectProtocol] = []
 
@@ -97,7 +98,7 @@ final class BottomDockViewController: NSViewController {
             content.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             content.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
-        for page in [transfers, shell, sender, history, quick, forwards] as [NSView] {
+        for page in [transfers, shell, sender, history, forwards] as [NSView] {
             page.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(page)
             NSLayoutConstraint.activate([
@@ -113,7 +114,6 @@ final class BottomDockViewController: NSViewController {
         transfers.onClear = { AppContext.shared.registry.allSFTPServices.forEach { $0.queue.clearFinished() } }
         transfers.onReveal = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
         sender.onSend = { [weak self] text, scope, newline in self?.onSend?(text, scope, newline) ?? 0 }
-        quick.onSend = { [weak self] text, scope, newline in self?.onSend?(text, scope, newline) ?? 0 }
 
         observers.append(NotificationCenter.default.addObserver(
             forName: TransferQueue.didChangeNotification, object: nil, queue: .main
@@ -122,7 +122,8 @@ final class BottomDockViewController: NSViewController {
             forName: Palette.didChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.updateTabs() } })
 
-        let saved = Page(rawValue: UserDefaults.standard.integer(forKey: "bottomDockPage")) ?? .transfers
+        let raw = UserDefaults.standard.integer(forKey: "bottomDockPage")
+        let saved = raw == Page.mergedQuickPage ? .sender : Page(rawValue: raw) ?? .transfers
         show(saved, focus: false)
         reloadTransfers()
     }
@@ -134,7 +135,6 @@ final class BottomDockViewController: NSViewController {
         shell.setVisible(p == .localShell)
         sender.isHidden = p != .sender
         history.isHidden = p != .history
-        quick.isHidden = p != .quick
         forwards.setVisible(p == .forwards && !view.isHidden)
         if p == .history { history.reload() }
         updateTabs()
@@ -142,7 +142,6 @@ final class BottomDockViewController: NSViewController {
         switch p {
         case .localShell: shell.focus()
         case .sender: sender.focus()
-        case .quick: quick.focus()
         case .transfers, .history, .forwards: break
         }
     }
@@ -313,7 +312,9 @@ final class LocalShellView: SolidView {
     }
 }
 
-/// Command sender: type once, send to the current tab, this window's tabs or every tab.
+/// Command sender (technical-design.md §13): saved commands on the left, a free-form editor
+/// on the right, one "发送到" for both. Sends to the current tab, this window's tabs or every
+/// tab.
 @MainActor
 final class SenderView: SolidView {
     enum Scope: Int, CaseIterable {
@@ -328,10 +329,12 @@ final class SenderView: SolidView {
     }
 
     var onSend: ((String, Scope, Bool) -> Int)?
+    let quick = QuickCommandsView()
     private let text = SenderTextView()
     private let scope = NSPopUpButton()
     private let perLine = NSButton(checkboxWithTitle: "逐行发送并回车", target: nil, action: nil)
     private let result = NSTextField(labelWithString: "")
+    private static let listWidth: CGFloat = 260
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -365,22 +368,38 @@ final class SenderView: SolidView {
         send.controlSize = .small
         let clear = NSButton(title: "清空", target: self, action: #selector(clear))
         clear.controlSize = .small
+        let save = NSButton(title: "存为快捷命令", target: self, action: #selector(saveTapped))
+        save.controlSize = .small
         result.font = Fonts.uiSmall
-        let controls = NSStackView(views: [NSTextField(labelWithString: "发送到："), scope, perLine, result, NSView(), clear, send])
+        result.lineBreakMode = .byTruncatingTail
+        result.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let controls = NSStackView(views: [NSTextField(labelWithString: "发送到："), scope, perLine, result, spacer, save, clear, send])
         controls.spacing = 8
         controls.views.forEach { ($0 as? NSTextField)?.font = Fonts.uiSmall }
-        controls.views[4].setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        for v in [scroll, controls] as [NSView] {
+        quick.onSend = { [weak self] c in self?.deliver(c.command, perLine: c.pressReturn, label: "“\(c.name)”") }
+        quick.onPick = { [weak self] c in self?.load(c) }
+        let divider = SeparatorLine(vertical: true)
+
+        for v in [quick, divider, scroll, controls] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         NSLayoutConstraint.activate([
+            quick.topAnchor.constraint(equalTo: topAnchor),
+            quick.leadingAnchor.constraint(equalTo: leadingAnchor),
+            quick.bottomAnchor.constraint(equalTo: bottomAnchor),
+            quick.widthAnchor.constraint(equalToConstant: Self.listWidth),
+            divider.topAnchor.constraint(equalTo: topAnchor),
+            divider.bottomAnchor.constraint(equalTo: bottomAnchor),
+            divider.leadingAnchor.constraint(equalTo: quick.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: topAnchor),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             controls.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
-            controls.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            controls.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 8),
             controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
         ])
@@ -402,12 +421,38 @@ final class SenderView: SolidView {
     @objc private func sendTapped() { send() }
     @objc private func clear() { text.string = ""; result.stringValue = "" }
 
-    private func send() {
-        let s = text.string
-        guard !s.isEmpty, let sc = Scope(rawValue: scope.indexOfSelectedItem) else { NSSound.beep(); return }
-        let n = onSend?(s, sc, perLine.state == .on) ?? 0
-        result.stringValue = n == 0 ? "没有可发送的会话" : "已发送到 \(n) 个会话"
+    @objc private func saveTapped() {
+        let cmd = text.string.trimmingCharacters(in: .newlines)
+        guard !cmd.isEmpty else { NSSound.beep(); return }
+        quick.add(command: cmd, pressReturn: perLine.state == .on)
     }
+
+    /// A saved command into the editor, undoable (⌘Z brings back what was there).
+    private func load(_ c: QuickCommand) {
+        let all = NSRange(location: 0, length: (text.string as NSString).length)
+        if text.shouldChangeText(in: all, replacementString: c.command) {
+            text.replaceCharacters(in: all, with: c.command)
+            text.didChangeText()
+        }
+        perLine.state = c.pressReturn ? .on : .off
+        result.stringValue = ""
+    }
+
+    private func send() {
+        guard !text.string.isEmpty else { NSSound.beep(); return }
+        deliver(text.string, perLine: perLine.state == .on, label: nil)
+    }
+
+    private func deliver(_ command: String, perLine: Bool, label: String?) {
+        guard let sc = Scope(rawValue: scope.indexOfSelectedItem) else { NSSound.beep(); return }
+        let n = onSend?(command, sc, perLine) ?? 0
+        result.stringValue = n == 0 ? "没有可发送的会话" : "\(label.map { $0 } ?? "")已发送到 \(n) 个会话"
+    }
+
+    #if DEBUG
+    var resultForTests: String { result.stringValue }
+    var textForTests: String { text.string }
+    #endif
 }
 
 /// Cmd+Return sends.

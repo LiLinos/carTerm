@@ -1,16 +1,18 @@
 import AppKit
 import SessionCore
 
-/// Dock page "快捷命令" (technical-design.md §13): saved commands sent like the sender does —
-/// to the current tab, this window's tabs or every tab. Double-click or "发送" sends.
+/// The saved-command list on the left of the sender page (technical-design.md §13; merged
+/// into the sender 2026-11-24). Double-click or Return sends through the sender; a single
+/// click loads the command into the sender's editor.
 @MainActor
 final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDelegate {
-    /// Same delivery as the sender: (text, scope, line by line with Return) → sessions reached.
-    var onSend: ((String, SenderView.Scope, Bool) -> Int)?
+    /// Send this command now (the sender supplies the scope).
+    var onSend: ((QuickCommand) -> Void)?
+    /// Load this command into the editor.
+    var onPick: ((QuickCommand) -> Void)?
 
     private let table = KeyTableView()
-    private let scope = NSPopUpButton()
-    private let result = NSTextField(labelWithString: "")
+    private let empty = NSTextField(wrappingLabelWithString: "还没有快捷命令。在右侧写好命令后点“存为快捷命令”，或点下方的 +。")
     private var commands: [QuickCommand] = []
     private var observer: NSObjectProtocol?
     private var store: SettingsStore { AppContext.shared.settings }
@@ -18,7 +20,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.panel }
-        for (id, title, width) in [("name", "名称", 160.0), ("command", "命令", 400.0)] {
+        for (id, title, width) in [("name", "快捷命令", 96.0), ("command", "命令", 150.0)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = width
@@ -34,6 +36,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         table.dataSource = self
         table.delegate = self
         table.target = self
+        table.action = #selector(clicked)
         table.doubleAction = #selector(doubleClicked)
         table.onKey = { [weak self] e in
             guard let self else { return false }
@@ -54,12 +57,8 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
 
-        for s in SenderView.Scope.allCases { scope.addItem(withTitle: s.title) }
-        scope.controlSize = .small
-        scope.selectItem(at: UserDefaults.standard.integer(forKey: "quickCommandScope"))
-        scope.target = self
-        scope.action = #selector(scopeChanged)
-        result.font = Fonts.uiSmall
+        empty.font = Fonts.uiSmall
+        empty.alignment = .center
         func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
             PanelHeader.iconButton(symbol, tip, target: self, action: action)
         }
@@ -68,17 +67,10 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         let del = button("minus", "删除", #selector(removeTapped))
         let up = button("arrow.up", "上移", #selector(upTapped))
         let down = button("arrow.down", "下移", #selector(downTapped))
-        let send = NSButton(title: "发送 ↩", target: self, action: #selector(sendTapped))
-        send.controlSize = .small
-        let label = NSTextField(labelWithString: "发送到：")
-        label.font = Fonts.uiSmall
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let controls = NSStackView(views: [add, edit, del, up, down, label, scope, result, spacer, send])
+        let controls = NSStackView(views: [add, edit, del, up, down])
         controls.spacing = 6
-        controls.setCustomSpacing(14, after: down)
 
-        for v in [scroll, controls] as [NSView] {
+        for v in [scroll, controls, empty] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -88,8 +80,11 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             controls.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
             controls.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            controls.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
             controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+            empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            empty.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            empty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
         ])
         observer = NotificationCenter.default.addObserver(
             forName: SettingsStore.quickCommandsDidChange, object: nil, queue: .main
@@ -102,7 +97,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
 
     override func paletteChanged() {
         super.paletteChanged()
-        result.textColor = Palette.current.secondaryText
+        empty.textColor = Palette.current.secondaryText
         table.reloadData()
     }
 
@@ -114,6 +109,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
     private func reload() {
         let sel = selected?.id
         commands = store.quickCommands
+        empty.isHidden = !commands.isEmpty
         table.reloadData()
         if let sel, let i = commands.firstIndex(where: { $0.id == sel }) {
             table.selectRowIndexes([i], byExtendingSelection: false)
@@ -157,7 +153,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
 
     // MARK: Actions
 
-    @objc private func scopeChanged() { UserDefaults.standard.set(scope.indexOfSelectedItem, forKey: "quickCommandScope") }
+    @objc private func clicked() { if table.clickedRow >= 0, let c = selected { onPick?(c) } }
     @objc private func doubleClicked() { if table.clickedRow >= 0 { sendSelected() } }
     @objc private func sendTapped() { sendSelected() }
     @objc private func addTapped() { edit(nil) }
@@ -170,14 +166,17 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
     func selectForTests(_ id: UUID) {
         if let i = commands.firstIndex(where: { $0.id == id }) { table.selectRowIndexes([i], byExtendingSelection: false) }
     }
-    var resultForTests: String { result.stringValue }
     func editForTests() { if let c = selected { edit(c) } }
     #endif
 
     func sendSelected() {
-        guard let c = selected, let sc = SenderView.Scope(rawValue: scope.indexOfSelectedItem) else { NSSound.beep(); return }
-        let n = onSend?(c.command, sc, c.pressReturn) ?? 0
-        result.stringValue = n == 0 ? "没有可发送的会话" : "“\(c.name)”已发送到 \(n) 个会话"
+        guard let c = selected else { NSSound.beep(); return }
+        onSend?(c)
+    }
+
+    /// "存为快捷命令": the editor sheet, prefilled.
+    func add(command: String, pressReturn: Bool) {
+        edit(nil, prefill: QuickCommand(name: "", command: command, pressReturn: pressReturn))
     }
 
     private func remove() {
@@ -195,12 +194,13 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
     }
 
     /// Sheet with name, command (multi-line) and the Return option. nil = new command.
-    private func edit(_ existing: QuickCommand?) {
+    private func edit(_ existing: QuickCommand?, prefill: QuickCommand? = nil) {
         guard let window else { return }
-        let name = NSTextField(string: existing?.name ?? "")
+        let start = existing ?? prefill
+        let name = NSTextField(string: start?.name ?? "")
         name.placeholderString = "例如：查看磁盘"
         let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 90))
-        text.string = existing?.command ?? ""
+        text.string = start?.command ?? ""
         text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         text.isRichText = false
         text.isAutomaticQuoteSubstitutionEnabled = false
@@ -212,7 +212,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
         let ret = NSButton(checkboxWithTitle: "发送后回车（多行时逐行回车）", target: nil, action: nil)
-        ret.state = (existing?.pressReturn ?? true) ? .on : .off
+        ret.state = (start?.pressReturn ?? true) ? .on : .off
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "名称："), name],
             [NSTextField(labelWithString: "命令："), scroll],

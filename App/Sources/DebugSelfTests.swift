@@ -461,16 +461,17 @@ extension MainWindowController {
         let run = QuickCommand(name: "selftest 回车", command: "touch \(m1)")
         let typeOnly = QuickCommand(name: "selftest 不回车", command: "touch \(m2)", pressReturn: false)
         store.quickCommands = saved + [run, typeOnly]
-        centerForTests.showDock(.quick)
-        let q = centerForTests.dock.quick
+        centerForTests.showDock(.sender)
+        let sender = centerForTests.dock.sender
+        let q = sender.quick
         q.selectForTests(run.id)
         q.sendSelected()
         try? await Task.sleep(for: .seconds(1))
-        log("with Return: ran=\(fm.fileExists(atPath: m1)) result=\(q.resultForTests)")
+        log("with Return: ran=\(fm.fileExists(atPath: m1)) result=\(sender.resultForTests)")
         q.selectForTests(typeOnly.id)
         q.sendSelected()
         try? await Task.sleep(for: .seconds(1))
-        log("without Return: ran=\(fm.fileExists(atPath: m2)) (expected false) result=\(q.resultForTests)")
+        log("without Return: ran=\(fm.fileExists(atPath: m2)) (expected false) result=\(sender.resultForTests)")
         if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
         q.editForTests()
         try? await Task.sleep(for: .milliseconds(600))
@@ -638,7 +639,7 @@ extension MainWindowController {
             files.setFilterForTests("")
         }
         toggleZoom(nil)
-        centerForTests.showDock(.quick)
+        centerForTests.showDock(.sender)
         toggleZoom(nil)
         log("zoom dock: dock height=\(Int(centerForTests.dock.view.frame.height)) of \(Int(centerForTests.vsplitForTests.bounds.height)) \(vis())")
         toggleZoom(nil)
@@ -1022,7 +1023,7 @@ extension MainWindowController {
         for line in headers(in: filesForTests.view, "files") + headers(in: centerForTests.view, "center") + headers(in: sessionsForTests.view, "sessions") {
             log(line)
         }
-        centerForTests.showDock(.quick)
+        centerForTests.showDock(.sender)
         filesForTests.outlineForTests.selectRowIndexes([3], byExtendingSelection: false)
         sessionsForTests.tableForTests.selectRowIndexes([3], byExtendingSelection: false)
         try? await Task.sleep(for: .milliseconds(500))

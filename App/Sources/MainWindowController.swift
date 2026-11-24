@@ -464,7 +464,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func showLocalShell(_ sender: Any?) { center.showDock(.localShell) }
     @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
     @objc func showHistory(_ sender: Any?) { center.showDock(.history) }
-    @objc func showQuickCommands(_ sender: Any?) { center.showDock(.quick) }
+    /// ⌥⌘5, formerly the separate 快捷命令 page: now the sender's list.
+    @objc func showQuickCommands(_ sender: Any?) { center.showDock(.sender) }
     @objc func showForwards(_ sender: Any?) { center.showDock(.forwards) }
     @objc func toggleHiddenFiles(_ sender: Any?) { files.toggleHiddenFiles(sender) }
 
