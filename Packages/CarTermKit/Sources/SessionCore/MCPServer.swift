@@ -1,0 +1,119 @@
+import Foundation
+
+/// The tools carTerm offers over MCP (technical-design.md §14.2). Descriptions are for the
+/// model, not shown in carTerm's interface.
+public enum AgentTools {
+    static func schema(_ props: [String: JSONValue], required: [String]) -> JSONValue {
+        ["type": "object", "properties": .object(props), "required": .array(required.map { .string($0) })]
+    }
+    static func str(_ d: String) -> JSONValue { ["type": "string", "description": .string(d)] }
+    static func int(_ d: String) -> JSONValue { ["type": "integer", "description": .string(d)] }
+    static func bool(_ d: String) -> JSONValue { ["type": "boolean", "description": .string(d)] }
+
+    static let hostArg = str("Host alias from list_hosts (as in ~/.ssh/config).")
+    static let pathArg = str("Absolute path on the host; ~/ means the remote home directory.")
+
+    public static let catalog: [JSONValue] = [
+        tool("list_hosts", "List SSH hosts known to carTerm: alias, user@host, whether carTerm is connected, and a production flag (hosts the user tagged red; writes there need the user's approval).",
+             schema([:], required: [])),
+        tool("run_command", "Run a non-interactive shell command on a remote host over carTerm's existing SSH connection (no new login). stdin is empty; use open_terminal for anything interactive. Returns exit code, stdout and stderr (each capped at 64 KB; the middle is elided). If the host is not connected yet, carTerm opens a tab for it and waits for the user to log in.",
+             schema(["host": hostArg, "command": str("Shell command line, run by the user's login shell."),
+                     "cwd": str("Working directory (absolute or ~/...). Defaults to the remote home."),
+                     "timeout_seconds": int("Default 120, at most 600.")], required: ["host", "command"])),
+        tool("read_file", "Read a UTF-8 text file on a remote host (up to 4 MB). Returns numbered lines. Read a file before editing or overwriting it.",
+             schema(["host": hostArg, "path": pathArg,
+                     "offset": int("First line to return (1-based). Default 1."),
+                     "limit": int("Number of lines. Default 2000.")], required: ["host", "path"])),
+        tool("edit_file", "Replace text in a remote file you have read in this session. old_string must match exactly (including whitespace) and occur once, unless replace_all is true. Fails if the file changed since you read it. Symlinks are followed; permissions are kept.",
+             schema(["host": hostArg, "path": pathArg, "old_string": str("Exact text to replace."),
+                     "new_string": str("Replacement text."), "replace_all": bool("Replace every occurrence. Default false.")],
+                    required: ["host", "path", "old_string", "new_string"])),
+        tool("write_file", "Create a remote file, or overwrite one you have read in this session (fails if it changed since). The parent directory must exist.",
+             schema(["host": hostArg, "path": pathArg, "content": str("Full file content.")], required: ["host", "path", "content"])),
+        tool("open_terminal", "Open a terminal tab in carTerm for the user, on a remote host or this Mac (host \"local\"), optionally running a command first (e.g. \"tail -f app.log\"). The tab stays open with a shell afterwards.",
+             schema(["host": str("Host alias, or \"local\" for this Mac."), "command": str("Optional command to run in the tab."),
+                     "title": str("Optional tab title.")], required: ["host"])),
+        tool("open_file", "Show a file to the user in a new carTerm tab, in their editor (read-only by default).",
+             schema(["host": str("Host alias, or \"local\"."), "path": pathArg,
+                     "read_only": bool("Default true.")], required: ["host", "path"])),
+        tool("show_in_files", "Show a directory or file in carTerm's file panel (selects the host's tab, opens the directory, highlights the file).",
+             schema(["host": hostArg, "path": pathArg], required: ["host", "path"])),
+        tool("list_tabs", "List carTerm's tabs: id, window, title, host, which one is active.", schema([:], required: [])),
+        tool("select_tab", "Bring a carTerm tab to the front.", schema(["id": str("Tab id from list_tabs.")], required: ["id"])),
+    ]
+
+    static func tool(_ name: String, _ description: String, _ schema: JSONValue) -> JSONValue {
+        ["name": .string(name), "description": .string(description), "inputSchema": schema]
+    }
+
+    public static var names: [String] { catalog.compactMap { $0["name"]?.string } }
+
+    public static let instructions = """
+        carTerm is the user's SSH terminal. These tools act through its live, already \
+        authenticated connections: develop on remote hosts with run_command (builds, tests, git, \
+        rg/grep searches) and read_file / edit_file / write_file for code. When work is done, use \
+        open_file, open_terminal or show_in_files to show the result in carTerm.
+        """
+}
+
+/// MCP over stdio: JSON-RPC 2.0, one message per line. `call` runs a tool and returns its
+/// text; everything else (initialize, tools/list, ping) is answered here.
+public final class MCPServer {
+    public typealias Call = (_ tool: String, _ args: JSONValue) -> AgentWire.Reply
+
+    public static let supportedVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
+    private let version: String
+    private let call: Call
+
+    public init(version: String, call: @escaping Call) {
+        self.version = version
+        self.call = call
+    }
+
+    /// The reply line for one incoming line; nil for notifications (no id).
+    public func handle(_ line: String) -> String? {
+        guard let msg = JSONValue.parse(line) else {
+            return Self.error(id: .null, code: -32700, "Parse error").line
+        }
+        guard let method = msg["method"]?.string else { return nil }   // a response or junk: ignore
+        guard let id = msg["id"] else { return nil }                    // notification
+        let params = msg["params"] ?? [:]
+        switch method {
+        case "initialize":
+            let asked = params["protocolVersion"]?.string ?? ""
+            let v = Self.supportedVersions.contains(asked) ? asked : Self.supportedVersions[0]
+            return Self.result(id: id, [
+                "protocolVersion": .string(v),
+                "capabilities": ["tools": [:]],
+                "serverInfo": ["name": "carterm", "version": .string(version)],
+                "instructions": .string(AgentTools.instructions),
+            ]).line
+        case "ping":
+            return Self.result(id: id, [:]).line
+        case "tools/list":
+            return Self.result(id: id, ["tools": .array(AgentTools.catalog)]).line
+        case "tools/call":
+            guard let name = params["name"]?.string else {
+                return Self.error(id: id, code: -32602, "tools/call needs a name").line
+            }
+            guard AgentTools.names.contains(name) else {
+                return Self.error(id: id, code: -32602, "Unknown tool: \(name)").line
+            }
+            let r = call(name, params["arguments"] ?? [:])
+            return Self.result(id: id, [
+                "content": [["type": "text", "text": .string(r.text)]],
+                "isError": .bool(!r.ok),
+            ]).line
+        default:
+            return Self.error(id: id, code: -32601, "Method not found: \(method)").line
+        }
+    }
+
+    static func result(id: JSONValue, _ r: JSONValue) -> JSONValue {
+        ["jsonrpc": "2.0", "id": id, "result": r]
+    }
+
+    static func error(id: JSONValue, code: Int, _ message: String) -> JSONValue {
+        ["jsonrpc": "2.0", "id": id, "error": ["code": .number(Double(code)), "message": .string(message)]]
+    }
+}

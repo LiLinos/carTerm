@@ -1,0 +1,164 @@
+import Darwin
+import Foundation
+
+/// The local socket between `CarTerm --mcp` and the running app (technical-design.md §14.1):
+/// one JSON line per request and per reply, a fresh connection per tool call.
+public enum AgentSocket {
+    public enum Failure: Error, Equatable, CustomStringConvertible {
+        case pathTooLong
+        case connect(Int32)
+        case io(String)
+        public var description: String {
+            switch self {
+            case .pathTooLong: "socket path too long"
+            case .connect(let e): "cannot connect (\(String(cString: strerror(e))))"
+            case .io(let s): s
+            }
+        }
+    }
+
+    static func address(_ path: String) throws -> sockaddr_un {
+        var a = sockaddr_un()
+        a.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        let cap = MemoryLayout.size(ofValue: a.sun_path)
+        guard bytes.count < cap else { throw Failure.pathTooLong }
+        withUnsafeMutableBytes(of: &a.sun_path) { raw in
+            raw.copyBytes(from: bytes)
+            raw[bytes.count] = 0
+        }
+        a.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        return a
+    }
+
+    /// Blocking: connect, write `line` + "\n", read one line back.
+    public static func send(path: String, line: String, timeout: TimeInterval) throws -> String {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw Failure.io("socket() failed") }
+        defer { close(fd) }
+        var addr = try address(path)
+        let r = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard r == 0 else { throw Failure.connect(errno) }
+        var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        var nosig: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
+        try writeAll(fd, Data((line + "\n").utf8))
+        guard let reply = try readLine(fd, limit: 64 << 20) else { throw Failure.io("no reply") }
+        return reply
+    }
+
+    static func writeAll(_ fd: Int32, _ data: Data) throws {
+        try data.withUnsafeBytes { raw in
+            var off = 0
+            while off < raw.count {
+                let n = write(fd, raw.baseAddress! + off, raw.count - off)
+                if n < 0 { if errno == EINTR { continue }; throw Failure.io("write failed (\(errno))") }
+                off += n
+            }
+        }
+    }
+
+    /// Reads up to the first newline (excluded). nil on EOF before any byte.
+    static func readLine(_ fd: Int32, limit: Int) throws -> String? {
+        var out = Data()
+        var buf = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let n = read(fd, &buf, buf.count)
+            if n < 0 {
+                if errno == EINTR { continue }
+                throw Failure.io(errno == EAGAIN ? "timed out waiting for carTerm" : "read failed (\(errno))")
+            }
+            if n == 0 { return out.isEmpty ? nil : String(decoding: out, as: UTF8.self) }
+            if let nl = buf[0..<n].firstIndex(of: 10) {
+                out.append(contentsOf: buf[0..<nl])
+                return String(decoding: out, as: UTF8.self)
+            }
+            out.append(contentsOf: buf[0..<n])
+            if out.count > limit { throw Failure.io("request too large") }
+        }
+    }
+}
+
+/// Listens on a Unix socket (0600) and answers requests carrying the right token.
+public final class AgentSocketServer: @unchecked Sendable {
+    public typealias Handler = @Sendable (_ tool: String, _ args: JSONValue) async -> AgentWire.Reply
+
+    public let path: String
+    private let token: String
+    private let handler: Handler
+    private var fd: Int32 = -1
+    private let queue = DispatchQueue(label: "dev.carterm.agent-socket", attributes: .concurrent)
+
+    public init(path: String, token: String, handler: @escaping Handler) {
+        self.path = path
+        self.token = token
+        self.handler = handler
+    }
+
+    public func start() throws {
+        unlink(path)
+        let s = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard s >= 0 else { throw AgentSocket.Failure.io("socket() failed") }
+        var addr = try AgentSocket.address(path)
+        // Created 0600 from the start: no window where another user could connect.
+        let old = umask(0o177)
+        let b = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        umask(old)
+        guard b == 0, listen(s, 16) == 0 else { close(s); throw AgentSocket.Failure.io("bind/listen failed (\(errno))") }
+        chmod(path, 0o600)
+        fd = s
+        let thread = Thread { [weak self] in self?.acceptLoop(s) }
+        thread.name = "carterm agent socket"
+        thread.start()
+    }
+
+    public func stop() {
+        if fd >= 0 { close(fd); fd = -1 }
+        unlink(path)
+    }
+
+    private func acceptLoop(_ s: Int32) {
+        while true {
+            let c = accept(s, nil, nil)
+            if c < 0 { if errno == EINTR { continue }; return }   // closed by stop()
+            var nosig: Int32 = 1
+            setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
+            queue.async { [weak self] in self?.serve(c) }
+        }
+    }
+
+    private func serve(_ c: Int32) {
+        let handler = self.handler, token = self.token
+        guard let line = try? AgentSocket.readLine(c, limit: 64 << 20), let req = JSONValue.parse(line) else {
+            Self.reply(c, .error("bad request"))
+            return
+        }
+        guard let t = req["token"]?.string, Self.same(t, token) else {
+            Self.reply(c, .error("carTerm refused the request (wrong or missing token)"))
+            return
+        }
+        guard let tool = req["tool"]?.string else { Self.reply(c, .error("missing tool")); return }
+        let args = req["args"] ?? [:]
+        Task.detached {
+            let r = await handler(tool, args)
+            Self.reply(c, r)
+        }
+    }
+
+    private static func reply(_ c: Int32, _ r: AgentWire.Reply) {
+        try? AgentSocket.writeAll(c, Data((r.json.line + "\n").utf8))
+        close(c)
+    }
+
+    /// Constant-time comparison.
+    static func same(_ a: String, _ b: String) -> Bool {
+        let x = Array(a.utf8), y = Array(b.utf8)
+        guard x.count == y.count else { return false }
+        return zip(x, y).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+}
