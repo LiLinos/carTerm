@@ -124,21 +124,6 @@ public final class TerminalSurface {
         return path.isEmpty ? nil : path
     }
 
-    /// The foreground process's name and executable path components (local terminals),
-    /// e.g. Claude Code's binary is named after its version, its path says "claude".
-    public var foregroundNames: [String] {
-        guard let pid = surfaceView.foregroundPID else { return [] }
-        var names: [String] = []
-        var buf = [CChar](repeating: 0, count: 256)
-        func text(_ b: [CChar]) -> String { String(decoding: b.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) }
-        if proc_name(pid, &buf, 256) > 0 { names.append(text(buf)) }
-        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        if proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
-            names += text(path).split(separator: "/").map(String.init)
-        }
-        return names
-    }
-
     /// Bracketed paste (not typing).
     public func paste(_ text: String) {
         surfaceView.pasteText(text)

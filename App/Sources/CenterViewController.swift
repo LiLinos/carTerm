@@ -639,12 +639,20 @@ final class StatusBarView: SolidView {
     let background = NSButton(title: "", target: nil, action: nil)
     private var connected: Bool?
     private var layoutButtons: [NSButton] = []
-    private var layoutState: [Bool] = [true, true, true, false]
+    /// Timestamp column, files, dock, sessions, zoom.
+    private var layoutState: [Bool] = [true, true, true, true, false]
     /// Host colour tag: tints the bar so a production host stands out.
     private var hostTag: NSColor?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        NotificationCenter.default.addObserver(forName: AppContext.gutterSettingDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.layoutState[0] = AppContext.shared.settings.preferences.showLineGutter
+                self.paletteChanged()
+            }
+        }
         color = { [weak self] p in
             guard let tag = self?.hostTag else { return p.chrome }
             return p.chrome.blended(withFraction: 0.35, of: tag) ?? p.chrome
@@ -659,6 +667,7 @@ final class StatusBarView: SolidView {
         let top = SeparatorLine(vertical: false)
         // Pane toggles and zoom (§13 面板布局); nil target: the window controller handles them.
         for (symbol, tip, action) in [
+            ("clock", "显示/隐藏时间戳与行号（⌥⌘L）", #selector(MainWindowController.toggleLineGutter(_:))),
             ("sidebar.left", "显示/隐藏文件面板（⌥⌘F）", #selector(MainWindowController.toggleFilesPanel(_:))),
             ("rectangle.bottomthird.inset.filled", "显示/隐藏底部面板（⌥⌘B）", #selector(MainWindowController.toggleBottomDock(_:))),
             ("sidebar.right", "显示/隐藏会话面板（⌥⌘S）", #selector(MainWindowController.toggleSessionsPanel(_:))),
@@ -781,8 +790,8 @@ final class StatusBarView: SolidView {
 
     /// Lit = shown; the zoom button turns into "restore" while zoomed.
     func setLayout(files: Bool, dock: Bool, sessions: Bool, zoomed: Bool) {
-        layoutState = [files, dock, sessions, zoomed]
-        let z = layoutButtons[3]
+        layoutState = [AppContext.shared.settings.preferences.showLineGutter, files, dock, sessions, zoomed]
+        let z = layoutButtons[4]
         z.image = NSImage(systemSymbolName: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                           accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
         z.toolTip = zoomed ? "还原面板布局（⇧⌘↩）" : "最大化当前面板（⇧⌘↩）"

@@ -69,10 +69,6 @@ final class SessionViewController: NSViewController {
     private var terminalLeading: NSLayoutConstraint?
     private var gutterWidth: NSLayoutConstraint?
     private var gutterObserver: NSObjectProtocol?
-    /// The remote foreground program as last probed (local terminals ask the pty directly).
-    private var remoteForeground: [String] = []
-    /// The timestamp column shows only for shells, multiplexers and ordinary commands.
-    private var gutterFits = true
     private var gutterOn: Bool {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "selfTestNoGutter") { return false }
@@ -236,7 +232,7 @@ final class SessionViewController: NSViewController {
         let tv = s.view
         tv.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tv, positioned: .below, relativeTo: bar)
-        let lead = tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4 + (gutterOn && gutterFits ? LineGutterView.width : 0))
+        let lead = tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4 + (gutterOn ? LineGutterView.width : 0))
         terminalLeading = lead
         NSLayoutConstraint.activate([
             lead,
@@ -333,8 +329,6 @@ final class SessionViewController: NSViewController {
 
     #if DEBUG
     var surfaceForTests: TerminalSurface? { surface }
-    /// Whether the timestamp column shows content now (§4.9).
-    var gutterFitsForTests: Bool { gutterFits }
     #endif
 
     // MARK: Search menu items (responder chain: the terminal or this tab's search field)
@@ -358,14 +352,10 @@ final class SessionViewController: NSViewController {
         probing = true
         let marker = sessionMarker, cp = AppContext.shared.controlPath
         Task { [weak self] in
-            let r = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
+            let p = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
             guard let self else { return }
             self.probing = false
-            if let r, r.foreground != self.remoteForeground {
-                self.remoteForeground = r.foreground
-                self.refreshGutter()
-            }
-            guard let p = r?.path, p != self.lastProbe else { return }
+            guard let p, p != self.lastProbe else { return }
             self.lastProbe = p
             if let t = self.lastOSC7, ContinuousClock.now - t < .seconds(3) { return }
             guard p != self.pwd else { return }
@@ -459,10 +449,8 @@ final class SessionViewController: NSViewController {
 
     // MARK: Timestamp column (§4.9)
 
-    /// The column takes room only when it is on and the foreground program suits it: vim,
-    /// Claude Code and the like get the full width (author, 2026-11-25).
     private func applyGutterSetting() {
-        let on = gutterOn && gutterFits
+        let on = gutterOn
         gutter.isHidden = !on
         gutterWidth?.constant = on ? LineGutterView.width : 0
         terminalLeading?.constant = 4 + (on ? LineGutterView.width : 0)
@@ -477,13 +465,6 @@ final class SessionViewController: NSViewController {
         let rows = (0..<m.rows).map { s.visibleRow($0) }
         let now = Date()
         let alt = s.isAlternateScreen
-        // vim, less, Claude Code…: no timestamps over a program's own screen (author).
-        let fits = ForegroundProgram.showsGutter(names: isLocal ? s.foregroundNames : remoteForeground, alternateScreen: alt)
-        if fits != gutterFits {
-            gutterFits = fits
-            appLog.info("gutter \(fits ? "shown" : "hidden") for \(self.displayName, privacy: .public)")
-            applyGutterSetting()
-        }
         if alt != wasAlternate {
             if !alt { stamps.resetAlternate() }
             wasAlternate = alt

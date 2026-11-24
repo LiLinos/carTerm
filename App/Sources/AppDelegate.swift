@@ -90,9 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
-        if UserDefaults.standard.string(forKey: "selfTest") == "gutterFit" {
+        if UserDefaults.standard.string(forKey: "selfTest") == "gutterToggle" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestGutterFit() } }
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestGutterToggle() } }
             }
         }
         if UserDefaults.standard.string(forKey: "selfTest") == "gutterShowcase" {

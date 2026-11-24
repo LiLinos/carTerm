@@ -1448,59 +1448,34 @@ extension MainWindowController {
         guard let a = centerForTests.active else { return }
         _ = a.typeInTerminal("for i in 1 2 3; do echo line-$i; sleep 1.2; done; ls -al ~ | head -6; echo done")
         appLog.info("SELFTEST gutterShowcase ready")
-        try? await Task.sleep(for: .seconds(8))
-        func d(_ name: String, _ v: NSView?) {
-            guard let v else { appLog.info("SELFTEST gutterShowcase \(name, privacy: .public): nil"); return }
-            appLog.info("SELFTEST gutterShowcase \(name, privacy: .public): frame=\(NSStringFromRect(v.convert(v.bounds, to: nil)), privacy: .public) hidden=\(v.isHidden) anc=\(v.isHiddenOrHasHiddenAncestor) super=\(String(describing: type(of: v.superview as Any)), privacy: .public)")
-        }
-        let g = centerForTests.groups.first
-        d("group", g?.view)
-        d("bar", g?.bar)
-        d("content", g?.view.content)
-        d("session", a.view)
-        d("surface", a.surfaceForTests?.view)
-        for sub in a.view.subviews { d("session.sub \(type(of: sub))", sub) }
-        try? await Task.sleep(for: .seconds(5))
+        try? await Task.sleep(for: .seconds(13))
         NSApp.terminate(nil)
     }
-}
 
-extension MainWindowController {
-    /// `-selfTest gutterFit [-selfTestRemote <alias>] -selfTestControlDir <dir>`: the timestamp
-    /// column hides for vim and comes back for the shell; remotely also for tmux (own -L
-    /// server, killed afterwards). Floats for a capture; quits when done.
-    func selfTestGutterFit() async {
-        func log(_ s: String) { appLog.info("SELFTEST gutterFit: \(s, privacy: .public)") }
+    /// `-selfTest gutterToggle -selfTestOut <json>`: floats the window, writes the status
+    /// bar clock button's centre (global display coordinates) for a real click, then logs
+    /// the column's state and the grid size once a second; quits after 16 s.
+    func selfTestGutterToggle() async {
         guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
         w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
         w.level = .floating
         NSApp.activate()
+        w.makeKeyAndOrderFront(nil)
         if centerForTests.sessions.isEmpty { openLocal() }
         try? await Task.sleep(for: .seconds(2.5))
-        guard let a = centerForTests.active else { return }
-        func step(_ s: SessionViewController, _ cmd: String, _ label: String, wait: Double) async {
-            _ = s.typeInTerminal(cmd)
-            try? await Task.sleep(for: .seconds(wait))
-            log("\(label): gutter \(s.gutterFitsForTests ? "shown" : "hidden"), grid \(s.surfaceForTests?.gridSizeForTests ?? "?")")
+        let b = centerForTests.statusForTests.layoutButtonsForTests[0]
+        let r = w.convertToScreen(b.convert(b.bounds, to: nil))
+        let centre = [r.midX, screen.frame.height - r.midY]
+        if let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+           let data = try? JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "clock": centre]) {
+            try? data.write(to: URL(fileURLWithPath: out))
         }
-        await step(a, "echo hi", "local shell", wait: 1.5)
-        await step(a, "vim -u NONE /tmp/carterm-gutter-test.txt", "local vim", wait: 2)
-        appLog.info("SELFTEST gutterFit capture-local-vim")
-        try? await Task.sleep(for: .seconds(2))
-        await step(a, ":q!", "local after vim", wait: 1.5)
-        if let alias = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: alias) {
-            let r = centerForTests.openTab(t)
-            for _ in 0..<100 where r.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
-            try? await Task.sleep(for: .seconds(2))
-            await step(r, "echo hi", "remote shell", wait: 3)
-            await step(r, "vim -u NONE", "remote vim", wait: 3.5)
-            await step(r, ":q!", "remote after vim", wait: 3)
-            await step(r, "tmux -L carterm-test new -s t", "remote tmux", wait: 3.5)
-            await step(r, "tmux -L carterm-test kill-server", "remote after tmux", wait: 3)
-            _ = r.typeInTerminal("tmux -L carterm-test ls >/dev/null 2>&1; echo tmux-left=$((1-$?))")
-            try? await Task.sleep(for: .seconds(1.5))
-            let left = (r.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").filter { $0.contains("tmux-left=") && !$0.contains("echo") }
-            log("cleanup: \(left.map(String.init).joined(separator: " | "))")
+        for _ in 0..<16 {
+            let on = AppContext.shared.settings.preferences.showLineGutter
+            let lit = centerForTests.statusForTests.layoutStateForTests[0]
+            let grid = centerForTests.active?.surfaceForTests?.gridSizeForTests ?? "?"
+            appLog.info("SELFTEST gutterToggle: on=\(on) lit=\(lit) grid=\(grid, privacy: .public)")
+            try? await Task.sleep(for: .seconds(1))
         }
         NSApp.terminate(nil)
     }

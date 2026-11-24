@@ -178,18 +178,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         inner.needsDisplay = true
     }
 
-    /// Once a second: the directory for the files panel, and (remote tabs) the foreground
-    /// program for the timestamp column (§4.9). Read-only, over the existing master.
     private func probeTick() {
-        var active = NSApp.isActive
-        #if DEBUG
-        // Self-tests launched from a shell are never the active app.
-        if UserDefaults.standard.bool(forKey: "selfTestIgnoreActive") { active = true }
-        #endif
-        guard active, window?.isVisible == true, let s = center.followed else { return }
-        let follow = !files.view.isHidden && files.followTerminal
-        let gutter = !s.isLocal && AppContext.shared.settings.preferences.showLineGutter
-        guard follow || gutter else { return }
+        guard NSApp.isActive, window?.isVisible == true, !files.view.isHidden, files.followTerminal,
+              let s = center.followed else { return }
         s.probeDirectory()
     }
 
@@ -496,6 +487,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func selectNextTab(_ sender: Any?) { center.goto(.next) }
     @objc func selectPreviousTab(_ sender: Any?) { center.goto(.previous) }
+
+    /// The timestamp column for all terminals (§4.9), same as the setting.
+    @objc func toggleLineGutter(_ sender: Any?) {
+        var p = AppContext.shared.settings.preferences
+        p.showLineGutter.toggle()
+        AppContext.shared.updatePreferences(p)
+    }
 
     /// While zoomed, a panel toggle ends the zoom and shows that panel.
     @objc func toggleFilesPanel(_ sender: Any?) {

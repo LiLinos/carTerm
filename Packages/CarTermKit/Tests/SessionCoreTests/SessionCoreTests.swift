@@ -202,13 +202,6 @@ import Testing
         #expect(p.terminationStatus == 0)
     }
 
-    @Test func parsesPathAndForeground() {
-        #expect(DirectoryProbe.parse("/home/a\ntmux\n") == .init(path: "/home/a", foreground: ["tmux"]))
-        #expect(DirectoryProbe.parse("/srv/x\nvim vim\n") == .init(path: "/srv/x", foreground: ["vim", "vim"]))
-        #expect(DirectoryProbe.parse("/srv/x\n") == .init(path: "/srv/x", foreground: []))
-        #expect(DirectoryProbe.parse("nonsense") == nil)
-    }
-
     @Test func nonLinuxReportsNothing() async throws {
         // macOS has no /proc: the script exits 2 and the probe yields nil.
         let p = Process()
