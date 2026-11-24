@@ -118,6 +118,9 @@ public final class TerminalEngine {
             return nil
         }
         bridge.attach(pty: pty)
+        // Output colouring (§4.8), one stream state per terminal.
+        let highlighter = OutputHighlighter()
+        bridge.transform = { bytes in highlighter.process(bytes, palette: HighlightSettings.current) }
         let surface = TerminalSurface(surfaceView: view)
         // Touched only on the main queue (below); the box just carries it across threads.
         let viewRef = MainThreadRef(view)

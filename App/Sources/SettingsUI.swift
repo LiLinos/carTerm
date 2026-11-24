@@ -76,6 +76,7 @@ final class PreferencesWindowController: NSWindowController {
     private let agentConfirm = NSPopUpButton()
     private let agentSetup = NSButton(title: "接入 agent…", target: nil, action: nil)
     static let agentConfirmChoices: [(String, String)] = [("production", "仅红色标记的主机需要确认"), ("all", "所有写入与命令都需要确认"), ("never", "不需要确认")]
+    private let outputHighlighting = NSButton(checkboxWithTitle: "按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）", target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: "显示服务器负载（CPU、内存、网速、磁盘）", target: nil, action: nil)
     private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
 
@@ -130,13 +131,15 @@ final class PreferencesWindowController: NSWindowController {
         agentSetup.toolTip = "把 carTerm 添加到 Claude Code、Codex 等 agent"
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
-        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled] { b.target = self; b.action = #selector(changed) }
+        outputHighlighting.toolTip = "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。"
+        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "字体："), fontPopup],
             [NSTextField(labelWithString: "中文字体："), cjkPopup],
             [NSTextField(labelWithString: "字号："), sizeRow],
             [NSTextField(labelWithString: "配色："), themePopup],
+            [NSGridCell.emptyContentView, outputHighlighting],
             [NSTextField(labelWithString: "Option 键："), optionPopup],
             [NSTextField(labelWithString: "鼠标："), copyOnSelect],
             [NSGridCell.emptyContentView, rightClickPaste],
@@ -179,6 +182,7 @@ final class PreferencesWindowController: NSWindowController {
         confirmClose.state = p.confirmCloseRunning ? .on : .off
         openLocal.state = p.openLocalOnLaunch ? .on : .off
         serverLoad.state = p.showServerLoad ? .on : .off
+        outputHighlighting.state = p.outputHighlighting ? .on : .off
         editorConveniences.state = p.editorConveniences ? .on : .off
         agentEnabled.state = p.agentEnabled ? .on : .off
         agentConfirm.selectItem(at: Self.agentConfirmChoices.firstIndex { $0.0 == p.agentConfirm } ?? 0)
@@ -229,6 +233,7 @@ final class PreferencesWindowController: NSWindowController {
         p.confirmCloseRunning = confirmClose.state == .on
         p.openLocalOnLaunch = openLocal.state == .on
         p.showServerLoad = serverLoad.state == .on
+        p.outputHighlighting = outputHighlighting.state == .on
         p.editorConveniences = editorConveniences.state == .on
         p.agentEnabled = agentEnabled.state == .on
         p.agentConfirm = Self.agentConfirmChoices[max(0, agentConfirm.indexOfSelectedItem)].0

@@ -52,6 +52,7 @@ final class AppContext {
             if p.themeID == "default" { p.themeID = TerminalTheme.automaticID; settings.preferences = p }
         }
         Palette.update(theme: currentTheme(settings.preferences))
+        applyHighlighting(settings.preferences)
         AgentService.shared.start()
         // The automatic theme follows macOS dark / light.
         appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { _, _ in
@@ -87,6 +88,12 @@ final class AppContext {
         if p.agentEnabled { AgentService.shared.start() } else { AgentService.shared.stop() }
         TerminalEngine.shared.apply(config: terminalConfig(p))
         Palette.update(theme: currentTheme(p))
+        applyHighlighting(p)
+    }
+
+    /// Output colouring (§4.8): on or off, and the palette for the theme's background.
+    private func applyHighlighting(_ p: AppPreferences) {
+        HighlightSettings.set(enabled: p.outputHighlighting, palette: currentTheme(p).isDark ? .dark : .light)
     }
 
     /// The host's colour tag (nil for local tabs and untagged hosts).
@@ -111,6 +118,7 @@ final class AppContext {
         guard theme != Palette.currentTheme else { return }
         TerminalEngine.shared.apply(config: terminalConfig(p))
         Palette.update(theme: theme)
+        applyHighlighting(p)
     }
 
     /// ~/.ssh/config aliases, then connections saved in carTerm (§5.10).

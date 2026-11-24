@@ -7,6 +7,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     /// Chinese font listed after the terminal font (technical-design.md §4.4). "" = none,
     /// the system picks per character.
     public var cjkFontFamily: String = "Songti SC"
+    /// Colour plain terminal output by content (technical-design.md §4.8).
+    public var outputHighlighting: Bool = true
     public var fontSize: Double = 13
     /// "carterm" follows the system appearance (carTerm dark / light).
     public var themeID: String = "carterm"
@@ -45,6 +47,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         let d = AppPreferences()
         fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
         cjkFontFamily = try c.decodeIfPresent(String.self, forKey: .cjkFontFamily) ?? d.cjkFontFamily
+        outputHighlighting = try c.decodeIfPresent(Bool.self, forKey: .outputHighlighting) ?? d.outputHighlighting
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
         themeID = try c.decodeIfPresent(String.self, forKey: .themeID) ?? d.themeID
         optionAsAlt = try c.decodeIfPresent(String.self, forKey: .optionAsAlt) ?? d.optionAsAlt

@@ -1,0 +1,113 @@
+import Foundation
+import Testing
+@testable import TerminalEngine
+
+@Suite struct OutputHighlighterTests {
+    let p = HighlightPalette.dark
+
+    func run(_ h: OutputHighlighter, _ s: String, palette: HighlightPalette? = .dark) -> String {
+        let bytes = Array(s.utf8)
+        let out = bytes.withUnsafeBytes { h.process($0, palette: palette) }
+        return out.map { String(decoding: $0, as: UTF8.self) } ?? s
+    }
+    func hl(_ s: String) -> String { run(OutputHighlighter(), s) }
+    func c(_ rgb: HighlightPalette.RGB, _ s: String) -> String { "\u{1B}[38;2;\(rgb.r);\(rgb.g);\(rgb.b)m\(s)\u{1B}[39m" }
+    /// Removes exactly the sequences the highlighter adds.
+    func strip(_ s: String) -> String {
+        s.replacingOccurrences(of: "\u{1B}\\[38;2;\\d+;\\d+;\\d+m", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\u{1B}[39m", with: "")
+    }
+
+    @Test func lsLongLine() {
+        let line = "drwxr-xr-x@  9 africarlee  staff   288 Oct 14 10:54 .android\r\n"
+        let out = hl(line)
+        // d r w x | r - x | r - x
+        #expect(out.hasPrefix(c(p.kind, "d") + c(p.info, "r") + c(p.warn, "w") + c(p.error, "x") + c(p.info, "r") + "-" + c(p.error, "x")))
+        #expect(out.contains(c(p.number, "288")))
+        #expect(out.contains(c(p.datetime, "Oct")))
+        #expect(out.contains(c(p.datetime, "10:54")))
+        #expect(strip(out) == line)
+        // Directory and link names are blue; file names stay plain.
+        #expect(out.contains(c(p.info, ".android")))
+        #expect(hl("lrwxr-xr-x  1 a staff  25 Nov 23 07:21 projects -> /srv/x\n").contains(c(p.info, "projects -> /srv/x")))
+        let file = hl("-rw-r--r--@  1 a  staff  41 Mar  4  2026 .bashrc\n")
+        #expect(file.hasSuffix(" .bashrc\n"))
+        #expect(strip(file) == "-rw-r--r--@  1 a  staff  41 Mar  4  2026 .bashrc\n")
+    }
+
+    @Test func keywordsAndTokens() {
+        #expect(hl("Error: permission denied\n") == c(p.error, "Error") + ": " + c(p.info, "permission") + " " + c(p.error, "denied") + "\n")
+        #expect(hl("warning: deprecated\n").contains(c(p.warn, "warning")))
+        #expect(hl("Tests passed, all OK\n").contains(c(p.success, "passed")))
+        #expect(hl("listen 192.168.1.20:22 on 2026-11-25 04:46:24\n").contains(c(p.datetime, "192.168.1.20:22")))
+        #expect(hl("2026-11-25 04:46:24 started\n").hasPrefix(c(p.datetime, "2026-11-25 04:46:24")))
+        #expect(hl("see https://example.com/a?b=1 now").contains(c(p.info, "https://example.com/a?b=1")))
+        #expect(hl("cat /etc/hosts ~/x ./a ../b").contains(c(p.path, "/etc/hosts")))
+        #expect(hl("cat /etc/hosts ~/x ./a ../b").contains(c(p.path, "~/x")))
+        #expect(hl("ls -al --color=auto").contains(c(p.option, "-al")))
+        #expect(hl("ls -al --color=auto").contains(c(p.option, "--color=auto")))
+        #expect(hl("echo \"hi there\" 'x'").contains(c(p.string, "\"hi there\"")))
+        #expect(hl("used 42% of 0x1F").contains(c(p.number, "42%")))
+        #expect(hl("used 42% of 0x1F").contains(c(p.number, "0x1F")))
+    }
+
+    @Test func leavesWordsAndIdentifiersAlone() {
+        // No colour inside words, file names or versions glued to letters.
+        #expect(hl("errorless v2 abc123 file.txt") == "errorless v2 abc123 file.txt")
+        #expect(hl("a-b well-known") == "a-b well-known")
+    }
+
+    @Test func programColoursArePreserved() {
+        // ls --color: the coloured name stays as the program drew it; after the reset, plain
+        // text is coloured again.
+        let s = "\u{1B}[01;34merror_dir\u{1B}[0m error\n"
+        #expect(hl(s) == "\u{1B}[01;34merror_dir\u{1B}[0m " + c(p.error, "error") + "\n")
+        // 38;2 / 38;5 set the foreground too; 48 (background) alone does not.
+        #expect(hl("\u{1B}[38;5;208merror\u{1B}[39m") == "\u{1B}[38;5;208merror\u{1B}[39m")
+        #expect(hl("\u{1B}[48;5;1merror") == "\u{1B}[48;5;1m" + c(p.error, "error"))
+        // Reverse video is left alone.
+        #expect(hl("\u{1B}[7merror\u{1B}[27m") == "\u{1B}[7merror\u{1B}[27m")
+    }
+
+    @Test func fullScreenProgramsAreLeftAlone() {
+        let h = OutputHighlighter()
+        #expect(run(h, "\u{1B}[?1049h") == "\u{1B}[?1049h")
+        #expect(run(h, "error 42\r\n") == "error 42\r\n")
+        _ = run(h, "\u{1B}[?1049l")
+        #expect(run(h, "error") == c(p.error, "error"))
+    }
+
+    @Test func stateSurvivesChunkBoundaries() {
+        // An escape sequence split across reads keeps its meaning.
+        let h = OutputHighlighter()
+        #expect(run(h, "\u{1B}[3") == "\u{1B}[3")
+        #expect(run(h, "1merror") == "1merror")          // still red from the program
+        #expect(run(h, "\u{1B}[0m error") == "\u{1B}[0m " + c(p.error, "error"))
+        // An OSC title containing words is not touched, even split.
+        let h2 = OutputHighlighter()
+        #expect(run(h2, "\u{1B}]0;error ") == "\u{1B}]0;error ")
+        #expect(run(h2, "42\u{07}ok") == "42\u{07}" + c(p.success, "ok"))
+    }
+
+    @Test func passThroughCases() {
+        // Disabled, bulk output, and bytes that are not UTF-8 (a character split by the read).
+        #expect(run(OutputHighlighter(), "error", palette: nil) == "error")
+        let big = String(repeating: "error ", count: 3000)
+        #expect(run(OutputHighlighter(), big) == big)
+        let split: [UInt8] = Array("error ".utf8) + [0xE4, 0xBD]     // first two bytes of 你
+        let out = split.withUnsafeBytes { OutputHighlighter().process($0, palette: .dark) }
+        #expect(out == nil || out.map(Array.init) == split)
+        // Text survives untouched apart from the added sequences.
+        let sample = "total 1744\r\n-rw-r--r--  1 root wheel  41 Mar  4  2026 .bashrc\r\nfatal: not a git repository\r\n"
+        #expect(strip(hl(sample)) == sample)
+    }
+
+    @Test func paletteContrast() {
+        for c in HighlightPalette.dark.all {
+            #expect(TerminalConfigTests.contrast(c.hex, "#09090b") >= 4.5, "dark \(c.hex)")
+        }
+        for c in HighlightPalette.light.all {
+            #expect(TerminalConfigTests.contrast(c.hex, "#ffffff") >= 4.5, "light \(c.hex)")
+        }
+    }
+}

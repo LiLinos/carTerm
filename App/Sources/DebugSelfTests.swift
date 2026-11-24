@@ -1390,3 +1390,29 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest colourShowcase`: a fixed window running `ls -al ~` and sample messages for a
+    /// real screen capture of output colouring (§4.8). Quits after 12 s.
+    func selfTestColourShowcase() async {
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
+        NSApp.activate()
+        w.makeKeyAndOrderFront(nil)
+        if centerForTests.sessions.isEmpty { openLocal() }
+        try? await Task.sleep(for: .seconds(2.5))
+        guard let a = centerForTests.active else { return }
+        _ = a.typeInTerminal("clear; ls -al ~ | head -16; echo 'error: permission denied; warning: deprecated option; tests passed, OK'; echo \"listen 192.168.1.20:22 since 2026-11-25 04:46:24 file /etc/hosts flag --color=auto use 42% 0x1F 'quoted'\"; printf '\\033[31mred from the program: error\\033[0m then plain: error\\n'")
+        appLog.info("SELFTEST colourShowcase ready")
+        try? await Task.sleep(for: .seconds(10))
+        if let alias = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: alias) {
+            let r = centerForTests.openTab(t)
+            for _ in 0..<100 where r.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(2))
+            _ = r.typeInTerminal("clear; ls -al --color=auto / | head -14; time (seq 1 300000 | tail -1)")
+            appLog.info("SELFTEST colourShowcase remote ready")
+            try? await Task.sleep(for: .seconds(10))
+        }
+        NSApp.terminate(nil)
+    }
+}
