@@ -16,7 +16,7 @@
 
 ## 实现
 
-- `CarTerm --mcp`：同一个可执行文件在 stdio 上跑 MCP（JSON-RPC 2.0，每行一条消息），不建界面。注册命令：`claude mcp add carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp`。
+- `CarTerm --mcp`：同一个可执行文件在 stdio 上跑 MCP（JSON-RPC 2.0，每行一条消息），不建界面。注册命令：`claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp`。
 - 运行中的 app 在 `~/.carterm/agent-<pid>.sock`（目录 0700、socket 0600）上监听，并生成本次运行专用的随机令牌；令牌只注入 carTerm 自己的本地终端（`CARTERM_AGENT_SOCKET`、`CARTERM_AGENT_TOKEN`）。每个进程一个 socket，调试版和安装版互不干扰；已退出进程留下的 socket 会被清理。
 - 工具 10 个：`list_hosts`、`run_command`、`read_file`、`edit_file`、`write_file`、`open_terminal`、`open_file`、`show_in_files`、`list_tabs`、`select_tab`。
   - 只接受 `~/.ssh/config` 里有的主机或已有标签的主机，拼错不会弹出失败的标签。

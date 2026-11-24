@@ -752,7 +752,7 @@ agent（本地标签里的 Claude Code 等）
 
 - carTerm 启动时在 `~/.carterm/`（0700）下建 `agent.sock`（0600），生成本次运行的随机令牌。
 - carTerm 开的本地终端（标签页与底部本地 Shell）注入 `CARTERM_AGENT_SOCKET`、`CARTERM_AGENT_TOKEN`。只有从 carTerm 本地标签启动的 agent 拿得到令牌；其他程序即使同一用户也无法调用。
-- MCP 服务端就是 app 本身以 `--mcp` 参数启动：读写 stdio 上的 JSON-RPC 2.0（MCP），把工具调用转发给 socket（每次调用一行 JSON 请求、一行 JSON 回复）。注册命令：`claude mcp add carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp`。
+- MCP 服务端就是 app 本身以 `--mcp` 参数启动：读写 stdio 上的 JSON-RPC 2.0（MCP），把工具调用转发给 socket（每次调用一行 JSON 请求、一行 JSON 回复）。注册命令：`claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp`。
 - 环境变量缺失、socket 连不上时，工具返回明确的错误（“请在 carTerm 的本地标签里启动 agent”）。
 
 ### 14.2 工具
