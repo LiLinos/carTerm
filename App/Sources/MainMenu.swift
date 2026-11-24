@@ -51,8 +51,6 @@ enum MainMenu {
         shell.addItem(withTitle: "下一个区域", action: #selector(MainWindowController.nextPane(_:)), keyEquivalent: "]")
         shell.addItem(withTitle: "均分分屏", action: #selector(MainWindowController.equalizePanes(_:)), keyEquivalent: "=")
             .keyEquivalentModifierMask = [.command, .control]
-        shell.addItem(withTitle: "文件面板跟随此区域", action: #selector(MainWindowController.followThisPane(_:)), keyEquivalent: "l")
-            .keyEquivalentModifierMask = [.command, .option]
         shell.addItem(.separator())
         shell.addItem(withTitle: "关闭标签页", action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
         shell.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

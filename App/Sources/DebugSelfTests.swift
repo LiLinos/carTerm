@@ -1271,12 +1271,18 @@ extension MainWindowController {
             }
             let term = centerForTests.view.convert(NSPoint(x: centerForTests.view.bounds.midX, y: centerForTests.view.bounds.midY), to: nil)
             let info: [String: Any] = ["pid": Int(ProcessInfo.processInfo.processIdentifier), "tabs": tabs, "empty": empty,
-                                       "terminal": global(term), "tabWidth": Double(bar.tabWidthForTests), "groups": groups]
+                                       "terminal": global(term), "tabWidth": Double(bar.tabWidthForTests), "groups": groups,
+                                       "files": filesForTests.currentDirForTests ?? "-"]
             if let out = UserDefaults.standard.string(forKey: "selfTestOut"),
                let d = try? JSONSerialization.data(withJSONObject: info) { try? d.write(to: URL(fileURLWithPath: out)) }
         }
+        // -selfTestCdSecond <dir>: the second tab changes directory, so the files panel shows
+        // which group it follows.
+        if let dir = UserDefaults.standard.string(forKey: "selfTestCdSecond"), centerForTests.sessions.count > 1 {
+            _ = centerForTests.sessions[1].typeInTerminal("cd \(dir)", pressReturn: true, focus: false)
+            try? await Task.sleep(for: .milliseconds(800))
+        }
         writeInfo()
-        let bar = centerForTests.tabBarForTests ?? TabBarView()
         appLog.info("SELFTEST dragHarness ready")
         // Report the tab order and split state now and then, for the driver to read.
         for _ in 0..<120 {
@@ -1284,7 +1290,7 @@ extension MainWindowController {
             // Groups left to right / top to bottom, each with its tabs (short ids).
             let order = centerForTests.groups.map { g in "[" + g.sessions.map { String($0.id.uuidString.prefix(4)) }.joined(separator: " ") + "]" }.joined(separator: " ")
             writeInfo()
-            appLog.info("SELFTEST dragHarness state groups=\(self.centerForTests.groups.count) \(order, privacy: .public) frame=\(NSStringFromRect(w.frame), privacy: .public)")
+            appLog.info("SELFTEST dragHarness state groups=\(self.centerForTests.groups.count) \(order, privacy: .public) frame=\(NSStringFromRect(w.frame), privacy: .public) files=\(self.filesForTests.currentDirForTests ?? "-", privacy: .public)")
         }
         NSApp.terminate(nil)
     }

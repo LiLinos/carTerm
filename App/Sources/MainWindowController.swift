@@ -313,7 +313,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func reveal(_ target: SSHTarget, path: String, isDirectory: Bool) async {
         if let s = center.sessions.first(where: { $0.target == target }) {
             center.select(s.id)
-            center.follow(s.id)
         } else {
             center.openTab(target)
         }
@@ -479,7 +478,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func previousPane(_ sender: Any?) { center.gotoPane(.previous) }
     @objc func nextPane(_ sender: Any?) { center.gotoPane(.next) }
     @objc func equalizePanes(_ sender: Any?) { center.equalizeSplits() }
-    @objc func followThisPane(_ sender: Any?) { center.follow() }
 
     @objc func reconnect(_ sender: Any?) { center.active?.reconnect() }
 
@@ -529,7 +527,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             return center.active != nil
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return (center.focusedGroup?.sessions.count ?? 0) > 1
         case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
-        case #selector(previousPane(_:)), #selector(nextPane(_:)), #selector(equalizePanes(_:)), #selector(followThisPane(_:)):
+        case #selector(previousPane(_:)), #selector(nextPane(_:)), #selector(equalizePanes(_:)):
             return center.isSplit
         case #selector(toggleHiddenFiles(_:)):
             item.state = files.showHidden ? .on : .off

@@ -25,8 +25,6 @@ final class CenterViewController: NSViewController {
     /// Every tab of every group, group by group in reading order.
     var sessions: [SessionViewController] { groups.flatMap(\.sessions) }
     private var focusedGroupID: UUID?
-    /// The group the files panel follows; nil = the top-left one.
-    private var followedGroupID: UUID?
     private var lastFollowed: SessionViewController?
     /// While a tab is dragged out of its strip: where it would land.
     private enum DropTarget { case strip(TabGroup, Int), into(TabGroup), split(TabGroup, SplitDirection) }
@@ -54,9 +52,9 @@ final class CenterViewController: NSViewController {
     var isSplit: Bool { tree?.isSplit ?? false }
     /// The focused group's selected tab: keyboard, status bar, sender "current".
     var active: SessionViewController? { focusedGroup?.active }
-    private var followedGroup: TabGroup? { groups.first { $0.id == followedGroupID } ?? groups.first }
-    /// The tab the files panel follows: the followed group's selected tab.
-    var followed: SessionViewController? { followedGroup?.active }
+    /// The tab the files panel follows: the focused group's selected tab (author 2026-11-25:
+    /// it follows the region in use; the pointer merely passing does not count).
+    var followed: SessionViewController? { active }
 
     /// Pane zoom inside the centre column (owned by the window, §13 面板布局).
     enum Zoom { case terminal, dock }
@@ -223,7 +221,6 @@ final class CenterViewController: NSViewController {
         }
         g.bar.onDragOutside = { [weak self] id, p in self?.tabDragged(id, over: p) }
         g.bar.onDropOutside = { [weak self] id, p in self?.tabDropped(id, at: p) }
-        g.bar.onFollow = { [weak self] in self?.followGroup(gid) }
         return g
     }
 
@@ -333,18 +330,6 @@ final class CenterViewController: NSViewController {
         select(a.id)
     }
 
-    /// The files panel follows the group holding `tabID` (default: the focused group).
-    func follow(_ tabID: UUID? = nil) {
-        guard let g = tabID.flatMap({ group(containing: $0) }) ?? focusedGroup else { return }
-        followGroup(g.id)
-    }
-
-    private func followGroup(_ id: UUID) {
-        followedGroupID = groups.first?.id == id ? nil : id
-        refresh()
-        notifyActiveChanges()
-    }
-
     func equalizeSplits() { tree.equalize() }
 
     // MARK: Dragging tabs between groups
@@ -438,7 +423,6 @@ final class CenterViewController: NSViewController {
         guard g.sessions.isEmpty, tree.isSplit else { return }
         tree.remove(g)
         if focusedGroupID == g.id { focusedGroupID = groups.first?.id }
-        if followedGroupID == g.id { followedGroupID = nil }
     }
 
     private var lastActive: SessionViewController?
@@ -512,7 +496,7 @@ final class CenterViewController: NSViewController {
 
     func refresh() {
         emptyPage.isHidden = !sessions.isEmpty
-        let split = isSplit, followedID = followedGroup?.id
+        let split = isSplit
         for g in groups {
             g.bar.update(items: g.sessions.map { s in
                 let busy = s.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true
@@ -520,7 +504,6 @@ final class CenterViewController: NSViewController {
                              color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
                              progress: s.progress ?? (busy ? .indeterminate : nil))
             }, selected: g.activeID)
-            g.bar.setFollow(!split ? .hidden : g.id == followedID ? .followed : .other)
             for s in g.sessions { s.setSplitState(dimmed: split && g.id != focusedGroupID, mark: .hidden) }
         }
         applyTitleInset()
