@@ -1332,3 +1332,51 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest dragHarness -selfTestOut <json>`: a fixed window with three local tabs
+    /// for real mouse tests driven from outside (CGEvent). Writes the tabs' centres, a
+    /// point on the strip's empty area and the terminal area, in global top-left screen
+    /// coordinates; quits after 60 s.
+    func selfTestDragHarness() async {
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 720, width: 1200, height: 720), display: true)
+        NSApp.activate()
+        w.makeKeyAndOrderFront(nil)
+        while centerForTests.tabs.count < 3 { openLocal() }
+        try? await Task.sleep(for: .milliseconds(1200))
+        func global(_ p: NSPoint) -> [Double] {
+            let s = w.convertPoint(toScreen: p)
+            return [Double(s.x), Double(screen.frame.height - s.y)]
+        }
+        let bar = centerForTests.tabBarForTests
+        var tabs: [[Double]] = []
+        for i in 0..<centerForTests.tabs.count { if let c = bar.tabCentreForTests(i) { tabs.append(global(c)) } }
+        let last = bar.tabCentreForTests(centerForTests.tabs.count - 1) ?? .zero
+        let empty = global(NSPoint(x: last.x + bar.tabWidthForTests * 1.5, y: last.y))
+        let term = centerForTests.view.convert(NSPoint(x: centerForTests.view.bounds.midX, y: centerForTests.view.bounds.midY), to: nil)
+        let info: [String: Any] = ["pid": Int(ProcessInfo.processInfo.processIdentifier), "tabs": tabs, "empty": empty,
+                                   "terminal": global(term), "tabWidth": Double(bar.tabWidthForTests)]
+        if let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+           let d = try? JSONSerialization.data(withJSONObject: info) { try? d.write(to: URL(fileURLWithPath: out)) }
+        // What AppKit's title-bar drag logic sees for the strip and a tab.
+        for (name, v) in [("strip", bar as NSView), ("tab0", bar.subviews.first { String(describing: type(of: $0)) == "TabView" } ?? bar)] {
+            let sel = NSSelectorFromString("_opaqueRectForWindowMoveWhenInTitlebar")
+            var rect = "n/a"
+            if v.responds(to: sel), let imp = v.method(for: sel) {
+                typealias F = @convention(c) (AnyObject, Selector) -> NSRect
+                rect = NSStringFromRect(unsafeBitCast(imp, to: F.self)(v, sel))
+            }
+            appLog.info("SELFTEST dragHarness \(name, privacy: .public): isOpaque=\(v.isOpaque) canMove=\(v.mouseDownCanMoveWindow) opaqueRectForMove=\(rect, privacy: .public) bounds=\(NSStringFromRect(v.bounds), privacy: .public)")
+        }
+        appLog.info("SELFTEST dragHarness active=\(NSApp.isActive) key=\(w.isKeyWindow)")
+        appLog.info("SELFTEST dragHarness ready")
+        // Report the tab order and split state now and then, for the driver to read.
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .seconds(1))
+            let order = centerForTests.tabs.map { t in "\(t.id.uuidString.prefix(4))x\(t.panes.count)" }.joined(separator: ",")
+            appLog.info("SELFTEST dragHarness state tabs=\(self.centerForTests.tabs.count) panes=\(order, privacy: .public) frame=\(NSStringFromRect(w.frame), privacy: .public)")
+        }
+        NSApp.terminate(nil)
+    }
+}

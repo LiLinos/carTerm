@@ -90,6 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "dragHarness" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestDragHarness() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "zoomLayout" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestZoomLayout() } }

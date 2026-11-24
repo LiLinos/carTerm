@@ -98,6 +98,13 @@ final class TabBarView: SolidView {
     /// is dragged it sits under the mouse and the others take the remaining slots.
     override func layout() {
         super.layout()
+        // A drag whose mouse-up never arrived (the system took the drag) must not leave a
+        // tab offset over its neighbours.
+        if dragging != nil, NSEvent.pressedMouseButtons & 1 == 0 {
+            dragging = nil
+            outside = false
+            tabViews.forEach { $0.alphaValue = 1; $0.layer?.zPosition = 0 }
+        }
         let w = tabWidth
         let line = SeparatorLine.hairline(window)   // the bottom separator
         let h = bounds.height - line
@@ -185,10 +192,7 @@ final class TabBarView: SolidView {
     }
     #endif
 
-    /// The strip's empty area is title bar: drag the window, double-click to zoom. Done here
-    /// (performDrag), not by the system's automatic title-bar dragging, so no part of the
-    /// strip lets the system move the window ahead of a tab drag.
-    override var mouseDownCanMoveWindow: Bool { false }
+    /// The strip's empty area is title bar: drag the window, double-click to zoom.
     override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
     /// Below the strip by more than this: docking into a split instead of reordering.
@@ -203,9 +207,10 @@ final class TabBarView: SolidView {
 
     private func drag(_ id: UUID, by dx: CGFloat, at windowPoint: NSPoint) {
         if dragging == nil, let v = tabViews.first(where: { $0.id == id }) {
-            // Draw the dragged tab above its neighbours.
-            v.removeFromSuperview()
-            addSubview(v, positioned: .above, relativeTo: nil)
+            // Draw the dragged tab above its neighbours. Not by re-adding the view: a view
+            // taken out of the window mid-drag gets no further mouse events (real-mouse test,
+            // 2026-11-25: one drag event, then nothing, not even the mouse-up).
+            v.layer?.zPosition = 1
         }
         let out = isOutside(windowPoint)
         if out || outside { onDragOutside?(id, out ? windowPoint : nil) }
@@ -219,6 +224,7 @@ final class TabBarView: SolidView {
     private func dragEnded(_ id: UUID, at windowPoint: NSPoint) {
         guard let d = dragging, d.id == id else { return }
         tabViews.first { $0.id == id }?.alphaValue = 1
+        tabViews.first { $0.id == id }?.layer?.zPosition = 0
         if outside {
             outside = false
             dragging = nil
@@ -240,7 +246,12 @@ final class TabBarView: SolidView {
 
 /// One tab: status dot, title, close button (shown on hover or when selected).
 @MainActor
-private final class TabView: NSView {
+/// An NSControl, not a plain NSView: in the title row the window's drag region leaves out
+/// only controls (AppKit's `_opaqueRectForWindowMoveWhenInTitlebar` is the bounds for an
+/// NSControl and empty for an NSView, whatever `mouseDownCanMoveWindow` says). As a plain
+/// view the tab let the system move the window on any drag (author, reproduced 2026-11-25
+/// with real mouse events: the window moved 329 pt, the tab order stayed).
+private final class TabView: NSControl {
     let id: UUID
     var onSelect: ((UUID) -> Void)?
     var onClose: ((UUID) -> Void)?
@@ -343,6 +354,9 @@ private final class TabView: NSView {
     /// window asks the view under the mouse, so the tab claims its whole area (title, dot,
     /// badge) except the close button: a label there counted as draggable title bar.
     override var mouseDownCanMoveWindow: Bool { false }
+    /// A tab of a background window can be clicked and dragged straight away (the first
+    /// click would otherwise only bring the window forward).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let p = convert(point, from: superview)
