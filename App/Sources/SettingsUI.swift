@@ -72,6 +72,7 @@ final class PreferencesWindowController: NSWindowController {
     private let editorConveniences = NSButton(checkboxWithTitle: "打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）", target: nil, action: nil)
     private let agentEnabled = NSButton(checkboxWithTitle: "允许本地终端中的程序通过 carTerm 操作远程主机", target: nil, action: nil)
     private let agentConfirm = NSPopUpButton()
+    private let agentSetup = NSButton(title: "接入 agent…", target: nil, action: nil)
     static let agentConfirmChoices: [(String, String)] = [("production", "仅红色标记的主机需要确认"), ("all", "所有写入与命令都需要确认"), ("never", "不需要确认")]
     private let serverLoad = NSButton(checkboxWithTitle: "显示服务器负载（CPU、内存、网速、磁盘）", target: nil, action: nil)
     private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
@@ -114,6 +115,8 @@ final class PreferencesWindowController: NSWindowController {
         for (_, title) in Self.agentConfirmChoices { agentConfirm.addItem(withTitle: title) }
         agentEnabled.toolTip = "在 carTerm 本地标签里启动的程序（例如 Claude Code，经 MCP：CarTerm --mcp）可以通过已建立的连接在远程主机上执行命令、读写文件，并打开标签页或文件。"
         for c in [fontPopup, themePopup, optionPopup, pastePopup, agentConfirm] as [NSControl] { c.target = self; c.action = #selector(changed) }
+        agentSetup.target = self; agentSetup.action = #selector(showAgentSetup)
+        agentSetup.toolTip = "把 carTerm 添加到 Claude Code、Codex 等 agent"
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
         for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled] { b.target = self; b.action = #selector(changed) }
@@ -134,6 +137,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: "编辑器："), editorConveniences],
             [NSTextField(labelWithString: "本地程序："), agentEnabled],
             [NSGridCell.emptyContentView, agentConfirm],
+            [NSGridCell.emptyContentView, agentSetup],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 10
@@ -171,6 +175,8 @@ final class PreferencesWindowController: NSWindowController {
 
     @objc private func sizeFieldChanged() { sizeStepper.doubleValue = sizeField.doubleValue; changed() }
     @objc private func stepperChanged() { sizeField.doubleValue = sizeStepper.doubleValue; changed() }
+
+    @objc private func showAgentSetup() { AgentSetupWindowController.show() }
 
     @objc private func changed() {
         var p = AppContext.shared.settings.preferences

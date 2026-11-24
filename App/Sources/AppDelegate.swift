@@ -90,6 +90,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "agentSetup" {
+            // Opens settings and the agent setup window and logs their frames (for
+            // screencapture -R). Read-only: runs `claude mcp get` at most.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated {
+                    self.showPreferences(nil)
+                    AgentSetupWindowController.show()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        MainActor.assumeIsolated {
+                            for w in NSApp.windows where w.isVisible {
+                                appLog.info("SELFTEST window \(w.title, privacy: .public) frame \(NSStringFromRect(w.frame), privacy: .public)")
+                            }
+                            // Layout check only: cacheDisplay can hide stale layers.
+                            if let shot = UserDefaults.standard.string(forKey: "selfTestShot"),
+                               let view = NSApp.windows.first(where: { $0.title == "接入 agent" })?.contentView?.superview {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                                    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+                                    view.cacheDisplay(in: view.bounds, to: rep)
+                                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot))
+                                    appLog.info("SELFTEST agentSetup shot written")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "collapse" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestCollapse() } }
