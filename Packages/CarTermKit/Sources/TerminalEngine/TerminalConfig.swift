@@ -184,8 +184,10 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         id: "carterm-dark", name: "carTerm 深色", isDark: true,
         background: "#09090b", foreground: "#e4e4e7", cursor: "#facc15",
         selectionBackground: "#701a75", selectionForeground: "#fafafa",
-        palette: ["#3f3f46", "#f87171", "#4ade80", "#facc15", "#60a5fa", "#e879f9", "#22d3ee", "#d4d4d8",
-                  "#71717a", "#fca5a5", "#86efac", "#fde047", "#93c5fd", "#f0abfc", "#67e8f9", "#fafafa"],
+        // Normal colours Tailwind 500, bright 400: saturated enough to tell apart at a glance
+        // (the 400/300 pair read as pastel, author 2026-11-25), all ≥ 5:1 on the background.
+        palette: ["#3f3f46", "#ef4444", "#22c55e", "#eab308", "#3b82f6", "#d946ef", "#06b6d4", "#d4d4d8",
+                  "#71717a", "#f87171", "#4ade80", "#facc15", "#60a5fa", "#e879f9", "#22d3ee", "#fafafa"],
         ui: UI(panel: "#111113", chrome: "#18181b", separator: "#030304", hover: "#1f1f23",
                selection: "#3b1240", text: "#e4e4e7", secondaryText: "#a1a1aa",
                accent: "#facc15", accent2: "#e879f9"))

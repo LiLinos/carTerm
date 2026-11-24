@@ -384,11 +384,21 @@ final class HostCell: NSTableCellView {
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
         name.stringValue = alias
-        detail.stringValue = summary
         toolTip = summary.isEmpty ? alias : "\(alias)\n\(summary)"
         let p = Palette.current
         name.textColor = p.text
-        detail.textColor = p.secondaryText
+        // `user@host:port` like a shell prompt: the user in the theme's green.
+        // An attributed value replaces the field's own truncation and alignment: set them here.
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingHead
+        para.alignment = .right
+        let d = NSMutableAttributedString(string: summary, attributes: [.font: Fonts.uiSmall, .foregroundColor: p.secondaryText,
+                                                                         .paragraphStyle: para])
+        if symbol != "laptopcomputer", let at = summary.firstIndex(of: "@") {
+            let r = NSRange(summary.startIndex..<at, in: summary)
+            d.addAttribute(.foregroundColor, value: p.ansi[2].withAlphaComponent(0.9), range: r)
+        }
+        detail.attributedStringValue = d
         icon.contentTintColor = color ?? p.secondaryText
     }
 }

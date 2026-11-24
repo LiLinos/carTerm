@@ -218,24 +218,37 @@ public struct ServerLoad: Equatable, Sendable {
         return i == 0 ? "\(Int(v))B" : (v < 10 ? String(format: "%.1f%@", v, units[i]) : String(format: "%.0f%@", v, units[i]))
     }
 
+    /// How full a resource is, for colouring: under 60 %, 60–90 %, above 90 %.
+    public enum Level: Int, Sendable { case normal, busy, hot }
+
+    public static func level(_ percent: Double) -> Level { percent > 90 ? .hot : percent >= 60 ? .busy : .normal }
+
+    /// One status-bar item: `key` is cpu, mem, net or disk; `label` and `value` are drawn
+    /// separately so the value can carry its level's colour.
+    public struct Segment: Equatable, Sendable {
+        public let key: String
+        public let label: String
+        public let value: String
+        public let level: Level?
+    }
+
+    public var segments: [Segment] {
+        var out: [Segment] = []
+        if let c = cpuPercent { out.append(.init(key: "cpu", label: "CPU ", value: String(format: "%.0f%%", c), level: Self.level(c))) }
+        if sample.memTotal > 0 {
+            out.append(.init(key: "mem", label: "内存 ", value: "\(Self.gb(Double(memUsed)))/\(Self.gb(Double(sample.memTotal)))G",
+                             level: Self.level(memPercent)))
+        }
+        if let r = rxRate, let t = txRate { out.append(.init(key: "net", label: "", value: "↓\(Self.size(r))/s ↑\(Self.size(t))/s", level: nil)) }
+        if let d = sample.diskUsedPercent { out.append(.init(key: "disk", label: "磁盘 ", value: "\(d)%", level: Self.level(Double(d)))) }
+        return out
+    }
+
     /// `CPU 12%  内存 0.6/3.8G  ↓1.2M/s ↑30K/s  磁盘 16%`; items above 90% are listed in `hot`.
     public var summary: (text: String, hot: Set<String>) {
-        var parts: [String] = []
-        var hot = Set<String>()
-        if let c = cpuPercent {
-            parts.append(String(format: "CPU %.0f%%", c))
-            if c > 90 { hot.insert("cpu") }
-        }
-        if sample.memTotal > 0 {
-            parts.append("内存 \(Self.gb(Double(memUsed)))/\(Self.gb(Double(sample.memTotal)))G")
-            if memPercent > 90 { hot.insert("mem") }
-        }
-        if let r = rxRate, let t = txRate { parts.append("↓\(Self.size(r))/s ↑\(Self.size(t))/s") }
-        if let d = sample.diskUsedPercent {
-            parts.append("磁盘 \(d)%")
-            if d > 90 { hot.insert("disk") }
-        }
-        return (parts.joined(separator: "  "), hot)
+        let segs = segments
+        return (segs.map { $0.label + $0.value }.joined(separator: "  "),
+                Set(segs.filter { $0.level == .hot }.map(\.key)))
     }
 
     public var details: String {

@@ -20,6 +20,9 @@ struct Palette {
     let accent: NSColor
     /// Second accent (magenta in carTerm's themes): attention dots.
     let accent2: NSColor
+    /// The theme's 16 ANSI colours, for colouring the interface the way the terminal does
+    /// (file types, load levels; §4.4 主题).
+    let ansi: [NSColor]
 
     static private(set) var current = Palette(theme: .carTermDark)
     static private(set) var currentTheme = TerminalTheme.carTermDark
@@ -38,6 +41,9 @@ struct Palette {
         let fg = NSColor(hex: theme.foreground ?? "#ffffff") ?? .white
         isDark = theme.isDark
         terminalBackground = bg
+        let system: [NSColor] = [.black, .systemRed, .systemGreen, .systemYellow, .systemBlue, .systemPurple, .systemTeal, .white,
+                                 .systemGray, .systemRed, .systemGreen, .systemYellow, .systemBlue, .systemPurple, .systemTeal, .white]
+        ansi = theme.palette.count == 16 ? theme.palette.enumerated().map { NSColor(hex: $1) ?? system[$0] } : system
         if let ui = theme.ui {
             // carTerm's own themes give their interface colours directly (§4.4 主题).
             func c(_ h: String) -> NSColor { NSColor(hex: h) ?? bg }

@@ -1047,6 +1047,12 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
             cell.textField?.stringValue = n.name
             cell.imageView?.image = icon(for: n)
             cell.imageView?.contentTintColor = nil
+            // Coloured like `ls --color` (§6 文件树着色); dot files dimmed.
+            let kind = FileKind.classify(name: n.name, isDirectory: n.attrs.isDirectory, isSymlink: n.attrs.isSymlink,
+                                         linkResolved: n.linkTarget != nil, permissions: n.attrs.permissions)
+            var color = kind.ansiIndex.map { p.ansi[$0] } ?? p.text
+            if FileKind.isHidden(n.name) { color = color.withAlphaComponent(0.6) }
+            cell.textField?.textColor = color
             cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? "（符号链接）" : "")"
         case "size":
             cell.textField?.stringValue = n.isDirectory ? "—" : Self.sizeFormatter.string(fromByteCount: Int64(n.attrs.size ?? 0))

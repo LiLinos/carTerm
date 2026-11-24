@@ -654,18 +654,25 @@ final class StatusBarView: SolidView {
         right.isHidden = text.isEmpty
     }
 
-    /// `nil` hides the load segment. Items over 90 % are orange.
+    /// `nil` hides the load segment.
     func updateLoad(_ l: ServerLoad?) {
         guard let l else { load.isHidden = true; load.stringValue = ""; return }
-        let (text, hot) = l.summary
+        let text = l.summary.text
         let p = Palette.current
-        let s = NSMutableAttributedString(string: text, attributes: [.font: Fonts.monoDigits, .foregroundColor: hostTag == nil ? p.secondaryText : p.text])
-        for (key, prefix) in [("cpu", "CPU"), ("mem", "内存"), ("disk", "磁盘")] where hot.contains(key) {
-            let r = (text as NSString).range(of: prefix)
-            guard r.location != NSNotFound else { continue }
-            let end = (text as NSString).range(of: "  ", options: [], range: NSRange(location: r.location, length: (text as NSString).length - r.location))
-            let len = (end.location == NSNotFound ? (text as NSString).length : end.location) - r.location
-            s.addAttribute(.foregroundColor, value: NSColor.systemOrange, range: NSRange(location: r.location, length: len))
+        // Labels dimmed, values in the theme's ANSI colours: green / yellow / red by level,
+        // network rates cyan (§5.8).
+        let label: NSColor = hostTag == nil ? p.secondaryText : p.text
+        let s = NSMutableAttributedString()
+        for (i, seg) in l.segments.enumerated() {
+            if i > 0 { s.append(NSAttributedString(string: "  ", attributes: [.font: Fonts.monoDigits])) }
+            s.append(NSAttributedString(string: seg.label, attributes: [.font: Fonts.monoDigits, .foregroundColor: label]))
+            let value: NSColor = switch seg.level {
+            case .normal?: p.ansi[2]
+            case .busy?: p.ansi[3]
+            case .hot?: p.ansi[1]
+            case nil: p.ansi[6]
+            }
+            s.append(NSAttributedString(string: seg.value, attributes: [.font: Fonts.monoDigits, .foregroundColor: value]))
         }
         load.attributedStringValue = s
         load.toolTip = l.details
@@ -690,6 +697,7 @@ final class StatusBarView: SolidView {
     /// "⇄ 2" with the forwards in the tooltip; 0 hides it.
     func updateForwards(_ running: [String]) {
         forwards.stringValue = running.isEmpty ? "" : "⇄ \(running.count)"
+        forwards.textColor = Palette.current.ansi[4]
         forwards.toolTip = running.isEmpty ? nil : "正在运行的端口转发：\n" + running.joined(separator: "\n")
         forwards.isHidden = running.isEmpty
     }

@@ -108,3 +108,12 @@ import Testing
         #expect(ServerLoad.size(1.2 * 1_048_576) == "1.2M")
     }
 }
+
+@Suite struct ServerLoadLevelTests {
+    @Test func levels() {
+        #expect(ServerLoad.level(12) == .normal)
+        #expect(ServerLoad.level(60) == .busy)
+        #expect(ServerLoad.level(90) == .busy)
+        #expect(ServerLoad.level(90.5) == .hot)
+    }
+}
