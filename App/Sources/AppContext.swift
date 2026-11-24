@@ -109,7 +109,29 @@ final class AppContext {
         Palette.update(theme: theme)
     }
 
+    /// ~/.ssh/config aliases, then connections saved in carTerm (§5.10).
     func hostAliases() -> [String] {
-        SSHConfigHostLister().hosts()
+        let config = configAliases()
+        return config + settings.savedHosts.map(\.name).filter { !config.contains($0) }
+    }
+
+    func configAliases() -> [String] { SSHConfigHostLister().hosts() }
+
+    /// Unsaved connections opened this run (quick connect, or the dialog with "保存" off),
+    /// so reconnects and the agent can resolve them by name.
+    private var transientHosts: [String: SavedHost] = [:]
+
+    func rememberTransient(_ h: SavedHost) { transientHosts[h.name] = h }
+
+    /// The saved or transient connection called `name`, if any.
+    func savedHost(named name: String) -> SavedHost? {
+        settings.savedHosts.first { $0.name == name } ?? transientHosts[name]
+    }
+
+    /// The ssh target for a session-list name: a saved connection with its options, or a
+    /// ~/.ssh/config alias / plain `user@host`.
+    func target(for name: String) -> SSHTarget? {
+        if let h = savedHost(named: name) { return try? h.target() }
+        return try? SSHTarget(name)
     }
 }

@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let connectArg = UserDefaults.standard.string(forKey: "connect")
         openWindow(withLocalTab: connectArg == nil)
         // `open -a CarTerm --args -connect <alias>` connects the first window right away.
-        if let alias = connectArg, let t = try? SSHTarget(alias) {
+        if let alias = connectArg, let t = AppContext.shared.target(for: alias) {
             windows.last?.connect(to: t)
 
             #if DEBUG

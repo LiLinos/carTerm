@@ -448,6 +448,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func focusSessions(_ sender: Any?) { showSessions() }
 
+    /// 会话 ▸ 新建连接… (§5.10). The dialog is a sheet on this window; the panel need not
+    /// be visible.
+    @objc func newConnection(_ sender: Any?) { sessions.newConnection() }
+
     @objc func toggleBottomDock(_ sender: Any?) { center.toggleDock() }
     @objc func previousCommand(_ sender: Any?) { center.active?.runBinding("jump_to_prompt:-1") }
     @objc func nextCommand(_ sender: Any?) { center.active?.runBinding("jump_to_prompt:1") }

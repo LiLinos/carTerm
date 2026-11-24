@@ -31,6 +31,8 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .option]
         shell.addItem(.separator())
         shell.addItem(withTitle: "连接到主机…", action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
+        shell.addItem(withTitle: "新建连接…", action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "o")
+            .keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(withTitle: "重新连接", action: #selector(MainWindowController.reconnect(_:)), keyEquivalent: "r")
             .keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(withTitle: "会话设置…", action: #selector(MainWindowController.editSessionSettings(_:)), keyEquivalent: "")

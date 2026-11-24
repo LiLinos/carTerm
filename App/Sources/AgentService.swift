@@ -97,7 +97,7 @@ final class AgentService {
     /// refused, so a typo does not open a failing tab in front of the user.
     private func target(_ a: JSONValue) throws -> SSHTarget {
         let alias = try string(a, "host")
-        guard let t = try? SSHTarget(alias) else { throw ToolError("Not a valid host: \(alias)") }
+        guard let t = AppContext.shared.target(for: alias) else { throw ToolError("Not a valid host: \(alias)") }
         let open = (NSApp.delegate as? AppDelegate)?.allSessions.contains { $0.target == t } ?? false
         guard open || AppContext.shared.hostAliases().contains(alias) else {
             throw ToolError("Unknown host \(alias); use list_hosts to see the hosts carTerm knows.")
@@ -198,7 +198,7 @@ final class AgentService {
         let registry = AppContext.shared.registry!
         var lines: [String] = []
         for alias in AppContext.shared.hostAliases() {
-            guard let t = try? SSHTarget(alias) else { continue }
+            guard let t = AppContext.shared.target(for: alias) else { continue }
             let connected = registry.isReady(t)
             var line = "\(alias)\t\(connected ? "connected" : "not connected")"
             if connected, let s = await registry.effectiveConfig(for: t)?.summary { line += "\t\(s)" }

@@ -2,8 +2,9 @@ import AppKit
 import SessionCore
 import SSHControl
 
-/// Right panel: hosts from ~/.ssh/config (technical-design.md §5.5). Double-click or Return
-/// opens a tab; typing filters; the filter field also accepts an ad-hoc `user@host`.
+/// Right panel: hosts from ~/.ssh/config (technical-design.md §5.5) and connections saved in
+/// carTerm (§5.10). Double-click or Return opens a tab; typing filters; Return on text with
+/// `@` (user@host:port, an ssh command line) connects without saving.
 @MainActor
 final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     var onConnect: ((SSHTarget) -> Void)?
@@ -23,11 +24,12 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let v = SolidView()
         v.color = { $0.panel }
         let header = PanelHeader(title: "会话", buttons: [
+            PanelHeader.iconButton("plus", "新建连接…", target: self, action: #selector(newConnectionTapped)),
             PanelHeader.iconButton("gearshape", "会话设置…", target: self, action: #selector(menuSettings)),
             PanelHeader.iconButton("arrow.clockwise", "重新读取 ~/.ssh/config", target: self, action: #selector(reloadTapped)),
         ])
 
-        filter.placeholderString = "过滤，或输入 user@host"
+        filter.placeholderString = "过滤，或输入 user@host:port 回车连接"
         filter.controlSize = .small
         filter.font = Fonts.ui
         filter.delegate = self
@@ -48,6 +50,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let menu = NSMenu()
         menu.addItem(withTitle: "连接（新标签页）", action: #selector(menuConnect), keyEquivalent: "").target = self
         menu.addItem(withTitle: "会话设置…", action: #selector(menuSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "编辑连接…", action: #selector(menuEdit), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "删除连接…", action: #selector(menuDelete), keyEquivalent: "").target = self
         let colors = NSMenu()
         let none = colors.addItem(withTitle: "无", action: #selector(menuColor(_:)), keyEquivalent: "")
         none.target = self
@@ -98,6 +102,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         observers.append(NotificationCenter.default.addObserver(
             forName: SettingsStore.hostSettingsDidChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: SettingsStore.savedHostsDidChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.summaries = [:]; self?.reload() } })
     }
 
     func reload() {
@@ -110,7 +117,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private func loadSummaries() {
         let registry = AppContext.shared.registry!
         for alias in allHosts where summaries[alias] == nil {
-            guard let t = try? SSHTarget(alias) else { continue }
+            guard let t = AppContext.shared.target(for: alias) else { continue }
             summaries[alias] = ""
             Task { [weak self] in
                 let s = await registry.effectiveConfig(for: t)?.summary ?? ""
@@ -149,7 +156,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     private func connect(_ alias: String) {
         if alias == Self.localRow { onOpenLocal?(); return }
-        do { onConnect?(try SSHTarget(alias)) } catch { NSSound.beep() }
+        if let t = AppContext.shared.target(for: alias) { onConnect?(t) } else { NSSound.beep() }
     }
 
     // MARK: Keyboard: Return connects, typing filters, Esc clears
@@ -192,7 +199,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         if shown[row] == Self.localRow {
             cell.configure(alias: "本机", summary: Host.current().localizedName ?? "", symbol: "laptopcomputer")
         } else {
+            let saved = AppContext.shared.settings.savedHosts.contains { $0.name == shown[row] }
             cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "",
+                           symbol: saved ? "server.rack" : "terminal",
                            color: AppContext.shared.settings.hostSettings(for: shown[row]).color?.nsColor)
         }
         return cell
@@ -214,7 +223,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             if let a = selectedAlias ?? shown.first, !q.contains("@") {
                 connect(a)
             } else if !q.isEmpty {
-                connect(q) // ad-hoc user@host, validated by SSHTarget
+                quickConnect(q)
             }
             return true
         case #selector(NSResponder.moveDown(_:)):
@@ -245,6 +254,56 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     // MARK: Menu
 
     @objc private func reloadTapped() { summaries = [:]; reload() }
+
+    // MARK: Connections created in carTerm (§5.10)
+
+    private func isSaved(_ name: String) -> Bool {
+        AppContext.shared.settings.savedHosts.contains { $0.name == name }
+    }
+
+    /// `user@host[:port]` or a pasted ssh command: connect now, without saving. Anything the
+    /// parser or validation rejects opens the dialog prefilled instead.
+    private func quickConnect(_ text: String) {
+        guard let h = QuickConnect.parse(text)?.normalized, (try? h.validate()) != nil,
+              !AppContext.shared.configAliases().contains(h.name) else {
+            newConnection(prefill: QuickConnect.parse(text))
+            return
+        }
+        if !isSaved(h.name) { AppContext.shared.rememberTransient(h) }
+        filter.stringValue = ""
+        applyFilter()
+        connect(h.name)
+    }
+
+    @objc private func newConnectionTapped() { newConnection() }
+
+    func newConnection() { newConnection(prefill: nil) }
+
+    private func newConnection(prefill: SavedHost?) {
+        guard let window = view.window else { return }
+        ConnectionSheet.present(in: window, prefill: prefill) { [weak self] h, connect in
+            if connect { self?.connect(h.name) }
+        }
+    }
+
+    @objc private func menuEdit() {
+        guard let a = selectedAlias, let h = AppContext.shared.settings.savedHosts.first(where: { $0.name == a }),
+              let window = view.window else { return }
+        ConnectionSheet.present(in: window, editing: h) { _, _ in }
+    }
+
+    @objc private func menuDelete() {
+        guard let a = selectedAlias, isSaved(a), let window = view.window else { return }
+        let alert = NSAlert()
+        alert.messageText = "删除连接“\(a)”？"
+        alert.informativeText = "它的颜色标记、会话设置、端口转发和收藏目录也会一并删除。已打开的标签页不受影响。"
+        alert.addButton(withTitle: "删除").hasDestructiveAction = true
+        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { resp in
+            guard resp == .alertFirstButtonReturn else { return }
+            AppContext.shared.settings.removeHost(named: a)
+        }
+    }
     @objc private func menuConnect() { if let a = selectedAlias { connect(a) } }
     @objc private func menuSettings() { if let a = selectedAlias, a != Self.localRow { onEditSettings?(a) } }
     /// Sets the clicked host's colour tag (representedObject nil = none).
@@ -257,6 +316,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(menuEdit) || item.action == #selector(menuDelete) {
+            return selectedAlias.map(isSaved) ?? false
+        }
         guard item.action == #selector(menuColor(_:)) else { return true }
         guard let a = selectedAlias, a != Self.localRow else { item.state = .off; return false }
         let current = AppContext.shared.settings.hostSettings(for: a).color?.rawValue
