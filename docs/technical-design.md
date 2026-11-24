@@ -746,11 +746,11 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 ```
 agent（本地标签里的 Claude Code 等）
   └─ MCP（stdio）── CarTerm --mcp（同一可执行文件，不建界面）
-                       └─ Unix socket ~/.carterm/agent.sock（令牌）── 运行中的 carTerm
+                       └─ Unix socket ~/.carterm/agent-<pid>.sock（令牌）── 运行中的 carTerm
                                                                          └─ 已有 ControlMaster / SFTP ── 远程主机
 ```
 
-- carTerm 启动时在 `~/.carterm/`（0700）下建 `agent.sock`（0600），生成本次运行的随机令牌。
+- carTerm 启动时在 `~/.carterm/`（0700）下建 `agent-<pid>.sock`（0600；同时运行多个 carTerm 时互不干扰，启动时清掉进程已不存在的旧 socket），生成本次运行的随机令牌。
 - carTerm 开的本地终端（标签页与底部本地 Shell）注入 `CARTERM_AGENT_SOCKET`、`CARTERM_AGENT_TOKEN`。只有从 carTerm 本地标签启动的 agent 拿得到令牌；其他程序即使同一用户也无法调用。
 - MCP 服务端就是 app 本身以 `--mcp` 参数启动：读写 stdio 上的 JSON-RPC 2.0（MCP），把工具调用转发给 socket（每次调用一行 JSON 请求、一行 JSON 回复）。注册命令：`claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp`。
 - 环境变量缺失、socket 连不上时，工具返回明确的错误（“请在 carTerm 的本地标签里启动 agent”）。
@@ -789,6 +789,18 @@ agent（本地标签里的 Claude Code 等）
 
 - `run_command` 只适合非交互命令；需要交互时，agent 用 `open_terminal` 打开标签页交给作者。
 - 每次文件操作都是一次网络往返，大范围搜索应在远程执行 `rg` / `grep`，而不是逐个读文件。
+
+### 14.6 接入设置（2026-11-24 作者同意）
+
+每种 agent 需要用户自己添加一次：carTerm 不擅自修改别的软件的配置。设置里“本地程序”一栏的“接入 agent…”打开一个窗口，降低这一步的门槛：
+
+- **路径**：命令里的可执行文件取当前运行的 carTerm 的实际路径（`Bundle.main.executablePath`），不假定装在 `/Applications`。
+- **Claude Code**：显示 `claude mcp add -s user carterm -- <路径> --mcp`（用户级，所有目录可用；不加 `-s user` 时只对执行命令的目录生效），可复制。
+  - 找得到 `claude` 时（`~/.local/bin`、`~/.claude/local`、`/opt/homebrew/bin`、`/usr/local/bin`，再退到登录 shell 的 `command -v claude`），用 `claude mcp get carterm` 显示状态：未添加 / 已添加（用户级）/ 已添加但指向另一个路径。
+  - “添加到 Claude Code”“移除”按钮：点按后先显示将执行的命令，确认后才执行；路径不同时“更新”为先移除再添加。只操作用户级的 `carterm`，不动其他项目里的本地注册。
+- **Codex**：`codex mcp add` 无法设置要转发的环境变量，而 Codex 默认不把 shell 环境传给 stdio MCP 服务，只转发 `env_vars` 里列出的变量。因此只给出 `~/.codex/config.toml` 的配置片段（`command`、`args`、`env_vars = ["CARTERM_AGENT_SOCKET", "CARTERM_AGENT_TOKEN"]`）供复制。
+- **Gemini CLI**（未实测）：给出 `~/.gemini/settings.json` 的 `mcpServers` 片段，`env` 中显式写 `"$CARTERM_AGENT_SOCKET"`、`"$CARTERM_AGENT_TOKEN"`（显式声明的变量不受其环境变量过滤影响）。
+- **其他 agent**：说明命令（`<路径> --mcp`，stdio）和必须传入的两个环境变量。
 
 ---
 

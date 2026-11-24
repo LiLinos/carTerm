@@ -17,11 +17,14 @@ public enum TimedProcess {
         var string: String { lock.withLock { String(decoding: data, as: UTF8.self) } }
     }
 
-    public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) async -> Result {
+    public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
+                           environment: [String: String]? = nil, currentDirectory: String? = nil) async -> Result {
         await withCheckedContinuation { cont in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: executable)
             p.arguments = arguments
+            if let environment { p.environment = environment }
+            if let currentDirectory { p.currentDirectoryURL = URL(fileURLWithPath: currentDirectory) }
             p.standardInput = FileHandle.nullDevice
             let out = Pipe(), err = Pipe()
             p.standardOutput = out
