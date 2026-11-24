@@ -45,3 +45,4 @@ M6 AI 远程开发（技术方案 §14）。M0–M4 已完成；M5 第二档功�
 - `make dist`：打包 `build/dist/carTerm-<版本>.dmg` 与 `.sha256`（`VERSION=` 覆盖版本号）。推送 `v*` tag 时 `.github/workflows/release.yml` 在 GitHub 上做同样的事并发布 Release；推送由作者操作。
 - `make logs`：实时查看 app 日志（subsystem `dev.carterm.CarTerm`）。zsh 里 `log` 可能被同名函数遮蔽，命令行请用 `/usr/bin/log`。
 - 启动参数 `-connect <别名>`：启动后直接连接该主机。
+- `CarTerm --mcp`：MCP 服务端（stdio），只在 carTerm 本地标签里启动的程序可用（技术方案 §14）。

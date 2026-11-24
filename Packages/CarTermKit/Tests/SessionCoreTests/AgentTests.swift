@@ -128,3 +128,21 @@ import Testing
         #expect(AgentWire.Reply(badJSON)?.ok == false)
     }
 }
+
+@Suite struct TimedProcessTests {
+    @Test func collectsBothStreamsAndStatus() async {
+        let r = await TimedProcess.run("/bin/sh", ["-c", "echo out; echo err >&2; exit 3"], timeout: 10)
+        #expect(r.status == 3 && r.stdout == "out\n" && r.stderr == "err\n" && !r.timedOut)
+    }
+
+    @Test func largeOutputDoesNotDeadlock() async {
+        let r = await TimedProcess.run("/bin/sh", ["-c", "head -c 3000000 /dev/zero | tr '\\0' x; echo; seq 1 50000 >&2"], timeout: 20)
+        #expect(r.stdout.utf8.count == 3_000_001 && r.stderr.hasSuffix("50000\n"))
+    }
+
+    @Test func stopsAtTheDeadline() async {
+        let start = Date()
+        let r = await TimedProcess.run("/bin/sleep", ["30"], timeout: 1)
+        #expect(r.timedOut && Date().timeIntervalSince(start) < 5)
+    }
+}

@@ -117,3 +117,31 @@ public final class MCPServer {
         ["jsonrpc": "2.0", "id": id, "error": ["code": .number(Double(code)), "message": .string(message)]]
     }
 }
+
+/// `CarTerm --mcp`: MCP over stdin/stdout, each tool call forwarded to the running app
+/// through the socket named in the environment of a carTerm local terminal (§14.1).
+public enum MCPStdio {
+    public static func run(version: String, environment: [String: String] = ProcessInfo.processInfo.environment) {
+        let server = MCPServer(version: version) { tool, args in
+            forward(tool, args, environment: environment)
+        }
+        while let line = readLine(strippingNewline: true) {
+            guard !line.isEmpty, let out = server.handle(line) else { continue }
+            FileHandle.standardOutput.write(Data((out + "\n").utf8))
+        }
+    }
+
+    static func forward(_ tool: String, _ args: JSONValue, environment: [String: String]) -> AgentWire.Reply {
+        guard let path = environment[AgentWire.socketVariable], let token = environment[AgentWire.tokenVariable] else {
+            return .error("carTerm's tools work only for programs started in a carTerm local terminal tab "
+                + "(\(AgentWire.socketVariable) is not set). Start the agent from a local tab in carTerm.")
+        }
+        do {
+            let reply = try AgentSocket.send(path: path, line: AgentWire.request(token: token, tool: tool, args: args).line,
+                                             timeout: 900)
+            return JSONValue.parse(reply).flatMap(AgentWire.Reply.init) ?? .error("carTerm sent an unreadable reply")
+        } catch {
+            return .error("Cannot reach carTerm (\(error)). Is it still running?")
+        }
+    }
+}

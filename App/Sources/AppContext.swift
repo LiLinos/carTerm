@@ -52,6 +52,7 @@ final class AppContext {
             if p.themeID == "default" { p.themeID = TerminalTheme.automaticID; settings.preferences = p }
         }
         Palette.update(theme: currentTheme(settings.preferences))
+        AgentService.shared.start()
         // The automatic theme follows macOS dark / light.
         appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { _, _ in
             DispatchQueue.main.async {
@@ -79,6 +80,7 @@ final class AppContext {
     func updatePreferences(_ p: AppPreferences) {
         settings.preferences = p
         registry.separateTransferConnection = p.separateTransferConnection
+        if p.agentEnabled { AgentService.shared.start() } else { AgentService.shared.stop() }
         TerminalEngine.shared.apply(config: terminalConfig(p))
         Palette.update(theme: currentTheme(p))
     }

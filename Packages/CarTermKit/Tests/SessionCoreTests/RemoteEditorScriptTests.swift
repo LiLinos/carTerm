@@ -46,10 +46,10 @@ import Testing
     }
 
     @discardableResult
-    func run(_ e: Env, shell: String, editor: String?, path: String) throws -> Int32 {
+    func run(_ e: Env, shell: String, editor: String?, path: String, readOnly: Bool = false, conveniences: Bool = true) throws -> Int32 {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: shell)
-        p.arguments = ["-c", RemoteEditor.command(for: path)]
+        p.arguments = ["-c", RemoteEditor.command(for: path, conveniences: conveniences, readOnly: readOnly)]
         var env = ["HOME": e.home.path, "PATH": e.bin.path + ":/usr/bin:/bin", "SHELL": shell,
                    "OUT": e.out.path, "TMPDIR": e.tmp.path, "TERM": "xterm-256color"]
         if let editor { env["EDITOR"] = editor }
@@ -91,6 +91,18 @@ import Testing
         try FileManager.default.copyItem(at: e.bin.appendingPathComponent("vim"), to: spaced)
         try run(e, shell: "/bin/zsh", editor: spaced.path, path: "/x")
         #expect(lines(e.out.appendingPathComponent("vim.args")) == ["--cmd", RemoteEditor.vimSettings, "--", "/x"])
+    }
+
+    @Test func readOnlyAddsTheViewFlag() throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        try run(e, shell: "/bin/zsh", editor: "vim", path: "/x", readOnly: true)
+        #expect(lines(e.out.appendingPathComponent("vim.args")) == ["--cmd", RemoteEditor.vimSettings, "-R", "--", "/x"])
+        try run(e, shell: "/bin/zsh", editor: "vim", path: "/y", readOnly: true, conveniences: false)
+        #expect(lines(e.out.appendingPathComponent("vim.args")) == ["-R", "--", "/y"])
+        try run(e, shell: "/bin/bash", editor: "nano", path: "/z", readOnly: true)
+        let nano = lines(e.out.appendingPathComponent("nano.args"))
+        #expect(nano.first?.hasPrefix("--rcfile=") == true && nano.dropFirst() == ["-v", "--", "/z"])
     }
 
     @Test func viThatIsNotVimIsLeftAlone() throws {

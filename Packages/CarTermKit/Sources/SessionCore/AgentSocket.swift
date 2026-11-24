@@ -103,14 +103,15 @@ public final class AgentSocketServer: @unchecked Sendable {
         let s = socket(AF_UNIX, SOCK_STREAM, 0)
         guard s >= 0 else { throw AgentSocket.Failure.io("socket() failed") }
         var addr = try AgentSocket.address(path)
-        // Created 0600 from the start: no window where another user could connect.
-        let old = umask(0o177)
+        // The socket lives in a 0700 directory (~/.carterm, or the per-user temp dir), so no
+        // other user can reach it even before the chmod. umask is not touched: it is
+        // process-wide and briefly broke other threads' file creation (seen in tests).
         let b = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        umask(old)
-        guard b == 0, listen(s, 16) == 0 else { close(s); throw AgentSocket.Failure.io("bind/listen failed (\(errno))") }
+        guard b == 0 else { close(s); throw AgentSocket.Failure.io("bind failed (\(errno))") }
         chmod(path, 0o600)
+        guard listen(s, 16) == 0 else { close(s); throw AgentSocket.Failure.io("listen failed (\(errno))") }
         fd = s
         let thread = Thread { [weak self] in self?.acceptLoop(s) }
         thread.name = "carterm agent socket"

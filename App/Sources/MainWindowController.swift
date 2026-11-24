@@ -256,6 +256,31 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     var sessionControllers: [SessionViewController] { center.sessions }
+    var activeSession: SessionViewController? { center.active }
+
+    // MARK: For programs in local terminals (technical-design.md §14)
+
+    /// A tab on `target` (nil: this Mac) optionally running `command`, brought to the front.
+    func openTab(_ target: SSHTarget?, command: String?, title: String?) {
+        center.openTab(target, remoteCommand: command, title: title)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func select(_ s: SessionViewController) {
+        center.select(s.id)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Shows `path` on `target` in the files panel: brings one of the host's tabs forward
+    /// (opening one if needed) and opens the directory there.
+    func reveal(_ target: SSHTarget, path: String, isDirectory: Bool) async {
+        if let s = center.sessions.first(where: { $0.target == target }) { center.select(s.id) } else { center.openTab(target) }
+        if files.view.isHidden { toggleFilesPanel(nil) }
+        window?.makeKeyAndOrderFront(nil)
+        // The panel binds to the host's SFTP service when its tab becomes active.
+        for _ in 0..<100 where files.service?.target != target { try? await Task.sleep(for: .milliseconds(50)) }
+        await files.reveal(path, isDirectory: isDirectory)
+    }
 
     /// The active host's shell history over SFTP (bash, then zsh).
     private func loadHistory() async -> Result<[String], Error> {

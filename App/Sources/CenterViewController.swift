@@ -28,6 +28,7 @@ final class CenterViewController: NSViewController {
     }()
     private var transferObserver: NSObjectProtocol?
     private var hostObserver: NSObjectProtocol?
+    private var backgroundObserver: NSObjectProtocol?
     /// Dock height when the current divider drag began (restored if the drag collapses it).
     private var heightAtDragStart: CGFloat?
 
@@ -125,8 +126,22 @@ final class CenterViewController: NSViewController {
         hostObserver = NotificationCenter.default.addObserver(
             forName: SettingsStore.hostSettingsDidChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: BackgroundCommands.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
+        status.background.target = self
+        status.background.action = #selector(showBackgroundHistory(_:))
         refresh()
         dock.dockVisibilityChanged(!dock.view.isHidden)
+    }
+
+    /// Recent background work (all hosts), anchored at the status bar.
+    @objc func showBackgroundHistory(_ sender: Any?) {
+        let p = NSPopover()
+        p.behavior = .transient
+        p.contentViewController = BackgroundCommandsPopover()
+        let anchor: NSView = status.background.isHidden ? status : status.background
+        p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
     }
 
     // MARK: Dock
@@ -266,7 +281,8 @@ final class CenterViewController: NSViewController {
         emptyPage.isHidden = !sessions.isEmpty
         tabBar.update(items: sessions.map {
             .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.displayName, connected: $0.isConnected,
-                  color: AppContext.shared.hostColor($0.target)?.nsColor, attention: $0.needsAttention, progress: $0.progress)
+                  color: AppContext.shared.hostColor($0.target)?.nsColor, attention: $0.needsAttention,
+                  progress: $0.progress ?? ($0.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true ? .indeterminate : nil))
         }, selected: activeID)
         if let a = active {
             var left = a.isLocal ? "本机  ·  \(a.stateText)" : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
@@ -275,9 +291,11 @@ final class CenterViewController: NSViewController {
                 left += "  ·  上一条命令：\(code)，\(Self.duration(last.seconds))"
             }
             status.update(left: left, connected: a.isConnected, tag: AppContext.shared.hostColor(a.target)?.nsColor)
+            status.updateBackground(a.target.flatMap { BackgroundCommands.shared.current(host: $0.value) })
             onTitleChanged?(a.tabTitle)
         } else {
             status.update(left: "未连接", connected: nil, tag: nil)
+            status.updateBackground(nil)
             onTitleChanged?("carTerm")
         }
         updateTransferSummary()
@@ -372,6 +390,8 @@ final class StatusBarView: SolidView {
     /// Server load (§5.8) and running forwards (§5.7) of the active host.
     private let load = NSTextField(labelWithString: "")
     private let forwards = NSTextField(labelWithString: "")
+    /// Background work on the active host (§14.3); click for the recent list.
+    let background = NSButton(title: "", target: nil, action: nil)
     private var connected: Bool?
     private var layoutButtons: [NSButton] = []
     private var layoutState: [Bool] = [true, true, true, false]
@@ -411,7 +431,12 @@ final class StatusBarView: SolidView {
             l.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
         }
         right.setContentCompressionResistancePriority(.defaultLow - 2, for: .horizontal)
-        let trailing = NSStackView(views: [load, forwards, right])
+        background.isBordered = false
+        background.font = Fonts.uiSmall
+        background.isHidden = true
+        background.lineBreakMode = .byTruncatingMiddle
+        background.setContentCompressionResistancePriority(.defaultLow - 3, for: .horizontal)
+        let trailing = NSStackView(views: [background, load, forwards, right])
         trailing.spacing = 12
         trailing.detachesHiddenViews = true
         trailing.setHuggingPriority(.required, for: .horizontal)
@@ -469,6 +494,21 @@ final class StatusBarView: SolidView {
         load.attributedStringValue = s
         load.toolTip = l.details
         load.isHidden = text.isEmpty
+    }
+
+    func updateBackground(_ e: BackgroundCommands.Entry?) {
+        guard let e else { background.isHidden = true; return }
+        let what = e.text.count > 48 ? String(e.text.prefix(47)) + "…" : e.text
+        let state = e.running ? "执行中…" : e.timedOut ? "超时" : e.failed ? "退出 \(e.status ?? -1)" : "完成 \(BackgroundCommands.duration(e.seconds))"
+        let text = "后台 · \(e.kind == .command ? "" : e.kind.rawValue + " ")\(what) · \(state)"
+        let p = Palette.current
+        background.attributedTitle = NSAttributedString(string: text, attributes: [
+            .font: Fonts.uiSmall, .foregroundColor: e.failed && !e.running ? NSColor.systemRed : (hostTag == nil ? p.secondaryText : p.text)])
+        background.toolTip = "\(e.host)\(e.cwd.map { " · " + $0 } ?? "")\n\(e.text)\n点按查看最近的后台操作"
+        background.isHidden = false
+        #if DEBUG
+        appLog.info("status bar background: \(text, privacy: .public)")
+        #endif
     }
 
     /// "⇄ 2" with the forwards in the tooltip; 0 hides it.

@@ -70,6 +70,9 @@ final class PreferencesWindowController: NSWindowController {
     private let confirmClose = NSButton(checkboxWithTitle: "关闭仍在运行的会话前确认", target: nil, action: nil)
     private let openLocal = NSButton(checkboxWithTitle: "启动时打开本地终端", target: nil, action: nil)
     private let editorConveniences = NSButton(checkboxWithTitle: "打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）", target: nil, action: nil)
+    private let agentEnabled = NSButton(checkboxWithTitle: "允许本地终端中的程序通过 carTerm 操作远程主机", target: nil, action: nil)
+    private let agentConfirm = NSPopUpButton()
+    static let agentConfirmChoices: [(String, String)] = [("production", "仅红色标记的主机需要确认"), ("all", "所有写入与命令都需要确认"), ("never", "不需要确认")]
     private let serverLoad = NSButton(checkboxWithTitle: "显示服务器负载（CPU、内存、网速、磁盘）", target: nil, action: nil)
     private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
 
@@ -108,10 +111,12 @@ final class PreferencesWindowController: NSWindowController {
         for (_, title) in Self.pasteChoices { pastePopup.addItem(withTitle: title) }
         pastePopup.toolTip = "“可能直接执行时”：文本含换行、且当前程序没有开启 bracketed paste（换行会被当作回车直接执行）时询问。"
 
-        for c in [fontPopup, themePopup, optionPopup, pastePopup] as [NSControl] { c.target = self; c.action = #selector(changed) }
+        for (_, title) in Self.agentConfirmChoices { agentConfirm.addItem(withTitle: title) }
+        agentEnabled.toolTip = "在 carTerm 本地标签里启动的程序（例如 Claude Code，经 MCP：CarTerm --mcp）可以通过已建立的连接在远程主机上执行命令、读写文件，并打开标签页或文件。"
+        for c in [fontPopup, themePopup, optionPopup, pastePopup, agentConfirm] as [NSControl] { c.target = self; c.action = #selector(changed) }
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
-        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences] { b.target = self; b.action = #selector(changed) }
+        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "字体："), fontPopup],
@@ -127,6 +132,8 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: "传输："), separateTransfers],
             [NSTextField(labelWithString: "状态栏："), serverLoad],
             [NSTextField(labelWithString: "编辑器："), editorConveniences],
+            [NSTextField(labelWithString: "本地程序："), agentEnabled],
+            [NSGridCell.emptyContentView, agentConfirm],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 10
@@ -157,6 +164,8 @@ final class PreferencesWindowController: NSWindowController {
         openLocal.state = p.openLocalOnLaunch ? .on : .off
         serverLoad.state = p.showServerLoad ? .on : .off
         editorConveniences.state = p.editorConveniences ? .on : .off
+        agentEnabled.state = p.agentEnabled ? .on : .off
+        agentConfirm.selectItem(at: Self.agentConfirmChoices.firstIndex { $0.0 == p.agentConfirm } ?? 0)
         separateTransfers.state = p.separateTransferConnection ? .on : .off
     }
 
@@ -177,6 +186,8 @@ final class PreferencesWindowController: NSWindowController {
         p.openLocalOnLaunch = openLocal.state == .on
         p.showServerLoad = serverLoad.state == .on
         p.editorConveniences = editorConveniences.state == .on
+        p.agentEnabled = agentEnabled.state == .on
+        p.agentConfirm = Self.agentConfirmChoices[max(0, agentConfirm.indexOfSelectedItem)].0
         p.separateTransferConnection = separateTransfers.state == .on
         AppContext.shared.updatePreferences(p)
     }

@@ -1,0 +1,166 @@
+import AppKit
+import SSHControl
+
+/// Commands and file changes made through carTerm by programs in its local terminals
+/// (technical-design.md §14.3). Shown as the host's "后台" work: no separate page, no label
+/// naming who did it. Kept in memory only.
+@MainActor
+final class BackgroundCommands {
+    static let shared = BackgroundCommands()
+    static let didChange = Notification.Name("CarTermBackgroundCommandsDidChange")
+
+    enum Kind: String { case command = "命令", edit = "修改", write = "写入" }
+
+    struct Entry: Identifiable {
+        let id = UUID()
+        let host: String
+        let kind: Kind
+        /// The command line, or the file path.
+        let text: String
+        let cwd: String?
+        let started = Date()
+        var finished: Date?
+        /// nil while running; 0 = success.
+        var status: Int32?
+        var timedOut = false
+        /// Output (commands) or the changed lines (edits), capped.
+        var detail = ""
+
+        var running: Bool { finished == nil }
+        var failed: Bool { (status ?? 0) != 0 || timedOut }
+        var seconds: Double { (finished ?? Date()).timeIntervalSince(started) }
+    }
+
+    private(set) var entries: [Entry] = []
+    private let limit = 200
+
+    func begin(host: String, kind: Kind, text: String, cwd: String? = nil) -> UUID {
+        let e = Entry(host: host, kind: kind, text: text, cwd: cwd)
+        appLog.info("background \(kind.rawValue, privacy: .public) on \(host, privacy: .public): \(text, privacy: .public)")
+        entries.append(e)
+        if entries.count > limit { entries.removeFirst(entries.count - limit) }
+        notify()
+        return e.id
+    }
+
+    func finish(_ id: UUID, status: Int32, timedOut: Bool = false, detail: String) {
+        guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[i].finished = Date()
+        entries[i].status = status
+        entries[i].timedOut = timedOut
+        entries[i].detail = String(detail.prefix(16_384))
+        appLog.info("background done on \(self.entries[i].host, privacy: .public): status \(status)\(timedOut ? " (timed out)" : "")")
+        notify()
+        // Let the status bar fall back to idle a little later.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { MainActor.assumeIsolated { self.notify() } }
+    }
+
+    func isRunning(host: String) -> Bool { entries.contains { $0.host == host && $0.running } }
+
+    /// What the status bar shows for `host`: the running entry, or one that ended in the last
+    /// few seconds.
+    func current(host: String) -> Entry? {
+        if let r = entries.last(where: { $0.host == host && $0.running }) { return r }
+        guard let last = entries.last(where: { $0.host == host }), let f = last.finished,
+              Date().timeIntervalSince(f) < (last.failed ? 8 : 4) else { return nil }
+        return last
+    }
+
+    private func notify() { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+
+    static func duration(_ s: Double) -> String {
+        s < 1 ? String(format: "%.0f ms", s * 1000) : s < 60 ? String(format: "%.1f 秒", s) : String(format: "%d 分 %02d 秒", Int(s) / 60, Int(s) % 60)
+    }
+}
+
+/// The popover behind the status bar's "后台" segment: recent background work, newest
+/// first, with the selected entry's output below.
+@MainActor
+final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    private let table = NSTableView()
+    private let detail = NSTextView()
+    private var rows: [BackgroundCommands.Entry] = []
+    private var observer: NSObjectProtocol?
+
+    override func loadView() {
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 420))
+        for (id, title, w) in [("time", "时间", 64.0), ("host", "主机", 110), ("what", "内容", 300), ("result", "结果", 120)] {
+            let c = NSTableColumn(identifier: .init(id))
+            c.title = title
+            c.width = w
+            table.addTableColumn(c)
+        }
+        table.dataSource = self
+        table.delegate = self
+        table.rowHeight = 20
+        table.style = .plain
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        let top = NSScrollView()
+        top.documentView = table
+        top.hasVerticalScroller = true
+        detail.isEditable = false
+        detail.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        detail.textContainerInset = NSSize(width: 6, height: 6)
+        let bottom = NSScrollView()
+        bottom.documentView = detail
+        bottom.hasVerticalScroller = true
+        detail.autoresizingMask = [.width]
+        for s in [top, bottom] { s.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(s) }
+        NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo: v.topAnchor),
+            top.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            top.heightAnchor.constraint(equalToConstant: 200),
+            bottom.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 1),
+            bottom.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            bottom.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            bottom.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
+        view = v
+        observer = NotificationCenter.default.addObserver(forName: BackgroundCommands.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reload() }
+        }
+        reload()
+        if !rows.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
+    }
+
+    private func reload() {
+        let sel = table.selectedRow >= 0 && table.selectedRow < rows.count ? rows[table.selectedRow].id : nil
+        rows = BackgroundCommands.shared.entries.reversed()
+        table.reloadData()
+        if let sel, let i = rows.firstIndex(where: { $0.id == sel }) { table.selectRowIndexes([i], byExtendingSelection: false) }
+        showDetail()
+    }
+
+    private func showDetail() {
+        let r = table.selectedRow
+        guard r >= 0, r < rows.count else { detail.string = rows.isEmpty ? "还没有后台操作。" : ""; return }
+        let e = rows[r]
+        var head = "\(e.kind.rawValue) · \(e.host)"
+        if let cwd = e.cwd { head += " · \(cwd)" }
+        detail.string = head + "\n" + e.text + "\n\n" + (e.running ? "（执行中…）" : e.detail)
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+    func tableViewSelectionDidChange(_ notification: Notification) { showDetail() }
+
+    private static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let e = rows[row]
+        let f = NSTextField(labelWithString: "")
+        f.lineBreakMode = .byTruncatingTail
+        f.font = .systemFont(ofSize: 11)
+        switch tableColumn?.identifier.rawValue {
+        case "time": f.stringValue = Self.clock.string(from: e.started); f.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        case "host": f.stringValue = e.host
+        case "what": f.stringValue = "\(e.kind.rawValue)  \(e.text)"; f.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        default:
+            if e.running { f.stringValue = "执行中 · \(BackgroundCommands.duration(e.seconds))" }
+            else if e.timedOut { f.stringValue = "超时"; f.textColor = .systemRed }
+            else if e.failed { f.stringValue = "退出 \(e.status ?? -1) · \(BackgroundCommands.duration(e.seconds))"; f.textColor = .systemRed }
+            else { f.stringValue = "完成 · \(BackgroundCommands.duration(e.seconds))"; f.textColor = .secondaryLabelColor }
+        }
+        return f
+    }
+}

@@ -64,6 +64,7 @@ final class RemoteFilesViewController: NSViewController {
     private let status = NSTextField(labelWithString: "")
     private var buttons: [NSButton] = []
     private var paletteObserver: NSObjectProtocol?
+    private var changeObserver: NSObjectProtocol?
     private var followButton: NSButton!
     /// Follow the active terminal's directory (technical-design.md §7.5).
     private(set) var followTerminal = UserDefaults.standard.object(forKey: "followTerminal") as? Bool ?? true
@@ -222,6 +223,10 @@ final class RemoteFilesViewController: NSViewController {
         view = v
         paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyPalette() }
+        }
+        changeObserver = NotificationCenter.default.addObserver(forName: RemoteFileChange.notification, object: nil, queue: .main) { [weak self] n in
+            guard let host = n.userInfo?["host"] as? String, let path = n.userInfo?["path"] as? String else { return }
+            MainActor.assumeIsolated { self?.remoteFileChanged(host: host, path: path) }
         }
         applyPalette()
         apply(state: .idle)
@@ -452,6 +457,50 @@ final class RemoteFilesViewController: NSViewController {
     func setTitleInset(_ x: CGFloat) { if header.leadingInset != x { header.leadingInset = x } }
 
     weak var zoomTarget: AnyObject? { didSet { zoomButton?.target = zoomTarget } }
+
+    /// Opens `path`'s directory (or `path` itself) and highlights the file
+    /// (technical-design.md §14.2 show_in_files).
+    func reveal(_ path: String, isDirectory: Bool) async {
+        let dir = isDirectory ? path : RemotePath.parent(path)
+        if currentDir != dir { navigate(to: dir) }
+        await loadTask?.value
+        if !isDirectory { flash(path, select: true) }
+    }
+
+    /// Briefly highlights the row of `path` if it is in the tree.
+    func flash(_ path: String, select: Bool = false) {
+        guard let node = findNode(path, in: roots) ?? roots.first(where: { $0.path == path }) else { return }
+        let row = outline.row(forItem: node)
+        guard row >= 0 else { return }
+        if select { outline.selectRowIndexes([row], byExtendingSelection: false) }
+        outline.scrollRowToVisible(row)
+        guard let rv = outline.rowView(atRow: row, makeIfNecessary: true) else { return }
+        rv.wantsLayer = true
+        let glow = CALayer()
+        glow.frame = rv.bounds
+        glow.backgroundColor = Palette.current.accent2.withAlphaComponent(0.35).cgColor
+        rv.layer?.addSublayer(glow)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 1.6
+        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        glow.opacity = 0
+        glow.add(fade, forKey: "fade")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { glow.removeFromSuperlayer() }
+    }
+
+    /// A file changed through carTerm on this panel's host: refresh where it is shown and
+    /// highlight it, as after the user's own change.
+    private func remoteFileChanged(host: String, path: String) {
+        guard !isLocal, service?.target.value == host else { return }
+        let dir = RemotePath.parent(path)
+        guard dir == currentDir || (findNode(dir, in: roots).map { outline.isItemExpanded($0) } ?? false) else { return }
+        reload(dir: dir)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            MainActor.assumeIsolated { self?.flash(path) }
+        }
+    }
 
     /// The panel fills the window (pane zoom); the header button shows "restore".
     func setZoomed(_ z: Bool) {

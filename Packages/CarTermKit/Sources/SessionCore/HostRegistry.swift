@@ -20,6 +20,9 @@ public final class HostRegistry {
         self.runner = runner
     }
 
+    /// Whether carTerm holds a ready connection to `target` (creates nothing).
+    public func isReady(_ target: SSHTarget) -> Bool { connections[target]?.state == .ready }
+
     public func connection(for target: SSHTarget) -> HostConnection {
         if let c = connections[target] { return c }
         let c = HostConnection(target: target, controlPath: controlPath, runner: runner)

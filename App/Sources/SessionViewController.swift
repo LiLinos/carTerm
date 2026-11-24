@@ -152,7 +152,8 @@ final class SessionViewController: NSViewController {
     /// This Mac's login shell (libghostty runs it when no command is given).
     private func startLocalTerminal() {
         // remoteCommandOverride is the editor command for local editor tabs.
-        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride) else {
+        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride,
+                                                        environment: AgentService.shared.environment) else {
             showBar(message: "无法创建终端")
             return
         }

@@ -29,6 +29,10 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var showServerLoad: Bool = true
     /// Remote files open with temporary vim/nano conveniences (§13 编辑器临时设置).
     public var editorConveniences: Bool = true
+    /// Programs started in carTerm's local terminals may act through carTerm (§14).
+    public var agentEnabled: Bool = true
+    /// Which agent writes need the author's approval: "production" (red hosts), "all", "never".
+    public var agentConfirm: String = "production"
 
     public init() {}
 
@@ -49,6 +53,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         pasteProtection = try c.decodeIfPresent(String.self, forKey: .pasteProtection) ?? d.pasteProtection
         showServerLoad = try c.decodeIfPresent(Bool.self, forKey: .showServerLoad) ?? d.showServerLoad
         editorConveniences = try c.decodeIfPresent(Bool.self, forKey: .editorConveniences) ?? d.editorConveniences
+        agentEnabled = try c.decodeIfPresent(Bool.self, forKey: .agentEnabled) ?? d.agentEnabled
+        agentConfirm = try c.decodeIfPresent(String.self, forKey: .agentConfirm) ?? d.agentConfirm
     }
 }
 

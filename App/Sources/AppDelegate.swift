@@ -228,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let quitStart = ContinuousClock.now
         for w in windows { w.closeAllSessions() }
         appLog.info("quit: sessions closed after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
+        AgentService.shared.stop()
         let r = AppContext.shared.registry.closeAllMastersForQuit()
         appLog.info("quit: \(r.finished)/\(r.total) masters closed, terminating after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
         return .terminateNow
@@ -259,6 +260,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Cmd+T from a panel (the terminal handles its own Cmd+T through libghostty).
     @objc func newTab(_ sender: Any?) {
         if let wc = keyWindowController { wc.newTabForCurrentHost() } else { newWindow(nil) }
+    }
+
+    var windowControllers: [MainWindowController] { windows }
+    /// The window to act in when none is key (agent requests while carTerm is in the background).
+    var frontWindowController: MainWindowController? {
+        keyWindowController ?? windows.first { $0.window?.isVisible == true } ?? windows.last
     }
 
     /// Every tab in every window (sender "所有窗口").

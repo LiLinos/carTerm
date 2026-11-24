@@ -82,6 +82,7 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .option]
         view.addItem(withTitle: "端口转发", action: #selector(MainWindowController.showForwards(_:)), keyEquivalent: "6")
             .keyEquivalentModifierMask = [.command, .option]
+        view.addItem(withTitle: "最近的后台操作…", action: #selector(CenterViewController.showBackgroundHistory(_:)), keyEquivalent: "")
         view.addItem(.separator())
         view.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .control]

@@ -6,13 +6,14 @@ public enum RemoteEditor {
     /// Remote command for an editor tab. Runs the user's login shell interactively so
     /// `$VISUAL`/`$EDITOR` from ~/.profile or ~/.bashrc apply, falling back to vim; the path
     /// is passed as an argument, never spliced into shell code.
-    public static func command(for path: String, conveniences: Bool = true) -> String {
-        guard conveniences else { return "exec " + localCommand(for: path) }
+    /// `readOnly`: vim/neovim get `-R`, nano `-v` (showing a file, technical-design.md §14.2).
+    public static func command(for path: String, conveniences: Bool = true, readOnly: Bool = false) -> String {
+        guard conveniences || readOnly else { return "exec " + localCommand(for: path) }
         // The login shell (zsh or bash) supplies $VISUAL/$EDITOR; /bin/sh then runs a POSIX
         // script, so editor commands with arguments split the same everywhere.
-        let inner = "exec /bin/sh -c " + SSHCommandLine.shellQuote(editorScript) + #" carterm "$1""#
+        let inner = "exec /bin/sh -c " + SSHCommandLine.shellQuote(editorScript) + #" carterm "$1" "$2" "$3""#
         return #"exec "${SHELL:-/bin/sh}" -lic "# + SSHCommandLine.shellQuote(inner) + " carterm "
-            + SSHCommandLine.shellQuote(path)
+            + SSHCommandLine.shellQuote(path) + (readOnly ? " ro" : " rw") + (conveniences ? " extras" : " plain")
     }
 
     /// vim/neovim options passed with `--cmd`: they run before the user's vimrc, so anything
@@ -32,6 +33,8 @@ public enum RemoteEditor {
     static var editorScript: String {
         """
         f=$1
+        ro=$2
+        extras=${3:-extras}
         ed=${VISUAL:-$EDITOR}
         if [ -z "$ed" ]; then
           for c in vim nvim nano vi; do
@@ -45,6 +48,8 @@ public enum RemoteEditor {
         bin=$1; shift
         case ${bin##*/} in
           nano|rnano)
+            [ "$ro" = ro ] && set -- -v "$@"
+            [ "$extras" = extras ] || exec "$bin" "$@" -- "$f"
             h=$("$bin" --help 2>&1)
             case $h in
               *--rcfile*)
@@ -73,7 +78,10 @@ public enum RemoteEditor {
             ;;
           *)
             case $("$bin" --version 2>/dev/null | head -n 1) in
-              "VIM - Vi IMproved"*|NVIM*) exec "$bin" --cmd \(SSHCommandLine.shellQuote(vimSettings)) "$@" -- "$f" ;;
+              "VIM - Vi IMproved"*|NVIM*)
+                [ "$ro" = ro ] && set -- -R "$@"
+                [ "$extras" = extras ] || exec "$bin" "$@" -- "$f"
+                exec "$bin" --cmd \(SSHCommandLine.shellQuote(vimSettings)) "$@" -- "$f" ;;
             esac
             ;;
         esac
