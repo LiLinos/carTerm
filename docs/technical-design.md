@@ -38,7 +38,7 @@
 | 分发 | 非沙盒、ad-hoc 签名、GitHub Releases | 需要启动 `/usr/bin/ssh` 并读取 `~/.ssh`；作者没有付费开发者账号（§9.5） |
 | 最低系统 | macOS 15，arm64 | 2026-11-24 作者定为 macOS 15 及以上（原为 14）。所用 libghostty 预编译包里已有按 macOS 15 编译的目标文件（`libcxx-verbose-abort-compat.o`，minos 15.0） |
 | 开发方式 | 在 Mac 本地用 Claude Code 实现（§12） | 可以直接构建、跑测试、读编译错误 |
-| 许可证 | MIT | 与 Ghostty（MIT）一致，便于移植其 AppKit 视图代码 |
+| 许可证 | ~~MIT~~ → **Apache License 2.0**（2026-11-24 作者定：可商用、可免费复制分发，再分发须保留作者信息）。版权人 Africar Li <lafricar@gmail.com>，作者信息写在 `NOTICE`，按 Apache 2.0 第 4(d) 条再分发时必须保留 | 与所用的 MIT 组件（Ghostty、libghostty-spm）兼容；移植自 Ghostty 的源文件保留其 MIT 版权声明 |
 
 ### 2.1 libghostty 的现状（决策背景）
 
@@ -253,7 +253,7 @@ clipboard-paste-bracketed-safe = …
 - 原因：终端变窄时，libghostty 会把整行宽的 prompt 第一行重新折返成多行，而 zsh 在 SIGWINCH 后只按原来的行数上移重画，多出来的行留在屏幕上。每改一次宽度就多一份残片，拖动分隔线时会改几十次宽度。
 - libghostty 的解决机制 **[已核实 `Screen.zig` 的 `promptRedrawStart` / `clearPromptForRedraw`]**：shell 用 OSC 133 标出 prompt 后，光标位于 prompt 时调整尺寸，终端先清空这段 prompt，再由 shell 干净地重画。这需要 shell 发出 OSC 133 标记。
 - 做法：`shell-integration = detect`，并在进程启动、调用 `ghostty_init` 之前设置 `GHOSTTY_RESOURCES_DIR=<app>/Contents/Resources/ghostty`。libghostty 检测到本地 shell 是 zsh 时，会把 `ZDOTDIR` 指向 `ghostty/shell-integration/zsh`。
-- 该目录里放的是 **carTerm 自己写的脚本（MIT）**，没有使用 Ghostty 自带的集成脚本：后者源自 Kitty，许可证是 GPLv3。
+- 该目录里放的是 **carTerm 自己写的脚本（随 carTerm 以 Apache 2.0 发布）**，没有使用 Ghostty 自带的集成脚本：后者源自 Kitty，许可证是 GPLv3。
   - `.zshenv` 先恢复原来的 `ZDOTDIR`，再加载用户自己的 `.zshenv`；交互式 shell 再加载 `carterm-integration`。
   - `carterm-integration` 发出 OSC 133：A 标 prompt 起点，`P;k=s` 标续行，B 标输入起点，C/D 标命令开始与结束及退出码。
   - 标记钩子要排在主题的钩子之后，因为主题会在 precmd 里改写 PS1。powerlevel10k 每次都会把自己挪回钩子列表最后，这种情况下脚本直接向终端输出 A 标记。
@@ -673,7 +673,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 - 从 GitHub Releases 下载的 app 会被 Gatekeeper 拦截。README 给出两种放行方式：在"系统设置 → 隐私与安全性"里点"仍要打开"，或执行 `xattr -dr com.apple.quarantine /Applications/CarTerm.app`。
 - 发布物是 dmg：打开后把 carTerm 拖进“应用程序”。macOS 15 起，右键“打开”不再能放行未公证的 app，README 以“系统设置 → 隐私与安全性 → 仍要打开”为主，`xattr` 命令为备选。
 - Homebrew tap 暂不做（2026-11-24）。
-- `LICENSE`（MIT）与 `THIRD_PARTY_NOTICES.md` 随 app 打进 `Contents/Resources`，“关于 carTerm”窗口里有打开它们的链接。
+- `LICENSE`（Apache 2.0 全文）、`NOTICE`（作者信息）与 `THIRD_PARTY_NOTICES.md` 随 app 打进 `Contents/Resources`，“关于 carTerm”窗口里有打开它们的链接。
 - 将来如果有了开发者账号，构建脚本增加 Developer ID 签名与 `notarytool` 步骤即可，工程结构不变。
 
 ---
@@ -757,6 +757,7 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 | 布局与风格 | 参照 WindTerm 的布局与操作习惯（不复用其图标、名称等资产）：左侧文件面板（含上传、下载按钮），中间标签栏 + 终端 + 状态栏，右侧会话（主机）面板；紧凑扁平的配色由终端主题推导，不用系统毛玻璃与圆角样式 |
 | 鼠标与键盘 | 终端：选中即复制（`copy-on-select = clipboard`）、右键粘贴（`right-click-action = paste`），均可在设置中关闭。面板：方向键、回车打开、⌫ 上级、⌦ 删除、F2 重命名、F5 刷新；会话面板直接打字即过滤 |
 | 底部面板 | 终端下方可折叠、可拖动高度的停靠区（`⌥⌘B`），标签页：传输（全部主机的传输任务，从文件面板移来）、本地 Shell（libghostty 不带命令即运行本机登录 shell）、发送器（发往当前标签页 / 本窗口 / 所有窗口，可逐行回车）、快捷命令。命令大纲与历史依赖 shell 钩子，随 M3 |
+| 许可证（M5） | 2026-11-24 作者定：由 MIT 改为 Apache License 2.0；版权人 Africar Li <lafricar@gmail.com>（原为 git 用户名 Africar-Lee） |
 | 主题配色（M5） | 2026-11-24 作者定：默认整体配色深色为黑、黄、洋红，浅色为白、棕黄、洋红。色值取自 Tailwind CSS v3 默认调色板（专业、有完整明暗阶梯），逐项用 WCAG 对比度公式核对。新主题“carTerm（跟随系统外观）”为默认值，随 macOS 深浅色自动切换；也可单独选“carTerm 深色”“carTerm 浅色”。旧版默认值 `default` 一次性迁移为 `carterm`。界面颜色（面板、标题栏、分隔线、选中行、强调色）由主题直接给出，不再由终端背景推导：黄色（浅色为棕黄）用于当前标签下划线、亮起的开关按钮和进度；洋红用于列表选中行、终端选区、底部面板分页的下划线和后台提醒圆点（黄色标主导航，洋红标次级导航与选中）。色值见 §4.4“主题” |
 | 标题栏对齐（M5） | 文件面板、会话面板的标题栏与中间标签栏同高，底部都有 1 pt 分隔线，三者的下沿在同一水平线上（此前 26 pt 与 30 pt 相差 4 pt，作者指出） |
 | 分隔线粗细（M5） | 所有分隔线（三栏之间、标题行下沿、底部面板与状态栏的横线等）为 1 个物理像素（Retina 上 0.5 pt），随屏幕缩放比例更新（作者：调细一点） |
