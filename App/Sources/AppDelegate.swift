@@ -90,6 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "tabDrag" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTabDrag() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "shot",
            let shot = UserDefaults.standard.string(forKey: "selfTestShot") {
             // Snapshot of the main window's layout, then quit on its own (a second copy of

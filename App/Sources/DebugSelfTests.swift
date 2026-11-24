@@ -1202,3 +1202,28 @@ extension MainWindowController {
 }
 
 #endif
+
+extension MainWindowController {
+    /// `-selfTest tabDrag [-selfTestShot png]`: three local tabs; the first is dragged right
+    /// by two tab widths and must end up last. Quits afterwards.
+    func selfTestTabDrag() async {
+        func log(_ s: String) { appLog.info("SELFTEST tabDrag: \(s, privacy: .public)") }
+        while centerForTests.sessions.count < 3 { openLocal() }
+        try? await Task.sleep(for: .milliseconds(800))
+        func order() -> String { centerForTests.sessions.map { String($0.id.uuidString.prefix(4)) }.joined(separator: " ") }
+        let first = String(centerForTests.sessions[0].id.uuidString.prefix(4))
+        log("before: \(order()) (dragging \(first))")
+        let bar = centerForTests.tabBarForTests
+        let shot = UserDefaults.standard.string(forKey: "selfTestShot")
+        bar.dragForTests(index: 0, dx: bar.tabWidthForTests * 2.2) { _ in
+            if let shot { AppDelegate.snapshot(to: shot) }
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        let last = String(centerForTests.sessions.last!.id.uuidString.prefix(4))
+        log("after: \(order()) first-now-last=\(last == first)")
+        bar.dragForTests(index: 2, dx: -bar.tabWidthForTests * 0.3)
+        try? await Task.sleep(for: .milliseconds(300))
+        log("small drag (stays): \(order())")
+        NSApp.terminate(nil)
+    }
+}

@@ -55,13 +55,15 @@ final class TabBarView: SolidView {
 
     func update(items new: [Item], selected sel: UUID?) {
         selected = sel
-        if new.map(\.id) != items.map(\.id) {
+        // Against the views' order: after a drop they are already in the new order.
+        if new.map(\.id) != tabViews.map(\.id) {
             tabViews.forEach { $0.removeFromSuperview() }
             tabViews = new.map { item in
                 let v = TabView(id: item.id)
                 v.onSelect = { [weak self] id in self?.onSelect?(id) }
                 v.onClose = { [weak self] id in self?.onClose?(id) }
-                v.onDragEnded = { [weak self] id, x in self?.dragEnded(id, atX: x) }
+                v.onDrag = { [weak self] id, dx in self?.drag(id, by: dx) }
+                v.onDragEnded = { [weak self] id in self?.dragEnded(id) }
                 addSubview(v)
                 return v
             }
@@ -71,18 +73,49 @@ final class TabBarView: SolidView {
         for (v, item) in zip(tabViews, new) { v.configure(item, selected: item.id == sel) }
     }
 
-    /// Equal-width tabs (70…220 pt) like a browser strip, then the "+" button.
+    /// A tab being dragged: it follows the mouse, the others make room (§13 标签页).
+    private var dragging: (id: UUID, offset: CGFloat)?
+
+    private var tabWidth: CGFloat {
+        let n = CGFloat(max(tabViews.count, 1))
+        return floor(min(220, max(70, (bounds.width - leadingInset - 30) / n)))
+    }
+
+    /// Where a dragged tab would land: the slot under its centre.
+    private func dropIndex(for id: UUID, offset: CGFloat) -> Int? {
+        guard let from = tabViews.firstIndex(where: { $0.id == id }) else { return nil }
+        let w = tabWidth
+        let centre = CGFloat(from) * w + offset + w / 2
+        return max(0, min(tabViews.count - 1, Int(floor(centre / w))))
+    }
+
+    /// Equal-width tabs (70…220 pt) like a browser strip, then the "+" button. While a tab
+    /// is dragged it sits under the mouse and the others take the remaining slots.
     override func layout() {
         super.layout()
-        let plusWidth: CGFloat = 30
-        let n = CGFloat(max(tabViews.count, 1))
-        let w = floor(min(220, max(70, (bounds.width - leadingInset - plusWidth) / n)))
-        var x: CGFloat = leadingInset
+        let w = tabWidth
         let line = SeparatorLine.hairline(window)   // the bottom separator
-        for v in tabViews {
-            v.frame = NSRect(x: x, y: line, width: w, height: bounds.height - line)
-            x += w
+        let h = bounds.height - line
+        var order = tabViews
+        if let d = dragging, let from = order.firstIndex(where: { $0.id == d.id }), let to = dropIndex(for: d.id, offset: d.offset) {
+            let v = order.remove(at: from)
+            order.insert(v, at: to)
         }
+        for (i, v) in order.enumerated() {
+            if let d = dragging, v.id == d.id {
+                let from = CGFloat(tabViews.firstIndex { $0.id == d.id } ?? i)
+                let maxX = leadingInset + CGFloat(tabViews.count - 1) * w
+                v.frame = NSRect(x: min(max(leadingInset + from * w + d.offset, leadingInset), maxX), y: line, width: w, height: h)
+                continue
+            }
+            let target = NSRect(x: leadingInset + CGFloat(i) * w, y: line, width: w, height: h)
+            if dragging != nil, v.frame != target {
+                NSAnimationContext.runAnimationGroup { c in c.duration = 0.12; v.animator().frame = target }
+            } else {
+                v.frame = target
+            }
+        }
+        let x = leadingInset + CGFloat(tabViews.count) * w
         plus.frame = NSRect(x: min(x + 4, bounds.width - 26), y: (bounds.height - 20) / 2, width: 22, height: 20)
     }
 
@@ -94,15 +127,53 @@ final class TabBarView: SolidView {
 
     @objc private func newTab() { onNew?() }
 
+    #if DEBUG
+    /// Drags tab `index` by `dx` points through the tab's own mouse handlers.
+    func dragForTests(index: Int, dx: CGFloat, snapshot: ((Int) -> Void)? = nil) {
+        guard tabViews.indices.contains(index), let w = window else { return }
+        let v = tabViews[index]
+        let start = v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil)
+        func event(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: start.x + x, y: start.y), modifierFlags: [],
+                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        v.mouseDown(with: event(.leftMouseDown, 0))
+        let steps = 8
+        for i in 1...steps {
+            v.mouseDragged(with: event(.leftMouseDragged, dx * CGFloat(i) / CGFloat(steps)))
+            if i == steps / 2 { snapshot?(i) }
+        }
+        v.mouseUp(with: event(.leftMouseUp, dx))
+    }
+    var tabWidthForTests: CGFloat { tabWidth }
+    #endif
+
     /// The strip's empty area is title bar: drag the window, double-click to zoom.
     override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
-    private func dragEnded(_ id: UUID, atX x: CGFloat) {
-        guard let from = items.firstIndex(where: { $0.id == id }) else { return }
-        let local = convert(NSPoint(x: x, y: 0), from: nil).x
-        var to = tabViews.firstIndex { local < $0.frame.midX } ?? (tabViews.count - 1)
-        to = max(0, min(to, items.count - 1))
-        if to != from { onMove?(id, to) }
+    private func drag(_ id: UUID, by dx: CGFloat) {
+        if dragging == nil, let v = tabViews.first(where: { $0.id == id }) {
+            // Draw the dragged tab above its neighbours.
+            v.removeFromSuperview()
+            addSubview(v, positioned: .above, relativeTo: nil)
+        }
+        dragging = (id, dx)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    private func dragEnded(_ id: UUID) {
+        guard let d = dragging, d.id == id else { return }
+        let to = dropIndex(for: id, offset: d.offset)
+        dragging = nil
+        if let from = tabViews.firstIndex(where: { $0.id == id }), let to, to != from {
+            // Reorder the views now so the next layout keeps them where they were dropped.
+            let v = tabViews.remove(at: from)
+            tabViews.insert(v, at: to)
+            onMove?(id, to)
+        }
+        needsLayout = true
     }
 }
 
@@ -112,7 +183,10 @@ private final class TabView: NSView {
     let id: UUID
     var onSelect: ((UUID) -> Void)?
     var onClose: ((UUID) -> Void)?
-    var onDragEnded: ((UUID, CGFloat) -> Void)?
+    /// Horizontal distance from where the drag started.
+    var onDrag: ((UUID, CGFloat) -> Void)?
+    var onDragEnded: ((UUID) -> Void)?
+    private var dragged = false
 
     private let dot = NSView()
     private let badge = TabBadge()
@@ -203,16 +277,27 @@ private final class TabView: NSView {
     override func mouseEntered(with event: NSEvent) { isHovered = true; refresh() }
     override func mouseExited(with event: NSEvent) { isHovered = false; refresh() }
 
+    /// Tabs sit in the title row: a drag on a tab moves the tab, not the window.
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override func mouseDown(with event: NSEvent) {
         dragStart = event.locationInWindow
+        dragged = false
         onSelect?(id)
     }
 
+    override func mouseDragged(with event: NSEvent) {
+        guard let s = dragStart else { return }
+        let dx = event.locationInWindow.x - s.x
+        if !dragged && abs(dx) < 4 { return }
+        dragged = true
+        onDrag?(id, dx)
+    }
+
     override func mouseUp(with event: NSEvent) {
-        if let s = dragStart, abs(event.locationInWindow.x - s.x) > 12 {
-            onDragEnded?(id, event.locationInWindow.x)
-        }
+        if dragged { onDragEnded?(id) }
         dragStart = nil
+        dragged = false
     }
 
     override func otherMouseUp(with event: NSEvent) {
