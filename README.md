@@ -63,8 +63,10 @@ make dist        # 打包 build/dist/carTerm-<版本>.dmg（VERSION= 可覆盖�
 在 carTerm 的本地标签里启动的程序（例如 Claude Code），可以通过 carTerm 已经登录好的连接在远程主机上执行命令、读写文件，并在 carTerm 里打开标签页、打开文件或在文件面板中定位给你看。agent 只运行在本机，远程主机上不安装任何东西。注册一次即可（MCP）：
 
 ```sh
-claude mcp add carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp
+claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp
 ```
+
+`-s user` 让它在任何目录下启动的 `claude` 里都可用（不加时只在执行命令的那个目录有效）。carTerm 装在别处时，把路径换成实际位置。其他支持 MCP 的 agent，按它自己的方式添加同一条命令（`CarTerm --mcp`，stdio）即可。
 
 之后在 carTerm 的本地标签里启动 `claude`，就能让它在已连接的主机上工作。它执行的命令和改动作为该主机的后台操作出现在状态栏（点按可看最近记录）；标记为红色的主机上，执行命令和写文件前会先请你确认。设置里可以关闭，或改为全部需要确认。
 
