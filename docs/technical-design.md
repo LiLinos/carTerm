@@ -256,6 +256,7 @@ clipboard-paste-bracketed-safe = …
 - **配置方式**：`font-family` 写两行，终端字体在前、中文字体在后。**[已核实上游 5ebe501a `SharedGridSet.zig`]** 配置的字族按顺序作为主字体（不缩放）载入，内置字体只在最后作为备用；未设置 `font-family-bold` 等时，粗体沿用这个列表并查找各字族的粗体（**[已核实 `Config.zig` finalize]**），所以粗体中文用 Songti SC Bold。
   - 没有用 `font-codepoint-map`：**[已核实 `CodepointResolver.zig`]** 它找到的字体一律按常规字重载入，粗体中文会变细。它在映射字体缺字时会回到正常查找，这一点没问题。
 - **英文字体必须写在前面**：如果只写中文字体，它会成为主字体，决定单元格宽度。内置的 JetBrains Mono 无法按名字被查到，所以 app 内附带与 libghostty 内置相同版本的 JetBrains Mono 2.304 静态字体（Regular / Bold / Italic / BoldItalic，OFL，约 1.1 MB，`Resources/fonts`）。启动时以本进程范围注册（`CTFontManagerRegisterFontsForURL`，`.process`），不安装到系统。
+- **作者试用（2026-11-24）**：宋体横细竖粗，13pt 下细横画不到一个像素，在 Retina 内屏上也略显发虚。作者权衡后仍保留宋体作为默认。备选：楷体-简、冬青黑体、苹方（设置里直接切换）；或 libghostty 的 `font-thicken`（全局生效，英文也会变粗），尚未加入设置。
 - **设置**：偏好设置“中文字体”，列出本机基本区覆盖不少于 20900 字的中文字体（字库不全的不列出），以及“不指定（由系统逐字选择）”。终端字体本身带有中文字形时（如更纱黑体），中文优先用它。罕用字（扩展 B 及以后、基本区新增字）Songti SC 没有，仍由系统逐字选择。
 
 **本地 shell 的 prompt 标记**（M4，作者反馈：本地 oh-my-zsh/powerlevel10k 的 prompt 在改变面板宽度时叠加成一片）：
