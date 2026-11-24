@@ -152,6 +152,16 @@ final class TabBarView: SolidView {
         v.mouseUp(with: event(.leftMouseUp, dx))
     }
     var tabWidthForTests: CGFloat { tabWidth }
+    /// Views inside tabs that would still count as draggable title bar (must be none).
+    var movableInsideTabsForTests: [String] {
+        var out: [String] = []
+        func walk(_ v: NSView) {
+            if v.mouseDownCanMoveWindow { out.append(String(describing: type(of: v))) }
+            v.subviews.forEach(walk)
+        }
+        tabViews.forEach(walk)
+        return out
+    }
     /// Window point at the centre of tab `index`.
     func tabCentreForTests(_ index: Int) -> NSPoint? {
         guard tabViews.indices.contains(index) else { return nil }
@@ -175,7 +185,10 @@ final class TabBarView: SolidView {
     }
     #endif
 
-    /// The strip's empty area is title bar: drag the window, double-click to zoom.
+    /// The strip's empty area is title bar: drag the window, double-click to zoom. Done here
+    /// (performDrag), not by the system's automatic title-bar dragging, so no part of the
+    /// strip lets the system move the window ahead of a tab drag.
+    override var mouseDownCanMoveWindow: Bool { false }
     override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
     /// Below the strip by more than this: docking into a split instead of reordering.
@@ -236,11 +249,13 @@ private final class TabView: NSView {
     var onDragEnded: ((UUID, NSPoint) -> Void)?
     private var dragged = false
 
-    private let dot = NSView()
+    private let dot = NonMovingView()
     private let badge = TabBadge()
-    private let title = NSTextField(labelWithString: "")
-    private let close: NSButton
-    private let underline = NSView()
+    /// Drawn by hand, not NSTextField / NSButton: AppKit's controls carry internal subviews
+    /// (NSTextFieldSimpleLabel, NSButtonImageView) that count as draggable title bar.
+    private let title = TabTitleView()
+    private let close = TabCloseMark()
+    private let underline = NonMovingView()
     private var isSelected = false
     private var isHovered = false
     private var tagColor: NSColor?
@@ -249,14 +264,10 @@ private final class TabView: NSView {
 
     init(id: UUID) {
         self.id = id
-        close = PanelHeader.iconButton("xmark", "关闭标签页（⌘W）", target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
-        close.target = self
-        close.action = #selector(closeTapped)
-        title.font = Fonts.ui
-        title.lineBreakMode = .byTruncatingTail
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        close.toolTip = "关闭标签页"
+        close.onClick = { [weak self] in self?.closeTapped() }
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3
         underline.wantsLayer = true
@@ -270,14 +281,17 @@ private final class TabView: NSView {
             dot.widthAnchor.constraint(equalToConstant: 6),
             dot.heightAnchor.constraint(equalToConstant: 6),
             title.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
-            title.centerYAnchor.constraint(equalTo: centerYAnchor),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: badge.leadingAnchor, constant: -4),
+            title.topAnchor.constraint(equalTo: topAnchor),
+            title.bottomAnchor.constraint(equalTo: bottomAnchor),
+            title.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -4),
             badge.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -2),
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
             badge.widthAnchor.constraint(equalToConstant: 10),
             badge.heightAnchor.constraint(equalToConstant: 10),
             close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             close.centerYAnchor.constraint(equalTo: centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 20),
+            close.heightAnchor.constraint(equalToConstant: 20),
             underline.leadingAnchor.constraint(equalTo: leadingAnchor),
             underline.trailingAnchor.constraint(equalTo: trailingAnchor),
             underline.topAnchor.constraint(equalTo: topAnchor),
@@ -291,7 +305,7 @@ private final class TabView: NSView {
         isSelected = selected
         tagColor = item.color
         badge.set(attention: item.attention, progress: item.progress)
-        title.stringValue = item.title
+        title.text = item.title
         toolTip = item.subtitle.isEmpty ? item.title : "\(item.title)\n\(item.subtitle)"
         let p = Palette.current
         dot.layer?.backgroundColor = switch item.connected {
@@ -307,10 +321,10 @@ private final class TabView: NSView {
         var bg = isSelected ? p.terminalBackground : isHovered ? p.hover : p.chrome
         if let tagColor { bg = bg.blended(withFraction: isSelected ? 0.16 : 0.10, of: tagColor) ?? bg }
         layer?.backgroundColor = (tagColor == nil && !isSelected && !isHovered ? .clear : bg).cgColor
-        title.textColor = isSelected ? p.text : p.secondaryText
+        title.color = isSelected ? p.text : p.secondaryText
         let strip: NSColor = tagColor.map { isSelected ? $0 : $0.withAlphaComponent(0.6) } ?? (isSelected ? p.accent : .clear)
         underline.layer?.backgroundColor = strip.cgColor
-        close.contentTintColor = p.secondaryText
+        close.needsDisplay = true
         close.isHidden = !(isSelected || isHovered)
     }
 
@@ -362,13 +376,82 @@ private final class TabView: NSView {
         if event.buttonNumber == 2 { onClose?(id) }
     }
 
-    @objc private func closeTapped() { onClose?(id) }
+    private func closeTapped() { onClose?(id) }
+}
+
+/// A tab's title, drawn (truncated at the tail, vertically centred).
+@MainActor
+private final class TabTitleView: NSView {
+    var text = "" { didSet { if text != oldValue { needsDisplay = true } } }
+    var color: NSColor = .labelColor { didSet { needsDisplay = true } }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingTail
+        let attrs: [NSAttributedString.Key: Any] = [.font: Fonts.ui, .foregroundColor: color, .paragraphStyle: para]
+        let h = ceil(Fonts.ui.ascender - Fonts.ui.descender + Fonts.ui.leading)
+        let r = NSRect(x: 0, y: (bounds.height - h) / 2, width: bounds.width, height: h)
+        (text as NSString).draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
+    }
+}
+
+/// The × on a tab, drawn; a click (press and release inside) closes the tab.
+@MainActor
+private final class TabCloseMark: NSView {
+    var onClick: (() -> Void)?
+    private var pressed = false
+    private var hovered = false
+    private var tracking: NSTrackingArea?
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = Palette.current
+        if hovered || pressed {
+            p.hover.blended(withFraction: pressed ? 0.25 : 0.1, of: p.text)?.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 4, yRadius: 4).fill()
+        }
+        guard let img = NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭")?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold)) else { return }
+        let tinted = NSImage(size: img.size, flipped: false) { r in
+            img.draw(in: r)
+            (self.hovered ? p.text : p.secondaryText).set()
+            r.fill(using: .sourceAtop)
+            return true
+        }
+        tinted.draw(in: NSRect(x: (bounds.width - img.size.width) / 2, y: (bounds.height - img.size.height) / 2,
+                               width: img.size.width, height: img.size.height))
+    }
+
+    override func updateTrackingAreas() {
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+    override func mouseDown(with event: NSEvent) { pressed = true; needsDisplay = true }
+    override func mouseDragged(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if inside != pressed { pressed = inside; needsDisplay = true }
+    }
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        pressed = false
+        needsDisplay = true
+        if inside { onClick?() }
+    }
 }
 
 /// Activity badge on a tab (§5.9): an orange dot for a background bell or notification, a
 /// progress ring for OSC 9;4 (a spinning arc when indeterminate, red on error).
 @MainActor
 private final class TabBadge: NSView {
+    override var mouseDownCanMoveWindow: Bool { false }
     private let ring = CAShapeLayer()
     private let track = CAShapeLayer()
     private let dot = CALayer()
@@ -438,3 +521,11 @@ private final class TabBadge: NSView {
     }
 }
 
+
+/// Views inside a tab: none may count as draggable title bar. macOS builds the window's drag
+/// region from every view's `mouseDownCanMoveWindow` before the click reaches the app, and
+/// plain views and labels default to true — so the tab's title text moved the window even
+/// though the tab itself said no (author, 2026-11-25).
+final class NonMovingView: NSView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}

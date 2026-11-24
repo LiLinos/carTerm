@@ -1238,6 +1238,7 @@ extension MainWindowController {
             }
         }
 
+        log("views inside tabs that could move the window: \(bar.movableInsideTabsForTests) (expect [])")
         // Drag tab 1 (B) down into the right half of tab 0's (A's) terminal: B joins A.
         centerForTests.select(centerForTests.tabs[0].id)
         try? await Task.sleep(for: .milliseconds(300))
@@ -1301,6 +1302,33 @@ extension MainWindowController {
         if let b { c.closePane(b.id) }
         try? await Task.sleep(for: .milliseconds(300))
         log("closed B: panes=\(tab.panes.count) split=\(tab.isSplit) frames: \(frames()) tabs=\(c.tabs.count)")
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
+    /// `-selfTest zoomLayout`: frames in each zoom state (temporary state only, no saved
+    /// settings change). Quits afterwards.
+    func selfTestZoomLayout() async {
+        func log(_ s: String) { appLog.info("SELFTEST zoomLayout: \(s, privacy: .public)") }
+        func r(_ v: NSView) -> String {
+            let f = v.convert(v.bounds, to: nil)
+            return v.isHiddenOrHasHiddenAncestor ? "hidden" : "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
+        }
+        func dump(_ name: String) {
+            log("\(name): files=\(r(filesForTests.view)) terminal=\(r(centerForTests.view)) sessions=\(r(sessionsForTests.view)) dock=\(r(centerForTests.dock.view)) status=\(r(centerForTests.status))")
+        }
+        if centerForTests.dock.view.isHidden { centerForTests.dock.view.isHidden = false; centerForTests.layoutSplit() }
+        try? await Task.sleep(for: .milliseconds(300))
+        dump("normal")
+        for (name, z) in [("terminal", ZoomPane.terminal), ("dock", .dock), ("files", .files)] {
+            setZoom(z)
+            try? await Task.sleep(for: .milliseconds(250))
+            dump("zoom \(name)")
+            setZoom(nil)
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        dump("restored")
         NSApp.terminate(nil)
     }
 }

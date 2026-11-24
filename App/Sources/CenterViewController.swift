@@ -623,7 +623,8 @@ extension CenterViewController: NSSplitViewDelegate {
 
 
     func syncCollapsedDock() {
-        guard zoom == nil else { return }
+        // As for the side panels: only a divider gesture counts, never a layout pass.
+        guard zoom == nil, MainWindowController.isDividerGesture else { return }
         let collapsed = dock.view.isHidden || dock.view.frame.height < 1
         guard collapsed != dockPreferredHidden else { return }
         if collapsed, let h = heightAtDragStart {

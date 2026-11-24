@@ -4,14 +4,19 @@ import SFTPKit
 import SSHControl
 import TerminalEngine
 
-/// One window (WindTerm-style, §13 面板布局): files panel | tab strip + terminal | sessions
-/// panel on top; the dock below them and the status bar at the bottom, both full width.
+/// One window (§13 面板布局): the files panel full height on the left; to its right the tab
+/// strip + terminal | sessions panel, with the dock and the status bar below those two.
 @MainActor
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
 
     private let root = NSViewController()
+    /// files | right side.
     private let split = ThinSplitView()
+    /// Right of the files panel: `inner` above the dock, status bar at the bottom.
+    private let right = NSView()
+    /// Terminal column | sessions panel.
+    private let inner = ThinSplitView()
     private let files = RemoteFilesViewController()
     private let center = CenterViewController()
     private let sessions = SessionsPanelViewController()
@@ -32,6 +37,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// Side panel widths, kept fixed while the window resizes; the terminal takes the rest.
     private var filesWidth: CGFloat
     private var sessionsWidth: CGFloat
+    /// The sessions width after squeezing for a narrow window (what `inner` lays out).
+    private var appliedSessionsWidth: CGFloat = 0
     /// Widths when the current divider drag began: a drag that ends in a collapse restores
     /// them, so the panel reopens at the size it had, not squeezed to its minimum.
     private var widthsAtDragStart: (CGFloat, CGFloat)?
@@ -66,34 +73,44 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         // A plain NSSplitView laid out by its delegate (below). NSSplitViewController sizes
         // panes through internal wrapper views that ignore constraints on the pane views.
-        split.isVertical = true
-        split.delegate = self
-        split.onDragBegan = { [weak self] in
-            guard let self else { return }
-            self.widthsAtDragStart = (self.filesWidth, self.sessionsWidth)
+        for sp in [split, inner] {
+            sp.isVertical = true
+            sp.delegate = self
+            sp.onDragBegan = { [weak self] in
+                guard let self else { return }
+                self.widthsAtDragStart = (self.filesWidth, self.sessionsWidth)
+            }
         }
         let rootView = NSView()
         root.view = rootView
-        for vc in [files, center, sessions] as [NSViewController] {
-            root.addChild(vc)
-            vc.view.translatesAutoresizingMaskIntoConstraints = true
-            split.addSubview(vc.view)
+        split.frame = rootView.bounds
+        split.autoresizingMask = [.width, .height]
+        rootView.addSubview(split)
+        for vc in [files, center, sessions] as [NSViewController] { root.addChild(vc) }
+        files.view.translatesAutoresizingMaskIntoConstraints = true
+        right.translatesAutoresizingMaskIntoConstraints = true
+        split.addSubview(files.view)
+        split.addSubview(right)
+        for v in [center.view, sessions.view] {
+            v.translatesAutoresizingMaskIntoConstraints = true
+            inner.addSubview(v)
         }
-        // Columns above, dock below (full width), status bar at the very bottom.
-        center.installDockSplit(top: split)
+        // Terminal | sessions above, the dock below them, the status bar at the bottom: all
+        // to the right of the files panel (author 2026-11-25).
+        center.installDockSplit(top: inner)
         let dockSplit = center.dockSplit, status = center.status
         for v in [dockSplit, status] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
-            rootView.addSubview(v)
+            right.addSubview(v)
         }
         NSLayoutConstraint.activate([
-            dockSplit.topAnchor.constraint(equalTo: rootView.topAnchor),
-            dockSplit.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            dockSplit.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            dockSplit.topAnchor.constraint(equalTo: right.topAnchor),
+            dockSplit.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            dockSplit.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             dockSplit.bottomAnchor.constraint(equalTo: status.topAnchor),
-            status.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            status.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            status.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+            status.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            status.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            status.bottomAnchor.constraint(equalTo: right.bottomAnchor),
         ])
         files.view.isHidden = d.bool(forKey: "filesPanelCollapsed")
         sessions.view.isHidden = d.bool(forKey: "sessionsPanelCollapsed")
@@ -158,6 +175,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window?.appearance = p.appearance
         window?.backgroundColor = p.chrome
         split.needsDisplay = true
+        inner.needsDisplay = true
     }
 
     private func probeTick() {
@@ -419,11 +437,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         zoomed = z
         switch z {
         case nil:
+            right.isHidden = false
             files.view.isHidden = d.bool(forKey: "filesPanelCollapsed")
             sessions.view.isHidden = d.bool(forKey: "sessionsPanelCollapsed")
             center.view.isHidden = false
             center.setZoom(nil)
         case .terminal?, .dock?:
+            right.isHidden = false
             files.view.isHidden = true
             sessions.view.isHidden = true
             center.view.isHidden = false
@@ -432,8 +452,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             files.view.isHidden = false
             sessions.view.isHidden = true
             center.view.isHidden = true
-            // The dock spans the window now: a files zoom hides it too.
-            center.setZoom(.terminal)
+            center.setZoom(nil)
+            right.isHidden = true
         }
         files.setZoomed(z == .files)
         layoutPanes()
@@ -550,17 +570,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 }
 
+extension MainWindowController {
+    /// The current event is a mouse press, drag or release: a divider gesture by the user.
+    static var isDividerGesture: Bool {
+        guard let t = NSApp.currentEvent?.type else { return false }
+        return t == .leftMouseDown || t == .leftMouseDragged || t == .leftMouseUp
+    }
+}
+
 // MARK: - Pane layout
 
 extension MainWindowController: NSSplitViewDelegate {
     /// Side panels keep their widths; the terminal gets the rest. If the window is too narrow
     /// for that, the side panels give way down to their minimums before the terminal does.
+    /// `split` holds files | right side; `inner` (inside the right side, above the dock)
+    /// holds terminal | sessions.
     func layoutPanes() {
         let total = split.bounds.width, h = split.bounds.height, d = split.dividerThickness
         if zoomed == .files {
             files.view.frame = NSRect(x: 0, y: 0, width: total, height: h)
-            center.view.frame = NSRect(x: total, y: 0, width: 0, height: h)
-            sessions.view.frame = NSRect(x: total, y: 0, width: 0, height: h)
+            right.frame = NSRect(x: total, y: 0, width: 0, height: h)
             updateTrafficLightInset()
             return
         }
@@ -576,18 +605,31 @@ extension MainWindowController: NSSplitViewDelegate {
         if excess > 0 && showFiles {
             let give = min(excess, fw - Limits.files.lowerBound); fw -= give; excess -= give
         }
-        let cw = max(0, total - fw - sw - dividers)
+        appliedSessionsWidth = sw
         files.view.frame = NSRect(x: 0, y: 0, width: fw, height: h)
-        center.view.frame = NSRect(x: showFiles ? fw + d : 0, y: 0, width: cw, height: h)
-        sessions.view.frame = NSRect(x: total - sw, y: 0, width: sw, height: h)
+        let rx = showFiles ? fw + d : 0
+        right.frame = NSRect(x: rx, y: 0, width: max(0, total - rx), height: h)
+        right.layoutSubtreeIfNeeded()
+        layoutInner()
         split.needsDisplay = true
         split.hideDividerLayers()
         updateTrafficLightInset()
     }
 
-    /// Divider 0 sits between files and the centre, divider 1 between the centre and sessions.
+    /// Terminal | sessions inside the right side.
+    func layoutInner() {
+        let total = inner.bounds.width, h = inner.bounds.height, d = inner.dividerThickness
+        let showSessions = !sessions.view.isHidden
+        let sw = showSessions ? min(appliedSessionsWidth, max(0, total - d - 120)) : 0
+        let cw = max(0, total - sw - (showSessions ? d : 0))
+        center.view.frame = NSRect(x: 0, y: 0, width: cw, height: h)
+        sessions.view.frame = NSRect(x: total - sw, y: 0, width: sw, height: h)
+        inner.needsDisplay = true
+        inner.hideDividerLayers()
+    }
+
     func splitView(_ splitView: NSSplitView, shouldHideDividerAt i: Int) -> Bool {
-        center.view.isHidden || (i == 0 ? files.view.isHidden : sessions.view.isHidden)
+        splitView === split ? (files.view.isHidden || right.isHidden) : (center.view.isHidden || sessions.view.isHidden)
     }
 
     /// Dragging a side panel's divider past half its minimum width collapses it — the same
@@ -599,7 +641,11 @@ extension MainWindowController: NSSplitViewDelegate {
 
     /// A collapse by NSSplitView (drag or double-click) becomes the saved "collapsed" state.
     private func syncCollapsedPanes() {
-        guard zoomed == nil else { return }
+        // Only the user's own drag or double-click on a divider collapses a panel. Layout
+        // passes squeeze panels to zero width on the way (restoring from a zoom, the inner
+        // split laid out before the right side had its width) and must not be saved as a
+        // collapse.
+        guard zoomed == nil, Self.isDividerGesture else { return }
         let d = UserDefaults.standard
         var changed = false
         for (v, key) in [(files.view, "filesPanelCollapsed"), (sessions.view, "sessionsPanelCollapsed")] {
@@ -620,24 +666,24 @@ extension MainWindowController: NSSplitViewDelegate {
     }
 
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
-        layoutPanes()
+        if splitView === split { layoutPanes() } else { layoutInner() }
     }
 
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat {
-        i == 0 ? Limits.files.lowerBound : files.view.frame.maxX + splitView.dividerThickness + Limits.center
+        splitView === split ? Limits.files.lowerBound : Limits.center
     }
 
     func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt i: Int) -> CGFloat {
-        let total = splitView.bounds.width
-        if i == 0 {
-            let sw = sessions.view.isHidden ? 0 : sessions.view.frame.width
-            return min(Limits.files.upperBound, total - sw - 2 * splitView.dividerThickness - Limits.center)
+        let total = splitView.bounds.width, d = splitView.dividerThickness
+        if splitView === split {
+            let sw = sessions.view.isHidden ? 0 : sessions.view.frame.width + d
+            return min(Limits.files.upperBound, total - sw - d - Limits.center)
         }
-        return total - Limits.sessions.lowerBound - splitView.dividerThickness
+        return total - Limits.sessions.lowerBound - d
     }
 
     func splitView(_ splitView: NSSplitView, shouldAdjustSizeOfSubview view: NSView) -> Bool {
-        view === center.view
+        view === right || view === center.view
     }
 
     /// A divider drag: remember the new widths.
@@ -648,12 +694,14 @@ extension MainWindowController: NSSplitViewDelegate {
         guard zoomed != .files, notification.userInfo?["NSSplitViewDividerIndex"] != nil,
               let type = NSApp.currentEvent?.type, type == .leftMouseDragged || type == .leftMouseUp
         else { return }
-        if !files.view.isHidden && files.view.frame.width > 0 {
+        let sv = notification.object as? NSSplitView
+        if sv === split, !files.view.isHidden && files.view.frame.width > 0 {
             filesWidth = min(max(files.view.frame.width, Limits.files.lowerBound), Limits.files.upperBound)
             UserDefaults.standard.set(Double(filesWidth), forKey: "filesPanelWidth")
         }
-        if !sessions.view.isHidden && sessions.view.frame.width > 0 {
+        if sv === inner, !sessions.view.isHidden && sessions.view.frame.width > 0 {
             sessionsWidth = min(max(sessions.view.frame.width, Limits.sessions.lowerBound), Limits.sessions.upperBound)
+            appliedSessionsWidth = sessionsWidth
             UserDefaults.standard.set(Double(sessionsWidth), forKey: "sessionsPanelWidth")
         }
     }
