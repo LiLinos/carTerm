@@ -11,6 +11,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var outputHighlighting: Bool = true
     /// …also inside full-screen programs (tmux, vim; the alternate screen).
     public var highlightFullScreen: Bool = true
+    /// Timestamp and line-number column left of terminals (technical-design.md §4.9).
+    public var showLineGutter: Bool = true
     public var fontSize: Double = 13
     /// "carterm" follows the system appearance (carTerm dark / light).
     public var themeID: String = "carterm"
@@ -51,6 +53,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         cjkFontFamily = try c.decodeIfPresent(String.self, forKey: .cjkFontFamily) ?? d.cjkFontFamily
         outputHighlighting = try c.decodeIfPresent(Bool.self, forKey: .outputHighlighting) ?? d.outputHighlighting
         highlightFullScreen = try c.decodeIfPresent(Bool.self, forKey: .highlightFullScreen) ?? d.highlightFullScreen
+        showLineGutter = try c.decodeIfPresent(Bool.self, forKey: .showLineGutter) ?? d.showLineGutter
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
         themeID = try c.decodeIfPresent(String.self, forKey: .themeID) ?? d.themeID
         optionAsAlt = try c.decodeIfPresent(String.self, forKey: .optionAsAlt) ?? d.optionAsAlt

@@ -186,8 +186,10 @@ final class HostIOBridge: @unchecked Sendable {
     private var pty: HostPTY?
     /// The grid libghostty reported last (the child starts with it).
     private(set) var size: (cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) = (80, 24, 0, 0)
-    /// Applied to each chunk of output before it reaches the terminal (step 2: highlighting).
+    /// Applied to each chunk of output before it reaches the terminal (§4.8 highlighting).
     var transform: (@Sendable (UnsafeRawBufferPointer) -> Data?)?
+    /// After each chunk reached the terminal (on the reader thread).
+    var afterOutput: (@Sendable () -> Void)?
 
     func attach(surface: UnsafeMutableRawPointer) { lock.withLock { self.surface = surface } }
     func attach(pty: HostPTY) { lock.withLock { self.pty = pty } }
@@ -227,5 +229,6 @@ final class HostIOBridge: @unchecked Sendable {
                 write(s, bytes)
             }
         }
+        afterOutput?()
     }
 }

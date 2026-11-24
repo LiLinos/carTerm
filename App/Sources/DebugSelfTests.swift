@@ -1433,3 +1433,34 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest gutterShowcase`: timestamps and line numbers (§4.9) on lines written over a
+    /// few seconds, for a real screen capture. Floats above other windows; quits after 16 s.
+    func selfTestGutterShowcase() async {
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
+        w.level = .floating
+        NSApp.activate()
+        w.makeKeyAndOrderFront(nil)
+        if centerForTests.sessions.isEmpty { openLocal() }
+        try? await Task.sleep(for: .seconds(2.5))
+        guard let a = centerForTests.active else { return }
+        _ = a.typeInTerminal("for i in 1 2 3; do echo line-$i; sleep 1.2; done; ls -al ~ | head -6; echo done")
+        appLog.info("SELFTEST gutterShowcase ready")
+        try? await Task.sleep(for: .seconds(8))
+        func d(_ name: String, _ v: NSView?) {
+            guard let v else { appLog.info("SELFTEST gutterShowcase \(name, privacy: .public): nil"); return }
+            appLog.info("SELFTEST gutterShowcase \(name, privacy: .public): frame=\(NSStringFromRect(v.convert(v.bounds, to: nil)), privacy: .public) hidden=\(v.isHidden) anc=\(v.isHiddenOrHasHiddenAncestor) super=\(String(describing: type(of: v.superview as Any)), privacy: .public)")
+        }
+        let g = centerForTests.groups.first
+        d("group", g?.view)
+        d("bar", g?.bar)
+        d("content", g?.view.content)
+        d("session", a.view)
+        d("surface", a.surfaceForTests?.view)
+        for sub in a.view.subviews { d("session.sub \(type(of: sub))", sub) }
+        try? await Task.sleep(for: .seconds(5))
+        NSApp.terminate(nil)
+    }
+}

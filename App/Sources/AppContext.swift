@@ -83,6 +83,8 @@ final class AppContext {
     }
 
     func updatePreferences(_ p: AppPreferences) {
+        let gutterChanged = p.showLineGutter != settings.preferences.showLineGutter
+        defer { if gutterChanged { NotificationCenter.default.post(name: Self.gutterSettingDidChange, object: nil) } }
         settings.preferences = p
         registry.separateTransferConnection = p.separateTransferConnection
         if p.agentEnabled { AgentService.shared.start() } else { AgentService.shared.stop() }
@@ -90,6 +92,9 @@ final class AppContext {
         Palette.update(theme: currentTheme(p))
         applyHighlighting(p)
     }
+
+    /// The timestamp column was switched on or off (§4.9).
+    static let gutterSettingDidChange = Notification.Name("CarTermGutterSettingDidChange")
 
     /// Output colouring (§4.8): on or off, and the palette for the theme's background.
     private func applyHighlighting(_ p: AppPreferences) {

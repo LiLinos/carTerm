@@ -122,6 +122,7 @@ public final class TerminalEngine {
         let highlighter = OutputHighlighter()
         bridge.transform = { bytes in highlighter.process(bytes, palette: HighlightSettings.current) }
         let surface = TerminalSurface(surfaceView: view)
+        surface.highlighter = highlighter
         // Touched only on the main queue (below); the box just carries it across threads.
         let viewRef = MainThreadRef(view)
         pty.start(output: { bytes in
@@ -133,6 +134,15 @@ public final class TerminalEngine {
                 MainActor.assumeIsolated { viewRef.value?.emit?(.childExited(code: UInt32(bitPattern: code))) }
             }
         })
+        // "output" for the timestamp column (§4.9): at most every 100 ms.
+        let pending = OutputCoalescer()
+        bridge.afterOutput = {
+            guard pending.arm() else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                pending.disarm()
+                MainActor.assumeIsolated { viewRef.value?.emit?(.output) }
+            }
+        }
         if let initialInput { pty.write(Data(initialInput.utf8)) }
         surfaces[ObjectIdentifier(surface)] = Weak(surface: surface)
         return surface
@@ -323,6 +333,10 @@ public final class TerminalEngine {
 
         case GHOSTTY_ACTION_TOGGLE_SPLIT_ZOOM:
             return emit(.zoomRequested)
+
+        case GHOSTTY_ACTION_SCROLLBAR:
+            let b = a.scrollbar
+            return emit(.scrollbar(total: Int(b.total), offset: Int(b.offset), length: Int(b.len)))
 
         case GHOSTTY_ACTION_NEW_SPLIT:
             let d: SplitDirection = switch a.new_split {
@@ -577,4 +591,13 @@ public final class TerminalEngine {
 struct MainThreadRef<T: AnyObject>: @unchecked Sendable {
     weak var value: T?
     init(_ value: T) { self.value = value }
+}
+
+/// One pending main-queue notification at a time.
+final class OutputCoalescer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var armed = false
+    /// true if this call armed it (the caller schedules the notification).
+    func arm() -> Bool { lock.withLock { if armed { return false }; armed = true; return true } }
+    func disarm() { lock.withLock { armed = false } }
 }

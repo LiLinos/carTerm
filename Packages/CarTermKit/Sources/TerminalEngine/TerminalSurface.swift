@@ -40,6 +40,10 @@ public enum TerminalEvent: Sendable, Equatable {
     case equalizeSplits
     /// The terminal gained or lost keyboard focus.
     case focusChanged(Bool)
+    /// The child wrote output (at most every 100 ms; technical-design.md §4.9).
+    case output
+    /// Scrollback position: rows in total, first visible row, visible rows.
+    case scrollbar(total: Int, offset: Int, length: Int)
 }
 
 public enum SplitDirection: Sendable, Equatable {
@@ -157,6 +161,18 @@ public final class TerminalSurface {
     /// Columns x rows the pty was last given.
     public var gridSizeForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
     #endif
+
+    /// Set by the engine: the output stream's parser (alternate screen state).
+    var highlighter: OutputHighlighter?
+
+    /// A full-screen program (tmux, vim) is on the alternate screen.
+    public var isAlternateScreen: Bool { highlighter?.isAlternateScreen ?? false }
+
+    /// Text of visible row `y` (0 = top), trailing blanks removed.
+    public func visibleRow(_ y: Int) -> String { surfaceView.viewportRow(y) ?? "" }
+
+    /// Rows on screen, row height in points, and the first row's top inside the view.
+    public var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }
 
     /// Frees the libghostty surface (terminating its child) and ends the event stream.
     public func close() {

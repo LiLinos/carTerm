@@ -78,6 +78,7 @@ final class PreferencesWindowController: NSWindowController {
     static let agentConfirmChoices: [(String, String)] = [("production", "仅红色标记的主机需要确认"), ("all", "所有写入与命令都需要确认"), ("never", "不需要确认")]
     private let outputHighlighting = NSButton(checkboxWithTitle: "按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）", target: nil, action: nil)
     private let highlightFullScreen = NSButton(checkboxWithTitle: "在全屏程序（tmux、vim 等）中也着色", target: nil, action: nil)
+    private let lineGutter = NSButton(checkboxWithTitle: "终端左侧显示时间戳与行号", target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: "显示服务器负载（CPU、内存、网速、磁盘）", target: nil, action: nil)
     private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
 
@@ -133,7 +134,7 @@ final class PreferencesWindowController: NSWindowController {
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
         outputHighlighting.toolTip = "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。"
-        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen] { b.target = self; b.action = #selector(changed) }
+        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "字体："), fontPopup],
@@ -142,6 +143,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: "配色："), themePopup],
             [NSGridCell.emptyContentView, outputHighlighting],
             [NSGridCell.emptyContentView, highlightFullScreen],
+            [NSGridCell.emptyContentView, lineGutter],
             [NSTextField(labelWithString: "Option 键："), optionPopup],
             [NSTextField(labelWithString: "鼠标："), copyOnSelect],
             [NSGridCell.emptyContentView, rightClickPaste],
@@ -186,6 +188,7 @@ final class PreferencesWindowController: NSWindowController {
         serverLoad.state = p.showServerLoad ? .on : .off
         outputHighlighting.state = p.outputHighlighting ? .on : .off
         highlightFullScreen.state = p.highlightFullScreen ? .on : .off
+        lineGutter.state = p.showLineGutter ? .on : .off
         highlightFullScreen.isEnabled = p.outputHighlighting
         editorConveniences.state = p.editorConveniences ? .on : .off
         agentEnabled.state = p.agentEnabled ? .on : .off
@@ -239,6 +242,7 @@ final class PreferencesWindowController: NSWindowController {
         p.showServerLoad = serverLoad.state == .on
         p.outputHighlighting = outputHighlighting.state == .on
         p.highlightFullScreen = highlightFullScreen.state == .on
+        p.showLineGutter = lineGutter.state == .on
         highlightFullScreen.isEnabled = p.outputHighlighting
         p.editorConveniences = editorConveniences.state == .on
         p.agentEnabled = agentEnabled.state == .on

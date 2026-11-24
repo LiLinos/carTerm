@@ -61,6 +61,20 @@ final class SessionViewController: NSViewController {
     private var observerID: UUID?
     private var exitStatusFile: String?
     private let bar = ReconnectBar()
+    /// Timestamps and line numbers left of the terminal (technical-design.md §4.9).
+    private let gutter = LineGutterView()
+    private let stamps = LineStamps()
+    private var scroll: (total: Int, offset: Int, length: Int)?
+    private var wasAlternate = false
+    private var terminalLeading: NSLayoutConstraint?
+    private var gutterWidth: NSLayoutConstraint?
+    private var gutterObserver: NSObjectProtocol?
+    private var gutterOn: Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "selfTestNoGutter") { return false }
+        #endif
+        return AppContext.shared.settings.preferences.showLineGutter
+    }
     /// Dims the pane while another pane of the tab has the focus.
     private let dim = PassThroughView()
     /// Folder mark shown while the tab is split: filled on the pane the files panel follows.
@@ -116,6 +130,20 @@ final class SessionViewController: NSViewController {
             bar.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
         search.install(in: v)
+        gutter.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(gutter)
+        let gw = gutter.widthAnchor.constraint(equalToConstant: gutterOn ? LineGutterView.width : 0)
+        gutterWidth = gw
+        NSLayoutConstraint.activate([
+            gutter.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            gutter.topAnchor.constraint(equalTo: v.topAnchor),
+            gutter.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            gw,
+        ])
+        gutter.isHidden = !gutterOn
+        gutterObserver = NotificationCenter.default.addObserver(forName: AppContext.gutterSettingDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyGutterSetting() }
+        }
         dim.wantsLayer = true
         dim.isHidden = true
         followMark.isBordered = false
@@ -204,8 +232,10 @@ final class SessionViewController: NSViewController {
         let tv = s.view
         tv.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tv, positioned: .below, relativeTo: bar)
+        let lead = tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4 + (gutterOn ? LineGutterView.width : 0))
+        terminalLeading = lead
         NSLayoutConstraint.activate([
-            tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+            lead,
             tv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
             tv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -409,7 +439,48 @@ final class SessionViewController: NSViewController {
             onEqualizeSplits?()
         case .focusChanged(let f):
             if f { onFocused?() }
+        case .output:
+            refreshGutter()
+        case .scrollbar(let total, let offset, let length):
+            scroll = (total, offset, length)
+            refreshGutter()
         }
+    }
+
+    // MARK: Timestamp column (§4.9)
+
+    private func applyGutterSetting() {
+        let on = gutterOn
+        gutter.isHidden = !on
+        gutterWidth?.constant = on ? LineGutterView.width : 0
+        terminalLeading?.constant = 4 + (on ? LineGutterView.width : 0)
+        if on { refreshGutter() }
+    }
+
+    /// Reads the visible rows and updates the times (after output, on scroll).
+    private func refreshGutter() {
+        guard gutterOn, let s = surface, !view.isHidden else { return }
+        let m = s.rowMetrics
+        guard m.rows > 0 else { return }
+        let rows = (0..<m.rows).map { s.visibleRow($0) }
+        let now = Date()
+        let alt = s.isAlternateScreen
+        if alt != wasAlternate {
+            if !alt { stamps.resetAlternate() }
+            wasAlternate = alt
+        }
+        let marks: [LineStamps.Mark]
+        if alt {
+            stamps.updateAlternate(rows: rows, now: now)
+            marks = stamps.alternateMarks
+        } else {
+            let total = max(scroll?.total ?? m.rows, m.rows)
+            let offset = scroll.map { min($0.offset, max(0, total - m.rows)) } ?? 0
+            stamps.updatePrimary(rows: rows, offset: offset, total: total, now: now)
+            marks = stamps.primaryMarks(offset: offset, count: m.rows)
+        }
+        // The terminal view sits 2 pt below the top; libghostty pads 2 pt more.
+        gutter.set(marks: marks, cellHeight: m.cellHeight, top: 2 + m.top)
     }
 
     /// Background tabs get a badge until they are shown.

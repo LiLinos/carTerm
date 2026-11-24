@@ -586,6 +586,29 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     @objc func paste(_ sender: Any?) { bindingAction("paste_from_clipboard") }
     @objc override func selectAll(_ sender: Any?) { bindingAction("select_all") }
 
+    /// One visible row as text (a rectangle selection: soft-wrapped rows stay apart).
+    func viewportRow(_ y: Int) -> String? {
+        guard let surface, y >= 0 else { return nil }
+        let size = ghostty_surface_size(surface)
+        guard size.columns > 0, y < Int(size.rows) else { return nil }
+        let tl = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: UInt32(y))
+        let br = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(size.columns - 1), y: UInt32(y))
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, ghostty_selection_s(top_left: tl, bottom_right: br, rectangle: true), &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        guard let p = text.text else { return "" }
+        let s = String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self)
+        return s.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+    }
+
+    /// Rows, row height (points) and the first row's top (libghostty's default top padding).
+    var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) {
+        guard let surface else { return (0, 0, 0) }
+        let size = ghostty_surface_size(surface)
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        return (Int(size.rows), CGFloat(size.cell_height_px) / scale, 2)
+    }
+
     #if DEBUG
     /// The visible screen as text (self-tests only).
     func visibleText() -> String? {

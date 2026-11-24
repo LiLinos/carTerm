@@ -55,7 +55,14 @@ public final class OutputHighlighter: @unchecked Sendable {
     /// A program set a foreground colour (or reverse video): leave its text alone.
     private var fgSet = false
     private var inverse = false
-    private var altScreen = false
+    private var altScreen = false {
+        didSet { if altScreen != oldValue { flagLock.withLock { altFlag = altScreen } } }
+    }
+    private let flagLock = NSLock()
+    private var altFlag = false
+
+    /// For other threads (the timestamp column, §4.9).
+    public var isAlternateScreen: Bool { flagLock.withLock { altFlag } }
 
     public init() {}
 
