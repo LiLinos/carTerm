@@ -1397,6 +1397,8 @@ extension MainWindowController {
     func selfTestColourShowcase() async {
         guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
         w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
+        // Above every other app's windows for the capture (the author may be using another app).
+        w.level = .floating
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
         if centerForTests.sessions.isEmpty { openLocal() }
@@ -1409,9 +1411,24 @@ extension MainWindowController {
             let r = centerForTests.openTab(t)
             for _ in 0..<100 where r.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
             try? await Task.sleep(for: .seconds(2))
-            _ = r.typeInTerminal("clear; ls -al --color=auto / | head -14; time (seq 1 300000 | tail -1)")
-            appLog.info("SELFTEST colourShowcase remote ready")
-            try? await Task.sleep(for: .seconds(10))
+            if UserDefaults.standard.bool(forKey: "selfTestTmux") {
+                // A tmux server of its own (-L), so the author's sessions are never touched.
+                _ = r.typeInTerminal("tmux -L carterm-test new -s t")
+                try? await Task.sleep(for: .seconds(2.5))
+                _ = r.typeInTerminal("ls -al / | head -12; echo 'error: denied; warning: deprecated; OK; 192.168.1.20 2026-11-25 /etc/hosts --flag 42%'")
+                appLog.info("SELFTEST colourShowcase tmux ready")
+                try? await Task.sleep(for: .seconds(8))
+                _ = r.typeInTerminal("tmux -L carterm-test kill-server")
+                try? await Task.sleep(for: .seconds(1.5))
+                _ = r.typeInTerminal("tmux -L carterm-test ls >/dev/null 2>&1; echo tmux-test-server-left=$((1-$?))")
+                try? await Task.sleep(for: .seconds(1.5))
+                let left = (r.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").filter { $0.contains("tmux-test-server-left=") && !$0.contains("echo") }
+                appLog.info("SELFTEST colourShowcase cleanup: \(left.map(String.init).joined(separator: " | "), privacy: .public)")
+            } else {
+                _ = r.typeInTerminal("clear; ls -al --color=auto / | head -14; time (seq 1 300000 | tail -1)")
+                appLog.info("SELFTEST colourShowcase remote ready")
+                try? await Task.sleep(for: .seconds(10))
+            }
         }
         NSApp.terminate(nil)
     }

@@ -69,12 +69,30 @@ import Testing
         #expect(hl("\u{1B}[7merror\u{1B}[27m") == "\u{1B}[7merror\u{1B}[27m")
     }
 
-    @Test func fullScreenProgramsAreLeftAlone() {
+    func run(_ h: OutputHighlighter, _ s: String, fullScreen: Bool) -> String {
+        let out = Array(s.utf8).withUnsafeBytes { h.process($0, palette: .dark, fullScreen: fullScreen) }
+        return out.map { String(decoding: $0, as: UTF8.self) } ?? s
+    }
+
+    @Test func fullScreenPrograms() {
+        // tmux / vim (alternate screen): coloured by default, plain when that is switched off.
         let h = OutputHighlighter()
-        #expect(run(h, "\u{1B}[?1049h") == "\u{1B}[?1049h")
-        #expect(run(h, "error 42\r\n") == "error 42\r\n")
-        _ = run(h, "\u{1B}[?1049l")
-        #expect(run(h, "error") == c(p.error, "error"))
+        #expect(run(h, "\u{1B}[?1049h", fullScreen: true) == "\u{1B}[?1049h")
+        #expect(run(h, "error 42\r\n", fullScreen: true) == c(p.error, "error") + " " + c(p.number, "42") + "\r\n")
+        #expect(run(h, "error 42\r\n", fullScreen: false) == "error 42\r\n")
+        _ = run(h, "\u{1B}[?1049l", fullScreen: false)
+        #expect(run(h, "error", fullScreen: false) == c(p.error, "error"))
+    }
+
+    @Test func escapeSequencesWithIntermediates() {
+        // ESC ( 0 switches to line drawing (tmux borders); its final byte is not text.
+        #expect(hl("\u{1B}(0qqq\u{1B}(B error") == "\u{1B}(0qqq\u{1B}(B " + c(p.error, "error"))
+        #expect(hl("\u{1B}(0") == "\u{1B}(0")
+        #expect(hl("\u{1B}#8") == "\u{1B}#8")
+        // Split across reads.
+        let h = OutputHighlighter()
+        #expect(run(h, "\u{1B}(") == "\u{1B}(")
+        #expect(run(h, "0 1") == "0 " + c(p.number, "1"))
     }
 
     @Test func stateSurvivesChunkBoundaries() {

@@ -29,12 +29,15 @@ public enum HighlightSettings {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var enabled = true
     nonisolated(unsafe) private static var palette = HighlightPalette.dark
+    nonisolated(unsafe) private static var inFullScreen = true
 
-    public static func set(enabled e: Bool, palette p: HighlightPalette) {
-        lock.withLock { enabled = e; palette = p }
+    /// `fullScreen`: also in the alternate screen (tmux, vim, …).
+    public static func set(enabled e: Bool, fullScreen f: Bool = true, palette p: HighlightPalette) {
+        lock.withLock { enabled = e; inFullScreen = f; palette = p }
     }
 
     static var current: HighlightPalette? { lock.withLock { enabled ? palette : nil } }
+    public static var fullScreen: Bool { lock.withLock { inFullScreen } }
 }
 
 /// Colours plain program output the way WindTerm does (technical-design.md §4.8). Fed every
@@ -46,7 +49,7 @@ public final class OutputHighlighter: @unchecked Sendable {
     /// Larger reads are bulk output: passed through (state still tracked).
     public static let maxChunk = 16 * 1024
 
-    private enum State { case ground, esc, csi, osc, oscEsc, string, stringEsc }
+    private enum State { case ground, esc, escIntermediate, csi, osc, oscEsc, string, stringEsc }
     private var state = State.ground
     private var csiParams: [UInt8] = []
     /// A program set a foreground colour (or reverse video): leave its text alone.
@@ -56,7 +59,8 @@ public final class OutputHighlighter: @unchecked Sendable {
 
     public init() {}
 
-    public func process(_ input: UnsafeRawBufferPointer, palette: HighlightPalette?) -> Data? {
+    public func process(_ input: UnsafeRawBufferPointer, palette: HighlightPalette?,
+                        fullScreen: Bool = HighlightSettings.fullScreen) -> Data? {
         let colour = palette != nil && input.count <= Self.maxChunk
         var out = Data()
         var changed = false
@@ -67,7 +71,7 @@ public final class OutputHighlighter: @unchecked Sendable {
             guard runStart >= 0 else { return }
             let run = UnsafeRawBufferPointer(rebasing: input[runStart..<end])
             runStart = -1
-            if colour, !fgSet, !inverse, !altScreen, let palette, let coloured = Self.colour(run, palette) {
+            if colour, !fgSet, !inverse, !altScreen || fullScreen, let palette, let coloured = Self.colour(run, palette) {
                 out.append(coloured)
                 changed = true
             } else {
@@ -92,8 +96,13 @@ public final class OutputHighlighter: @unchecked Sendable {
                 case UInt8(ascii: "["): state = .csi; csiParams.removeAll(keepingCapacity: true)
                 case UInt8(ascii: "]"): state = .osc
                 case UInt8(ascii: "P"), UInt8(ascii: "X"), UInt8(ascii: "^"), UInt8(ascii: "_"): state = .string
+                // ESC ( 0, ESC # 8, ESC SP F …: intermediates, then a final byte.
+                case 0x20...0x2F: state = .escIntermediate
                 default: state = .ground
                 }
+            case .escIntermediate:
+                out.append(b)
+                if !(0x20...0x2F).contains(b) { state = .ground }
             case .csi:
                 out.append(b)
                 if b >= 0x40 && b <= 0x7E {

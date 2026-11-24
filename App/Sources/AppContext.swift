@@ -93,7 +93,8 @@ final class AppContext {
 
     /// Output colouring (§4.8): on or off, and the palette for the theme's background.
     private func applyHighlighting(_ p: AppPreferences) {
-        HighlightSettings.set(enabled: p.outputHighlighting, palette: currentTheme(p).isDark ? .dark : .light)
+        HighlightSettings.set(enabled: p.outputHighlighting, fullScreen: p.highlightFullScreen,
+                              palette: currentTheme(p).isDark ? .dark : .light)
     }
 
     /// The host's colour tag (nil for local tabs and untagged hosts).
