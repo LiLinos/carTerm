@@ -3,6 +3,10 @@ import Foundation
 /// A host argument for ssh: an alias from `~/.ssh/config` or a validated `user@host`.
 public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
     public let value: String
+    /// Connection parameters for hosts created in carTerm (`-o HostName=…` etc.), placed
+    /// before `--` in every ssh invocation so all of them reach the same master (§5.10).
+    /// Empty for ~/.ssh/config aliases and plain `user@host`.
+    public let options: [String]
 
     public enum ValidationError: Error, Equatable {
         case empty
@@ -13,7 +17,7 @@ public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
 
     /// Rejects anything ssh could read as an option or that has no business in a host name.
     /// Shell safety is handled separately by quoting.
-    public init(_ raw: String) throws {
+    public init(_ raw: String, options: [String] = []) throws {
         guard !raw.isEmpty else { throw ValidationError.empty }
         guard raw.utf8.count <= 255 else { throw ValidationError.tooLong }
         guard !raw.hasPrefix("-") else { throw ValidationError.leadingDash }
@@ -22,9 +26,13 @@ public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
             if !ok { throw ValidationError.invalidCharacter(ch) }
         }
         value = raw
+        self.options = options
     }
 
     public var description: String { value }
+
+    /// `options -- value`: the part of every ssh command line that names the host.
+    public var destination: [String] { options + ["--", value] }
 }
 
 /// Command lines from technical-design.md §5.1.
@@ -70,7 +78,7 @@ public enum SSHCommandLine {
         if let lang = options.remoteLang, !lang.isEmpty { env.append("LANG=\(lang)") }
         if let m = options.sessionMarker, !m.isEmpty { env.append("\(sessionMarkerVariable)=\(m)") }
         if !env.isEmpty { args += ["-o", "SetEnv=" + env.joined(separator: " ")] }
-        args += ["-t", "--", target.value]
+        args += ["-t"] + target.destination
         if let cmd = options.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines), !cmd.isEmpty {
             args.append(cmd)
         }
@@ -91,9 +99,8 @@ public enum SSHCommandLine {
     public static func sftpArguments(_ target: SSHTarget, controlPath: String) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
             "-o", "BatchMode=yes", "-o", "ForwardX11=no", "-o", "ForwardAgent=no",
-            "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false",
-            "-s", "--", target.value, "sftp",
-        ]
+            "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false", "-s",
+        ] + target.destination + ["sftp"]
     }
 
     /// The transfer connection's ControlPath: same directory, `x-` prefix.
@@ -108,16 +115,15 @@ public enum SSHCommandLine {
         ["-o", "ControlMaster=auto"] + controlPathOption(transferControlPath(from: controlPath)) + [
             "-o", "ControlPersist=120", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-            "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
-            "-s", "--", target.value, "sftp",
-        ]
+            "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-s",
+        ] + target.destination + ["sftp"]
     }
 
     /// Runs a non-interactive remote command through the master only (same guards as SFTP).
     public static func execArguments(_ target: SSHTarget, controlPath: String, command: String) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
-            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false", "-T", "--", target.value, command,
-        ]
+            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false", "-T",
+        ] + target.destination + [command]
     }
 
     public enum ControlOperation: String, Sendable {
@@ -125,7 +131,7 @@ public enum SSHCommandLine {
     }
 
     public static func controlArguments(_ target: SSHTarget, controlPath: String, _ op: ControlOperation) -> [String] {
-        controlPathOption(controlPath) + ["-O", op.rawValue, "--", target.value]
+        controlPathOption(controlPath) + ["-O", op.rawValue] + target.destination
     }
 
     /// POSIX single-quote escaping.

@@ -139,6 +139,7 @@ public final class SettingsStore: @unchecked Sendable {
     private static let hostsKey = "hostSettings.v1"
     private static let quickKey = "quickCommands.v1"
     private static let bookmarksKey = "bookmarks.v1"
+    private static let savedHostsKey = "savedHosts.v1"
 
     /// Posted after any host's settings change (object: the alias).
     public static let hostSettingsDidChange = Notification.Name("CarTermHostSettingsDidChange")
@@ -189,6 +190,42 @@ public final class SettingsStore: @unchecked Sendable {
         all[host] = list.isEmpty ? nil : list
         encode(all, Self.bookmarksKey)
         return added
+    }
+
+    // MARK: Connections created in carTerm (technical-design.md §5.10)
+
+    public static let savedHostsDidChange = Notification.Name("CarTermSavedHostsDidChange")
+
+    public var savedHosts: [SavedHost] { decode([SavedHost].self, Self.savedHostsKey) ?? [] }
+
+    /// Adds `host`, or replaces the one named `oldName`. A rename carries the host's
+    /// settings (colour, forwards, …) and bookmarks over to the new name.
+    public func saveHost(_ host: SavedHost, replacing oldName: String? = nil) {
+        var list = savedHosts
+        let old = oldName ?? host.name
+        let position = list.firstIndex { $0.name == old } ?? list.firstIndex { $0.name == host.name }
+        list.removeAll { $0.name == old || $0.name == host.name }
+        list.insert(host, at: min(position ?? list.count, list.count))
+        encode(list, Self.savedHostsKey)
+        if let oldName, oldName != host.name {
+            var settings = allHostSettings
+            if let s = settings.removeValue(forKey: oldName) { settings[host.name] = s; encode(settings, Self.hostsKey) }
+            var marks = decode([String: [String]].self, Self.bookmarksKey) ?? [:]
+            if let b = marks.removeValue(forKey: oldName) { marks[host.name] = b; encode(marks, Self.bookmarksKey) }
+            NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: host.name)
+        }
+        NotificationCenter.default.post(name: Self.savedHostsDidChange, object: nil)
+    }
+
+    /// Removes the saved host and everything stored under its name.
+    public func removeHost(named name: String) {
+        encode(savedHosts.filter { $0.name != name }, Self.savedHostsKey)
+        var settings = allHostSettings
+        if settings.removeValue(forKey: name) != nil { encode(settings, Self.hostsKey) }
+        var marks = decode([String: [String]].self, Self.bookmarksKey) ?? [:]
+        if marks.removeValue(forKey: name) != nil { encode(marks, Self.bookmarksKey) }
+        NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: name)
+        NotificationCenter.default.post(name: Self.savedHostsDidChange, object: nil)
     }
 
     private var allHostSettings: [String: HostSettings] {

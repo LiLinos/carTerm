@@ -82,6 +82,6 @@ extension SSHCommandLine {
     /// running master; never opens a connection of its own.
     public static func forwardArguments(_ target: SSHTarget, controlPath: String,
                                         _ op: ForwardOperation, _ f: PortForward) -> [String] {
-        controlPathOption(controlPath) + ["-O", op.rawValue, f.flag, f.spec, "--", target.value]
+        controlPathOption(controlPath) + ["-O", op.rawValue, f.flag, f.spec] + target.destination
     }
 }

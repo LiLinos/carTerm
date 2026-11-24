@@ -134,7 +134,7 @@ public final class HostRegistry {
 
     /// `ssh -G` summary for display.
     public func effectiveConfig(for target: SSHTarget) async -> SSHEffectiveConfig? {
-        let r = await runner.run(["-G", "--", target.value])
+        let r = await runner.run(["-G"] + target.destination)
         return r.status == 0 ? SSHEffectiveConfig(sshGOutput: r.stdout) : nil
     }
 }

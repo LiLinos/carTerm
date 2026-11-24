@@ -9,6 +9,36 @@ import Testing
         return SettingsStore(defaults: d)
     }
 
+    @Test func savedHostsAddEditRenameRemove() {
+        let s = store()
+        let a = SavedHost(name: "a", hostName: "10.0.0.1", user: "root")
+        let b = SavedHost(name: "b", hostName: "10.0.0.2", port: 2222)
+        s.saveHost(a)
+        s.saveHost(b)
+        #expect(s.savedHosts == [a, b])
+
+        var a2 = a
+        a2.port = 2200
+        s.saveHost(a2)                       // edit in place keeps the position
+        #expect(s.savedHosts == [a2, b])
+
+        s.setHostSettings(HostSettings(color: .red), for: "a")
+        s.toggleBookmark("/srv", for: "a")
+        var renamed = a2
+        renamed.name = "web"
+        s.saveHost(renamed, replacing: "a")  // rename carries settings and bookmarks
+        #expect(s.savedHosts == [renamed, b])
+        #expect(s.hostSettings(for: "web").color == .red)
+        #expect(s.hostSettings(for: "a") == HostSettings())
+        #expect(s.bookmarks(for: "web") == ["/srv"])
+        #expect(s.bookmarks(for: "a").isEmpty)
+
+        s.removeHost(named: "web")
+        #expect(s.savedHosts == [b])
+        #expect(s.hostSettings(for: "web") == HostSettings())
+        #expect(s.bookmarks(for: "web").isEmpty)
+    }
+
     @Test func preferencesRoundTrip() {
         let s = store()
         #expect(s.preferences == AppPreferences())

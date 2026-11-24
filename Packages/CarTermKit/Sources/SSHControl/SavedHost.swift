@@ -1,0 +1,203 @@
+import Foundation
+
+/// A connection created in carTerm instead of ~/.ssh/config (technical-design.md §5.10).
+/// carTerm stores these itself; ssh gets the parameters as `-o` options before `--`.
+public struct SavedHost: Codable, Equatable, Sendable {
+    /// What the session list shows and settings are keyed by; also ssh's destination.
+    public var name: String
+    public var hostName: String
+    public var user: String?
+    public var port: Int?
+    public var identityFile: String?
+    public var proxyJump: String?
+
+    public init(name: String = "", hostName: String, user: String? = nil, port: Int? = nil,
+                identityFile: String? = nil, proxyJump: String? = nil) {
+        self.name = name
+        self.hostName = hostName
+        self.user = user
+        self.port = port
+        self.identityFile = identityFile
+        self.proxyJump = proxyJump
+    }
+
+    public enum Problem: Error, Equatable, CustomStringConvertible {
+        case missingHost
+        case badHost
+        case badUser
+        case badPort
+        case badIdentityFile
+        case badProxyJump
+        case badName
+
+        public var description: String {
+            switch self {
+            case .missingHost: "请填写主机。"
+            case .badHost: "主机只能包含字母、数字和 . - : [ ] %。"
+            case .badUser: "用户名不能包含空白、引号或 @ 以外的特殊符号。"
+            case .badPort: "端口应为 1–65535。"
+            case .badIdentityFile: "私钥路径不能包含换行或双引号。"
+            case .badProxyJump: "跳板机格式应为 [user@]host[:port]，多个用逗号分隔。"
+            case .badName: "名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头。"
+            }
+        }
+    }
+
+    /// Empty optional fields become nil; whitespace is trimmed.
+    public var normalized: SavedHost {
+        func clean(_ s: String?) -> String? {
+            let t = s?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return t.isEmpty ? nil : t
+        }
+        var h = self
+        h.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        h.hostName = hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        h.user = clean(user)
+        h.identityFile = clean(identityFile)
+        h.proxyJump = clean(proxyJump)
+        if h.name.isEmpty { h.name = h.defaultName }
+        return h
+    }
+
+    /// `user@host`, with `:port` when it is not 22.
+    public var defaultName: String {
+        var s = user.map { "\($0)@" } ?? ""
+        s += hostName.contains(":") && !hostName.hasPrefix("[") ? "[\(hostName)]" : hostName
+        if let port, port != 22 { s += ":\(port)" }
+        return s
+    }
+
+    public func validate() throws(Problem) {
+        guard !hostName.isEmpty else { throw .missingHost }
+        guard Self.matches(hostName, extra: ".-:[]%_") else { throw .badHost }
+        if let user, !Self.matches(user, extra: ".-_$") { throw .badUser }
+        if let port, !(1...65535).contains(port) { throw .badPort }
+        if let identityFile, identityFile.contains(where: { $0 == "\"" || $0.isNewline }) { throw .badIdentityFile }
+        if let proxyJump, !Self.matches(proxyJump, extra: ".-_:[]%@,") { throw .badProxyJump }
+        guard (try? SSHTarget(name)) != nil else { throw .badName }
+    }
+
+    private static func matches(_ s: String, extra: String) -> Bool {
+        !s.isEmpty && s.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || extra.contains($0) }
+    }
+
+    /// `-o` options carrying the connection parameters. Assumes `validate()` passed.
+    public var sshOptions: [String] {
+        var o = ["-o", "HostName=\(hostName.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))"]
+        if let user { o += ["-o", "User=\(user)"] }
+        if let port { o += ["-o", "Port=\(port)"] }
+        if let identityFile {
+            let path = identityFile.contains(" ") ? "\"\(identityFile)\"" : identityFile
+            o += ["-o", "IdentityFile=\(path)", "-o", "IdentitiesOnly=yes"]
+        }
+        if let proxyJump { o += ["-o", "ProxyJump=\(proxyJump)"] }
+        return o
+    }
+
+    public func target() throws -> SSHTarget {
+        try validate()
+        return try SSHTarget(name, options: sshOptions)
+    }
+}
+
+/// Reads what people paste: `user@host`, `user@host:port`, `ssh://user@host:port`, or a
+/// whole `ssh …` command line (only -p, -l, -i, -J and the destination matter).
+public enum QuickConnect {
+    public static func parse(_ input: String) -> SavedHost? {
+        var words = split(input.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !words.isEmpty else { return nil }
+        if (words[0] as NSString).lastPathComponent == "ssh" { words.removeFirst() }
+
+        var port: Int?, user: String?, identity: String?, jump: String?
+        var destination: String?
+        // ssh options that take an argument; the others are flags.
+        let withArgument = Set("BbcDEeFIiJLlmOoPpQRSWw")
+        var i = 0
+        while i < words.count, destination == nil {
+            let w = words[i]
+            if w == "--" { i += 1; if i < words.count { destination = words[i] }; break }
+            if w.hasPrefix("-"), w.count >= 2 {
+                let flag = w[w.index(after: w.startIndex)]
+                if withArgument.contains(flag) {
+                    let attached = String(w.dropFirst(2))
+                    let value: String
+                    if !attached.isEmpty { value = attached } else if i + 1 < words.count { i += 1; value = words[i] } else { return nil }
+                    switch flag {
+                    case "p": guard let p = Int(value) else { return nil }; port = p
+                    case "l": user = value
+                    case "i": identity = value
+                    case "J": jump = value
+                    case "o": applyOption(value, port: &port, user: &user, identity: &identity, jump: &jump)
+                    default: break
+                    }
+                }
+                i += 1
+                continue
+            }
+            destination = w
+        }
+        guard let destination, var host = parseDestination(destination, port: &port, user: &user) else { return nil }
+        if host.isEmpty { return nil }
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        return SavedHost(hostName: host, user: user, port: port, identityFile: identity, proxyJump: jump)
+    }
+
+    /// `-o Key=Value` / `-o "Key Value"` for the few keys the dialog has fields for.
+    private static func applyOption(_ o: String, port: inout Int?, user: inout String?,
+                                    identity: inout String?, jump: inout String?) {
+        let parts = o.split(maxSplits: 1, whereSeparator: { $0 == "=" || $0 == " " }).map(String.init)
+        guard parts.count == 2 else { return }
+        switch parts[0].lowercased() {
+        case "port": port = Int(parts[1]) ?? port
+        case "user": user = parts[1]
+        case "identityfile": identity = parts[1]
+        case "proxyjump": jump = parts[1]
+        default: break
+        }
+    }
+
+    /// Host part of `[user@]host[:port]` or `ssh://[user@]host[:port]`; fills user and port.
+    private static func parseDestination(_ d: String, port: inout Int?, user: inout String?) -> String? {
+        var rest = Substring(d)
+        let isURI = rest.hasPrefix("ssh://")
+        if isURI { rest = rest.dropFirst(6); if rest.hasSuffix("/") { rest = rest.dropLast() } }
+        if let at = rest.lastIndex(of: "@") {
+            user = String(rest[..<at])
+            rest = rest[rest.index(after: at)...]
+        }
+        // [v6]:port, host:port; a bare IPv6 address (several colons) has no port.
+        if rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
+            let after = rest[rest.index(after: close)...]
+            if after.hasPrefix(":") { guard let p = Int(after.dropFirst()) else { return nil }; port = p }
+            else if !after.isEmpty { return nil }
+            return String(rest[...close])
+        }
+        if rest.filter({ $0 == ":" }).count == 1, let colon = rest.firstIndex(of: ":") {
+            guard let p = Int(rest[rest.index(after: colon)...]) else { return nil }
+            port = p
+            return String(rest[..<colon])
+        }
+        return String(rest)
+    }
+
+    /// Shell-style words: whitespace separates, single and double quotes group.
+    static func split(_ s: String) -> [String] {
+        var words: [String] = [], cur = "", quote: Character?, inWord = false
+        var it = s.makeIterator()
+        while let c = it.next() {
+            if let q = quote {
+                if c == q { quote = nil } else if c == "\\", q == "\"", let n = it.next() { cur.append(n) } else { cur.append(c) }
+            } else if c == "'" || c == "\"" {
+                quote = c; inWord = true
+            } else if c == "\\" {
+                if let n = it.next() { cur.append(n); inWord = true }
+            } else if c.isWhitespace {
+                if inWord { words.append(cur); cur = ""; inWord = false }
+            } else {
+                cur.append(c); inWord = true
+            }
+        }
+        if inWord { words.append(cur) }
+        return words
+    }
+}
