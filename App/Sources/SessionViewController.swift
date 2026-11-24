@@ -236,7 +236,7 @@ final class SessionViewController: NSViewController {
         let tv = s.view
         tv.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tv, positioned: .below, relativeTo: bar)
-        let lead = tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4 + (gutterOn ? LineGutterView.width : 0))
+        let lead = tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4 + (gutterOn && gutterFits ? LineGutterView.width : 0))
         terminalLeading = lead
         NSLayoutConstraint.activate([
             lead,
@@ -459,8 +459,10 @@ final class SessionViewController: NSViewController {
 
     // MARK: Timestamp column (§4.9)
 
+    /// The column takes room only when it is on and the foreground program suits it: vim,
+    /// Claude Code and the like get the full width (author, 2026-11-25).
     private func applyGutterSetting() {
-        let on = gutterOn
+        let on = gutterOn && gutterFits
         gutter.isHidden = !on
         gutterWidth?.constant = on ? LineGutterView.width : 0
         terminalLeading?.constant = 4 + (on ? LineGutterView.width : 0)
@@ -477,7 +479,11 @@ final class SessionViewController: NSViewController {
         let alt = s.isAlternateScreen
         // vim, less, Claude Code…: no timestamps over a program's own screen (author).
         let fits = ForegroundProgram.showsGutter(names: isLocal ? s.foregroundNames : remoteForeground, alternateScreen: alt)
-        if fits != gutterFits { gutterFits = fits; appLog.info("gutter \(fits ? "shown" : "hidden") for \(self.displayName, privacy: .public)") }
+        if fits != gutterFits {
+            gutterFits = fits
+            appLog.info("gutter \(fits ? "shown" : "hidden") for \(self.displayName, privacy: .public)")
+            applyGutterSetting()
+        }
         if alt != wasAlternate {
             if !alt { stamps.resetAlternate() }
             wasAlternate = alt
@@ -493,7 +499,7 @@ final class SessionViewController: NSViewController {
             marks = stamps.primaryMarks(offset: offset, count: m.rows)
         }
         // The terminal view sits 2 pt below the top; libghostty pads 2 pt more.
-        gutter.set(marks: fits ? marks : [], cellHeight: m.cellHeight, top: 2 + m.top)
+        gutter.set(marks: marks, cellHeight: m.cellHeight, top: 2 + m.top)
     }
 
     /// Background tabs get a badge until they are shown.

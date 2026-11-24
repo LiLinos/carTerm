@@ -1481,7 +1481,7 @@ extension MainWindowController {
         func step(_ s: SessionViewController, _ cmd: String, _ label: String, wait: Double) async {
             _ = s.typeInTerminal(cmd)
             try? await Task.sleep(for: .seconds(wait))
-            log("\(label): gutter \(s.gutterFitsForTests ? "shown" : "hidden")")
+            log("\(label): gutter \(s.gutterFitsForTests ? "shown" : "hidden"), grid \(s.surfaceForTests?.gridSizeForTests ?? "?")")
         }
         await step(a, "echo hi", "local shell", wait: 1.5)
         await step(a, "vim -u NONE /tmp/carterm-gutter-test.txt", "local vim", wait: 2)
