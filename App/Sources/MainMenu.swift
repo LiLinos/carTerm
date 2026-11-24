@@ -80,12 +80,7 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .option]
         view.addItem(withTitle: "命令历史", action: #selector(MainWindowController.showHistory(_:)), keyEquivalent: "4")
             .keyEquivalentModifierMask = [.command, .option]
-        // 快捷命令 is part of the sender now; its old shortcut keeps working, unlisted.
-        let quick = view.addItem(withTitle: "发送器（快捷命令）", action: #selector(MainWindowController.showQuickCommands(_:)), keyEquivalent: "5")
-        quick.keyEquivalentModifierMask = [.command, .option]
-        quick.isHidden = true
-        quick.allowsKeyEquivalentWhenHidden = true
-        view.addItem(withTitle: "端口转发", action: #selector(MainWindowController.showForwards(_:)), keyEquivalent: "6")
+        view.addItem(withTitle: "端口转发", action: #selector(MainWindowController.showForwards(_:)), keyEquivalent: "5")
             .keyEquivalentModifierMask = [.command, .option]
         view.addItem(withTitle: "最近的后台操作…", action: #selector(CenterViewController.showBackgroundHistory(_:)), keyEquivalent: "")
         view.addItem(.separator())
