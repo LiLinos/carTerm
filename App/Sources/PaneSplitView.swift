@@ -223,19 +223,36 @@ final class PaneTab {
 
     /// Adds `new` next to `pane` (right/down after it, left/up before it).
     func split(_ pane: SessionViewController, adding new: SessionViewController, _ dir: SplitDirection) {
+        insert(new.view, panes: [new], beside: pane, dir)
+    }
+
+    /// Puts `node` (a pane's view, or a whole split from another tab) next to `pane`, and
+    /// takes over `moved` panes.
+    func insert(_ node: NSView, panes moved: [SessionViewController], beside pane: SessionViewController, _ dir: SplitDirection) {
         guard let parent = pane.view.superview as? PaneSplitView else { return }
         let sideBySide = dir == .right || dir == .left
         let after = dir == .right || dir == .down
-        panes.append(new)
+        panes.append(contentsOf: moved)
+        node.removeFromSuperview()
         if parent.children.count == 1 { parent.vertical = sideBySide }
         if parent.vertical == sideBySide {
-            parent.insert(new.view, besides: pane.view, after: after)
+            parent.insert(node, besides: pane.view, after: after)
         } else {
             let sub = PaneSplitView(vertical: sideBySide)
             parent.replace(pane.view, with: sub)
             sub.insert(pane.view, at: 0)
-            sub.insert(new.view, besides: pane.view, after: after)
+            sub.insert(node, besides: pane.view, after: after)
         }
+    }
+
+    /// This tab's content as one node for another tab: its only child, or the root split.
+    func detachContent() -> NSView {
+        if root.children.count == 1, let only = root.children.first {
+            root.remove(only)
+            return only
+        }
+        root.removeFromSuperview()
+        return root
     }
 
     /// Takes `pane` out; a split left with one child is replaced by that child.

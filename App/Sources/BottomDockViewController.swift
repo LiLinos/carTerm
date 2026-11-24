@@ -28,6 +28,8 @@ final class BottomDockViewController: NSViewController {
     let history = HistoryView()
 
     private(set) var page: Page = .transfers
+    /// Horizontal margin of the dock's tab row and pages (it spans the whole window).
+    static let sideInset: CGFloat = 12
     private var zoomButton: NSButton!
     weak var zoomTarget: AnyObject? { didSet { zoomButton?.target = zoomTarget } }
 
@@ -73,10 +75,10 @@ final class BottomDockViewController: NSViewController {
             top.topAnchor.constraint(equalTo: header.topAnchor),
             top.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             top.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            tabs.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 4),
+            tabs.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: Self.sideInset - 4),
             tabs.topAnchor.constraint(equalTo: top.bottomAnchor),
             tabs.bottomAnchor.constraint(equalTo: bottom.topAnchor),
-            collapse.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -6),
+            collapse.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -(Self.sideInset - 2)),
             collapse.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             zoomButton.trailingAnchor.constraint(equalTo: collapse.leadingAnchor, constant: -2),
             zoomButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
@@ -101,11 +103,12 @@ final class BottomDockViewController: NSViewController {
         for page in [transfers, shell, sender, history, forwards] as [NSView] {
             page.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(page)
+            // The dock spans the window: keep its pages off the window's edges.
             NSLayoutConstraint.activate([
-                page.topAnchor.constraint(equalTo: content.topAnchor),
-                page.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-                page.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-                page.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+                page.topAnchor.constraint(equalTo: content.topAnchor, constant: 4),
+                page.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: Self.sideInset),
+                page.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -Self.sideInset),
+                page.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -2),
             ])
         }
         view = v

@@ -26,6 +26,12 @@ final class CenterViewController: NSViewController {
     /// The selected tab.
     private(set) var activeID: UUID?
     private var lastFollowed: SessionViewController?
+    /// The tab that was selected before the current one (a tab drag selects its tab first).
+    private var previousActiveID: UUID?
+    /// While a tab is dragged over the terminal: the tab it would join, and where.
+    private var dragOrigin: UUID?
+    private var pendingDrop: (pane: UUID, dir: SplitDirection)?
+    private let dropZone = PassThroughView()
     private let tabBar = TabBarView()
     private let container = SolidView()
     let status = StatusBarView()
@@ -130,6 +136,13 @@ final class CenterViewController: NSViewController {
         tabBar.onClose = { [weak self] id in self?.requestCloseTab(id) }
         tabBar.onNew = { [weak self] in self?.newTabForCurrentHost() }
         tabBar.onMove = { [weak self] id, to in self?.move(id, to: to) }
+        tabBar.onDragOutside = { [weak self] id, p in self?.tabDragged(id, over: p) }
+        tabBar.onDropOutside = { [weak self] id, p in self?.tabDropped(id, at: p) }
+        dropZone.wantsLayer = true
+        dropZone.isHidden = true
+        dropZone.layer?.cornerRadius = 4
+        dropZone.layer?.borderWidth = 1.5
+        container.addSubview(dropZone)
         emptyPage.onShowSessions = { [weak self] in self?.onShowSessions?() }
         emptyPage.onOpenLocal = { [weak self] in self?.openTab(nil) }
         transferObserver = NotificationCenter.default.addObserver(
@@ -304,6 +317,84 @@ final class CenterViewController: NSViewController {
 
     func equalizeSplits() { activeTab?.equalize() }
 
+    // MARK: Dragging a tab into a split (§13 标签页分屏)
+
+    /// Tab `id` is dragged over the terminal at `p` (window coordinates), or back into the
+    /// strip (nil). The terminal shows the tab that was selected before, with the half of
+    /// the pane under the mouse highlighted.
+    private func tabDragged(_ id: UUID, over p: NSPoint?) {
+        if dragOrigin == nil {
+            guard let prev = previousActiveID, prev != id, tabs.contains(where: { $0.id == prev }) else { return }
+            dragOrigin = prev
+        }
+        guard let origin = dragOrigin, let tab = tabs.first(where: { $0.id == origin }) else { return }
+        if activeID != origin { select(origin) }
+        guard let p else { pendingDrop = nil; dropZone.isHidden = true; return }
+        let local = container.convert(p, from: nil)
+        guard let pane = tab.panes.first(where: { $0.view.convert($0.view.bounds, to: container).contains(local) }) else {
+            pendingDrop = nil; dropZone.isHidden = true; return
+        }
+        let f = pane.view.convert(pane.view.bounds, to: container)
+        let dir = Self.dropDirection(local, in: f)
+        pendingDrop = (pane.id, dir)
+        var zone = f
+        switch dir {
+        case .left: zone.size.width /= 2
+        case .right: zone.size.width /= 2; zone.origin.x += zone.width
+        case .down, .up:
+            // container is not flipped: "up" is the upper half (larger y).
+            zone.size.height /= 2
+            if dir == .up { zone.origin.y += zone.height }
+        }
+        let accent = Palette.current.accent
+        dropZone.layer?.backgroundColor = accent.withAlphaComponent(0.16).cgColor
+        dropZone.layer?.borderColor = accent.withAlphaComponent(0.8).cgColor
+        dropZone.frame = zone.insetBy(dx: 3, dy: 3)
+        container.addSubview(dropZone, positioned: .above, relativeTo: nil)
+        dropZone.isHidden = false
+    }
+
+    /// Nearest edge of `f` to `p`, as the side the dropped tab goes to.
+    static func dropDirection(_ p: NSPoint, in f: NSRect) -> SplitDirection {
+        let dl = (p.x - f.minX) / max(f.width, 1), dr = (f.maxX - p.x) / max(f.width, 1)
+        let db = (p.y - f.minY) / max(f.height, 1), dt = (f.maxY - p.y) / max(f.height, 1)
+        let m = min(dl, dr, db, dt)
+        return m == dl ? .left : m == dr ? .right : m == dt ? .up : .down
+    }
+
+    private func tabDropped(_ id: UUID, at p: NSPoint) {
+        tabDragged(id, over: p)
+        let origin = dragOrigin, drop = pendingDrop
+        dragOrigin = nil
+        pendingDrop = nil
+        dropZone.isHidden = true
+        guard let origin, let drop else {
+            // Not over a pane: nothing moves; the dragged tab stays selected.
+            select(id)
+            return
+        }
+        mergeTab(id, into: origin, beside: drop.pane, drop.dir)
+    }
+
+    /// Moves every pane of tab `source` next to pane `paneID` of tab `target`.
+    func mergeTab(_ source: UUID, into target: UUID, beside paneID: UUID, _ dir: SplitDirection) {
+        guard source != target, let si = tabs.firstIndex(where: { $0.id == source }),
+              let t = tabs.first(where: { $0.id == target }),
+              let pane = t.panes.first(where: { $0.id == paneID }) else { return }
+        let src = tabs[si]
+        let moved = src.panes
+        let focus = src.focusedID
+        let node = src.detachContent()
+        t.insert(node, panes: moved, beside: pane, dir)
+        // A split source moved its root itself; otherwise drop the emptied root.
+        if node !== src.root { src.root.removeFromSuperview() }
+        tabs.remove(at: si)
+        t.focusedID = focus
+        select(t.id)
+        t.root.layoutSubtreeIfNeeded()
+        t.focused?.focus()
+    }
+
     private var lastActive: SessionViewController?
 
     /// Tells the window what changed: the focused pane (status, load, forwards) and the
@@ -336,6 +427,7 @@ final class CenterViewController: NSViewController {
             tab = t
             t.focusedID = id
         } else { return }
+        if activeID != tab.id { previousActiveID = activeID }
         activeID = tab.id
         for t in tabs {
             let shown = t === tab
@@ -581,9 +673,9 @@ final class StatusBarView: SolidView {
             return p.chrome.blended(withFraction: 0.35, of: tag) ?? p.chrome
         }
         dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3
+        dot.layer?.cornerRadius = 3.5
         for l in [left, right] {
-            l.font = Fonts.uiSmall
+            l.font = Fonts.status
             l.lineBreakMode = .byTruncatingTail
         }
         left.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -596,24 +688,25 @@ final class StatusBarView: SolidView {
             ("arrow.up.left.and.arrow.down.right", "最大化当前面板（⇧⌘↩）", #selector(MainWindowController.toggleZoom(_:))),
         ] as [(String, String, Selector)] {
             let b = PanelHeader.iconButton(symbol, tip, target: nil, action: action)
-            b.heightAnchor.constraint(equalToConstant: 18).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            b.widthAnchor.constraint(equalToConstant: 26).isActive = true
             layoutButtons.append(b)
         }
         let buttons = NSStackView(views: layoutButtons)
-        buttons.spacing = 0
+        buttons.spacing = 2
         for l in [load, forwards] {
-            l.font = Fonts.monoDigits
+            l.font = Fonts.statusDigits
             l.lineBreakMode = .byClipping
             l.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
         }
         right.setContentCompressionResistancePriority(.defaultLow - 2, for: .horizontal)
         background.isBordered = false
-        background.font = Fonts.uiSmall
+        background.font = Fonts.status
         background.isHidden = true
         background.lineBreakMode = .byTruncatingMiddle
         background.setContentCompressionResistancePriority(.defaultLow - 3, for: .horizontal)
         let trailing = NSStackView(views: [background, load, forwards, right])
-        trailing.spacing = 12
+        trailing.spacing = 16
         trailing.detachesHiddenViews = true
         trailing.setHuggingPriority(.required, for: .horizontal)
         for v in [top, dot, left, trailing, buttons] as [NSView] {
@@ -621,20 +714,20 @@ final class StatusBarView: SolidView {
             addSubview(v)
         }
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 22),
+            heightAnchor.constraint(equalToConstant: 28),
             top.topAnchor.constraint(equalTo: topAnchor),
             top.leadingAnchor.constraint(equalTo: leadingAnchor),
             top.trailingAnchor.constraint(equalTo: trailingAnchor),
-            dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             dot.centerYAnchor.constraint(equalTo: centerYAnchor),
-            dot.widthAnchor.constraint(equalToConstant: 6),
-            dot.heightAnchor.constraint(equalToConstant: 6),
-            left.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
+            dot.widthAnchor.constraint(equalToConstant: 7),
+            dot.heightAnchor.constraint(equalToConstant: 7),
+            left.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 8),
             left.centerYAnchor.constraint(equalTo: centerYAnchor),
-            left.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -12),
-            trailing.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -10),
+            left.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -16),
+            trailing.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -14),
             trailing.centerYAnchor.constraint(equalTo: centerYAnchor),
-            buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             buttons.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         paletteChanged()
@@ -664,15 +757,15 @@ final class StatusBarView: SolidView {
         let label: NSColor = hostTag == nil ? p.secondaryText : p.text
         let s = NSMutableAttributedString()
         for (i, seg) in l.segments.enumerated() {
-            if i > 0 { s.append(NSAttributedString(string: "  ", attributes: [.font: Fonts.monoDigits])) }
-            s.append(NSAttributedString(string: seg.label, attributes: [.font: Fonts.monoDigits, .foregroundColor: label]))
+            if i > 0 { s.append(NSAttributedString(string: "  ", attributes: [.font: Fonts.statusDigits])) }
+            s.append(NSAttributedString(string: seg.label, attributes: [.font: Fonts.statusDigits, .foregroundColor: label]))
             let value: NSColor = switch seg.level {
             case .normal?: p.ansi[2]
             case .busy?: p.ansi[3]
             case .hot?: p.ansi[1]
             case nil: p.ansi[6]
             }
-            s.append(NSAttributedString(string: seg.value, attributes: [.font: Fonts.monoDigits, .foregroundColor: value]))
+            s.append(NSAttributedString(string: seg.value, attributes: [.font: Fonts.statusDigits, .foregroundColor: value]))
         }
         load.attributedStringValue = s
         load.toolTip = l.details

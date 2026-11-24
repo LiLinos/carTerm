@@ -79,6 +79,9 @@ struct Palette {
 enum Fonts {
     static let ui = NSFont.systemFont(ofSize: 12)
     static let uiSmall = NSFont.systemFont(ofSize: 11)
+    /// Status bar (author 2026-11-25: 11 pt was hard to read there).
+    static let status = NSFont.systemFont(ofSize: 12.5)
+    static let statusDigits = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     static let header = NSFont.systemFont(ofSize: 11, weight: .semibold)
     static let mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
     static let monoDigits = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)

@@ -1224,6 +1224,36 @@ extension MainWindowController {
         bar.dragForTests(index: 2, dx: -bar.tabWidthForTests * 0.3)
         try? await Task.sleep(for: .milliseconds(300))
         log("small drag (stays): \(order())")
+
+        // What the window itself sees under the mouse on a tab: must be the tab (not its
+        // title label, which counted as draggable title bar and moved the window).
+        if let w = window, let frameView = w.contentView?.superview {
+            for i in 0..<centerForTests.tabs.count {
+                guard let p = bar.tabCentreForTests(i) else { continue }
+                for dx in [-40.0, 0, 30] {
+                    let q = NSPoint(x: p.x + dx, y: p.y)
+                    let hit = frameView.hitTest(q)
+                    log("hit tab \(i) dx=\(Int(dx)): \(hit.map { String(describing: type(of: $0)) } ?? "nil") moves window=\(hit?.mouseDownCanMoveWindow ?? true)")
+                }
+            }
+        }
+
+        // Drag tab 1 (B) down into the right half of tab 0's (A's) terminal: B joins A.
+        centerForTests.select(centerForTests.tabs[0].id)
+        try? await Task.sleep(for: .milliseconds(300))
+        let a = centerForTests.tabs[0]
+        guard let pane = a.panes.first else { NSApp.terminate(nil); return }
+        let f = pane.view.convert(pane.view.bounds, to: nil)
+        let target = NSPoint(x: f.maxX - 30, y: f.midY)
+        let before = centerForTests.tabs.count
+        bar.dragForTests(index: 1, to: target)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("drag tab into right half: tabs \(before) -> \(centerForTests.tabs.count), panes in A=\(a.panes.count) vertical=\(a.root.vertical) frames=\(a.ordered.map { Int(a.frame(of: $0).minX) })")
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot + "-merged.png") }
+        // A drag that ends back in the strip only reorders.
+        let n = centerForTests.tabs.count
+        if n > 1, let c = bar.tabCentreForTests(0) { bar.dragForTests(index: 0, to: NSPoint(x: c.x + 5, y: c.y)) }
+        log("drag inside strip keeps tabs: \(centerForTests.tabs.count == n)")
         NSApp.terminate(nil)
     }
 }

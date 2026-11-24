@@ -22,6 +22,11 @@ final class TabBarView: SolidView {
     var onClose: ((UUID) -> Void)?
     var onNew: (() -> Void)?
     var onMove: ((UUID, Int) -> Void)?
+    /// A tab dragged below the strip, over the terminal (window coordinates); nil when it
+    /// comes back into the strip (§13 标签页分屏：拖标签成分屏).
+    var onDragOutside: ((UUID, NSPoint?) -> Void)?
+    /// Released below the strip.
+    var onDropOutside: ((UUID, NSPoint) -> Void)?
 
     private(set) var items: [Item] = []
     /// Room for the traffic lights when the strip is leftmost in the title row.
@@ -62,8 +67,8 @@ final class TabBarView: SolidView {
                 let v = TabView(id: item.id)
                 v.onSelect = { [weak self] id in self?.onSelect?(id) }
                 v.onClose = { [weak self] id in self?.onClose?(id) }
-                v.onDrag = { [weak self] id, dx in self?.drag(id, by: dx) }
-                v.onDragEnded = { [weak self] id in self?.dragEnded(id) }
+                v.onDrag = { [weak self] id, dx, p in self?.drag(id, by: dx, at: p) }
+                v.onDragEnded = { [weak self] id, p in self?.dragEnded(id, at: p) }
                 addSubview(v)
                 return v
             }
@@ -147,24 +152,67 @@ final class TabBarView: SolidView {
         v.mouseUp(with: event(.leftMouseUp, dx))
     }
     var tabWidthForTests: CGFloat { tabWidth }
+    /// Window point at the centre of tab `index`.
+    func tabCentreForTests(_ index: Int) -> NSPoint? {
+        guard tabViews.indices.contains(index) else { return nil }
+        let v = tabViews[index]
+        return v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil)
+    }
+    /// Drags tab `index` to `target` (window coordinates) through its mouse handlers.
+    func dragForTests(index: Int, to target: NSPoint) {
+        guard tabViews.indices.contains(index), let w = window, let start = tabCentreForTests(index) else { return }
+        let v = tabViews[index]
+        func event(_ type: NSEvent.EventType, _ p: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        v.mouseDown(with: event(.leftMouseDown, start))
+        for i in 1...10 {
+            let t = CGFloat(i) / 10
+            v.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: start.x + (target.x - start.x) * t, y: start.y + (target.y - start.y) * t)))
+        }
+        v.mouseUp(with: event(.leftMouseUp, target))
+    }
     #endif
 
     /// The strip's empty area is title bar: drag the window, double-click to zoom.
     override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
-    private func drag(_ id: UUID, by dx: CGFloat) {
+    /// Below the strip by more than this: docking into a split instead of reordering.
+    private static let outsideMargin: CGFloat = 10
+    private var outside = false
+
+    private func isOutside(_ windowPoint: NSPoint) -> Bool {
+        let p = convert(windowPoint, from: nil)
+        // Not flipped: y grows upwards, the terminal is below y = 0.
+        return p.y < -Self.outsideMargin
+    }
+
+    private func drag(_ id: UUID, by dx: CGFloat, at windowPoint: NSPoint) {
         if dragging == nil, let v = tabViews.first(where: { $0.id == id }) {
             // Draw the dragged tab above its neighbours.
             v.removeFromSuperview()
             addSubview(v, positioned: .above, relativeTo: nil)
         }
-        dragging = (id, dx)
+        let out = isOutside(windowPoint)
+        if out || outside { onDragOutside?(id, out ? windowPoint : nil) }
+        outside = out
+        tabViews.first { $0.id == id }?.alphaValue = out ? 0.45 : 1
+        dragging = (id, out ? (dragging?.offset ?? 0) : dx)
         needsLayout = true
         layoutSubtreeIfNeeded()
     }
 
-    private func dragEnded(_ id: UUID) {
+    private func dragEnded(_ id: UUID, at windowPoint: NSPoint) {
         guard let d = dragging, d.id == id else { return }
+        tabViews.first { $0.id == id }?.alphaValue = 1
+        if outside {
+            outside = false
+            dragging = nil
+            needsLayout = true
+            onDropOutside?(id, windowPoint)
+            return
+        }
         let to = dropIndex(for: id, offset: d.offset)
         dragging = nil
         if let from = tabViews.firstIndex(where: { $0.id == id }), let to, to != from {
@@ -183,9 +231,9 @@ private final class TabView: NSView {
     let id: UUID
     var onSelect: ((UUID) -> Void)?
     var onClose: ((UUID) -> Void)?
-    /// Horizontal distance from where the drag started.
-    var onDrag: ((UUID, CGFloat) -> Void)?
-    var onDragEnded: ((UUID) -> Void)?
+    /// Horizontal distance from where the drag started, and the mouse (window coordinates).
+    var onDrag: ((UUID, CGFloat, NSPoint) -> Void)?
+    var onDragEnded: ((UUID, NSPoint) -> Void)?
     private var dragged = false
 
     private let dot = NSView()
@@ -277,8 +325,17 @@ private final class TabView: NSView {
     override func mouseEntered(with event: NSEvent) { isHovered = true; refresh() }
     override func mouseExited(with event: NSEvent) { isHovered = false; refresh() }
 
-    /// Tabs sit in the title row: a drag on a tab moves the tab, not the window.
+    /// Tabs sit in the title row: a drag on a tab moves the tab, not the window. The
+    /// window asks the view under the mouse, so the tab claims its whole area (title, dot,
+    /// badge) except the close button: a label there counted as draggable title bar.
     override var mouseDownCanMoveWindow: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let p = convert(point, from: superview)
+        guard bounds.contains(p) else { return nil }
+        if !close.isHidden, close.frame.contains(p) { return close }
+        return self
+    }
 
     override func mouseDown(with event: NSEvent) {
         dragStart = event.locationInWindow
@@ -289,13 +346,14 @@ private final class TabView: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard let s = dragStart else { return }
         let dx = event.locationInWindow.x - s.x
-        if !dragged && abs(dx) < 4 { return }
+        let dy = event.locationInWindow.y - s.y
+        if !dragged && hypot(dx, dy) < 4 { return }
         dragged = true
-        onDrag?(id, dx)
+        onDrag?(id, dx, event.locationInWindow)
     }
 
     override func mouseUp(with event: NSEvent) {
-        if dragged { onDragEnded?(id) }
+        if dragged { onDragEnded?(id, event.locationInWindow) }
         dragStart = nil
         dragged = false
     }
