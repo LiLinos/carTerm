@@ -1201,10 +1201,6 @@ extension MainWindowController {
     }
 }
 
-#endif
-
-
-
 extension MainWindowController {
     /// `-selfTest zoomLayout`: frames in each zoom state (temporary state only, no saved
     /// settings change). Quits afterwards.
@@ -1480,3 +1476,5 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+#endif
