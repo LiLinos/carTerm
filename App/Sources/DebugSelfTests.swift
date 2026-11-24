@@ -1464,3 +1464,44 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest gutterFit [-selfTestRemote <alias>] -selfTestControlDir <dir>`: the timestamp
+    /// column hides for vim and comes back for the shell; remotely also for tmux (own -L
+    /// server, killed afterwards). Floats for a capture; quits when done.
+    func selfTestGutterFit() async {
+        func log(_ s: String) { appLog.info("SELFTEST gutterFit: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
+        w.level = .floating
+        NSApp.activate()
+        if centerForTests.sessions.isEmpty { openLocal() }
+        try? await Task.sleep(for: .seconds(2.5))
+        guard let a = centerForTests.active else { return }
+        func step(_ s: SessionViewController, _ cmd: String, _ label: String, wait: Double) async {
+            _ = s.typeInTerminal(cmd)
+            try? await Task.sleep(for: .seconds(wait))
+            log("\(label): gutter \(s.gutterFitsForTests ? "shown" : "hidden")")
+        }
+        await step(a, "echo hi", "local shell", wait: 1.5)
+        await step(a, "vim -u NONE /tmp/carterm-gutter-test.txt", "local vim", wait: 2)
+        appLog.info("SELFTEST gutterFit capture-local-vim")
+        try? await Task.sleep(for: .seconds(2))
+        await step(a, ":q!", "local after vim", wait: 1.5)
+        if let alias = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: alias) {
+            let r = centerForTests.openTab(t)
+            for _ in 0..<100 where r.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(2))
+            await step(r, "echo hi", "remote shell", wait: 3)
+            await step(r, "vim -u NONE", "remote vim", wait: 3.5)
+            await step(r, ":q!", "remote after vim", wait: 3)
+            await step(r, "tmux -L carterm-test new -s t", "remote tmux", wait: 3.5)
+            await step(r, "tmux -L carterm-test kill-server", "remote after tmux", wait: 3)
+            _ = r.typeInTerminal("tmux -L carterm-test ls >/dev/null 2>&1; echo tmux-left=$((1-$?))")
+            try? await Task.sleep(for: .seconds(1.5))
+            let left = (r.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").filter { $0.contains("tmux-left=") && !$0.contains("echo") }
+            log("cleanup: \(left.map(String.init).joined(separator: " | "))")
+        }
+        NSApp.terminate(nil)
+    }
+}

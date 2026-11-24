@@ -178,9 +178,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         inner.needsDisplay = true
     }
 
+    /// Once a second: the directory for the files panel, and (remote tabs) the foreground
+    /// program for the timestamp column (§4.9). Read-only, over the existing master.
     private func probeTick() {
-        guard NSApp.isActive, window?.isVisible == true, !files.view.isHidden, files.followTerminal,
-              let s = center.followed else { return }
+        var active = NSApp.isActive
+        #if DEBUG
+        // Self-tests launched from a shell are never the active app.
+        if UserDefaults.standard.bool(forKey: "selfTestIgnoreActive") { active = true }
+        #endif
+        guard active, window?.isVisible == true, let s = center.followed else { return }
+        let follow = !files.view.isHidden && files.followTerminal
+        let gutter = !s.isLocal && AppContext.shared.settings.preferences.showLineGutter
+        guard follow || gutter else { return }
         s.probeDirectory()
     }
 

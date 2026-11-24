@@ -69,6 +69,10 @@ final class SessionViewController: NSViewController {
     private var terminalLeading: NSLayoutConstraint?
     private var gutterWidth: NSLayoutConstraint?
     private var gutterObserver: NSObjectProtocol?
+    /// The remote foreground program as last probed (local terminals ask the pty directly).
+    private var remoteForeground: [String] = []
+    /// The timestamp column shows only for shells, multiplexers and ordinary commands.
+    private var gutterFits = true
     private var gutterOn: Bool {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "selfTestNoGutter") { return false }
@@ -329,6 +333,8 @@ final class SessionViewController: NSViewController {
 
     #if DEBUG
     var surfaceForTests: TerminalSurface? { surface }
+    /// Whether the timestamp column shows content now (§4.9).
+    var gutterFitsForTests: Bool { gutterFits }
     #endif
 
     // MARK: Search menu items (responder chain: the terminal or this tab's search field)
@@ -352,10 +358,14 @@ final class SessionViewController: NSViewController {
         probing = true
         let marker = sessionMarker, cp = AppContext.shared.controlPath
         Task { [weak self] in
-            let p = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
+            let r = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
             guard let self else { return }
             self.probing = false
-            guard let p, p != self.lastProbe else { return }
+            if let r, r.foreground != self.remoteForeground {
+                self.remoteForeground = r.foreground
+                self.refreshGutter()
+            }
+            guard let p = r?.path, p != self.lastProbe else { return }
             self.lastProbe = p
             if let t = self.lastOSC7, ContinuousClock.now - t < .seconds(3) { return }
             guard p != self.pwd else { return }
@@ -465,6 +475,9 @@ final class SessionViewController: NSViewController {
         let rows = (0..<m.rows).map { s.visibleRow($0) }
         let now = Date()
         let alt = s.isAlternateScreen
+        // vim, less, Claude Code…: no timestamps over a program's own screen (author).
+        let fits = ForegroundProgram.showsGutter(names: isLocal ? s.foregroundNames : remoteForeground, alternateScreen: alt)
+        if fits != gutterFits { gutterFits = fits; appLog.info("gutter \(fits ? "shown" : "hidden") for \(self.displayName, privacy: .public)") }
         if alt != wasAlternate {
             if !alt { stamps.resetAlternate() }
             wasAlternate = alt
@@ -480,7 +493,7 @@ final class SessionViewController: NSViewController {
             marks = stamps.primaryMarks(offset: offset, count: m.rows)
         }
         // The terminal view sits 2 pt below the top; libghostty pads 2 pt more.
-        gutter.set(marks: marks, cellHeight: m.cellHeight, top: 2 + m.top)
+        gutter.set(marks: fits ? marks : [], cellHeight: m.cellHeight, top: 2 + m.top)
     }
 
     /// Background tabs get a badge until they are shown.
