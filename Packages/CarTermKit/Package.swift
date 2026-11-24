@@ -19,8 +19,10 @@ let package = Package(
         // The only module allowed to import GhosttyKit.
         .target(
             name: "TerminalEngine",
-            dependencies: [.product(name: "GhosttyKit", package: "libghostty-spm")]
+            dependencies: [.product(name: "GhosttyKit", package: "libghostty-spm"), "CarTermPTY"]
         ),
+        // forkpty for host-managed terminal IO (technical-design.md §4.7).
+        .target(name: "CarTermPTY"),
         .target(name: "SSHControl"),
         .target(name: "SFTPKit"),
         .target(name: "SessionCore", dependencies: ["SSHControl", "SFTPKit"]),

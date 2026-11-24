@@ -31,7 +31,11 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     override var acceptsFirstResponder: Bool { true }
 
-    init(app: ghostty_app_t, command: String?, environment: [String: String], initialInput: String? = nil) {
+    /// Host-managed IO (technical-design.md §4.7): the pseudo-terminal is carTerm's.
+    let hostIO: HostIOBridge
+
+    init(app: ghostty_app_t, hostIO: HostIOBridge) {
+        self.hostIO = hostIO
         // Non-zero initial frame so the layer has bounds before the first layout.
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         registerForDraggedTypes(DroppedPaths.acceptedTypes)
@@ -51,35 +55,25 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         cfg.userdata = me
         cfg.platform_tag = GHOSTTY_PLATFORM_MACOS
         cfg.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(nsview: me))
-        cfg.backend = GHOSTTY_SURFACE_IO_BACKEND_EXEC
+        cfg.backend = GHOSTTY_SURFACE_IO_BACKEND_HOST_MANAGED
+        cfg.receive_userdata = Unmanaged.passUnretained(hostIO).toOpaque()
+        cfg.receive_buffer = { userdata, ptr, len in
+            guard let userdata else { return }
+            Unmanaged<HostIOBridge>.fromOpaque(userdata).takeUnretainedValue()
+                .received(UnsafeRawBufferPointer(start: ptr, count: len))
+        }
+        cfg.receive_resize = { userdata, cols, rows, w, h in
+            guard let userdata else { return }
+            Unmanaged<HostIOBridge>.fromOpaque(userdata).takeUnretainedValue()
+                .resized(cols: cols, rows: rows, pxWidth: w, pxHeight: h)
+        }
         cfg.scale_factor = Double(NSScreen.main?.backingScaleFactor ?? 2)
         cfg.font_size = 0
         cfg.context = GHOSTTY_SURFACE_CONTEXT_WINDOW
         // CELL_SIZE / INITIAL_SIZE fire synchronously inside ghostty_surface_new; userdata
         // already points at self, which is fully initialised at this point.
-        // All C strings stay alive until ghostty_surface_new returns (§9.4).
-        let keys = Array(environment.keys)
-        let cKeys = keys.map { strdup($0)! }
-        let cValues = keys.map { strdup(environment[$0]!)! }
-        defer { (cKeys + cValues).forEach { Darwin.free($0) } }
-        var envVars = zip(cKeys, cValues).map { ghostty_env_var_s(key: $0, value: $1) }
-        surface = envVars.withUnsafeMutableBufferPointer { envBuf in
-            cfg.env_vars = envBuf.baseAddress
-            cfg.env_var_count = envBuf.count
-            // nil command: libghostty runs the user's login shell.
-            let make: () -> ghostty_surface_t? = {
-                guard let initialInput else { return ghostty_surface_new(app, &cfg) }
-                return initialInput.withCString { input in
-                    cfg.initial_input = input
-                    return ghostty_surface_new(app, &cfg)
-                }
-            }
-            guard let command else { return make() }
-            return command.withCString { cmd in
-                cfg.command = cmd
-                return make()
-            }
-        }
+        // No command or environment: libghostty starts no process in this mode.
+        surface = ghostty_surface_new(app, &cfg)
         if surface == nil { engineLog.error("ghostty_surface_new failed") }
         updateTrackingAreas()
     }
@@ -91,6 +85,8 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         eventMonitor = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
+        // No more output into the surface; hang up on the child (§4.7).
+        hostIO.detach()?.terminate()
         if let surface { ghostty_surface_free(surface) }
         surface = nil
     }
@@ -658,11 +654,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     /// Foreground process of the terminal (local surfaces), or nil.
-    var foregroundPID: pid_t? {
-        guard let surface else { return nil }
-        let pid = ghostty_surface_foreground_pid(surface)
-        return pid > 0 && pid <= UInt64(Int32.max) ? pid_t(pid) : nil
-    }
+    var foregroundPID: pid_t? { hostIO.foregroundPID }
 
     func updateConfig(_ cfg: ghostty_config_t) {
         guard let surface else { return }

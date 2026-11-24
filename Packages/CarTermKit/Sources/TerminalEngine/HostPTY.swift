@@ -1,0 +1,231 @@
+import CarTermPTY
+import Darwin
+import Foundation
+
+/// How a terminal's process is started (technical-design.md §4.7): the same command line
+/// libghostty's exec backend builds on macOS (`termio/Exec.zig` at 5ebe501a).
+public enum HostLaunch {
+    public struct User: Sendable, Equatable {
+        public var name: String
+        public var home: String
+        public var shell: String
+        public init(name: String, home: String, shell: String) { self.name = name; self.home = home; self.shell = shell }
+
+        /// The current user from the password database.
+        public static var current: User {
+            guard let pw = getpwuid(getuid()) else {
+                return User(name: NSUserName(), home: NSHomeDirectory(), shell: "/bin/zsh")
+            }
+            let shell = String(cString: pw.pointee.pw_shell)
+            return User(name: String(cString: pw.pointee.pw_name), home: String(cString: pw.pointee.pw_dir),
+                        shell: shell.isEmpty ? "/bin/zsh" : shell)
+        }
+    }
+
+    /// `login(1)` for a real login shell (macOS users keep their setup in login files), with
+    /// bash `exec -l` so the command replaces it; `-q` when the user has ~/.hushlogin.
+    /// `command` nil: the user's login shell.
+    public static func argv(command: String?, user: User, hushLogin: Bool) -> [String] {
+        var a = ["/usr/bin/login"]
+        if hushLogin { a.append("-q") }
+        a += ["-flp", user.name, "/bin/bash", "--noprofile", "--norc", "-c", "exec -l \(command ?? user.shell)"]
+        return a
+    }
+
+    /// The child's environment: the app's (already cleaned up at launch, §5.1), the terminal
+    /// identity libghostty would set, zsh's integration directory for a local zsh, then the
+    /// session's own variables.
+    public static func environment(base: [String: String], command: String?, user: User, version: String,
+                                   integrationDir: String?, extra: [String: String]) -> [String: String] {
+        var env = base
+        env["TERM"] = "xterm-256color"
+        env["COLORTERM"] = "truecolor"
+        env["TERM_PROGRAM"] = "ghostty"
+        env["TERM_PROGRAM_VERSION"] = version
+        // Shell integration for a local zsh (libghostty's setupZsh): our ZDOTDIR first; the
+        // integration's .zshenv restores the user's from GHOSTTY_ZSH_ZDOTDIR.
+        if command == nil, let dir = integrationDir, (user.shell as NSString).lastPathComponent == "zsh" {
+            if let old = env["ZDOTDIR"] { env["GHOSTTY_ZSH_ZDOTDIR"] = old }
+            env["ZDOTDIR"] = dir + "/zsh"
+        }
+        for (k, v) in extra { env[k] = v }
+        return env
+    }
+}
+
+/// One pseudo-terminal child (technical-design.md §4.7). Output is read on a thread of its
+/// own; input is written on a serial queue. Thread-safe.
+final class HostPTY: @unchecked Sendable {
+    let pid: pid_t
+    private let master: Int32
+    private let lock = NSLock()
+    private var masterOpen = true
+    /// Set once waitpid has collected the child: its pid may then belong to someone else.
+    private var reaped = false
+    private let writes = DispatchQueue(label: "dev.carterm.pty-write")
+    private let started = ContinuousClock.now
+
+    private init(pid: pid_t, master: Int32) {
+        self.pid = pid
+        self.master = master
+    }
+
+    /// Starts `argv[0]` on a new terminal of `cols` x `rows`.
+    static func spawn(argv: [String], environment: [String: String], cwd: String,
+                      cols: UInt16, rows: UInt16, pxWidth: UInt32 = 0, pxHeight: UInt32 = 0) -> HostPTY? {
+        guard let path = argv.first else { return nil }
+        // C strings, built before fork (the child may not allocate).
+        let cArgs = argv.map { strdup($0) } + [nil]
+        let cEnv = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { (cArgs + cEnv).forEach { free($0) } }
+        var fd: Int32 = -1
+        var pid: pid_t = 0
+        let r = cArgs.withUnsafeBufferPointer { a in
+            cEnv.withUnsafeBufferPointer { e in
+                carterm_pty_spawn(path, a.baseAddress, e.baseAddress, cwd, max(cols, 1), max(rows, 1),
+                                  UInt16(clamping: pxWidth), UInt16(clamping: pxHeight), &fd, &pid)
+            }
+        }
+        guard r == 0 else { return nil }
+        // Our end must not leak into later children.
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+        return HostPTY(pid: pid, master: fd)
+    }
+
+    /// Reads until the child is gone: `output` for every chunk (on the reader thread), then
+    /// `exit` with the exit code (128 + signal when killed), also on the reader thread.
+    func start(output: @escaping @Sendable (UnsafeRawBufferPointer) -> Void,
+               exit: @escaping @Sendable (_ code: Int32, _ runtimeMs: UInt64) -> Void) {
+        let t = Thread { [self] in
+            var buf = [UInt8](repeating: 0, count: 64 * 1024)
+            while true {
+                let n = buf.withUnsafeMutableBytes { read(master, $0.baseAddress, $0.count) }
+                if n > 0 {
+                    buf.withUnsafeBytes { output(UnsafeRawBufferPointer(rebasing: $0[0..<n])) }
+                } else if n < 0 && errno == EINTR {
+                    continue
+                } else {
+                    break    // EOF, or EIO once the slave side is gone
+                }
+            }
+            var status: Int32 = 0
+            while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+            lock.withLock {
+                reaped = true
+                masterOpen = false
+                close(master)
+            }
+            let code: Int32
+            let sig = status & 0x7f
+            if sig == 0 { code = (status >> 8) & 0xff } else { code = 128 + sig }
+            let ms = UInt64(max(0, (ContinuousClock.now - started).components.seconds) * 1000)
+            exit(code, ms)
+        }
+        t.name = "carterm pty \(pid)"
+        t.start()
+    }
+
+    /// Bytes the terminal produced (keys, paste, replies to queries).
+    func write(_ data: Data) {
+        writes.async { [self] in
+            lock.withLock {
+                guard masterOpen else { return }
+                data.withUnsafeBytes { raw in
+                    var off = 0
+                    while off < raw.count {
+                        let n = Darwin.write(master, raw.baseAddress! + off, raw.count - off)
+                        if n < 0 { if errno == EINTR { continue }; return }
+                        off += n
+                    }
+                }
+            }
+        }
+    }
+
+    func resize(cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) {
+        lock.withLock {
+            guard masterOpen else { return }
+            _ = carterm_pty_resize(master, cols, rows, UInt16(clamping: pxWidth), UInt16(clamping: pxHeight))
+        }
+    }
+
+    /// The terminal's foreground process group leader, for the local directory probe.
+    var foregroundPID: pid_t? {
+        lock.withLock {
+            guard masterOpen else { return nil }
+            let p = carterm_pty_foreground(master)
+            return p > 0 ? p : nil
+        }
+    }
+
+    /// Hangs up on the child's session like closing a terminal window; kills it if it is
+    /// still there a second later. The reader thread then finishes on its own.
+    func terminate() {
+        signal(SIGHUP)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [self] in signal(SIGKILL) }
+    }
+
+    /// To the child's process group (it leads its own session) and the child, unless it has
+    /// been reaped already.
+    private func signal(_ sig: Int32) {
+        lock.withLock {
+            guard !reaped else { return }
+            kill(-pid, sig)
+            kill(pid, sig)
+        }
+    }
+}
+
+/// Joins one surface to its pseudo-terminal (technical-design.md §4.7). libghostty calls
+/// `received` / `resized` on its IO thread; the reader thread calls `output`. The surface
+/// pointer is dropped under the lock before the surface is freed, so no write reaches a
+/// freed surface.
+final class HostIOBridge: @unchecked Sendable {
+    private let lock = NSLock()
+    private var surface: UnsafeMutableRawPointer?
+    private var pty: HostPTY?
+    /// The grid libghostty reported last (the child starts with it).
+    private(set) var size: (cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) = (80, 24, 0, 0)
+    /// Applied to each chunk of output before it reaches the terminal (step 2: highlighting).
+    var transform: (@Sendable (UnsafeRawBufferPointer) -> Data?)?
+
+    func attach(surface: UnsafeMutableRawPointer) { lock.withLock { self.surface = surface } }
+    func attach(pty: HostPTY) { lock.withLock { self.pty = pty } }
+
+    /// Before the surface is freed: no more output; returns the pty to hang up.
+    func detach() -> HostPTY? {
+        lock.withLock {
+            surface = nil
+            defer { pty = nil }
+            return pty
+        }
+    }
+
+    var foregroundPID: pid_t? { lock.withLock { pty }?.foregroundPID }
+
+    /// libghostty → child (keys, paste, replies).
+    func received(_ bytes: UnsafeRawBufferPointer) {
+        guard let p = lock.withLock({ pty }), bytes.count > 0 else { return }
+        p.write(Data(bytes))
+    }
+
+    func resized(cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) {
+        let p = lock.withLock { () -> HostPTY? in
+            size = (cols, rows, pxWidth, pxHeight)
+            return pty
+        }
+        p?.resize(cols: cols, rows: rows, pxWidth: pxWidth, pxHeight: pxHeight)
+    }
+
+    /// Child → terminal, on the reader thread.
+    func output(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
+        lock.withLock {
+            guard let s = surface else { return }
+            if let transform, let d = transform(bytes) {
+                d.withUnsafeBytes { write(s, $0) }
+            } else {
+                write(s, bytes)
+            }
+        }
+    }
+}

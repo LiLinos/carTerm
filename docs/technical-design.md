@@ -330,6 +330,24 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 - **快捷键**（“编辑”菜单，作用于当前拥有焦点的终端）：⌘F 查找，⌘E 用所选内容查找，⌘G / ⇧⌘G 下一个 / 上一个。焦点在搜索栏里时，这些快捷键作用于该搜索栏所属的终端。
 ---
 
+### 4.7 宿主自管 IO（2026-11-25 起；此前为 libghostty 的 exec 后端，见 git 标签 `exec-io-baseline`）
+
+为了输出着色与时间戳列（作者要求，参照 WindTerm），终端的进程与字节流改由 carTerm 自己管理，libghostty 只负责解析、渲染与输入编码。所用 libghostty-spm 带有 `GHOSTTY_SURFACE_IO_BACKEND_HOST_MANAGED` 补丁（`Patches/ghostty/0002-host-managed-io.patch`）**[已核实]**：
+
+- `ghostty_surface_write_buffer(surface, bytes)`：宿主把子进程的输出交给终端，内部即 `Termio.processOutput`（exec 后端里由 libghostty 自己的读线程调用，自带终端状态锁）。
+- 回调 `receive_buffer(userdata, bytes)`：终端产生的字节（按键、粘贴、查询应答）交给宿主写入伪终端；`receive_resize(userdata, cols, rows, px_w, px_h)`：网格尺寸变化。两者在 libghostty 的 IO 线程上调用。
+- 自管模式下 libghostty 不起进程、不注入 shell 集成、不报告前台进程，这些由 carTerm 承担。
+
+**进程**：每个终端一个伪终端，C 小模块 `CarTermPTY`（`forkpty`，子进程里只做 `chdir` 与 `execve`）。命令行与 exec 后端一致 **[对照上游 5ebe501a `termio/Exec.zig`]**：`/usr/bin/login [-q] -flp <用户> /bin/bash --noprofile --norc -c "exec -l <命令>"`（存在 `~/.hushlogin` 时加 `-q`）；本地标签的命令是用户的登录 shell。环境：在 app 进程环境（已清理 `LC_*` 等，§5.1）上加 `TERM=xterm-256color`、`COLORTERM=truecolor`、`TERM_PROGRAM=ghostty`、`TERM_PROGRAM_VERSION=<libghostty 版本>`，再叠加会话给的变量；本地 zsh 设 `ZDOTDIR=<app>/Contents/Resources/ghostty/shell-integration/zsh`、原值存入 `GHOSTTY_ZSH_ZDOTDIR`（与上游 `setupZsh` 相同，§4.4 的集成脚本照旧工作）。工作目录为家目录。
+
+**线程**：每个终端一个读线程：`read(master)` → （第二步起：着色）→ `ghostty_surface_write_buffer`。这是 CLAUDE.md“`ghostty_surface_*` 只在主线程调用”的唯一例外，理由同上：该函数本就是给读线程用的，放在主线程会让大量输出卡住界面。读线程与释放 surface 用同一把锁互斥，surface 释放后不再写入。写入伪终端（按键）走每终端一个串行队列。尺寸变化用 `TIOCSWINSZ`。
+
+**退出**：读到 EOF/EIO 后 `waitpid` 取退出码，在主线程发出 `childExited`；不调用 `ghostty_surface_process_exit`，是否关闭标签由会话按设置决定（与此前行为一致）。关闭终端：对子进程组发 `SIGHUP`，关闭主端，等读线程结束后再释放 surface。
+
+**前台进程**（本地标签的目录跟随，§6.4）：`ioctl(master, TIOCGPGRP)` 取前台进程组，再读其 cwd。
+
+**[实测 2026-11-25]** 本地：`TERM=xterm-256color`、`TERM_PROGRAM=ghostty`，zsh 集成脚本加载、`ZDOTDIR` 按原样恢复；`stty size` 与终端网格一致（28×100）；OSC 133 的命令结束事件照常（状态栏“上一条命令”）；`cd /tmp` 后文件面板跟随；`exit` 关闭标签。远程（debian_NAS，只读命令）：输出、尺寸正常，`exit` 关闭标签。真实键盘（CGEvent）：回车经 libghostty 编码后写入伪终端执行命令，Ctrl+C 中断前台 `sleep`（退出码 130）。关闭后无残留子进程。输入法（中文组字）需作者手测。
+
 ## 5. SSH 层：OpenSSH ControlMaster
 
 ### 5.1 命令行约定

@@ -1295,3 +1295,98 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest hostIO [-selfTestRemote <alias>] -selfTestControlDir <dir>`: terminals on
+    /// carTerm's own pty (technical-design.md §4.7). Local: environment, size, shell
+    /// integration (command-finished), directory follow, exit. Remote (read-only commands):
+    /// output, size, exit. Quits afterwards.
+    func selfTestHostIO() async {
+        func log(_ s: String) { appLog.info("SELFTEST hostIO: \(s, privacy: .public)") }
+        func screen(_ s: SessionViewController) -> [String] {
+            (s.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        func wait(_ what: String, _ secs: Double, _ ok: () -> Bool) async -> Bool {
+            let end = Date().addingTimeInterval(secs)
+            while Date() < end { if ok() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            log("timeout waiting for \(what)"); return false
+        }
+        if centerForTests.sessions.isEmpty { openLocal() }
+        guard let a = centerForTests.active, a.isLocal else { log("no local tab"); NSApp.terminate(nil); return }
+        _ = await wait("local prompt", 8) { screen(a).count >= 1 }
+        try? await Task.sleep(for: .milliseconds(800))
+        _ = a.typeInTerminal("echo \"ENV T=$TERM P=$TERM_PROGRAM Z=${ZDOTDIR:-unset} INTEGRATION=${__carterm_integration:-none}\"; stty size; tty")
+        _ = await wait("local echo", 6) { screen(a).contains { $0.hasPrefix("ENV T=") } }
+        for l in screen(a) where l.hasPrefix("ENV T=") || l.range(of: #"^\d+ \d+$"#, options: .regularExpression) != nil || l.hasPrefix("/dev/ttys") { log("local: \(l)") }
+        _ = await wait("command finished (OSC 133 D)", 5) { a.lastCommand != nil }
+        log("local lastCommand=\(String(describing: a.lastCommand))")
+        let grid = a.surfaceForTests?.gridSizeForTests
+        log("terminal grid=\(String(describing: grid))")
+        _ = a.typeInTerminal("cd /tmp")
+        _ = await wait("files follow /tmp", 6) { (self.filesForTests.currentDirForTests ?? "").hasSuffix("/tmp") }
+        log("files panel after cd /tmp: \(self.filesForTests.currentDirForTests ?? "-")")
+
+        if let alias = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: alias) {
+            let r = centerForTests.openTab(t)
+            _ = await wait("remote connected", 20) { r.isConnected == true && screen(r).count >= 1 }
+            try? await Task.sleep(for: .seconds(1.5))
+            _ = r.typeInTerminal("echo remote-$((6*7)); stty size")
+            _ = await wait("remote echo", 8) { screen(r).contains("remote-42") }
+            for l in screen(r) where l == "remote-42" || l.range(of: #"^\d+ \d+$"#, options: .regularExpression) != nil { log("remote: \(l)") }
+            let before = centerForTests.sessions.count
+            _ = r.typeInTerminal("exit")
+            _ = await wait("remote tab closed after exit", 8) { self.centerForTests.sessions.count == before - 1 }
+            log("remote exit: tabs \(before) -> \(centerForTests.sessions.count)")
+        }
+        let before = centerForTests.sessions.count
+        _ = a.typeInTerminal("exit")
+        _ = await wait("local tab closed after exit", 6) { self.centerForTests.sessions.count == before - 1 }
+        log("local exit: tabs \(before) -> \(centerForTests.sessions.count)")
+        log("done")
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
+    /// `-selfTest keyHarness -selfTestOut <json>`: a local tab with a command typed but not
+    /// sent; an external driver clicks the terminal and presses real Return / Ctrl-C keys.
+    /// Logs what happened. Quits after 40 s.
+    func selfTestKeyHarness() async {
+        func log(_ s: String) { appLog.info("SELFTEST keyHarness: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 600, width: 1000, height: 600), display: true)
+        NSApp.activate()
+        w.makeKeyAndOrderFront(nil)
+        if centerForTests.sessions.isEmpty { openLocal() }
+        try? await Task.sleep(for: .seconds(2))
+        guard let a = centerForTests.active else { return }
+        func lines() -> [String] {
+            (a.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }
+        }
+        _ = a.typeInTerminal("echo key-path-$((40+2))", pressReturn: false)
+        let c = a.view.convert(NSPoint(x: a.view.bounds.midX, y: a.view.bounds.midY), to: nil)
+        let g = w.convertPoint(toScreen: c)
+        let info: [String: Any] = ["terminal": [Double(g.x), Double(screen.frame.height - g.y)]]
+        if let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+           let d = try? JSONSerialization.data(withJSONObject: info) { try? d.write(to: URL(fileURLWithPath: out)) }
+        log("ready")
+        var sawEcho = false, sawSleep = false
+        for i in 0..<400 {
+            try? await Task.sleep(for: .milliseconds(100))
+            if i == 10 { log("active=\(NSApp.isActive) key=\(w.isKeyWindow)") }
+            if !sawEcho, lines().contains("key-path-42") {
+                sawEcho = true
+                log("real Return ran the command: key-path-42 printed")
+                _ = a.typeInTerminal("sleep 30", pressReturn: false)
+            }
+            if sawEcho, !sawSleep, let lc = a.lastCommand, lc.exitCode == 130 || lc.exitCode == 2 || (lc.seconds > 0.3 && lc.seconds < 25) {
+                sawSleep = true
+                log("Ctrl-C ended sleep: exit=\(String(describing: lc.exitCode)) after \(String(format: "%.1f", lc.seconds)) s")
+                break
+            }
+        }
+        if !sawEcho { log("Return did not run the command; screen tail: \(lines().filter { !$0.isEmpty }.suffix(3))") }
+        if sawEcho && !sawSleep { log("Ctrl-C did not end sleep; lastCommand=\(String(describing: a.lastCommand))") }
+        NSApp.terminate(nil)
+    }
+}

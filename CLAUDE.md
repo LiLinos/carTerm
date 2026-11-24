@@ -8,12 +8,12 @@ macOS 15+（Apple Silicon）原生的 SSH + SFTP 一体化终端：Swift + AppKi
 
 ## 当前阶段
 
-M0–M4、M6 AI 远程开发（技术方案 §14）已完成并验收；M5 第二档功能（端口转发、服务器负载、后台标签提醒等）已交付。下一阶段待作者确定。阶段切换时更新这一节。
+M0–M4、M6 已完成并验收；M5 第二档功能已交付。当前：终端改为宿主自管 IO（技术方案 §4.7），随后做输出着色与时间戳列（参照 WindTerm），分三步交付；改动前的版本在 git 标签 `exec-io-baseline`。阶段切换时更新这一节。
 
 ## 架构约定
 
 - 只有 `TerminalEngine` 模块可以 `import GhosttyKit`，GhosttyKit 的类型不出现在它的公开接口里。
-- `ghostty_app_*`、`ghostty_surface_*` 只在主线程调用；`wakeup_cb` 只做一次到主队列的 `ghostty_app_tick` 投递；`action_cb` 里只拷贝参数并投递事件。
+- `ghostty_app_*`、`ghostty_surface_*` 只在主线程调用；唯一例外是 `ghostty_surface_write_buffer`，由每个终端自己的伪终端读线程调用（技术方案 §4.7）。`wakeup_cb` 只做一次到主队列的 `ghostty_app_tick` 投递；`action_cb` 里只拷贝参数并投递事件。
 - SSH 一律通过 `/usr/bin/ssh` + ControlMaster。项目里不引入 libssh2、swift-nio-ssh 或任何加密库。
 - libghostty 依赖用精确版本固定，升级是一次单独的、带 IME 回归的改动。
 - 移植自 Ghostty 的代码保留 MIT 版权声明。

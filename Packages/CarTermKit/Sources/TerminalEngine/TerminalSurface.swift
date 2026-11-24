@@ -154,6 +154,8 @@ public final class TerminalSurface {
     #if DEBUG
     /// The visible screen as text (debug self-tests).
     public var visibleTextForTests: String? { surfaceView.visibleText() }
+    /// Columns x rows the pty was last given.
+    public var gridSizeForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
     #endif
 
     /// Frees the libghostty surface (terminating its child) and ends the event stream.

@@ -97,13 +97,53 @@ public final class TerminalEngine {
 
     /// Creates a terminal running `command` (see `SSHCommandLine.terminalCommand`); nil runs
     /// the user's local login shell.
+    /// A terminal running `command` (nil: the user's login shell) on a pseudo-terminal of
+    /// carTerm's own (technical-design.md §4.7).
     public func makeSurface(command: String?, environment: [String: String] = [:], initialInput: String? = nil) -> TerminalSurface? {
         guard let app else { return nil }
-        let view = SurfaceView(app: app, command: command, environment: environment, initialInput: initialInput)
+        let bridge = HostIOBridge()
+        let view = SurfaceView(app: app, hostIO: bridge)
+        guard let raw = view.surface else { view.free(); return nil }
+        bridge.attach(surface: raw)
+        let user = HostLaunch.User.current
+        let argv = HostLaunch.argv(command: command, user: user,
+                                   hushLogin: FileManager.default.fileExists(atPath: user.home + "/.hushlogin"))
+        let env = HostLaunch.environment(base: ProcessInfo.processInfo.environment, command: command, user: user,
+                                         version: Self.version, integrationDir: Self.shellIntegrationDir, extra: environment)
+        let size = bridge.size
+        guard let pty = HostPTY.spawn(argv: argv, environment: env, cwd: user.home, cols: size.cols, rows: size.rows,
+                                      pxWidth: size.pxWidth, pxHeight: size.pxHeight) else {
+            engineLog.error("pty spawn failed: \(String(cString: strerror(errno)), privacy: .public)")
+            view.free()
+            return nil
+        }
+        bridge.attach(pty: pty)
         let surface = TerminalSurface(surfaceView: view)
-        guard surface.isValid else { return nil }
+        // Touched only on the main queue (below); the box just carries it across threads.
+        let viewRef = MainThreadRef(view)
+        pty.start(output: { bytes in
+            bridge.output(bytes) { s, b in
+                if let base = b.baseAddress { ghostty_surface_write_buffer(s, base.assumingMemoryBound(to: UInt8.self), UInt(b.count)) }
+            }
+        }, exit: { code, _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { viewRef.value?.emit?(.childExited(code: UInt32(bitPattern: code))) }
+            }
+        })
+        if let initialInput { pty.write(Data(initialInput.utf8)) }
         surfaces[ObjectIdentifier(surface)] = Weak(surface: surface)
         return surface
+    }
+
+    /// libghostty's version, for TERM_PROGRAM_VERSION.
+    static let version: String = {
+        let i = ghostty_info()
+        return String(decoding: UnsafeRawBufferPointer(start: i.version, count: Int(i.version_len)), as: UTF8.self)
+    }()
+
+    /// `<resources>/shell-integration`, when shell integration is on (GHOSTTY_RESOURCES_DIR set at start).
+    static var shellIntegrationDir: String? {
+        ProcessInfo.processInfo.environment["GHOSTTY_RESOURCES_DIR"].map { $0 + "/shell-integration" }
     }
 
     func surfaceClosed(_ s: TerminalSurface) {
@@ -528,4 +568,10 @@ public final class TerminalEngine {
             for (t, d, _) in items { pb.setData(d, forType: t) }
         }
     }
+}
+
+/// A weak reference carried to the main queue from another thread; dereferenced only there.
+struct MainThreadRef<T: AnyObject>: @unchecked Sendable {
+    weak var value: T?
+    init(_ value: T) { self.value = value }
 }

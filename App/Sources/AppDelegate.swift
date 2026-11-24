@@ -90,6 +90,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "keyHarness" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestKeyHarness() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "hostIO" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestHostIO() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "dragHarness" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestDragHarness() } }
