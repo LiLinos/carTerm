@@ -200,11 +200,16 @@ final class PanelHeader: SolidView {
     /// Buttons their owner has hidden (e.g. upload on a local tab); never shown by overflow.
     private var unwanted = Set<ObjectIdentifier>()
     private let all: [NSButton]
+    /// "⋯": the buttons that do not fit, as a menu (author, M5).
+    private let overflow = PanelHeader.iconButton("ellipsis", "更多", target: nil, action: nil)
 
     init(title: String, buttons: [NSButton]) {
-        self.buttons = NSStackView(views: buttons)
+        self.buttons = NSStackView(views: buttons + [overflow])
         all = buttons
         super.init(frame: .zero)
+        overflow.target = self
+        overflow.action = #selector(showOverflow(_:))
+        overflow.isHidden = true
         color = { $0.chrome }
         label.stringValue = title
         label.font = Fonts.header
@@ -256,25 +261,62 @@ final class PanelHeader: SolidView {
         needsLayout = true
     }
 
-    /// Shows as many wanted buttons as fit beside the title, highest priority first.
+    /// Shows as many wanted buttons as fit beside the title, highest priority first; the
+    /// rest go into the "⋯" menu, which takes the last slot only when something overflows.
     override func layout() {
-        let list = all
+        let wanted = all.filter { !unwanted.contains(ObjectIdentifier($0)) }
+            .sorted { (priority[ObjectIdentifier($0)] ?? 0) > (priority[ObjectIdentifier($1)] ?? 0) }
         let avail = bounds.width - 10 - leadingInset - label.intrinsicContentSize.width - 8 - 6
         let step: CGFloat = 22 + buttons.spacing
-        var used: CGFloat = 0
-        var show = Set<ObjectIdentifier>()
-        for b in list.filter({ !unwanted.contains(ObjectIdentifier($0)) })
-            .sorted(by: { (priority[ObjectIdentifier($0)] ?? 0) > (priority[ObjectIdentifier($1)] ?? 0) }) {
-            if used + step - buttons.spacing <= avail { show.insert(ObjectIdentifier(b)); used += step }
-        }
-        for b in list {
+        func fitting(_ room: CGFloat) -> Int { max(0, min(wanted.count, Int((room + buttons.spacing) / step))) }
+        var n = fitting(avail)
+        let overflowing = n < wanted.count
+        if overflowing { n = fitting(avail - step) }
+        let show = Set(wanted.prefix(n).map(ObjectIdentifier.init))
+        for b in all {
             let hide = !show.contains(ObjectIdentifier(b))
             if b.isHidden != hide { b.isHidden = hide }
         }
+        if overflow.isHidden == overflowing { overflow.isHidden = !overflowing }
         super.layout()
     }
 
+    /// Wanted buttons that did not fit, in their bar order.
+    private var overflowed: [NSButton] {
+        all.filter { $0.isHidden && !unwanted.contains(ObjectIdentifier($0)) }
+    }
+
+    @objc private func showOverflow(_ sender: NSButton) {
+        let menu = NSMenu()
+        for b in overflowed {
+            let item = NSMenuItem(title: Self.menuTitle(b.toolTip ?? ""), action: #selector(runOverflowItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = b
+            item.image = b.image
+            item.isEnabled = b.isEnabled
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    /// The hidden button's own action, sent from "⋯" (so a menu it opens appears there).
+    @objc private func runOverflowItem(_ item: NSMenuItem) {
+        guard let b = item.representedObject as? NSButton, let action = b.action else { return }
+        NSApp.sendAction(action, to: b.target, from: overflow)
+    }
+
+    /// "隐藏文件：显示（⇧⌘.）" stays as it is; tooltips are already short labels.
+    static func menuTitle(_ tip: String) -> String { tip.isEmpty ? "（未命名）" : tip }
+
     #if DEBUG
+    var overflowItemsForTests: [String] { overflowed.map { $0.toolTip ?? "?" } }
+    var overflowShownForTests: Bool { !overflow.isHidden }
+    func runOverflowForTests(_ tipPrefix: String) {
+        guard let b = overflowed.first(where: { ($0.toolTip ?? "").hasPrefix(tipPrefix) }) else { return }
+        let item = NSMenuItem()
+        item.representedObject = b
+        runOverflowItem(item)
+    }
     var visibleButtonsForTests: [String] {
         all.filter { !$0.isHidden }.map { $0.toolTip ?? "?" }
     }
@@ -287,6 +329,7 @@ final class PanelHeader: SolidView {
 
     override func paletteChanged() {
         super.paletteChanged()
+        overflow.contentTintColor = Palette.current.secondaryText
         label.textColor = Palette.current.secondaryText
         for case let b as NSButton in buttons.views { b.contentTintColor = Palette.current.secondaryText }
     }

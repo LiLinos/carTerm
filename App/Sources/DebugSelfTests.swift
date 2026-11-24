@@ -714,8 +714,20 @@ extension MainWindowController {
             await drag(split, 0, to: NSPoint(x: w, y: split.bounds.midY))
             files.view.layoutSubtreeIfNeeded()
             let h = files.headerForTests
-            log("files width \(Int(files.view.frame.width)): buttons shown=\(h.visibleButtonsForTests.count) overlap=\(h.overlapsForTests)")
+            log("files width \(Int(files.view.frame.width)): buttons shown=\(h.visibleButtonsForTests.count) overlap=\(h.overlapsForTests) ⋯=\(h.overflowShownForTests) menu=\(h.overflowItemsForTests)")
         }
+        let h = files.headerForTests
+        let before = files.showHidden
+        defer { if files.showHidden != before { files.toggleHiddenFiles(nil) } }
+        h.runOverflowForTests("隐藏文件")
+        try? await Task.sleep(for: .milliseconds(300))
+        log("⋯ › 隐藏文件: showHidden \(before) -> \(files.showHidden)")
+        h.runOverflowForTests("隐藏文件")
+        try? await Task.sleep(for: .milliseconds(300))
+        log("⋯ › 隐藏文件 again: showHidden=\(files.showHidden)")
+        await drag(split, 0, to: NSPoint(x: 700, y: split.bounds.midY))
+        files.view.layoutSubtreeIfNeeded()
+        log("files width \(Int(files.view.frame.width)): ⋯=\(h.overflowShownForTests) shown=\(h.visibleButtonsForTests.count)")
 
         await drag(split, 0, to: NSPoint(x: 320, y: split.bounds.midY))
         log("files set to \(Int(files.view.frame.width)) before collapsing")
