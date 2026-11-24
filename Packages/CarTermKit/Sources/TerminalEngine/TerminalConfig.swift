@@ -18,8 +18,14 @@ public struct TerminalConfig: Equatable, Sendable {
         case off
     }
 
-    /// nil = libghostty's built-in default (JetBrains Mono).
+    /// nil = JetBrains Mono (libghostty's built-in; carTerm also registers it, §4.4).
     public var fontFamily: String?
+    /// Chinese font, listed after the terminal font so it covers what that font lacks
+    /// (technical-design.md §4.4). nil = none: the system picks per character.
+    public var cjkFontFamily: String?
+
+    public static let defaultFontFamily = "JetBrains Mono"
+    public static let defaultCJKFontFamily = "Songti SC"
     public var fontSize: Double
     public var theme: TerminalTheme
     public var optionAsAlt: OptionAsAlt
@@ -29,10 +35,11 @@ public struct TerminalConfig: Equatable, Sendable {
     public var rightClickPaste: Bool
     public var pasteProtection: PasteProtection
 
-    public init(fontFamily: String? = nil, fontSize: Double = 13, theme: TerminalTheme = .defaultDark,
+    public init(fontFamily: String? = nil, cjkFontFamily: String? = nil, fontSize: Double = 13, theme: TerminalTheme = .defaultDark,
                 optionAsAlt: OptionAsAlt = .off, copyOnSelect: Bool = true, rightClickPaste: Bool = true,
                 pasteProtection: PasteProtection = .unsafe) {
         self.fontFamily = fontFamily
+        self.cjkFontFamily = cjkFontFamily
         self.fontSize = fontSize
         self.theme = theme
         self.optionAsAlt = optionAsAlt
@@ -56,8 +63,19 @@ public struct TerminalConfig: Equatable, Sendable {
             "clipboard-write = allow",
             "clipboard-read = ask",
         ]
-        if let f = fontFamily?.trimmingCharacters(in: .whitespaces), !f.isEmpty {
-            lines.append("font-family = \(Self.quote(f))")
+        // The first family is the primary font (cell metrics); later ones are tried in order
+        // for missing characters, bold included. The Chinese font therefore needs the
+        // terminal font named before it, even when that is the default.
+        func nonEmpty(_ s: String?) -> String? {
+            let t = s?.trimmingCharacters(in: .whitespaces) ?? ""
+            return t.isEmpty ? nil : t
+        }
+        let primary = nonEmpty(fontFamily)
+        if let cjk = nonEmpty(cjkFontFamily) {
+            lines.append("font-family = \(Self.quote(primary ?? Self.defaultFontFamily))")
+            lines.append("font-family = \(Self.quote(cjk))")
+        } else if let primary {
+            lines.append("font-family = \(Self.quote(primary))")
         }
         lines.append("font-size = \(Self.number(fontSize))")
         lines.append("macos-option-as-alt = \(optionAsAlt.rawValue)")

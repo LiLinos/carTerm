@@ -63,12 +63,16 @@ final class AppContext {
                 }
             }
         }
+        // JetBrains Mono by name for the font-family list (process scope only, §4.4).
+        let fonts = TerminalFonts.registerBundled()
+        appLog.info("registered \(fonts) bundled fonts")
         TerminalEngine.shared.start(config: terminalConfig(settings.preferences))
     }
 
     func terminalConfig(_ p: AppPreferences) -> TerminalConfig {
         TerminalConfig(
             fontFamily: p.fontFamily,
+            cjkFontFamily: p.cjkFontFamily.isEmpty ? nil : p.cjkFontFamily,
             fontSize: p.fontSize,
             theme: currentTheme(p),
             optionAsAlt: TerminalConfig.OptionAsAlt(rawValue: p.optionAsAlt) ?? .off,

@@ -35,8 +35,13 @@ targets:
       - path: App/Resources
         excludes:
           - "ghostty/**"
+          - "fonts/**"
       # Copied as a folder: libghostty expects ghostty/shell-integration/zsh/.zshenv.
       - path: App/Resources/ghostty
+        type: folder
+        buildPhase: resources
+      # JetBrains Mono 2.304 (OFL), registered per process for the font-family list (§4.4).
+      - path: App/Resources/fonts
         type: folder
         buildPhase: resources
       # Shipped inside the app; the About window links to them.

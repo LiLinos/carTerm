@@ -4,6 +4,9 @@ import SSHControl
 /// App-wide preferences (technical-design.md §11 M1: font, theme, Option key).
 public struct AppPreferences: Codable, Equatable, Sendable {
     public var fontFamily: String?
+    /// Chinese font listed after the terminal font (technical-design.md §4.4). "" = none,
+    /// the system picks per character.
+    public var cjkFontFamily: String = "Songti SC"
     public var fontSize: Double = 13
     /// "carterm" follows the system appearance (carTerm dark / light).
     public var themeID: String = "carterm"
@@ -41,6 +44,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppPreferences()
         fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
+        cjkFontFamily = try c.decodeIfPresent(String.self, forKey: .cjkFontFamily) ?? d.cjkFontFamily
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
         themeID = try c.decodeIfPresent(String.self, forKey: .themeID) ?? d.themeID
         optionAsAlt = try c.decodeIfPresent(String.self, forKey: .optionAsAlt) ?? d.optionAsAlt

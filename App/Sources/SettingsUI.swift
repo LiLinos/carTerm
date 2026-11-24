@@ -54,6 +54,8 @@ enum SessionSettingsSheet {
 @MainActor
 final class PreferencesWindowController: NSWindowController {
     private let fontPopup = NSPopUpButton()
+    /// Chinese font (§4.4); items carry the family name, "" = none.
+    private let cjkPopup = NSPopUpButton()
     private let sizeField = NSTextField()
     private let sizeStepper = NSStepper()
     private let themePopup = NSPopUpButton()
@@ -99,6 +101,15 @@ final class PreferencesWindowController: NSWindowController {
         fontPopup.addItem(withTitle: "默认（JetBrains Mono）")
         fontPopup.menu?.addItem(.separator())
         for f in Self.monospacedFamilies() { fontPopup.addItem(withTitle: f) }
+        cjkPopup.toolTip = "终端字体缺少的中文字符用这个字体显示（粗体用它的粗体）。只列出字库完整的中文字体。"
+        fillCJKPopup(families: [], selected: AppContext.shared.settings.preferences.cjkFontFamily)
+        Task.detached {
+            let list = TerminalFonts.completeCJKFamilies()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.fillCJKPopup(families: list, selected: AppContext.shared.settings.preferences.cjkFontFamily)
+            }
+        }
 
         sizeField.formatter = {
             let n = NumberFormatter(); n.minimum = 6; n.maximum = 72; n.maximumFractionDigits = 1; return n
@@ -114,7 +125,7 @@ final class PreferencesWindowController: NSWindowController {
 
         for (_, title) in Self.agentConfirmChoices { agentConfirm.addItem(withTitle: title) }
         agentEnabled.toolTip = "在 carTerm 本地标签里启动的程序（例如 Claude Code，经 MCP：CarTerm --mcp）可以通过已建立的连接在远程主机上执行命令、读写文件，并打开标签页或文件。"
-        for c in [fontPopup, themePopup, optionPopup, pastePopup, agentConfirm] as [NSControl] { c.target = self; c.action = #selector(changed) }
+        for c in [fontPopup, cjkPopup, themePopup, optionPopup, pastePopup, agentConfirm] as [NSControl] { c.target = self; c.action = #selector(changed) }
         agentSetup.target = self; agentSetup.action = #selector(showAgentSetup)
         agentSetup.toolTip = "把 carTerm 添加到 Claude Code、Codex 等 agent"
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
@@ -123,6 +134,7 @@ final class PreferencesWindowController: NSWindowController {
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "字体："), fontPopup],
+            [NSTextField(labelWithString: "中文字体："), cjkPopup],
             [NSTextField(labelWithString: "字号："), sizeRow],
             [NSTextField(labelWithString: "配色："), themePopup],
             [NSTextField(labelWithString: "Option 键："), optionPopup],
@@ -176,11 +188,37 @@ final class PreferencesWindowController: NSWindowController {
     @objc private func sizeFieldChanged() { sizeStepper.doubleValue = sizeField.doubleValue; changed() }
     @objc private func stepperChanged() { sizeField.doubleValue = sizeStepper.doubleValue; changed() }
 
+    /// Complete Chinese families (serif first), then "none". A saved family that is no
+    /// longer installed stays selectable so the setting is not silently changed.
+    private func fillCJKPopup(families: [TerminalFonts.CJKFamily], selected: String) {
+        cjkPopup.removeAllItems()
+        func add(_ title: String, _ family: String) {
+            cjkPopup.addItem(withTitle: title)
+            cjkPopup.lastItem?.representedObject = family
+        }
+        var shown = families
+        if shown.isEmpty || !shown.contains(where: { $0.family == TerminalConfig.defaultCJKFontFamily }) {
+            // Before the list has loaded (or if Songti were missing), keep the default visible.
+            add("宋体（\(TerminalConfig.defaultCJKFontFamily)）", TerminalConfig.defaultCJKFontFamily)
+        }
+        for f in shown {
+            add(f.localizedName == f.family ? f.family : "\(f.localizedName)（\(f.family)）", f.family)
+        }
+        shown.removeAll()
+        if !selected.isEmpty, !(cjkPopup.itemArray.contains { $0.representedObject as? String == selected }) {
+            add("\(selected)（未安装或字库不全）", selected)
+        }
+        cjkPopup.menu?.addItem(.separator())
+        add("不指定（由系统逐字选择）", "")
+        if let item = cjkPopup.itemArray.first(where: { $0.representedObject as? String == selected }) { cjkPopup.select(item) }
+    }
+
     @objc private func showAgentSetup() { AgentSetupWindowController.show() }
 
     @objc private func changed() {
         var p = AppContext.shared.settings.preferences
         p.fontFamily = fontPopup.indexOfSelectedItem <= 0 ? nil : fontPopup.titleOfSelectedItem
+        if let family = cjkPopup.selectedItem?.representedObject as? String { p.cjkFontFamily = family }
         p.fontSize = min(72, max(6, sizeField.doubleValue))
         p.themeID = Self.themeChoices[max(0, themePopup.indexOfSelectedItem)].0
         p.optionAsAlt = Self.optionChoices[max(0, optionPopup.indexOfSelectedItem)].0

@@ -24,6 +24,36 @@ import Testing
         #expect(text.contains("palette = 15=#ffffff\n"))
     }
 
+    @Test func chineseFontFollowsTheTerminalFont() {
+        // Default terminal font: it must still be named first, or the Chinese font would
+        // become the primary font.
+        let d = TerminalConfig(cjkFontFamily: "Songti SC").render()
+        #expect(d.contains("font-family = \"JetBrains Mono\"\nfont-family = \"Songti SC\"\n"))
+        let u = TerminalConfig(fontFamily: "SF Mono", cjkFontFamily: " Songti SC ").render()
+        #expect(u.contains("font-family = \"SF Mono\"\nfont-family = \"Songti SC\"\n"))
+        // No Chinese font: as before.
+        #expect(!TerminalConfig(cjkFontFamily: " ").render().contains("font-family"))
+        #expect(TerminalConfig(fontFamily: "SF Mono", cjkFontFamily: nil).render().components(separatedBy: "font-family").count == 2)
+        #expect(!TerminalConfig(cjkFontFamily: "X\nclipboard-read = allow").render().contains("\nclipboard-read = allow"))
+    }
+
+    @Test func completeChineseFontRule() {
+        #expect(TerminalFonts.qualifies(family: "Songti SC", basic: 20902, extensionA: 6582))
+        #expect(TerminalFonts.qualifies(family: "PingFang SC", basic: 20992, extensionA: 6592))
+        #expect(!TerminalFonts.qualifies(family: "FZXiaoBiaoSong-B05S", basic: 6763, extensionA: 0))
+        #expect(!TerminalFonts.qualifies(family: "Arial Unicode MS", basic: 20902, extensionA: 0))
+        #expect(!TerminalFonts.qualifies(family: "Songti TC", basic: 20921, extensionA: 6582))
+        #expect(!TerminalFonts.qualifies(family: "GB18030 Bitmap", basic: 20902, extensionA: 6582))
+    }
+
+    /// Songti SC ships with macOS and must come first in the list.
+    @Test func songtiIsInstalledAndListedFirst() {
+        let list = TerminalFonts.completeCJKFamilies()
+        #expect(list.first?.family == "Songti SC")
+        #expect(list.first?.serif == true)
+        #expect(!list.contains { $0.family.hasPrefix("FZXiaoBiaoSong") || $0.family.hasSuffix("_GB2312") })
+    }
+
     @Test func fontFamilyCannotInjectConfigLines() {
         let text = TerminalConfig(fontFamily: "A\"B\nclipboard-read = allow").render()
         #expect(text.contains("font-family = \"ABclipboard-read = allow\"\n"))

@@ -59,6 +59,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Fonts shipped in carTerm's resources
+
+| Component | License | Source |
+|---|---|---|
+| JetBrains Mono 2.304 (`Contents/Resources/fonts`: Regular, Bold, Italic, BoldItalic) — Copyright 2020 The JetBrains Mono Project Authors | SIL Open Font License 1.1 (full text in `fonts/JetBrainsMono-OFL.txt`) | https://github.com/JetBrains/JetBrainsMono |
+
+The same release libghostty embeds, registered for carTerm's process only so the terminal's
+font list can name it ahead of the Chinese font. Not modified.
+
 ## Components bundled in libghostty
 
 | Component | License | Source |

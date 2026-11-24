@@ -240,13 +240,23 @@ window-inherit-working-directory = false
 confirm-close-surface = false
 clipboard-write = allow          # tmux / Claude Code 经 OSC 52 复制
 clipboard-read = ask
-font-family = …                  # 来自偏好设置
+font-family = …                  # 终端字体（偏好设置；默认 JetBrains Mono）
+font-family = …                  # 中文字体（偏好设置；默认 Songti SC），见下文“中文字体”
 font-size = …
 theme = …
 macos-option-as-alt = …
 clipboard-paste-protection = …       # 多行粘贴确认，见下
 clipboard-paste-bracketed-safe = …
 ```
+
+**中文字体**（2026-11-24，作者反馈：中文里夹杂黑体、等线等无衬线字，要一个字库完整的衬线中文字体）：
+
+- **原因**：此前只配置英文字体，JetBrains Mono 不含汉字，每个缺字都交给 libghostty 逐字向系统找字体。实测日志（`font_codepoint_resolver: found codepoint … in fallback face=…`）显示：汉字落到 PingFang SC（无衬线），全角空格 U+3000 落到 BIZ UDMincho（日文明朝），同一段中文来自不同字体。
+- **字体选择**：用 CoreText 统计本机所有声明支持简体中文的字体对 CJK 基本区（U+4E00–9FFF，20992 字）和扩展 A（6592 字）的覆盖。作者自装的仿宋_GB2312、楷体_GB2312、方正小标宋只有 GB2312 的 6763 字；系统自带的 **Songti SC** 覆盖基本区 20902 字（仅缺 2005 年后增补的 90 个罕用字）与扩展 A 6582 字，有 Light / Regular / Bold / Black 四种字重，位于 `/System/Library/Fonts/Supplemental/Songti.ttc`，每台 Mac 都有。默认用它。
+- **配置方式**：`font-family` 写两行，终端字体在前、中文字体在后。**[已核实上游 5ebe501a `SharedGridSet.zig`]** 配置的字族按顺序作为主字体（不缩放）载入，内置字体只在最后作为备用；未设置 `font-family-bold` 等时，粗体沿用这个列表并查找各字族的粗体（**[已核实 `Config.zig` finalize]**），所以粗体中文用 Songti SC Bold。
+  - 没有用 `font-codepoint-map`：**[已核实 `CodepointResolver.zig`]** 它找到的字体一律按常规字重载入，粗体中文会变细。它在映射字体缺字时会回到正常查找，这一点没问题。
+- **英文字体必须写在前面**：如果只写中文字体，它会成为主字体，决定单元格宽度。内置的 JetBrains Mono 无法按名字被查到，所以 app 内附带与 libghostty 内置相同版本的 JetBrains Mono 2.304 静态字体（Regular / Bold / Italic / BoldItalic，OFL，约 1.1 MB，`Resources/fonts`）。启动时以本进程范围注册（`CTFontManagerRegisterFontsForURL`，`.process`），不安装到系统。
+- **设置**：偏好设置“中文字体”，列出本机基本区覆盖不少于 20900 字的中文字体（字库不全的不列出），以及“不指定（由系统逐字选择）”。终端字体本身带有中文字形时（如更纱黑体），中文优先用它。罕用字（扩展 B 及以后、基本区新增字）Songti SC 没有，仍由系统逐字选择。
 
 **本地 shell 的 prompt 标记**（M4，作者反馈：本地 oh-my-zsh/powerlevel10k 的 prompt 在改变面板宽度时叠加成一片）：
 
