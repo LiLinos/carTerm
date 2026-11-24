@@ -1227,3 +1227,50 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest splits [-selfTestShot png]` (local panes only): split right, then down;
+    /// navigation by direction; files panel follows the top-left pane, then a chosen one;
+    /// closing panes collapses the tree. Quits afterwards.
+    func selfTestSplits() async {
+        func log(_ s: String) { appLog.info("SELFTEST splits: \(s, privacy: .public)") }
+        let c = centerForTests
+        if c.sessions.isEmpty { openLocal() }
+        try? await Task.sleep(for: .milliseconds(800))
+        guard let tab = c.activeTab, let a = c.active else { log("no tab"); NSApp.terminate(nil); return }
+        func name(_ s: SessionViewController?) -> String {
+            guard let s else { return "-" }
+            return ["A", "B", "C", "D"][tab.ordered.firstIndex { $0 === s } ?? 3]
+        }
+        func frames() -> String {
+            tab.ordered.map { p in let f = tab.frame(of: p); return "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))" }
+                .joined(separator: " | ")
+        }
+        c.split(a.id, .right)
+        try? await Task.sleep(for: .milliseconds(500))
+        let b = c.active
+        c.split(b?.id, .down)
+        try? await Task.sleep(for: .milliseconds(700))
+        log("panes=\(tab.panes.count) order focus=\(name(c.active)) frames: \(frames())")
+        log("followed=\(name(c.followed)) (expect A, top-left)")
+        let lower = c.active
+        c.gotoPane(.direction(.up)); log("up from lower-right -> \(name(c.active)) (expect B)")
+        c.gotoPane(.direction(.left)); log("left -> \(name(c.active)) (expect A)")
+        c.gotoPane(.direction(.right)); log("right -> \(name(c.active)) (expect B or C)")
+        c.gotoPane(.next); log("next -> \(name(c.active))")
+        if let lower { c.follow(lower.id) }
+        log("after follow lower-right: followed=\(name(c.followed)) (expect C)")
+        tab.resize(a, .right, by: 80)
+        try? await Task.sleep(for: .milliseconds(200))
+        log("after resize A right +80: \(frames())")
+        try? await Task.sleep(for: .milliseconds(400))
+        if let shot = UserDefaults.standard.string(forKey: "selfTestShot") { AppDelegate.snapshot(to: shot) }
+        if let lower { c.closePane(lower.id) }
+        try? await Task.sleep(for: .milliseconds(300))
+        log("closed C: panes=\(tab.panes.count) followed=\(name(c.followed)) (expect A) root vertical=\(tab.root.vertical) children=\(tab.root.children.count) frames: \(frames())")
+        if let b { c.closePane(b.id) }
+        try? await Task.sleep(for: .milliseconds(300))
+        log("closed B: panes=\(tab.panes.count) split=\(tab.isSplit) frames: \(frames()) tabs=\(c.tabs.count)")
+        NSApp.terminate(nil)
+    }
+}

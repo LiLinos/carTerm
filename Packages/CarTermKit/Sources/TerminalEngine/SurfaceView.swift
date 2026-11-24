@@ -181,6 +181,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         guard focused != f, let surface else { return }
         focused = f
         ghostty_surface_set_focus(surface, f)
+        emit?(.focusChanged(f))
     }
 
     override func becomeFirstResponder() -> Bool {

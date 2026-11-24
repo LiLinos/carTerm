@@ -281,6 +281,39 @@ public final class TerminalEngine {
         case GHOSTTY_ACTION_TOGGLE_SPLIT_ZOOM:
             return emit(.zoomRequested)
 
+        case GHOSTTY_ACTION_NEW_SPLIT:
+            let d: SplitDirection = switch a.new_split {
+            case GHOSTTY_SPLIT_DIRECTION_DOWN: .down
+            case GHOSTTY_SPLIT_DIRECTION_LEFT: .left
+            case GHOSTTY_SPLIT_DIRECTION_UP: .up
+            default: .right
+            }
+            return emit(.newSplit(d))
+
+        case GHOSTTY_ACTION_GOTO_SPLIT:
+            let t: SplitTarget = switch a.goto_split {
+            case GHOSTTY_GOTO_SPLIT_PREVIOUS: .previous
+            case GHOSTTY_GOTO_SPLIT_NEXT: .next
+            case GHOSTTY_GOTO_SPLIT_UP: .direction(.up)
+            case GHOSTTY_GOTO_SPLIT_LEFT: .direction(.left)
+            case GHOSTTY_GOTO_SPLIT_DOWN: .direction(.down)
+            default: .direction(.right)
+            }
+            return emit(.gotoSplit(t))
+
+        case GHOSTTY_ACTION_RESIZE_SPLIT:
+            let r = a.resize_split
+            let d: SplitDirection = switch r.direction {
+            case GHOSTTY_RESIZE_SPLIT_UP: .up
+            case GHOSTTY_RESIZE_SPLIT_DOWN: .down
+            case GHOSTTY_RESIZE_SPLIT_LEFT: .left
+            default: .right
+            }
+            return emit(.resizeSplit(d, amount: Int(r.amount)))
+
+        case GHOSTTY_ACTION_EQUALIZE_SPLITS:
+            return emit(.equalizeSplits)
+
         case GHOSTTY_ACTION_QUIT:
             shared.onAppAction?(.quit)
             return true

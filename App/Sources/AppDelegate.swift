@@ -90,6 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "splits" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSplits() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "tabDrag" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTabDrag() } }

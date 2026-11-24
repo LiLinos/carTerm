@@ -105,8 +105,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         sessions.onConnect = { [weak self] t in self?.center.openTab(t) }
         sessions.onOpenLocal = { [weak self] in self?.openLocal() }
         sessions.onEditSettings = { [weak self] alias in self?.editSettings(alias: alias) }
+        // The files panel follows one pane per tab (top-left by default, §13 标签页分屏);
+        // status bar, load and forwards follow the focused pane.
+        center.onFollowedChanged = { [weak self] p in
+            self?.files.bind(p?.target.map { AppContext.shared.registry.sftp(for: $0) }, local: p?.isLocal ?? false)
+        }
         center.onActiveTargetChanged = { [weak self] t in
-            self?.files.bind(t.map { AppContext.shared.registry.sftp(for: $0) }, local: self?.center.active?.isLocal ?? false)
             self?.bindForwards(t)
             self?.center.setServerLoad(nil)
             DispatchQueue.main.async { self?.loadTick() }
@@ -115,7 +119,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         center.onShowSessions = { [weak self] in self?.showSessions() }
         center.onActivePwdChanged = { [weak self] p in self?.files.terminalDirectoryChanged(p) }
         files.typeInTerminal = { [weak self] text in
-            if self?.center.active?.typeInTerminal(text) != true { NSSound.beep() }
+            if self?.center.followed?.typeInTerminal(text) != true { NSSound.beep() }
         }
         center.dock.onSend = { [weak self] text, scope, perLine in self?.send(text, scope: scope, perLine: perLine) ?? 0 }
         center.dock.history.onLoad = { [weak self] in await self?.loadHistory() ?? .success([]) }
@@ -123,7 +127,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let s = self?.center.active, s.typeInTerminal(cmd, pressReturn: run) else { NSSound.beep(); return }
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
-        files.terminalDirectory = { [weak self] in self?.center.active?.pwd }
+        files.terminalDirectory = { [weak self] in self?.center.followed?.pwd }
         center.onExitZoom = { [weak self] in self?.setZoom(nil) }
         center.setLayoutTarget(self)
         files.zoomTarget = self
@@ -158,7 +162,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     private func probeTick() {
         guard NSApp.isActive, window?.isVisible == true, !files.view.isHidden, files.followTerminal,
-              let s = center.active else { return }
+              let s = center.followed else { return }
         s.probeDirectory()
     }
 
@@ -235,8 +239,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func newTabForCurrentHost() { center.newTabForCurrentHost() }
 
     /// Opens a remote file in the user's editor in a new tab on the same host.
+    /// The file is on the files panel's host: the followed pane's.
     private func edit(_ path: String) {
-        guard let active = center.active else { return }
+        guard let active = center.followed else { return }
         let title = "✎ " + (path as NSString).lastPathComponent
         if let t = active.target {
             center.openTab(t, remoteCommand: RemoteEditor.command(for: path,
@@ -288,7 +293,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// Shows `path` on `target` in the files panel: brings one of the host's tabs forward
     /// (opening one if needed) and opens the directory there.
     func reveal(_ target: SSHTarget, path: String, isDirectory: Bool) async {
-        if let s = center.sessions.first(where: { $0.target == target }) { center.select(s.id) } else { center.openTab(target) }
+        if let s = center.sessions.first(where: { $0.target == target }) {
+            center.select(s.id)
+            center.follow(s.id)
+        } else {
+            center.openTab(target)
+        }
         if files.view.isHidden { toggleFilesPanel(nil) }
         window?.makeKeyAndOrderFront(nil)
         // The panel binds to the host's SFTP service when its tab becomes active.
@@ -437,9 +447,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Menu actions (responder chain)
 
+    /// ⌘W: the focused pane (the tab when it is the last one).
     @objc func closeTab(_ sender: Any?) {
-        if center.sessions.isEmpty { window?.performClose(nil) } else { center.requestCloseTab() }
+        if center.sessions.isEmpty { window?.performClose(nil) } else { center.requestClosePane() }
     }
+
+    // MARK: Splits (§13 标签页分屏)
+
+    @objc func splitRight(_ sender: Any?) { center.split(nil, .right) }
+    @objc func splitDown(_ sender: Any?) { center.split(nil, .down) }
+    @objc func previousPane(_ sender: Any?) { center.gotoPane(.previous) }
+    @objc func nextPane(_ sender: Any?) { center.gotoPane(.next) }
+    @objc func equalizePanes(_ sender: Any?) { center.equalizeSplits() }
+    @objc func followThisPane(_ sender: Any?) { center.follow() }
 
     @objc func reconnect(_ sender: Any?) { center.active?.reconnect() }
 
@@ -487,7 +507,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil
-        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return center.sessions.count > 1
+        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return center.tabs.count > 1
+        case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
+        case #selector(previousPane(_:)), #selector(nextPane(_:)), #selector(equalizePanes(_:)), #selector(followThisPane(_:)):
+            return center.activeTab?.isSplit == true
+        case #selector(closeTab(_:)):
+            item.title = center.activeTab?.isSplit == true ? "关闭分屏" : "关闭标签页"
+            return true
         case #selector(toggleHiddenFiles(_:)):
             item.state = files.showHidden ? .on : .off
             return true

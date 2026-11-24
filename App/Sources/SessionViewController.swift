@@ -26,6 +26,14 @@ final class SessionViewController: NSViewController {
     var onGotoTab: ((TabTarget) -> Void)?
     /// The shell reported a new working directory (OSC 7, non-empty).
     var onPwdChanged: ((String) -> Void)?
+    /// Split bindings and focus (technical-design.md §13 标签页分屏).
+    var onSplit: ((SplitDirection) -> Void)?
+    var onGotoSplit: ((SplitTarget) -> Void)?
+    var onResizeSplit: ((SplitDirection, Int) -> Void)?
+    var onEqualizeSplits: (() -> Void)?
+    var onFocused: (() -> Void)?
+    /// The folder mark was clicked: make the files panel follow this pane.
+    var onFollowTapped: (() -> Void)?
 
     private(set) var terminalTitle: String?
     private(set) var connectionState: ConnectionState = .idle
@@ -53,6 +61,10 @@ final class SessionViewController: NSViewController {
     private var observerID: UUID?
     private var exitStatusFile: String?
     private let bar = ReconnectBar()
+    /// Dims the pane while another pane of the tab has the focus.
+    private let dim = PassThroughView()
+    /// Folder mark shown while the tab is split: filled on the pane the files panel follows.
+    private let followMark = NSButton()
     /// This tab's own search (technical-design.md §4.6).
     let search = TerminalSearch()
 
@@ -104,6 +116,29 @@ final class SessionViewController: NSViewController {
             bar.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
         search.install(in: v)
+        dim.wantsLayer = true
+        dim.isHidden = true
+        followMark.isBordered = false
+        followMark.wantsLayer = true
+        followMark.layer?.cornerRadius = 4
+        followMark.imagePosition = .imageOnly
+        followMark.target = self
+        followMark.action = #selector(followTapped)
+        followMark.isHidden = true
+        for o in [dim, followMark] as [NSView] {
+            o.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(o)
+        }
+        NSLayoutConstraint.activate([
+            dim.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            dim.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            dim.topAnchor.constraint(equalTo: v.topAnchor),
+            dim.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            followMark.topAnchor.constraint(equalTo: v.topAnchor, constant: 5),
+            followMark.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6),
+            followMark.widthAnchor.constraint(equalToConstant: 20),
+            followMark.heightAnchor.constraint(equalToConstant: 18),
+        ])
         bar.onReconnect = { [weak self] in self?.reconnect() }
         bar.onClose = { [weak self] in self?.onCloseTab?() }
     }
@@ -176,6 +211,9 @@ final class SessionViewController: NSViewController {
             tv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         s.isHidden = view.isHidden
+        // Overlays stay above the terminal.
+        view.addSubview(dim, positioned: .above, relativeTo: tv)
+        view.addSubview(followMark, positioned: .above, relativeTo: dim)
         search.attach(s)
         if !view.isHidden { s.focus() }
 
@@ -213,12 +251,31 @@ final class SessionViewController: NSViewController {
     }
 
     /// Shown/hidden as the selected tab changes; hidden terminals stop rendering.
-    func setActive(_ active: Bool) {
+    /// Shown with its tab (`focus`: this pane gets the keyboard).
+    func setActive(_ active: Bool, focus wantsFocus: Bool = true) {
         if active && needsAttention { needsAttention = false; onChange?() }
         view.isHidden = !active
         surface?.isHidden = !active
-        if active { focus() }
+        if active && wantsFocus { focus() }
     }
+
+    enum FollowMark { case hidden, followed, other }
+
+    /// Split decorations: dim when another pane has the focus; the folder mark.
+    func setSplitState(dimmed: Bool, mark: FollowMark) {
+        dim.layer?.backgroundColor = Palette.current.terminalBackground.withAlphaComponent(0.35).cgColor
+        dim.isHidden = !dimmed
+        followMark.isHidden = mark == .hidden
+        let p = Palette.current
+        let followed = mark == .followed
+        followMark.image = NSImage(systemSymbolName: followed ? "folder.fill" : "folder", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        followMark.contentTintColor = followed ? p.accent : p.secondaryText
+        followMark.layer?.backgroundColor = p.chrome.withAlphaComponent(followed ? 0.85 : 0.6).cgColor
+        followMark.toolTip = followed ? "文件面板跟随这个分屏" : "让文件面板跟随这个分屏（⌥⌘L）"
+    }
+
+    @objc private func followTapped() { onFollowTapped?() }
 
     func focus() {
         if !bar.isHidden {
@@ -342,6 +399,16 @@ final class SessionViewController: NSViewController {
             search.handle(event)
         case .zoomRequested:
             (view.window?.windowController as? MainWindowController)?.toggleZoom(nil)
+        case .newSplit(let d):
+            onSplit?(d)
+        case .gotoSplit(let t):
+            onGotoSplit?(t)
+        case .resizeSplit(let d, let amount):
+            onResizeSplit?(d, amount)
+        case .equalizeSplits:
+            onEqualizeSplits?()
+        case .focusChanged(let f):
+            if f { onFocused?() }
         }
     }
 
@@ -424,4 +491,9 @@ final class ReconnectBar: SolidView {
 
     @objc private func reconnect() { onReconnect?() }
     @objc private func closeTab() { onClose?() }
+}
+
+/// A view that never takes mouse events (overlays above the terminal).
+final class PassThroughView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

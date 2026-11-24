@@ -33,6 +33,22 @@ public enum TerminalEvent: Sendable, Equatable {
     case zoomRequested
     /// OSC 9;4 progress from the running program (technical-design.md §5.9).
     case progress(TerminalProgress)
+    /// Split bindings (technical-design.md §13 标签页分屏): ⌘D / ⇧⌘D and friends.
+    case newSplit(SplitDirection)
+    case gotoSplit(SplitTarget)
+    case resizeSplit(SplitDirection, amount: Int)
+    case equalizeSplits
+    /// The terminal gained or lost keyboard focus.
+    case focusChanged(Bool)
+}
+
+public enum SplitDirection: Sendable, Equatable {
+    case right, down, left, up
+}
+
+public enum SplitTarget: Sendable, Equatable {
+    case previous, next
+    case direction(SplitDirection)
 }
 
 public enum TerminalProgress: Sendable, Equatable {

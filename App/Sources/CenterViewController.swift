@@ -14,11 +14,18 @@ final class CenterViewController: NSViewController {
     var onActiveTargetChanged: ((SSHTarget?) -> Void)?
     var onTitleChanged: ((String) -> Void)?
     var onShowSessions: (() -> Void)?
-    /// Working directory of the active tab (on cd, and when switching tabs).
+    /// Working directory of the pane the files panel follows (on cd, and when it changes).
     var onActivePwdChanged: ((String) -> Void)?
+    /// The pane the files panel follows changed (its host may be the same).
+    var onFollowedChanged: ((SessionViewController?) -> Void)?
 
-    private(set) var sessions: [SessionViewController] = []
+    /// Tabs, each a tree of panes (technical-design.md §13 标签页分屏).
+    private(set) var tabs: [PaneTab] = []
+    /// Every pane of every tab, tab by tab in reading order.
+    var sessions: [SessionViewController] { tabs.flatMap(\.ordered) }
+    /// The selected tab.
     private(set) var activeID: UUID?
+    private var lastFollowed: SessionViewController?
     private let tabBar = TabBarView()
     private let container = SolidView()
     let status = StatusBarView()
@@ -38,7 +45,11 @@ final class CenterViewController: NSViewController {
     /// Dock height when the current divider drag began (restored if the drag collapses it).
     private var heightAtDragStart: CGFloat?
 
-    var active: SessionViewController? { sessions.first { $0.id == activeID } }
+    var activeTab: PaneTab? { tabs.first { $0.id == activeID } }
+    /// The focused pane of the selected tab: keyboard, status bar, sender "current".
+    var active: SessionViewController? { activeTab?.focused }
+    /// The pane of the selected tab that the files panel follows (top-left by default).
+    var followed: SessionViewController? { activeTab?.followed }
 
     /// Pane zoom inside the centre column (owned by the window, §13 面板布局).
     enum Zoom { case terminal, dock }
@@ -185,9 +196,9 @@ final class CenterViewController: NSViewController {
 
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
-        let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title)
-        addChild(s)
-        let v = s.view
+        let s = makePane(target, remoteCommand: remoteCommand, title: title)
+        let tab = PaneTab(s)
+        let v = tab.root
         v.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(v)
         NSLayoutConstraint.activate([
@@ -197,23 +208,118 @@ final class CenterViewController: NSViewController {
             v.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
         v.isHidden = true
+        if let i = tabs.firstIndex(where: { $0.id == activeID }) {
+            tabs.insert(tab, at: i + 1)
+        } else {
+            tabs.append(tab)
+        }
+        select(tab.id)
+        s.start()
+        return s
+    }
+
+    /// A session wired to this column; the caller puts its view into a tab.
+    private func makePane(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
+        let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title)
+        addChild(s)
+        _ = s.view
+        s.view.isHidden = true
         let id = s.id
         s.onChange = { [weak self] in self?.refresh() }
-        s.onCloseTab = { [weak self] in self?.requestCloseTab(id) }
+        s.onCloseTab = { [weak self] in self?.requestClosePane(id) }
         s.onNewTab = { [weak self] in self?.newTabForCurrentHost() }
         s.onNewWindow = { (NSApp.delegate as? AppDelegate)?.newWindow(nil) }
         s.onGotoTab = { [weak self] t in self?.goto(t) }
         s.onPwdChanged = { [weak self] p in
-            if self?.activeID == id { self?.onActivePwdChanged?(p) }
+            if self?.followed?.id == id { self?.onActivePwdChanged?(p) }
         }
-        if let i = sessions.firstIndex(where: { $0.id == activeID }) {
-            sessions.insert(s, at: i + 1)
-        } else {
-            sessions.append(s)
+        s.onSplit = { [weak self] d in self?.split(id, d) }
+        s.onGotoSplit = { [weak self] t in self?.gotoPane(t, from: id) }
+        s.onResizeSplit = { [weak self] d, n in
+            guard let self, let tab = self.tab(containing: id), let p = tab.panes.first(where: { $0.id == id }) else { return }
+            // libghostty's amount is in cells; about 8 pt each is close enough.
+            tab.resize(p, d, by: CGFloat(n) * 8)
         }
-        select(id)
-        s.start()
+        s.onEqualizeSplits = { [weak self] in self?.tab(containing: id)?.equalize() }
+        s.onFocused = { [weak self] in self?.paneFocused(id) }
+        s.onFollowTapped = { [weak self] in self?.follow(id) }
         return s
+    }
+
+    private func tab(containing pane: UUID) -> PaneTab? { tabs.first { $0.contains(pane) } }
+
+    // MARK: Splits
+
+    /// A new pane next to `pane` on the same host (this Mac for a local pane).
+    func split(_ paneID: UUID? = nil, _ dir: SplitDirection) {
+        guard let id = paneID ?? active?.id, let tab = tab(containing: id),
+              let p = tab.panes.first(where: { $0.id == id }) else { return }
+        let new = makePane(p.target)
+        tab.split(p, adding: new, dir)
+        tab.focusedID = new.id
+        tab.root.layoutSubtreeIfNeeded()
+        new.setActive(tab.id == activeID, focus: true)
+        new.start()
+        refresh()
+        notifyActiveChanges()
+    }
+
+    func gotoPane(_ t: SplitTarget, from paneID: UUID? = nil) {
+        guard let tab = activeTab, tab.isSplit, let from = tab.panes.first(where: { $0.id == (paneID ?? tab.focusedID) }) else { return }
+        let order = tab.ordered
+        let i = order.firstIndex { $0 === from } ?? 0
+        let next: SessionViewController? = switch t {
+        case .previous: order[(i - 1 + order.count) % order.count]
+        case .next: order[(i + 1) % order.count]
+        case .direction(let d): tab.neighbour(of: from, d)
+        }
+        guard let next else { NSSound.beep(); return }
+        focusPane(next.id)
+    }
+
+    func focusPane(_ id: UUID) {
+        guard let tab = tab(containing: id), let p = tab.panes.first(where: { $0.id == id }) else { return }
+        if tab.id != activeID { select(tab.id) }
+        tab.focusedID = id
+        p.focus()
+        refresh()
+        notifyActiveChanges()
+    }
+
+    /// A pane's terminal took the keyboard (click, or focus moved there).
+    private func paneFocused(_ id: UUID) {
+        guard let tab = tab(containing: id), tab.id == activeID, tab.focusedID != id else { return }
+        tab.focusedID = id
+        refresh()
+        notifyActiveChanges()
+    }
+
+    /// The files panel follows `pane` (default: the active tab's focused pane).
+    func follow(_ paneID: UUID? = nil) {
+        guard let id = paneID ?? active?.id, let tab = tab(containing: id) else { return }
+        tab.followedID = tab.ordered.first?.id == id ? nil : id
+        refresh()
+        notifyActiveChanges()
+    }
+
+    func equalizeSplits() { activeTab?.equalize() }
+
+    private var lastActive: SessionViewController?
+
+    /// Tells the window what changed: the focused pane (status, load, forwards) and the
+    /// followed pane (files panel).
+    private func notifyActiveChanges() {
+        let a = active, f = followed
+        if a !== lastActive {
+            let targetChanged = a?.target != lastActive?.target || (a == nil) != (lastActive == nil)
+            lastActive = a
+            if targetChanged { onActiveTargetChanged?(a?.target) }
+        }
+        if f !== lastFollowed {
+            lastFollowed = f
+            onFollowedChanged?(f)
+            if let p = f?.pwd { onActivePwdChanged?(p) }
+        }
     }
 
     func newTabForCurrentHost() {
@@ -221,42 +327,83 @@ final class CenterViewController: NSViewController {
         openTab(active?.target)
     }
 
+    /// Selects a tab by its id, or the tab holding pane `id` (focusing that pane).
     func select(_ id: UUID) {
-        guard sessions.contains(where: { $0.id == id }) else { return }
-        let changed = activeID != id
-        activeID = id
-        for s in sessions { s.setActive(s.id == id) }
-        if changed {
-            onActiveTargetChanged?(active?.target)
-            if let p = active?.pwd { onActivePwdChanged?(p) }
+        let tab: PaneTab
+        if let t = tabs.first(where: { $0.id == id }) {
+            tab = t
+        } else if let t = tabs.first(where: { $0.contains(id) }) {
+            tab = t
+            t.focusedID = id
+        } else { return }
+        activeID = tab.id
+        for t in tabs {
+            let shown = t === tab
+            t.root.isHidden = !shown
+            for p in t.panes { p.setActive(shown, focus: shown && p.id == t.focusedID) }
         }
         refresh()
+        notifyActiveChanges()
     }
 
-    /// User-initiated close: asks first if the session is still running (preference).
+    /// Tab strip ×: closes the whole tab, asking first if anything in it still runs.
     func requestCloseTab(_ id: UUID? = nil) {
-        guard let id = id ?? activeID, let s = sessions.first(where: { $0.id == id }) else { return }
-        guard s.isRunning else { closeTab(id); return }
-        CloseConfirmation.ask("关闭“\(s.tabTitle)”？", detail: "该会话仍在运行，关闭后连接中的程序会被中断。",
+        guard let tab = tabs.first(where: { $0.id == (id ?? activeID) }) else { return }
+        let running = tab.panes.filter(\.isRunning)
+        guard !running.isEmpty else { closeTab(tab.id); return }
+        let what = tab.isSplit ? "这个标签页（\(tab.panes.count) 个分屏）" : "“\(tab.focused?.tabTitle ?? "")”"
+        CloseConfirmation.ask("关闭\(what)？", detail: "其中仍有会话在运行，关闭后连接中的程序会被中断。",
                               in: view.window) { [weak self] ok in
-            if ok { self?.closeTab(id) }
+            if ok { self?.closeTab(tab.id) }
+        }
+    }
+
+    /// ⌘W, a pane's own close request, or its ssh ending: closes that pane (the tab with
+    /// its last pane). Asks first if it is still running.
+    func requestClosePane(_ id: UUID? = nil) {
+        guard let pid = id ?? active?.id, let tab = tab(containing: pid),
+              let p = tab.panes.first(where: { $0.id == pid }) else { return }
+        guard p.isRunning else { closePane(pid); return }
+        CloseConfirmation.ask("关闭“\(p.tabTitle)”？", detail: "该会话仍在运行，关闭后连接中的程序会被中断。",
+                              in: view.window) { [weak self] ok in
+            if ok { self?.closePane(pid) }
         }
     }
 
     var runningCount: Int { sessions.filter(\.isRunning).count }
 
+    func closePane(_ id: UUID) {
+        guard let tab = tab(containing: id), let p = tab.panes.first(where: { $0.id == id }) else { return }
+        guard tab.isSplit else { closeTab(tab.id); return }
+        // Focus moves to the pane that takes the space, before the tree changes.
+        let order = tab.ordered
+        let i = order.firstIndex { $0 === p } ?? 0
+        tab.remove(p)
+        p.closeSession()
+        p.removeFromParent()
+        if tab.focusedID == id || !tab.contains(tab.focusedID) {
+            let rest = tab.ordered
+            tab.focusedID = rest[min(max(i - 1, 0), rest.count - 1)].id
+        }
+        if tab.id == activeID { tab.focused?.focus() }
+        refresh()
+        notifyActiveChanges()
+    }
+
     func closeTab(_ id: UUID? = nil) {
-        guard let id = id ?? activeID, let i = sessions.firstIndex(where: { $0.id == id }) else { return }
-        let s = sessions.remove(at: i)
-        s.closeSession()
-        s.view.removeFromSuperview()
-        s.removeFromParent()
-        if activeID == id {
+        guard let i = tabs.firstIndex(where: { $0.id == (id ?? activeID) }) else { return }
+        let tab = tabs.remove(at: i)
+        for p in tab.panes {
+            p.closeSession()
+            p.removeFromParent()
+        }
+        tab.root.removeFromSuperview()
+        if activeID == tab.id {
             activeID = nil
-            if !sessions.isEmpty {
-                select(sessions[min(i, sessions.count - 1)].id)
+            if !tabs.isEmpty {
+                select(tabs[min(i, tabs.count - 1)].id)
             } else {
-                onActiveTargetChanged?(nil)
+                notifyActiveChanges()
             }
         }
         refresh()
@@ -267,33 +414,45 @@ final class CenterViewController: NSViewController {
     }
 
     private func move(_ id: UUID, to: Int) {
-        guard let from = sessions.firstIndex(where: { $0.id == id }) else { return }
-        let s = sessions.remove(at: from)
-        sessions.insert(s, at: min(to, sessions.count))
+        guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let t = tabs.remove(at: from)
+        tabs.insert(t, at: min(to, tabs.count))
         refresh()
     }
 
     func goto(_ t: TabTarget) {
-        guard !sessions.isEmpty else { return }
-        let i = sessions.firstIndex { $0.id == activeID } ?? 0
-        let n = sessions.count
+        guard !tabs.isEmpty else { return }
+        let i = tabs.firstIndex { $0.id == activeID } ?? 0
+        let n = tabs.count
         switch t {
-        case .previous: select(sessions[(i - 1 + n) % n].id)
-        case .next: select(sessions[(i + 1) % n].id)
-        case .last: select(sessions[n - 1].id)
-        case .index(let k): if k >= 1 && k <= n { select(sessions[k - 1].id) }
+        case .previous: select(tabs[(i - 1 + n) % n].id)
+        case .next: select(tabs[(i + 1) % n].id)
+        case .last: select(tabs[n - 1].id)
+        case .index(let k): if k >= 1 && k <= n { select(tabs[k - 1].id) }
         }
     }
 
     // MARK: Display
 
     func refresh() {
-        emptyPage.isHidden = !sessions.isEmpty
-        tabBar.update(items: sessions.map {
-            .init(id: $0.id, title: $0.tabTitle, subtitle: $0.summary ?? $0.displayName, connected: $0.isConnected,
-                  color: AppContext.shared.hostColor($0.target)?.nsColor, attention: $0.needsAttention,
-                  progress: $0.progress ?? ($0.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true ? .indeterminate : nil))
+        emptyPage.isHidden = !tabs.isEmpty
+        tabBar.update(items: tabs.compactMap { tab -> TabBarView.Item? in
+            guard let f = tab.focused else { return nil }
+            let panes = tab.panes
+            let busy = panes.contains { $0.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true }
+            return .init(id: tab.id, title: tab.isSplit ? "◫\(panes.count)  \(f.tabTitle)" : f.tabTitle,
+                         subtitle: f.summary ?? f.displayName, connected: f.isConnected,
+                         color: AppContext.shared.hostColor(f.target)?.nsColor,
+                         attention: panes.contains(where: \.needsAttention),
+                         progress: panes.lazy.compactMap(\.progress).first ?? (busy ? .indeterminate : nil))
         }, selected: activeID)
+        for tab in tabs {
+            let followed = tab.followed
+            for p in tab.panes {
+                p.setSplitState(dimmed: tab.isSplit && p.id != tab.focusedID,
+                                mark: !tab.isSplit ? .hidden : p === followed ? .followed : .other)
+            }
+        }
         if let a = active {
             var left = a.isLocal ? "本机  ·  \(a.stateText)" : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
             if let last = a.lastCommand {
