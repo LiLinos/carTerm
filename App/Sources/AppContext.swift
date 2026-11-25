@@ -141,10 +141,13 @@ final class AppContext {
     private(set) var containers: [Docker.Listed] = []
     static let containersDidChange = Notification.Name("CarTermContainersDidChange")
     private var listingContainers = false
+    /// A refresh was asked for while one ran: run again when it ends.
+    private var refreshAgain = false
 
     /// Re-lists containers in the background (3 s limit each call); posts on change.
     func refreshContainers() {
-        guard let docker = Docker.path, !listingContainers else { return }
+        guard let docker = Docker.path else { return }
+        guard !listingContainers else { refreshAgain = true; return }
         listingContainers = true
         Task {
             let ctx = await TimedProcess.run(docker, Docker.currentContextInvocation().arguments, timeout: 3)
@@ -152,11 +155,68 @@ final class AppContext {
             let inv = Docker.listInvocation(context: context.isEmpty ? nil : context)
             let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 3)
             listingContainers = false
-            let list = r.status == 0 && !r.timedOut ? Docker.parseList(r.stdout, context: context.isEmpty ? nil : context) : []
+            let ok = r.status == 0 && !r.timedOut
+            let list = ok ? Docker.parseList(r.stdout, context: context.isEmpty ? nil : context) : []
+            // Docker answered: follow its events from now on (not before, so a stopped
+            // OrbStack / Docker Desktop is not kept awake by retries).
+            if ok { watchContainerEvents(context: context.isEmpty ? nil : context) }
+            if refreshAgain { refreshAgain = false; refreshContainers() }
             guard list != containers else { return }
             containers = list
             NotificationCenter.default.post(name: Self.containersDidChange, object: nil)
         }
+    }
+
+    /// `docker events` for container changes: a container created or removed in any
+    /// terminal shows up in the session list at once (author, 2026-11-25).
+    private var eventsProcess: Process?
+    private var eventsContext: String?
+    private var eventRefresh: DispatchWorkItem?
+
+    private func watchContainerEvents(context: String?) {
+        if let p = eventsProcess, p.isRunning, eventsContext == context { return }
+        stopContainerEvents()
+        let inv = Docker.eventsInvocation(context: context)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: inv.executable)
+        p.arguments = inv.arguments
+        p.standardInput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        let out = Pipe()
+        p.standardOutput = out
+        out.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { AppContext.shared.containerEventArrived() } }
+        }
+        // Docker stopped (or the context went away): the next successful listing restarts it.
+        p.terminationHandler = { ended in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if AppContext.shared.eventsProcess === ended { AppContext.shared.eventsProcess = nil }
+                }
+            }
+        }
+        do {
+            try p.run()
+            eventsProcess = p
+            eventsContext = context
+        } catch {
+            appLog.info("docker events: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Several events come together (create + start): one refresh after they settle.
+    private func containerEventArrived() {
+        eventRefresh?.cancel()
+        let w = DispatchWorkItem { MainActor.assumeIsolated { AppContext.shared.refreshContainers() } }
+        eventRefresh = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+    }
+
+    func stopContainerEvents() {
+        if let p = eventsProcess, p.isRunning { p.terminate() }
+        eventsProcess = nil
     }
 
     func container(named sessionName: String) -> Docker.Listed? {

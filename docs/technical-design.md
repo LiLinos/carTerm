@@ -504,7 +504,8 @@ MVP 阶段所有交互式认证都发生在终端里，体验与直接使用 `ss
 - **范围**：本机 `docker` 命令行能看到的容器（OrbStack、Docker Desktop、colima 都经 docker context 接入）。只连已有容器，不创建、不删除；不支持 podman。OrbStack 的 Linux 虚拟机已可用 SSH 连接，不另做。不引入任何 docker SDK 或库，一律调用 `docker` 可执行文件。
 - **docker 位置**：从 Finder 启动的 app 没有用户的 PATH，依次查找 `/usr/local/bin/docker`、`/opt/homebrew/bin/docker`、`~/.orbstack/bin/docker`、`/Applications/Docker.app/Contents/Resources/bin/docker`；都没有时会话面板不显示容器分组。
 - **目标模型**：`SSHTarget` 增加可选的 `container`（docker context 与容器名）。会话名 `docker:<容器名>`；容器名按 docker 规则校验（`[A-Za-z0-9][A-Za-z0-9_.-]*`）。所有“在目标上执行”的地方改用同一个抽象：命令行生成处返回“可执行文件 + 参数”（`Invocation`），SSH 目标仍是 `/usr/bin/ssh …`（§5.1 不变），容器目标是 `docker --context <ctx> exec …`。上层（目录探测、服务器负载、AI 工具、文件面板的 `mv`）不区分两者。
-- **会话列表**：主机之后是“容器”分组，来自 `docker ps -a`（当前 context，3 秒超时），显示容器名、镜像与运行状态。随面板刷新（app 激活、刷新按钮）。docker 不可用或未运行时分组不显示。
+- **会话列表**：主机之后是“容器”分组，来自 `docker ps -a`（当前 context，3 秒超时），显示容器名、镜像与运行状态。docker 不可用或未运行时分组不显示。
+- **自动刷新**（2026-11-25 作者：在 carTerm 的终端里建好容器，右侧应直接出现）：列出成功后常驻一条 `docker events --filter type=container`，只订阅 create、start、die、stop、destroy、rename、pause、unpause（carTerm 自己的 `docker exec` 产生的 exec 事件在 docker 端就被过滤掉）；事件到达后等 0.25 s 合并，再列一次。docker 停止时这条命令随之退出，不重试，等下一次列出成功（app 激活、刷新按钮）再启动，避免反复唤醒 OrbStack / Docker Desktop。退出 app 时结束它。另外 app 激活、刷新按钮、容器标签的连接状态变化时也会列一次。**[实测]** 在终端里 `docker create`、`docker start`、`docker rm -f` 一个测试容器，列表约 0.1 s 内依次显示已停止、运行中、消失；退出后无残留的 `docker events`。
 - **终端**：标签页运行
   `/bin/sh -c 'docker start <ctr> >/dev/null && exec docker exec -it -e TERM=… -e LANG=… -e LC_CARTERM_SESSION=… [-u <用户>] <ctr> sh -c "<选 shell>"'`。
   已停止的容器先启动，并记下“由 carTerm 启动”。shell 依次选 `$SHELL`、bash、sh（登录方式启动）。用户：开发容器（`devcontainer.metadata` 标签里的 `remoteUser`）用该用户，否则用容器默认用户。工作目录：容器自己的 `WorkingDir`（docker exec 的默认行为），文件面板也从这里打开。

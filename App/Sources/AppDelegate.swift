@@ -90,6 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "containerEvents" {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainerEvents() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "containerFiles" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainerFiles() } }
@@ -318,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for w in windows { w.closeAllSessions() }
         appLog.info("quit: sessions closed after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
         AgentService.shared.stop()
+        AppContext.shared.stopContainerEvents()
         let r = AppContext.shared.registry.closeAllMastersForQuit()
         appLog.info("quit: \(r.finished)/\(r.total) masters closed, terminating after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
         return .terminateNow

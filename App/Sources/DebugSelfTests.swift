@@ -1583,4 +1583,22 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest containerEvents`: logs the session list's containers whenever they change,
+    /// for 14 s, while a script outside creates and removes one. Quits afterwards.
+    func selfTestContainerEvents() async {
+        var last = ""
+        let start = Date()
+        while Date().timeIntervalSince(start) < 14 {
+            let now = AppContext.shared.containers.map { "\($0.ref.name)(\($0.running ? "up" : "down"))" }.joined(separator: " ")
+            if now != last {
+                appLog.info("SELFTEST containerEvents: t=\(String(format: "%.2f", Date().timeIntervalSince(start)), privacy: .public) \(now, privacy: .public)")
+                last = now
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

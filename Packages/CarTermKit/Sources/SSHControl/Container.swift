@@ -148,6 +148,17 @@ public enum Docker {
         ])
     }
 
+    /// Container lifecycle events, one line each, until stopped. Filtered by docker to the
+    /// events that change the list: carTerm's own `docker exec` calls produce exec events,
+    /// which would otherwise arrive all the time.
+    public static func eventsInvocation(context: String?) -> Invocation {
+        var args = (context.map { ["--context", $0] } ?? []) + ["events", "--filter", "type=container"]
+        for e in listEvents { args += ["--filter", "event=\(e)"] }
+        return Invocation(executable, args + ["--format", "{{.Action}} {{.Actor.Attributes.name}}"])
+    }
+
+    static let listEvents = ["create", "start", "die", "stop", "destroy", "rename", "pause", "unpause"]
+
     public static func currentContextInvocation() -> Invocation {
         Invocation(executable, ["context", "show"])
     }

@@ -77,6 +77,13 @@ import Testing
         #expect(l[0].summary == "开发容器 cs336")
     }
 
+    @Test func eventsAreFilteredToListChanges() {
+        let a = Docker.eventsInvocation(context: "orbstack").arguments
+        #expect(a.prefix(5) == ["--context", "orbstack", "events", "--filter", "type=container"])
+        #expect(a.contains("event=create") && a.contains("event=destroy") && a.contains("event=die"))
+        #expect(!a.contains { $0.contains("exec") })
+    }
+
     @Test func remoteUserFromMetadata() {
         #expect(Docker.remoteUser(fromMetadata: #"[{"containerUser":"a"},{"remoteUser":"b"}]"#) == "b")
         #expect(Docker.remoteUser(fromMetadata: #"[{"containerUser":"a"}]"#) == "a")
