@@ -1,0 +1,57 @@
+# Unit tests and a Release build on every push to master and every pull request
+# (technical-design.md §9.6). The repository is private for now, where macOS minutes
+# count ten times: documentation-only changes skip the run, and a newer push to the
+# same branch cancels the older run.
+name: CI
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["docs/**", "**/*.md", "*.png"]
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md", "*.png"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same selection as release.yml: the newest installed Xcode 26 or later.
+      - name: Select Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sed -E 's/.*Xcode_([0-9.]+)\.app/\1 &/' \
+            | grep -E '^(2[6-9]|[3-9][0-9])\.' | sort -V | tail -1 | cut -d' ' -f2)
+          [ -n "$xcode" ] || { echo "no Xcode 26 or newer on this runner" >&2; ls -d /Applications/Xcode*; exit 1; }
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcrun swift --version
+
+      - name: Tools
+        run: brew install xcodegen
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/DerivedData/SourcePackages
+            Packages/CarTermKit/.build/artifacts
+            Packages/CarTermKit/.build/checkouts
+          key: spm-${{ runner.os }}-${{ hashFiles('Packages/CarTermKit/Package.resolved') }}
+
+      - name: Unit tests
+        run: make test
+
+      # The Release configuration is what users get; the Debug-only self-tests once hid a
+      # Release-only compile error for a while.
+      - name: Release build
+        run: make release

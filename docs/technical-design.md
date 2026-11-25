@@ -791,6 +791,13 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 - `LICENSE`（GPLv3 全文）、`NOTICE`（版权与许可声明）与 `THIRD_PARTY_NOTICES.md` 随 app 打进 `Contents/Resources`，“关于 carTerm”窗口里有打开它们的链接。GPL 要求向拿到安装包的人提供对应源码：Release 说明里给出源码仓库与对应 tag 的链接。
 - 将来如果有了开发者账号，构建脚本增加 Developer ID 签名与 `notarytool` 步骤即可，工程结构不变。
 
+### 9.6 持续集成与仓库
+
+- **仓库**（2026-11-25 作者）：GitHub 私有仓库，先小范围试用。私有仓库的 Releases 只有协作者能看到和下载，试用者需要以协作者身份邀请进来（只读权限即可），或者由作者把 dmg 另行发给他们。将来公开时把仓库改为公开即可，CI 与发布流程不变。
+- **CI**（`.github/workflows/ci.yml`）：推送 `master` 与每个 PR 时在 `macos-26` 上跑 `make test` 与 `make release`（Release 配置是用户拿到的版本；Debug 专用的自检代码曾经掩盖过一个只在 Release 下出现的编译错误）。私有仓库的 macOS 分钟数按 10 倍计入额度，所以只改文档（`docs/`、Markdown、截图）的推送不跑，同一分支上新的推送会取消还在运行的旧任务；也可以在 Actions 页面手动运行。
+- **发布**（`.github/workflows/release.yml`，§9.5）：推送 `v*` tag 时构建 dmg 并发布 GitHub Release。
+- **提交身份**：作者 `Africar-Lee`，邮箱与 `NOTICE` 一致（gmail）。首次推送前把此前用其他邮箱的提交统一改写过（2026-11-25 作者要求）。
+
 ---
 
 ## 10. 风险清单
