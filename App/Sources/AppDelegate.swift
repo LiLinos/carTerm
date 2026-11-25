@@ -90,6 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLayout(dir: dir) } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "containerMount" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainerMount() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "containerEvents" {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainerEvents() } }

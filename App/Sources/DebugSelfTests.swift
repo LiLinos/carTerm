@@ -1601,4 +1601,46 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest containerMount -selfTestRemote docker:<name>`: read-only checks of a
+    /// dev container's mounted project through the files panel's SFTP (§5.11 B): listing
+    /// and reading inside the mount versus a container path. Writes nothing. Quits.
+    func selfTestContainerMount() async {
+        func log(_ s: String) { appLog.info("SELFTEST containerMount: \(s, privacy: .public)") }
+        AppContext.shared.refreshContainers()
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name) else {
+            NSApp.terminate(nil); return
+        }
+        let r = centerForTests.openTab(t)
+        let service = AppContext.shared.registry.sftp(for: t)
+        var waited = 0.0
+        while service.state != .ready, waited < 20 { try? await Task.sleep(for: .milliseconds(100)); waited += 0.1 }
+        log("sftp ready=\(service.state == .ready) bridge=\(service.containerWithoutServer) home=\(service.home ?? "nil")")
+        do {
+            let c = try service.browser()
+            let home = service.home ?? "/"
+            for dir in [home, "/usr/bin"] {
+                let t0 = Date()
+                let l = try await c.list(dir)
+                log("list \(dir): \(l.count) entries in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+            }
+            let files = try await c.list(home).filter { !$0.attributes.isDirectory && !$0.attributes.isSymlink && ($0.attributes.size ?? 0) > 0 }
+                .sorted { $0.filename < $1.filename }
+            if let f = files.first {
+                let t0 = Date()
+                let d = try await c.readFile(home + "/" + f.filename) ?? Data()
+                log("read \(f.filename): \(d.count) bytes in \(Int(Date().timeIntervalSince(t0) * 1000)) ms, sha=\(d.hashValue)")
+                log("names: \(try await c.list(home).map(\.filename).sorted().joined(separator: "|"))")
+                log("file: \(f.filename) \(d.count)")
+            }
+        } catch {
+            log("FAILED: \(error)")
+        }
+        centerForTests.closeTab(r.id)
+        try? await Task.sleep(for: .seconds(1))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif
