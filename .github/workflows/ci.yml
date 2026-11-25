@@ -1,15 +1,12 @@
-# Unit tests and a Release build on every push to master and every pull request
-# (technical-design.md §9.6). The repository is private for now, where macOS minutes
-# count ten times: documentation-only changes skip the run, and a newer push to the
-# same branch cancels the older run.
+# Unit tests and a Release build, only on request (technical-design.md §9.6): push a tag
+# like ci-20261125 or ci-gutter, or run it from the Actions page. macOS minutes count ten
+# times on a private repository, so ordinary pushes do not run it; release tags (v*) run
+# the same tests in release.yml.
 name: CI
 
 on:
   push:
-    branches: [master]
-    paths-ignore: ["docs/**", "**/*.md", "*.png"]
-  pull_request:
-    paths-ignore: ["docs/**", "**/*.md", "*.png"]
+    tags: ["ci-*"]
   workflow_dispatch:
 
 permissions:
