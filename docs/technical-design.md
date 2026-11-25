@@ -961,7 +961,7 @@ agent（本地标签里的 Claude Code 等）
 | 远程仓库与 CI（M4） | ~~暂不推送远程，不做 GitHub Actions~~ → 推送 `v*` tag 时由 GitHub Actions 构建 dmg 并发布到该 tag 的 Release（2026-11-24 作者定，§9.5）。推送仍由作者自己操作 |
 | 分发形式（M4） | dmg（拖入“应用程序”），ad-hoc 签名；Homebrew tap 暂不做（2026-11-24） |
 | 第一档功能（M4） | 终端内搜索（每个终端各自一份，参考 WindTerm）、多行粘贴确认、主机颜色标记、快捷命令、文件面板的隐藏文件开关 / 修改权限 / 收藏目录（2026-11-24 作者定） |
-| 图标 | `Scripts/dev/make-icon.swift` 以代码绘制，`make icon` 生成 `App/Resources/Assets.xcassets/AppIcon.appiconset` |
+| 图标 | `Scripts/dev/make-icon.swift` 以代码绘制，`make icon` 生成 `App/Resources/Assets.xcassets/AppIcon.appiconset`。图案（2026-11-25 作者）：黑底（主题背景 zinc-950）上一个黄色（主题强调色 yellow-400）的命令行提示符 `>_`，不加窗口、侧栏、传输角标等其他元素 |
 
 **未决**
 
