@@ -6,7 +6,7 @@ import Foundation
 public final class SFTPClient: @unchecked Sendable {
     public typealias Response = (type: UInt8, body: Data)
 
-    private let transport: ProcessTransport
+    private let transport: any SFTPTransport
     private let lock = NSLock()
     private var nextID: UInt32 = 1
     private var pending: [UInt32: CheckedContinuation<Response, any Error>] = [:]
@@ -25,12 +25,12 @@ public final class SFTPClient: @unchecked Sendable {
 
     public var isClosed: Bool { lock.withLock { closedError != nil } }
 
-    private init(transport: ProcessTransport) {
+    private init(transport: any SFTPTransport) {
         self.transport = transport
     }
 
     /// Starts the transport and performs INIT / VERSION.
-    public static func connect(_ transport: ProcessTransport) async throws -> SFTPClient {
+    public static func connect(_ transport: any SFTPTransport) async throws -> SFTPClient {
         signal(SIGPIPE, SIG_IGN)
         let client = SFTPClient(transport: transport)
         try transport.start(

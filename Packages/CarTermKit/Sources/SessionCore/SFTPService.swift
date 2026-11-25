@@ -37,6 +37,8 @@ public final class SFTPService {
     private var transferConnecting: Task<SFTPClient, Error>?
     private var observers: [UUID: (State) -> Void] = [:]
     private var generation = 0
+    /// The container has no `sftp-server`: go straight to the bridge (§5.11).
+    public private(set) var containerWithoutServer = false
 
     public init(target: SSHTarget, controlPath: String) {
         self.target = target
@@ -129,8 +131,12 @@ public final class SFTPService {
     }
 
     private func openClient(gen: Int, separate: Bool = false) async throws -> SFTPClient {
-        let inv = SSHCommandLine.sftp(target, controlPath: controlPath, separate: separate)
-        let c = try await SFTPClient.connect(ProcessTransport(executable: inv.executable, arguments: inv.arguments))
+        let (c, bridged) = try await SFTPChannel.connect(target, controlPath: controlPath, separate: separate,
+                                                         knownWithoutServer: containerWithoutServer)
+        if bridged && !containerWithoutServer {
+            containerWithoutServer = true
+            SFTPChannel.log("\(target.value): no sftp-server in the container, using the SFTP bridge")
+        }
         c.onClose = { [weak self] error in
             Task { @MainActor in
                 guard let self, gen == self.generation else { return }

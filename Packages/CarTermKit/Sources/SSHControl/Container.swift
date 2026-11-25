@@ -88,6 +88,12 @@ public enum Docker {
         Invocation(executable, global(c) + ["exec", "-i"] + userOption(c) + [c.name, "sh", "-c", command])
     }
 
+    /// A script with positional arguments (`sh -c script sh args…`): paths travel as
+    /// arguments, never inside the script text.
+    public static func exec(_ c: ContainerRef, script: String, arguments: [String]) -> Invocation {
+        Invocation(executable, global(c) + ["exec", "-i"] + userOption(c) + [c.name, "sh", "-c", script, "sh"] + arguments)
+    }
+
     /// Prints `true` while the container runs.
     public static func running(_ c: ContainerRef) -> Invocation {
         Invocation(executable, global(c) + ["container", "inspect", "-f", "{{.State.Running}}", c.name])

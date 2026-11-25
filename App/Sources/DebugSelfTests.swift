@@ -1517,4 +1517,70 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest containerFiles -selfTestRemote docker:<name> -selfTestOut <local dir>`: the
+    /// files panel and SFTP over the bridge in a container (§5.11 C). Works only in
+    /// /tmp/carterm-bridge-test in the container, removed afterwards. Quits when done.
+    func selfTestContainerFiles() async {
+        func log(_ s: String) { appLog.info("SELFTEST containerFiles: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
+        w.level = .floating
+        NSApp.activate()
+        AppContext.shared.refreshContainers()
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name),
+              let outDir = UserDefaults.standard.string(forKey: "selfTestOut") else { NSApp.terminate(nil); return }
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        let r = centerForTests.openTab(t)
+        let service = AppContext.shared.registry.sftp(for: t)
+        var waited = 0.0
+        while service.state != .ready, waited < 20 { try? await Task.sleep(for: .milliseconds(100)); waited += 0.1 }
+        log("sftp \(String(describing: service.state)) after \(String(format: "%.1f", waited)) s, bridge=\(service.containerWithoutServer), home=\(service.home ?? "nil")")
+        try? await Task.sleep(for: .seconds(2))
+        log("files panel: dir=\(filesForTests.currentDirForTests ?? "nil") status='\(filesForTests.statusForTests)'")
+        appLog.info("SELFTEST containerFiles capture")
+        try? await Task.sleep(for: .seconds(2.5))
+        do {
+            let c = try service.browser()
+            let dir = "/tmp/carterm-bridge-test"
+            var t0 = Date()
+            let listed = try await c.list(service.home ?? "/")
+            log("list home: \(listed.count) entries in \(Int(Date().timeIntervalSince(t0) * 1000)) ms: \(listed.map(\.filename).filter { $0 != "." && $0 != ".." }.sorted().prefix(6).joined(separator: ","))")
+            try await c.mkdir(dir)
+            let src = URL(fileURLWithPath: outDir + "/bridge-src.bin")
+            let data = Data((0..<(4 << 20) + 777).map { UInt8(truncatingIfNeeded: $0 &* 2654435761 >> 13) })
+            try data.write(to: src)
+            let opts = TransferOptions.recommended(for: try? await c.limits())
+            t0 = Date()
+            _ = try await c.upload(src, to: dir + "/big.bin", options: opts)
+            let up = Date().timeIntervalSince(t0)
+            let back = URL(fileURLWithPath: outDir + "/bridge-back.bin")
+            t0 = Date()
+            _ = try await c.download(dir + "/big.bin", to: back, options: opts)
+            let down = Date().timeIntervalSince(t0)
+            let same = (try? Data(contentsOf: back)) == data
+            log(String(format: "4 MiB upload %.2f s, download %.2f s, identical=%@", up, down, same ? "yes" : "NO"))
+            try await c.writeFileAtomically(dir + "/conf 1.txt", data: Data("你好\nline2\n".utf8))
+            let text = String(decoding: try await c.readFile(dir + "/conf 1.txt") ?? Data(), as: UTF8.self)
+            log("atomic write + read: \(text == "你好\nline2\n" ? "ok" : "MISMATCH \(text)")")
+            try await c.rename(dir + "/conf 1.txt", dir + "/conf2.txt")
+            try await c.setstat(dir + "/conf2.txt", SFTPAttributes(permissions: 0o600))
+            let st = try await c.stat(dir + "/conf2.txt")
+            log("rename + chmod: mode=\(String((st.permissions ?? 0) & 0o7777, radix: 8)) size=\(st.size ?? 0)")
+            do { _ = try await c.stat(dir + "/missing"); log("missing: NO ERROR") } catch { log("missing: \(error)") }
+            for f in try await c.list(dir) where f.filename != "." && f.filename != ".." { try await c.remove(dir + "/" + f.filename) }
+            try await c.rmdir(dir)
+            log("cleanup: \((try? await c.stat(dir)) == nil ? "removed" : "LEFT OVER")")
+            try? FileManager.default.removeItem(at: src)
+            try? FileManager.default.removeItem(at: back)
+        } catch {
+            log("FAILED: \(error)")
+        }
+        centerForTests.closeTab(r.id)
+        try? await Task.sleep(for: .seconds(1))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

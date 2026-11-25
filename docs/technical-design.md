@@ -515,6 +515,14 @@ MVP 阶段所有交互式认证都发生在终端里，体验与直接使用 `ss
 - **文件面板**（作者同意 A → B → C 自动选择）：
   - **A：容器里有 `sftp-server`**：SFTP 通道是 `docker exec -i <ctr> sh -c '<依次尝试常见路径的 sftp-server>'`，现有 SFTP 客户端、传输、远程编辑原样使用。
   - **C：没有 `sftp-server`**：carTerm 在进程内充当 SFTP v3 服务端（“SFTP 桥”），把请求翻译为容器里的命令：一个常驻的 `docker exec -i <ctr> sh` 处理元数据（stat、列目录、建目录、改名、删除、改权限、realpath）；文件内容每个文件一条流（读：`cat`；写：`cat > 文件`）。SFTP 客户端及以上各层不变，只换了传输。
+  - **桥的实现**（`SFTPKit/Bridge.swift`、`SessionCore/ContainerFileSystem.swift`）：
+    - 先试 A（容器里的 `sftp-server`），INIT 前退出（脚本找不到时 `exit 127`）就改用桥，并记住，之后不再试 A。
+    - 元数据：每个请求一条 `docker exec`（实测单次 20–30 ms），最多 8 条同时进行；路径作为 `sh -c` 的位置参数传入，不拼进脚本。列目录用 `find -mindepth 1 -maxdepth 1 -exec stat -c '%f %s %u %g %X %Y %n'`（GNU 与 busybox 都支持）；文件名含换行的项跳过。
+    - 读：打开时先 stat（不存在、是目录在 OPEN 就报错），第一次 READ 时起一条 `cat`（从中间开始用 `tail -c +N`）。并发、乱序的 READ 按偏移从这条流取数据，保留最近 8 MiB 供乱序请求；更早的偏移重开流。
+    - 写：起 `sh` 脚本，按打开标志（创建、截断、追加、独占）打开文件后输出一个字节表示就绪，再 `cat` 进文件，打不开在 OPEN 就报错；并发、乱序的 WRITE 按偏移排队后顺序写入，不支持回写已写过的位置。新建文件按请求里的权限 `chmod`。
+    - 改属性用 `chmod`、`chown`、`touch -d @秒`、`truncate`；`rename` 不覆盖已有文件，`posix-rename@openssh.com` 覆盖（对目录报错）。声明 `limits@openssh.com`：单次读写 256 KiB。
+    - 命令失败时，按 stderr 里的 `No such file`、`Permission denied` 映射为对应的 SFTP 状态。
+  - **[实测 2026-11-25，② 完成]** xv6（ubuntu:24.04，无 sftp-server）：自动改用桥，0.6 s 就绪，文件面板显示 `/root/sysKernel`；列目录 72 ms；4 MiB 上传 0.22 s、下载 0.12 s，逐字节一致；中文内容的原子写入与读回、改名、改权限、删除正确；不存在的路径报 `noSuchFile`。只在 GNU coreutils 的镜像上实测，busybox（alpine）镜像未测。
   - **B：本机挂载的目录**：桥内对 `docker inspect` 中 bind 挂载（如开发容器的 `/workspaces/<项目>` ← 本机项目目录）之下的路径，直接读写本机文件，速度与本地相同。
 - **交付顺序**：① 目标模型、会话列表、终端、状态、远程执行、目录跟随、A；② SFTP 桥（C）；③ 挂载直读（B）。
 - **分组**（2026-11-25 作者）：会话列表按来源分三组：本机、SSH 主机（`~/.ssh/config` 与 carTerm 中保存的连接）、容器；每组第一行上方留 9 pt 空隙，中间一条淡分隔线，选中与悬停的高亮不覆盖空隙。做成加高的行而不是插入分隔行，键盘上下选择不受影响。

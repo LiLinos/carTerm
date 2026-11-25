@@ -1,8 +1,17 @@
 import Foundation
 
-/// Byte pipe to an SFTP server: production = `ssh -s … sftp` through the ControlMaster;
-/// tests = local `/usr/libexec/sftp-server`.
-public final class ProcessTransport: @unchecked Sendable {
+/// Byte pipe to an SFTP server. `onData` is called serially with whole or partial packets.
+public protocol SFTPTransport: AnyObject, Sendable {
+    func start(onData: @escaping @Sendable (Data) -> Void, onEOF: @escaping @Sendable () -> Void) throws
+    /// One or more whole packets.
+    func write(_ data: Data) throws
+    func close()
+    var stderrText: String { get }
+}
+
+/// Byte pipe to an SFTP server process: production = `ssh -s … sftp` through the
+/// ControlMaster, or `sftp-server` in a container; tests = local `/usr/libexec/sftp-server`.
+public final class ProcessTransport: SFTPTransport, @unchecked Sendable {
     public let process = Process()
     private let stdinPipe = Pipe()
     private let stdoutPipe = Pipe()
