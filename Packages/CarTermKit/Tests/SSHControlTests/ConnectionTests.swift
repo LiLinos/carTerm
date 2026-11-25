@@ -52,8 +52,9 @@ final class FakeRunner: SSHRunner, @unchecked Sendable {
         return t
     }
 
+    /// Up to 10 s: a shared CI runner running tests in parallel can be slow.
     func wait(_ c: HostConnection, for state: ConnectionState) async -> Bool {
-        for _ in 0..<200 {
+        for _ in 0..<2000 {
             if c.state == state { return true }
             try? await Task.sleep(for: .milliseconds(5))
         }
@@ -62,7 +63,11 @@ final class FakeRunner: SSHRunner, @unchecked Sendable {
 
     @Test func pollsUntilReadyThenKeepsAlive() async throws {
         let runner = FakeRunner([255, 255, 0, 0, 0, 255])
-        let c = HostConnection(target: try SSHTarget("h"), controlPath: "/x/%C", runner: runner, timing: fastTiming())
+        // Not about the timeout (see authenticationTimesOut): three 5 ms polls missed 200 ms
+        // on a busy CI runner.
+        var timing = fastTiming()
+        timing.authTimeout = .seconds(10)
+        let c = HostConnection(target: try SSHTarget("h"), controlPath: "/x/%C", runner: runner, timing: timing)
         var seen: [ConnectionState] = []
         c.observe { seen.append($0) }
         c.send(.terminalStarted)
