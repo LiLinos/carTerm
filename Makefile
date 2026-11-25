@@ -26,7 +26,7 @@ build: project
 
 # SwiftPM through Xcode's toolchain (a swiftly `swift` on PATH does not match the SDK).
 test:
-	cd Packages/CarTermKit && xcrun swift test
+	cd Packages/CarTermKit && xcrun swift test $(TEST_FLAGS)
 
 run: build
 	@pkill -x CarTerm || true

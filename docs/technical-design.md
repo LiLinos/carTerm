@@ -795,7 +795,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 
 - **仓库**（2026-11-25 作者）：GitHub 私有仓库，先小范围试用。私有仓库的 Releases 只有协作者能看到和下载，试用者需要以协作者身份邀请进来（只读权限即可），或者由作者把 dmg 另行发给他们。将来公开时把仓库改为公开即可，CI 与发布流程不变。
 - **CI**（`.github/workflows/ci.yml`）：推送 `master` 与每个 PR 时在 `macos-26` 上跑 `make test` 与 `make release`（Release 配置是用户拿到的版本；Debug 专用的自检代码曾经掩盖过一个只在 Release 下出现的编译错误）。私有仓库的 macOS 分钟数按 10 倍计入额度，所以只改文档（`docs/`、Markdown、截图）的推送不跑，同一分支上新的推送会取消还在运行的旧任务；也可以在 Actions 页面手动运行。
-- **首次运行**（2026-11-25，`macos-26`，Xcode 26.6 / Swift 6.3.3）：202 个测试通过，2 个因环境失败，已修：① 宋体测试要求 Songti SC 排在中文字体列表第一位，runner 上列表里没有 Songti SC（第一位是 STSong），改为只在它出现在列表里时检查顺序，不在时把原因（实际匹配到的字体与字数）写进日志；② `TimedProcess` 的超时（agent `run_command`，§14.2）在 3 核 runner 上并行跑测试时没有触发，`sleep 30` 跑满 30 秒。原因没能在本机复现，改为超时排在自己的串行队列上（不与全局队列争线程），并以自己记录的“已结束”标记代替 `Process.isRunning` 判断。
+- **首次运行**（2026-11-25，`macos-26`，Xcode 26.6 / Swift 6.3.3）：202 个测试通过，2 个因环境失败，已修：① 宋体测试要求 Songti SC 排在中文字体列表第一位，runner 上列表里没有 Songti SC（第一位是 STSong），改为只在它出现在列表里时检查顺序，不在时把原因（实际匹配到的字体与字数）写进日志；② `TimedProcess` 的超时（agent `run_command`，§14.2）在 3 核 runner 上并行跑测试时没有触发，`sleep 30` 跑满 30 秒。原因没能在本机复现，改为超时排在自己的串行队列上（不与全局队列争线程），并以自己记录的“已结束”标记代替 `Process.isRunning` 判断。之后又有两个测试因 runner 繁忙超时（连接状态测试的 200 ms 认证时限、agent 套接字往返的 5 s）：许多测试同步等待子进程（`waitUntilExit`），在 3 核 runner 上占满了 Swift 并发的线程池，别的测试的异步任务排不上。CI 与发布流程因此用 `make test TEST_FLAGS=--no-parallel` 逐个运行测试（本机仍并行）；连接测试的认证时限放宽到 10 s（超时另有专门的测试），agent 测试的阻塞客户端改在独立线程上调用。
 - **发布**（`.github/workflows/release.yml`，§9.5）：推送 `v*` tag 时构建 dmg 并发布 GitHub Release。
 - **提交身份**：作者 `Africar-Lee`，邮箱与 `NOTICE` 一致（gmail）。首次推送前把此前用其他邮箱的提交统一改写过（2026-11-25 作者要求）。
 

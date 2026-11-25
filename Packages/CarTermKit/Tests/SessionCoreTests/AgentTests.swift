@@ -104,6 +104,13 @@ import Testing
 }
 
 @Suite struct AgentSocketTests {
+    /// The blocking client on its own thread: the server's handler needs the async pool.
+    static func send(_ path: String, _ line: String) async throws -> String {
+        try await withCheckedThrowingContinuation { cont in
+            Thread { cont.resume(with: Result { try AgentSocket.send(path: path, line: line, timeout: 5) }) }.start()
+        }
+    }
+
     @Test func roundTripWithTokenCheck() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cta-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -116,14 +123,10 @@ import Testing
         defer { server.stop() }
         let mode = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int
         #expect(mode == 0o600)
-        let ok = try await Task.detached {
-            try AgentSocket.send(path: path, line: AgentWire.request(token: "secret", tool: "t", args: ["n": 7]).line, timeout: 5)
-        }.value
+        let ok = try await Self.send(path, AgentWire.request(token: "secret", tool: "t", args: ["n": 7]).line)
         let okJSON = try #require(JSONValue.parse(ok))
         #expect(AgentWire.Reply(okJSON) == .init(ok: true, text: "t:7"))
-        let bad = try await Task.detached {
-            try AgentSocket.send(path: path, line: AgentWire.request(token: "wrong", tool: "t", args: [:]).line, timeout: 5)
-        }.value
+        let bad = try await Self.send(path, AgentWire.request(token: "wrong", tool: "t", args: [:]).line)
         let badJSON = try #require(JSONValue.parse(bad))
         #expect(AgentWire.Reply(badJSON)?.ok == false)
     }

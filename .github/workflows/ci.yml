@@ -48,8 +48,10 @@ jobs:
             Packages/CarTermKit/.build/checkouts
           key: spm-${{ runner.os }}-${{ hashFiles('Packages/CarTermKit/Package.resolved') }}
 
+      # One test at a time: many tests wait for child processes synchronously, which on
+      # the runner's three cores starved the async thread pool other tests needed.
       - name: Unit tests
-        run: make test
+        run: make test TEST_FLAGS=--no-parallel
 
       # The Release configuration is what users get; the Debug-only self-tests once hid a
       # Release-only compile error for a while.
