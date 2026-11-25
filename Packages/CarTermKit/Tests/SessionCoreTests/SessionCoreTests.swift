@@ -188,10 +188,14 @@ import Testing
 }
 
 @Suite struct DirectoryProbeTests {
-    @Test func markerTravelsInOneSetEnv() throws {
+    @Test func markerTravelsWithSendEnv() throws {
         let l = TerminalLaunch(target: try SSHTarget("h"), controlPath: "/x/%C", settings: HostSettings(),
                                sessionMarker: "0a1b2c3d-0000-4000-8000-123456789abc")
-        #expect(l.command.contains("-o 'SetEnv=LANG=C.UTF-8 LC_CARTERM_SESSION=0a1b2c3d-0000-4000-8000-123456789abc'"))
+        // LANG with SetEnv; the marker from the ssh's own environment with SendEnv (§7.6).
+        #expect(l.command.contains("-o SetEnv=LANG=C.UTF-8"))
+        #expect(l.command.contains("-o SendEnv=LC_CARTERM_SESSION"))
+        #expect(!l.command.contains("LC_CARTERM_SESSION=0a1b"))
+        #expect(l.environment["LC_CARTERM_SESSION"] == "0a1b2c3d-0000-4000-8000-123456789abc")
     }
 
     @Test func scriptIsValidShell() throws {

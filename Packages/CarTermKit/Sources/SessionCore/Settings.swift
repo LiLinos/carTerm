@@ -295,6 +295,8 @@ public struct TerminalLaunch: Equatable, Sendable {
         }
         self.exitStatusFile = exitStatusFile
         environment = ChildEnvironment.terminalVariables(remoteLang: lang)
+        // Sent with SendEnv from this ssh's own environment (§7.6).
+        if let m = sessionMarker, !m.isEmpty { environment[SSHCommandLine.sessionMarkerVariable] = m }
     }
 
     /// Reads and removes the status file. nil = unknown (killed before writing, or no file).

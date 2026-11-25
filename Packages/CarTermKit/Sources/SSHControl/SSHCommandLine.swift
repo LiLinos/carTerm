@@ -82,11 +82,12 @@ public enum SSHCommandLine {
             "-o", "ServerAliveInterval=\(options.serverAliveInterval)",
             "-o", "ServerAliveCountMax=\(options.serverAliveCountMax)",
         ]
-        // One SetEnv option for all variables (ssh keeps the first SetEnv it sees).
-        var env: [String] = []
-        if let lang = options.remoteLang, !lang.isEmpty { env.append("LANG=\(lang)") }
-        if let m = options.sessionMarker, !m.isEmpty { env.append("\(sessionMarkerVariable)=\(m)") }
-        if !env.isEmpty { args += ["-o", "SetEnv=" + env.joined(separator: " ")] }
+        // LANG is the same for every tab: SetEnv. The marker is per tab and must come from
+        // this ssh's own environment with SendEnv: sessions multiplexed over a master all
+        // get the master's SetEnv (technical-design.md §7.6). The caller puts the marker in
+        // ssh process environment (TerminalLaunch.environment).
+        if let lang = options.remoteLang, !lang.isEmpty { args += ["-o", "SetEnv=LANG=\(lang)"] }
+        if let m = options.sessionMarker, !m.isEmpty { args += ["-o", "SendEnv=\(sessionMarkerVariable)"] }
         args += ["-t"] + target.destination
         if let cmd = options.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines), !cmd.isEmpty {
             args.append(cmd)
