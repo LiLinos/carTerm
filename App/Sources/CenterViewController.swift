@@ -228,8 +228,9 @@ final class CenterViewController: NSViewController {
 
     /// A new tab in the focused group, after its selected tab.
     @discardableResult
-    func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
-        let s = makeSession(target, remoteCommand: remoteCommand, title: title)
+    func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
+                 editing: String? = nil) -> SessionViewController {
+        let s = makeSession(target, remoteCommand: remoteCommand, title: title, editing: editing)
         let g = focusedGroup ?? groups[0]
         let i = g.sessions.firstIndex { $0.id == g.activeID }.map { $0 + 1 }
         g.insert(s, at: i)
@@ -239,8 +240,9 @@ final class CenterViewController: NSViewController {
     }
 
     /// A session wired to this column; the caller puts it into a group.
-    private func makeSession(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) -> SessionViewController {
-        let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title)
+    private func makeSession(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
+                             editing: String? = nil) -> SessionViewController {
+        let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title, editing: editing)
         addChild(s)
         _ = s.view
         s.view.isHidden = true

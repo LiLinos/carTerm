@@ -1,5 +1,6 @@
 import AppKit
 import SessionCore
+import SFTPKit
 import SSHControl
 import TerminalEngine
 
@@ -82,11 +83,23 @@ final class SessionViewController: NSViewController {
     /// This tab's own search (technical-design.md §4.6).
     let search = TerminalSearch()
 
-    init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil) {
+    /// The file an editor tab was opened for (§6.4). Its directory is the tab's directory for
+    /// good: the editor starts there and is not probed.
+    let editingFile: String?
+
+    init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil, editing: String? = nil) {
         self.target = target
         self.remoteCommandOverride = remoteCommand
         self.fixedTitle = title
+        self.editingFile = editing
         super.init(nibName: nil, bundle: nil)
+        if let editing { pwd = RemotePath.parent(editing) }
+    }
+
+    /// Whether typing a shell command here reaches a shell: not in an editor tab, nor while a
+    /// full-screen program (alternate screen: vim, htop, Claude Code) runs.
+    var acceptsShellCommands: Bool {
+        isRunning && editingFile == nil && surface?.isAlternateScreen != true
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -354,6 +367,7 @@ final class SessionViewController: NSViewController {
     /// Zero-install follow: ask the server for this tab's directory; report it only when it
     /// changed, so browsing elsewhere in the files panel is not undone every second.
     func probeDirectory() {
+        guard editingFile == nil else { return }
         if isLocal {
             // Local shell: the foreground process's cwd straight from the process table.
             guard let p = surface?.foregroundDirectory, p != pwd else { return }

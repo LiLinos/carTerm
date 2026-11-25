@@ -35,6 +35,9 @@ public enum RemoteEditor {
         f=$1
         ro=$2
         extras=${3:-extras}
+        # Start in the file's directory: the files panel follows this tab (§6.4), and vim's
+        # relative paths then mean what the user expects.
+        case $f in /*) cd -- "${f%/*}/" >/dev/null 2>&1 ;; esac
         ed=${VISUAL:-$EDITOR}
         if [ -z "$ed" ]; then
           for c in vim nvim nano vi; do
@@ -92,7 +95,7 @@ public enum RemoteEditor {
     /// Same, for a local tab. libghostty already wraps commands in `exec -l`, so this one
     /// must not start with `exec` (S1 finding).
     public static func localCommand(for path: String) -> String {
-        #""${SHELL:-/bin/sh}" -lic 'exec "${VISUAL:-${EDITOR:-vim}}" "$1"' carterm "#
+        #""${SHELL:-/bin/sh}" -lic 'case $1 in /*) cd -- "${1%/*}/" >/dev/null 2>&1 ;; esac; exec "${VISUAL:-${EDITOR:-vim}}" "$1"' carterm "#
             + SSHCommandLine.shellQuote(path)
     }
 

@@ -136,7 +136,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         center.onShowSessions = { [weak self] in self?.showSessions() }
         center.onActivePwdChanged = { [weak self] p in self?.files.terminalDirectoryChanged(p) }
         files.typeInTerminal = { [weak self] text in
-            if self?.center.followed?.typeInTerminal(text) != true { NSSound.beep() }
+            guard let s = self?.center.followed else { return "没有可以输入命令的终端标签。" }
+            // Keys typed into vim or htop would run as that program's commands (§6.4).
+            if s.editingFile != nil { return "面板跟随的是编辑器标签（\(s.tabTitle)），里面没有 shell。请先切换到一个终端标签。" }
+            guard s.acceptsShellCommands else {
+                return s.isRunning ? "面板跟随的标签正在运行全屏程序（如 vim、htop），退出后再试。" : "面板跟随的标签已经结束。"
+            }
+            return s.typeInTerminal(text) ? nil : "面板跟随的标签已经结束。"
         }
         center.dock.onSend = { [weak self] text, scope, perLine in self?.send(text, scope: scope, perLine: perLine) ?? 0 }
         center.dock.history.onLoad = { [weak self] in await self?.loadHistory() ?? .success([]) }
@@ -263,10 +269,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let title = "✎ " + (path as NSString).lastPathComponent
         if let t = active.target {
             center.openTab(t, remoteCommand: RemoteEditor.command(for: path,
-                           conveniences: AppContext.shared.settings.preferences.editorConveniences), title: title)
+                           conveniences: AppContext.shared.settings.preferences.editorConveniences), title: title, editing: path)
         } else {
-            center.openTab(nil, remoteCommand: RemoteEditor.localCommand(for: path), title: title)
+            center.openTab(nil, remoteCommand: RemoteEditor.localCommand(for: path), title: title, editing: path)
         }
+        // The panel follows the new tab to the file's directory; show which file it is.
+        if files.followTerminal { Task { await files.reveal(path, isDirectory: false) } }
     }
 
     /// Sender: type into the chosen sessions without stealing focus from the sender.
@@ -298,9 +306,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: For programs in local terminals (technical-design.md §14)
 
     /// A tab on `target` (nil: this Mac) optionally running `command`, brought to the front.
-    func openTab(_ target: SSHTarget?, command: String?, title: String?) {
-        center.openTab(target, remoteCommand: command, title: title)
+    func openTab(_ target: SSHTarget?, command: String?, title: String?, editing: String? = nil) {
+        center.openTab(target, remoteCommand: command, title: title, editing: editing)
         window?.makeKeyAndOrderFront(nil)
+        if let editing, files.followTerminal { Task { await files.reveal(editing, isDirectory: false) } }
     }
 
     func select(_ s: SessionViewController) {

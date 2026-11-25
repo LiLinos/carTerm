@@ -30,6 +30,7 @@ import Testing
         try tool("vim", """
             if [ "$1" = --version ]; then echo "VIM - Vi IMproved 9.1 (fake)"; exit 0; fi
             for a in "$@"; do printf '%s\\n' "$a"; done > "$OUT/vim.args"
+            pwd -P > "$OUT/vim.pwd"
             """)
         try tool("nano", """
             if [ "$1" = --help ]; then echo " -f <file> --rcfile=<file>  -l --linenumbers  -m --mouse  --softwrap"; exit 0; fi
@@ -75,6 +76,20 @@ import Testing
         let args = lines(e.out.appendingPathComponent("vim.args"))
         #expect(args == ["--cmd", RemoteEditor.vimSettings, "--", path])
         #expect(try FileManager.default.contentsOfDirectory(atPath: e.tmp.path).isEmpty)
+    }
+
+    /// The editor starts in the file's directory (the files panel follows the tab, §6.4),
+    /// with and without the temporary settings.
+    @Test(arguments: ["/bin/zsh", "/bin/bash"], [true, false])
+    func editorStartsInTheFilesDirectory(shell: String, conveniences: Bool) throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        let dir = e.root.appendingPathComponent("a dir's")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try run(e, shell: shell, editor: "vim", path: dir.path + "/x.txt", conveniences: conveniences)
+        // realpath(3): Foundation's symlink resolution drops /private from /private/var.
+        let real = realpath(dir.path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? dir.path
+        #expect(lines(e.out.appendingPathComponent("vim.pwd")) == [real])
     }
 
     @Test func editorWithArgumentsKeepsThem() throws {

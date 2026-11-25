@@ -31,8 +31,9 @@ final class RemoteNode {
 /// editor in a new tab.
 @MainActor
 final class RemoteFilesViewController: NSViewController {
-    /// Types into the active tab's terminal (for "cd here").
-    var typeInTerminal: ((String) -> Void)?
+    /// Types a shell command into the followed tab (for "cd here"); returns why not, if it
+    /// could not (an editor tab, a full-screen program).
+    var typeInTerminal: ((String) -> String?)?
     /// Opens a remote file in `$EDITOR` in a new tab.
     var onEditFile: ((String) -> Void)?
 
@@ -305,7 +306,8 @@ final class RemoteFilesViewController: NSViewController {
 
     /// `quiet`: a follow-the-terminal navigation. On failure (no permission, deleted) the
     /// panel stays where it was and says so in the path bar instead of an alert (§7.5).
-    func navigate(to dir: String, quiet: Bool = false) {
+    /// `select`: a row to select once listed (the folder just left, a file typed in the path bar).
+    func navigate(to dir: String, quiet: Bool = false, select: String? = nil) {
         let previous = currentDir
         // The filter belongs to the directory it was typed in (§7.5): a leftover one made a
         // followed directory look empty.
@@ -332,6 +334,10 @@ final class RemoteFilesViewController: NSViewController {
                 self.status.isHidden = true
                 if nodes.isEmpty { self.status.stringValue = "（空目录）"; self.status.isHidden = false }
                 else { self.updateFilterStatus() }
+                if let select, let n = self.roots.first(where: { $0.path == select }) {
+                    let row = self.outline.row(forItem: n)
+                    if row >= 0 { self.outline.selectRowIndexes([row], byExtendingSelection: false); self.outline.scrollRowToVisible(row) }
+                }
             } catch is CancellationError {
                 appLog.debug("navigate cancelled \(dir, privacy: .public)")
             } catch {
@@ -345,6 +351,11 @@ final class RemoteFilesViewController: NSViewController {
                         MainActor.assumeIsolated { self.pathField.textColor = Palette.current.text }
                     }
                 } else {
+                    // The list still shows the previous directory: so does the path bar.
+                    if let previous, previous != dir, self.currentDir == dir {
+                        self.currentDir = previous
+                        self.pathField.stringValue = previous
+                    }
                     self.showError("无法打开 \(dir)", error)
                 }
             }
@@ -396,11 +407,15 @@ final class RemoteFilesViewController: NSViewController {
     /// objects (so their loaded children stay), only added/removed names change, and
     /// folders that were expanded are expanded again (M4: a move used to rebuild the root
     /// and collapse everything).
-    private func reload(dir: String) {
+    private func reload(dir: String, reportErrors: Bool = false) {
         let node: RemoteNode? = dir == currentDir ? nil : findNode(dir, in: roots)
         guard dir == currentDir || node?.children != nil else { return }
         Task {
-            guard let fresh = try? await load(dir, parent: node) else { return }
+            let fresh: [RemoteNode]
+            do { fresh = try await load(dir, parent: node) } catch {
+                if reportErrors { showError("无法刷新 \(dir)", error) }
+                return
+            }
             let expanded = expandedNodes()
             let old = node?.children ?? roots.filter { !$0.isParentLink }
             var byName: [String: RemoteNode] = [:]
@@ -642,15 +657,35 @@ final class RemoteFilesViewController: NSViewController {
         dirs.forEach { reload(dir: $0) }
     }
 
-    @objc private func goUp() { if let d = currentDir { navigate(to: RemotePath.parent(d)) } }
+    /// Up one level, selecting the folder just left (§6.4).
+    @objc private func goUp() {
+        guard let d = currentDir, d != "/" else { return }
+        navigate(to: RemotePath.parent(d), select: d)
+    }
     @objc private func goHome() { if let h = backend?.home { navigate(to: h) } }
-    @objc private func refresh() { if let d = currentDir { navigate(to: d) } }
 
+    /// Re-lists the current directory and the expanded folders in place: the tree keeps its
+    /// shape (§6.4). With nothing listed yet, a full navigate says what is wrong.
+    @objc private func refresh() {
+        guard let d = currentDir else { return }
+        guard !roots.isEmpty else { navigate(to: d); return }
+        reload(dir: d, reportErrors: true)
+        for n in expandedNodes() { reload(dir: n.path) }
+    }
+
+    /// A directory opens; a file opens its directory with the file selected (§6.4).
     @objc private func pathEntered() {
         var p = pathField.stringValue.trimmingCharacters(in: .whitespaces)
         guard !p.isEmpty else { return }
         if p == "~" || p.hasPrefix("~/"), let home = backend?.home { p = home + p.dropFirst(1) }
-        navigate(to: p)
+        if p.count > 1, p.hasSuffix("/") { p.removeLast() }
+        Task {
+            if let a = try? await backend?.stat(p), !a.isDirectory {
+                navigate(to: RemotePath.parent(p), select: p)
+            } else {
+                navigate(to: p)
+            }
+        }
     }
 
     /// The directory a toolbar/menu action targets: the selected directory, else current.
@@ -694,6 +729,19 @@ final class RemoteFilesViewController: NSViewController {
     func setFilterForTests(_ q: String) { filterField.stringValue = q; applyFilter() }
     var filterFieldForTests: NSSearchField { filterField }
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
+    func goUpForTests() { goUp() }
+    func enterPathForTests(_ p: String) { pathField.stringValue = p; pathEntered() }
+    func cdHereForTests() { cdHere() }
+    var pathFieldForTests: String { pathField.stringValue }
+    var selectedPathsForTests: [String] {
+        outline.selectedRowIndexes.compactMap { (outline.item(atRow: $0) as? RemoteNode)?.path }
+    }
+    func expandForTests(_ path: String) {
+        if let n = findNode(path, in: roots) ?? roots.first(where: { $0.path == path }) { outline.expandItem(n) }
+    }
+    func isExpandedForTests(_ path: String) -> Bool {
+        (findNode(path, in: roots) ?? roots.first(where: { $0.path == path })).map { outline.isItemExpanded($0) } ?? false
+    }
     #endif
 
     /// Row under the keyboard selection, including "..".
@@ -703,7 +751,9 @@ final class RemoteFilesViewController: NSViewController {
 
     /// Directories navigate; files open in the remote editor in a new tab.
     private func open(_ node: RemoteNode) {
-        if node.isDirectory { navigate(to: node.path) } else { onEditFile?(node.path) }
+        if node.isParentLink { goUp() }
+        else if node.isDirectory { navigate(to: node.path) }
+        else { onEditFile?(node.path) }
     }
 
     @objc private func editSelected() {
@@ -938,8 +988,12 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     @objc private func cdHere() {
-        guard let dir = targetDirectory else { return }
-        typeInTerminal?("cd " + Self.shellQuote(dir))
+        guard let dir = targetDirectory, let why = typeInTerminal?("cd " + Self.shellQuote(dir)) else { return }
+        guard let window = view.window else { NSSound.beep(); return }
+        let a = NSAlert()
+        a.messageText = "没有在终端中执行 cd"
+        a.informativeText = why
+        a.beginSheetModal(for: window)
     }
 
     static func shellQuote(_ s: String) -> String {

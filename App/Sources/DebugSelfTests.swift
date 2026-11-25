@@ -1646,4 +1646,75 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest filesUX -selfTestRoot <dir>`: the file panel behaviours of §6.4 on a local
+    /// tab, in a scratch tree under `dir` (created and removed here): editor tab directory,
+    /// going up, refresh keeping the tree, a file path typed in the path bar, a bad path, and
+    /// "cd here" while an editor tab is followed. Logs each result; quits after.
+    func selfTestFilesUX() async {
+        func log(_ s: String) { appLog.info("SELFTEST filesUX: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let root = UserDefaults.standard.string(forKey: "selfTestRoot") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
+        w.level = .floating
+        NSApp.activate()
+        let fm = FileManager.default
+        let sub = root + "/sub dir", file = sub + "/a.txt"
+        try? fm.createDirectory(atPath: sub + "/inner", withIntermediateDirectories: true)
+        fm.createFile(atPath: file, contents: Data("hello\n".utf8))
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        filesForTests.setFollowForTests(true)
+        if centerForTests.sessions.isEmpty { openLocal() }
+        try? await Task.sleep(for: .seconds(2))
+        filesForTests.navigate(to: root)
+        try? await Task.sleep(for: .seconds(1))
+
+        // 1. Editor tab: the panel shows the file's directory with the file selected, and
+        //    stays there after a few probe ticks.
+        debugEdit(file)
+        try? await Task.sleep(for: .seconds(3.5))
+        let ed = centerForTests.active
+        log("1 editor: tab=\(ed?.tabTitle ?? "-") editing=\(ed?.editingFile ?? "-") pwd=\(ed?.pwd ?? "-") panel=\(filesForTests.currentDirForTests ?? "-") selected=\(filesForTests.selectedPathsForTests)")
+
+        // 2. cd here with the editor tab followed: refused with a sheet, nothing typed.
+        filesForTests.cdHereForTests()
+        try? await Task.sleep(for: .milliseconds(400))
+        log("2 cdHere: sheet=\((w.attachedSheet as? NSPanel)?.title ?? (w.attachedSheet == nil ? "none" : "shown")) text=\((w.attachedSheet?.contentView?.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty } ?? []).joined(separator: " | "))")
+        if let sh = w.attachedSheet { w.endSheet(sh) }
+        if let id = ed?.id { centerForTests.closeTab(id) }
+        try? await Task.sleep(for: .seconds(1))
+
+        // 3. Up one level selects the folder just left.
+        filesForTests.navigate(to: sub)
+        try? await Task.sleep(for: .seconds(1))
+        filesForTests.goUpForTests()
+        try? await Task.sleep(for: .seconds(1))
+        log("3 up: panel=\(filesForTests.currentDirForTests ?? "-") selected=\(filesForTests.selectedPathsForTests)")
+
+        // 4. Refresh keeps an expanded folder expanded and picks up a new file.
+        filesForTests.expandForTests(sub)
+        try? await Task.sleep(for: .seconds(1))
+        fm.createFile(atPath: sub + "/new.txt", contents: Data())
+        filesForTests.refreshForTests()
+        try? await Task.sleep(for: .seconds(1))
+        let kids = filesForTests.outlineRoots.first { $0.path == sub }?.children?.map(\.name) ?? []
+        log("4 refresh: expanded=\(filesForTests.isExpandedForTests(sub)) children=\(kids)")
+
+        // 5. A file path in the path bar: its directory, file selected.
+        filesForTests.enterPathForTests(file)
+        try? await Task.sleep(for: .seconds(1))
+        log("5 file path: panel=\(filesForTests.currentDirForTests ?? "-") selected=\(filesForTests.selectedPathsForTests)")
+
+        // 6. A bad path: error sheet, path bar and list stay where they were.
+        filesForTests.enterPathForTests(root + "/missing")
+        try? await Task.sleep(for: .seconds(1))
+        log("6 bad path: panel=\(filesForTests.currentDirForTests ?? "-") pathBar=\(filesForTests.pathFieldForTests) sheet=\(w.attachedSheet != nil)")
+        if let sh = w.attachedSheet { w.endSheet(sh) }
+
+        try? fm.removeItem(atPath: root)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

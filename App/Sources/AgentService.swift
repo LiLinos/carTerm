@@ -349,14 +349,14 @@ final class AgentService {
             let path = AgentFiles.absolute(raw, home: NSHomeDirectory())
             let cmd = readOnly ? "/bin/sh -c " + SSHCommandLine.shellQuote(#"exec "${PAGER:-less}" "$1""#) + " carterm " + SSHCommandLine.shellQuote(path)
                                : RemoteEditor.localCommand(for: path)
-            w.openTab(nil, command: cmd, title: title)
+            w.openTab(nil, command: cmd, title: title, editing: path)
             return .init(ok: true, text: "Opened \(path) in a local tab.")
         }
         let t = try target(a)
         let (c, home) = try await sftp(t)
         let path = try await resolve(c, raw, home: home)
         let cmd = RemoteEditor.command(for: path, conveniences: AppContext.shared.settings.preferences.editorConveniences, readOnly: readOnly)
-        w.openTab(t, command: cmd, title: title)
+        w.openTab(t, command: cmd, title: title, editing: path)
         return .init(ok: true, text: "Opened \(path) on \(t.value) in a new tab\(readOnly ? " (read-only)" : "").")
     }
 
