@@ -162,8 +162,11 @@ final class HostPTY: @unchecked Sendable {
     /// still there a second later. The reader thread then finishes on its own.
     func terminate() {
         signal(SIGHUP)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [self] in signal(SIGKILL) }
+        Self.timers.asyncAfter(deadline: .now() + 1) { [self] in signal(SIGKILL) }
     }
+
+    /// Own serial queue: GCD's shared pool can be busy for seconds on a small machine.
+    private static let timers = DispatchQueue(label: "dev.carterm.pty-timers")
 
     /// To the child's process group (it leads its own session) and the child, unless it has
     /// been reaped already.

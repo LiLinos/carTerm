@@ -90,7 +90,6 @@ public final class AgentSocketServer: @unchecked Sendable {
     private let token: String
     private let handler: Handler
     private var fd: Int32 = -1
-    private let queue = DispatchQueue(label: "dev.carterm.agent-socket", attributes: .concurrent)
 
     public init(path: String, token: String, handler: @escaping Handler) {
         self.path = path
@@ -129,7 +128,14 @@ public final class AgentSocketServer: @unchecked Sendable {
             if c < 0 { if errno == EINTR { continue }; return }   // closed by stop()
             var nosig: Int32 = 1
             setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
-            queue.async { [weak self] in self?.serve(c) }
+            // A thread per request rather than a concurrent queue: GCD's shared pool is only
+            // as wide as the core count, and on a busy 3-core CI runner requests sat in it
+            // past the client's 5 s timeout.
+            let t = Thread { [weak self] in
+                if let self { self.serve(c) } else { close(c) }
+            }
+            t.name = "carterm agent request"
+            t.start()
         }
     }
 

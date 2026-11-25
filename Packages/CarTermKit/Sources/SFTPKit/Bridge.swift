@@ -480,6 +480,9 @@ final class ChildProcess: @unchecked Sendable {
     private var status: Int32?
     private var waiters: [@Sendable () -> Void] = []
 
+    /// Own serial queue: GCD's shared pool can be busy for seconds on a small machine.
+    static let timers = DispatchQueue(label: "carterm.bridge.child-timers")
+
     init(executable: String, arguments: [String], stdin: Any, stdout: Any) throws {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -500,7 +503,7 @@ final class ChildProcess: @unchecked Sendable {
             let code = p.terminationStatus
             self?.update { $0.status = code }
             // stderr normally ends with the process; never wait for it more than a second.
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [weak self] in self?.update { $0.errDone = true } }
+            ChildProcess.timers.asyncAfter(deadline: .now() + 1) { [weak self] in self?.update { $0.errDone = true } }
         }
         try process.run()
     }
