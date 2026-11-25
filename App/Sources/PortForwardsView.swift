@@ -25,8 +25,12 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.panel }
-        for (t, cols) in [(forwardsTable, [("state", "状态", 90.0), ("forward", "转发", 300), ("auto", "自动启动", 70)]),
-                          (listenersTable, [("port", "端口", 70.0), ("address", "监听地址", 160), ("process", "进程", 160)])] {
+        // Spelled out: Swift 6.3 (Xcode 26) inferred the mixed literals as [Any].
+        let tables: [(NSTableView, [(String, String, CGFloat)])] = [
+            (forwardsTable, [("state", "状态", 90), ("forward", "转发", 300), ("auto", "自动启动", 70)]),
+            (listenersTable, [("port", "端口", 70), ("address", "监听地址", 160), ("process", "进程", 160)]),
+        ]
+        for (t, cols) in tables {
             for (id, name, w) in cols {
                 let c = NSTableColumn(identifier: .init(id))
                 c.title = name
