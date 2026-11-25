@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 import Testing
 @testable import TerminalEngine
@@ -46,8 +47,14 @@ import Testing
         #expect(!TerminalFonts.qualifies(family: "GB18030 Bitmap", basic: 20902, extensionA: 6582))
     }
 
-    /// Songti SC ships with macOS and must come first in the list.
-    @Test func songtiIsInstalledAndListedFirst() {
+    static var songtiInstalled: Bool {
+        (CTFontManagerCopyAvailableFontFamilyNames() as? [String])?.contains("Songti SC") == true
+    }
+
+    /// Songti SC ships with macOS and must come first in the list. GitHub's macOS runner
+    /// images leave it out, so there the test does not apply.
+    @Test(.enabled(if: songtiInstalled, "Songti SC is not installed"))
+    func songtiIsInstalledAndListedFirst() {
         let list = TerminalFonts.completeCJKFamilies()
         #expect(list.first?.family == "Songti SC")
         #expect(list.first?.serif == true)

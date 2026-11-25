@@ -17,6 +17,10 @@ public enum TimedProcess {
         var string: String { lock.withLock { String(decoding: data, as: UTF8.self) } }
     }
 
+    /// Deadlines run on their own serial queue: on a busy machine (a 3-core CI runner
+    /// running tests in parallel) a deadline on the shared global queue never fired.
+    static let deadlines = DispatchQueue(label: "dev.carterm.TimedProcess.deadlines")
+
     public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
                            environment: [String: String]? = nil, currentDirectory: String? = nil) async -> Result {
         await withCheckedContinuation { cont in
@@ -32,8 +36,9 @@ public enum TimedProcess {
             let ob = Buffer(), eb = Buffer()
             out.fileHandleForReading.readabilityHandler = { h in ob.append(h.availableData) }
             err.fileHandleForReading.readabilityHandler = { h in eb.append(h.availableData) }
-            let timedOut = Buffer()
+            let timedOut = Buffer(), finished = Buffer()
             p.terminationHandler = { proc in
+                finished.append(Data("1".utf8))
                 out.fileHandleForReading.readabilityHandler = nil
                 err.fileHandleForReading.readabilityHandler = nil
                 ob.append(out.fileHandleForReading.readDataToEndOfFile())
@@ -45,10 +50,12 @@ public enum TimedProcess {
                 cont.resume(returning: Result(status: -1, stdout: "", stderr: "\(error)", timedOut: false))
                 return
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                guard p.isRunning else { return }
+            let pid = p.processIdentifier
+            deadlines.asyncAfter(deadline: .now() + timeout) {
+                // Our own flag rather than `isRunning`; SIGTERM to the pid as `terminate()` does.
+                guard finished.string.isEmpty else { return }
                 timedOut.append(Data("1".utf8))
-                p.terminate()
+                kill(pid, SIGTERM)
             }
         }
     }
