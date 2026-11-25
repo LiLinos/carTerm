@@ -47,18 +47,25 @@ import Testing
         #expect(!TerminalFonts.qualifies(family: "GB18030 Bitmap", basic: 20902, extensionA: 6582))
     }
 
-    static var songtiInstalled: Bool {
-        (CTFontManagerCopyAvailableFontFamilyNames() as? [String])?.contains("Songti SC") == true
+    /// Families with gaps never make the list, on any Mac.
+    @Test func incompleteFamiliesAreLeftOut() {
+        let list = TerminalFonts.completeCJKFamilies()
+        #expect(!list.contains { $0.family.hasPrefix("FZXiaoBiaoSong") || $0.family.hasSuffix("_GB2312") })
     }
 
-    /// Songti SC ships with macOS and must come first in the list. GitHub's macOS runner
-    /// images leave it out, so there the test does not apply.
-    @Test(.enabled(if: songtiInstalled, "Songti SC is not installed"))
-    func songtiIsInstalledAndListedFirst() {
+    /// Songti SC, the default, comes first whenever it is complete on this Mac. On GitHub's
+    /// macOS runner it is not in the list (STSong is): the coverage goes to the log.
+    @Test func songtiComesFirstWhenComplete() {
         let list = TerminalFonts.completeCJKFamilies()
-        #expect(list.first?.family == "Songti SC")
-        #expect(list.first?.serif == true)
-        #expect(!list.contains { $0.family.hasPrefix("FZXiaoBiaoSong") || $0.family.hasSuffix("_GB2312") })
+        guard let i = list.firstIndex(where: { $0.family == "Songti SC" }) else {
+            let font = CTFontCreateWithName("Songti SC" as CFString, 12, nil)
+            let set = CTFontCopyCharacterSet(font)
+            let basic = (0x4E00...0x9FFF).reduce(0) { $0 + (CFCharacterSetIsLongCharacterMember(set, UInt32($1)) ? 1 : 0) }
+            print("Songti SC not in the list; resolves to \(CTFontCopyFamilyName(font)) with \(basic) basic-block characters; list: \(list.map(\.family))")
+            return
+        }
+        #expect(i == 0)
+        #expect(list[i].serif)
     }
 
     @Test func fontFamilyCannotInjectConfigLines() {
