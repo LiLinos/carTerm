@@ -42,7 +42,7 @@ M0–M4、M6 已完成并验收；M5 第二档功能已交付。宿主自管 IO�
 - `make build` / `make run`：Debug 构建 / 构建并启动。
 - `make test`：`Packages/CarTermKit` 的全部单元测试（`xcrun swift test`；不要用 PATH 里可能存在的 swiftly `swift`）。
 - `make release` / `make install`：ad-hoc 签名的 Release 构建 / 安装到 `/Applications`（`INSTALL_DIR=` 可改）。
-- `make dist`：打包 `build/dist/carTerm-<版本>.dmg` 与 `.sha256`（`VERSION=` 覆盖版本号）。推送 `v*` tag 时 `.github/workflows/release.yml` 在 GitHub 上做同样的事并发布 Release；推送由作者操作。
+- `make dist`：打包 `build/dist/carTerm-<版本>.dmg` 与 `.sha256`（`VERSION=` 覆盖版本号）。推送 `v*` tag 时 `.github/workflows/release.yml` 在 GitHub 上做同样的事并发布 Release；推送由作者操作。发版前先在 `CHANGELOG.md` 写该版本的更新说明（面向使用者），Release 页面的说明取自这里，缺了发版流程会失败（技术方案 §9.6）。
 - `make logs`：实时查看 app 日志（subsystem `dev.carterm.CarTerm`）。zsh 里 `log` 可能被同名函数遮蔽，命令行请用 `/usr/bin/log`。
 - 启动参数 `-connect <别名>`：启动后直接连接该主机。
 - `CarTerm --mcp`：MCP 服务端（stdio），只在 carTerm 本地标签里启动的程序可用（技术方案 §14）。

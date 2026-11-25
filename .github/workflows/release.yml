@@ -35,6 +35,10 @@ jobs:
           case "$TAG" in v[0-9]*) ;; *) echo "tag must look like v1.2.3: $TAG" >&2; exit 1 ;; esac
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
 
+      # Before the long steps: a release needs its section in CHANGELOG.md (§9.6).
+      - name: Release notes
+        run: Scripts/dist/release-notes.sh "$VERSION" "$GITHUB_REPOSITORY" "$TAG" > "$RUNNER_TEMP/notes.md"
+
       # Swift 6.2 (Xcode 26) is the floor (§9.1); the app is developed on Xcode 27, so the
       # newest installed Xcode wins.
       - name: Select Xcode
@@ -66,10 +70,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           dmg="build/dist/carTerm-$VERSION.dmg"
-          sed -e "s/{{VERSION}}/$VERSION/g" -e "s|{{REPO}}|$GITHUB_REPOSITORY|g" -e "s|{{TAG}}|$TAG|g" \
-            Scripts/dist/release-notes.md > "$RUNNER_TEMP/notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$dmg" "$dmg.sha256" --clobber
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           else
             gh release create "$TAG" "$dmg" "$dmg.sha256" --verify-tag \
               --title "carTerm $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
