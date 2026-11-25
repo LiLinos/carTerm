@@ -150,6 +150,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let s = self?.center.active, s.typeInTerminal(cmd, pressReturn: run) else { NSSound.beep(); return }
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
+        // A new tab on the panel's host, started in `dir` (§6.4).
+        files.onOpenTerminal = { [weak self] dir in
+            guard let self, let f = self.center.followed else { return }
+            self.center.openTab(f.target, startDirectory: dir)
+        }
         files.terminalDirectory = { [weak self] in self?.center.followed?.pwd }
         // Files open in editor tabs on the panel's host (auto refresh, §6.4).
         files.editedFiles = { [weak self] in

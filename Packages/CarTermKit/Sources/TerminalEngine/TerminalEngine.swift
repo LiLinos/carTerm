@@ -99,7 +99,9 @@ public final class TerminalEngine {
     /// the user's local login shell.
     /// A terminal running `command` (nil: the user's login shell) on a pseudo-terminal of
     /// carTerm's own (technical-design.md §4.7).
-    public func makeSurface(command: String?, environment: [String: String] = [:], initialInput: String? = nil) -> TerminalSurface? {
+    /// `workingDirectory`: where the process starts (default: home). login(1) with `-l` keeps it.
+    public func makeSurface(command: String?, environment: [String: String] = [:], initialInput: String? = nil,
+                            workingDirectory: String? = nil) -> TerminalSurface? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
@@ -113,7 +115,7 @@ public final class TerminalEngine {
         let env = HostLaunch.environment(base: ProcessInfo.processInfo.environment, command: command, user: user,
                                          version: Self.version, integrationDir: Self.shellIntegrationDir, extra: environment)
         let size = bridge.size
-        guard let pty = HostPTY.spawn(argv: argv, environment: env, cwd: user.home, cols: size.cols, rows: size.rows,
+        guard let pty = HostPTY.spawn(argv: argv, environment: env, cwd: workingDirectory ?? user.home, cols: size.cols, rows: size.rows,
                                       pxWidth: size.pxWidth, pxHeight: size.pxHeight) else {
             engineLog.error("pty spawn failed: \(String(cString: strerror(errno)), privacy: .public)")
             view.free()

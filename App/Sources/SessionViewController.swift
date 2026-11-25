@@ -89,15 +89,21 @@ final class SessionViewController: NSViewController {
     /// Opened for viewing (agent `open_file` read-only): not reused for editing.
     let editingReadOnly: Bool
 
+    /// "在此处打开新终端" (§6.4): where the shell starts; the tab's directory from the start.
+    let startDirectory: String?
+
     init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil, editing: String? = nil,
-         readOnly: Bool = false) {
+         readOnly: Bool = false, startDirectory: String? = nil) {
         self.target = target
+        // Remote "here": a command that cds first; a local one starts the process there.
         self.remoteCommandOverride = remoteCommand
+            ?? target.flatMap { t in startDirectory.map { ShellStart.command(in: $0, container: t.isContainer) } }
         self.fixedTitle = title
         self.editingFile = editing
         self.editingReadOnly = readOnly
+        self.startDirectory = startDirectory
         super.init(nibName: nil, bundle: nil)
-        if let editing { pwd = RemotePath.parent(editing) }
+        if let editing { pwd = RemotePath.parent(editing) } else if let startDirectory { pwd = startDirectory }
     }
 
     /// Whether typing a shell command here reaches a shell: not in an editor tab, nor while a
@@ -242,9 +248,10 @@ final class SessionViewController: NSViewController {
 
     /// This Mac's login shell (libghostty runs it when no command is given).
     private func startLocalTerminal() {
-        // remoteCommandOverride is the editor command for local editor tabs.
-        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride,
-                                                        environment: AgentService.shared.environment) else {
+        // remoteCommandOverride is the editor command for local editor tabs. A local shell
+        // opened "here" is just the login shell started in that directory.
+        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride, environment: AgentService.shared.environment,
+                                                        workingDirectory: startDirectory) else {
             showBar(message: "无法创建终端")
             return
         }
@@ -359,6 +366,8 @@ final class SessionViewController: NSViewController {
 
     #if DEBUG
     var surfaceForTests: TerminalSurface? { surface }
+    var lastProbeForTests: String? { lastProbe }
+    var sessionMarkerForTests: String { sessionMarker }
     #endif
 
     // MARK: Search menu items (responder chain: the terminal or this tab's search field)

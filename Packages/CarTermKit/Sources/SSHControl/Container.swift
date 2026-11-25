@@ -121,7 +121,7 @@ public enum Docker {
         """
 
     /// The user's login shell from /etc/passwd, else bash, else sh, started as a login shell.
-    static let shellScript = """
+    public static let shellScript = """
         s=$(awk -F: -v u="$(id -un 2>/dev/null)" '$1 == u { print $7 }' /etc/passwd 2>/dev/null)
         case "$s" in */nologin|*/false|"") s= ;; esac
         [ -n "$s" ] && [ -x "$s" ] && exec "$s" -l

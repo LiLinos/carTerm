@@ -36,6 +36,8 @@ final class RemoteFilesViewController: NSViewController {
     var typeInTerminal: ((String) -> String?)?
     /// Opens a remote file in `$EDITOR` in a new tab.
     var onEditFile: ((String) -> Void)?
+    /// Opens a new terminal tab on this host, started in the directory (§6.4).
+    var onOpenTerminal: ((String) -> Void)?
 
     private(set) var service: SFTPService?
     private var backend: FileBackend?
@@ -89,6 +91,13 @@ final class RemoteFilesViewController: NSViewController {
     private var watchTimer: Timer?
     private var watching = false
     private var menuOpen = false
+    /// Back / forward (§6.4): directories left behind, newest last.
+    private var backStack: [String] = []
+    private var forwardStack: [String] = []
+    private var backButton: NSButton!
+    private var forwardButton: NSButton!
+    /// Inline rename in progress (§6.4).
+    private var renaming: (node: RemoteNode, field: NSTextField)?
     private var activeObserver: NSObjectProtocol?
     /// Files open in running editor tabs on this panel's host (the window provides them).
     var editedFiles: (() -> [String])?
@@ -122,11 +131,15 @@ final class RemoteFilesViewController: NSViewController {
             return b
         }
         followButton = PanelHeader.iconButton("link", "跟随终端目录", target: self, action: #selector(toggleFollow))
+        backButton = PanelHeader.iconButton("chevron.left", "后退（⌘[）", target: self, action: #selector(goBack))
+        forwardButton = PanelHeader.iconButton("chevron.right", "前进（⌘]）", target: self, action: #selector(goForward))
         hiddenButton = PanelHeader.iconButton("eye", "显示隐藏文件（⇧⌘.）", target: self, action: #selector(toggleHiddenFiles(_:)))
         bookmarkButton = button("star", "收藏的目录", #selector(showBookmarks(_:)))
         zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", "最大化文件面板（⇧⌘↩）", target: nil,
                                             action: #selector(MainWindowController.zoomFilesPanel(_:)))
         let header = PanelHeader(title: "文件", buttons: [
+            backButton,
+            forwardButton,
             followButton,
             hiddenButton,
             bookmarkButton,
@@ -142,7 +155,7 @@ final class RemoteFilesViewController: NSViewController {
         // Overflow order when the panel is narrow (§13 面板布局): the rest is in the context
         // menu or on a shortcut.
         // buttons: bookmark, up, home, refresh, new folder, upload, download.
-        for (b, p) in [(zoomButton!, 9), (followButton!, 8), (buttons[1], 7), (buttons[3], 6), (buttons[2], 5),
+        for (b, p) in [(zoomButton!, 9), (followButton!, 8), (backButton!, 7), (buttons[1], 7), (forwardButton!, 6), (buttons[3], 6), (buttons[2], 5),
                        (hiddenButton!, 4), (bookmarkButton!, 3), (buttons[4], 2), (uploadButton!, 1), (downloadButton!, 1)] {
             header.setPriority(p, for: b)
         }
@@ -295,6 +308,9 @@ final class RemoteFilesViewController: NSViewController {
         pendingFollow = nil
         dirMtimes = [:]
         settle = []
+        backStack = []
+        forwardStack = []
+        updateHistoryButtons()
         outline.reloadData()
         header.setWanted(uploadButton, !local)
         header.setWanted(downloadButton, !local)
@@ -308,6 +324,7 @@ final class RemoteFilesViewController: NSViewController {
         outline.alphaValue = ready ? 1 : 0.45
         outline.isEnabled = ready
         buttons.forEach { $0.isEnabled = ready }
+        updateHistoryButtons()
         pathField.isEnabled = ready
         switch state {
         case .idle: status.stringValue = service == nil ? "打开一个会话后显示文件" : "等待连接…"
@@ -328,7 +345,19 @@ final class RemoteFilesViewController: NSViewController {
     /// panel stays where it was and says so in the path bar instead of an alert (§7.5).
     /// `select`: a row to select once listed (the folder just left, a file typed in the path bar).
     func navigate(to dir: String, quiet: Bool = false, select: String? = nil) {
+        navigate(to: dir, quiet: quiet, select: select, history: true)
+    }
+
+    /// `history`: record the directory left behind (off for back / forward themselves).
+    private func navigate(to dir: String, quiet: Bool, select: String?, history: Bool) {
         let previous = currentDir
+        let savedHistory = (backStack, forwardStack)
+        if history, let previous, previous != dir {
+            backStack.append(previous)
+            if backStack.count > 50 { backStack.removeFirst() }
+            forwardStack = []
+        }
+        updateHistoryButtons()
         // The filter belongs to the directory it was typed in (§7.5): a leftover one made a
         // followed directory look empty.
         if dir != previous && !filterField.stringValue.isEmpty {
@@ -362,6 +391,9 @@ final class RemoteFilesViewController: NSViewController {
                 appLog.debug("navigate cancelled \(dir, privacy: .public)")
             } catch {
                 appLog.debug("navigate failed \(dir, privacy: .public): \(String(describing: error), privacy: .public)")
+                // A directory that could not be opened is not part of the history.
+                (self.backStack, self.forwardStack) = savedHistory
+                self.updateHistoryButtons()
                 if quiet, let previous {
                     self.currentDir = previous
                     self.pathField.stringValue = previous
@@ -477,7 +509,7 @@ final class RemoteFilesViewController: NSViewController {
         guard !watching, isReady, let c = backend, let cur = currentDir, !roots.isEmpty,
               foreground, let w = view.window, w.isVisible, w.attachedSheet == nil,
               !view.isHiddenOrHasHiddenAncestor, draggedNodes.isEmpty, !outline.isDragDestination,
-              !menuOpen else { return }
+              !menuOpen, renaming == nil else { return }
         let dirs = [cur] + expandedNodes().map(\.path).prefix(15)
         let shown = Set(dirs)
         let files = (editedFiles?() ?? []).filter { shown.contains(RemotePath.parent($0)) }
@@ -724,6 +756,33 @@ final class RemoteFilesViewController: NSViewController {
         dirs.forEach { reload(dir: $0) }
     }
 
+    @objc private func goBack() {
+        guard let cur = currentDir, let d = backStack.popLast() else { return }
+        forwardStack.append(cur)
+        navigate(to: d, quiet: false, select: cur, history: false)
+    }
+
+    @objc private func goForward() {
+        guard let cur = currentDir, let d = forwardStack.popLast() else { return }
+        backStack.append(cur)
+        navigate(to: d, quiet: false, select: cur, history: false)
+    }
+
+    private func updateHistoryButtons() {
+        let ready = isReady
+        backButton?.isEnabled = ready && !backStack.isEmpty
+        forwardButton?.isEnabled = ready && !forwardStack.isEmpty
+    }
+
+    /// Mouse side buttons: back and forward, as in Finder and browsers.
+    override func otherMouseDown(with event: NSEvent) {
+        switch event.buttonNumber {
+        case 3: goBack()
+        case 4: goForward()
+        default: super.otherMouseDown(with: event)
+        }
+    }
+
     /// Up one level, selecting the folder just left (§6.4).
     @objc private func goUp() {
         guard let d = currentDir, d != "/" else { return }
@@ -798,6 +857,17 @@ final class RemoteFilesViewController: NSViewController {
     var filterFieldForTests: NSSearchField { filterField }
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
+    func goBackForTests() { goBack() }
+    func goForwardForTests() { goForward() }
+    var historyForTests: (back: Int, forward: Int) { (backStack.count, forwardStack.count) }
+    func openTerminalHereForTests(_ dir: String) { onOpenTerminal?(dir) }
+    func selectForTests(_ path: String) {
+        if let n = findNode(path, in: roots) ?? roots.first(where: { $0.path == path }), case let row = outline.row(forItem: n), row >= 0 {
+            outline.selectRowIndexes([row], byExtendingSelection: false)
+        }
+    }
+    func renameForTests() { renameSelected() }
+    var renameFieldForTests: NSTextField? { renaming?.field }
     func openForTests(_ path: String) {
         if let n = findNode(path, in: roots) ?? roots.first(where: { $0.path == path }) { open(n) }
     }
@@ -928,6 +998,12 @@ final class RemoteFilesViewController: NSViewController {
         case 120: // F2: rename
             renameSelected()
             return true
+        case 33 where cmd: // Cmd+[: back
+            goBack()
+            return true
+        case 30 where cmd: // Cmd+]: forward
+            goForward()
+            return true
         case 96: // F5: refresh
             refresh()
             return true
@@ -986,23 +1062,67 @@ final class RemoteFilesViewController: NSViewController {
         } catch { showError("新建文件失败", error) }
     }
 
+    /// Edits the name in place (§6.4): the base name is selected, Return or clicking away
+    /// commits, Esc cancels.
     @objc private func renameSelected() {
-        guard let node = selectedNodes.first else { return }
-        prompt(title: "重命名", message: node.path, value: node.name) { [weak self] name in
-            guard let self, let c = self.backend, name != node.name else { return }
-            guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
-            let parent = RemotePath.parent(node.path)
-            let dest = RemotePath.join(parent, name)
-            Task {
-                do {
-                    if (try? await c.lstat(dest)) != nil {
-                        guard await self.confirm("“\(name)”已存在，要替换吗？", destructive: true) else { return }
-                        try await c.delete(dest)
-                    }
-                    try await c.rename(node.path, dest)
-                    self.reload(dir: parent)
-                } catch { self.showError("重命名失败", error) }
-            }
+        guard renaming == nil, let node = selectedNodes.first else { return }
+        let row = outline.row(forItem: node)
+        guard row >= 0, let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView,
+              let field = cell.textField else { return }
+        outline.selectRowIndexes([row], byExtendingSelection: false)
+        outline.scrollRowToVisible(row)
+        renaming = (node, field)
+        field.isEditable = true
+        field.isSelectable = true
+        field.drawsBackground = true
+        field.backgroundColor = Palette.current.terminalBackground
+        field.textColor = Palette.current.text
+        field.focusRingType = .exterior
+        field.delegate = self
+        view.window?.makeFirstResponder(field)
+        // Finder-style: the name without its extension ("archive.tar.gz" keeps ".gz").
+        let ext = node.isDirectory ? "" : (node.name as NSString).pathExtension
+        let base = ext.isEmpty || node.name.hasPrefix(".") && !node.name.dropFirst().contains(".")
+            ? node.name.utf16.count : node.name.utf16.count - ext.utf16.count - 1
+        field.currentEditor()?.selectedRange = NSRange(location: 0, length: max(0, base))
+    }
+
+    /// Ends the inline edit; renames unless cancelled or unchanged.
+    private func finishRename(cancelled: Bool) {
+        guard let (node, field) = renaming else { return }
+        renaming = nil
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        field.isEditable = false
+        field.isSelectable = false
+        field.drawsBackground = false
+        field.delegate = nil
+        field.stringValue = node.name
+        outline.reloadItem(node)
+        view.window?.makeFirstResponder(outline)
+        guard !cancelled, !name.isEmpty, name != node.name else { return }
+        guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
+        rename(node, to: name)
+    }
+
+    private func rename(_ node: RemoteNode, to name: String) {
+        guard let c = backend else { return }
+        let parent = RemotePath.parent(node.path)
+        let dest = RemotePath.join(parent, name)
+        Task {
+            do {
+                if (try? await c.lstat(dest)) != nil {
+                    guard await self.confirm("“\(name)”已存在，要替换吗？", destructive: true) else { return }
+                    try await c.delete(dest)
+                }
+                try await c.rename(node.path, dest)
+                self.reload(dir: parent)
+                // Select the renamed item once it is listed.
+                try? await Task.sleep(for: .milliseconds(300))
+                let n = parent == self.currentDir ? self.roots.first { $0.path == dest } : self.findNode(dest, in: self.roots)
+                if let n, case let row = self.outline.row(forItem: n), row >= 0 {
+                    self.outline.selectRowIndexes([row], byExtendingSelection: false)
+                }
+            } catch { self.showError("重命名失败", error) }
         }
     }
 
@@ -1143,6 +1263,11 @@ final class RemoteFilesViewController: NSViewController {
         guard !paths.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(paths.joined(separator: "\n"), forType: .string)
+    }
+
+    @objc private func openTerminalHere() {
+        guard let dir = targetDirectory else { return }
+        onOpenTerminal?(dir)
     }
 
     @objc private func cdHere() {
@@ -1447,7 +1572,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
         }
         add("新建文件…", #selector(newFile))
         add("新建文件夹…", #selector(newFolder))
-        if sel.count == 1 { add("重命名…（F2）", #selector(renameSelected)) }
+        if sel.count == 1 { add("重命名（F2）", #selector(renameSelected)) }
         if !sel.isEmpty { add("权限…", #selector(editPermissions)) }
         if sel.count == 1, sel[0].isDirectory, let host = bookmarkHost {
             let on = AppContext.shared.settings.bookmarks(for: host).contains(sel[0].path)
@@ -1456,6 +1581,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
         menu.addItem(.separator())
         if !sel.isEmpty { add("拷贝路径", #selector(copyPath)) }
         add("在终端中 cd 到此处", #selector(cdHere))
+        add("在此处打开新终端", #selector(openTerminalHere))
         if !sel.isEmpty {
             menu.addItem(.separator())
             add("\(backend?.deleteVerb ?? "删除")…（⌦）", #selector(deleteSelected))
@@ -1599,7 +1725,18 @@ extension RemoteFilesViewController: NSSearchFieldDelegate {
         applyFilter()
     }
 
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let r = renaming, (obj.object as? NSTextField) === r.field else { return }
+        finishRename(cancelled: false)
+    }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if let r = renaming, control === r.field {
+            guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            r.field.abortEditing()
+            finishRename(cancelled: true)
+            return true
+        }
         guard control === filterField else { return false }
         switch selector {
         case #selector(NSResponder.cancelOperation(_:)):

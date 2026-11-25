@@ -1765,6 +1765,59 @@ extension MainWindowController {
         log("11b existing: sheet=\(w.attachedSheet != nil)")
         if let sh = w.attachedSheet { w.endSheet(sh) }
 
+        // 13. Back / forward, including a followed directory.
+        filesForTests.navigate(to: root)
+        try? await Task.sleep(for: .seconds(1))
+        filesForTests.navigate(to: sub)
+        try? await Task.sleep(for: .seconds(1))
+        filesForTests.navigate(to: sub + "/inner", quiet: true)       // as following the terminal does
+        try? await Task.sleep(for: .seconds(1))
+        filesForTests.goBackForTests()
+        try? await Task.sleep(for: .seconds(1))
+        let b1 = (filesForTests.currentDirForTests.map { ($0 as NSString).lastPathComponent } ?? "-", filesForTests.selectedPathsForTests.map { ($0 as NSString).lastPathComponent })
+        filesForTests.goBackForTests()
+        try? await Task.sleep(for: .seconds(1))
+        let b2 = (filesForTests.currentDirForTests.map { ($0 as NSString).lastPathComponent } ?? "-", filesForTests.selectedPathsForTests.map { ($0 as NSString).lastPathComponent })
+        filesForTests.goForwardForTests()
+        try? await Task.sleep(for: .seconds(1))
+        let f1 = filesForTests.currentDirForTests.map { ($0 as NSString).lastPathComponent } ?? "-"
+        filesForTests.enterPathForTests(root + "/missing")                // fails: not in the history
+        try? await Task.sleep(for: .seconds(1))
+        if let sh = w.attachedSheet { w.endSheet(sh) }
+        log("13 history: back→\(b1) back→\(b2) forward→\(f1) stacks=\(filesForTests.historyForTests)")
+
+        // 14. Open a new terminal here (local): the shell runs in that directory.
+        filesForTests.openTerminalHereForTests(sub + "/inner")
+        try? await Task.sleep(for: .seconds(3))
+        let here = centerForTests.active
+        log("14 terminal here: pwd=\(here?.pwd.map { ($0 as NSString).lastPathComponent } ?? "-") foreground=\(here?.surfaceForTests?.foregroundDirectory.map { ($0 as NSString).lastPathComponent } ?? "-") local=\(here?.isLocal ?? false)")
+        if let id = here?.id { centerForTests.closeTab(id) }
+        try? await Task.sleep(for: .seconds(1))
+
+        // 15. Inline rename: base name selected; Return commits; Esc cancels.
+        filesForTests.setFollowForTests(false)
+        filesForTests.navigate(to: sub)
+        try? await Task.sleep(for: .seconds(1))
+        filesForTests.selectForTests(made)
+        filesForTests.renameForTests()
+        try? await Task.sleep(for: .milliseconds(300))
+        let field = filesForTests.renameFieldForTests
+        let range = field?.currentEditor()?.selectedRange
+        log("15 rename start: editing=\(field != nil) firstResponderIsEditor=\(w.firstResponder is NSTextView) selected=\(range.map { "\($0.location),\($0.length)" } ?? "-")")
+        field?.currentEditor()?.replaceCharacters(in: range ?? NSRange(location: 0, length: 0), with: "renamed")
+        field?.currentEditor()?.insertNewline(nil)
+        try? await Task.sleep(for: .seconds(1.5))
+        log("15 rename commit: made.txt=\(fm.fileExists(atPath: made)) renamed.txt=\(fm.fileExists(atPath: sub + "/renamed.txt")) selected=\(filesForTests.selectedPathsForTests.map { ($0 as NSString).lastPathComponent })")
+        filesForTests.selectForTests(sub + "/renamed.txt")
+        filesForTests.renameForTests()
+        try? await Task.sleep(for: .milliseconds(300))
+        filesForTests.renameFieldForTests?.currentEditor()?.insertText("zzz")
+        filesForTests.renameFieldForTests?.currentEditor()?.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        try? await Task.sleep(for: .seconds(1))
+        let names = (try? fm.contentsOfDirectory(atPath: sub))?.sorted() ?? []
+        log("15 rename cancel: editing=\(filesForTests.renameFieldForTests != nil) files=\(names)")
+        filesForTests.setFollowForTests(true)
+
         // 12 (with -selfTestRemote): a remote binary is downloaded to the cache, then opened.
         if let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name) {
             let r = centerForTests.openTab(t)
@@ -1781,6 +1834,37 @@ extension MainWindowController {
             let size = got.flatMap { (try? fm.attributesOfItem(atPath: $0)[.size]) as? Int } ?? -1
             log("12 remote binary: opened=\(got ?? "-") size=\(size)")
             if let got { try? fm.removeItem(atPath: (got as NSString).deletingLastPathComponent) }
+            // 16. A new terminal here on the host: the probe finds the shell in that directory.
+            filesForTests.openTerminalHereForTests("/usr/share")
+            try? await Task.sleep(for: .seconds(4))
+            let rh = centerForTests.active
+            for _ in 0..<3 {
+                rh?.probeDirectory()
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            if let rh, let t = rh.target {
+                let raw = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath,
+                                                                            command: DirectoryProbe.script(marker: rh.sessionMarkerForTests)))
+                log("16 raw probe: status=\(raw.status) out=\(raw.stdout.prefix(200)) err=\(raw.stderr.prefix(300))")
+            }
+            let rows = (0..<6).compactMap { rh?.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty }
+            log("16 remote terminal here: host=\(rh?.target?.value ?? "-") connected=\(rh?.isConnected.map(String.init) ?? "nil") probe=\(rh?.lastProbeForTests ?? "-") pwd=\(rh?.pwd ?? "-") screen=\(rows)")
+            // For comparison: the plain tab on the same host (shell in the home directory).
+            for _ in 0..<3 {
+                r.probeDirectory()
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            log("16b plain tab: connected=\(r.isConnected.map(String.init) ?? "nil") probe=\(r.lastProbeForTests ?? "-") pwd=\(r.pwd ?? "-")")
+            // A second plain tab on the host: a mux client of the first tab's master.
+            let r2 = centerForTests.openTab(t)
+            try? await Task.sleep(for: .seconds(4))
+            for _ in 0..<3 {
+                r2.probeDirectory()
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            log("16c second plain tab: connected=\(r2.isConnected.map(String.init) ?? "nil") probe=\(r2.lastProbeForTests ?? "-")")
+            centerForTests.closeTab(r2.id)
+            if let id = rh?.id { centerForTests.closeTab(id) }
             centerForTests.closeTab(r.id)
         }
 

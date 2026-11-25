@@ -399,7 +399,7 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 
 - 从其他终端用 `open` 启动时会继承调用者的环境（实测 `LC_TERMINAL=iTerm2` 被转发）。app 启动时显式构造子进程环境，至少去掉 `LC_TERMINAL`、`LC_TERMINAL_VERSION`。
 - Finder 启动时没有 `LANG`，按系统区域推导可能得到服务器不存在的 locale（作者机器为 `en_CN.UTF-8`，服务器只有 `en_AU.UTF-8`、`C.utf8`）。M1 提供会话级"远端 LANG"设置，`carterm-doctor.sh` 检查远端是否存在该 locale。
-- **[M1 实测]** 终端命令行带 `-o SetEnv=LANG=<值>`（默认 `C.UTF-8`），子进程环境中的 `LANG` 设为同一值；`SetEnv` 经 mux 客户端同样生效。Debian 的 sshd 经 PAM 读取 `/etc/default/locale`，会覆盖客户端发来的 `LANG`（作者服务器最终为 `en_AU.UTF-8`），因此效果是"服务器配置了默认 locale 时以服务器为准，否则为 `C.UTF-8`"。客户端发来的 `LC_*` 不会被覆盖：从终端启动 app 时继承的 `LC_CTYPE=UTF-8` 会在服务器上报 `Cannot set LC_CTYPE`，所以 app 启动时清除全部 `LC_*`。
+- **[M1 实测]** 终端命令行带 `-o SetEnv=LANG=<值>`（默认 `C.UTF-8`），子进程环境中的 `LANG` 设为同一值；`SetEnv` 经 mux 客户端同样生效（准确地说：经同一 master 的所有会话都用 **master 的** `SetEnv`，见 §7.6；LANG 各标签相同，所以没有区别）。Debian 的 sshd 经 PAM 读取 `/etc/default/locale`，会覆盖客户端发来的 `LANG`（作者服务器最终为 `en_AU.UTF-8`），因此效果是"服务器配置了默认 locale 时以服务器为准，否则为 `C.UTF-8`"。客户端发来的 `LC_*` 不会被覆盖：从终端启动 app 时继承的 `LC_CTYPE=UTF-8` 会在服务器上报 `Cannot set LC_CTYPE`，所以 app 启动时清除全部 `LC_*`。
 
 **SFTP**（参照 `sftp(1)` 自身调用 ssh 的方式）：
 
@@ -611,8 +611,12 @@ public actor SFTPClient {
 - **双击文件按内容选择打开方式**：先读文件开头 8 KB，含 NUL 字节或是常见二进制格式的文件头（PDF、PNG、JPEG、GIF、WebP、TIFF、zip、gzip、xz、bzip2、7z、ELF、Mach-O、SQLite、class 文件等）视为二进制，其余（包括 GBK 等非 UTF-8 编码的文本）是文本。文本照旧用编辑器在新标签里打开；二进制文件：远程的经传输队列下载到 `~/Library/Caches/dev.carterm.CarTerm/Opened/<随机目录>/` 后用本机默认应用打开（“传输”页可见进度；超过 200 MB 先确认；这是副本，修改不会写回服务器；一天以前的副本在下次打开时清掉），本机的直接用默认应用打开。读不了开头（没有权限等）时仍交给编辑器，由编辑器报告。右键菜单里“用编辑器打开”“用本机默认应用打开”可以不按内容、直接指定。
 - **不重复打开**：同一主机上同一个文件已有可写的编辑器标签在运行时，双击切到那个标签，不再新开（agent 以只读方式打开的标签不算）。
 - **新建文件**：右键“新建文件…”，在选中的文件夹（没有选中文件夹则当前目录）里创建空文件，同名项目已存在时提示、不覆盖；创建后用编辑器打开。远程用 SFTP `OPEN`（CREAT | EXCL）后立即关闭，本机用 `open(2)` 的 `O_CREAT | O_EXCL`。
+- **后退 / 前进**（2026-11-25 作者同意）：标题栏 ‹ › 按钮、⌘[ / ⌘]（焦点在文件面板时）、鼠标侧键。面板每换一次目录（双击、上级、路径栏、收藏，也包括跟随终端）记一笔，最多 50 条；后退时选中刚才所在的文件夹。换到别的主机或本机时清空。打不开的目录不计入。
+- **在此处打开新终端**：右键菜单，在选中的文件夹（否则当前目录）里开一个新标签，同一主机。本机标签直接以该目录为工作目录启动登录 shell（`login -l` 保留启动目录，shell 集成照常）；SSH 标签的远程命令为 `cd -- <目录> || 提示; exec "${SHELL:-/bin/sh}" -l`；容器标签为 `cd` 后接容器的 shell 选择脚本（§5.11）。这个标签不使用主机设置里的“远程命令”（如自动进入 tmux）。新标签的当前目录一开始就是该目录，面板不会先跳到家目录。
+- **行内重命名**：F2 或右键“重命名”直接在行内编辑名称，不再弹窗；文件默认选中扩展名之前的部分（`.bashrc` 这类只有点开头的名字全选）；回车或点到别处确认，Esc 取消。同名已存在时仍询问是否替换。编辑期间自动刷新暂停。
 - **[实测 2026-11-25，`-selfTest filesUX`，本地标签、临时目录]** 打开 `sub dir/a.txt`：编辑器标签目录为 `sub dir`，面板停在 `sub dir` 并选中 `a.txt`，3 秒后（经过多次探测）仍在原处；此时“cd 到此处”弹出提示、不输入；返回上级后选中 `sub dir`；展开 `sub dir` 后新建文件再刷新，仍展开且出现新文件；路径栏输入 `a.txt` 的完整路径进入 `sub dir` 并选中它；输入不存在的路径弹出错误，路径栏和列表都留在原目录。编辑器在文件所在目录启动由单元测试覆盖（zsh、bash，带与不带临时设置）。
 - **[实测 2026-11-25，同一自检续]** 自动刷新：在当前目录和展开的 `sub dir` 里从外部各建一个文件，4.5 秒内都出现，选中的 `sub dir` 保持选中；编辑器标签打开 `a.txt` 后从外部原地追加内容（目录时间不变，同 nano 保存），列表里的大小由 6 变为 16。再次打开 `a.txt` 切到原标签，标签数不变。双击 `pic.png`（PNG 文件头）交给默认应用、不开编辑器标签。“新建文件”创建 0 字节的 `made.txt` 并在编辑器中打开；同名再建弹出提示。debian_NAS（只读）：双击 `/usr/bin/ls` 判为二进制，下载到缓存目录（151344 字节）后交给默认应用；自检里“交给默认应用”只记录不真正打开，测后删除副本。
+- **[实测 2026-11-26，同一自检续]** 后退 / 前进：依次进入 `fux` → `sub dir` → `inner`（最后一步以跟随方式），后退到 `sub dir` 并选中 `inner`，再后退到 `fux` 并选中 `sub dir`，前进回到 `sub dir`；之后输入不存在的路径，历史不变。本机“在此处打开新终端”：新标签的前台进程工作目录为 `inner`。行内重命名：编辑 `made.txt` 时选中前 4 个字符（`made`），改为 `renamed` 回车后文件改名并选中新名字；再次编辑输入内容后 Esc，文件名不变。debian_NAS：在 `/usr/share` 打开新终端，提示符为 `linos@debNAS:/usr/share$`，探测得到 `/usr/share`；同主机第一个标签探测为 `/home/linos`，第二个普通标签也为 `/home/linos`（修正标记发送方式之前，第二个及以后的标签探测不到任何目录）。
 
 ---
 
@@ -681,7 +685,8 @@ zsh 版本用 `chpwd` + `precmd` 钩子实现同一逻辑，M3 交付并测试�
 
 服务器没有安装集成时，目录跟随靠只读查询：
 
-- 终端 ssh 用同一个 `SetEnv` 同时发送 `LANG` 与 `LC_CARTERM_SESSION=<标签 UUID>`（常见的 `AcceptEnv LANG LC_*` 会接受，且 PAM 不覆盖），该标签的远端进程因此带有标记，不写任何文件。
+- 终端 ssh 发送 `LC_CARTERM_SESSION=<标签 UUID>`（常见的 `AcceptEnv LANG LC_*` 会接受，且 PAM 不覆盖），该标签的远端进程因此带有标记，不写任何文件。标记放在该 ssh 进程自己的环境里，以 `-o SendEnv=LC_CARTERM_SESSION` 发送；`LANG` 仍用 `SetEnv`。
+- **~~标记用 `SetEnv` 发送~~**（2026-11-25 发现并修正）：经 ControlMaster 复用连接时，OpenSSH 对每个会话都发送 **master 的** `SetEnv`，mux 客户端自己的 `SetEnv` 不起作用；`SendEnv` 则按 master 的 `SendEnv` 列表转发 **mux 客户端自己环境里** 的变量（`clientloop.c` 的 `client_session2_setup`）。结果是同一主机上所有标签（连同探测命令自己）都带着第一个标签的标记：第二个及以后的标签找不到自己的进程，目录跟随失效；第一个标签的探测还可能把别的标签的进程当成自己的。**[实测 debian_NAS]** 同一 master 下：master 会话用 `SetEnv` 的标记出现在所有会话（含探测命令）里；mux 会话用 `SetEnv` 的标记找不到；改用 `SendEnv` 后每个标签各自的标记都在。
 - 标签处于活动状态、文件面板可见、开启跟随、app 在前台时，每秒经 master 执行一次只读脚本（`DirectoryProbe`）：用 `grep -lzx` 在 `/proc/*/environ` 中找带标记的进程；其中有 tmux 客户端（`comm` 为 `tmux: client`）就执行 `tmux display-message -p -c <tty> '#{pane_current_path}'`；否则读终端前台进程组（`ps -o tpgid`）的 `/proc/<pid>/cwd`。
 - 只有查询结果变化时才通知文件面板，手动浏览到别处不会每秒被拉回。
 - 收到过 OSC 7 的标签照常查询，OSC 7 只是让跟随更快（~~收到过 OSC 7 就停止查询~~：M5 排查发现，只要有程序发过一次 OSC 7，查询就永久停止，此后若不再有 OSC 7，跟随就失效）。
