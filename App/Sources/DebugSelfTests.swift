@@ -1477,4 +1477,44 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest container -selfTestRemote docker:<name>`: opens the container, checks the
+    /// shell, state, follow probe and files panel, then closes the tab and quits (§5.11).
+    func selfTestContainer() async {
+        func log(_ s: String) { appLog.info("SELFTEST container: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
+        w.level = .floating
+        NSApp.activate()
+        AppContext.shared.refreshContainers()
+        try? await Task.sleep(for: .seconds(2))
+        log("listed: \(AppContext.shared.containers.map { "\($0.ref.name)(\($0.running ? "up" : "down"), user=\($0.ref.user ?? "-"), ctx=\($0.ref.context ?? "-"))" }.joined(separator: " "))")
+        guard let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name) else {
+            log("no target"); NSApp.terminate(nil); return
+        }
+        let r = centerForTests.openTab(t)
+        var waited = 0.0
+        while r.isConnected != true, waited < 20 { try? await Task.sleep(for: .milliseconds(200)); waited += 0.2 }
+        log("connected=\(r.isConnected.map(String.init) ?? "nil") after \(String(format: "%.1f", waited)) s")
+        try? await Task.sleep(for: .seconds(1.5))
+        _ = r.typeInTerminal("echo PWD=$(pwd) USER=$(id -un) SHELL0=$0 TERM=$TERM LANG=$LANG; ls | head -5")
+        try? await Task.sleep(for: .seconds(1.5))
+        let lines = (r.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").map(String.init)
+        log("shell: \(lines.filter { $0.contains("PWD=") && !$0.contains("echo") }.joined(separator: " | "))")
+        log("status bar: \(centerForTests.statusForTests.leftTextForTests)")
+        appLog.info("SELFTEST container capture")
+        try? await Task.sleep(for: .seconds(2))
+        _ = r.typeInTerminal("cd /tmp")
+        try? await Task.sleep(for: .seconds(1))
+        r.probeDirectory()
+        try? await Task.sleep(for: .seconds(2))
+        log("follow: pwd=\(r.pwd ?? "nil") files=\(filesForTests.currentDirForTests ?? "nil") filesStatus=\(filesForTests.statusForTests)")
+        let sftp = AppContext.shared.registry.sftp(for: t)
+        log("sftp: \(String(describing: sftp.state))")
+        centerForTests.closeTab(r.id)
+        try? await Task.sleep(for: .seconds(1))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

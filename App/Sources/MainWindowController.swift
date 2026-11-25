@@ -202,7 +202,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         loadInFlight = true
         let dir = s.pwd.map(SSHCommandLine.shellQuote) ?? "\"$HOME\""
-        let args = SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath, command: ServerSample.command(dir: dir))
+        let args = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: ServerSample.command(dir: dir))
         Task { [weak self] in
             let r = await ProcessSSHRunner().run(args)
             guard let self else { return }
@@ -228,9 +228,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private func bindForwards(_ t: SSHTarget?) {
         if let (m, id) = forwardsObserver { m.removeObserver(id) }
         forwardsObserver = nil
-        guard let t else {
+        guard let t, !t.isContainer else {
             center.setRunningForwards([])
-            center.dock.forwards.bind(nil, isLocal: center.active?.isLocal ?? false)
+            center.dock.forwards.bind(nil, isLocal: center.active?.isLocal ?? false, isContainer: t?.isContainer ?? false)
             return
         }
         let m = AppContext.shared.registry.forwards(for: t)

@@ -57,7 +57,7 @@ final class RemoteBackend: FileBackend {
             try await c().rename(from, to)
         } catch {
             appLog.info("SFTP rename failed (\(String(describing: error), privacy: .public)); trying mv on the server")
-            let r = await ProcessSSHRunner().run(SSHCommandLine.execArguments(
+            let r = await ProcessSSHRunner().run(SSHCommandLine.exec(
                 target, controlPath: controlPath, command: RemoteEditor.moveCommand(from: from, to: to)))
             guard r.status == 0 else {
                 let why = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)

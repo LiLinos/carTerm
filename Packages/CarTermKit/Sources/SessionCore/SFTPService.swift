@@ -123,15 +123,14 @@ public final class SFTPService {
 
     /// `-O exit` for the separate transfer connection's master, if one was started.
     public func closeSeparateConnection(runner: any SSHRunner) async {
+        guard !target.isContainer else { return }
         _ = await runner.run(SSHCommandLine.controlArguments(
             target, controlPath: SSHCommandLine.transferControlPath(from: controlPath), .exit))
     }
 
     private func openClient(gen: Int, separate: Bool = false) async throws -> SFTPClient {
-        let args = separate
-            ? SSHCommandLine.separateSFTPArguments(target, controlPath: controlPath)
-            : SSHCommandLine.sftpArguments(target, controlPath: controlPath)
-        let c = try await SFTPClient.connect(ProcessTransport.ssh(arguments: args))
+        let inv = SSHCommandLine.sftp(target, controlPath: controlPath, separate: separate)
+        let c = try await SFTPClient.connect(ProcessTransport(executable: inv.executable, arguments: inv.arguments))
         c.onClose = { [weak self] error in
             Task { @MainActor in
                 guard let self, gen == self.generation else { return }

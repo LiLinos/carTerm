@@ -783,6 +783,7 @@ final class StatusBarView: SolidView {
 
     #if DEBUG
     var loadTextForTests: String { load.isHidden ? "" : load.stringValue }
+    var leftTextForTests: String { left.stringValue }
     var forwardsTextForTests: String { forwards.isHidden ? "" : forwards.stringValue }
     #endif
 

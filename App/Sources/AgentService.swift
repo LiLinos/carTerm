@@ -223,9 +223,9 @@ final class AgentService {
             remote = "cd -- \(dir) && \(command)"
         }
         let id = BackgroundCommands.shared.begin(host: t.value, kind: .command, text: command, cwd: cwd)
-        let args = SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath, command: remote)
+        let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: remote)
         let started = Date()
-        let r = await TimedProcess.run(SSHCommandLine.sshPath, args, timeout: timeout)
+        let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: timeout)
         let secs = Date().timeIntervalSince(started)
         var text = r.timedOut ? "Timed out after \(Int(timeout)) s (stopped).\n" : "exit code: \(r.status) (took \(String(format: "%.1f", secs)) s)\n"
         if !r.stdout.isEmpty { text += "--- stdout ---\n" + AgentFiles.capped(r.stdout) + (r.stdout.hasSuffix("\n") ? "" : "\n") }

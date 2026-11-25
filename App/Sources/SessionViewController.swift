@@ -182,8 +182,19 @@ final class SessionViewController: NSViewController {
         connection = conn
         observerID = conn.observe { [weak self, target] s in
             appLog.info("connection \(target.value, privacy: .public): \(String(describing: s), privacy: .public)")
+            // The session list shows whether a container runs (§5.11).
+            if target.isContainer, s == .ready || s == .disconnected { AppContext.shared.refreshContainers() }
             self?.connectionState = s
             self?.onChange?()
+        }
+        if target.isContainer {
+            // Container (§5.11): the image in the status bar; note whether carTerm starts it.
+            summary = AppContext.shared.container(named: target.value)?.summary ?? "容器"
+            Task { [weak self, target] in
+                await AppContext.shared.noteContainerStart(target)
+                self?.startTerminal()
+            }
+            return
         }
         Task { [weak self, target] in
             let s = await registry.effectiveConfig(for: target)?.summary
@@ -264,7 +275,9 @@ final class SessionViewController: NSViewController {
         tearDownSurface()
         if let id = observerID { connection?.removeObserver(id) }
         observerID = nil
-        if connection != nil, let target { AppContext.shared.registry.tabClosed(target) }
+        if connection != nil, let target, AppContext.shared.registry.tabClosed(target) == 0 {
+            AppContext.shared.containerTabsClosed(target)
+        }
         connection = nil
     }
 

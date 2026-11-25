@@ -103,6 +103,15 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             forName: SettingsStore.hostSettingsDidChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
         observers.append(NotificationCenter.default.addObserver(
+            forName: AppContext.containersDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.allHosts = AppContext.shared.hostAliases()
+                self.applyFilter()
+            }
+        })
+        observers.append(NotificationCenter.default.addObserver(
             forName: SettingsStore.savedHostsDidChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.summaries = [:]; self?.reload() } })
     }
@@ -111,12 +120,13 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         allHosts = AppContext.shared.hostAliases()
         applyFilter()
         loadSummaries()
+        AppContext.shared.refreshContainers()
     }
 
     /// `user@host` for each alias via `ssh -G` (cheap, local only), shown dimmed.
     private func loadSummaries() {
         let registry = AppContext.shared.registry!
-        for alias in allHosts where summaries[alias] == nil {
+        for alias in allHosts where summaries[alias] == nil && !alias.hasPrefix(ContainerRef.namePrefix) {
             guard let t = AppContext.shared.target(for: alias) else { continue }
             summaries[alias] = ""
             Task { [weak self] in
@@ -140,6 +150,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let local = q.isEmpty || "本机 local localhost mac".contains(q) ? [Self.localRow] : []
         shown = local + (q.isEmpty ? allHosts : allHosts.filter {
             $0.lowercased().contains(q) || (summaries[$0] ?? "").lowercased().contains(q)
+                || (AppContext.shared.container(named: $0)?.summary.lowercased().contains(q) ?? false)
         })
         table.reloadData()
         if let selected, let i = shown.firstIndex(of: selected) {
@@ -198,6 +209,11 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
         if shown[row] == Self.localRow {
             cell.configure(alias: "本机", summary: Host.current().localizedName ?? "", symbol: "laptopcomputer")
+        } else if let c = AppContext.shared.container(named: shown[row]) {
+            // Containers (§5.11): name, image and whether it runs.
+            cell.configure(alias: c.ref.name, summary: "\(c.summary) · \(c.running ? "运行中" : "已停止")",
+                           symbol: "shippingbox",
+                           color: AppContext.shared.settings.hostSettings(for: shown[row]).color?.nsColor)
         } else {
             let saved = AppContext.shared.settings.savedHosts.contains { $0.name == shown[row] }
             cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "",

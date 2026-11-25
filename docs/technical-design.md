@@ -499,6 +499,32 @@ MVP 阶段所有交互式认证都发生在终端里，体验与直接使用 `ss
 - **认证**：与 config 主机相同，口令在终端里输入；Keychain 存口令仍按 §5.4 留到后续。
 - 不保存的连接只在本次运行中记住（标签页重连、文件面板需要）。
 
+### 5.11 本机容器（2026-11-25 作者：除 SSH 外，能直接拉起本机已有容器并连接）
+
+- **范围**：本机 `docker` 命令行能看到的容器（OrbStack、Docker Desktop、colima 都经 docker context 接入）。只连已有容器，不创建、不删除；不支持 podman。OrbStack 的 Linux 虚拟机已可用 SSH 连接，不另做。不引入任何 docker SDK 或库，一律调用 `docker` 可执行文件。
+- **docker 位置**：从 Finder 启动的 app 没有用户的 PATH，依次查找 `/usr/local/bin/docker`、`/opt/homebrew/bin/docker`、`~/.orbstack/bin/docker`、`/Applications/Docker.app/Contents/Resources/bin/docker`；都没有时会话面板不显示容器分组。
+- **目标模型**：`SSHTarget` 增加可选的 `container`（docker context 与容器名）。会话名 `docker:<容器名>`；容器名按 docker 规则校验（`[A-Za-z0-9][A-Za-z0-9_.-]*`）。所有“在目标上执行”的地方改用同一个抽象：命令行生成处返回“可执行文件 + 参数”（`Invocation`），SSH 目标仍是 `/usr/bin/ssh …`（§5.1 不变），容器目标是 `docker --context <ctx> exec …`。上层（目录探测、服务器负载、AI 工具、文件面板的 `mv`）不区分两者。
+- **会话列表**：主机之后是“容器”分组，来自 `docker ps -a`（当前 context，3 秒超时），显示容器名、镜像与运行状态。随面板刷新（app 激活、刷新按钮）。docker 不可用或未运行时分组不显示。
+- **终端**：标签页运行
+  `/bin/sh -c 'docker start <ctr> >/dev/null && exec docker exec -it -e TERM=… -e LANG=… -e LC_CARTERM_SESSION=… [-u <用户>] <ctr> sh -c "<选 shell>"'`。
+  已停止的容器先启动，并记下“由 carTerm 启动”。shell 依次选 `$SHELL`、bash、sh（登录方式启动）。用户：开发容器（`devcontainer.metadata` 标签里的 `remoteUser`）用该用户，否则用容器默认用户。工作目录：容器自己的 `WorkingDir`（docker exec 的默认行为），文件面板也从这里打开。
+- **连接状态**：沿用 §5.3 的状态机，“检查”改为 `docker container inspect -f {{.State.Running}}` 输出 `true`；保活每 10 秒同样检查，容器停止即“已断开”，可“重新连接”（再次启动）。没有 ControlMaster，不需要 `-O exit`。
+- **停止**：设置项“关闭容器的最后一个标签页时，停止由 carTerm 启动的容器”（默认关）。用户自己启动的容器从不停止。
+- **远程执行**：`docker exec -i [-u <用户>] <ctr> sh -c '<命令>'`。目录探测脚本（§7.6）在容器里同样可用；前台进程组改从 `/proc/<pid>/stat` 读取，不再依赖 `ps`（精简镜像里通常没有 procps）。
+- **端口转发**：容器端口在创建时映射，端口转发页对容器显示说明，不提供操作。
+- **文件面板**（作者同意 A → B → C 自动选择）：
+  - **A：容器里有 `sftp-server`**：SFTP 通道是 `docker exec -i <ctr> sh -c '<依次尝试常见路径的 sftp-server>'`，现有 SFTP 客户端、传输、远程编辑原样使用。
+  - **C：没有 `sftp-server`**：carTerm 在进程内充当 SFTP v3 服务端（“SFTP 桥”），把请求翻译为容器里的命令：一个常驻的 `docker exec -i <ctr> sh` 处理元数据（stat、列目录、建目录、改名、删除、改权限、realpath）；文件内容每个文件一条流（读：`cat`；写：`cat > 文件`）。SFTP 客户端及以上各层不变，只换了传输。
+  - **B：本机挂载的目录**：桥内对 `docker inspect` 中 bind 挂载（如开发容器的 `/workspaces/<项目>` ← 本机项目目录）之下的路径，直接读写本机文件，速度与本地相同。
+- **交付顺序**：① 目标模型、会话列表、终端、状态、远程执行、目录跟随、A；② SFTP 桥（C）；③ 挂载直读（B）。
+- **会话列表显示**：容器名，旁边是镜像与“运行中 / 已停止”；开发容器（有 `devcontainer.local_folder` 标签）显示“开发容器 <项目目录名>”，不显示镜像的长哈希名。连接状态变化时重新列一次。
+- **登录提示**：运行命令的标签（ssh、docker）启动 `/usr/bin/login` 时一律加 `-q`，不再在开头显示本机的 “Last login: … on ttys…”；本机 shell 标签仍按 `~/.hushlogin` 决定。
+- **[实测 2026-11-25，① 完成]** OrbStack（docker 29.8.2，context orbstack）：
+  - xv6（ubuntu:24.04，已停止）：自动启动，0.4 s 就绪；进入 `/root/sysKernel`，root，bash，`TERM=xterm-256color`、`LANG=C.UTF-8`；状态栏 `docker:xv6 · ubuntu:24.04 · 已连接`；`cd /tmp` 后目录探测得到 `/tmp`（镜像里没有 `ps`，靠 `/proc/<pid>/stat`）；文件面板显示“SFTP 不可用”（镜像无 sftp-server，待 ②）。
+  - friendly_bohr（VS Code 开发容器）：0.6 s 就绪，进入 `/workspaces/cs336`，状态栏“开发容器 cs336”。
+  - SSH 回归（debian_NAS）：改用 `/proc/<pid>/stat` 的目录探测照常工作，文件面板跟到 `/tmp`，SFTP 就绪。
+  - 测后两个容器都已停回原状态。
+
 ## 6. SFTP 层
 
 ### 6.1 协议范围

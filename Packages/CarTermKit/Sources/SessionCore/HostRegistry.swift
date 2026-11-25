@@ -96,22 +96,23 @@ public final class HostRegistry {
     /// Returns how many exit commands finished in time.
     @discardableResult
     public func closeAllMastersForQuit(timeout: TimeInterval = 1.5) -> (finished: Int, total: Int) {
-        var argLists: [[String]] = []
+        var invocations: [Invocation] = []
         for (target, s) in sftpServices {
             s.disconnect(reason: "退出")
-            if separateTransferConnection {
-                argLists.append(SSHCommandLine.controlArguments(
-                    target, controlPath: SSHCommandLine.transferControlPath(from: controlPath), .exit))
+            if separateTransferConnection, !target.isContainer {
+                invocations.append(Invocation(SSHCommandLine.sshPath, SSHCommandLine.controlArguments(
+                    target, controlPath: SSHCommandLine.transferControlPath(from: controlPath), .exit)))
             }
         }
         for (target, c) in connections {
             c.stopPolling()
-            argLists.append(SSHCommandLine.controlArguments(target, controlPath: controlPath, .exit))
+            if let inv = SSHCommandLine.closeMaster(target, controlPath: controlPath) { invocations.append(inv) }
         }
-        let procs: [Process] = argLists.compactMap { args in
+        invocations += quitInvocations
+        let procs: [Process] = invocations.compactMap { inv in
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: SSHCommandLine.sshPath)
-            p.arguments = args
+            p.executableURL = URL(fileURLWithPath: inv.executable)
+            p.arguments = inv.arguments
             p.standardInput = FileHandle.nullDevice
             p.standardOutput = FileHandle.nullDevice
             p.standardError = FileHandle.nullDevice
@@ -132,8 +133,12 @@ public final class HostRegistry {
         for c in connections.values { await c.closeMaster() }
     }
 
-    /// `ssh -G` summary for display.
+    /// Extra commands to run on quit (stopping containers carTerm started, §5.11).
+    public var quitInvocations: [Invocation] = []
+
+    /// `ssh -G` summary for display (none for containers).
     public func effectiveConfig(for target: SSHTarget) async -> SSHEffectiveConfig? {
+        guard !target.isContainer else { return nil }
         let r = await runner.run(["-G"] + target.destination)
         return r.status == 0 ? SSHEffectiveConfig(sshGOutput: r.stdout) : nil
     }

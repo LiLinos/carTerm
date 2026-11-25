@@ -141,7 +141,7 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
     // MARK: Binding
 
     /// The active tab's host (nil: no tab, or a local tab).
-    func bind(_ m: PortForwards?, isLocal: Bool) {
+    func bind(_ m: PortForwards?, isLocal: Bool, isContainer: Bool = false) {
         if let manager, let observer { manager.removeObserver(observer) }
         manager = m
         observer = m?.observe { [weak self] in self?.reload() }
@@ -149,7 +149,9 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         listenersTable.reloadData()
         content.isHidden = m == nil
         message.isHidden = m != nil
-        message.stringValue = isLocal ? "本机标签没有端口转发" : "打开一个远程主机的标签页后在这里管理端口转发"
+        message.stringValue = isLocal ? "本机标签没有端口转发"
+            : isContainer ? "容器的端口在创建时映射，这里不提供端口转发"
+            : "打开一个远程主机的标签页后在这里管理端口转发"
         title.stringValue = m.map { "\($0.target.value) 的端口转发" } ?? ""
         reload()
         if visible { refreshListeners() }

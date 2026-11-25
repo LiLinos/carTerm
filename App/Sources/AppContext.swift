@@ -128,9 +128,60 @@ final class AppContext {
     }
 
     /// ~/.ssh/config aliases, then connections saved in carTerm (§5.10).
+    /// Session-list names: ~/.ssh/config aliases, saved connections, then containers.
     func hostAliases() -> [String] {
         let config = configAliases()
         return config + settings.savedHosts.map(\.name).filter { !config.contains($0) }
+            + containers.map(\.ref.sessionName)
+    }
+
+    // MARK: Containers (§5.11)
+
+    /// The last `docker ps -a` (empty without docker or when it is not running).
+    private(set) var containers: [Docker.Listed] = []
+    static let containersDidChange = Notification.Name("CarTermContainersDidChange")
+    private var listingContainers = false
+
+    /// Re-lists containers in the background (3 s limit each call); posts on change.
+    func refreshContainers() {
+        guard let docker = Docker.path, !listingContainers else { return }
+        listingContainers = true
+        Task {
+            let ctx = await TimedProcess.run(docker, Docker.currentContextInvocation().arguments, timeout: 3)
+            let context = ctx.status == 0 ? ctx.stdout.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            let inv = Docker.listInvocation(context: context.isEmpty ? nil : context)
+            let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 3)
+            listingContainers = false
+            let list = r.status == 0 && !r.timedOut ? Docker.parseList(r.stdout, context: context.isEmpty ? nil : context) : []
+            guard list != containers else { return }
+            containers = list
+            NotificationCenter.default.post(name: Self.containersDidChange, object: nil)
+        }
+    }
+
+    func container(named sessionName: String) -> Docker.Listed? {
+        containers.first { $0.ref.sessionName == sessionName }
+    }
+
+    /// Containers whose last tab closed while carTerm had started them (§5.11).
+    private var startedContainers: Set<SSHTarget> = []
+
+    /// Before a container tab starts: remember the container if it is not running yet.
+    func noteContainerStart(_ t: SSHTarget) async {
+        guard t.isContainer, !startedContainers.contains(t) else { return }
+        let r = await ProcessSSHRunner().run(SSHCommandLine.check(t, controlPath: controlPath))
+        if r.status == 0, !SSHCommandLine.checkSucceeded(t, r) { startedContainers.insert(t) }
+        registry.quitInvocations = settings.preferences.stopStartedContainers
+            ? startedContainers.compactMap { $0.container.map(Docker.stop) } : []
+    }
+
+    /// The last tab of `t` closed: stop it if carTerm started it and the setting says so.
+    func containerTabsClosed(_ t: SSHTarget) {
+        guard let c = t.container, settings.preferences.stopStartedContainers, startedContainers.remove(t) != nil else { return }
+        registry.quitInvocations = startedContainers.compactMap { $0.container.map(Docker.stop) }
+        let inv = Docker.stop(c)
+        appLog.info("stopping container \(c.name, privacy: .public) (started by carTerm)")
+        Task { _ = await TimedProcess.run(inv.executable, inv.arguments, timeout: 30) }
     }
 
     func configAliases() -> [String] { SSHConfigHostLister().hosts() }
@@ -149,6 +200,10 @@ final class AppContext {
     /// The ssh target for a session-list name: a saved connection with its options, or a
     /// ~/.ssh/config alias / plain `user@host`.
     func target(for name: String) -> SSHTarget? {
+        if name.hasPrefix(ContainerRef.namePrefix) {
+            if let l = container(named: name) { return SSHTarget(container: l.ref) }
+            return (try? ContainerRef(name: String(name.dropFirst(ContainerRef.namePrefix.count)))).map(SSHTarget.init(container:))
+        }
         if let h = savedHost(named: name) { return try? h.target() }
         return try? SSHTarget(name)
     }

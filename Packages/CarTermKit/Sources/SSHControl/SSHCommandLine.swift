@@ -7,6 +7,8 @@ public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
     /// before `--` in every ssh invocation so all of them reach the same master (§5.10).
     /// Empty for ~/.ssh/config aliases and plain `user@host`.
     public let options: [String]
+    /// Set for a local container (§5.11); `value` is then `docker:<name>`.
+    public let container: ContainerRef?
 
     public enum ValidationError: Error, Equatable {
         case empty
@@ -27,6 +29,13 @@ public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
         }
         value = raw
         self.options = options
+        container = nil
+    }
+
+    init(uncheckedValue: String, container: ContainerRef?) {
+        value = uncheckedValue
+        options = []
+        self.container = container
     }
 
     public var description: String { value }
@@ -124,6 +133,37 @@ public enum SSHCommandLine {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
             "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false", "-T",
         ] + target.destination + [command]
+    }
+
+    // MARK: Per-target invocations (SSH or container, §5.11)
+
+    /// A non-interactive command on the target.
+    public static func exec(_ target: SSHTarget, controlPath: String, command: String) -> Invocation {
+        if let c = target.container { return Docker.exec(c, command: command) }
+        return Invocation(sshPath, execArguments(target, controlPath: controlPath, command: command))
+    }
+
+    /// Is the connection up: `-O check`, or the container running (stdout `true`).
+    public static func check(_ target: SSHTarget, controlPath: String) -> Invocation {
+        if let c = target.container { return Docker.running(c) }
+        return Invocation(sshPath, controlArguments(target, controlPath: controlPath, .check))
+    }
+
+    public static func checkSucceeded(_ target: SSHTarget, _ r: SSHRunResult) -> Bool {
+        guard r.status == 0 else { return false }
+        return target.container == nil || r.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+    }
+
+    /// `-O exit`; nil for containers (no master).
+    public static func closeMaster(_ target: SSHTarget, controlPath: String) -> Invocation? {
+        target.isContainer ? nil : Invocation(sshPath, controlArguments(target, controlPath: controlPath, .exit))
+    }
+
+    /// The SFTP channel.
+    public static func sftp(_ target: SSHTarget, controlPath: String, separate: Bool = false) -> Invocation {
+        if let c = target.container { return Docker.sftp(c) }
+        return Invocation(sshPath, separate ? separateSFTPArguments(target, controlPath: controlPath)
+                                            : sftpArguments(target, controlPath: controlPath))
     }
 
     public enum ControlOperation: String, Sendable {

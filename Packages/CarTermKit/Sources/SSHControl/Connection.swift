@@ -54,9 +54,15 @@ public struct SSHRunResult: Sendable, Equatable {
     }
 }
 
-/// Runs `/usr/bin/ssh` with arguments. Injected for tests.
+/// Runs `/usr/bin/ssh` with arguments (or another program, §5.11). Injected for tests.
 public protocol SSHRunner: Sendable {
     func run(_ arguments: [String]) async -> SSHRunResult
+    func run(_ invocation: Invocation) async -> SSHRunResult
+}
+
+extension SSHRunner {
+    /// Test runners see the arguments only.
+    public func run(_ invocation: Invocation) async -> SSHRunResult { await run(invocation.arguments) }
 }
 
 public struct ProcessSSHRunner: SSHRunner {
@@ -65,10 +71,14 @@ public struct ProcessSSHRunner: SSHRunner {
     public init(environment: [String: String]? = nil) { self.environment = environment }
 
     public func run(_ arguments: [String]) async -> SSHRunResult {
+        await run(Invocation(SSHCommandLine.sshPath, arguments))
+    }
+
+    public func run(_ invocation: Invocation) async -> SSHRunResult {
         await withCheckedContinuation { cont in
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: SSHCommandLine.sshPath)
-            p.arguments = arguments
+            p.executableURL = URL(fileURLWithPath: invocation.executable)
+            p.arguments = invocation.arguments
             if let environment { p.environment = environment }
             let out = Pipe(), err = Pipe()
             p.standardOutput = out
@@ -148,8 +158,8 @@ public final class HostConnection {
     /// One `-O check`; feeds the result into the state machine.
     @discardableResult
     public func checkOnce() async -> Bool {
-        let r = await runner.run(SSHCommandLine.controlArguments(target, controlPath: controlPath, .check))
-        let ok = r.status == 0
+        let r = await runner.run(SSHCommandLine.check(target, controlPath: controlPath))
+        let ok = SSHCommandLine.checkSucceeded(target, r)
         if ok {
             let wasReady = state == .ready
             send(.checkSucceeded)
@@ -164,7 +174,7 @@ public final class HostConnection {
     /// Closes the master (`-O exit`).
     public func closeMaster() async {
         stopPolling()
-        _ = await runner.run(SSHCommandLine.controlArguments(target, controlPath: controlPath, .exit))
+        if let inv = SSHCommandLine.closeMaster(target, controlPath: controlPath) { _ = await runner.run(inv) }
         state = .idle
     }
 

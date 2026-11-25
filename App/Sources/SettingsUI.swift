@@ -79,6 +79,7 @@ final class PreferencesWindowController: NSWindowController {
     private let outputHighlighting = NSButton(checkboxWithTitle: "按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）", target: nil, action: nil)
     private let highlightFullScreen = NSButton(checkboxWithTitle: "在全屏程序（tmux、vim 等）中也着色", target: nil, action: nil)
     private let lineGutter = NSButton(checkboxWithTitle: "终端左侧显示时间戳与行号", target: nil, action: nil)
+    private let stopContainers = NSButton(checkboxWithTitle: "关闭容器的最后一个标签页时，停止由 carTerm 启动的容器", target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: "显示服务器负载（CPU、内存、网速、磁盘）", target: nil, action: nil)
     private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
 
@@ -141,7 +142,7 @@ final class PreferencesWindowController: NSWindowController {
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
         outputHighlighting.toolTip = "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。"
-        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter] { b.target = self; b.action = #selector(changed) }
+        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "字体："), fontPopup],
@@ -158,6 +159,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: "标签页："), closeOnExit],
             [NSGridCell.emptyContentView, confirmClose],
             [NSGridCell.emptyContentView, openLocal],
+            [NSTextField(labelWithString: "容器："), stopContainers],
             [NSTextField(labelWithString: "传输："), separateTransfers],
             [NSTextField(labelWithString: "状态栏："), serverLoad],
             [NSTextField(labelWithString: "编辑器："), editorConveniences],
@@ -196,6 +198,7 @@ final class PreferencesWindowController: NSWindowController {
         outputHighlighting.state = p.outputHighlighting ? .on : .off
         highlightFullScreen.state = p.highlightFullScreen ? .on : .off
         lineGutter.state = p.showLineGutter ? .on : .off
+        stopContainers.state = p.stopStartedContainers ? .on : .off
         highlightFullScreen.isEnabled = p.outputHighlighting
         editorConveniences.state = p.editorConveniences ? .on : .off
         agentEnabled.state = p.agentEnabled ? .on : .off
@@ -250,6 +253,7 @@ final class PreferencesWindowController: NSWindowController {
         p.outputHighlighting = outputHighlighting.state == .on
         p.highlightFullScreen = highlightFullScreen.state == .on
         p.showLineGutter = lineGutter.state == .on
+        p.stopStartedContainers = stopContainers.state == .on
         highlightFullScreen.isEnabled = p.outputHighlighting
         p.editorConveniences = editorConveniences.state == .on
         p.agentEnabled = agentEnabled.state == .on

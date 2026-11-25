@@ -158,7 +158,7 @@ public final class PortForwards {
     /// Listening TCP ports on the server (read-only command over the master).
     public func listeners() async -> Result<[RemoteListener], ListenerError> {
         guard connectionReady else { return .failure(.notConnected) }
-        let r = await runner.run(SSHCommandLine.execArguments(target, controlPath: controlPath, command: RemoteListeners.command))
+        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: RemoteListeners.command))
         guard r.status == 0 else { return .failure(.command(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))) }
         return .success(RemoteListeners.parse(r.stdout))
     }

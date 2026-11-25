@@ -107,7 +107,7 @@ final class ServerIntegrationWindow: NSWindowController {
         guard let home = service.home else { throw SFTPError.connectionLost("SFTP 未就绪") }
         let target = self.target, cp = registry.controlPath
         return IntegrationInstaller(sftp: client, home: home) { command in
-            await ProcessSSHRunner().run(SSHCommandLine.execArguments(target, controlPath: cp, command: command))
+            await ProcessSSHRunner().run(SSHCommandLine.exec(target, controlPath: cp, command: command))
         }
     }
 

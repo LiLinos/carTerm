@@ -106,8 +106,10 @@ public final class TerminalEngine {
         guard let raw = view.surface else { view.free(); return nil }
         bridge.attach(surface: raw)
         let user = HostLaunch.User.current
+        // login's "Last login: … on ttys…" only belongs above the user's own shell; ssh and
+        // docker tabs would start with it (§5.11).
         let argv = HostLaunch.argv(command: command, user: user,
-                                   hushLogin: FileManager.default.fileExists(atPath: user.home + "/.hushlogin"))
+                                   hushLogin: command != nil || FileManager.default.fileExists(atPath: user.home + "/.hushlogin"))
         let env = HostLaunch.environment(base: ProcessInfo.processInfo.environment, command: command, user: user,
                                          version: Self.version, integrationDir: Self.shellIntegrationDir, extra: environment)
         let size = bridge.size

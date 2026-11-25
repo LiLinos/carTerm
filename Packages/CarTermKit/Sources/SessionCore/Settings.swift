@@ -13,6 +13,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var highlightFullScreen: Bool = true
     /// Timestamp and line-number column left of terminals (technical-design.md §4.9).
     public var showLineGutter: Bool = true
+    /// Stop a container when its last tab closes, if carTerm started it (§5.11).
+    public var stopStartedContainers: Bool = false
     public var fontSize: Double = 13
     /// "carterm" follows the system appearance (carTerm dark / light).
     public var themeID: String = "carterm"
@@ -54,6 +56,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         outputHighlighting = try c.decodeIfPresent(Bool.self, forKey: .outputHighlighting) ?? d.outputHighlighting
         highlightFullScreen = try c.decodeIfPresent(Bool.self, forKey: .highlightFullScreen) ?? d.highlightFullScreen
         showLineGutter = try c.decodeIfPresent(Bool.self, forKey: .showLineGutter) ?? d.showLineGutter
+        stopStartedContainers = try c.decodeIfPresent(Bool.self, forKey: .stopStartedContainers) ?? d.stopStartedContainers
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
         themeID = try c.decodeIfPresent(String.self, forKey: .themeID) ?? d.themeID
         optionAsAlt = try c.decodeIfPresent(String.self, forKey: .optionAsAlt) ?? d.optionAsAlt
@@ -270,6 +273,19 @@ public struct TerminalLaunch: Equatable, Sendable {
         let lang = settings.remoteLang.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: settings.remoteCommand,
                                                      sessionMarker: sessionMarker)
+        if let c = target.container {
+            // Container (§5.11): start it if needed, then a shell (or the remote command) in it.
+            var env: [(String, String)] = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
+            if let lang { env.append(("LANG", lang)) }
+            if let m = sessionMarker, !m.isEmpty { env.append((SSHCommandLine.sessionMarkerVariable, m)) }
+            let cmd = settings.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let script = Docker.terminalScript(c, environment: env, command: cmd?.isEmpty == false ? cmd : nil)
+            let full = exitStatusFile.map { "\(script); echo $? > \(SSHCommandLine.shellQuote($0))" } ?? script
+            command = "/bin/sh -c \(SSHCommandLine.shellQuote(full))"
+            self.exitStatusFile = exitStatusFile
+            environment = [:]
+            return
+        }
         let ssh = SSHCommandLine.terminalCommand(target, controlPath: controlPath, options: options)
         if let exitStatusFile {
             let script = "\(ssh); echo $? > \(SSHCommandLine.shellQuote(exitStatusFile))"

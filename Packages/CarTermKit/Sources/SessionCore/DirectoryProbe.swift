@@ -24,7 +24,8 @@ public enum DirectoryProbe {
         done
         for p in $pids; do
           case "$(readlink /proc/$p/fd/0)" in /dev/pts/*|/dev/tty*) ;; *) continue ;; esac
-          fg=$(ps -o tpgid= -p "$p" 2>/dev/null | tr -d ' ')
+          # Field 8 of /proc/<pid>/stat (after the parenthesised name); no ps in slim images.
+          fg=$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f6)
           [ -n "$fg" ] && [ "$fg" -gt 0 ] 2>/dev/null && readlink "/proc/$fg/cwd" && exit 0
         done
         exit 4
@@ -34,7 +35,7 @@ public enum DirectoryProbe {
     /// The probed directory, or nil (not found, not Linux, no connection).
     public static func probe(target: SSHTarget, controlPath: String, marker: String,
                              runner: any SSHRunner = ProcessSSHRunner()) async -> String? {
-        let r = await runner.run(SSHCommandLine.execArguments(target, controlPath: controlPath, command: script(marker: marker)))
+        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: script(marker: marker)))
         guard r.status == 0 else { return nil }
         let path = r.stdout.trimmingCharacters(in: .newlines)
         return path.hasPrefix("/") ? path : nil

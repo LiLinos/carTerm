@@ -23,9 +23,8 @@ func run() async -> Int32 {
     // CARTERM_SEPARATE=1: the app's "传输使用独立连接" path (own master, window 16).
     let separate = ProcessInfo.processInfo.environment["CARTERM_SEPARATE"] == "1"
     let queue = TransferQueue {
-        let args = separate ? SSHCommandLine.separateSFTPArguments(target, controlPath: controlPath)
-                            : SSHCommandLine.sftpArguments(target, controlPath: controlPath)
-        return try await SFTPClient.connect(ProcessTransport.ssh(arguments: args))
+        let inv = SSHCommandLine.sftp(target, controlPath: controlPath, separate: separate)
+        return try await SFTPClient.connect(ProcessTransport(executable: inv.executable, arguments: inv.arguments))
     }
     if separate { queue.windowOverride = 16 }
     // Experiments: CARTERM_WINDOW (requests per file), CARTERM_FILES (files in flight).
