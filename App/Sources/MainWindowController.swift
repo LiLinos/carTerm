@@ -151,6 +151,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
         files.terminalDirectory = { [weak self] in self?.center.followed?.pwd }
+        // Files open in editor tabs on the panel's host (auto refresh, §6.4).
+        files.editedFiles = { [weak self] in
+            guard let self else { return [] }
+            let host = self.files.service?.target
+            let local = self.files.service == nil
+            return (NSApp.delegate as? AppDelegate)?.allSessions.compactMap { s in
+                guard s.isRunning, let f = s.editingFile, local ? s.target == nil : s.target == host else { return nil }
+                return f
+            } ?? []
+        }
         center.onExitZoom = { [weak self] in self?.setZoom(nil) }
         center.setLayoutTarget(self)
         files.zoomTarget = self
@@ -266,6 +276,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The file is on the files panel's host: the followed pane's.
     private func edit(_ path: String) {
         guard let active = center.followed else { return }
+        // Already open for editing on this host: go there rather than open it twice (§6.4).
+        if let open = center.sessions.first(where: {
+            $0.editingFile == path && !$0.editingReadOnly && $0.target == active.target && $0.isRunning
+        }) {
+            center.select(open.id)
+            if files.followTerminal { Task { await files.reveal(path, isDirectory: false) } }
+            return
+        }
         let title = "✎ " + (path as NSString).lastPathComponent
         if let t = active.target {
             center.openTab(t, remoteCommand: RemoteEditor.command(for: path,
@@ -306,8 +324,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: For programs in local terminals (technical-design.md §14)
 
     /// A tab on `target` (nil: this Mac) optionally running `command`, brought to the front.
-    func openTab(_ target: SSHTarget?, command: String?, title: String?, editing: String? = nil) {
-        center.openTab(target, remoteCommand: command, title: title, editing: editing)
+    func openTab(_ target: SSHTarget?, command: String?, title: String?, editing: String? = nil, readOnly: Bool = false) {
+        center.openTab(target, remoteCommand: command, title: title, editing: editing, readOnly: readOnly)
         window?.makeKeyAndOrderFront(nil)
         if let editing, files.followTerminal { Task { await files.reveal(editing, isDirectory: false) } }
     }

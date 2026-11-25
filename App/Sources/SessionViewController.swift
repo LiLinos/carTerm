@@ -86,12 +86,16 @@ final class SessionViewController: NSViewController {
     /// The file an editor tab was opened for (§6.4). Its directory is the tab's directory for
     /// good: the editor starts there and is not probed.
     let editingFile: String?
+    /// Opened for viewing (agent `open_file` read-only): not reused for editing.
+    let editingReadOnly: Bool
 
-    init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil, editing: String? = nil) {
+    init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil, editing: String? = nil,
+         readOnly: Bool = false) {
         self.target = target
         self.remoteCommandOverride = remoteCommand
         self.fixedTitle = title
         self.editingFile = editing
+        self.editingReadOnly = readOnly
         super.init(nibName: nil, bundle: nil)
         if let editing { pwd = RemotePath.parent(editing) }
     }

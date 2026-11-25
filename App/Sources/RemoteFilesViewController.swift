@@ -82,6 +82,16 @@ final class RemoteFilesViewController: NSViewController {
     private var bookmarkButton: NSButton!
     private var zoomButton: NSButton!
     private var header: PanelHeader!
+    /// Auto refresh (§6.4): each listed directory's mtime when it was listed, and the
+    /// directories to list once more on the next round (changes within the same second).
+    private var dirMtimes: [String: UInt32] = [:]
+    private var settle: Set<String> = []
+    private var watchTimer: Timer?
+    private var watching = false
+    private var menuOpen = false
+    private var activeObserver: NSObjectProtocol?
+    /// Files open in running editor tabs on this panel's host (the window provides them).
+    var editedFiles: (() -> [String])?
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter(); f.countStyle = .file; return f
@@ -231,6 +241,14 @@ final class RemoteFilesViewController: NSViewController {
         }
         applyPalette()
         apply(state: .idle)
+        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchTick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        watchTimer = t
+        activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchTick() }
+        }
     }
 
     private func applyPalette() {
@@ -275,6 +293,8 @@ final class RemoteFilesViewController: NSViewController {
         roots = []
         currentDir = nil
         pendingFollow = nil
+        dirMtimes = [:]
+        settle = []
         outline.reloadData()
         header.setWanted(uploadButton, !local)
         header.setWanted(downloadButton, !local)
@@ -391,6 +411,8 @@ final class RemoteFilesViewController: NSViewController {
 
     private func load(_ dir: String, parent: RemoteNode?) async throws -> [RemoteNode] {
         guard let c = backend else { return [] }
+        // Before listing: a change during the listing then shows up as a newer mtime.
+        if let m = try? await c.stat(dir).mtime { dirMtimes[dir] = m }
         let entries = try await c.entries(dir).filter { showHidden || !$0.filename.hasPrefix(".") }
         let nodes = entries.map { RemoteNode(path: RemotePath.join(dir, $0.filename), name: $0.filename, attrs: $0.attributes, parent: parent) }
         // Resolve symlinks so links to directories can be opened (few per listing).
@@ -417,6 +439,7 @@ final class RemoteFilesViewController: NSViewController {
                 return
             }
             let expanded = expandedNodes()
+            let selected = outline.selectedRowIndexes.compactMap { outline.item(atRow: $0) as? RemoteNode }
             let old = node?.children ?? roots.filter { !$0.isParentLink }
             var byName: [String: RemoteNode] = [:]
             for o in old { byName[o.name] = o }
@@ -435,6 +458,50 @@ final class RemoteFilesViewController: NSViewController {
                 outline.reloadData()
             }
             restoreExpansion(expanded)
+            // Rows shift when names come and go: keep the same items selected, not the rows.
+            let rows = IndexSet(selected.map { outline.row(forItem: $0) }.filter { $0 >= 0 })
+            if rows != outline.selectedRowIndexes { outline.selectRowIndexes(rows, byExtendingSelection: false) }
+        }
+    }
+
+    // MARK: Auto refresh (§6.4)
+
+    /// Every 2 s while the panel can be seen: re-lists shown directories whose mtime moved,
+    /// and the directory of an edited file whose size or mtime moved.
+    private func watchTick() {
+        var foreground = NSApp.isActive
+        #if DEBUG
+        // Self-tests launched from a shell are never the active app.
+        if UserDefaults.standard.bool(forKey: "selfTestIgnoreActive") { foreground = true }
+        #endif
+        guard !watching, isReady, let c = backend, let cur = currentDir, !roots.isEmpty,
+              foreground, let w = view.window, w.isVisible, w.attachedSheet == nil,
+              !view.isHiddenOrHasHiddenAncestor, draggedNodes.isEmpty, !outline.isDragDestination,
+              !menuOpen else { return }
+        let dirs = [cur] + expandedNodes().map(\.path).prefix(15)
+        let shown = Set(dirs)
+        let files = (editedFiles?() ?? []).filter { shown.contains(RemotePath.parent($0)) }
+        watching = true
+        Task {
+            defer { watching = false }
+            var changed = Set<String>()
+            for d in dirs {
+                guard let m = try? await c.stat(d).mtime else { continue }
+                if m != dirMtimes[d] { changed.insert(d) }
+            }
+            for f in files {
+                let dir = RemotePath.parent(f)
+                guard !changed.contains(dir), let a = try? await c.lstat(f) else { continue }
+                let n = dir == currentDir ? roots.first { $0.path == f } : findNode(f, in: roots)
+                if n == nil || n?.attrs.size != a.size || n?.attrs.mtime != a.mtime { changed.insert(dir) }
+            }
+            guard currentDir == cur else { return }
+            let again = settle.subtracting(changed).intersection(shown)
+            settle = changed
+            for d in changed.union(again) {
+                appLog.debug("auto refresh \(d, privacy: .public)")
+                reload(dir: d)
+            }
         }
     }
 
@@ -707,6 +774,7 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     #if DEBUG
+    var openedForTests: [String] = []
     var outlineRoots: [RemoteNode] { roots }
     var outlineForTests: NSOutlineView { outline }
     func setDraggedForTests(_ nodes: [RemoteNode]) { draggedNodes = nodes }
@@ -730,6 +798,14 @@ final class RemoteFilesViewController: NSViewController {
     var filterFieldForTests: NSSearchField { filterField }
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
+    func openForTests(_ path: String) {
+        if let n = findNode(path, in: roots) ?? roots.first(where: { $0.path == path }) { open(n) }
+    }
+    func createFileForTests(_ name: String, in dir: String) async { await createFile(name, in: dir) }
+    func nodeSizeForTests(_ path: String) -> UInt64? {
+        (findNode(path, in: roots) ?? roots.first(where: { $0.path == path }))?.attrs.size
+    }
+    var rootNamesForTests: [String] { roots.filter { !$0.isParentLink }.map(\.name) }
     func enterPathForTests(_ p: String) { pathField.stringValue = p; pathEntered() }
     func cdHereForTests() { cdHere() }
     var pathFieldForTests: String { pathField.stringValue }
@@ -753,11 +829,76 @@ final class RemoteFilesViewController: NSViewController {
     private func open(_ node: RemoteNode) {
         if node.isParentLink { goUp() }
         else if node.isDirectory { navigate(to: node.path) }
-        else { onEditFile?(node.path) }
+        else { openByContent(node) }
+    }
+
+    /// Text in the editor, binary in the Mac's default app (§6.4). A file that cannot be
+    /// read goes to the editor, which says why.
+    private func openByContent(_ node: RemoteNode) {
+        guard let c = backend else { return }
+        Task {
+            let head = try? await c.readPrefix(node.path, length: FileSniff.prefixLength)
+            if let head, FileSniff.isBinary(head) { openInDefaultApp([node]) } else { onEditFile?(node.path) }
+        }
     }
 
     @objc private func editSelected() {
         for n in selectedNodes where !n.isDirectory { onEditFile?(n.path) }
+    }
+
+    @objc private func openSelectedInDefaultApp() {
+        openInDefaultApp(selectedNodes.filter { !$0.isDirectory })
+    }
+
+    /// Local files open directly; remote ones are downloaded to a cache folder first (a copy:
+    /// changes are not written back). Over 200 MB asks first.
+    private func openInDefaultApp(_ nodes: [RemoteNode]) {
+        guard !nodes.isEmpty else { return }
+        if isLocal {
+            for n in nodes { openLocally(URL(fileURLWithPath: n.path)) }
+            return
+        }
+        guard let q = service?.queue else { return }
+        Task {
+            let total = nodes.reduce(UInt64(0)) { $0 + ($1.attrs.size ?? 0) }
+            if total > 200 << 20 {
+                let size = Self.sizeFormatter.string(fromByteCount: Int64(total))
+                guard await confirm("要下载 \(size) 后打开吗？", detail: "文件会下载到本机的缓存文件夹，用默认应用打开。在那里的修改不会写回服务器。", ok: "下载并打开")
+                else { return }
+            }
+            let base = Self.openedCache()
+            for n in nodes {
+                let dir = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let job = q.download(n.path, toDirectory: dir, as: n.name)
+                Task {
+                    await job.wait()
+                    if job.state == .done, let u = job.resultURL { self.openLocally(u) }
+                }
+            }
+        }
+    }
+
+    private func openLocally(_ u: URL) {
+        #if DEBUG
+        // Self-tests record instead of launching Preview & co. on the author's desktop.
+        if UserDefaults.standard.bool(forKey: "selfTestNoOpen") { openedForTests.append(u.path); return }
+        #endif
+        NSWorkspace.shared.open(u)
+    }
+
+    /// `~/Library/Caches/<bundle id>/Opened`, emptied of copies older than a day.
+    private static func openedCache() -> URL {
+        let fm = FileManager.default
+        let base = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "dev.carterm.CarTerm", isDirectory: true)
+            .appendingPathComponent("Opened", isDirectory: true)
+        let old = Date().addingTimeInterval(-86_400)
+        for u in (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if m < old { try? fm.removeItem(at: u) }
+        }
+        return base
     }
 
     @objc private func downloadToDownloads() {
@@ -823,6 +964,26 @@ final class RemoteFilesViewController: NSViewController {
                 } catch { self.showError("新建文件夹失败", error) }
             }
         }
+    }
+
+    /// An empty file in the selected folder (else the current one), then the editor (§6.4).
+    @objc private func newFile() {
+        guard let dir = targetDirectory else { return }
+        prompt(title: "新建文件", message: "在 \(dir) 中", value: "") { [weak self] name in
+            Task { await self?.createFile(name, in: dir) }
+        }
+    }
+
+    private func createFile(_ name: String, in dir: String) async {
+        guard let c = backend else { return }
+        guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
+        let path = RemotePath.join(dir, name)
+        if (try? await c.lstat(path)) != nil { showMessage("“\(name)”已存在", "没有改动已有的项目。"); return }
+        do {
+            try await c.createFile(path)
+            reload(dir: dir)
+            onEditFile?(path)
+        } catch { showError("新建文件失败", error) }
     }
 
     @objc private func renameSelected() {
@@ -976,9 +1137,6 @@ final class RemoteFilesViewController: NSViewController {
         NSWorkspace.shared.activateFileViewerSelecting(selectedNodes.map { URL(fileURLWithPath: $0.path) })
     }
 
-    @objc private func openWithDefaultApp() {
-        for n in selectedNodes { NSWorkspace.shared.open(URL(fileURLWithPath: n.path)) }
-    }
 
     @objc private func copyPath() {
         let paths = selectedNodes.map(\.path)
@@ -1037,6 +1195,14 @@ final class RemoteFilesViewController: NSViewController {
         return await withCheckedContinuation { cont in
             a.beginSheetModal(for: window) { cont.resume(returning: $0 == .alertFirstButtonReturn) }
         }
+    }
+
+    private func showMessage(_ title: String, _ detail: String) {
+        guard let window = view.window else { NSSound.beep(); return }
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = detail
+        a.beginSheetModal(for: window)
     }
 
     private func showError(_ title: String, _ error: Error) {
@@ -1257,6 +1423,9 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
 // MARK: - Context menu (built on open so it reflects the selection)
 
 extension RemoteFilesViewController: NSMenuDelegate {
+    func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
+    func menuDidClose(_ menu: NSMenu) { menuOpen = false }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard isReady else { return }
@@ -1264,13 +1433,11 @@ extension RemoteFilesViewController: NSMenuDelegate {
         func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
         if sel.contains(where: { !$0.isDirectory }) {
             add("用编辑器打开（新标签页）", #selector(editSelected))
+            add(isLocal ? "用本机默认应用打开" : "下载并用本机默认应用打开", #selector(openSelectedInDefaultApp))
             menu.addItem(.separator())
         }
         if isLocal {
-            if !sel.isEmpty {
-                add("在访达中显示", #selector(revealInFinder))
-                add("用默认应用打开", #selector(openWithDefaultApp))
-            }
+            if !sel.isEmpty { add("在访达中显示", #selector(revealInFinder)) }
         } else {
             if !sel.isEmpty {
                 add(sel.count == 1 ? "下载到“下载”文件夹" : "下载 \(sel.count) 个项目到“下载”文件夹", #selector(downloadToDownloads))
@@ -1278,6 +1445,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
             }
             add("上传到此处…", #selector(uploadChoose))
         }
+        add("新建文件…", #selector(newFile))
         add("新建文件夹…", #selector(newFolder))
         if sel.count == 1 { add("重命名…（F2）", #selector(renameSelected)) }
         if !sel.isEmpty { add("权限…", #selector(editPermissions)) }

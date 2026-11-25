@@ -20,6 +20,10 @@ protocol FileBackend: AnyObject {
     func delete(_ path: String) async throws
     /// Sets the permission bits (low 12 bits of `mode`).
     func setMode(_ path: String, _ mode: UInt32) async throws
+    /// Up to `length` bytes from the start of a file (to tell text from binary, §6.4).
+    func readPrefix(_ path: String, length: Int) async throws -> Data
+    /// Creates an empty file; fails if the name exists.
+    func createFile(_ path: String) async throws
     var deleteVerb: String { get }
 }
 
@@ -50,6 +54,31 @@ final class RemoteBackend: FileBackend {
     func delete(_ path: String) async throws { try await c().removeRecursive(path) }
     func setMode(_ path: String, _ mode: UInt32) async throws {
         try await c().setstat(path, SFTPAttributes(permissions: mode & 0o7777))
+    }
+
+    func readPrefix(_ path: String, length: Int) async throws -> Data {
+        let client = try c()
+        let h = try await client.open(path, .read)
+        var out = Data()
+        do {
+            // A server may return less than asked; a few reads at most.
+            while out.count < length {
+                let d = try await client.read(h, offset: UInt64(out.count), length: UInt32(length - out.count))
+                if d.isEmpty { break }
+                out.append(d)
+            }
+        } catch {
+            try? await client.closeHandle(h)
+            throw error
+        }
+        try? await client.closeHandle(h)
+        return out
+    }
+
+    func createFile(_ path: String) async throws {
+        let client = try c()
+        let h = try await client.open(path, [.write, .create, .exclusive], attrs: SFTPAttributes(permissions: 0o644))
+        try await client.closeHandle(h)
     }
 
     func move(_ from: String, _ to: String) async throws {
@@ -97,6 +126,20 @@ final class LocalBackend: FileBackend {
     func delete(_ path: String) async throws { try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil) }
     func setMode(_ path: String, _ mode: UInt32) async throws {
         guard Darwin.chmod(path, mode_t(mode & 0o7777)) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EPERM) }
+    }
+
+    func readPrefix(_ path: String, length: Int) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let h = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+            defer { try? h.close() }
+            return try h.read(upToCount: length) ?? Data()
+        }.value
+    }
+
+    func createFile(_ path: String) async throws {
+        let fd = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        Darwin.close(fd)
     }
 
     /// Copies Finder items into `dir` (drops onto the local panel).

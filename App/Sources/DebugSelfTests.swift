@@ -1711,6 +1711,79 @@ extension MainWindowController {
         log("6 bad path: panel=\(filesForTests.currentDirForTests ?? "-") pathBar=\(filesForTests.pathFieldForTests) sheet=\(w.attachedSheet != nil)")
         if let sh = w.attachedSheet { w.endSheet(sh) }
 
+        // 7. Auto refresh: a file made outside appears in the current directory and in an
+        //    expanded folder; the selection stays on the same item.
+        filesForTests.navigate(to: sub)
+        try? await Task.sleep(for: .seconds(1))
+        filesForTests.goUpForTests()                        // root, with "sub dir" selected
+        try? await Task.sleep(for: .seconds(1))
+        filesForTests.expandForTests(sub)
+        try? await Task.sleep(for: .seconds(1.5))
+        let before = filesForTests.selectedPathsForTests
+        fm.createFile(atPath: root + "/0first.txt", contents: Data())
+        fm.createFile(atPath: sub + "/zz.txt", contents: Data())
+        try? await Task.sleep(for: .seconds(4.5))
+        let subKids = filesForTests.outlineRoots.first { $0.path == sub }?.children?.map(\.name) ?? []
+        log("7 auto: root=\(filesForTests.rootNamesForTests) sub=\(subKids) selectedBefore=\(before.map { ($0 as NSString).lastPathComponent }) after=\(filesForTests.selectedPathsForTests.map { ($0 as NSString).lastPathComponent })")
+
+        // 8. An edited file written in place (as nano does): its size updates.
+        debugEdit(file)
+        try? await Task.sleep(for: .seconds(2))
+        let tabs = centerForTests.sessions.count
+        let sizeBefore = filesForTests.nodeSizeForTests(file)
+        if let h = FileHandle(forWritingAtPath: file) { h.seekToEndOfFile(); h.write(Data("more text\n".utf8)); try? h.close() }
+        try? await Task.sleep(for: .seconds(4.5))
+        log("8 edited in place: size \(sizeBefore.map(String.init) ?? "-") -> \(filesForTests.nodeSizeForTests(file).map(String.init) ?? "-")")
+
+        // 9. Opening the same file again goes to its tab.
+        let edTab = centerForTests.active?.id
+        debugEdit(file)
+        try? await Task.sleep(for: .seconds(1))
+        log("9 reuse: tabs \(tabs) -> \(centerForTests.sessions.count), same tab=\(centerForTests.active?.id == edTab)")
+        if let id = edTab { centerForTests.closeTab(id) }
+        try? await Task.sleep(for: .seconds(1))
+
+        // 10. Double-click: binary to the default app, text to the editor.
+        let png = sub + "/pic.png"
+        fm.createFile(atPath: png, contents: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3]))
+        filesForTests.navigate(to: sub)
+        try? await Task.sleep(for: .seconds(1))
+        let n0 = centerForTests.sessions.count
+        filesForTests.openForTests(png)
+        try? await Task.sleep(for: .seconds(1))
+        log("10 binary: opened=\(filesForTests.openedForTests.map { ($0 as NSString).lastPathComponent }) newTabs=\(centerForTests.sessions.count - n0)")
+
+        // 11. New file: created empty, opened in the editor; an existing name is refused.
+        await filesForTests.createFileForTests("made.txt", in: sub)
+        try? await Task.sleep(for: .seconds(1.5))
+        let made = sub + "/made.txt"
+        log("11 new file: exists=\(fm.fileExists(atPath: made)) size=\((try? fm.attributesOfItem(atPath: made)[.size]) as? Int ?? -1) editorTab=\(centerForTests.active?.editingFile == made)")
+        if let id = centerForTests.active?.id, centerForTests.active?.editingFile == made { centerForTests.closeTab(id) }
+        try? await Task.sleep(for: .seconds(0.5))
+        await filesForTests.createFileForTests("made.txt", in: sub)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("11b existing: sheet=\(w.attachedSheet != nil)")
+        if let sh = w.attachedSheet { w.endSheet(sh) }
+
+        // 12 (with -selfTestRemote): a remote binary is downloaded to the cache, then opened.
+        if let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name) {
+            let r = centerForTests.openTab(t)
+            for _ in 0..<100 where filesForTests.isLocalForTests || filesForTests.service?.state != .ready {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            filesForTests.setFollowForTests(false)
+            filesForTests.navigate(to: "/usr/bin")
+            try? await Task.sleep(for: .seconds(2))
+            filesForTests.openedForTests = []
+            filesForTests.openForTests("/usr/bin/ls")
+            try? await Task.sleep(for: .seconds(4))
+            let got = filesForTests.openedForTests.first
+            let size = got.flatMap { (try? fm.attributesOfItem(atPath: $0)[.size]) as? Int } ?? -1
+            log("12 remote binary: opened=\(got ?? "-") size=\(size)")
+            if let got { try? fm.removeItem(atPath: (got as NSString).deletingLastPathComponent) }
+            centerForTests.closeTab(r.id)
+        }
+
         try? fm.removeItem(atPath: root)
         try? await Task.sleep(for: .milliseconds(500))
         NSApp.terminate(nil)
