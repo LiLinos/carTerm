@@ -1874,4 +1874,38 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest resizeStress`: heavy output in a local tab while the window is resized
+    /// every 20 ms for 15 s and the main thread reads the foreground directory, as the
+    /// directory probe does (§4.7 deadlock). Logs progress every second; quits after.
+    func selfTestResizeStress() async {
+        func log(_ s: String) { appLog.info("SELFTEST resizeStress: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
+        w.level = .floating
+        if centerForTests.sessions.isEmpty { openLocal() }
+        try? await Task.sleep(for: .seconds(2))
+        guard let s = centerForTests.active else { NSApp.terminate(nil); return }
+        _ = s.typeInTerminal("while :; do seq -f 'line %g of a fairly long row of output to keep the terminal busy' 1 400; done")
+        try? await Task.sleep(for: .seconds(1))
+        let start = Date()
+        var i = 0, lastLog = Date()
+        while Date().timeIntervalSince(start) < 15 {
+            let wide = i % 2 == 0
+            let width: CGFloat = wide ? 1400 : 700
+            w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 700, width: width, height: wide ? 700 : 520), display: true)
+            _ = s.surfaceForTests?.foregroundDirectory
+            i += 1
+            if Date().timeIntervalSince(lastLog) >= 1 {
+                log("t=\(Int(Date().timeIntervalSince(start)))s resizes=\(i) grid=\(s.surfaceForTests?.gridSizeForTests ?? "?")")
+                lastLog = Date()
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        log("done: \(i) resizes, main thread kept running")
+        s.surfaceForTests?.typeText("\u{3}", pressReturn: false)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

@@ -184,50 +184,60 @@ final class HostPTY: @unchecked Sendable {
 /// pointer is dropped under the lock before the surface is freed, so no write reaches a
 /// freed surface.
 final class HostIOBridge: @unchecked Sendable {
-    private let lock = NSLock()
+    /// Held while output is written into the surface, and to drop the surface before it is
+    /// freed. Nothing else may take it: the write waits for libghostty's terminal lock, and
+    /// libghostty's IO thread calls `received` / `resized` while holding that lock — one lock
+    /// for both was an ABBA deadlock (technical-design.md §4.7).
+    private let writeLock = NSLock()
     private var surface: UnsafeMutableRawPointer?
+    /// The pty and the size: callbacks and the main thread, never across a write.
+    private let stateLock = NSLock()
     private var pty: HostPTY?
+    private var _size: (cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) = (80, 24, 0, 0)
     /// The grid libghostty reported last (the child starts with it).
-    private(set) var size: (cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) = (80, 24, 0, 0)
+    var size: (cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) { stateLock.withLock { _size } }
     /// Applied to each chunk of output before it reaches the terminal (§4.8 highlighting).
     var transform: (@Sendable (UnsafeRawBufferPointer) -> Data?)?
     /// After each chunk reached the terminal (on the reader thread).
     var afterOutput: (@Sendable () -> Void)?
 
-    func attach(surface: UnsafeMutableRawPointer) { lock.withLock { self.surface = surface } }
-    func attach(pty: HostPTY) { lock.withLock { self.pty = pty } }
+    func attach(surface: UnsafeMutableRawPointer) { writeLock.withLock { self.surface = surface } }
+    func attach(pty: HostPTY) { stateLock.withLock { self.pty = pty } }
 
-    /// Before the surface is freed: no more output; returns the pty to hang up.
+    /// Before the surface is freed: no more output (waits for a write in progress); returns
+    /// the pty to hang up.
     func detach() -> HostPTY? {
-        lock.withLock {
-            surface = nil
+        writeLock.withLock { surface = nil }
+        return stateLock.withLock {
             defer { pty = nil }
             return pty
         }
     }
 
-    var foregroundPID: pid_t? { lock.withLock { pty }?.foregroundPID }
+    var foregroundPID: pid_t? { stateLock.withLock { pty }?.foregroundPID }
 
-    /// libghostty → child (keys, paste, replies).
+    /// libghostty → child (keys, paste, replies). On libghostty's IO thread.
     func received(_ bytes: UnsafeRawBufferPointer) {
-        guard let p = lock.withLock({ pty }), bytes.count > 0 else { return }
+        guard let p = stateLock.withLock({ pty }), bytes.count > 0 else { return }
         p.write(Data(bytes))
     }
 
+    /// On libghostty's IO thread.
     func resized(cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) {
-        let p = lock.withLock { () -> HostPTY? in
-            size = (cols, rows, pxWidth, pxHeight)
+        let p = stateLock.withLock { () -> HostPTY? in
+            _size = (cols, rows, pxWidth, pxHeight)
             return pty
         }
         p?.resize(cols: cols, rows: rows, pxWidth: pxWidth, pxHeight: pxHeight)
     }
 
-    /// Child → terminal, on the reader thread.
+    /// Child → terminal, on the reader thread. Colouring happens before the write lock.
     func output(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
-        lock.withLock {
+        let coloured = transform?(bytes)
+        writeLock.withLock {
             guard let s = surface else { return }
-            if let transform, let d = transform(bytes) {
-                d.withUnsafeBytes { write(s, $0) }
+            if let coloured {
+                coloured.withUnsafeBytes { write(s, $0) }
             } else {
                 write(s, bytes)
             }
