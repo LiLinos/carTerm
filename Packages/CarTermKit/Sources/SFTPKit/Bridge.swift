@@ -468,27 +468,90 @@ actor OrderedWriter {
 
 // MARK: Process-backed streams
 
-/// Bytes from a process's stdout (`cat`, `tail -c +N` in a container).
-public final class ProcessByteSource: SFTPByteSource, @unchecked Sendable {
-    private let process = Process()
-    private let out = Pipe()
+/// A child process's exit status and stderr. Waits through `terminationHandler`:
+/// `waitUntilExit()` on a background queue sometimes never returned once many short
+/// processes ran at once (the child was already gone; found as a hanging unit test).
+final class ChildProcess: @unchecked Sendable {
+    let process = Process()
     private let err = Pipe()
-    private let queue = DispatchQueue(label: "carterm.bridge.source")
     private let lock = NSLock()
-    private var errText = Data()
+    private var errData = Data()
+    private var errDone = false
+    private var status: Int32?
+    private var waiters: [@Sendable () -> Void] = []
 
-    public init(executable: String, arguments: [String]) throws {
+    init(executable: String, arguments: [String], stdin: Any, stdout: Any) throws {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = out
+        process.standardInput = stdin
+        process.standardOutput = stdout
         process.standardError = err
         err.fileHandleForReading.readabilityHandler = { [weak self] h in
             let d = h.availableData
-            if d.isEmpty { h.readabilityHandler = nil; return }
-            self?.lock.withLock { self?.errText.append(d) }
+            guard let self else { h.readabilityHandler = nil; return }
+            if d.isEmpty {
+                h.readabilityHandler = nil
+                self.update { $0.errDone = true }
+            } else {
+                self.lock.withLock { self.errData.append(d) }
+            }
+        }
+        process.terminationHandler = { [weak self] p in
+            let code = p.terminationStatus
+            self?.update { $0.status = code }
+            // stderr normally ends with the process; never wait for it more than a second.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [weak self] in self?.update { $0.errDone = true } }
         }
         try process.run()
+    }
+
+    private func update(_ change: (ChildProcess) -> Void) {
+        lock.lock()
+        change(self)
+        let ready = status != nil && errDone
+        let w = ready ? waiters : []
+        if ready { waiters = [] }
+        lock.unlock()
+        w.forEach { $0() }
+    }
+
+    private func whenDone(_ f: @escaping @Sendable () -> Void) {
+        lock.lock()
+        if status != nil && errDone { lock.unlock(); f(); return }
+        waiters.append(f)
+        lock.unlock()
+    }
+
+    private var current: (Int32, String) {
+        lock.withLock { (status ?? -1, String(decoding: errData, as: UTF8.self)) }
+    }
+
+    /// Exit status and stderr, once the process has ended.
+    func result() async -> (status: Int32, stderr: String) {
+        await withCheckedContinuation { c in whenDone { c.resume(returning: self.current) } }
+    }
+
+    /// Same, blocking (only on a queue of our own).
+    func resultBlocking() -> (status: Int32, stderr: String) {
+        let sem = DispatchSemaphore(value: 0)
+        whenDone { sem.signal() }
+        sem.wait()
+        return current
+    }
+
+    func terminate() {
+        if process.isRunning { process.terminate() }
+    }
+}
+
+/// Bytes from a process's stdout (`cat`, `tail -c +N` in a container).
+public final class ProcessByteSource: SFTPByteSource, @unchecked Sendable {
+    private let child: ChildProcess
+    private let out = Pipe()
+    private let queue = DispatchQueue(label: "carterm.bridge.source")
+
+    public init(executable: String, arguments: [String]) throws {
+        child = try ChildProcess(executable: executable, arguments: arguments, stdin: FileHandle.nullDevice, stdout: out)
     }
 
     public func next() async throws -> Data? {
@@ -504,48 +567,26 @@ public final class ProcessByteSource: SFTPByteSource, @unchecked Sendable {
             }
         }
         if !chunk.isEmpty { return chunk }
-        let status: Int32 = await withCheckedContinuation { cont in
-            queue.async { self.process.waitUntilExit(); cont.resume(returning: self.process.terminationStatus) }
-        }
-        guard status == 0 else {
-            let e = lock.withLock { String(decoding: errText, as: UTF8.self) }
-            throw SFTPError.fromCommand(stderr: e, fallback: "读取失败（\(status)）")
-        }
+        let r = await child.result()
+        guard r.status == 0 else { throw SFTPError.fromCommand(stderr: r.stderr, fallback: "读取失败（\(r.status)）") }
         return nil
     }
 
-    public func cancel() {
-        if process.isRunning { process.terminate() }
-    }
+    public func cancel() { child.terminate() }
 }
 
 /// Bytes into a process's stdin (`cat > file` in a container). The process prints one
 /// byte on stdout once the file is open, so open errors surface at OPEN.
 public final class ProcessByteSink: SFTPByteSink, @unchecked Sendable {
-    private let process = Process()
+    private let child: ChildProcess
     private let input = Pipe()
     private let out = Pipe()
-    private let err = Pipe()
     private let queue = DispatchQueue(label: "carterm.bridge.sink")
-    private let lock = NSLock()
-    private var errText = Data()
     private var broken: SFTPError?
 
     public init(executable: String, arguments: [String]) throws {
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.standardInput = input
-        process.standardOutput = out
-        process.standardError = err
-        err.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let d = h.availableData
-            if d.isEmpty { h.readabilityHandler = nil; return }
-            self?.lock.withLock { self?.errText.append(d) }
-        }
-        try process.run()
+        child = try ChildProcess(executable: executable, arguments: arguments, stdin: input, stdout: out)
     }
-
-    private var stderrText: String { lock.withLock { String(decoding: errText, as: UTF8.self) } }
 
     /// Waits for the ready byte; throws the command's error if it exits instead.
     public func waitReady() async throws {
@@ -559,10 +600,8 @@ public final class ProcessByteSink: SFTPByteSink, @unchecked Sendable {
             }
         }
         if ready { return }
-        let status: Int32 = await withCheckedContinuation { cont in
-            queue.async { self.process.waitUntilExit(); cont.resume(returning: self.process.terminationStatus) }
-        }
-        throw SFTPError.fromCommand(stderr: stderrText, fallback: "无法打开文件（\(status)）")
+        let r = await child.result()
+        throw SFTPError.fromCommand(stderr: r.stderr, fallback: "无法打开文件（\(r.status)）")
     }
 
     public func enqueue(_ data: Data, done: @escaping @Sendable ((any Error)?) -> Void) {
@@ -579,8 +618,8 @@ public final class ProcessByteSink: SFTPByteSink, @unchecked Sendable {
                 }
             }
             if failed != 0 {
-                self.process.waitUntilExit()
-                let e = SFTPError.fromCommand(stderr: self.stderrText, fallback: "写入失败：\(String(cString: strerror(failed)))")
+                let r = self.child.resultBlocking()
+                let e = SFTPError.fromCommand(stderr: r.stderr, fallback: "写入失败：\(String(cString: strerror(failed)))")
                 self.broken = e
                 done(e)
             } else {
@@ -590,19 +629,19 @@ public final class ProcessByteSink: SFTPByteSink, @unchecked Sendable {
     }
 
     public func finish() async throws {
-        let status: Int32 = await withCheckedContinuation { cont in
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             queue.async {
                 try? self.input.fileHandleForWriting.close()
-                self.process.waitUntilExit()
-                cont.resume(returning: self.process.terminationStatus)
+                cont.resume()
             }
         }
-        if let broken { throw broken }
-        guard status == 0 else { throw SFTPError.fromCommand(stderr: stderrText, fallback: "写入失败（\(status)）") }
+        let r = await child.result()
+        if let broken = queue.sync(execute: { self.broken }) { throw broken }
+        guard r.status == 0 else { throw SFTPError.fromCommand(stderr: r.stderr, fallback: "写入失败（\(r.status)）") }
     }
 
     public func cancel() {
         queue.async { try? self.input.fileHandleForWriting.close() }
-        if process.isRunning { process.terminate() }
+        child.terminate()
     }
 }

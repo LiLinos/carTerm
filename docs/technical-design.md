@@ -522,6 +522,7 @@ MVP 阶段所有交互式认证都发生在终端里，体验与直接使用 `ss
     - 写：起 `sh` 脚本，按打开标志（创建、截断、追加、独占）打开文件后输出一个字节表示就绪，再 `cat` 进文件，打不开在 OPEN 就报错；并发、乱序的 WRITE 按偏移排队后顺序写入，不支持回写已写过的位置。新建文件按请求里的权限 `chmod`。
     - 改属性用 `chmod`、`chown`、`touch -d @秒`、`truncate`；`rename` 不覆盖已有文件，`posix-rename@openssh.com` 覆盖（对目录报错）。声明 `limits@openssh.com`：单次读写 256 KiB。
     - 命令失败时，按 stderr 里的 `No such file`、`Permission denied` 映射为对应的 SFTP 状态。
+    - 子进程的结束靠 `terminationHandler` 得知，并等 stderr 读完（最多 1 s）再取错误信息。最初在后台队列上调用 `waitUntilExit()`，许多短进程并发时偶尔不返回（子进程早已退出），单元测试在 1–4 次内必现一次卡死；改后连续 30 次不再出现。
   - **[实测 2026-11-25，② 完成]** xv6（ubuntu:24.04，无 sftp-server）：自动改用桥，0.6 s 就绪，文件面板显示 `/root/sysKernel`；列目录 72 ms；4 MiB 上传 0.22 s、下载 0.12 s，逐字节一致；中文内容的原子写入与读回、改名、改权限、删除正确；不存在的路径报 `noSuchFile`。只在 GNU coreutils 的镜像上实测，busybox（alpine）镜像未测。
   - **B：本机挂载的目录**：桥内对 `docker inspect` 中 bind 挂载（如开发容器的 `/workspaces/<项目>` ← 本机项目目录）之下的路径，直接读写本机文件，速度与本地相同。
 - **交付顺序**：① 目标模型、会话列表、终端、状态、远程执行、目录跟随、A；② SFTP 桥（C）；③ 挂载直读（B）。
