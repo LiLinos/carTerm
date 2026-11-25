@@ -42,6 +42,20 @@ import Testing
         #expect(s.primaryMarks(offset: 0, count: 1).first?.time == t1)
     }
 
+    @Test func clearDropsTheRowsItBlanked() {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["$ ls", "a", "b", "$ clear", ""], offset: 0, total: 5, now: t0)
+        // clear (with scrollback): the prompt is back on the first row, the rest blank.
+        s.updatePrimary(rows: ["$ ", "", "", "", ""], offset: 0, total: 5, now: t1)
+        var m = s.primaryMarks(offset: 0, count: 5)
+        #expect(m.map(\.time) == [t1, nil, nil, nil, nil])
+        #expect(m.map(\.number) == [1, nil, nil, nil, nil])
+        // The next line below stamps the blank rows above it only when they are its own.
+        s.updatePrimary(rows: ["$ ", "$ ", "", "", ""], offset: 0, total: 5, now: t2)
+        m = s.primaryMarks(offset: 0, count: 5)
+        #expect(m.map(\.time) == [t1, t2, nil, nil, nil])
+    }
+
     @Test func historyLimitShiftsRecords() {
         let s = LineStamps()
         s.updatePrimary(rows: ["1", "2", "3", "4"], offset: 2, total: 6, now: t0)

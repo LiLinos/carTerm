@@ -1442,7 +1442,10 @@ extension MainWindowController {
         if centerForTests.sessions.isEmpty { openLocal() }
         try? await Task.sleep(for: .seconds(2.5))
         guard let a = centerForTests.active else { return }
-        _ = a.typeInTerminal("for i in 1 2 3; do echo line-$i; sleep 1.2; done; ls -al ~ | head -6; echo done")
+        // `-selfTestCommand` replaces the default lines (e.g. to check `clear`).
+        let command = UserDefaults.standard.string(forKey: "selfTestCommand")
+            ?? "for i in 1 2 3; do echo line-$i; sleep 1.2; done; ls -al ~ | head -6; echo done"
+        _ = a.typeInTerminal(command)
         appLog.info("SELFTEST gutterShowcase ready")
         try? await Task.sleep(for: .seconds(13))
         NSApp.terminate(nil)

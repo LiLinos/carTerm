@@ -38,7 +38,8 @@ public final class LineStamps {
             let r = offset + i
             guard texts[r] != text else { continue }
             texts[r] = text
-            if text.isEmpty { continue }
+            // A row that became blank (clear, erased line) no longer has a write time.
+            if text.isEmpty { times[r] = nil; continue }
             times[r] = now
             // Blank lines just above a new line were written with it.
             var up = r - 1
