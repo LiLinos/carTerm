@@ -202,11 +202,31 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
 
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { FlatRowView() }
+    /// Session sources: this Mac, SSH hosts, containers (§5.11); a small gap between them.
+    private static let groupGap: CGFloat = 9
+
+    private func group(_ id: String) -> Int {
+        id == Self.localRow ? 0 : id.hasPrefix(ContainerRef.namePrefix) ? 2 : 1
+    }
+
+    private func startsGroup(_ row: Int) -> Bool {
+        row > 0 && row < shown.count && group(shown[row]) != group(shown[row - 1])
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        tableView.rowHeight + (startsGroup(row) ? Self.groupGap : 0)
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let v = FlatRowView()
+        v.groupGap = startsGroup(row) ? Self.groupGap : 0
+        return v
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let id = NSUserInterfaceItemIdentifier("host")
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
+        cell.topInset = startsGroup(row) ? Self.groupGap : 0
         if shown[row] == Self.localRow {
             cell.configure(alias: "本机", summary: Host.current().localizedName ?? "", symbol: "laptopcomputer")
         } else if let c = AppContext.shared.container(named: shown[row]) {
@@ -363,6 +383,9 @@ final class HostCell: NSTableCellView {
     private let icon = NSImageView()
     private let name = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
+    private var centres: [NSLayoutConstraint] = []
+    /// A group's first row is taller: keep the content in its lower part.
+    var topInset: CGFloat = 0 { didSet { centres.forEach { $0.constant = topInset / 2 } } }
 
     init(id: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
@@ -381,16 +404,14 @@ final class HostCell: NSTableCellView {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
-        NSLayoutConstraint.activate([
+        centres = [icon, name, detail].map { $0.centerYAnchor.constraint(equalTo: centerYAnchor) }
+        NSLayoutConstraint.activate(centres + [
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 14),
             icon.heightAnchor.constraint(equalToConstant: 14),
             name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-            name.centerYAnchor.constraint(equalTo: centerYAnchor),
             detail.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 8),
             detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            detail.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 

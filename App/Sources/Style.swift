@@ -137,17 +137,34 @@ class SolidView: NSView {
 @MainActor
 final class FlatRowView: NSTableRowView {
     var isHovered = false { didSet { if oldValue != isHovered { needsDisplay = true } } }
+    /// Space above the row's content that starts a new group: a faint line in its middle,
+    /// outside the selection and hover highlight.
+    var groupGap: CGFloat = 0 { didSet { if oldValue != groupGap { needsDisplay = true } } }
     private var tracking: NSTrackingArea?
+
+    /// The part of the row that belongs to its content (below the gap).
+    private var contentRect: NSRect {
+        var r = bounds
+        r.size.height -= groupGap
+        if isFlipped { r.origin.y += groupGap }
+        return r
+    }
 
     override func drawSelection(in dirtyRect: NSRect) {
         Palette.current.selection.setFill()
-        bounds.fill()
+        contentRect.fill()
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
+        if groupGap > 0 {
+            let p = Palette.current
+            p.separator.setFill()
+            let y = isFlipped ? floor(groupGap / 2) : bounds.maxY - floor(groupGap / 2) - 1
+            NSRect(x: 10, y: y, width: bounds.width - 20, height: 1).fill()
+        }
         if isHovered && !isSelected {
             Palette.current.hover.setFill()
-            bounds.fill()
+            contentRect.fill()
         }
     }
 
