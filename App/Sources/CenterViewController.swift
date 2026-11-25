@@ -442,8 +442,8 @@ final class CenterViewController: NSViewController {
         }
         if f !== lastFollowed {
             lastFollowed = f
+            // The window decides whether the panel follows the new tab's directory (§7.5).
             onFollowedChanged?(f)
-            if let p = f?.pwd { onActivePwdChanged?(p) }
         }
     }
 

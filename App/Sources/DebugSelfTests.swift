@@ -1908,4 +1908,73 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest tabState -selfTestRoot <dir> [-selfTestRemote <alias>]`: the files panel keeps
+    /// each tab's state across tab switches (§7.5). Logs results; quits after.
+    func selfTestTabState() async {
+        func log(_ s: String) { appLog.info("SELFTEST tabState: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let root = UserDefaults.standard.string(forKey: "selfTestRoot") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
+        w.level = .floating
+        let fm = FileManager.default
+        let sub = root + "/sub", inner = sub + "/inner"
+        try? fm.createDirectory(atPath: inner, withIntermediateDirectories: true)
+        for i in 1...120 { fm.createFile(atPath: root + String(format: "/f%03d.txt", i), contents: Data()) }
+        fm.createFile(atPath: sub + "/pick.txt", contents: Data())
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        filesForTests.setFollowForTests(true)
+        let a = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2.5))
+        let f = filesForTests
+        f.navigate(to: root)
+        try? await Task.sleep(for: .seconds(1))
+        f.expandForTests(sub)
+        try? await Task.sleep(for: .seconds(1))
+        f.selectForTests(sub + "/pick.txt")
+        f.outlineForTests.scrollRowToVisible(f.outlineForTests.numberOfRows - 1)
+        try? await Task.sleep(for: .milliseconds(500))
+        func state() -> String {
+            "dir=\((f.currentDirForTests ?? "-").replacingOccurrences(of: root, with: "<root>")) expanded=\(f.expandedPathsForTests.map { $0.replacingOccurrences(of: root, with: "<root>") }) selected=\(f.selectedPathsForTests.map { ($0 as NSString).lastPathComponent }) scrollY=\(Int(f.scrollYForTests))"
+        }
+        log("1 tab A before: \(state())")
+
+        // 2. Another local tab (first visit: follows its own directory), then back to A.
+        let b = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2.5))
+        log("2 tab B: dir=\(f.currentDirForTests ?? "-")")
+        centerForTests.select(a.id)
+        try? await Task.sleep(for: .seconds(3))
+        log("3 back to A: \(state())")
+
+        // 4. A different backend in between (a host), then back to A.
+        if let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name) {
+            let r = centerForTests.openTab(t)
+            for _ in 0..<100 where f.isLocalForTests || f.service?.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(2))
+            log("4 remote tab: dir=\(f.currentDirForTests ?? "-") local=\(f.isLocalForTests)")
+            centerForTests.select(a.id)
+            try? await Task.sleep(for: .seconds(3))
+            log("4 back to A: \(state())")
+            centerForTests.closeTab(r.id)
+            try? await Task.sleep(for: .seconds(1))
+        }
+
+        // 5. A's terminal changes directory while B is shown: back on A, the panel follows.
+        centerForTests.select(b.id)
+        try? await Task.sleep(for: .seconds(2))
+        _ = a.typeInTerminal("cd " + RemoteFilesViewController.shellQuote(inner), pressReturn: true, focus: false)
+        try? await Task.sleep(for: .seconds(1.5))
+        centerForTests.select(a.id)
+        try? await Task.sleep(for: .seconds(3.5))
+        log("5 A after cd while away: \(state())")
+
+        centerForTests.closeTab(b.id)
+        centerForTests.closeTab(a.id)
+        try? fm.removeItem(atPath: root)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

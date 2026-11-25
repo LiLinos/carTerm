@@ -52,6 +52,8 @@ final class RemoteFilesViewController: NSViewController {
     }
     private var currentDir: String?
     private var roots: [RemoteNode] = []
+    /// The directory `roots` lists (differs from `currentDir` while a listing is loading).
+    private var rootsDir: String?
     private var loadTask: Task<Void, Never>?
 
     private let outline = KeyOutlineView()
@@ -304,6 +306,7 @@ final class RemoteFilesViewController: NSViewController {
         service = s
         backend = local ? LocalBackend() : s.map { RemoteBackend(service: $0, controlPath: AppContext.shared.controlPath) }
         roots = []
+        rootsDir = nil
         currentDir = nil
         pendingFollow = nil
         dirMtimes = [:]
@@ -317,6 +320,74 @@ final class RemoteFilesViewController: NSViewController {
         if local { apply(state: .ready); return }
         guard let s else { apply(state: .idle); return }
         stateObserver = s.observe { [weak self] st in self?.apply(state: st) }
+    }
+
+    /// What the panel showed for one tab (§7.5): restored when the tab is followed again.
+    struct PanelState {
+        fileprivate let local: Bool
+        fileprivate let service: SFTPService?
+        fileprivate let currentDir: String
+        fileprivate let rootsDir: String?
+        fileprivate let roots: [RemoteNode]
+        fileprivate let expanded: [RemoteNode]
+        fileprivate let selected: [RemoteNode]
+        fileprivate let scroll: NSPoint
+        fileprivate let filter: String
+        fileprivate let filterExpanded: [RemoteNode]
+        fileprivate let back: [String]
+        fileprivate let forward: [String]
+        fileprivate let dirMtimes: [String: UInt32]
+    }
+
+    /// The panel as it is now, or nil when nothing is shown.
+    func snapshot() -> PanelState? {
+        if renaming != nil { finishRename(cancelled: true) }
+        guard let cur = currentDir, backend != nil else { return nil }
+        return PanelState(local: isLocal, service: service, currentDir: cur, rootsDir: rootsDir, roots: roots,
+                          expanded: expandedNodes(),
+                          selected: outline.selectedRowIndexes.compactMap { outline.item(atRow: $0) as? RemoteNode },
+                          scroll: outline.enclosingScrollView?.contentView.bounds.origin ?? .zero,
+                          filter: filterField.stringValue, filterExpanded: filterExpanded,
+                          back: backStack, forward: forwardStack, dirMtimes: dirMtimes)
+    }
+
+    /// Shows a saved state again, if it belongs to what the panel is bound to now (same host,
+    /// or this Mac). Directories changed meanwhile are re-listed by the auto refresh.
+    func restore(_ st: PanelState) -> Bool {
+        guard st.local == isLocal, st.local || st.service === service else { return false }
+        loadTask?.cancel()
+        followWork?.cancel()
+        pendingFollow = nil
+        currentDir = st.currentDir
+        pathField.stringValue = st.currentDir
+        pathField.toolTip = nil
+        roots = st.roots
+        rootsDir = st.rootsDir
+        filterField.stringValue = st.filter
+        filterMatcher = NameFilter(st.filter).map { f in { f.matches($0) } }
+        filterExpanded = st.filterExpanded
+        backStack = st.back
+        forwardStack = st.forward
+        dirMtimes = st.dirMtimes
+        settle = []
+        outline.reloadData()
+        restoreExpansion(st.expanded)
+        let rows = IndexSet(st.selected.map { outline.row(forItem: $0) }.filter { $0 >= 0 })
+        outline.selectRowIndexes(rows, byExtendingSelection: false)
+        if let clip = outline.enclosingScrollView?.contentView {
+            outline.layoutSubtreeIfNeeded()
+            clip.scroll(to: st.scroll)
+            outline.enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+        let empty = !roots.contains { !$0.isParentLink }
+        status.stringValue = empty && isReady ? "（空目录）" : ""
+        status.isHidden = !(empty && isReady)
+        updateFilterStatus()
+        updateHistoryButtons()
+        // Left while its listing was still loading: load it now.
+        if st.rootsDir != st.currentDir { navigate(to: st.currentDir, quiet: false, select: nil, history: false) }
+        DispatchQueue.main.async { [weak self] in self?.watchTick() }
+        return true
     }
 
     private func apply(state: SFTPService.State) {
@@ -379,6 +450,7 @@ final class RemoteFilesViewController: NSViewController {
                 let up = dir == "/" ? [] : [RemoteNode(path: RemotePath.parent(dir), name: "..",
                                                        attrs: SFTPAttributes(permissions: 0o040755), parent: nil, isParentLink: true)]
                 self.roots = up + nodes
+                self.rootsDir = dir
                 self.outline.reloadData()
                 self.status.isHidden = true
                 if nodes.isEmpty { self.status.stringValue = "（空目录）"; self.status.isHidden = false }
@@ -858,6 +930,8 @@ final class RemoteFilesViewController: NSViewController {
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
+    var expandedPathsForTests: [String] { expandedNodes().map(\.path) }
+    var scrollYForTests: CGFloat { outline.enclosingScrollView?.contentView.bounds.origin.y ?? 0 }
     func goForwardForTests() { goForward() }
     var historyForTests: (back: Int, forward: Int) { (backStack.count, forwardStack.count) }
     func openTerminalHereForTests(_ dir: String) { onOpenTerminal?(dir) }

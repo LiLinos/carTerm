@@ -124,9 +124,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         sessions.onEditSettings = { [weak self] alias in self?.editSettings(alias: alias) }
         // The files panel follows one pane per tab (top-left by default, §13 标签页分屏);
         // status bar, load and forwards follow the focused pane.
-        center.onFollowedChanged = { [weak self] p in
-            self?.files.bind(p?.target.map { AppContext.shared.registry.sftp(for: $0) }, local: p?.isLocal ?? false)
-        }
+        center.onFollowedChanged = { [weak self] p in self?.followedChanged(to: p) }
         center.onActiveTargetChanged = { [weak self] t in
             self?.bindForwards(t)
             self?.center.setServerLoad(nil)
@@ -197,6 +195,29 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window?.backgroundColor = p.chrome
         split.needsDisplay = true
         inner.needsDisplay = true
+    }
+
+    /// The files panel's state per tab, kept while another tab is followed (§7.5), with the
+    /// tab's directory when it was left.
+    private var panelStates: [UUID: (state: RemoteFilesViewController.PanelState, pwd: String?)] = [:]
+    private var followedID: UUID?
+
+    /// Saves the panel for the tab left, binds it to the new one, and restores what it showed
+    /// there; it follows the tab's directory only for a first visit or after a cd meanwhile.
+    private func followedChanged(to p: SessionViewController?) {
+        if let old = followedID, old != p?.id, let st = files.snapshot() {
+            panelStates[old] = (st, center.sessions.first { $0.id == old }?.pwd)
+        }
+        followedID = p?.id
+        let open = Set(center.sessions.map(\.id))
+        panelStates = panelStates.filter { open.contains($0.key) }
+        files.bind(p?.target.map { AppContext.shared.registry.sftp(for: $0) }, local: p?.isLocal ?? false)
+        guard let p else { return }
+        if let saved = panelStates[p.id], files.restore(saved.state) {
+            if let now = p.pwd, now != saved.pwd { files.terminalDirectoryChanged(now) }
+            return
+        }
+        if let now = p.pwd { files.terminalDirectoryChanged(now) }
     }
 
     private func probeTick() {
