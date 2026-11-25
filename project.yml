@@ -71,7 +71,7 @@ targets:
         NSPrincipalClass: NSApplication
         NSHighResolutionCapable: true
         LSApplicationCategoryType: public.app-category.developer-tools
-        NSHumanReadableCopyright: "Copyright © 2026 Africar Li · Apache License 2.0"
+        NSHumanReadableCopyright: "Copyright © 2026 Africar Li · GPL-3.0-or-later"
         # UI strings are Chinese; system-provided strings (byte counts, panels, auto menu
         # items) follow the declared localization.
         CFBundleDevelopmentRegion: zh-Hans

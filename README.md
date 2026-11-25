@@ -83,7 +83,7 @@ claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTe
 
 ## 许可证
 
-Apache License 2.0，见 [LICENSE](LICENSE)；作者信息见 [NOTICE](NOTICE)，再分发（无论是否修改）时须保留。可以商用、复制和分发。
+GNU GPL v3 或更高版本（GPL-3.0-or-later），见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。可以自由使用（包括商用）、复制、修改和分发；分发 carTerm 或基于它修改的版本时，须保留版权声明，并以同样的许可证提供完整源码。
 
 Copyright 2026 Africar Li <lafricar@gmail.com>
 

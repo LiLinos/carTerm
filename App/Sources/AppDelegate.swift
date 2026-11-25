@@ -391,7 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             a[.link] = url
             credits.append(NSAttributedString(string: title, attributes: a))
         }
-        link("许可证（Apache 2.0）", "LICENSE")
+        link("许可证（GPL-3.0）", "LICENSE")
         credits.append(NSAttributedString(string: "  ·  ", attributes: base))
         link("NOTICE", "NOTICE")
         credits.append(NSAttributedString(string: "  ·  ", attributes: base))

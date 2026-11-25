@@ -1,4 +1,4 @@
-// carTerm: pseudo-terminal spawning (technical-design.md §4.7). Apache License 2.0.
+// carTerm: pseudo-terminal spawning (technical-design.md §4.7). GPL-3.0-or-later.
 #include "carterm_pty.h"
 
 #include <errno.h>

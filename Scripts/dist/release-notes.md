@@ -9,3 +9,5 @@
 要求 macOS 15 或更高版本，Apple Silicon（M 系列芯片）。
 
 校验：`shasum -a 256 -c carTerm-{{VERSION}}.dmg.sha256`
+
+carTerm 以 GPL-3.0-or-later 发布，本版本的源码：https://github.com/{{REPO}}/tree/{{TAG}}

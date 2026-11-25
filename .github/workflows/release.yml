@@ -66,7 +66,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           dmg="build/dist/carTerm-$VERSION.dmg"
-          sed "s/{{VERSION}}/$VERSION/g" Scripts/dist/release-notes.md > "$RUNNER_TEMP/notes.md"
+          sed -e "s/{{VERSION}}/$VERSION/g" -e "s|{{REPO}}|$GITHUB_REPOSITORY|g" -e "s|{{TAG}}|$TAG|g" \
+            Scripts/dist/release-notes.md > "$RUNNER_TEMP/notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$dmg" "$dmg.sha256" --clobber
           else

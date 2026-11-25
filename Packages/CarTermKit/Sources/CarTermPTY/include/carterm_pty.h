@@ -1,5 +1,5 @@
 // carTerm: pseudo-terminal spawning for host-managed terminal IO (technical-design.md §4.7).
-// Part of carTerm, Apache License 2.0.
+// Part of carTerm, GPL-3.0-or-later.
 #ifndef CARTERM_PTY_H
 #define CARTERM_PTY_H
 

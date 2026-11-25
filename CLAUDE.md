@@ -1,6 +1,6 @@
 # carTerm
 
-macOS 15+（Apple Silicon）原生的 SSH + SFTP 一体化终端：Swift + AppKit 外壳，libghostty 渲染，系统 OpenSSH（ControlMaster）承载连接，Swift 自实现 SFTP v3。个人开源项目，Apache License 2.0（作者信息见 `NOTICE`）。
+macOS 15+（Apple Silicon）原生的 SSH + SFTP 一体化终端：Swift + AppKit 外壳，libghostty 渲染，系统 OpenSSH（ControlMaster）承载连接，Swift 自实现 SFTP v3。个人开源项目，GPL-3.0-or-later（版权声明见 `NOTICE`）。
 
 ## 事实来源
 

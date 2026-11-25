@@ -1,4 +1,4 @@
-# carTerm local shell integration (zsh). Part of carTerm, Apache License 2.0.
+# carTerm local shell integration (zsh). Part of carTerm, GPL-3.0-or-later.
 #
 # Marks the prompt with OSC 133 so the terminal knows where it starts. When the terminal is
 # resized at a prompt, libghostty clears the marked prompt before reflowing, and zsh redraws
