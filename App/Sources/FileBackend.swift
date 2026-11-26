@@ -115,7 +115,7 @@ final class RemoteBackend: FileBackend {
 @MainActor
 final class LocalBackend: FileBackend {
     var isLocal: Bool { true }
-    var home: String? { NSHomeDirectory() }
+    var home: String? { DemoMode.home ?? NSHomeDirectory() }
     var deleteVerb: String { "移到废纸篓" }
     private let fm = FileManager.default
 

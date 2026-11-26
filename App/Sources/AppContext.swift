@@ -11,7 +11,7 @@ let appLog = Logger(subsystem: "dev.carterm.CarTerm", category: "App")
 final class AppContext {
     static let shared = AppContext()
 
-    let settings = SettingsStore()
+    let settings = SettingsStore(defaults: DemoMode.defaults ?? .standard)
     private(set) var registry: HostRegistry!
     private(set) var controlPath = ""
 
@@ -171,7 +171,8 @@ final class AppContext {
             let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 3)
             listingContainers = false
             let ok = r.status == 0 && !r.timedOut
-            let list = ok ? Docker.parseList(r.stdout, context: context.isEmpty ? nil : context) : []
+            var list = ok ? Docker.parseList(r.stdout, context: context.isEmpty ? nil : context) : []
+            if DemoMode.isOn { list = list.filter { DemoMode.containers.contains($0.ref.name) } }
             // Docker answered: follow its events from now on (not before, so a stopped
             // OrbStack / Docker Desktop is not kept awake by retries).
             if ok { watchContainerEvents(context: context.isEmpty ? nil : context) }
@@ -259,7 +260,7 @@ final class AppContext {
         Task { _ = await TimedProcess.run(inv.executable, inv.arguments, timeout: 30) }
     }
 
-    func configAliases() -> [String] { SSHConfigHostLister().hosts() }
+    func configAliases() -> [String] { DemoMode.isOn ? DemoMode.hosts.map(\.alias) : SSHConfigHostLister().hosts() }
 
     /// Unsaved connections opened this run (quick connect, or the dialog with "保存" off),
     /// so reconnects and the agent can resolve them by name.

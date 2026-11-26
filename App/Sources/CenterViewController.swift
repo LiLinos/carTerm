@@ -250,7 +250,7 @@ final class CenterViewController: NSViewController {
         let header = NSMenuItem(title: "在这里新建标签页", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
-        add("本机", subtitle: Host.current().localizedName, image: symbol("laptopcomputer", nil), on: current == nil) { [weak self] in
+        add("本机", subtitle: DemoMode.localName, image: symbol("laptopcomputer", nil), on: current == nil) { [weak self] in
             self?.openFromMenu(nil, group: gid)
         }
         let all = ctx.hostAliases()

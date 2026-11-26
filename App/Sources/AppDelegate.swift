@@ -110,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainer() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "screenshots" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestScreenshots() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "plusButton" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPlusButton() } }

@@ -254,9 +254,10 @@ final class SessionViewController: NSViewController {
     private func startLocalTerminal() {
         // remoteCommandOverride is the editor command for local editor tabs. A local shell
         // opened "here" is just the login shell started in that directory.
-        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride,
+        // Demo mode (§9.7): a shell with nothing of the author's configuration.
+        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride ?? DemoMode.localShellCommand,
                                                         environment: AgentService.shared.environment(tab: id.uuidString.lowercased()),
-                                                        workingDirectory: startDirectory) else {
+                                                        workingDirectory: startDirectory ?? DemoMode.home) else {
             showBar(message: "无法创建终端")
             return
         }

@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Quartz
 import SFTPKit
 import SessionCore
 import SSHControl
@@ -2578,6 +2579,158 @@ extension MainWindowController {
                 log("4 chose \(name): right \(n)→\(g2.sessions.count) lastHost=\(g2.sessions.last?.target?.value ?? "本机") isActive=\(g2.sessions.last?.id == g2.activeID)")
             }
         }
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
+    /// `-selfTest screenshots -demo YES -demoHome <dir> -selfTestOut <dir>`: stages each README
+    /// scene in demo mode (technical-design.md §9.7) and waits for Scripts/dev/screenshots.sh to
+    /// capture it: `scene.env` names the scene and what to capture, `ack-<n>` says it is done.
+    func selfTestScreenshots() async {
+        func log(_ s: String) { appLog.info("SELFTEST screenshots: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+              let w = window, let primary = NSScreen.screens.first else { log("needs -demo and -selfTestOut"); NSApp.terminate(nil); return }
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: out, withIntermediateDirectories: true)
+        let frame = NSRect(x: 60, y: primary.frame.height - 40 - 800, width: 1280, height: 800)
+        w.setFrame(frame, display: true)
+        w.level = .floating
+        NSApp.activate()
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        showSessionsForTests()
+        centerForTests.setDockHidden(true)
+        var n = 0
+        func rectText(_ r: NSRect) -> String { "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))" }
+        /// Writes the scene, then waits for the capture (or opens `menu` until it is taken).
+        func shoot(_ name: String, area: NSRect? = nil, menu: (NSMenu, NSPoint, NSView)? = nil) async {
+            n += 1
+            let k = n
+            try? await Task.sleep(for: .milliseconds(700))      // let drawing settle
+            let mode = area == nil && menu == nil ? "window" : "rect"
+            let env = "n=\(k)\nname=\(name)\nmode=\(mode)\nwid=\(w.windowNumber)\nrect=\(rectText(area ?? w.frame))\n"
+            try? env.write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
+            try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
+            log("scene \(k) \(name)")
+            let ack = out + "/ack-\(k)"
+            if let (m, at, view) = menu {
+                // The menu runs its own event loop; a timer in that loop closes it once taken.
+                let t = Timer(timeInterval: 0.1, repeats: true) { t in
+                    if fm.fileExists(atPath: ack) { m.cancelTracking(); t.invalidate() }
+                }
+                RunLoop.main.add(t, forMode: .common)
+                m.popUp(positioning: nil, at: at, in: view)
+                t.invalidate()
+            }
+            for _ in 0..<300 where !fm.fileExists(atPath: ack) { try? await Task.sleep(for: .milliseconds(100)) }
+            try? fm.removeItem(atPath: out + "/scene.env")
+        }
+
+        // The demo host: the container the script started, at /srv/shop.
+        AppContext.shared.refreshContainers()
+        try? await Task.sleep(for: .seconds(2))
+        guard let t = AppContext.shared.target(for: "docker:web-01") else { log("no web-01"); NSApp.terminate(nil); return }
+        let f = filesForTests
+        f.setFollowForTests(true)
+        let s = centerForTests.openTab(t)
+        for _ in 0..<150 where s.isConnected != true || f.isLocalForTests || f.service?.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .seconds(1.5))
+        _ = s.typeInTerminal("cd /srv/shop && clear && ls -l && tail -n 8 logs/app.log", pressReturn: true, focus: true)
+        try? await Task.sleep(for: .seconds(3))
+        f.expandForTests("/srv/shop/app")
+        try? await Task.sleep(for: .seconds(1))
+        f.selectForTests("/srv/shop/app/main.py")
+        // What the overview shows, as text: checked for personal data in a dry run.
+        let rows = (0..<24).compactMap { s.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty }
+        log("text terminal: \(rows.joined(separator: " ⏎ "))")
+        log("text hosts: \(AppContext.shared.hostAliases()) local=\(DemoMode.localName) tab=\(s.tabTitle) files=\(f.displayNamesForTests)")
+        await shoot("overview")
+
+        // Split: a deployment running next to the shell.
+        centerForTests.split(nil, .right)
+        try? await Task.sleep(for: .seconds(2.5))
+        if let right = centerForTests.active, right !== s {
+            _ = right.typeInTerminal("cd /srv/shop && clear && ./deploy.sh", pressReturn: true, focus: true)
+            try? await Task.sleep(for: .seconds(5))
+            await shoot("split")
+            centerForTests.closeTab(right.id)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        centerForTests.select(s.id)
+        try? await Task.sleep(for: .seconds(1))
+
+        // The files panel's context menu on a file.
+        f.navigate(to: "/srv/shop")
+        try? await Task.sleep(for: .seconds(1))
+        f.expandForTests("/srv/shop/app")
+        try? await Task.sleep(for: .seconds(1))
+        f.selectForTests("/srv/shop/README.md")
+        let o = f.outlineForTests
+        if let menu = o.menu, o.selectedRow >= 0 {
+            let r = o.rect(ofRow: o.selectedRow)
+            await shoot("files-menu", menu: (menu, NSPoint(x: r.minX + 120, y: r.maxY), o))
+        }
+
+        // Search in the folder.
+        await f.search("py", in: "/srv/shop")
+        await shoot("files-search")
+        f.leaveSearchForTests()
+        try? await Task.sleep(for: .seconds(1))
+
+        // Quick Look on an image.
+        f.navigate(to: "/srv/shop/app/static")
+        try? await Task.sleep(for: .seconds(1.5))
+        f.selectForTests("/srv/shop/app/static/logo.png")
+        f.togglePreviewForTests()
+        try? await Task.sleep(for: .seconds(2.5))
+        if QLPreviewPanel.sharedPreviewPanelExists(), let ql = QLPreviewPanel.shared() {
+            ql.setFrame(NSRect(x: frame.minX + 560, y: frame.minY + 160, width: 520, height: 520), display: true)
+            await shoot("quick-look", area: frame)
+            ql.orderOut(nil)
+        }
+        f.navigate(to: "/srv/shop")
+        try? await Task.sleep(for: .seconds(1))
+
+        // The tab bar's "+" menu.
+        if let g = centerForTests.groupsForTests.first, let m = g.bar.plusMenuForTests {
+            let p = g.bar.plusFrameForTests
+            await shoot("new-tab-menu", menu: (m, NSPoint(x: p.minX, y: p.minY), g.bar))
+        }
+
+        // The bottom panel: sender with quick commands, then history.
+        centerForTests.showDock(.sender)
+        try? await Task.sleep(for: .seconds(1))
+        await shoot("sender")
+        centerForTests.showDock(.history)
+        try? await Task.sleep(for: .seconds(2.5))
+        await shoot("history")
+        centerForTests.setDockHidden(true)
+
+        // Settings with the open-with rules.
+        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        if let pw = NSApp.windows.first(where: { $0.title == "设置" }) {
+            pw.level = .floating
+            pw.setFrameTopLeftPoint(NSPoint(x: frame.minX + 280, y: primary.frame.height - 60))
+            OpenRulesEditor.present(in: pw)
+            try? await Task.sleep(for: .milliseconds(800))
+            await shoot("settings-open-rules", area: pw.frame)
+            if let sh = pw.attachedSheet { pw.endSheet(sh) }
+            pw.close()
+        }
+
+        // The overview again in the light theme.
+        var p = AppContext.shared.settings.preferences
+        p.themeID = "carterm-light"
+        AppContext.shared.updatePreferences(p)
+        try? await Task.sleep(for: .seconds(1.5))
+        f.expandForTests("/srv/shop/app")
+        f.selectForTests("/srv/shop/app/main.py")
+        await shoot("overview-light")
+
+        try? "done".write(toFile: out + "/done", atomically: true, encoding: .utf8)
+        centerForTests.closeTab(s.id)
         try? await Task.sleep(for: .milliseconds(500))
         NSApp.terminate(nil)
     }

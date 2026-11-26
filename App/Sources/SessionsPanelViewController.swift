@@ -129,6 +129,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         for alias in allHosts where summaries[alias] == nil && !alias.hasPrefix(ContainerRef.namePrefix) {
             guard let t = AppContext.shared.target(for: alias) else { continue }
             summaries[alias] = ""
+            if let s = DemoMode.summary(alias) { summaries[alias] = s; continue }
             Task { [weak self] in
                 let s = await registry.effectiveConfig(for: t)?.summary ?? ""
                 self?.summaries[alias] = s
@@ -228,7 +229,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
         cell.topInset = startsGroup(row) ? Self.groupGap : 0
         if shown[row] == Self.localRow {
-            cell.configure(alias: "本机", summary: Host.current().localizedName ?? "", symbol: "laptopcomputer")
+            cell.configure(alias: "本机", summary: DemoMode.localName, symbol: "laptopcomputer")
         } else if let c = AppContext.shared.container(named: shown[row]) {
             // Containers (§5.11): name, image and whether it runs.
             cell.configure(alias: c.ref.name, summary: "\(c.summary) · \(c.running ? "运行中" : "已停止")",

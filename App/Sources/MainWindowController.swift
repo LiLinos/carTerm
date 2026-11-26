@@ -399,6 +399,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func selfTestPanel() async { await files.selfTestPanel() }
     var activeSessionForTests: SessionViewController? { center.active }
     var filesForTests: RemoteFilesViewController { files }
+    func showSessionsForTests() { showSessions() }
     var centerForTests: CenterViewController { center }
     var sessionsForTests: SessionsPanelViewController { sessions }
     var splitForTests: NSSplitView { split }

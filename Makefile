@@ -9,7 +9,7 @@ BUILD_NUMBER ?= 1
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: bootstrap project build test run release dist install logs clean icon
+.PHONY: bootstrap project build test run release dist install logs clean icon screenshots
 
 bootstrap:
 	@command -v xcodebuild >/dev/null || { echo "Xcode is required (xcode-select --install / App Store)"; exit 1; }
@@ -63,3 +63,7 @@ logs:
 
 clean:
 	rm -rf build CarTerm.xcodeproj App/Generated
+
+# README screenshots in demo mode (technical-design.md §9.7). Run outside carTerm.
+screenshots:
+	Scripts/dev/screenshots.sh
