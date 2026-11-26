@@ -483,13 +483,23 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let r = rules[row]
         if tableColumn?.identifier.rawValue == "suffix" {
+            // In a cell view so the text sits in the middle of the row, like the popup.
+            let cell = NSTableCellView()
             let f = NSTextField(string: r.suffix)
             f.isBordered = false
             f.drawsBackground = false
             f.placeholderString = "如 md"
             f.delegate = self
             f.tag = row
-            return f
+            f.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(f)
+            cell.textField = f
+            NSLayoutConstraint.activate([
+                f.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+                f.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+                f.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            ])
+            return cell
         }
         let popup = NSPopUpButton()
         popup.controlSize = .small
@@ -498,7 +508,7 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         popup.addItem(withTitle: "本机默认应用")
         popup.menu?.addItem(.separator())
         if case .app(let path) = r.action {
-            popup.addItem(withTitle: FileManager.default.displayName(atPath: path))
+            popup.addItem(withTitle: Self.appName(path))
             popup.lastItem?.toolTip = path
         }
         popup.addItem(withTitle: "选择应用…")
@@ -511,6 +521,12 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         popup.target = self
         popup.action = #selector(actionChosen(_:))
         return popup
+    }
+
+    /// "预览" rather than "预览.app".
+    static func appName(_ path: String) -> String {
+        let n = FileManager.default.displayName(atPath: path)
+        return n.hasSuffix(".app") ? String(n.dropLast(4)) : n
     }
 
     @objc private func actionChosen(_ popup: NSPopUpButton) {

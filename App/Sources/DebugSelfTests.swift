@@ -2056,6 +2056,9 @@ extension MainWindowController {
         if let pw = NSApp.windows.first(where: { $0.title == "设置" }) {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: 120, y: screen.frame.height - 60))
+            try? await Task.sleep(for: .milliseconds(400))
+            log("9a settings alone frame=\(NSStringFromRect(pw.frame))")
+            try? await Task.sleep(for: .seconds(3))
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(600))
             log("9 settings frame=\(NSStringFromRect(pw.frame)) sheet=\(pw.attachedSheet.map { NSStringFromRect($0.frame) } ?? "-") screenH=\(screen.frame.height)")
