@@ -70,6 +70,8 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral, Ex
 public enum AgentWire {
     public static let socketVariable = "CARTERM_AGENT_SOCKET"
     public static let tokenVariable = "CARTERM_AGENT_TOKEN"
+    /// Which carTerm terminal the program runs in: a tab's UUID, or `dock` (§14.2 where_am_i).
+    public static let tabVariable = "CARTERM_TAB_ID"
 
     public static func request(token: String, tool: String, args: JSONValue) -> JSONValue {
         ["token": .string(token), "tool": .string(tool), "args": args]

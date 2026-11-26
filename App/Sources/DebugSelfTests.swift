@@ -2505,4 +2505,39 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest whereAmI -selfTestRoot <dir>`: an MCP request piped into `CarTerm --mcp` in
+    /// local tab A while tab B is in front; the reply must name tab A (§14.2). Quits after.
+    func selfTestWhereAmI() async {
+        func log(_ s: String) { appLog.info("SELFTEST whereAmI: \(s, privacy: .public)") }
+        guard let root = UserDefaults.standard.string(forKey: "selfTestRoot"), let exe = Bundle.main.executablePath else { NSApp.terminate(nil); return }
+        window?.level = .floating
+        try? FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        let a = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        let b = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        let out = root + "/a.json"
+        let r1 = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#
+        let r2 = #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"where_am_i","arguments":{}}}"#
+        _ = a.typeInTerminal("cd \(RemoteFilesViewController.shellQuote(root)) && { printf '%s\\n' '\(r1)' '\(r2)'; sleep 2; } | \(RemoteFilesViewController.shellQuote(exe)) --mcp > a.json",
+                             pressReturn: true, focus: false)
+        for _ in 0..<40 { if FileManager.default.fileExists(atPath: out), ((try? String(contentsOfFile: out, encoding: .utf8)) ?? "").contains("\"id\":2") { break }; try? await Task.sleep(for: .milliseconds(250)) }
+        let text = (try? String(contentsOfFile: out, encoding: .utf8)) ?? ""
+        log("tabs: A=\(a.id.uuidString.prefix(8)) B=\(b.id.uuidString.prefix(8)) active=\(centerForTests.active?.id.uuidString.prefix(8) ?? "-")")
+        for line in text.split(separator: "\n") {
+            guard let v = JSONValue.parse(String(line)) else { continue }
+            if let ins = v["result"]?["instructions"]?.string { log("instructions: \(ins.prefix(80))…") }
+            if case .array(let items)? = v["result"]?["content"], let t = items.first?["text"]?.string {
+                log("reply: \(t.replacingOccurrences(of: "\n", with: " ⏎ "))")
+            }
+        }
+        centerForTests.closeTab(b.id)
+        centerForTests.closeTab(a.id)
+        try? FileManager.default.removeItem(atPath: root)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

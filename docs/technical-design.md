@@ -914,9 +914,9 @@ agent（本地标签里的 Claude Code 等）
 ```
 
 - carTerm 启动时在 `~/.carterm/`（0700）下建 `agent-<pid>.sock`（0600；同时运行多个 carTerm 时互不干扰，启动时清掉进程已不存在的旧 socket），生成本次运行的随机令牌。
-- carTerm 开的本地终端（标签页与底部本地 Shell）注入 `CARTERM_AGENT_SOCKET`、`CARTERM_AGENT_TOKEN`。只有从 carTerm 本地标签启动的 agent 拿得到令牌；其他程序即使同一用户也无法调用。
+- carTerm 开的本地终端（标签页与底部本地 Shell）注入 `CARTERM_AGENT_SOCKET`、`CARTERM_AGENT_TOKEN`，另加 `CARTERM_TAB_ID`（标签页为其 UUID，底部本地 Shell 为 `dock`），供 `where_am_i` 说明 agent 在哪个终端里。只有从 carTerm 本地标签启动的 agent 拿得到令牌；其他程序即使同一用户也无法调用。
 - MCP 服务端就是 app 本身以 `--mcp` 参数启动：读写 stdio 上的 JSON-RPC 2.0（MCP），把工具调用转发给 socket（每次调用一行 JSON 请求、一行 JSON 回复）。注册命令：`claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp`。
-- 环境变量缺失、socket 连不上时，工具返回明确的错误（“请在 carTerm 的本地标签里启动 agent”）。
+- 环境变量缺失、socket 连不上时，工具返回明确的错误（“请在 carTerm 的本地标签里启动 agent”）。`--mcp` 在任何终端里都能启动（不会让 agent 显示“连接失败”），初始化时给 agent 的说明（`instructions`）按是否带有上述变量分两种：在 carTerm 里时说明工具可用，并要求需要判断所在位置时调用 `where_am_i` 而不是凭记忆；不在时直接说明不在 carTerm 的终端里、工具不可用。
 
 ### 14.2 工具
 
@@ -931,6 +931,9 @@ agent（本地标签里的 Claude Code 等）
 | `open_file` | 在新标签页里打开远程文件给作者看，默认只读（vim `-R`、nano `-v`，沿用 §13 编辑器临时设置） |
 | `show_in_files` | 文件面板切到该主机的某个目录并选中文件 |
 | `list_tabs` / `select_tab` | 列出 / 切换 carTerm 的标签页 |
+| `where_am_i` | agent 自己在哪（2026-11-27 作者提出：agent 曾凭几小时前的检查误称自己不在 carTerm 里）：在 carTerm 的哪个终端（标签标题与 id、所在窗口、是否为当前标签，或底部本地 Shell）、该终端 shell 的当前目录、carTerm 版本，以及作者此刻看着的是哪个标签；并说明 agent 自己执行的 shell 命令在本机运行，远程主机要用 `run_command`。不在 carTerm 里（缺少环境变量）时由 `--mcp` 自己回答“不在”，不连 app；启动它的 carTerm 已经退出时也如实说明。只读，不需要确认 |
+
+**[实测 2026-11-27，`-selfTest whereAmI`]** 本地标签 A 里把 MCP 请求经管道交给 `CarTerm --mcp`，此时前台是标签 B：回复为“Inside carTerm 0.2.0 …；You run in tab … (id A 的前 8 位)，window 1, not the active tab；That terminal's current directory: <测试目录>；The user is looking at tab …（B 的 id）”。本地标签的当前目录直接读该终端前台进程的 cwd（标签在后台时记下的目录可能过时；首次实测即因此给出了旧目录，已改）。去掉 carTerm 变量后在本机 shell 里运行 `--mcp`：初始化说明与 `where_am_i` 都回答“不在 carTerm 的终端里”。底部本地 Shell（`dock`）的回答未在真实 app 中验证。
 
 写文件一律先用 SFTP `realpath` 解析出真实路径，再“临时文件 + 改名”原子替换（保留权限位）：目标是符号链接时改的是链接指向的文件，链接本身保留。
 

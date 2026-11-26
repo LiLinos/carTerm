@@ -106,6 +106,10 @@ final class SessionViewController: NSViewController {
         if let editing { pwd = RemotePath.parent(editing) } else if let startDirectory { pwd = startDirectory }
     }
 
+    /// The directory now: a local tab's foreground process (exact, even in the background),
+    /// else the last one reported or probed.
+    var currentDirectory: String? { isLocal ? surface?.foregroundDirectory ?? pwd : pwd }
+
     /// Whether typing a shell command here reaches a shell: not in an editor tab, nor while a
     /// full-screen program (alternate screen: vim, htop, Claude Code) runs.
     var acceptsShellCommands: Bool {
@@ -250,7 +254,8 @@ final class SessionViewController: NSViewController {
     private func startLocalTerminal() {
         // remoteCommandOverride is the editor command for local editor tabs. A local shell
         // opened "here" is just the login shell started in that directory.
-        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride, environment: AgentService.shared.environment,
+        guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride,
+                                                        environment: AgentService.shared.environment(tab: id.uuidString.lowercased()),
                                                         workingDirectory: startDirectory) else {
             showBar(message: "无法创建终端")
             return

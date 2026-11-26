@@ -17,10 +17,11 @@ final class AgentService {
     /// Hosts approved for this run ("本次运行期间对此主机都允许").
     private var approvedHosts = Set<String>()
 
-    /// Variables for a local terminal; empty when disabled or not running.
-    var environment: [String: String] {
+    /// Variables for a local terminal; empty when disabled or not running. `tab`: which
+    /// terminal (a tab's UUID, or "dock") for where_am_i (§14.2).
+    func environment(tab: String) -> [String: String] {
         guard let s = server, AppContext.shared.settings.preferences.agentEnabled else { return [:] }
-        return [AgentWire.socketVariable: s.path, AgentWire.tokenVariable: token]
+        return [AgentWire.socketVariable: s.path, AgentWire.tokenVariable: token, AgentWire.tabVariable: tab]
     }
 
     /// One socket per app process (`agent-<pid>.sock`), so two carTerm instances never take
@@ -46,7 +47,7 @@ final class AgentService {
             #if DEBUG
             // Self-tests drive `CarTerm --mcp` from a script instead of a local tab.
             if let f = UserDefaults.standard.string(forKey: "selfTestAgentEnvFile") {
-                try? JSONSerialization.data(withJSONObject: environment).write(to: URL(fileURLWithPath: f))
+                try? JSONSerialization.data(withJSONObject: environment(tab: "selftest")).write(to: URL(fileURLWithPath: f))
             }
             #endif
         } catch {
@@ -76,6 +77,7 @@ final class AgentService {
             case "open_file": return try await openFile(a)
             case "show_in_files": return try await showInFiles(a)
             case "list_tabs": return .init(ok: true, text: listTabs())
+            case "where_am_i": return .init(ok: true, text: whereAmI(a["tab"]?.string))
             case "select_tab": return try selectTab(a)
             default: return .error("Unknown tool \(tool)")
             }
@@ -380,6 +382,37 @@ final class AgentService {
             }
         }
         return out.isEmpty ? "No tabs open." : "id\twindow\thost\ttitle\n" + out.joined(separator: "\n")
+    }
+
+    /// The terminal the asking program runs in, by its CARTERM_TAB_ID (§14.2).
+    private func whereAmI(_ tab: String?) -> String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        var lines = ["Inside carTerm \(version) (process \(getpid()), \(Bundle.main.bundlePath))."]
+        guard let d = NSApp.delegate as? AppDelegate else { return lines.joined(separator: "\n") }
+        // The frontmost carTerm window (key/main are nil while carTerm is not the active app).
+        let front = NSApp.orderedWindows.lazy.compactMap { $0.windowController as? MainWindowController }.first
+        func describe(_ s: SessionViewController) -> String {
+            "tab \"\(s.tabTitle)\" (id \(s.id.uuidString.prefix(8)), \(s.isLocal ? "a terminal on this Mac" : "host \(s.displayName)"))"
+        }
+        if tab == "dock" {
+            lines.append("You run in the bottom panel's local shell (本地 Shell), a terminal on this Mac.")
+        } else if let tab, let (wi, w, s) = d.windowControllers.enumerated().lazy.compactMap({ wi, w in
+            w.sessionControllers.first { $0.id.uuidString.lowercased() == tab.lowercased() }.map { (wi, w, $0) }
+        }).first {
+            let active = w.activeSession === s
+            lines.append("You run in \(describe(s)), window \(wi + 1)\(active ? ", the window's active tab" : ", not the active tab").")
+            if let p = s.currentDirectory { lines.append("That terminal's current directory: \(p)") }
+        } else if let tab {
+            lines.append("You were started from a carTerm terminal (id \(tab.prefix(8))) that is no longer open; carTerm's tools still work.")
+        } else {
+            lines.append("You were started from a carTerm terminal, but it does not say which one (an older carTerm, or the variable was removed).")
+        }
+        if let f = front, let s = f.activeSession {
+            let wi = (d.windowControllers.firstIndex { $0 === f } ?? 0) + 1
+            lines.append("The user is looking at \(describe(s)) in window \(wi)\(NSApp.isActive ? "" : " (carTerm is not the frontmost app right now)").")
+        }
+        lines.append("carTerm's tools work from here. Shell commands you run yourself execute on this Mac; for remote hosts use run_command.")
+        return lines.joined(separator: "\n")
     }
 
     private func selectTab(_ a: JSONValue) throws -> AgentWire.Reply {

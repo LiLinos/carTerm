@@ -149,3 +149,40 @@ import Testing
         #expect(r.timedOut && Date().timeIntervalSince(start) < 5)
     }
 }
+
+@Suite struct WhereAmITests {
+    @Test func listedAndOutsideAnsweredWithoutTheApp() throws {
+        #expect(AgentTools.names.contains("where_am_i"))
+        let r = MCPStdio.whereAmI(environment: [:])
+        #expect(r.ok && r.text.hasPrefix("Not inside carTerm"))
+        // Started in carTerm, but that carTerm has quit.
+        let gone = MCPStdio.whereAmI(environment: [AgentWire.socketVariable: "/nonexistent/agent-1.sock", AgentWire.tokenVariable: "t"])
+        #expect(gone.ok && gone.text.contains("no longer reachable"))
+    }
+
+    @Test func instructionsSayWhereTheServerStarted() throws {
+        let inside = MCPServer(version: "1", instructions: AgentTools.instructions) { _, _ in .init(ok: true, text: "") }
+        let outside = MCPServer(version: "1", instructions: AgentTools.outsideInstructions) { _, _ in .init(ok: true, text: "") }
+        let req = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#
+        let a = try #require(JSONValue.parse(inside.handle(req) ?? ""))["result"]?["instructions"]?.string
+        let b = try #require(JSONValue.parse(outside.handle(req) ?? ""))["result"]?["instructions"]?.string
+        #expect(a?.contains("call where_am_i") == true)
+        #expect(b?.contains("not started from a carTerm terminal tab") == true)
+    }
+
+    /// The tab variable travels with the request to the app.
+    @Test func tabTravelsToTheApp() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cta-w\(UUID().uuidString.prefix(6))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("a.sock").path
+        let server = AgentSocketServer(path: path, token: "k") { tool, args in
+            .init(ok: true, text: "\(tool) tab=\(args["tab"]?.string ?? "-")")
+        }
+        try server.start()
+        defer { server.stop() }
+        let env = [AgentWire.socketVariable: path, AgentWire.tokenVariable: "k", AgentWire.tabVariable: "abc-123"]
+        let r = await withCheckedContinuation { c in Thread { c.resume(returning: MCPStdio.whereAmI(environment: env)) }.start() }
+        #expect(r.text == "where_am_i tab=abc-123")
+    }
+}

@@ -38,6 +38,8 @@ public enum AgentTools {
                      "read_only": bool("Default true.")], required: ["host", "path"])),
         tool("show_in_files", "Show a directory or file in carTerm's file panel (selects the host's tab, opens the directory, highlights the file).",
              schema(["host": hostArg, "path": pathArg], required: ["host", "path"])),
+        tool("where_am_i", "Where this agent itself runs: inside a carTerm terminal (which tab, its working directory, carTerm's version, and which tab the user is looking at) or outside carTerm (then carTerm's tools cannot act). Call it instead of assuming, e.g. before telling the user whether carTerm's tools are available here; the answer can change when the user restarts you in another terminal.",
+             schema([:], required: [])),
         tool("list_tabs", "List carTerm's tabs: id, window, title, host, which one is active.", schema([:], required: [])),
         tool("select_tab", "Bring a carTerm tab to the front.", schema(["id": str("Tab id from list_tabs.")], required: ["id"])),
     ]
@@ -52,7 +54,16 @@ public enum AgentTools {
         carTerm is the user's SSH terminal. These tools act through its live, already \
         authenticated connections: develop on remote hosts with run_command (builds, tests, git, \
         rg/grep searches) and read_file / edit_file / write_file for code. When work is done, use \
-        open_file, open_terminal or show_in_files to show the result in carTerm.
+        open_file, open_terminal or show_in_files to show the result in carTerm. To know where you \
+        run (which carTerm tab, or not in carTerm at all), call where_am_i rather than relying on \
+        what you saw earlier.
+        """
+
+    /// When `--mcp` was started outside a carTerm terminal (§14.1).
+    public static let outsideInstructions = """
+        This agent was not started from a carTerm terminal tab (\(AgentWire.socketVariable) is not \
+        set), so carTerm's tools cannot act from here; where_am_i explains. To use them, the user \
+        starts the agent in a local tab of carTerm.
         """
 }
 
@@ -63,10 +74,12 @@ public final class MCPServer {
 
     public static let supportedVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
     private let version: String
+    private let instructions: String
     private let call: Call
 
-    public init(version: String, call: @escaping Call) {
+    public init(version: String, instructions: String = AgentTools.instructions, call: @escaping Call) {
         self.version = version
+        self.instructions = instructions
         self.call = call
     }
 
@@ -86,7 +99,7 @@ public final class MCPServer {
                 "protocolVersion": .string(v),
                 "capabilities": ["tools": [:]],
                 "serverInfo": ["name": "carterm", "version": .string(version)],
-                "instructions": .string(AgentTools.instructions),
+                "instructions": .string(instructions),
             ]).line
         case "ping":
             return Self.result(id: id, [:]).line
@@ -122,7 +135,8 @@ public final class MCPServer {
 /// through the socket named in the environment of a carTerm local terminal (§14.1).
 public enum MCPStdio {
     public static func run(version: String, environment: [String: String] = ProcessInfo.processInfo.environment) {
-        let server = MCPServer(version: version) { tool, args in
+        let inside = environment[AgentWire.socketVariable] != nil && environment[AgentWire.tokenVariable] != nil
+        let server = MCPServer(version: version, instructions: inside ? AgentTools.instructions : AgentTools.outsideInstructions) { tool, args in
             forward(tool, args, environment: environment)
         }
         while let line = readLine(strippingNewline: true) {
@@ -132,6 +146,7 @@ public enum MCPStdio {
     }
 
     static func forward(_ tool: String, _ args: JSONValue, environment: [String: String]) -> AgentWire.Reply {
+        if tool == "where_am_i" { return whereAmI(environment: environment) }
         guard let path = environment[AgentWire.socketVariable], let token = environment[AgentWire.tokenVariable] else {
             return .error("carTerm's tools work only for programs started in a carTerm local terminal tab "
                 + "(\(AgentWire.socketVariable) is not set). Start the agent from a local tab in carTerm.")
@@ -142,6 +157,27 @@ public enum MCPStdio {
             return JSONValue.parse(reply).flatMap(AgentWire.Reply.init) ?? .error("carTerm sent an unreadable reply")
         } catch {
             return .error("Cannot reach carTerm (\(error)). Is it still running?")
+        }
+    }
+
+    /// Answered here when the environment says "not in carTerm" or the app is gone; the app
+    /// answers the rest (which tab, directory…).
+    static func whereAmI(environment: [String: String]) -> AgentWire.Reply {
+        guard let path = environment[AgentWire.socketVariable], let token = environment[AgentWire.tokenVariable] else {
+            return .init(ok: true, text: "Not inside carTerm: this agent was not started from a carTerm terminal tab "
+                + "(\(AgentWire.socketVariable) is not set), so carTerm's tools cannot act from here. "
+                + "Shell commands you run execute in whatever terminal started you. To use carTerm's tools, "
+                + "the user starts you from a local tab in carTerm.")
+        }
+        var args: [String: JSONValue] = [:]
+        if let tab = environment[AgentWire.tabVariable] { args["tab"] = .string(tab) }
+        do {
+            let reply = try AgentSocket.send(path: path, line: AgentWire.request(token: token, tool: "where_am_i", args: .object(args)).line,
+                                             timeout: 10)
+            return JSONValue.parse(reply).flatMap(AgentWire.Reply.init) ?? .error("carTerm sent an unreadable reply")
+        } catch {
+            return .init(ok: true, text: "Started from a carTerm terminal, but that carTerm is no longer reachable "
+                + "(\(error)); it may have quit. carTerm's tools cannot act until you run in a tab of a running carTerm.")
         }
     }
 }

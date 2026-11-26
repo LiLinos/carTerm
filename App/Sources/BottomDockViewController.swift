@@ -270,7 +270,7 @@ final class LocalShellView: SolidView {
     #endif
 
     private func start() {
-        guard let s = TerminalEngine.shared.makeSurface(command: nil, environment: AgentService.shared.environment) else { return }
+        guard let s = TerminalEngine.shared.makeSurface(command: nil, environment: AgentService.shared.environment(tab: "dock")) else { return }
         surface = s
         exited.isHidden = true
         let tv = s.view

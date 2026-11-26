@@ -2,6 +2,11 @@
 
 每个版本的变化；还没发布的改动先记在“未发布”一节，发版时改成版本号。发版时，GitHub Release 页面上的“更新内容”就取自这里对应版本的一节（`Scripts/dist/release-notes.sh`）。
 
+## 未发布
+
+### 新功能
+- carTerm 的 MCP 新增 `where_am_i`：AI（如 Claude Code）可以问 carTerm 自己运行在哪个标签、当前目录在哪、你此刻看着哪个标签；不在 carTerm 里运行时也会明确告诉它，避免它误判自己能不能用 carTerm 的工具。
+
 ## 0.2.0（2026-11-26）
 
 这一版主要改进文件面板。
