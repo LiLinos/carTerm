@@ -2070,4 +2070,84 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest filesBatchA -selfTestRoot <dir> [-selfTestRemote <alias>]`: path segments,
+    /// sorting and copy formats (§6.4). Restores the clipboard; quits after.
+    func selfTestFilesBatchA() async {
+        func log(_ s: String) { appLog.info("SELFTEST batchA: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let root = UserDefaults.standard.string(forKey: "selfTestRoot") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 700, width: 1100, height: 700), display: true)
+        w.level = .floating
+        let fm = FileManager.default
+        let clip = NSPasteboard.general.string(forType: .string)
+        try? fm.createDirectory(atPath: root + "/deep/er/still", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: root + "/c-dir", withIntermediateDirectories: true)
+        fm.createFile(atPath: root + "/c-dir/inside.txt", contents: Data())
+        let now = Date()
+        for (n, size, age) in [("a.txt", 10, 3000.0), ("b.txt", 1000, 10.0), ("z.txt", 500, 600.0)] {
+            fm.createFile(atPath: root + "/" + n, contents: Data(repeating: 65, count: size))
+            try? fm.setAttributes([.modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: root + "/" + n)
+        }
+        let f = filesForTests
+        if f.view.isHidden { toggleFilesPanel(nil) }
+        f.setFollowForTests(false)
+        let a = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        f.navigate(to: root + "/deep/er/still")
+        try? await Task.sleep(for: .seconds(1))
+        let titles = f.crumbTitlesForTests
+        log("1 crumbs (outside home): last3=\(titles.suffix(3)) first=\(titles.first ?? "-") count=\(titles.count)")
+        f.clickCrumbForTests(f.crumbPathsForTests.count - 3)       // up two levels to "deep"
+        try? await Task.sleep(for: .seconds(1))
+        log("2 clicked 'deep': dir=\((f.currentDirForTests ?? "-").replacingOccurrences(of: root, with: "<root>")) selected=\(f.selectedPathsForTests.map { ($0 as NSString).lastPathComponent })")
+        f.navigate(to: NSHomeDirectory() + "/Documents")
+        try? await Task.sleep(for: .seconds(1))
+        log("3 crumbs (inside home): \(f.crumbTitlesForTests)")
+        f.beginPathEditing()
+        let editing = f.pathEditingForTests
+        f.enterPathForTests(root)
+        try? await Task.sleep(for: .seconds(1))
+        log("4 editing: began=\(editing) afterReturn=\(f.pathEditingForTests) dir=\((f.currentDirForTests ?? "-").replacingOccurrences(of: root, with: "<root>"))")
+
+        // Sorting, with c-dir expanded.
+        f.expandForTests(root + "/c-dir")
+        try? await Task.sleep(for: .seconds(1))
+        func order() -> [String] { f.rootNamesForTests }
+        f.setSortForTests(FileSort(key: .modified, ascending: false))
+        let byTime = order()
+        f.setSortForTests(FileSort(key: .size, ascending: false))
+        let bySize = order()
+        f.setSortForTests(FileSort(key: .name, ascending: true))
+        log("5 sort: modified↓=\(byTime) size↓=\(bySize) name↑=\(order()) c-dir expanded=\(f.isExpandedForTests(root + "/c-dir"))")
+        // A screenshot moment: segments and the tree.
+        log("6 screenshot")
+        try? await Task.sleep(for: .seconds(3))
+
+        // Copy formats.
+        f.selectForTests(root + "/b.txt")
+        f.copyNameForTests()
+        log("7 copy name: \(NSPasteboard.general.string(forType: .string) ?? "-")")
+        if let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name) {
+            let r = centerForTests.openTab(t)
+            for _ in 0..<100 where f.isLocalForTests || f.service?.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+            f.setFollowForTests(false)
+            f.navigate(to: "/usr/share")
+            try? await Task.sleep(for: .seconds(2))
+            log("8 remote crumbs: \(f.crumbTitlesForTests)")
+            f.selectForTests("/usr/share/doc")
+            f.copyScpForTests()
+            log("9 copy scp: \(NSPasteboard.general.string(forType: .string) ?? "-")")
+            centerForTests.closeTab(r.id)
+        }
+        NSPasteboard.general.clearContents()
+        if let clip { NSPasteboard.general.setString(clip, forType: .string) }
+        f.setSortForTests(FileSort())
+        centerForTests.closeTab(a.id)
+        try? fm.removeItem(atPath: root)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

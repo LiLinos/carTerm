@@ -110,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainer() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "filesBatchA" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchA() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "openRules" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestOpenRules() } }

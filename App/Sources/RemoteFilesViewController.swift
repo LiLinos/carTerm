@@ -1,6 +1,7 @@
 import AppKit
 import SessionCore
 import SFTPKit
+import SSHControl
 import TerminalEngine
 import UniformTypeIdentifiers
 
@@ -58,6 +59,13 @@ final class RemoteFilesViewController: NSViewController {
 
     private let outline = KeyOutlineView()
     private let pathField = NSTextField()
+    /// The path as clickable segments (§6.4); the text field shows while editing.
+    private let crumbs = NSPathControl()
+    /// The path each segment of `crumbs` opens.
+    private var crumbPaths: [String] = []
+    /// Sort order of the tree (§6.4), global.
+    private(set) var sort = FileSort.load()
+    private var sortButton: NSButton!
     /// Filters the loaded tree by name (§13 面板查找); empty = everything.
     private let filterField = NSSearchField()
     private var filterMatcher: ((String) -> Bool)?
@@ -134,6 +142,7 @@ final class RemoteFilesViewController: NSViewController {
             return b
         }
         followButton = PanelHeader.iconButton("link", "跟随终端目录", target: self, action: #selector(toggleFollow))
+        sortButton = PanelHeader.iconButton("arrow.up.arrow.down", "排序", target: self, action: #selector(showSortMenu(_:)))
         backButton = PanelHeader.iconButton("chevron.left", "后退（⌘[）", target: self, action: #selector(goBack))
         forwardButton = PanelHeader.iconButton("chevron.right", "前进（⌘]）", target: self, action: #selector(goForward))
         hiddenButton = PanelHeader.iconButton("eye", "显示隐藏文件（⇧⌘.）", target: self, action: #selector(toggleHiddenFiles(_:)))
@@ -149,6 +158,7 @@ final class RemoteFilesViewController: NSViewController {
             button("arrow.up", "上级目录（⌫）", #selector(goUp)),
             button("house", "主目录", #selector(goHome)),
             button("arrow.clockwise", "刷新（F5）", #selector(refresh)),
+            sortButton,
             button("folder.badge.plus", "新建文件夹", #selector(newFolder)),
             { uploadButton = button("arrow.up.doc", "上传…", #selector(uploadChoose)); return uploadButton }(),
             { downloadButton = button("arrow.down.doc", "下载选中项", #selector(downloadToDownloads)); return downloadButton }(),
@@ -158,6 +168,7 @@ final class RemoteFilesViewController: NSViewController {
         // Overflow order when the panel is narrow (§13 面板布局): the rest is in the context
         // menu or on a shortcut.
         // buttons: bookmark, up, home, refresh, new folder, upload, download.
+        header.setPriority(2, for: sortButton)
         for (b, p) in [(zoomButton!, 9), (followButton!, 8), (backButton!, 7), (buttons[1], 7), (forwardButton!, 6), (buttons[3], 6), (buttons[2], 5),
                        (hiddenButton!, 4), (bookmarkButton!, 3), (buttons[4], 2), (uploadButton!, 1), (downloadButton!, 1)] {
             header.setPriority(p, for: b)
@@ -172,6 +183,16 @@ final class RemoteFilesViewController: NSViewController {
         pathField.isBordered = false
         pathField.drawsBackground = true
         pathField.focusRingType = .none
+        pathField.delegate = self
+        pathField.isHidden = true
+        crumbs.pathStyle = .standard
+        crumbs.font = Fonts.mono
+        crumbs.controlSize = .small
+        crumbs.backgroundColor = .clear
+        crumbs.focusRingType = .none
+        crumbs.target = self
+        crumbs.action = #selector(crumbClicked)
+        crumbs.doubleAction = #selector(beginPathEditing)
 
         filterField.placeholderString = "过滤（⌘F，支持 * ?）"
         filterField.controlSize = .small
@@ -222,7 +243,7 @@ final class RemoteFilesViewController: NSViewController {
         status.maximumNumberOfLines = 4
 
         let pathSep = SeparatorLine(vertical: false)
-        for sub in [header, pathField, filterField, pathSep, scroll, status] as [NSView] {
+        for sub in [header, pathField, crumbs, filterField, pathSep, scroll, status] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -233,6 +254,9 @@ final class RemoteFilesViewController: NSViewController {
             pathField.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
             pathField.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
             pathField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+            crumbs.leadingAnchor.constraint(equalTo: pathField.leadingAnchor, constant: -2),
+            crumbs.trailingAnchor.constraint(equalTo: pathField.trailingAnchor),
+            crumbs.centerYAnchor.constraint(equalTo: pathField.centerYAnchor),
             filterField.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 4),
             filterField.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 6),
             filterField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6),
@@ -281,6 +305,7 @@ final class RemoteFilesViewController: NSViewController {
         hiddenButton.toolTip = showHidden ? "隐藏文件：显示（⇧⌘.）" : "隐藏文件：不显示（⇧⌘.）"
         pathField.backgroundColor = p.panel
         pathField.textColor = p.text
+        updateCrumbs()
         status.textColor = p.secondaryText
         outline.reloadData()
     }
@@ -288,6 +313,7 @@ final class RemoteFilesViewController: NSViewController {
     /// The name column takes whatever the fixed columns leave.
     override func viewDidLayout() {
         super.viewDidLayout()
+        updateCrumbs()
         guard let clip = outline.enclosingScrollView?.contentView, outline.tableColumns.count > 1 else { return }
         // Narrow panel: drop the date column so names stay readable (needs ~150 pt).
         let mtime = outline.tableColumns.first { $0.identifier.rawValue == "mtime" }
@@ -364,7 +390,7 @@ final class RemoteFilesViewController: NSViewController {
         followWork?.cancel()
         pendingFollow = nil
         currentDir = st.currentDir
-        pathField.stringValue = st.currentDir
+        setPathText(st.currentDir)
         pathField.toolTip = nil
         roots = st.roots
         rootsDir = st.rootsDir
@@ -402,6 +428,7 @@ final class RemoteFilesViewController: NSViewController {
         buttons.forEach { $0.isEnabled = ready }
         updateHistoryButtons()
         pathField.isEnabled = ready
+        crumbs.isEnabled = ready
         switch state {
         case .idle: status.stringValue = service == nil ? "打开一个会话后显示文件" : "等待连接…"
         case .connecting: status.stringValue = "正在打开 SFTP…"
@@ -442,8 +469,7 @@ final class RemoteFilesViewController: NSViewController {
             filterExpanded = []
         }
         currentDir = dir
-        pathField.stringValue = dir
-        pathField.toolTip = nil
+        setPathText(dir)
         loadTask?.cancel()
         appLog.debug("navigate start \(dir, privacy: .public)")
         loadTask = Task { [weak self] in
@@ -473,17 +499,13 @@ final class RemoteFilesViewController: NSViewController {
                 self.updateHistoryButtons()
                 if quiet, let previous {
                     self.currentDir = previous
-                    self.pathField.stringValue = previous
-                    self.pathField.toolTip = "无法跟随到 \(dir)：\(error)"
-                    self.pathField.textColor = .systemOrange
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                        MainActor.assumeIsolated { self.pathField.textColor = Palette.current.text }
-                    }
+                    self.setPathText(previous)
+                    self.setPathText(previous, warning: "无法跟随到 \(dir)：\(error)")
                 } else {
                     // The list still shows the previous directory: so does the path bar.
                     if let previous, previous != dir, self.currentDir == dir {
                         self.currentDir = previous
-                        self.pathField.stringValue = previous
+                        self.setPathText(previous)
                     }
                     self.showError("无法打开 \(dir)", error)
                 }
@@ -526,11 +548,7 @@ final class RemoteFilesViewController: NSViewController {
         let nodes = entries.map { RemoteNode(path: RemotePath.join(dir, $0.filename), name: $0.filename, attrs: $0.attributes, parent: parent) }
         // Resolve symlinks so links to directories can be opened (few per listing).
         for n in nodes where n.attrs.isSymlink { n.linkTarget = try? await c.stat(n.path) }
-        return nodes
-            .sorted { a, b in
-                if a.isDirectory != b.isDirectory { return a.isDirectory }
-                return a.name.localizedStandardCompare(b.name) == .orderedAscending
-            }
+        return sorted(nodes)
     }
 
     /// Re-lists `dir` wherever it is shown (the root level or a loaded node) after a file
@@ -882,11 +900,203 @@ final class RemoteFilesViewController: NSViewController {
         guard !p.isEmpty else { return }
         if p == "~" || p.hasPrefix("~/"), let home = backend?.home { p = home + p.dropFirst(1) }
         if p.count > 1, p.hasSuffix("/") { p.removeLast() }
+        endPathEditing(restore: false)
         Task {
             if let a = try? await backend?.stat(p), !a.isDirectory {
                 navigate(to: RemotePath.parent(p), select: p)
             } else {
                 navigate(to: p)
+            }
+        }
+    }
+
+    // MARK: Path bar (§6.4)
+
+    /// Shows `path` in the path bar; `warning` (a follow that failed) colours it orange for
+    /// a few seconds and explains in the tooltip.
+    private func setPathText(_ path: String, warning: String? = nil) {
+        pathField.stringValue = path
+        pathField.toolTip = warning
+        crumbs.toolTip = warning ?? path
+        updateCrumbs(warning: warning != nil)
+        guard warning != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            MainActor.assumeIsolated { self?.updateCrumbs(warning: false) }
+        }
+    }
+
+    private var crumbWarning = false
+    /// Paths of the segments hidden behind "…" (shown as a menu).
+    private var hiddenCrumbs: [(title: String, path: String)] = []
+
+    private func updateCrumbs(warning: Bool? = nil) {
+        if let warning { crumbWarning = warning }
+        let path = currentDir ?? pathField.stringValue
+        let (titles, paths) = Self.crumbs(for: path, home: backend?.home)
+        // Whole names: the first segment and as many of the last as fit, "…" between.
+        let width = max(60, crumbs.bounds.width - 8)
+        let font = Fonts.mono
+        func w(_ t: String) -> CGFloat { (t as NSString).size(withAttributes: [.font: font]).width + 22 }
+        let keep = Self.fit(titles.map(w), width: width, ellipsis: w("…"))
+        var shownTitles: [String] = [], shownPaths: [String] = []
+        hiddenCrumbs = []
+        for i in titles.indices {
+            if keep.contains(i) { shownTitles.append(titles[i]); shownPaths.append(paths[i]) }
+            else {
+                if hiddenCrumbs.isEmpty { shownTitles.append("…"); shownPaths.append("") }
+                hiddenCrumbs.append((titles[i], paths[i]))
+            }
+        }
+        crumbPaths = shownPaths
+        let colour = crumbWarning ? NSColor.systemOrange : Palette.current.text
+        crumbs.pathItems = shownTitles.map { t in
+            let item = NSPathControlItem()
+            item.attributedTitle = NSAttributedString(string: t, attributes: [.font: font, .foregroundColor: colour])
+            return item
+        }
+    }
+
+    /// Indexes of segments to show whole: the first, then from the last backwards while the
+    /// widths (plus an ellipsis when something is left out) fit.
+    static func fit(_ widths: [CGFloat], width: CGFloat, ellipsis: CGFloat) -> Set<Int> {
+        guard !widths.isEmpty else { return [] }
+        if widths.reduce(0, +) <= width { return Set(widths.indices) }
+        var keep: Set<Int> = [0, widths.count - 1]
+        var used = widths[0] + (widths.count > 1 ? widths[widths.count - 1] : 0) + ellipsis
+        var i = widths.count - 2
+        while i > 0, used + widths[i] <= width { keep.insert(i); used += widths[i]; i -= 1 }
+        return keep
+    }
+
+    /// Segments of `path` and the directory each opens: `~` first inside home, else `/`.
+    static func crumbs(for path: String, home: String?) -> (titles: [String], paths: [String]) {
+        guard path.hasPrefix("/") else { return ([path], [path]) }
+        var titles: [String], paths: [String], rest: Substring
+        if let home, home != "/", path == home || path.hasPrefix(home + "/") {
+            titles = ["~"]; paths = [home]; rest = path.dropFirst(home.count)
+        } else {
+            titles = ["/"]; paths = ["/"]; rest = Substring(path)
+        }
+        var cur = paths[0]
+        for part in rest.split(separator: "/") {
+            cur = cur == "/" ? "/" + part : cur + "/" + part
+            titles.append(String(part)); paths.append(cur)
+        }
+        return (titles, paths)
+    }
+
+    @objc private func crumbClicked() {
+        guard let item = crumbs.clickedPathItem, let i = crumbs.pathItems.firstIndex(of: item), crumbPaths.indices.contains(i) else {
+            beginPathEditing(); return
+        }
+        if crumbPaths[i].isEmpty { showHiddenCrumbs(); return }
+        openCrumb(i)
+    }
+
+    /// "…": the levels it stands for, as a menu.
+    private func showHiddenCrumbs() {
+        let menu = NSMenu()
+        for (t, p) in hiddenCrumbs {
+            let item = menu.addItem(withTitle: t, action: #selector(hiddenCrumbChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = p
+            item.toolTip = p
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: crumbs.bounds.height + 2), in: crumbs)
+    }
+
+    @objc private func hiddenCrumbChosen(_ item: NSMenuItem) {
+        guard let p = item.representedObject as? String, let cur = currentDir else { return }
+        let rest = cur.dropFirst(p == "/" ? 1 : p.count + 1).split(separator: "/").first.map(String.init)
+        navigate(to: p, select: rest.map { RemotePath.join(p, $0) })
+    }
+
+    /// Opens segment `i`; going up selects the folder on the way back down, as ⌫ does.
+    private func openCrumb(_ i: Int) {
+        let target = crumbPaths[i]
+        guard !target.isEmpty else { showHiddenCrumbs(); return }
+        guard target != currentDir else { beginPathEditing(); return }
+        let next = crumbPaths.indices.contains(i + 1) && !crumbPaths[i + 1].isEmpty ? crumbPaths[i + 1] : nil
+        navigate(to: target, select: next)
+    }
+
+    /// The text field in place of the segments (⌘L, a click on empty space, "/" or "~").
+    @objc func beginPathEditing() {
+        guard isReady else { return }
+        crumbs.isHidden = true
+        pathField.isHidden = false
+        view.window?.makeFirstResponder(pathField)
+        pathField.currentEditor()?.selectAll(nil)
+    }
+
+    private func endPathEditing(restore: Bool) {
+        guard !pathField.isHidden else { return }
+        if restore, let d = currentDir { pathField.stringValue = d }
+        pathField.isHidden = true
+        crumbs.isHidden = false
+        if view.window?.firstResponder === pathField.currentEditor() { view.window?.makeFirstResponder(outline) }
+    }
+
+    // MARK: Sorting (§6.4)
+
+    @objc private func showSortMenu(_ sender: NSButton) {
+        let menu = NSMenu()
+        for (key, title) in [(FileSort.Key.name, "名称"), (.modified, "修改时间"), (.size, "大小")] {
+            let item = menu.addItem(withTitle: title, action: #selector(sortKeyChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = key.rawValue
+            item.state = sort.key == key ? .on : .off
+        }
+        menu.addItem(.separator())
+        for (asc, title) in [(true, "升序"), (false, "降序")] {
+            let item = menu.addItem(withTitle: title, action: #selector(sortOrderChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = asc ? 1 : 0
+            item.state = sort.ascending == asc ? .on : .off
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func sortKeyChosen(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String, let key = FileSort.Key(rawValue: raw) else { return }
+        // Newest and largest first are what one usually wants from those orders.
+        setSort(FileSort(key: key, ascending: key == .name))
+    }
+
+    @objc private func sortOrderChosen(_ item: NSMenuItem) {
+        setSort(FileSort(key: sort.key, ascending: item.tag == 1))
+    }
+
+    /// Re-sorts the loaded tree in place: same nodes, so expansion and selection stay.
+    private func setSort(_ s: FileSort) {
+        guard s != sort else { return }
+        sort = s
+        s.save()
+        let expanded = expandedNodes()
+        let selected = outline.selectedRowIndexes.compactMap { outline.item(atRow: $0) as? RemoteNode }
+        func resort(_ nodes: [RemoteNode]) -> [RemoteNode] {
+            for n in nodes { if let kids = n.children { n.children = resort(kids) } }
+            return sorted(nodes)
+        }
+        roots = roots.filter(\.isParentLink) + resort(roots.filter { !$0.isParentLink })
+        outline.reloadData()
+        restoreExpansion(expanded)
+        outline.selectRowIndexes(IndexSet(selected.map { outline.row(forItem: $0) }.filter { $0 >= 0 }), byExtendingSelection: false)
+    }
+
+    /// Folders first, then the chosen order (names break ties).
+    private func sorted(_ nodes: [RemoteNode]) -> [RemoteNode] {
+        nodes.sorted { a, b in
+            if a.isDirectory != b.isDirectory { return a.isDirectory }
+            let byName = a.name.localizedStandardCompare(b.name) == .orderedAscending
+            switch sort.key {
+            case .name: return sort.ascending ? byName : !byName && a.name != b.name
+            case .modified:
+                let x = a.attrs.mtime ?? 0, y = b.attrs.mtime ?? 0
+                return x == y ? byName : (sort.ascending ? x < y : x > y)
+            case .size:
+                let x = a.isDirectory ? 0 : a.attrs.size ?? 0, y = b.isDirectory ? 0 : b.attrs.size ?? 0
+                return x == y ? byName : (sort.ascending ? x < y : x > y)
             }
         }
     }
@@ -935,6 +1145,13 @@ final class RemoteFilesViewController: NSViewController {
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
+    var crumbTitlesForTests: [String] { crumbs.pathItems.map(\.title) }
+    var crumbPathsForTests: [String] { crumbPaths }
+    var pathEditingForTests: Bool { !pathField.isHidden }
+    func clickCrumbForTests(_ i: Int) { if crumbPaths.indices.contains(i) { openCrumb(i) } }
+    func setSortForTests(_ s: FileSort) { setSort(s) }
+    func copyNameForTests() { copyName() }
+    func copyScpForTests() { copyScpAddress() }
     func downloadToDownloadsForTests() { downloadToDownloads() }
     var expandedPathsForTests: [String] { expandedNodes().map(\.path) }
     var scrollYForTests: CGFloat { outline.enclosingScrollView?.contentView.bounds.origin.y ?? 0 }
@@ -1118,6 +1335,9 @@ final class RemoteFilesViewController: NSViewController {
         case 120: // F2: rename
             renameSelected()
             return true
+        case 37 where cmd: // Cmd+L: type a path
+            beginPathEditing()
+            return true
         case 33 where cmd: // Cmd+[: back
             goBack()
             return true
@@ -1133,6 +1353,13 @@ final class RemoteFilesViewController: NSViewController {
             return true
         default:
             break
+        }
+        // "/" and "~" start typing a path; other printable characters filter.
+        if e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let ch = e.characters, ch == "/" || ch == "~" {
+            beginPathEditing()
+            pathField.stringValue = ch
+            pathField.currentEditor()?.selectedRange = NSRange(location: 1, length: 0)
+            return true
         }
         // Printable characters start (or extend) the filter, like the sessions panel.
         if e.modifierFlags.intersection([.command, .control, .option]).isEmpty,
@@ -1378,11 +1605,19 @@ final class RemoteFilesViewController: NSViewController {
     }
 
 
-    @objc private func copyPath() {
-        let paths = selectedNodes.map(\.path)
-        guard !paths.isEmpty else { return }
+    @objc private func copyPath() { copyLines(selectedNodes.map(\.path)) }
+    @objc private func copyName() { copyLines(selectedNodes.map(\.name)) }
+
+    /// `alias:path` for scp (SSH hosts only); quoted when the path needs it.
+    @objc private func copyScpAddress() {
+        guard let host = service?.target, !host.isContainer else { return }
+        copyLines(selectedNodes.map { host.value + ":" + SSHCommandLine.shellQuoteIfNeeded($0.path) })
+    }
+
+    private func copyLines(_ lines: [String]) {
+        guard !lines.isEmpty else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(paths.joined(separator: "\n"), forType: .string)
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
     }
 
     @objc private func openTerminalHere() {
@@ -1700,7 +1935,11 @@ extension RemoteFilesViewController: NSMenuDelegate {
             add(on ? "取消收藏" : "加入收藏", #selector(toggleBookmark(_:)))
         }
         menu.addItem(.separator())
-        if !sel.isEmpty { add("拷贝路径", #selector(copyPath)) }
+        if !sel.isEmpty {
+            add("拷贝路径", #selector(copyPath))
+            add("拷贝名称", #selector(copyName))
+            if !isLocal, service?.target.isContainer == false { add("拷贝为 scp 地址（主机:路径）", #selector(copyScpAddress)) }
+        }
         add("在终端中 cd 到此处", #selector(cdHere))
         add("在此处打开新终端", #selector(openTerminalHere))
         if !sel.isEmpty {
@@ -1847,11 +2086,17 @@ extension RemoteFilesViewController: NSSearchFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
+        if (obj.object as? NSTextField) === pathField { endPathEditing(restore: true); return }
         guard let r = renaming, (obj.object as? NSTextField) === r.field else { return }
         finishRename(cancelled: false)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if control === pathField {
+            guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            endPathEditing(restore: true)
+            return true
+        }
         if let r = renaming, control === r.field {
             guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
             r.field.abortEditing()
