@@ -81,6 +81,11 @@ final class PreferencesWindowController: NSWindowController {
     private let lineGutter = NSButton(checkboxWithTitle: "终端左侧显示时间戳与行号", target: nil, action: nil)
     private let stopContainers = NSButton(checkboxWithTitle: "关闭容器的最后一个标签页时，停止由 carTerm 启动的容器", target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: "显示服务器负载（CPU、内存、网速、磁盘）", target: nil, action: nil)
+    /// Files (§6.4): the download folder and the per-suffix open rules.
+    private let downloadPath = NSTextField(labelWithString: "")
+    private let downloadChoose = NSButton(title: "选择…", target: nil, action: nil)
+    private let downloadReset = NSButton(title: "恢复默认", target: nil, action: nil)
+    private let openRulesButton = NSButton(title: "按后缀设置打开方式…", target: nil, action: nil)
     private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
 
     private static let optionChoices: [(String, String)] = [
@@ -139,6 +144,15 @@ final class PreferencesWindowController: NSWindowController {
         for c in [fontPopup, cjkPopup, themePopup, optionPopup, pastePopup, agentConfirm] as [NSControl] { c.target = self; c.action = #selector(changed) }
         agentSetup.target = self; agentSetup.action = #selector(showAgentSetup)
         agentSetup.toolTip = "把 carTerm 添加到 Claude Code、Codex 等 agent"
+        downloadPath.lineBreakMode = .byTruncatingMiddle
+        downloadPath.textColor = .secondaryLabelColor
+        downloadPath.widthAnchor.constraint(lessThanOrEqualToConstant: 280).isActive = true
+        downloadPath.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        downloadChoose.target = self; downloadChoose.action = #selector(chooseDownloadFolder)
+        downloadReset.target = self; downloadReset.action = #selector(resetDownloadFolder)
+        openRulesButton.target = self; openRulesButton.action = #selector(showOpenRules)
+        openRulesButton.toolTip = "例如让 .md 文件双击后用本机的默认应用打开。没有设置的后缀：文本用终端编辑器，图片、PDF 等用本机默认应用。"
+        let downloadRow = NSStackView(views: [NSTextField(labelWithString: "下载到"), downloadPath, downloadChoose, downloadReset])
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
         outputHighlighting.toolTip = "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。"
@@ -160,6 +174,8 @@ final class PreferencesWindowController: NSWindowController {
             [NSGridCell.emptyContentView, confirmClose],
             [NSGridCell.emptyContentView, openLocal],
             [NSTextField(labelWithString: "容器："), stopContainers],
+            [NSTextField(labelWithString: "文件："), downloadRow],
+            [NSGridCell.emptyContentView, openRulesButton],
             [NSTextField(labelWithString: "传输："), separateTransfers],
             [NSTextField(labelWithString: "状态栏："), serverLoad],
             [NSTextField(labelWithString: "编辑器："), editorConveniences],
@@ -204,6 +220,45 @@ final class PreferencesWindowController: NSWindowController {
         agentEnabled.state = p.agentEnabled ? .on : .off
         agentConfirm.selectItem(at: Self.agentConfirmChoices.firstIndex { $0.0 == p.agentConfirm } ?? 0)
         separateTransfers.state = p.separateTransferConnection ? .on : .off
+        updateDownloadRow()
+    }
+
+    private func updateDownloadRow() {
+        let p = AppContext.shared.settings.preferences
+        let shown = AppContext.shared.downloadsDirectory.path
+        downloadPath.stringValue = (shown as NSString).abbreviatingWithTildeInPath
+        downloadPath.toolTip = p.downloadDirectory.map { $0 == shown ? $0 : "\($0)（不存在，暂用“下载”文件夹）" } ?? shown
+        downloadReset.isEnabled = p.downloadDirectory != nil
+    }
+
+    @objc private func chooseDownloadFolder() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "选择"
+        panel.message = "从远程主机下载的文件放在这里"
+        panel.directoryURL = AppContext.shared.downloadsDirectory
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let u = panel.url else { return }
+            var p = AppContext.shared.settings.preferences
+            p.downloadDirectory = u.path
+            AppContext.shared.updatePreferences(p)
+            self?.updateDownloadRow()
+        }
+    }
+
+    @objc private func resetDownloadFolder() {
+        var p = AppContext.shared.settings.preferences
+        p.downloadDirectory = nil
+        AppContext.shared.updatePreferences(p)
+        updateDownloadRow()
+    }
+
+    @objc private func showOpenRules() {
+        guard let window else { return }
+        OpenRulesEditor.present(in: window)
     }
 
     @objc private func sizeFieldChanged() { sizeStepper.doubleValue = sizeField.doubleValue; changed() }
@@ -317,5 +372,172 @@ enum CloseConfirmation {
             done(ok)
         }
         if let window { a.beginSheetModal(for: window, completionHandler: finish) } else { finish(a.runModal()) }
+    }
+}
+
+/// Settings ▸ 文件 ▸ 按后缀设置打开方式 (technical-design.md §6.4): one row per suffix. Saved
+/// on every change.
+@MainActor
+final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    private static var current: OpenRulesEditor?
+    private let sheet: NSWindow
+    private let table = NSTableView()
+    private var rules: [OpenRule]
+    private let removeButton = NSButton(title: "−", target: nil, action: nil)
+
+    static func present(in window: NSWindow) {
+        let e = OpenRulesEditor()
+        current = e
+        window.beginSheet(e.sheet) { _ in current = nil }
+    }
+
+    private override init() {
+        rules = AppContext.shared.settings.preferences.openRules
+        sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320), styleMask: [.titled], backing: .buffered, defer: false)
+        super.init()
+        build()
+    }
+
+    private func build() {
+        for (id, title, width) in [("suffix", "后缀", 120.0), ("action", "打开方式", 300.0)] {
+            let c = NSTableColumn(identifier: .init(id))
+            c.title = title
+            c.width = width
+            table.addTableColumn(c)
+        }
+        table.rowHeight = 26
+        table.dataSource = self
+        table.delegate = self
+        table.usesAlternatingRowBackgroundColors = true
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        let add = NSButton(title: "+", target: self, action: #selector(addRule))
+        removeButton.target = self
+        removeButton.action = #selector(removeRule)
+        for b in [add, removeButton] { b.bezelStyle = .smallSquare; b.widthAnchor.constraint(equalToConstant: 24).isActive = true }
+        let hint = NSTextField(wrappingLabelWithString: "后缀如 md、tar.gz，也可以是完整文件名（如 Makefile），不区分大小写；多条都匹配时取最长的。没有设置的文件：文本用终端编辑器，图片、PDF 等二进制文件用本机默认应用。远程文件用本机应用打开时是下载的副本，修改不会写回服务器。")
+        hint.font = .systemFont(ofSize: 11)
+        hint.textColor = .secondaryLabelColor
+        let done = NSButton(title: "完成", target: self, action: #selector(close))
+        done.keyEquivalent = "\r"
+        let buttons = NSStackView(views: [add, removeButton])
+        buttons.spacing = 0
+        let v = NSView()
+        for sub in [scroll, buttons, hint, done] as [NSView] { sub.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(sub) }
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: v.topAnchor, constant: 16),
+            scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 16),
+            scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16),
+            scroll.heightAnchor.constraint(equalToConstant: 170),
+            buttons.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -1),
+            buttons.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            hint.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 10),
+            hint.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            hint.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            done.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 12),
+            done.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            done.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -14),
+        ])
+        sheet.contentView = v
+        updateRemove()
+    }
+
+    private func save() {
+        var p = AppContext.shared.settings.preferences
+        p.openRules = rules
+        AppContext.shared.updatePreferences(p)
+    }
+
+    private func updateRemove() { removeButton.isEnabled = table.selectedRow >= 0 }
+
+    @objc private func addRule() {
+        rules.append(OpenRule(suffix: "", action: .defaultApp))
+        table.reloadData()
+        let row = rules.count - 1
+        table.selectRowIndexes([row], byExtendingSelection: false)
+        table.editColumn(0, row: row, with: nil, select: true)
+    }
+
+    @objc private func removeRule() {
+        let row = table.selectedRow
+        guard rules.indices.contains(row) else { return }
+        rules.remove(at: row)
+        table.reloadData()
+        save()
+        updateRemove()
+    }
+
+    @objc private func close() {
+        sheet.makeFirstResponder(nil)       // commit an edit in progress
+        rules.removeAll { $0.normalized.isEmpty }
+        save()
+        sheet.sheetParent?.endSheet(sheet)
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rules.count }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { updateRemove() }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let r = rules[row]
+        if tableColumn?.identifier.rawValue == "suffix" {
+            let f = NSTextField(string: r.suffix)
+            f.isBordered = false
+            f.drawsBackground = false
+            f.placeholderString = "如 md"
+            f.delegate = self
+            f.tag = row
+            return f
+        }
+        let popup = NSPopUpButton()
+        popup.controlSize = .small
+        popup.isBordered = false
+        popup.addItem(withTitle: "终端编辑器（新标签页）")
+        popup.addItem(withTitle: "本机默认应用")
+        popup.menu?.addItem(.separator())
+        if case .app(let path) = r.action {
+            popup.addItem(withTitle: FileManager.default.displayName(atPath: path))
+            popup.lastItem?.toolTip = path
+        }
+        popup.addItem(withTitle: "选择应用…")
+        switch r.action {
+        case .editor: popup.selectItem(at: 0)
+        case .defaultApp: popup.selectItem(at: 1)
+        case .app: popup.selectItem(at: 3)
+        }
+        popup.tag = row
+        popup.target = self
+        popup.action = #selector(actionChosen(_:))
+        return popup
+    }
+
+    @objc private func actionChosen(_ popup: NSPopUpButton) {
+        let row = popup.tag
+        guard rules.indices.contains(row) else { return }
+        let i = popup.indexOfSelectedItem
+        if i == 0 { rules[row].action = .editor }
+        else if i == 1 { rules[row].action = .defaultApp }
+        else if popup.titleOfSelectedItem == "选择应用…" {
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.application]
+            panel.directoryURL = URL(fileURLWithPath: "/Applications")
+            panel.prompt = "选择"
+            panel.beginSheetModal(for: sheet) { [weak self] resp in
+                guard let self else { return }
+                if resp == .OK, let u = panel.url { self.rules[row].action = .app(u.path); self.save() }
+                self.table.reloadData(forRowIndexes: [row], columnIndexes: [1])
+            }
+            return
+        }
+        save()
+        table.reloadData(forRowIndexes: [row], columnIndexes: [1])
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let f = obj.object as? NSTextField, rules.indices.contains(f.tag) else { return }
+        rules[f.tag].suffix = f.stringValue.trimmingCharacters(in: .whitespaces)
+        save()
     }
 }

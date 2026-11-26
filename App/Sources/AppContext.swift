@@ -84,13 +84,28 @@ final class AppContext {
 
     func updatePreferences(_ p: AppPreferences) {
         let gutterChanged = p.showLineGutter != settings.preferences.showLineGutter
-        defer { if gutterChanged { NotificationCenter.default.post(name: Self.gutterSettingDidChange, object: nil) } }
+        defer {
+            if gutterChanged { NotificationCenter.default.post(name: Self.gutterSettingDidChange, object: nil) }
+            NotificationCenter.default.post(name: Self.preferencesDidChange, object: nil)
+        }
         settings.preferences = p
         registry.separateTransferConnection = p.separateTransferConnection
         if p.agentEnabled { AgentService.shared.start() } else { AgentService.shared.stop() }
         TerminalEngine.shared.apply(config: terminalConfig(p))
         Palette.update(theme: currentTheme(p))
         applyHighlighting(p)
+    }
+
+    /// Any preference changed (after it was applied).
+    static let preferencesDidChange = Notification.Name("CarTermPreferencesDidChange")
+
+    /// Where downloads go (§6.4): the chosen folder while it exists, else ~/Downloads.
+    var downloadsDirectory: URL {
+        let fallback = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        guard let d = settings.preferences.downloadDirectory else { return fallback }
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: d, isDirectory: &isDir) && isDir.boolValue
+            ? URL(fileURLWithPath: d, isDirectory: true) : fallback
     }
 
     /// The timestamp column was switched on or off (§4.9).

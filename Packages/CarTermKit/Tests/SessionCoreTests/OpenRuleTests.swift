@@ -1,0 +1,41 @@
+import Foundation
+import Testing
+@testable import SessionCore
+
+@Suite struct OpenRuleTests {
+    let rules = [
+        OpenRule(suffix: "md", action: .defaultApp),
+        OpenRule(suffix: ".GZ", action: .editor),
+        OpenRule(suffix: "tar.gz", action: .app("/Applications/Archive Utility.app")),
+        OpenRule(suffix: "Makefile", action: .editor),
+        OpenRule(suffix: "  ", action: .defaultApp),
+    ]
+
+    @Test func matchesBySuffixIgnoringCase() {
+        #expect(OpenRule.match("README.md", in: rules)?.action == .defaultApp)
+        #expect(OpenRule.match("NOTES.MD", in: rules)?.action == .defaultApp)
+        #expect(OpenRule.match("x.gz", in: rules)?.action == .editor)          // ".GZ" normalised
+        #expect(OpenRule.match("Makefile", in: rules)?.action == .editor)      // a whole name
+    }
+
+    @Test func longestSuffixWins() {
+        #expect(OpenRule.match("src.tar.gz", in: rules)?.action == .app("/Applications/Archive Utility.app"))
+    }
+
+    @Test func noPartialWordsAndNoEmptyRules() {
+        #expect(OpenRule.match("readme", in: rules) == nil)      // "md" must follow a dot
+        #expect(OpenRule.match("cmd", in: rules) == nil)
+        #expect(OpenRule.match("a.txt", in: rules) == nil)       // the blank rule matches nothing
+        #expect(OpenRule.match("my.Makefile.bak", in: rules) == nil)
+    }
+
+    @Test func preferencesKeepRulesAndOlderOnesDecode() throws {
+        var p = AppPreferences()
+        p.openRules = rules
+        p.downloadDirectory = "/Volumes/X/dl"
+        let back = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(p))
+        #expect(back.openRules == rules && back.downloadDirectory == "/Volumes/X/dl")
+        let old = try JSONDecoder().decode(AppPreferences.self, from: Data(#"{"fontSize":14}"#.utf8))
+        #expect(old.openRules.isEmpty && old.downloadDirectory == nil && old.fontSize == 14)
+    }
+}

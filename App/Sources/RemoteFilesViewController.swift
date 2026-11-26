@@ -101,6 +101,7 @@ final class RemoteFilesViewController: NSViewController {
     /// Inline rename in progress (§6.4).
     private var renaming: (node: RemoteNode, field: NSTextField)?
     private var activeObserver: NSObjectProtocol?
+    private var prefsObserver: NSObjectProtocol?
     /// Files open in running editor tabs on this panel's host (the window provides them).
     var editedFiles: (() -> [String])?
 
@@ -150,7 +151,7 @@ final class RemoteFilesViewController: NSViewController {
             button("arrow.clockwise", "刷新（F5）", #selector(refresh)),
             button("folder.badge.plus", "新建文件夹", #selector(newFolder)),
             { uploadButton = button("arrow.up.doc", "上传…", #selector(uploadChoose)); return uploadButton }(),
-            { downloadButton = button("arrow.down.doc", "下载选中项到“下载”文件夹", #selector(downloadToDownloads)); return downloadButton }(),
+            { downloadButton = button("arrow.down.doc", "下载选中项", #selector(downloadToDownloads)); return downloadButton }(),
             zoomButton,
         ])
         self.header = header
@@ -256,6 +257,10 @@ final class RemoteFilesViewController: NSViewController {
         }
         applyPalette()
         apply(state: .idle)
+        updateDownloadTooltip()
+        prefsObserver = NotificationCenter.default.addObserver(forName: AppContext.preferencesDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateDownloadTooltip() }
+        }
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchTick() }
         }
@@ -930,6 +935,7 @@ final class RemoteFilesViewController: NSViewController {
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
+    func downloadToDownloadsForTests() { downloadToDownloads() }
     var expandedPathsForTests: [String] { expandedNodes().map(\.path) }
     var scrollYForTests: CGFloat { outline.enclosingScrollView?.contentView.bounds.origin.y ?? 0 }
     func goForwardForTests() { goForward() }
@@ -980,6 +986,15 @@ final class RemoteFilesViewController: NSViewController {
     /// read goes to the editor, which says why.
     private func openByContent(_ node: RemoteNode) {
         guard let c = backend else { return }
+        // The user's rule for this suffix comes first (§6.4).
+        if let rule = OpenRule.match(node.name, in: AppContext.shared.settings.preferences.openRules) {
+            switch rule.action {
+            case .editor: onEditFile?(node.path)
+            case .defaultApp: openInDefaultApp([node])
+            case .app(let path): openInDefaultApp([node], app: URL(fileURLWithPath: path))
+            }
+            return
+        }
         Task {
             let head = try? await c.readPrefix(node.path, length: FileSniff.prefixLength)
             if let head, FileSniff.isBinary(head) { openInDefaultApp([node]) } else { onEditFile?(node.path) }
@@ -996,10 +1011,10 @@ final class RemoteFilesViewController: NSViewController {
 
     /// Local files open directly; remote ones are downloaded to a cache folder first (a copy:
     /// changes are not written back). Over 200 MB asks first.
-    private func openInDefaultApp(_ nodes: [RemoteNode]) {
+    private func openInDefaultApp(_ nodes: [RemoteNode], app: URL? = nil) {
         guard !nodes.isEmpty else { return }
         if isLocal {
-            for n in nodes { openLocally(URL(fileURLWithPath: n.path)) }
+            for n in nodes { openLocally(URL(fileURLWithPath: n.path), app: app) }
             return
         }
         guard let q = service?.queue else { return }
@@ -1017,18 +1032,40 @@ final class RemoteFilesViewController: NSViewController {
                 let job = q.download(n.path, toDirectory: dir, as: n.name)
                 Task {
                     await job.wait()
-                    if job.state == .done, let u = job.resultURL { self.openLocally(u) }
+                    if job.state == .done, let u = job.resultURL { self.openLocally(u, app: app) }
                 }
             }
         }
     }
 
-    private func openLocally(_ u: URL) {
+    /// `app`: that application; nil: the default one.
+    private func openLocally(_ u: URL, app: URL? = nil) {
         #if DEBUG
         // Self-tests record instead of launching Preview & co. on the author's desktop.
-        if UserDefaults.standard.bool(forKey: "selfTestNoOpen") { openedForTests.append(u.path); return }
+        if UserDefaults.standard.bool(forKey: "selfTestNoOpen") {
+            openedForTests.append(u.path + (app.map { " with " + $0.lastPathComponent } ?? ""))
+            return
+        }
         #endif
-        NSWorkspace.shared.open(u)
+        guard let app else { NSWorkspace.shared.open(u); return }
+        NSWorkspace.shared.open([u], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error { appLog.error("open with \(app.path, privacy: .public): \(String(describing: error), privacy: .public)") }
+        }
+    }
+
+    /// Right-click "open with another app": pick one for this time only (§6.4).
+    @objc private func openSelectedWithOtherApp() {
+        let nodes = selectedNodes.filter { !$0.isDirectory }
+        guard !nodes.isEmpty, let window = view.window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "打开"
+        panel.message = isLocal ? "选择用来打开的应用" : "选择用来打开的应用（文件会先下载到本机，是副本）"
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let app = panel.url else { return }
+            self?.openInDefaultApp(nodes, app: app)
+        }
     }
 
     /// `~/Library/Caches/<bundle id>/Opened`, emptied of copies older than a day.
@@ -1045,11 +1082,20 @@ final class RemoteFilesViewController: NSViewController {
         return base
     }
 
+    /// To the download folder from the settings (§6.4).
     @objc private func downloadToDownloads() {
         guard !isLocal else { return }
         let nodes = selectedNodes
         guard !nodes.isEmpty else { NSSound.beep(); return }
-        download(nodes, to: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0], reveal: nodes.count == 1)
+        download(nodes, to: AppContext.shared.downloadsDirectory, reveal: nodes.count == 1)
+    }
+
+    private var downloadsName: String {
+        FileManager.default.displayName(atPath: AppContext.shared.downloadsDirectory.path)
+    }
+
+    private func updateDownloadTooltip() {
+        downloadButton?.toolTip = "下载选中项到“\(downloadsName)”（可在设置中更改）"
     }
 
     // MARK: Keyboard (panel navigation without the mouse)
@@ -1226,7 +1272,7 @@ final class RemoteFilesViewController: NSViewController {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "下载到这里"
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.directoryURL = AppContext.shared.downloadsDirectory
         panel.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .OK, let dir = panel.url else { return }
             self?.download(nodes, to: dir, reveal: false)
@@ -1633,13 +1679,14 @@ extension RemoteFilesViewController: NSMenuDelegate {
         if sel.contains(where: { !$0.isDirectory }) {
             add("用编辑器打开（新标签页）", #selector(editSelected))
             add(isLocal ? "用本机默认应用打开" : "下载并用本机默认应用打开", #selector(openSelectedInDefaultApp))
+            add("用其他应用打开…", #selector(openSelectedWithOtherApp))
             menu.addItem(.separator())
         }
         if isLocal {
             if !sel.isEmpty { add("在访达中显示", #selector(revealInFinder)) }
         } else {
             if !sel.isEmpty {
-                add(sel.count == 1 ? "下载到“下载”文件夹" : "下载 \(sel.count) 个项目到“下载”文件夹", #selector(downloadToDownloads))
+                add(sel.count == 1 ? "下载到“\(downloadsName)”" : "下载 \(sel.count) 个项目到“\(downloadsName)”", #selector(downloadToDownloads))
                 add("下载到…", #selector(downloadSelected))
             }
             add("上传到此处…", #selector(uploadChoose))

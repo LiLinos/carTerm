@@ -44,6 +44,10 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var agentEnabled: Bool = true
     /// Which agent writes need the author's approval: "production" (red hosts), "all", "never".
     public var agentConfirm: String = "production"
+    /// How double-click opens files with these suffixes (technical-design.md §6.4).
+    public var openRules: [OpenRule] = []
+    /// Where downloads go; nil = ~/Downloads (§6.4).
+    public var downloadDirectory: String?
 
     public init() {}
 
@@ -71,6 +75,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         editorConveniences = try c.decodeIfPresent(Bool.self, forKey: .editorConveniences) ?? d.editorConveniences
         agentEnabled = try c.decodeIfPresent(Bool.self, forKey: .agentEnabled) ?? d.agentEnabled
         agentConfirm = try c.decodeIfPresent(String.self, forKey: .agentConfirm) ?? d.agentConfirm
+        openRules = try c.decodeIfPresent([OpenRule].self, forKey: .openRules) ?? d.openRules
+        downloadDirectory = try c.decodeIfPresent(String.self, forKey: .downloadDirectory)
     }
 }
 

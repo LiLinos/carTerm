@@ -1977,4 +1977,94 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest openRules -selfTestRoot <dir> [-selfTestRemote <alias>]`: per-suffix open
+    /// rules and the download folder (§6.4). Opening is recorded, not done (`-selfTestNoOpen`).
+    /// Leaves the settings window with the rules sheet on screen for 6 s, then quits.
+    func selfTestOpenRules() async {
+        func log(_ s: String) { appLog.info("SELFTEST openRules: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let root = UserDefaults.standard.string(forKey: "selfTestRoot") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 700, width: 1100, height: 700), display: true)
+        w.level = .floating
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: root + "/dl", withIntermediateDirectories: true)
+        fm.createFile(atPath: root + "/notes.md", contents: Data("# hi\n".utf8))
+        fm.createFile(atPath: root + "/pic.png", contents: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+        func setRules(_ r: [OpenRule], dl: String? = nil) {
+            var p = AppContext.shared.settings.preferences
+            p.openRules = r
+            p.downloadDirectory = dl
+            AppContext.shared.updatePreferences(p)
+        }
+        let f = filesForTests
+        if f.view.isHidden { toggleFilesPanel(nil) }
+        f.setFollowForTests(false)
+        let a = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        f.navigate(to: root)
+        try? await Task.sleep(for: .seconds(1))
+        func open(_ path: String) async -> String {
+            f.openedForTests = []
+            let tabs = centerForTests.sessions.count
+            f.openForTests(path)
+            try? await Task.sleep(for: .seconds(1.2))
+            let newTab = centerForTests.sessions.count > tabs ? centerForTests.active : nil
+            let r = "opened=\(f.openedForTests.map { ($0 as NSString).lastPathComponent }) editorTab=\(newTab?.editingFile.map { ($0 as NSString).lastPathComponent } ?? "-")"
+            if let t = newTab { centerForTests.closeTab(t.id); try? await Task.sleep(for: .milliseconds(500)) }
+            return r
+        }
+        setRules([])
+        log("1 md, no rule: \(await open(root + "/notes.md"))")
+        setRules([OpenRule(suffix: ".MD", action: .defaultApp)])
+        log("2 md → default app: \(await open(root + "/notes.md"))")
+        setRules([OpenRule(suffix: "md", action: .app("/System/Applications/TextEdit.app"))])
+        log("3 md → TextEdit: \(await open(root + "/notes.md"))")
+        setRules([OpenRule(suffix: "png", action: .editor)])
+        log("4 png → editor: \(await open(root + "/pic.png"))")
+
+        // Download folder: a chosen one, and the fallback when it is missing.
+        setRules([], dl: root + "/dl")
+        log("5 download folder: \(AppContext.shared.downloadsDirectory.path.replacingOccurrences(of: root, with: "<root>"))")
+        setRules([], dl: root + "/missing")
+        log("6 missing folder falls back to: \(AppContext.shared.downloadsDirectory.path)")
+
+        if let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name) {
+            let r = centerForTests.openTab(t)
+            for _ in 0..<100 where f.isLocalForTests || f.service?.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+            f.setFollowForTests(false)
+            f.navigate(to: "/etc")
+            try? await Task.sleep(for: .seconds(2))
+            setRules([OpenRule(suffix: "conf", action: .defaultApp)], dl: root + "/dl")
+            f.openedForTests = []
+            f.openForTests("/etc/host.conf")
+            try? await Task.sleep(for: .seconds(3))
+            log("7 remote conf → default app: \(f.openedForTests.map { $0.replacingOccurrences(of: NSHomeDirectory(), with: "~") })")
+            for p in f.openedForTests { try? fm.removeItem(atPath: (p as NSString).deletingLastPathComponent) }
+            f.selectForTests("/etc/host.conf")
+            f.downloadToDownloadsForTests()
+            try? await Task.sleep(for: .seconds(3))
+            log("8 remote download → \((try? fm.contentsOfDirectory(atPath: root + "/dl")) ?? [])")
+            centerForTests.closeTab(r.id)
+        }
+
+        // The settings window with the rules sheet, for a screenshot.
+        setRules([OpenRule(suffix: "md", action: .defaultApp), OpenRule(suffix: "pdf", action: .app("/System/Applications/Preview.app")),
+                  OpenRule(suffix: "log", action: .editor)], dl: root + "/dl")
+        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(600))
+        if let pw = NSApp.windows.first(where: { $0.title == "设置" }) {
+            pw.level = .floating
+            pw.setFrameTopLeftPoint(NSPoint(x: 120, y: screen.frame.height - 60))
+            OpenRulesEditor.present(in: pw)
+            try? await Task.sleep(for: .milliseconds(600))
+            log("9 settings frame=\(NSStringFromRect(pw.frame)) sheet=\(pw.attachedSheet.map { NSStringFromRect($0.frame) } ?? "-") screenH=\(screen.frame.height)")
+        }
+        try? await Task.sleep(for: .seconds(6))
+        centerForTests.closeTab(a.id)
+        try? fm.removeItem(atPath: root)
+        NSApp.terminate(nil)
+    }
+}
+
 #endif
