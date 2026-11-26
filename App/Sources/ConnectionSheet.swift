@@ -27,6 +27,14 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     private let port = NSTextField()
     private let identity = NSTextField()
     private let jump = NSTextField()
+    /// 代理 (§5.10): the kind, then its address or command.
+    private let proxyKind = NSPopUpButton()
+    private let proxyValue = NSTextField()
+    private let proxyValueLabel = NSTextField(labelWithString: "代理地址：")
+    private let proxyHint = NSTextField(wrappingLabelWithString: "")
+    /// What was typed for addresses and for commands, kept while switching between them.
+    private var proxyStash: [Bool: String] = [:]
+    private var grid: NSGridView!
     private let name = NSTextField()
     private let save = NSButton(checkboxWithTitle: "保存到会话列表", target: nil, action: nil)
     private let problem = NSTextField(wrappingLabelWithString: "")
@@ -49,7 +57,13 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         port.placeholderString = "22"
         identity.placeholderString = "可选，例如 ~/.ssh/id_ed25519"
         jump.placeholderString = "可选，例如 user@bastion:22"
-        for f in [host, user, port, identity, jump, name] {
+        proxyKind.addItems(withTitles: Self.proxyKinds.map(\.title))
+        proxyKind.target = self
+        proxyKind.action = #selector(proxyKindChanged)
+        proxyHint.textColor = .secondaryLabelColor
+        proxyHint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        proxyHint.preferredMaxLayoutWidth = 300
+        for f in [host, user, port, identity, jump, proxyValue, name] {
             f.delegate = self
             f.translatesAutoresizingMaskIntoConstraints = false
             if f !== identity { f.widthAnchor.constraint(equalToConstant: f === port ? 80 : 300).isActive = true }
@@ -70,6 +84,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.preferredMaxLayoutWidth = 420
+        note.setContentCompressionResistancePriority(.required, for: .vertical)
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "主机："), host],
@@ -77,9 +92,13 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
             [NSTextField(labelWithString: "端口："), port],
             [NSTextField(labelWithString: "私钥文件："), identityRow],
             [NSTextField(labelWithString: "跳板机："), jump],
+            [NSTextField(labelWithString: "代理："), proxyKind],
+            [proxyValueLabel, proxyValue],
+            [NSGridCell.emptyContentView, proxyHint],
             [NSTextField(labelWithString: "名称："), name],
             [NSGridCell.emptyContentView, save],
         ])
+        self.grid = grid
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
@@ -107,6 +126,75 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         ])
         window?.contentView = v
         updateNamePlaceholder()
+        updateProxyRows()
+    }
+
+    // MARK: 代理
+
+    private static let proxyKinds: [(kind: SSHProxy.Kind?, title: String)] = [
+        (nil, "不使用"), (.http, "HTTP 代理"), (.socks5, "SOCKS5 代理"), (.socks4, "SOCKS4 代理"),
+        (.command, "自定义命令（ProxyCommand）"),
+    ]
+
+    private var selectedProxyKind: SSHProxy.Kind? { Self.proxyKinds[max(0, proxyKind.indexOfSelectedItem)].kind }
+
+    private func selectProxy(_ p: SSHProxy?) {
+        proxyKind.selectItem(at: Self.proxyKinds.firstIndex { $0.kind == p?.kind } ?? 0)
+        proxyValue.stringValue = p?.value ?? ""
+        updateProxyRows()
+    }
+
+    @objc private func proxyKindChanged() {
+        // Addresses and commands are different things: keep each while switching.
+        let wasCommand = proxyValueLabel.stringValue == "代理命令："
+        let isCommand = selectedProxyKind == .command
+        if wasCommand != isCommand {
+            proxyStash[wasCommand] = proxyValue.stringValue
+            proxyValue.stringValue = proxyStash[isCommand] ?? ""
+        }
+        problem.isHidden = true
+        updateProxyRows()
+        if selectedProxyKind != nil { window?.makeFirstResponder(proxyValue) }
+    }
+
+    private func updateProxyRows() {
+        let kind = selectedProxyKind
+        for row in 6...7 { grid.row(at: row).isHidden = kind == nil }
+        proxyValueLabel.stringValue = kind == .command ? "代理命令：" : "代理地址："
+        proxyValue.placeholderString = switch kind {
+        case .http: "例如 proxy.example.com:8080"
+        case .socks4: "例如 127.0.0.1:1080"
+        case .command: "例如 /opt/homebrew/bin/cloudflared access ssh --hostname %h"
+        default: "例如 127.0.0.1:7890"
+        }
+        var hint = kind == .command
+            ? "%h、%p 是要连接的主机和端口。程序不在 /usr/bin 等系统目录时请写完整路径。"
+            : "用 macOS 自带的 nc 连接，不支持需要用户名和口令的代理。"
+        if !jump.stringValue.trimmingCharacters(in: .whitespaces).isEmpty { hint += "有跳板机时，代理用于连接第一台跳板机。" }
+        proxyHint.stringValue = hint
+        fitWindow()
+    }
+
+    /// Rows came or went: the sheet takes the height its content needs.
+    private func fitWindow() {
+        guard let w = window, let v = w.contentView else { return }
+        v.layoutSubtreeIfNeeded()
+        let size = NSSize(width: w.contentRect(forFrameRect: w.frame).width, height: v.fittingSize.height)
+        if abs(size.height - v.frame.height) > 0.5 { w.setContentSize(size) }
+    }
+
+    /// The program of a custom command must be found with the PATH a Finder-launched app
+    /// has (§5.10). Returns a message, after putting the full path in the field when known.
+    private func checkProxyCommand(_ p: SSHProxy?) -> String? {
+        guard let name = p?.bareCommandName else { return nil }
+        let fm = FileManager.default
+        if ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].contains(where: { fm.isExecutableFile(atPath: "\($0)/\(name)") }) { return nil }
+        guard let found = ["/opt/homebrew/bin", "/usr/local/bin"].map({ "\($0)/\(name)" }).first(where: fm.isExecutableFile) else {
+            return "找不到命令“\(name)”，请写完整路径。"
+        }
+        let v = proxyValue.stringValue.trimmingCharacters(in: .whitespaces)
+        if v.hasPrefix(name) { proxyValue.stringValue = found + v.dropFirst(name.count) }
+        return "从访达打开的 carTerm 找不到 \(name)，已换成完整路径 \(found)，确认后再点一次。"
     }
 
     private func fill(_ h: SavedHost) {
@@ -115,6 +203,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         port.stringValue = h.port.map(String.init) ?? ""
         identity.stringValue = h.identityFile ?? ""
         jump.stringValue = h.proxyJump ?? ""
+        selectProxy(h.proxy)
         name.stringValue = editing == nil ? "" : h.name
         lastHostLength = host.stringValue.count
         updateNamePlaceholder()
@@ -129,7 +218,8 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
             portValue = n
         }
         return SavedHost(name: name.stringValue, hostName: host.stringValue, user: user.stringValue, port: portValue,
-                         identityFile: identity.stringValue, proxyJump: jump.stringValue).normalized
+                         identityFile: identity.stringValue, proxyJump: jump.stringValue,
+                         proxy: selectedProxyKind.map { SSHProxy($0, proxyValue.stringValue) }).normalized
     }
 
     private func updateNamePlaceholder() {
@@ -149,10 +239,12 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         if let n = p.port { port.stringValue = String(n) }
         if let i = p.identityFile { identity.stringValue = i }
         if let j = p.proxyJump { jump.stringValue = j }
+        if let x = p.proxy { selectProxy(x) }
     }
 
     func controlTextDidChange(_ obj: Notification) {
         if (obj.object as? NSTextField) === host { splitHostFieldIfPasted(force: false) }
+        if (obj.object as? NSTextField) === jump { updateProxyRows() }
         problem.isHidden = true
         updateNamePlaceholder()
     }
@@ -178,12 +270,18 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     private func show(_ message: String) {
         problem.stringValue = message
         problem.isHidden = false
+        fitWindow()
     }
 
     @objc private func okTapped() {
         splitHostFieldIfPasted(force: true)
         guard let h = current() else { show(SavedHost.Problem.badPort.description); return }
         do { try h.validate() } catch { show(error.description); return }
+        if selectedProxyKind != nil, h.proxy == nil {
+            show(selectedProxyKind == .command ? SavedHost.Problem.badProxyCommand.description : SavedHost.Problem.badProxy.description)
+            return
+        }
+        if let message = checkProxyCommand(h.proxy) { show(message); return }
         let ctx = AppContext.shared
         if ctx.configAliases().contains(h.name) {
             show("~/.ssh/config 里已有同名主机“\(h.name)”，请换一个名称。"); return
@@ -209,3 +307,29 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         action()
     }
 }
+
+#if DEBUG
+extension ConnectionSheet {
+    static var currentForTests: ConnectionSheet? { current }
+
+    func setProxyForTests(_ kind: SSHProxy.Kind?, _ value: String) {
+        proxyKind.selectItem(at: Self.proxyKinds.firstIndex { $0.kind == kind } ?? 0)
+        proxyKindChanged()
+        proxyValue.stringValue = value
+        updateProxyRows()
+    }
+
+    func setFieldsForTests(host h: String? = nil, jump j: String? = nil) {
+        if let j { jump.stringValue = j; updateProxyRows() }
+        if let h { host.stringValue = h; splitHostFieldIfPasted(force: true); updateNamePlaceholder() }
+    }
+
+    func pressOKForTests() { okTapped() }
+    func cancelForTests() { cancelTapped() }
+
+    var stateForTests: String {
+        "host=\(host.stringValue) user=\(user.stringValue) jump=\(jump.stringValue) proxy=\(proxyKind.titleOfSelectedItem ?? "") "
+            + "value=\(proxyValue.stringValue) problem=\(problem.isHidden ? "-" : problem.stringValue) height=\(Int(window?.frame.height ?? 0))"
+    }
+}
+#endif

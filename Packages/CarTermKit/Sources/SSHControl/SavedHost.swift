@@ -10,15 +10,18 @@ public struct SavedHost: Codable, Equatable, Sendable {
     public var port: Int?
     public var identityFile: String?
     public var proxyJump: String?
+    /// HTTP / SOCKS proxy or ProxyCommand; with `proxyJump`, it reaches the first jump host.
+    public var proxy: SSHProxy?
 
     public init(name: String = "", hostName: String, user: String? = nil, port: Int? = nil,
-                identityFile: String? = nil, proxyJump: String? = nil) {
+                identityFile: String? = nil, proxyJump: String? = nil, proxy: SSHProxy? = nil) {
         self.name = name
         self.hostName = hostName
         self.user = user
         self.port = port
         self.identityFile = identityFile
         self.proxyJump = proxyJump
+        self.proxy = proxy
     }
 
     public enum Problem: Error, Equatable, CustomStringConvertible {
@@ -28,6 +31,8 @@ public struct SavedHost: Codable, Equatable, Sendable {
         case badPort
         case badIdentityFile
         case badProxyJump
+        case badProxy
+        case badProxyCommand
         case badName
 
         public var description: String {
@@ -38,6 +43,8 @@ public struct SavedHost: Codable, Equatable, Sendable {
             case .badPort: "端口应为 1–65535。"
             case .badIdentityFile: "私钥路径不能包含换行或双引号。"
             case .badProxyJump: "跳板机格式应为 [user@]host[:port]，多个用逗号分隔。"
+            case .badProxy: "代理地址格式应为 host:port，例如 127.0.0.1:7890。"
+            case .badProxyCommand: "代理命令不能为空，也不能包含换行。"
             case .badName: "名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头。"
             }
         }
@@ -55,6 +62,10 @@ public struct SavedHost: Codable, Equatable, Sendable {
         h.user = clean(user)
         h.identityFile = clean(identityFile)
         h.proxyJump = clean(proxyJump)
+        if let p = proxy {
+            let v = p.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            h.proxy = v.isEmpty ? nil : SSHProxy(p.kind, v)
+        }
         if h.name.isEmpty { h.name = h.defaultName }
         return h
     }
@@ -74,6 +85,8 @@ public struct SavedHost: Codable, Equatable, Sendable {
         if let port, !(1...65535).contains(port) { throw .badPort }
         if let identityFile, identityFile.contains(where: { $0 == "\"" || $0.isNewline }) { throw .badIdentityFile }
         if let proxyJump, !Self.matches(proxyJump, extra: ".-_:[]%@,") { throw .badProxyJump }
+        if let proxyJump, proxy != nil, SSHProxy.hops(proxyJump) == nil { throw .badProxyJump }
+        do { try proxy?.validate() } catch { throw error == .badAddress ? .badProxy : .badProxyCommand }
         guard (try? SSHTarget(name)) != nil else { throw .badName }
     }
 
@@ -90,7 +103,13 @@ public struct SavedHost: Codable, Equatable, Sendable {
             let path = identityFile.contains(" ") ? "\"\(identityFile)\"" : identityFile
             o += ["-o", "IdentityFile=\(path)", "-o", "IdentitiesOnly=yes"]
         }
-        if let proxyJump { o += ["-o", "ProxyJump=\(proxyJump)"] }
+        // ProxyCommand and ProxyJump exclude each other in ssh, and ProxyJump's own ssh would
+        // not get this -o: with a proxy, the jumps are part of the ProxyCommand (§5.10).
+        if let proxy {
+            o += ["-o", "ProxyCommand=\(proxy.proxyCommand(jumps: proxyJump.flatMap(SSHProxy.hops) ?? []))"]
+        } else if let proxyJump {
+            o += ["-o", "ProxyJump=\(proxyJump)"]
+        }
         return o
     }
 
@@ -101,14 +120,14 @@ public struct SavedHost: Codable, Equatable, Sendable {
 }
 
 /// Reads what people paste: `user@host`, `user@host:port`, `ssh://user@host:port`, or a
-/// whole `ssh …` command line (only -p, -l, -i, -J and the destination matter).
+/// whole `ssh …` command line (only -p, -l, -i, -J, -o ProxyCommand and the destination matter).
 public enum QuickConnect {
     public static func parse(_ input: String) -> SavedHost? {
         var words = split(input.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !words.isEmpty else { return nil }
         if (words[0] as NSString).lastPathComponent == "ssh" { words.removeFirst() }
 
-        var port: Int?, user: String?, identity: String?, jump: String?
+        var port: Int?, user: String?, identity: String?, jump: String?, proxy: SSHProxy?
         var destination: String?
         // ssh options that take an argument; the others are flags.
         let withArgument = Set("BbcDEeFIiJLlmOoPpQRSWw")
@@ -127,7 +146,7 @@ public enum QuickConnect {
                     case "l": user = value
                     case "i": identity = value
                     case "J": jump = value
-                    case "o": applyOption(value, port: &port, user: &user, identity: &identity, jump: &jump)
+                    case "o": applyOption(value, port: &port, user: &user, identity: &identity, jump: &jump, proxy: &proxy)
                     default: break
                     }
                 }
@@ -139,12 +158,12 @@ public enum QuickConnect {
         guard let destination, var host = parseDestination(destination, port: &port, user: &user) else { return nil }
         if host.isEmpty { return nil }
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
-        return SavedHost(hostName: host, user: user, port: port, identityFile: identity, proxyJump: jump)
+        return SavedHost(hostName: host, user: user, port: port, identityFile: identity, proxyJump: jump, proxy: proxy)
     }
 
     /// `-o Key=Value` / `-o "Key Value"` for the few keys the dialog has fields for.
     private static func applyOption(_ o: String, port: inout Int?, user: inout String?,
-                                    identity: inout String?, jump: inout String?) {
+                                    identity: inout String?, jump: inout String?, proxy: inout SSHProxy?) {
         let parts = o.split(maxSplits: 1, whereSeparator: { $0 == "=" || $0 == " " }).map(String.init)
         guard parts.count == 2 else { return }
         switch parts[0].lowercased() {
@@ -152,6 +171,12 @@ public enum QuickConnect {
         case "user": user = parts[1]
         case "identityfile": identity = parts[1]
         case "proxyjump": jump = parts[1]
+        case "proxycommand":
+            let v = parts[1].trimmingCharacters(in: .whitespaces)
+            guard v.lowercased() != "none", !v.isEmpty else { break }
+            let r = SSHProxy.parse(v)
+            proxy = r.proxy
+            if !r.jumps.isEmpty { jump = r.jumps.map(\.spec).joined(separator: ",") }
         default: break
         }
     }

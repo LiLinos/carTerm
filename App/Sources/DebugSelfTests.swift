@@ -2775,4 +2775,56 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest connectionProxy -demo YES -demoHome <dir> -selfTestOut <dir>`: the 新建连接
+    /// sheet's proxy rows (§5.10), one scene per state, captured from outside like
+    /// `-selfTest screenshots` (`scene.env`, then `ack-<n>`). Never presses 连接 on a valid form.
+    func selfTestConnectionProxy() async {
+        func log(_ s: String) { appLog.info("SELFTEST connectionProxy: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+              let w = window, let primary = NSScreen.screens.first else { log("needs -demo and -selfTestOut"); NSApp.terminate(nil); return }
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: out, withIntermediateDirectories: true)
+        w.setFrame(NSRect(x: 60, y: primary.frame.height - 40 - 760, width: 900, height: 760), display: true)
+        // Floating but never activated: the author may be typing elsewhere (2026-11-27 an
+        // activated test window took their keystrokes into its fields).
+        w.level = .floating
+        w.orderFrontRegardless()
+        var n = 0
+        func shoot(_ name: String) async {
+            n += 1
+            try? await Task.sleep(for: .milliseconds(700))
+            let r = w.frame
+            let rect = "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))"
+            try? "n=\(n)\nname=\(name)\nmode=rect\nwid=\(w.windowNumber)\nrect=\(rect)\n".write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
+            try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
+            log("scene \(n) \(name): \(ConnectionSheet.currentForTests?.stateForTests ?? "no sheet")")
+            for _ in 0..<300 where !fm.fileExists(atPath: out + "/ack-\(n)") { try? await Task.sleep(for: .milliseconds(100)) }
+            try? fm.removeItem(atPath: out + "/scene.env")
+        }
+        ConnectionSheet.present(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres", proxyJump: "ops@bastion.example.com",
+                                                          proxy: SSHProxy(.socks5, "127.0.0.1:7890"))) { _, _ in }
+        try? await Task.sleep(for: .milliseconds(600))
+        guard let s = ConnectionSheet.currentForTests else { log("no sheet"); NSApp.terminate(nil); return }
+        await shoot("socks5-with-jump")
+        s.setFieldsForTests(jump: "")
+        s.setProxyForTests(.http, "proxy.corp.example:8080")
+        await shoot("http")
+        s.setProxyForTests(.http, "proxy.corp.example:80:80")
+        s.pressOKForTests()
+        await shoot("bad-address")
+        s.setProxyForTests(.command, "cloudflared access ssh --hostname %h")
+        s.pressOKForTests()
+        await shoot("command-check")
+        s.setProxyForTests(nil, "")
+        await shoot("none")
+        s.setFieldsForTests(host: #"ssh -o ProxyCommand="nc -X connect -x proxy.corp.example:8080 %h %p" -J ops@bastion me@my-vps"#)
+        await shoot("pasted")
+        s.cancelForTests()
+        try? "".write(toFile: out + "/done", atomically: true, encoding: .utf8)
+        log("done")
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

@@ -107,9 +107,12 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
     public var user: String?
     public var port: Int?
     public var proxyJump: String?
+    public var proxyCommand: String?
 
-    public init(hostname: String? = nil, user: String? = nil, port: Int? = nil, proxyJump: String? = nil) {
+    public init(hostname: String? = nil, user: String? = nil, port: Int? = nil, proxyJump: String? = nil,
+                proxyCommand: String? = nil) {
         self.hostname = hostname; self.user = user; self.port = port; self.proxyJump = proxyJump
+        self.proxyCommand = proxyCommand
     }
 
     public init(sshGOutput text: String) {
@@ -121,18 +124,24 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
             case "user": user = parts[1]
             case "port": port = Int(parts[1])
             case "proxyjump": proxyJump = parts[1] == "none" ? nil : parts[1]
+            case "proxycommand": proxyCommand = parts[1] == "none" ? nil : parts[1]
             default: break
             }
         }
     }
 
-    /// `user@hostname:port`, with the default port omitted.
+    /// `user@hostname:port`, with the default port omitted, then jump hosts and proxy.
     public var summary: String {
         var s = ""
         if let user { s += user + "@" }
         s += hostname ?? "?"
         if let port, port != 22 { s += ":\(port)" }
         if let proxyJump { s += " via \(proxyJump)" }
+        if let proxyCommand {
+            let r = SSHProxy.parse(proxyCommand)
+            if proxyJump == nil, !r.jumps.isEmpty { s += " via " + r.jumps.map(\.spec).joined(separator: ",") }
+            s += " · " + r.proxy.summary
+        }
         return s
     }
 }

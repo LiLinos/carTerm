@@ -484,18 +484,27 @@ MVP 阶段所有交互式认证都发生在终端里，体验与直接使用 `ss
 
 ### 5.10 carTerm 中新建的连接（2026-11-24 作者：不能只复用 `~/.ssh/config`） **[作者验收通过]**
 
-- **入口**：会话面板标题栏的“+”、菜单“会话 → 新建连接…”（⇧⌘O）。对话框字段：主机（必填）、用户、端口（默认 22）、私钥文件（可选，“选择…”）、跳板机（可选，ProxyJump 语法 `[user@]host[:port][,…]`）、名称（可选，默认 `user@host` 或 `user@host:port`）、“保存到会话列表”（默认勾选）。
-- **粘贴识别**：主机一栏可以直接粘贴 `user@host:port`、`ssh://user@host:port` 或一条 `ssh` 命令（识别 `-p`、`-l`、`-i`、`-J` 和目标），自动拆到各栏。会话面板过滤框里输入含 `@` 的内容回车时，按同样规则解析后直接连接，不保存。
+- **入口**：会话面板标题栏的“+”、菜单“会话 → 新建连接…”（⇧⌘O）。对话框字段：主机（必填）、用户、端口（默认 22）、私钥文件（可选，“选择…”）、跳板机（可选，ProxyJump 语法 `[user@]host[:port][,…]`）、代理（可选，见下）、名称（可选，默认 `user@host` 或 `user@host:port`）、“保存到会话列表”（默认勾选）。
+- **粘贴识别**：主机一栏可以直接粘贴 `user@host:port`、`ssh://user@host:port` 或一条 `ssh` 命令（识别 `-p`、`-l`、`-i`、`-J` 和目标），自动拆到各栏；命令里的 `-o ProxyCommand=…` 是 `nc -X … -x …` 形式时识别为对应的代理，否则作为自定义命令。会话面板过滤框里输入含 `@` 的内容回车时，按同样规则解析后直接连接，不保存。
 - **保存位置**：carTerm 自己的设置（`savedHosts.v1`），**不写 `~/.ssh/config`**。列表里与 config 中的主机并列显示，图标不同；右键可“编辑连接…”“删除”。颜色、会话设置、端口转发等按名称保存，与 config 主机相同。名称不能与 `~/.ssh/config` 中的别名重复。
 - **命令行**：目标写名称，连接参数放在 `--` 之前，所有 ssh 调用（终端、SFTP、`-O check/exit/forward`、远程执行、`ssh -G`）都带同一组参数，保证 `%C` 一致、复用同一个 master：
 
   ```sh
   ssh … -o HostName=<主机> [-o User=<用户>] [-o Port=<端口>] \
-        [-o IdentityFile=<私钥> -o IdentitiesOnly=yes] [-o ProxyJump=<跳板机>] -- <名称>
+        [-o IdentityFile=<私钥> -o IdentitiesOnly=yes] \
+        [-o ProxyJump=<跳板机> | -o ProxyCommand=<代理命令>] -- <名称>
   ```
 
   命令行 `-o` 优先于 `~/.ssh/config`；`Host *` 中的通用设置（如 `ServerAliveInterval`、`UseKeychain`）照常生效。known_hosts 按真实主机名记录，首次连接的指纹确认在终端里进行，和直接用 ssh 一样。
-- **校验**：主机只接受字母、数字和 `.-:[]%`；用户不含空白和引号；端口 1–65535；私钥路径不含换行和双引号（含空格时加双引号）；跳板机只接受 ProxyJump 语法中的字符。任何一项不合格都不发起连接。
+- **代理**（2026-11-27 作者：新建连接里能设代理，包括几种主流配置）：
+  - 类型：HTTP（CONNECT）、SOCKS5、SOCKS4 由系统自带的 `/usr/bin/nc -X connect|5|4 -x <地址> %h %p` 完成；“自定义命令”原样作为 ProxyCommand（`%h`、`%p` 是要连接的主机和端口，`%%` 是字面的 `%`），用来接 Cloudflare Access、云厂商的会话管理器或能做代理认证的工具。
+  - 认证：macOS 的 `nc` 没有代理认证（没有 `-P`），所以三种内置类型只支持无需用户名口令的代理（本机的 Clash / Surge 端口、`ssh -D` 开的 SOCKS、免认证的公司代理）。需要认证时用自定义命令接入别的工具；项目不自己实现代理协议。
+  - 与跳板机同时使用：ssh 的 ProxyCommand 与 ProxyJump 互斥（先出现的生效），而且 ProxyJump 派生的 ssh 不继承命令行的 `-o`，代理到不了跳板机。两者都设时不用 ProxyJump，由 carTerm 生成嵌套的 ProxyCommand：代理连到第一台跳板机，之后每一跳是 `/usr/bin/ssh -o ProxyCommand=<上一层> [-l 用户] [-p 端口] -W '[%h]:%p' <跳板机>`。ssh 先展开 `%` 记号再交给 `$SHELL -c "exec …"`，所以每嵌套一层，内层的 `%` 写成 `%%`，整条内层命令按 POSIX 单引号转义。跳板机的认证、known_hosts 与 ProxyJump 相同，走 `~/.ssh/config` 和默认设置。
+  - SFTP 与远程执行：它们的命令行在连接参数之前带 `ProxyCommand=/usr/bin/false`（§5.1），先出现的生效，仍然只经 master。“传输使用独立连接”会经同一个代理建立自己的连接。
+  - PATH：ProxyCommand 继承 app 进程的环境，从访达启动时 `PATH` 只有 `/usr/bin:/bin:/usr/sbin:/sbin`。自定义命令的程序不在这几个目录时必须写完整路径；对话框检查第一个词，找不到时提示在 Homebrew 目录里找到的完整路径。
+  - 会话列表的摘要显示代理类型和地址：解析 `ssh -G` 输出的 `proxycommand`，carTerm 生成的嵌套命令能反解出跳板机和代理。
+  - **[实测 2026-11-27]** `Scripts/dev/proxy-e2e.sh`：在临时目录起一个只监听 127.0.0.1 的 sshd 和 Python 写的 HTTP / SOCKS5 / SOCKS4 代理（自带密钥和 known_hosts，不碰 `~/.ssh`），三种代理各经 0、1、2 台跳板机，在 zsh、bash、sh 下都连通；代理日志显示有跳板机时代理只承载到第一台跳板机的连接；自定义命令经两台跳板机同样连通。`ssh -G` 原样输出 `proxycommand`（不展开 `%`），摘要可以反解。终端命令行再经一层 shell 后，单元测试确认 ssh 收到的参数与生成的完全一致。
+- **校验**：主机只接受字母、数字和 `.-:[]%`；用户不含空白和引号；端口 1–65535；私钥路径不含换行和双引号（含空格时加双引号）；跳板机只接受 ProxyJump 语法中的字符；代理地址为 `host[:port]`（IPv6 写 `[地址]:端口`），主机只含字母、数字和 `.-_`，端口 1–65535；代理命令非空且不含换行。任何一项不合格都不发起连接。
 - **认证**：与 config 主机相同，口令在终端里输入；Keychain 存口令仍按 §5.4 留到后续。
 - 不保存的连接只在本次运行中记住（标签页重连、文件面板需要）。
 
