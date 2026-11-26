@@ -456,6 +456,7 @@ final class SenderView: SolidView {
     #if DEBUG
     var resultForTests: String { result.stringValue }
     var textForTests: String { text.string }
+    func setTextForTests(_ s: String) { text.string = s }
     #endif
 }
 

@@ -382,7 +382,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let service = AppContext.shared.registry.sftp(for: t)
         do {
             let c = try service.browser()
-            guard let home = service.home else { return .success([]) }
+            // A container's files panel starts in its working directory (often /); the
+            // history is in the user's own home.
+            var home = service.home
+            if t.isContainer {
+                let r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath,
+                                                                         command: #"printf %s "$HOME""#))
+                if r.status == 0, r.stdout.hasPrefix("/") { home = r.stdout }
+            }
+            guard let home else { return .success([]) }
             for name in [".bash_history", ".zsh_history"] {
                 if let data = try await c.readFile(RemotePath.join(home, name), maxBytes: 16 << 20) {
                     return .success(ShellHistory.parse(String(decoding: data, as: UTF8.self)))

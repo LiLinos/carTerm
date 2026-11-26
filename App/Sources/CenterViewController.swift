@@ -235,30 +235,31 @@ final class CenterViewController: NSViewController {
         guard let g = groups.first(where: { $0.id == gid }) else { return }
         let current = g.active?.target
         let ctx = AppContext.shared
-        func symbol(_ name: String, _ color: NSColor?) -> NSImage? {
-            let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-            guard let color else { return img }
-            return img?.withSymbolConfiguration(.init(paletteColors: [color]))
-        }
-        func add(_ title: String, subtitle: String? = nil, image: NSImage?, on: Bool, _ open: @escaping () -> Void) {
+        // Colour tags as a dot after the name: popped-up menus on this macOS draw no item
+        // images (checked with symbols and drawn swatches alike).
+        func add(_ title: String, subtitle: String? = nil, color: NSColor? = nil, on: Bool, _ open: @escaping () -> Void) {
             let item = BlockMenuItem(title: title, open)
+            if let color {
+                let font = NSFont.menuFont(ofSize: 0)
+                let t = NSMutableAttributedString(string: title + "  ", attributes: [.font: font])
+                t.append(NSAttributedString(string: "●", attributes: [.font: font, .foregroundColor: color]))
+                item.attributedTitle = t
+            }
             item.subtitle = subtitle
-            item.image = image
             item.state = on ? .on : .off
             menu.addItem(item)
         }
         let header = NSMenuItem(title: "在这里新建标签页", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
-        add("本机", subtitle: DemoMode.localName, image: symbol("laptopcomputer", nil), on: current == nil) { [weak self] in
+        add("本机", subtitle: DemoMode.localName, on: current == nil) { [weak self] in
             self?.openFromMenu(nil, group: gid)
         }
         let all = ctx.hostAliases()
         let hosts = all.filter { !$0.hasPrefix(ContainerRef.namePrefix) }
         if !hosts.isEmpty { menu.addItem(.separator()) }
         for h in hosts {
-            let saved = ctx.settings.savedHosts.contains { $0.name == h }
-            add(h, image: symbol(saved ? "server.rack" : "terminal", ctx.settings.hostSettings(for: h).color?.nsColor),
+            add(h, color: ctx.settings.hostSettings(for: h).color?.nsColor,
                 on: current?.value == h && current?.isContainer == false) { [weak self] in
                 self?.openFromMenu(ctx.target(for: h), group: gid)
             }
@@ -267,7 +268,7 @@ final class CenterViewController: NSViewController {
         for c in ctx.containers {
             let name = c.ref.sessionName
             add(c.ref.name, subtitle: "\(c.summary) · \(c.running ? "运行中" : "已停止")",
-                image: symbol("shippingbox", ctx.settings.hostSettings(for: name).color?.nsColor),
+                color: ctx.settings.hostSettings(for: name).color?.nsColor,
                 on: current?.value == name) { [weak self] in
                 self?.openFromMenu(ctx.target(for: name), group: gid)
             }

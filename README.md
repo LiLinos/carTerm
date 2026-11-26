@@ -4,6 +4,8 @@ macOS 原生的 SSH + SFTP 一体化终端。终端用 [libghostty](https://gith
 
 A native macOS SSH + SFTP terminal: libghostty rendering, the system OpenSSH with connection multiplexing, and a built-in SFTP file panel on the same connection.
 
+![carTerm 主窗口：左侧是服务器上的文件，中间是终端（输出按内容着色，左侧有时间戳与行号），右侧是会话列表](docs/images/01-overview.png)
+
 ## 功能
 
 - **终端**：libghostty 渲染（Metal、TrueColor、连字），中文输入法原生体验，tmux 与 Claude Code 等 TUI 显示正常。选中即复制、右键粘贴（可在设置里关闭）。
@@ -23,6 +25,40 @@ A native macOS SSH + SFTP terminal: libghostty rendering, the system OpenSSH wit
 - **服务器负载**：状态栏显示当前主机的 CPU、内存、网速和磁盘占用（只读采集，不在服务器上安装任何东西；可在设置中关闭）。
 - **后台标签提醒**：后台标签响铃、发出通知或报告进度时，标签上出现标记。
 - **断线处理**：连接断开时显示重连条，一键重连。
+
+## 截图
+
+截图里的主机、地址和文件都是演示用的虚构内容（`make screenshots` 在临时容器里生成，技术方案 §9.7）。
+
+**分屏**：把标签拖到画面边上即分出新区域，每个区域有自己的标签栏；右边正在跑部署脚本。
+
+![分屏](docs/images/02-split.png)
+
+**文件面板**：右键菜单（用编辑器或本机应用打开、保存后自动上传、拷贝粘贴、压缩、计算大小、在此处打开新终端……）、在文件夹中按名称搜索、空格快速预览。
+
+![文件右键菜单](docs/images/03-files-menu.png)
+
+![在文件夹中搜索](docs/images/04-files-search.png)
+
+![快速预览](docs/images/05-quick-look.png)
+
+**新建标签页**：标签栏的“+”在末尾新建标签，右键可以选在本机、哪台主机或哪个容器上打开（彩色圆点是主机的颜色标记，红色为生产机）。
+
+![新建标签页菜单](docs/images/06-new-tab-menu.png)
+
+**底部面板**：发送器（一次发往当前、本窗口或全部标签，左侧是快捷命令）与命令历史。
+
+![发送器](docs/images/07-sender.png)
+
+![命令历史](docs/images/08-history.png)
+
+**设置**：例如按后缀指定打开方式，`.md` 用本机应用编辑、保存后自动传回服务器。
+
+![按后缀设置打开方式](docs/images/09-settings-open-rules.png)
+
+**浅色主题**：跟随系统外观自动切换。
+
+![浅色主题](docs/images/10-overview-light.png)
 
 ## 安装
 

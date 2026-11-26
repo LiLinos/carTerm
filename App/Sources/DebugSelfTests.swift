@@ -2647,7 +2647,9 @@ extension MainWindowController {
         log("text hosts: \(AppContext.shared.hostAliases()) local=\(DemoMode.localName) tab=\(s.tabTitle) files=\(f.displayNamesForTests)")
         await shoot("overview")
 
-        // Split: a deployment running next to the shell.
+        // Split: a deployment running next to the shell (short lines on the left, which is narrow).
+        _ = s.typeInTerminal("clear && cat config/settings.yaml requirements.txt", pressReturn: true, focus: true)
+        try? await Task.sleep(for: .seconds(1.5))
         centerForTests.split(nil, .right)
         try? await Task.sleep(for: .seconds(2.5))
         if let right = centerForTests.active, right !== s {
@@ -2660,17 +2662,24 @@ extension MainWindowController {
         centerForTests.select(s.id)
         try? await Task.sleep(for: .seconds(1))
 
-        // The files panel's context menu on a file.
+        // The files panel's context menu on a file: a taller window, a row near the top, so the
+        // whole (long) menu is inside what is captured.
+        _ = s.typeInTerminal("clear && ls -l && tail -n 8 logs/app.log", pressReturn: true, focus: true)
         f.navigate(to: "/srv/shop")
         try? await Task.sleep(for: .seconds(1))
         f.expandForTests("/srv/shop/app")
         try? await Task.sleep(for: .seconds(1))
-        f.selectForTests("/srv/shop/README.md")
+        f.selectForTests("/srv/shop/app/main.py")
+        let tall = NSRect(x: frame.minX, y: primary.frame.height - 40 - 1000, width: frame.width, height: 1000)
+        w.setFrame(tall, display: true)
+        try? await Task.sleep(for: .milliseconds(600))
         let o = f.outlineForTests
         if let menu = o.menu, o.selectedRow >= 0 {
             let r = o.rect(ofRow: o.selectedRow)
-            await shoot("files-menu", menu: (menu, NSPoint(x: r.minX + 120, y: r.maxY), o))
+            await shoot("files-menu", menu: (menu, NSPoint(x: r.minX + 140, y: r.maxY), o))
         }
+        w.setFrame(frame, display: true)
+        try? await Task.sleep(for: .milliseconds(600))
 
         // Search in the folder.
         await f.search("py", in: "/srv/shop")
@@ -2698,8 +2707,9 @@ extension MainWindowController {
             await shoot("new-tab-menu", menu: (m, NSPoint(x: p.minX, y: p.minY), g.bar))
         }
 
-        // The bottom panel: sender with quick commands, then history.
+        // The bottom panel: sender with quick commands and a draft, then history.
         centerForTests.showDock(.sender)
+        centerForTests.dock.sender.setTextForTests("uptime\ndf -h /srv\ntail -n 3 /srv/shop/logs/app.log")
         try? await Task.sleep(for: .seconds(1))
         await shoot("sender")
         centerForTests.showDock(.history)
@@ -2724,6 +2734,8 @@ extension MainWindowController {
         var p = AppContext.shared.settings.preferences
         p.themeID = "carterm-light"
         AppContext.shared.updatePreferences(p)
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate()
         try? await Task.sleep(for: .seconds(1.5))
         f.expandForTests("/srv/shop/app")
         f.selectForTests("/srv/shop/app/main.py")

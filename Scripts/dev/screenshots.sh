@@ -198,4 +198,10 @@ while kill -0 "$pid" 2>/dev/null; do
   fi
   sleep 0.2
 done
-[ -f "$shots/done" ] && echo "all $taken scenes done → $out" || { echo "the app stopped after $taken scenes" >&2; exit 1; }
+[ -f "$shots/done" ] || { echo "the app stopped after $taken scenes" >&2; exit 1; }
+# README copies, 1600 px wide: look at each, then copy the good ones to docs/images/.
+if [ "$dry" != 1 ]; then
+  mkdir -p "$out/readme"
+  for f in "$out"/*.png; do sips -Z 1600 "$f" --out "$out/readme/$(basename "$f")" >/dev/null; done
+fi
+echo "all $taken scenes done → $out (README copies in $out/readme)"
