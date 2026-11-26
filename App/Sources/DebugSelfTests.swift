@@ -2540,4 +2540,47 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest plusButton [-selfTestRemote <alias>]`: the tab bar's "+" opens at the end of
+    /// its own group, and its menu lists the devices (§13). Quits after.
+    func selfTestPlusButton() async {
+        func log(_ s: String) { appLog.info("SELFTEST plus: \(s, privacy: .public)") }
+        window?.level = .floating
+        let c = centerForTests
+        func ids(_ g: TabGroup) -> String { g.sessions.map { String($0.id.uuidString.prefix(4)) + ($0.id == g.activeID ? "*" : "") }.joined(separator: " ") }
+        while c.sessions.count < 3 { c.openTab(nil); try? await Task.sleep(for: .milliseconds(600)) }
+        let g1 = c.groupsForTests[0]
+        c.select(g1.sessions[0].id)                          // the first tab active
+        let before = ids(g1)
+        g1.bar.onNew?()
+        try? await Task.sleep(for: .seconds(1))
+        log("1 one group, first tab active: before=[\(before)] after=[\(ids(g1))] newIsLast=\(g1.sessions.last?.id == g1.activeID)")
+
+        c.split(nil, .right)
+        try? await Task.sleep(for: .seconds(1.5))
+        guard c.groupsForTests.count == 2 else { log("no split"); NSApp.terminate(nil); return }
+        let g2 = c.groupsForTests.first { $0 !== g1 }!
+        c.select(g1.sessions[0].id)                          // focus back on the left group
+        let (n1, n2) = (g1.sessions.count, g2.sessions.count)
+        g2.bar.onNew?()
+        try? await Task.sleep(for: .seconds(1))
+        log("2 '+' of the right group while the left is focused: left \(n1)→\(g1.sessions.count), right \(n2)→\(g2.sessions.count) newIsLastOfRight=\(g2.sessions.last?.id == g2.activeID)")
+
+        let bar = g2.bar
+        if let menu = bar.plusMenuForTests {
+            bar.menuNeedsUpdate(menu)
+            let items = menu.items.map { $0.isSeparatorItem ? "—" : ($0.state == .on ? "✓" : "") + $0.title + ($0.subtitle.map { " (\($0))" } ?? "") }
+            log("3 menu: \(items.joined(separator: " | "))")
+            if let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let item = menu.items.first(where: { $0.title == name }) {
+                let n = g2.sessions.count
+                if let a = item.action { NSApp.sendAction(a, to: item.target, from: item) }
+                try? await Task.sleep(for: .seconds(2))
+                log("4 chose \(name): right \(n)→\(g2.sessions.count) lastHost=\(g2.sessions.last?.target?.value ?? "本机") isActive=\(g2.sessions.last?.id == g2.activeID)")
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

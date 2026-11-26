@@ -86,6 +86,7 @@ final class CenterViewController: NSViewController {
     var statusForTests: StatusBarView { status }
     var vsplitForTests: NSView { dockSplit }
     var tabBarForTests: TabBarView? { groups.first?.bar }
+    var groupsForTests: [TabGroup] { groups }
     #endif
 
     /// The window controller handles the status bar's layout buttons (an explicit target
@@ -210,11 +211,13 @@ final class CenterViewController: NSViewController {
         let gid = g.id
         g.bar.onSelect = { [weak self] id in self?.select(id) }
         g.bar.onClose = { [weak self] id in self?.requestCloseTab(id) }
+        // "+": a new tab at the end of this group's bar, on its current tab's host; right-click
+        // chooses the host (§13 标签栏的“+”).
         g.bar.onNew = { [weak self] in
             guard let self, let g = self.groups.first(where: { $0.id == gid }) else { return }
-            self.focusedGroupID = gid
-            self.openTab(g.active?.target)
+            self.openTab(g.active?.target, in: g, atEnd: true)
         }
+        g.bar.onNewMenu = { [weak self] menu in self?.fillNewTabMenu(menu, group: gid) }
         g.bar.onMove = { [weak self] id, to in
             self?.groups.first { $0.id == gid }?.move(id, to: to)
             self?.refresh()
@@ -226,14 +229,68 @@ final class CenterViewController: NSViewController {
 
     func group(containing id: UUID) -> TabGroup? { groups.first { $0.contains(id) } }
 
-    /// A new tab in the focused group, after its selected tab.
+    /// The "+" menu of group `gid`: this Mac, SSH hosts (config, then saved), containers, and
+    /// "新建连接…". The host a plain click would use is ticked.
+    private func fillNewTabMenu(_ menu: NSMenu, group gid: UUID) {
+        guard let g = groups.first(where: { $0.id == gid }) else { return }
+        let current = g.active?.target
+        let ctx = AppContext.shared
+        func symbol(_ name: String, _ color: NSColor?) -> NSImage? {
+            let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+            guard let color else { return img }
+            return img?.withSymbolConfiguration(.init(paletteColors: [color]))
+        }
+        func add(_ title: String, subtitle: String? = nil, image: NSImage?, on: Bool, _ open: @escaping () -> Void) {
+            let item = BlockMenuItem(title: title, open)
+            item.subtitle = subtitle
+            item.image = image
+            item.state = on ? .on : .off
+            menu.addItem(item)
+        }
+        let header = NSMenuItem(title: "在这里新建标签页", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        add("本机", subtitle: Host.current().localizedName, image: symbol("laptopcomputer", nil), on: current == nil) { [weak self] in
+            self?.openFromMenu(nil, group: gid)
+        }
+        let all = ctx.hostAliases()
+        let hosts = all.filter { !$0.hasPrefix(ContainerRef.namePrefix) }
+        if !hosts.isEmpty { menu.addItem(.separator()) }
+        for h in hosts {
+            let saved = ctx.settings.savedHosts.contains { $0.name == h }
+            add(h, image: symbol(saved ? "server.rack" : "terminal", ctx.settings.hostSettings(for: h).color?.nsColor),
+                on: current?.value == h && current?.isContainer == false) { [weak self] in
+                self?.openFromMenu(ctx.target(for: h), group: gid)
+            }
+        }
+        if !ctx.containers.isEmpty { menu.addItem(.separator()) }
+        for c in ctx.containers {
+            let name = c.ref.sessionName
+            add(c.ref.name, subtitle: "\(c.summary) · \(c.running ? "运行中" : "已停止")",
+                image: symbol("shippingbox", ctx.settings.hostSettings(for: name).color?.nsColor),
+                on: current?.value == name) { [weak self] in
+                self?.openFromMenu(ctx.target(for: name), group: gid)
+            }
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "新建连接…", action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "")
+    }
+
+    private func openFromMenu(_ target: SSHTarget?, group gid: UUID) {
+        guard let g = groups.first(where: { $0.id == gid }) else { return }
+        openTab(target, in: g, atEnd: true)
+    }
+
+    /// A new tab in `group` (default: the focused one), after its selected tab or, with
+    /// `atEnd`, after its last.
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
-                 editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil) -> SessionViewController {
+                 editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
+                 in group: TabGroup? = nil, atEnd: Bool = false) -> SessionViewController {
         let s = makeSession(target, remoteCommand: remoteCommand, title: title, editing: editing, readOnly: readOnly,
                             startDirectory: startDirectory)
-        let g = focusedGroup ?? groups[0]
-        let i = g.sessions.firstIndex { $0.id == g.activeID }.map { $0 + 1 }
+        let g = group ?? focusedGroup ?? groups[0]
+        let i = atEnd ? nil : g.sessions.firstIndex { $0.id == g.activeID }.map { $0 + 1 }
         g.insert(s, at: i)
         select(s.id)
         s.start()
@@ -868,4 +925,19 @@ final class NewSessionPage: SolidView {
 
     @objc private func show() { onShowSessions?() }
     @objc private func openLocal() { onOpenLocal?() }
+}
+
+/// A menu item that runs a closure.
+final class BlockMenuItem: NSMenuItem {
+    private let block: () -> Void
+
+    init(title: String, _ block: @escaping () -> Void) {
+        self.block = block
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError("not supported") }
+
+    @objc private func run() { block() }
 }

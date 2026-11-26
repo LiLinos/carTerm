@@ -36,11 +36,15 @@ final class TabBarView: SolidView {
     private let plus: NSButton
 
     override init(frame: NSRect) {
-        plus = PanelHeader.iconButton("plus", "新建标签页（⌘T）", target: nil, action: nil)
+        plus = PanelHeader.iconButton("plus", "在这里的末尾新建标签页（与当前标签同一主机）；右键选择主机", target: nil, action: nil)
         super.init(frame: frame)
         color = { $0.chrome }
         plus.target = self
         plus.action = #selector(newTab)
+        // Right-click: the device menu, filled when it opens (§13 标签栏的“+”).
+        let menu = NSMenu()
+        menu.delegate = self
+        plus.menu = menu
 
         // Tabs are laid out by frame in layout(): width constraints tied to the bar's width
         // pulled the whole centre column down to its minimum (and capped window zoom).
@@ -141,6 +145,9 @@ final class TabBarView: SolidView {
     }
 
     @objc private func newTab() { onNew?() }
+
+    /// Fills the "+" button's right-click menu (hosts to open a new tab on).
+    var onNewMenu: ((NSMenu) -> Void)?
 
     #if DEBUG
     var tabWidthForTests: CGFloat { tabWidth }
@@ -513,3 +520,17 @@ private final class TabBadge: NSView {
 final class NonMovingView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 }
+
+extension TabBarView: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        onNewMenu?(menu)
+    }
+}
+
+#if DEBUG
+extension TabBarView {
+    var plusMenuForTests: NSMenu? { plus.menu }
+    var plusFrameForTests: NSRect { plus.frame }
+}
+#endif
