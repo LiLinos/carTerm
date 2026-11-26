@@ -63,6 +63,24 @@ struct ProxyEndToEndTests {
         #expect(lastProxyLogLine() == "socks5 localhost:\(sshdPort)")
     }
 
+    @Test func jumpHostWithItsOwnKey() throws {
+        // A jump host saved in carTerm brings its key; the path has a space (§5.10).
+        let key = dir + "/hop keys/k"
+        let hop = SSHProxy.Hop(user: NSUserName(), host: "localhost", port: sshdPort, identityFile: key)
+        let r = try run(try #require(SSHProxy.chain(proxy: nil, jumps: [hop], ssh: ssh)), shell: "/bin/zsh")
+        #expect(r.status == 0 && r.out == "ok\n", "\(r.err)")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-keygen")
+        p.arguments = ["-lf", key + ".pub"]
+        let out = Pipe()
+        p.standardOutput = out
+        try p.run()
+        p.waitUntilExit()
+        let fingerprint = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: " ")[1]
+        let log = (try? String(contentsOfFile: dir + "/sshd.log", encoding: .utf8)) ?? ""
+        #expect(log.contains("Accepted publickey") && log.contains(fingerprint), "the hop did not log in with its own key")
+    }
+
     @Test func savedHostOptionsWork() throws {
         // No jump hosts: the options SavedHost generates, as they are.
         let h = SavedHost(name: "e2e", hostName: "127.0.0.1", user: NSUserName(), port: sshdPort,

@@ -58,8 +58,19 @@ import Testing
         }
         #expect(SSHProxy.parse("nc -x 10.0.0.1:1080 %h %p").proxy == SSHProxy(.socks5, "10.0.0.1:1080"))
         #expect(SSHProxy.parse("/opt/homebrew/bin/nc -x p:1 -X connect %h %p").proxy == SSHProxy(.http, "p:1"))
-        #expect(SSHProxy.parse("nc -X 5 -x p:1 -w 5 %h %p").proxy.kind == .command)
+        #expect(SSHProxy.parse("nc -X 5 -x p:1 -w 5 %h %p").proxy?.kind == .command)
         #expect(SSHProxy.parse("ssh -W %h:%p bastion").proxy == SSHProxy(.command, "ssh -W %h:%p bastion"))
+        // Jump hosts alone, one with a key of its own.
+        let keyed: [SSHProxy.Hop] = [.init(user: "ops", host: "bastion", port: 2200, identityFile: "/Users/a/My Keys/k"), .init(host: "j2")]
+        let r = SSHProxy.parse(SSHProxy.chain(proxy: nil, jumps: keyed)!)
+        #expect(r.proxy == nil)
+        #expect(r.jumps == keyed)
+    }
+
+    @Test func chainsWithoutAProxy() {
+        #expect(SSHProxy.chain(proxy: nil, jumps: []) == nil)
+        #expect(SSHProxy.chain(proxy: nil, jumps: [.init(user: "ops", host: "bastion.example.com", port: 2200, identityFile: "~/.ssh/id_ops")])
+            == "/usr/bin/ssh -l ops -p 2200 -o 'IdentityFile=~/.ssh/id_ops' -o IdentitiesOnly=yes -W '[%h]:%p' bastion.example.com")
     }
 
     @Test func bareCommandNames() {
@@ -132,6 +143,66 @@ import Testing
         let line = "ssh -o " + SSHCommandLine.shellQuote("ProxyCommand=" + p.proxyCommand(jumps: [.init(user: "ops", host: "bastion")])) + " db-01"
         #expect(QuickConnect.parse(line) == SavedHost(hostName: "db-01", proxyJump: "ops@bastion", proxy: p))
         #expect(QuickConnect.parse("ssh -o ProxyCommand=none h") == SavedHost(hostName: "h"))
+    }
+
+    @Test func savedConnectionsAsJumpHosts() throws {
+        let bastion = SavedHost(name: "bastion", hostName: "bastion.example.com", user: "ops", port: 2200, identityFile: "~/.ssh/id_ops")
+        let hop = bastion.asHop
+        let saved = [bastion]
+        func command(_ h: SavedHost) throws -> String? {
+            try h.target(savedHosts: saved).options.first { $0.hasPrefix("ProxyCommand=") }.map { String($0.dropFirst(13)) }
+        }
+        // By name: the route becomes a ProxyCommand that carries the bastion's key.
+        #expect(try command(SavedHost(name: "db", hostName: "db-01", proxyJump: "bastion")) == SSHProxy.chain(proxy: nil, jumps: [hop]))
+        // Host part matches; user and port written in the entry win.
+        var override = hop
+        override.user = "root"; override.port = 22
+        #expect(try command(SavedHost(name: "db", hostName: "db-01", proxyJump: "root@bastion:22,10.0.0.5"))
+            == SSHProxy.chain(proxy: nil, jumps: [override, .init(host: "10.0.0.5")]))
+        // A default name (user@host:port) as a whole.
+        let byDefault = SavedHost(hostName: "gw.example.com", user: "me", port: 2222).normalized
+        #expect(byDefault.name == "me@gw.example.com:2222")
+        #expect(try SavedHost(name: "db", hostName: "db-01", proxyJump: "me@gw.example.com:2222").target(savedHosts: [byDefault]).options.last
+            == "ProxyCommand=" + SSHProxy.chain(proxy: nil, jumps: [byDefault.asHop])!)
+        // No saved connection among the jumps: plain ProxyJump as before.
+        #expect(try SavedHost(name: "db", hostName: "db-01", proxyJump: "ops@other:22").target(savedHosts: saved).options.suffix(2)
+            == ["-o", "ProxyJump=ops@other:22"])
+    }
+
+    @Test func firstJumpHostLendsItsRoute() throws {
+        let socks = SSHProxy(.socks5, "127.0.0.1:7890")
+        let outer = SavedHost(name: "outer", hostName: "outer.example.com", proxy: socks)
+        let inner = SavedHost(name: "inner", hostName: "10.0.0.5", user: "admin", proxyJump: "outer")
+        let saved = [outer, inner]
+        func last(_ h: SavedHost) throws -> String { try h.target(savedHosts: saved).options.last ?? "" }
+        // proxy → outer → inner → db
+        #expect(try last(SavedHost(name: "db", hostName: "db-01", proxyJump: "inner"))
+            == "ProxyCommand=" + SSHProxy.chain(proxy: socks, jumps: [outer.asHop, inner.asHop])!)
+        // A proxy of its own wins: it goes straight to the first jump host.
+        let http = SSHProxy(.http, "proxy:8080")
+        #expect(try last(SavedHost(name: "db", hostName: "db-01", proxyJump: "inner", proxy: http))
+            == "ProxyCommand=" + SSHProxy.chain(proxy: http, jumps: [inner.asHop])!)
+        // Only the first jump host lends its route.
+        #expect(try last(SavedHost(name: "db", hostName: "db-01", proxyJump: "10.0.0.9,inner"))
+            == "ProxyCommand=" + SSHProxy.chain(proxy: nil, jumps: [.init(host: "10.0.0.9"), inner.asHop])!)
+    }
+
+    @Test func jumpLoops() {
+        func problem(_ h: SavedHost, _ saved: [SavedHost]) -> SavedHost.Problem? {
+            do { try h.validate(savedHosts: saved); return nil } catch { return error }
+        }
+        #expect(problem(SavedHost(name: "a", hostName: "a.lan", proxyJump: "a"), []) == .jumpLoop)
+        let b = SavedHost(name: "b", hostName: "b.lan", proxyJump: "a")
+        #expect(problem(SavedHost(name: "a", hostName: "a.lan", proxyJump: "b"), [b]) == .jumpLoop)
+        // Editing `a` to drop the loop: the edited version is what counts.
+        let oldA = SavedHost(name: "a", hostName: "a.lan", proxyJump: "b")
+        #expect(problem(SavedHost(name: "a", hostName: "a.lan"), [oldA, b]) == nil)
+        #expect(problem(SavedHost(name: "c", hostName: "c.lan", proxyJump: "b"), [SavedHost(name: "a", hostName: "a.lan"), b]) == nil)
+    }
+
+    @Test func renamesFollow() {
+        let h = SavedHost(name: "db", hostName: "db-01", proxyJump: "bastion,bastion2,ops@bastion")
+        #expect(h.renamingJump(from: "bastion", to: "edge").proxyJump == "edge,bastion2,ops@bastion")
     }
 
     @Test func summaries() {

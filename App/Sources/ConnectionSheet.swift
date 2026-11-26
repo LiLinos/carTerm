@@ -27,6 +27,8 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     private let port = NSTextField()
     private let identity = NSTextField()
     private let jump = NSTextField()
+    /// Adds a carTerm connection or ~/.ssh/config host to the jump list (§5.10).
+    private let jumpPicker = NSPopUpButton(frame: .zero, pullsDown: true)
     /// 代理 (§5.10): the kind, then its address or command.
     private let proxyKind = NSPopUpButton()
     private let proxyValue = NSTextField()
@@ -56,7 +58,9 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         user.placeholderString = "留空则用本机用户名或 ~/.ssh/config 中的设置"
         port.placeholderString = "22"
         identity.placeholderString = "可选，例如 ~/.ssh/id_ed25519"
-        jump.placeholderString = "可选，例如 user@bastion:22"
+        jump.placeholderString = "可选，多台用逗号隔开"
+        jump.toolTip = "按经过的顺序填写 [user@]host[:port]，多台用逗号隔开。右边可以选 carTerm 中的连接（连同它的用户、端口和私钥）或 ~/.ssh/config 里的主机。"
+        buildJumpPicker()
         proxyKind.addItems(withTitles: Self.proxyKinds.map(\.title))
         proxyKind.target = self
         proxyKind.action = #selector(proxyKindChanged)
@@ -66,11 +70,16 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         for f in [host, user, port, identity, jump, proxyValue, name] {
             f.delegate = self
             f.translatesAutoresizingMaskIntoConstraints = false
-            if f !== identity { f.widthAnchor.constraint(equalToConstant: f === port ? 80 : 300).isActive = true }
+            if f !== identity, f !== jump { f.widthAnchor.constraint(equalToConstant: f === port ? 80 : 300).isActive = true }
         }
         let choose = NSButton(title: "选择…", target: self, action: #selector(chooseIdentity))
+        // Field plus button rows end where the other fields do.
         let identityRow = NSStackView(views: [identity, choose])
-        identity.widthAnchor.constraint(equalToConstant: 226).isActive = true
+        let jumpRow = NSStackView(views: [jump, jumpPicker])
+        for (row, field) in [(identityRow, identity), (jumpRow, jump)] {
+            row.widthAnchor.constraint(equalToConstant: 300).isActive = true
+            field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        }
         save.state = .on
         save.isHidden = editing != nil
         problem.textColor = .systemRed
@@ -91,7 +100,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
             [NSTextField(labelWithString: "用户："), user],
             [NSTextField(labelWithString: "端口："), port],
             [NSTextField(labelWithString: "私钥文件："), identityRow],
-            [NSTextField(labelWithString: "跳板机："), jump],
+            [NSTextField(labelWithString: "跳板机："), jumpRow],
             [NSTextField(labelWithString: "代理："), proxyKind],
             [proxyValueLabel, proxyValue],
             [NSGridCell.emptyContentView, proxyHint],
@@ -126,6 +135,44 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         ])
         window?.contentView = v
         updateNamePlaceholder()
+        updateProxyRows()
+    }
+
+    // MARK: 跳板机
+
+    private func buildJumpPicker() {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "选择…", action: nil, keyEquivalent: "")
+        let ctx = AppContext.shared
+        let saved = ctx.settings.savedHosts.map(\.name).filter { $0 != editing?.name }
+        let config = ctx.configAliases()
+        func section(_ title: String, _ names: [String]) {
+            guard !names.isEmpty else { return }
+            if menu.items.count > 1 { menu.addItem(.separator()) }
+            menu.addItem(.sectionHeader(title: title))
+            for n in names {
+                let item = NSMenuItem(title: n, action: #selector(addJump(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = n
+                menu.addItem(item)
+            }
+        }
+        section("carTerm 中的连接（带上它的私钥）", saved)
+        section("~/.ssh/config", config)
+        if menu.items.count == 1 {
+            let none = NSMenuItem(title: "没有可选的主机", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        jumpPicker.menu = menu
+        jumpPicker.toolTip = "添加一台跳板机，排在已有的后面"
+    }
+
+    @objc private func addJump(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        let current = jump.stringValue.trimmingCharacters(in: .whitespaces)
+        jump.stringValue = current.isEmpty ? name : current + "," + name
+        problem.isHidden = true
         updateProxyRows()
     }
 
@@ -276,13 +323,13 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     @objc private func okTapped() {
         splitHostFieldIfPasted(force: true)
         guard let h = current() else { show(SavedHost.Problem.badPort.description); return }
-        do { try h.validate() } catch { show(error.description); return }
+        let ctx = AppContext.shared
+        do { try h.validate(savedHosts: ctx.settings.savedHosts.filter { $0.name != editing?.name }) } catch { show(error.description); return }
         if selectedProxyKind != nil, h.proxy == nil {
             show(selectedProxyKind == .command ? SavedHost.Problem.badProxyCommand.description : SavedHost.Problem.badProxy.description)
             return
         }
         if let message = checkProxyCommand(h.proxy) { show(message); return }
-        let ctx = AppContext.shared
         if ctx.configAliases().contains(h.name) {
             show("~/.ssh/config 里已有同名主机“\(h.name)”，请换一个名称。"); return
         }
@@ -319,7 +366,14 @@ extension ConnectionSheet {
         updateProxyRows()
     }
 
-    func setFieldsForTests(host h: String? = nil, jump j: String? = nil) {
+    var jumpPickerForTests: NSPopUpButton { jumpPicker }
+
+    func pickJumpForTests(_ name: String) {
+        if let item = jumpPicker.menu?.items.first(where: { $0.representedObject as? String == name }) { addJump(item) }
+    }
+
+    func setFieldsForTests(host h: String? = nil, jump j: String? = nil, name n: String? = nil) {
+        if let n { name.stringValue = n }
         if let j { jump.stringValue = j; updateProxyRows() }
         if let h { host.stringValue = h; splitHostFieldIfPasted(force: true); updateNamePlaceholder() }
     }

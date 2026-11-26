@@ -33,6 +33,7 @@ public struct SavedHost: Codable, Equatable, Sendable {
         case badProxyJump
         case badProxy
         case badProxyCommand
+        case jumpLoop
         case badName
 
         public var description: String {
@@ -45,6 +46,7 @@ public struct SavedHost: Codable, Equatable, Sendable {
             case .badProxyJump: "跳板机格式应为 [user@]host[:port]，多个用逗号分隔。"
             case .badProxy: "代理地址格式应为 host:port，例如 127.0.0.1:7890。"
             case .badProxyCommand: "代理命令不能为空，也不能包含换行。"
+            case .jumpLoop: "跳板机里不能出现这个连接本身，也不能互相引用成环。"
             case .badName: "名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头。"
             }
         }
@@ -78,14 +80,20 @@ public struct SavedHost: Codable, Equatable, Sendable {
         return s
     }
 
+    /// `validate()`, plus jump hosts that name other saved connections (§5.10).
+    public func validate(savedHosts: [SavedHost]) throws(Problem) {
+        try validate()
+        _ = try route(in: Self.byName(savedHosts, with: self), visited: [name])
+    }
+
     public func validate() throws(Problem) {
         guard !hostName.isEmpty else { throw .missingHost }
         guard Self.matches(hostName, extra: ".-:[]%_") else { throw .badHost }
         if let user, !Self.matches(user, extra: ".-_$") { throw .badUser }
         if let port, !(1...65535).contains(port) { throw .badPort }
         if let identityFile, identityFile.contains(where: { $0 == "\"" || $0.isNewline }) { throw .badIdentityFile }
-        if let proxyJump, !Self.matches(proxyJump, extra: ".-_:[]%@,") { throw .badProxyJump }
-        if let proxyJump, proxy != nil, SSHProxy.hops(proxyJump) == nil { throw .badProxyJump }
+        if let proxyJump, !Self.matches(proxyJump, extra: ".-_:[]%@,+") { throw .badProxyJump }
+        if let proxyJump, SSHProxy.hops(proxyJump) == nil { throw .badProxyJump }
         do { try proxy?.validate() } catch { throw error == .badAddress ? .badProxy : .badProxyCommand }
         guard (try? SSHTarget(name)) != nil else { throw .badName }
     }
@@ -94,18 +102,25 @@ public struct SavedHost: Codable, Equatable, Sendable {
         !s.isEmpty && s.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || extra.contains($0) }
     }
 
-    /// `-o` options carrying the connection parameters. Assumes `validate()` passed.
-    public var sshOptions: [String] {
+    /// `IdentityFile` value: quoted when it has spaces.
+    static func quotedPath(_ path: String) -> String {
+        path.contains(" ") ? "\"\(path)\"" : path
+    }
+
+    /// `-o` options carrying the connection parameters, with jump hosts that name other
+    /// connections in `savedHosts` resolved. Assumes `validate(savedHosts:)` passed.
+    public func sshOptions(savedHosts: [SavedHost] = []) -> [String] {
         var o = ["-o", "HostName=\(hostName.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))"]
         if let user { o += ["-o", "User=\(user)"] }
         if let port { o += ["-o", "Port=\(port)"] }
-        if let identityFile {
-            let path = identityFile.contains(" ") ? "\"\(identityFile)\"" : identityFile
-            o += ["-o", "IdentityFile=\(path)", "-o", "IdentitiesOnly=yes"]
-        }
+        if let identityFile { o += ["-o", "IdentityFile=\(Self.quotedPath(identityFile))", "-o", "IdentitiesOnly=yes"] }
         // ProxyCommand and ProxyJump exclude each other in ssh, and ProxyJump's own ssh would
-        // not get this -o: with a proxy, the jumps are part of the ProxyCommand (§5.10).
-        if let proxy {
+        // get neither this -o nor carTerm's connections: with a proxy or such a jump host,
+        // carTerm builds the whole route as one ProxyCommand (§5.10).
+        let r = try? route(in: Self.byName(savedHosts, with: self), visited: [name])
+        if let r, r.proxy != nil || r.viaSaved, let cmd = SSHProxy.chain(proxy: r.proxy, jumps: r.hops) {
+            o += ["-o", "ProxyCommand=\(cmd)"]
+        } else if let proxy {
             o += ["-o", "ProxyCommand=\(proxy.proxyCommand(jumps: proxyJump.flatMap(SSHProxy.hops) ?? []))"]
         } else if let proxyJump {
             o += ["-o", "ProxyJump=\(proxyJump)"]
@@ -113,9 +128,69 @@ public struct SavedHost: Codable, Equatable, Sendable {
         return o
     }
 
-    public func target() throws -> SSHTarget {
-        try validate()
-        return try SSHTarget(name, options: sshOptions)
+    public func target(savedHosts: [SavedHost] = []) throws -> SSHTarget {
+        try validate(savedHosts: savedHosts)
+        return try SSHTarget(name, options: sshOptions(savedHosts: savedHosts))
+    }
+
+    // MARK: Jump hosts that are connections saved in carTerm (§5.10)
+
+    /// Saved connections by name, this one (possibly edited) included.
+    static func byName(_ hosts: [SavedHost], with me: SavedHost) -> [String: SavedHost] {
+        var d: [String: SavedHost] = [:]
+        for h in hosts where d[h.name] == nil { d[h.name] = h }
+        d[me.name] = me
+        return d
+    }
+
+    /// This connection as a jump host.
+    var asHop: SSHProxy.Hop {
+        SSHProxy.Hop(user: user, host: hostName.trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
+                     port: port, identityFile: identityFile)
+    }
+
+    /// One entry of the jump list: a saved connection by its whole name, or by its host part
+    /// (`user@` / `:port` written there win), else the plain jump host.
+    static func resolveHop(_ entry: String, in saved: [String: SavedHost]) -> (hop: SSHProxy.Hop, saved: SavedHost?)? {
+        if let s = saved[entry] { return (s.asHop, s) }
+        guard let parsed = SSHProxy.hops(entry), parsed.count == 1 else { return nil }
+        let h = parsed[0]
+        guard let s = saved[h.host] else { return (h, nil) }
+        var hop = s.asHop
+        if let u = h.user { hop.user = u }
+        if let p = h.port { hop.port = p }
+        return (hop, s)
+    }
+
+    /// The proxy and the jump hosts in the order they are crossed. A first jump host that is a
+    /// saved connection lends its own route when this one has no proxy.
+    func route(in saved: [String: SavedHost], visited: Set<String>) throws(Problem)
+        -> (proxy: SSHProxy?, hops: [SSHProxy.Hop], viaSaved: Bool) {
+        guard let proxyJump else { return (proxy, [], false) }
+        var hops: [SSHProxy.Hop] = [], viaSaved = false, first: SavedHost?
+        for (i, entry) in proxyJump.split(separator: ",", omittingEmptySubsequences: false).enumerated() {
+            guard let r = Self.resolveHop(String(entry), in: saved) else { throw .badProxyJump }
+            if let s = r.saved {
+                if visited.contains(s.name) { throw .jumpLoop }
+                viaSaved = true
+                if i == 0 { first = s }
+            }
+            hops.append(r.hop)
+        }
+        if proxy == nil, let first, first.proxy != nil || first.proxyJump != nil {
+            let lent = try first.route(in: saved, visited: visited.union([first.name]))
+            return (lent.proxy, lent.hops + hops, true)
+        }
+        return (proxy, hops, viaSaved)
+    }
+
+    /// The jump list with references to `old` renamed to `new` (whole-name entries only).
+    public func renamingJump(from old: String, to new: String) -> SavedHost {
+        guard let proxyJump, old != new else { return self }
+        var h = self
+        h.proxyJump = proxyJump.split(separator: ",", omittingEmptySubsequences: false)
+            .map { $0 == old ? new : String($0) }.joined(separator: ",")
+        return h
     }
 }
 
@@ -175,7 +250,7 @@ public enum QuickConnect {
             let v = parts[1].trimmingCharacters(in: .whitespaces)
             guard v.lowercased() != "none", !v.isEmpty else { break }
             let r = SSHProxy.parse(v)
-            proxy = r.proxy
+            if let p = r.proxy { proxy = p }
             if !r.jumps.isEmpty { jump = r.jumps.map(\.spec).joined(separator: ",") }
         default: break
         }

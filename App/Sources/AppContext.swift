@@ -295,7 +295,7 @@ final class AppContext {
             if let l = container(named: name) { return SSHTarget(container: l.ref) }
             return (try? ContainerRef(name: String(name.dropFirst(ContainerRef.namePrefix.count)))).map(SSHTarget.init(container:))
         }
-        if let h = savedHost(named: name) { return try? h.target() }
+        if let h = savedHost(named: name) { return try? h.target(savedHosts: settings.savedHosts) }
         return try? SSHTarget(name)
     }
 }

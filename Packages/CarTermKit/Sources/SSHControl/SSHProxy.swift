@@ -87,14 +87,25 @@ public struct SSHProxy: Codable, Equatable, Sendable {
 
     // MARK: With jump hosts
 
-    /// One jump host of a ProxyJump list.
+    /// One jump host of a ProxyJump list; `identityFile` comes from a connection saved in
+    /// carTerm (§5.10).
     public struct Hop: Equatable, Sendable {
         public var user: String?
         public var host: String
         public var port: Int?
+        public var identityFile: String?
 
-        public init(user: String? = nil, host: String, port: Int? = nil) {
-            self.user = user; self.host = host; self.port = port
+        public init(user: String? = nil, host: String, port: Int? = nil, identityFile: String? = nil) {
+            self.user = user; self.host = host; self.port = port; self.identityFile = identityFile
+        }
+
+        /// ssh options for this hop, before `-W`.
+        var arguments: [String] {
+            var a: [String] = []
+            if let user { a += ["-l", user] }
+            if let port { a += ["-p", String(port)] }
+            if let identityFile { a += ["-o", "IdentityFile=\(SavedHost.quotedPath(identityFile))", "-o", "IdentitiesOnly=yes"] }
+            return a
         }
 
         /// Back in ProxyJump syntax.
@@ -137,35 +148,52 @@ public struct SSHProxy: Codable, Equatable, Sendable {
     /// before handing it to `$SHELL -c "exec …"`, so each level doubles the `%` of the one
     /// inside it and single-quotes it (technical-design.md §5.10).
     public func proxyCommand(jumps: [Hop], ssh: String = SSHCommandLine.sshPath) -> String {
-        var cmd = command
+        Self.chain(proxy: self, jumps: jumps, ssh: ssh) ?? command
+    }
+
+    /// The ProxyCommand for `proxy` (if any) followed by `jumps`; nil when both are empty.
+    /// Without a proxy, the first jump host is reached directly.
+    public static func chain(proxy: SSHProxy?, jumps: [Hop], ssh: String = SSHCommandLine.sshPath) -> String? {
+        var cmd = proxy?.command
         for hop in jumps {
-            var words = [ssh, "-o", "ProxyCommand=" + cmd.replacingOccurrences(of: "%", with: "%%")]
-            if let u = hop.user { words += ["-l", u] }
-            if let p = hop.port { words += ["-p", String(p)] }
-            words += ["-W", "[%h]:%p", hop.host]
+            var words = [ssh]
+            if let inner = cmd { words += ["-o", "ProxyCommand=" + inner.replacingOccurrences(of: "%", with: "%%")] }
+            words += hop.arguments + ["-W", "[%h]:%p", hop.host]
             cmd = words.map(Self.word).joined(separator: " ")
         }
         return cmd
     }
 
-    /// Reads a ProxyCommand back: carTerm's own (nc, possibly wrapped in jump hosts) gives
-    /// the proxy and the jumps; anything else is a `.command`.
-    public static func parse(_ proxyCommand: String) -> (proxy: SSHProxy, jumps: [Hop]) {
+    /// Reads a ProxyCommand back: carTerm's own (nc and / or jump hosts) gives the proxy and
+    /// the jumps; anything else is a `.command`.
+    public static func parse(_ proxyCommand: String) -> (proxy: SSHProxy?, jumps: [Hop]) {
         let w = QuickConnect.split(proxyCommand)
-        // ssh -o ProxyCommand=<inner> [-l user] [-p port] -W [%h]:%p host
-        if w.count >= 6, (w[0] as NSString).lastPathComponent == "ssh", w[1] == "-o",
-           w[2].hasPrefix("ProxyCommand="), w[w.count - 3] == "-W", w[w.count - 2] == "[%h]:%p" {
-            var user: String?, port: Int?, ok = true
-            var i = 3
-            while i < w.count - 3 {
-                if w[i] == "-l", i + 1 < w.count - 3 { user = w[i + 1]; i += 2 }
-                else if w[i] == "-p", i + 1 < w.count - 3, let p = Int(w[i + 1]) { port = p; i += 2 }
-                else { ok = false; break }
+        // ssh [-o ProxyCommand=<inner>] [-l user] [-p port] [-o IdentityFile=… -o IdentitiesOnly=yes] -W [%h]:%p host
+        if w.count >= 4, (w[0] as NSString).lastPathComponent == "ssh",
+           w[w.count - 3] == "-W", w[w.count - 2] == "[%h]:%p" {
+            var hop = Hop(host: w[w.count - 1]), inner: String?, ok = true
+            var i = 1
+            let end = w.count - 3
+            while i < end, ok {
+                guard i + 1 < end else { ok = false; break }
+                let (flag, value) = (w[i], w[i + 1])
+                switch flag {
+                case "-l": hop.user = value
+                case "-p": if let p = Int(value) { hop.port = p } else { ok = false }
+                case "-o" where value.hasPrefix("ProxyCommand=") && i == 1:
+                    inner = String(value.dropFirst("ProxyCommand=".count)).replacingOccurrences(of: "%%", with: "%")
+                case "-o" where value.hasPrefix("IdentityFile="):
+                    var path = String(value.dropFirst("IdentityFile=".count))
+                    if path.count >= 2, path.hasPrefix("\""), path.hasSuffix("\"") { path = String(path.dropFirst().dropLast()) }
+                    hop.identityFile = path
+                case "-o" where value == "IdentitiesOnly=yes": break
+                default: ok = false
+                }
+                i += 2
             }
             if ok {
-                let inner = String(w[2].dropFirst("ProxyCommand=".count)).replacingOccurrences(of: "%%", with: "%")
-                var r = parse(inner)
-                r.jumps.append(Hop(user: user, host: w[w.count - 1], port: port))
+                var r: (proxy: SSHProxy?, jumps: [Hop]) = inner.map(parse) ?? (nil, [])
+                r.jumps.append(hop)
                 return r
             }
         }

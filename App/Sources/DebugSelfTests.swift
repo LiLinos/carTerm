@@ -2791,17 +2791,44 @@ extension MainWindowController {
         w.level = .floating
         w.orderFrontRegardless()
         var n = 0
-        func shoot(_ name: String) async {
+        func shoot(_ name: String, menu: NSPopUpButton? = nil) async {
             n += 1
+            let k = n
             try? await Task.sleep(for: .milliseconds(700))
             let r = w.frame
             let rect = "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))"
-            try? "n=\(n)\nname=\(name)\nmode=rect\nwid=\(w.windowNumber)\nrect=\(rect)\n".write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
+            try? "n=\(k)\nname=\(name)\nmode=rect\nwid=\(w.windowNumber)\nrect=\(rect)\n".write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
             try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
-            log("scene \(n) \(name): \(ConnectionSheet.currentForTests?.stateForTests ?? "no sheet")")
-            for _ in 0..<300 where !fm.fileExists(atPath: out + "/ack-\(n)") { try? await Task.sleep(for: .milliseconds(100)) }
+            log("scene \(k) \(name): \(ConnectionSheet.currentForTests?.stateForTests ?? "no sheet")")
+            let ack = out + "/ack-\(k)"
+            if let b = menu, let m = b.menu {
+                // The menu tracks in its own loop; a timer there closes it once captured.
+                let t = Timer(timeInterval: 0.1, repeats: true) { t in
+                    if fm.fileExists(atPath: ack) { m.cancelTracking(); t.invalidate() }
+                }
+                RunLoop.main.add(t, forMode: .common)
+                m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 2), in: b)
+                t.invalidate()
+            }
+            for _ in 0..<300 where !fm.fileExists(atPath: ack) { try? await Task.sleep(for: .milliseconds(100)) }
             try? fm.removeItem(atPath: out + "/scene.env")
         }
+        // Two connections in demo mode's own settings, for the jump picker.
+        let settings = AppContext.shared.settings
+        settings.saveHost(SavedHost(name: "bastion", hostName: "bastion.example.com", user: "ops", port: 2200, identityFile: "~/.ssh/id_ops"))
+        settings.saveHost(SavedHost(name: "dc-gate", hostName: "10.0.0.5", user: "admin", proxyJump: "bastion"))
+        ConnectionSheet.present(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres")) { _, _ in }
+        try? await Task.sleep(for: .milliseconds(600))
+        guard let s0 = ConnectionSheet.currentForTests else { log("no sheet"); NSApp.terminate(nil); return }
+        await shoot("jump-picker", menu: s0.jumpPickerForTests)
+        s0.pickJumpForTests("dc-gate")
+        await shoot("jump-picked")
+        s0.setFieldsForTests(jump: "postgres@db-01.internal")
+        s0.pressOKForTests()
+        await shoot("jump-loop")
+        s0.cancelForTests()
+        try? await Task.sleep(for: .milliseconds(600))
+        log("target db via dc-gate: \((try? SavedHost(name: "db", hostName: "db-01.internal", proxyJump: "dc-gate").target(savedHosts: settings.savedHosts))?.options.last ?? "nil")")
         ConnectionSheet.present(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres", proxyJump: "ops@bastion.example.com",
                                                           proxy: SSHProxy(.socks5, "127.0.0.1:7890"))) { _, _ in }
         try? await Task.sleep(for: .milliseconds(600))

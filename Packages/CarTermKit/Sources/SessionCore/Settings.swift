@@ -231,6 +231,8 @@ public final class SettingsStore: @unchecked Sendable {
         let position = list.firstIndex { $0.name == old } ?? list.firstIndex { $0.name == host.name }
         list.removeAll { $0.name == old || $0.name == host.name }
         list.insert(host, at: min(position ?? list.count, list.count))
+        // Other connections name this one as a jump host by name (§5.10).
+        if let oldName, oldName != host.name { list = list.map { $0.renamingJump(from: oldName, to: host.name) } }
         encode(list, Self.savedHostsKey)
         if let oldName, oldName != host.name {
             var settings = allHostSettings

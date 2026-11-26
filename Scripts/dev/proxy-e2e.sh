@@ -18,7 +18,9 @@ trap cleanup EXIT INT TERM
 cd "$work"
 ssh-keygen -q -t ed25519 -N '' -f hostkey
 ssh-keygen -q -t ed25519 -N '' -f clientkey
-cp clientkey.pub authorized_keys
+mkdir "hop keys"
+ssh-keygen -q -t ed25519 -N '' -f "hop keys/k"
+cat clientkey.pub "hop keys/k.pub" > authorized_keys
 cat > sshd_config <<EOF
 Port 22422
 ListenAddress 127.0.0.1

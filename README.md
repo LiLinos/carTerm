@@ -14,7 +14,7 @@ A native macOS terminal for working on servers: SSH tabs, a file panel that foll
 
 - 直接使用 `~/.ssh/config` 里的主机；也可以在 carTerm 里新建连接（主机、用户、端口、私钥、跳板机），或在会话列表的搜索框里输入 `user@host:port` 回车临时连接。
 - 公钥、密码、ssh-agent、ProxyJump、Tailscale SSH 都能用。
-- 不能直连的服务器，可以经跳板机或 HTTP / SOCKS 代理连接，也可以接入 Cloudflare Access 这类代理命令；代理和跳板机可以一起用。
+- 不能直连的服务器，可以经跳板机或 HTTP / SOCKS 代理连接，也可以接入 Cloudflare Access 这类代理命令；代理和跳板机可以一起用，跳板机可以直接选 carTerm 里保存的连接。
 - 本机的 Docker 容器（OrbStack、Docker Desktop、colima）也在列表里，双击就进去；已停止的容器会自动启动。
 - 也可以开本机的终端标签，文件面板随之浏览本机文件。
 - 可以给主机标颜色，比如把生产机标红：标签和状态栏跟着变色，一眼分清自己在哪台机器上。

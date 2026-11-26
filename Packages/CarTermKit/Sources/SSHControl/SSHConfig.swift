@@ -140,7 +140,7 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
         if let proxyCommand {
             let r = SSHProxy.parse(proxyCommand)
             if proxyJump == nil, !r.jumps.isEmpty { s += " via " + r.jumps.map(\.spec).joined(separator: ",") }
-            s += " · " + r.proxy.summary
+            if let p = r.proxy { s += " · " + p.summary }
         }
         return s
     }
