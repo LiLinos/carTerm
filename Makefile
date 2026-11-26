@@ -6,6 +6,17 @@ INSTALL_DIR ?= /Applications
 # Release version; defaults to project.yml's MARKETING_VERSION (CI passes the tag).
 VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 BUILD_NUMBER ?= 1
+# Code signing identity: "-" (ad-hoc) for release/dist and CI. `make install` uses this Mac's
+# "Apple Development" certificate when there is one, so privacy permissions (Screen Recording,
+# Accessibility) survive rebuilds and updates (technical-design.md §9.5). Override: SIGN_ID=…
+SIGN_ID ?= -
+# `make run` / `make install` quit every running carTerm first: run inside one, they would end
+# their own terminal half way (install could remove the app without copying the new one).
+NOT_IN_CARTERM = @p=$$PPID; while [ "$${p:-1}" -gt 1 ]; do \
+	case "$$(ps -o comm= -p $$p)" in */CarTerm.app/*) \
+	echo "请在 carTerm 之外的终端里运行（它会先退出 carTerm，连同正在运行它的这个终端）。" >&2; exit 1 ;; esac; \
+	p=$$(ps -o ppid= -p $$p | tr -d ' '); done
+LOCAL_SIGN_ID := $(or $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development/ {print $$2; exit}'),-)
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
 
@@ -29,13 +40,14 @@ test:
 	cd Packages/CarTermKit && xcrun swift test $(TEST_FLAGS)
 
 run: build
+	$(NOT_IN_CARTERM)
 	@pkill -x CarTerm || true
 	@sleep 0.5
 	open -n "$(DEBUG_APP)"
 
 release: project
 	$(XCB) -configuration Release MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) build
-	codesign --force --deep --sign - "$(REL_APP)"
+	codesign --force --deep --sign "$(SIGN_ID)" "$(REL_APP)"
 	codesign --verify --deep --strict "$(REL_APP)"
 	@echo "$(REL_APP)"
 
@@ -43,7 +55,9 @@ release: project
 dist: release
 	Scripts/dist/make-dmg.sh "$(REL_APP)" "$(VERSION)" "$(CURDIR)/build/dist"
 
+install: SIGN_ID = $(LOCAL_SIGN_ID)
 install: release
+	$(NOT_IN_CARTERM)
 	@pkill -x CarTerm || true
 	rm -rf "$(INSTALL_DIR)/CarTerm.app"
 	cp -R "$(REL_APP)" "$(INSTALL_DIR)/"
