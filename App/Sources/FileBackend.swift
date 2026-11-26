@@ -24,6 +24,11 @@ protocol FileBackend: AnyObject {
     func readPrefix(_ path: String, length: Int) async throws -> Data
     /// Creates an empty file; fails if the name exists.
     func createFile(_ path: String) async throws
+    /// Runs a POSIX sh script where the files are (`sh -c SCRIPT sh ARGS…`): the host over
+    /// the master, the container, or this Mac (§6.4 compress / extract / size).
+    func runScript(_ script: String, arguments: [String]) async -> SSHRunResult
+    /// The host alias shown with background commands ("本机" here).
+    var hostLabel: String { get }
     var deleteVerb: String { get }
 }
 
@@ -81,6 +86,13 @@ final class RemoteBackend: FileBackend {
         try await client.closeHandle(h)
     }
 
+    var hostLabel: String { target.value }
+
+    func runScript(_ script: String, arguments: [String]) async -> SSHRunResult {
+        let line = (["sh", "-c", script, "sh"] + arguments).map(SSHCommandLine.shellQuote).joined(separator: " ")
+        return await ProcessSSHRunner().run(SSHCommandLine.exec(target, controlPath: controlPath, command: line))
+    }
+
     func move(_ from: String, _ to: String) async throws {
         do {
             try await c().rename(from, to)
@@ -134,6 +146,13 @@ final class LocalBackend: FileBackend {
             defer { try? h.close() }
             return try h.read(upToCount: length) ?? Data()
         }.value
+    }
+
+    var hostLabel: String { "本机" }
+
+    func runScript(_ script: String, arguments: [String]) async -> SSHRunResult {
+        let r = await TimedProcess.run("/bin/sh", ["-c", script, "sh"] + arguments, timeout: 24 * 3600)
+        return SSHRunResult(status: r.status, stdout: r.stdout, stderr: r.stderr)
     }
 
     func createFile(_ path: String) async throws {

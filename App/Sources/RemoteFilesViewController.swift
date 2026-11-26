@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 import SessionCore
 import SFTPKit
 import SSHControl
@@ -17,6 +18,8 @@ final class RemoteNode {
     weak var parent: RemoteNode?
     /// The ".." row at the top of the list (go up; drop here to move up a level).
     let isParentLink: Bool
+    /// `du` result for a folder ("计算大小", §6.4), and when it was taken.
+    var computedSize: (bytes: UInt64, at: Date)?
 
     init(path: String, name: String, attrs: SFTPAttributes, parent: RemoteNode?, isParentLink: Bool = false) {
         self.path = path; self.name = name; self.attrs = attrs; self.parent = parent
@@ -106,6 +109,11 @@ final class RemoteFilesViewController: NSViewController {
     private var forwardStack: [String] = []
     private var backButton: NSButton!
     private var forwardButton: NSButton!
+    /// Quick Look (§6.4): what the panel shows, and a token so a slow download for an old
+    /// selection does not replace a newer one.
+    private var previewURLs: [URL] = []
+    private var previewToken = 0
+    private var previewWork: DispatchWorkItem?
     /// Inline rename in progress (§6.4).
     private var renaming: (node: RemoteNode, field: NSTextField)?
     private var activeObserver: NSObjectProtocol?
@@ -115,6 +123,9 @@ final class RemoteFilesViewController: NSViewController {
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter(); f.countStyle = .file; return f
+    }()
+    private static let clockFormatter: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
     }()
     private static let thisYear: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"; return f
@@ -1145,6 +1156,20 @@ final class RemoteFilesViewController: NSViewController {
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
+    func togglePreviewForTests() { togglePreview() }
+    var previewForTests: (visible: Bool, items: [String]) { (previewVisible, previewURLs.map(\.lastPathComponent)) }
+    func computeSizeForTests() { computeSize() }
+    func extractForTests() { extractSelected() }
+    func compressForTests(_ nodes: [String], as name: String) async {
+        let sel = nodes.compactMap { p in findNode(p, in: roots) ?? roots.first { $0.path == p } }
+        guard let first = sel.first else { return }
+        let dir = RemotePath.parent(first.path)
+        _ = await runShown("压缩为 \(name)：", sel.map(\.path), cwd: dir, FileArchive.compressScript, [dir, name] + sel.map(\.name))
+        reload(dir: dir)
+    }
+    func computedSizeForTests(_ path: String) -> UInt64? {
+        (findNode(path, in: roots) ?? roots.first { $0.path == path })?.computedSize?.bytes
+    }
     var crumbTitlesForTests: [String] { crumbs.pathItems.map(\.title) }
     var crumbPathsForTests: [String] { crumbPaths }
     var pathEditingForTests: Bool { !pathField.isHidden }
@@ -1334,6 +1359,9 @@ final class RemoteFilesViewController: NSViewController {
             return true
         case 120: // F2: rename
             renameSelected()
+            return true
+        case 49 where !cmd: // Space: Quick Look
+            togglePreview()
             return true
         case 37 where cmd: // Cmd+L: type a path
             beginPathEditing()
@@ -1620,6 +1648,158 @@ final class RemoteFilesViewController: NSViewController {
         NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
     }
 
+    // MARK: Quick Look (§6.4)
+
+    private var previewVisible: Bool {
+        QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
+    }
+
+    private func togglePreview() {
+        if previewVisible { QLPreviewPanel.shared().orderOut(nil); return }
+        Task {
+            guard await preparePreview(alert: true), let panel = QLPreviewPanel.shared() else { return }
+            // Also set directly: the panel finds its controller through the key window's
+            // responder chain, which misses the panel when carTerm is not the active app.
+            panel.dataSource = self
+            panel.reloadData()
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// The selected files as local URLs: this Mac's directly, a host's downloaded to the
+    /// cache unless larger than the limit in the settings. False when there is nothing to show.
+    private func preparePreview(alert: Bool) async -> Bool {
+        previewToken += 1
+        let token = previewToken
+        let files = selectedNodes.filter { !$0.isDirectory }
+        guard !files.isEmpty else { return false }
+        if isLocal {
+            previewURLs = files.map { URL(fileURLWithPath: $0.path) }
+            return true
+        }
+        guard let q = service?.queue else { return false }
+        let limitMB = AppContext.shared.settings.preferences.previewMaxMB
+        let limit = UInt64(max(1, limitMB)) << 20
+        let (small, big) = (files.filter { ($0.attrs.size ?? 0) <= limit }, files.filter { ($0.attrs.size ?? 0) > limit })
+        if small.isEmpty {
+            if alert, let b = big.first {
+                let size = Self.sizeFormatter.string(fromByteCount: Int64(b.attrs.size ?? 0))
+                showMessage("“\(b.name)”太大，不预览", "它有 \(size)，超过设置里的远程文件预览上限 \(limitMB) MB（设置 ▸ 文件）。")
+            }
+            return false
+        }
+        var urls: [URL] = []
+        for n in small {
+            let dir = Self.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let job = q.download(n.path, toDirectory: dir, as: n.name)
+            await job.wait()
+            guard token == previewToken else { return false }        // the selection moved on
+            if job.state == .done, let u = job.resultURL { urls.append(u) }
+        }
+        previewURLs = urls
+        return !urls.isEmpty
+    }
+
+    /// While the preview is open it follows the selection (debounced: arrowing through a
+    /// remote folder would otherwise download every file passed).
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        guard previewVisible else { return }
+        previewWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task {
+                    if await self.preparePreview(alert: false), let panel = QLPreviewPanel.shared() {
+                        panel.dataSource = self
+                        panel.reloadData()
+                    }
+                }
+            }
+        }
+        previewWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = self
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+    }
+
+    // MARK: Size, compress, extract (§6.4)
+
+    /// Runs `script` where the files are, shown among the status bar's background commands.
+    private func runShown(_ verb: String, _ items: [String], cwd: String?, _ script: String, _ args: [String]) async -> SSHRunResult? {
+        guard let c = backend else { return nil }
+        let id = BackgroundCommands.shared.begin(host: c.hostLabel, kind: .command, text: FileArchive.describe(verb, items), cwd: cwd)
+        let r = await c.runScript(script, arguments: args)
+        BackgroundCommands.shared.finish(id, status: r.status, detail: r.status == 0 ? r.stdout : r.stderr)
+        return r
+    }
+
+    @objc private func computeSize() {
+        let nodes = selectedNodes
+        guard !nodes.isEmpty else { return }
+        Task {
+            guard let r = await runShown("du -sk", nodes.map(\.path), cwd: currentDir, FileArchive.diskUsageScript, nodes.map(\.path)) else { return }
+            let sizes = FileArchive.parseDiskUsage(r.stdout)
+            let now = Date()
+            for n in nodes { if let b = sizes[n.path] { n.computedSize = (b, now) } }
+            for n in nodes { outline.reloadItem(n) }
+            if r.status != 0 && sizes.isEmpty { showMessage("无法计算大小", r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+    }
+
+    @objc private func compressSelected() {
+        let nodes = selectedNodes
+        guard let first = nodes.first else { return }
+        let dir = RemotePath.parent(first.path)
+        guard nodes.allSatisfy({ RemotePath.parent($0.path) == dir }) else {
+            showMessage("只能压缩同一个文件夹里的项目", "请在同一层里选择要压缩的文件。"); return
+        }
+        let base = nodes.count == 1 ? first.name : (dir as NSString).lastPathComponent
+        let ext = isLocal ? "zip" : "tar.gz"
+        prompt(title: "压缩", message: "按扩展名选择格式：.zip、.tar.gz、.tar.xz、.tar.bz2、.tar", value: "\(base.isEmpty ? "archive" : base).\(ext)") { [weak self] name in
+            guard let self else { return }
+            guard RemotePath.isSafeComponent(name), FileArchive.format(of: name) != nil else {
+                self.showMessage("无法压缩为“\(name)”", "文件名需以 .zip、.tar.gz、.tgz、.tar.xz、.tar.bz2 或 .tar 结尾。"); return
+            }
+            Task {
+                guard let r = await self.runShown("压缩为 \(name)：", nodes.map(\.path), cwd: dir, FileArchive.compressScript,
+                                                  [dir, name] + nodes.map(\.name)) else { return }
+                self.reload(dir: dir)
+                if r.status != 0 { self.showMessage("压缩失败", r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                else {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    self.flash(RemotePath.join(dir, name), select: true)
+                }
+            }
+        }
+    }
+
+    @objc private func extractSelected() {
+        guard let node = selectedNodes.first(where: { !$0.isDirectory && FileArchive.format(of: $0.name) != nil }),
+              let base = FileArchive.baseName(of: node.name), let c = backend else { return }
+        let dir = RemotePath.parent(node.path)
+        Task {
+            // A new folder next to the archive: "name", else "name 2", "name 3"…
+            var dest = RemotePath.join(dir, base), n = 2
+            while (try? await c.lstat(dest)) != nil { dest = RemotePath.join(dir, "\(base) \(n)"); n += 1 }
+            guard let r = await self.runShown("解压", [node.path], cwd: dir, FileArchive.extractScript, [node.path, dest]) else { return }
+            self.reload(dir: dir)
+            if r.status != 0 { self.showMessage("解压失败", r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            else {
+                try? await Task.sleep(for: .milliseconds(400))
+                self.flash(dest, select: true)
+            }
+        }
+    }
+
     @objc private func openTerminalHere() {
         guard let dir = targetDirectory else { return }
         onOpenTerminal?(dir)
@@ -1755,7 +1935,13 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
             cell.textField?.textColor = color
             cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? "（符号链接）" : "")"
         case "size":
-            cell.textField?.stringValue = n.isDirectory ? "—" : Self.sizeFormatter.string(fromByteCount: Int64(n.attrs.size ?? 0))
+            if let c = n.computedSize {
+                cell.textField?.stringValue = Self.sizeFormatter.string(fromByteCount: Int64(c.bytes))
+                cell.toolTip = "共 \(Self.sizeFormatter.string(fromByteCount: Int64(c.bytes)))（计算于 \(Self.clockFormatter.string(from: c.at))）"
+            } else {
+                cell.textField?.stringValue = n.isDirectory ? "—" : Self.sizeFormatter.string(fromByteCount: Int64(n.attrs.size ?? 0))
+                cell.toolTip = nil
+            }
         case "mtime":
             cell.textField?.stringValue = n.attrs.mtime.map { Self.shortDate(Date(timeIntervalSince1970: TimeInterval($0))) } ?? ""
         default:
@@ -1930,6 +2116,12 @@ extension RemoteFilesViewController: NSMenuDelegate {
         add("新建文件夹…", #selector(newFolder))
         if sel.count == 1 { add("重命名（F2）", #selector(renameSelected)) }
         if !sel.isEmpty { add("权限…", #selector(editPermissions)) }
+        if !sel.isEmpty {
+            menu.addItem(.separator())
+            add("计算大小", #selector(computeSize))
+            add("压缩…", #selector(compressSelected))
+            if sel.count == 1, !sel[0].isDirectory, FileArchive.format(of: sel[0].name) != nil { add("解压到同名文件夹", #selector(extractSelected)) }
+        }
         if sel.count == 1, sel[0].isDirectory, let host = bookmarkHost {
             let on = AppContext.shared.settings.bookmarks(for: host).contains(sel[0].path)
             add(on ? "取消收藏" : "加入收藏", #selector(toggleBookmark(_:)))
@@ -2122,3 +2314,15 @@ extension RemoteFilesViewController: NSSearchFieldDelegate {
     }
 }
 
+
+extension RemoteFilesViewController: QLPreviewPanelDataSource {
+    nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        MainActor.assumeIsolated { previewURLs.count }
+    }
+
+    nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        // URL is Sendable; the NSURL is made on this side.
+        let u: URL? = MainActor.assumeIsolated { previewURLs.indices.contains(index) ? previewURLs[index] : nil }
+        return u.map { $0 as NSURL }
+    }
+}

@@ -2150,4 +2150,121 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest filesBatchB -selfTestRoot <dir> [-selfTestRemote <alias>] [-selfTestContainer <docker:name>]`:
+    /// size, compress, extract and Quick Look (§6.4). Container work stays in a /tmp folder
+    /// that is removed; the host is only read. Quits after.
+    func selfTestFilesBatchB() async {
+        func log(_ s: String) { appLog.info("SELFTEST batchB: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let root = UserDefaults.standard.string(forKey: "selfTestRoot") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 700, width: 1100, height: 700), display: true)
+        w.level = .floating
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: root + "/data", withIntermediateDirectories: true)
+        try? Data(repeating: 7, count: 300_000).write(to: URL(fileURLWithPath: root + "/data/blob.bin"))
+        try? Data("hello preview\n".utf8).write(to: URL(fileURLWithPath: root + "/note.txt"))
+        let f = filesForTests
+        if f.view.isHidden { toggleFilesPanel(nil) }
+        f.setFollowForTests(false)
+        let a = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        f.navigate(to: root)
+        try? await Task.sleep(for: .seconds(1))
+        func names(_ dir: String) -> [String] { ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).sorted() }
+
+        f.selectForTests(root + "/data")
+        f.computeSizeForTests()
+        try? await Task.sleep(for: .seconds(1.5))
+        log("1 size: data=\(f.computedSizeForTests(root + "/data").map(String.init) ?? "-")")
+        await f.compressForTests([root + "/data", root + "/note.txt"], as: "pack.zip")
+        try? await Task.sleep(for: .seconds(1))
+        let first = BackgroundCommands.shared.entries.last
+        await f.compressForTests([root + "/note.txt"], as: "pack.zip")
+        try? await Task.sleep(for: .seconds(1))
+        log("2 compress: files=\(names(root)) firstStatus=\(first?.status.map(String.init) ?? "-") againStatus=\(BackgroundCommands.shared.entries.last?.status.map(String.init) ?? "-")")
+        f.selectForTests(root + "/pack.zip")
+        f.extractForTests()
+        try? await Task.sleep(for: .seconds(1.5))
+        f.selectForTests(root + "/pack.zip")
+        f.extractForTests()
+        try? await Task.sleep(for: .seconds(1.5))
+        log("3 extract: files=\(names(root)) pack=\(names(root + "/pack")) pack/data=\(names(root + "/pack/data"))")
+
+        f.selectForTests(root + "/note.txt")
+        f.togglePreviewForTests()
+        try? await Task.sleep(for: .seconds(1.5))
+        log("4 preview local: \(f.previewForTests)")
+        log("5 screenshot")
+        try? await Task.sleep(for: .seconds(3))
+        f.togglePreviewForTests()
+        try? await Task.sleep(for: .seconds(0.5))
+
+        if let name = UserDefaults.standard.string(forKey: "selfTestContainer") {
+            AppContext.shared.refreshContainers()
+            try? await Task.sleep(for: .seconds(2))
+            if let t = AppContext.shared.target(for: name) {
+                let r = centerForTests.openTab(t)
+                for _ in 0..<150 where f.isLocalForTests || f.service?.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+                f.setFollowForTests(false)
+                let dir = "/tmp/carterm-batchb-\(UUID().uuidString.prefix(6))"
+                let be = f.backendForTests!
+                _ = await be.runScript(#"mkdir -p "$1/src/sub" && printf one > "$1/src/sub/a b.txt" && head -c 200000 /dev/zero > "$1/src/z.bin""#, arguments: [dir])
+                f.navigate(to: dir)
+                try? await Task.sleep(for: .seconds(1.5))
+                f.selectForTests(dir + "/src")
+                f.computeSizeForTests()
+                try? await Task.sleep(for: .seconds(2))
+                await f.compressForTests([dir + "/src"], as: "src.tar.gz")
+                try? await Task.sleep(for: .seconds(1.5))
+                f.selectForTests(dir + "/src.tar.gz")
+                f.extractForTests()
+                try? await Task.sleep(for: .seconds(2.5))
+                let check = await be.runScript(#"cd "$1" && ls && cat "src 2/src/sub/a b.txt" 2>/dev/null || ls src"#, arguments: [dir])
+                log("6 container: size=\(f.computedSizeForTests(dir + "/src").map(String.init) ?? "-") ls+cat=\(check.stdout.replacingOccurrences(of: "\n", with: " | ")) err=\(check.stderr.prefix(120))")
+                _ = await be.runScript(#"rm -rf -- "$1""#, arguments: [dir])
+                centerForTests.closeTab(r.id)
+                try? await Task.sleep(for: .seconds(1))
+            } else { log("6 container: \(name) not found") }
+        }
+
+        if let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name) {
+            let r = centerForTests.openTab(t)
+            for _ in 0..<100 where f.isLocalForTests || f.service?.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+            f.setFollowForTests(false)
+            f.navigate(to: "/usr/share")
+            try? await Task.sleep(for: .seconds(2))
+            f.selectForTests("/usr/share/doc")
+            f.computeSizeForTests()
+            try? await Task.sleep(for: .seconds(4))
+            log("7 remote size /usr/share/doc: \(f.computedSizeForTests("/usr/share/doc").map(String.init) ?? "-")")
+            f.navigate(to: "/etc")
+            try? await Task.sleep(for: .seconds(2))
+            f.selectForTests("/etc/hostname")
+            f.togglePreviewForTests()
+            try? await Task.sleep(for: .seconds(2.5))
+            log("8 remote preview: \(f.previewForTests)")
+            f.togglePreviewForTests()
+            var p = AppContext.shared.settings.preferences
+            p.previewMaxMB = 1
+            AppContext.shared.updatePreferences(p)
+            f.navigate(to: "/usr/bin")
+            try? await Task.sleep(for: .seconds(2.5))
+            if let big = f.outlineRoots.filter({ !$0.isDirectory && ($0.attrs.size ?? 0) > 1 << 20 }).max(by: { ($0.attrs.size ?? 0) < ($1.attrs.size ?? 0) }) {
+                f.selectForTests(big.path)
+                f.togglePreviewForTests()
+                try? await Task.sleep(for: .seconds(1))
+                let sheet = w.attachedSheet?.contentView?.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty } ?? []
+                log("9 too large (\(big.name), \(big.attrs.size ?? 0) B, limit 1 MB): visible=\(f.previewForTests.visible) sheet=\(sheet)")
+                if let sh = w.attachedSheet { w.endSheet(sh) }
+            }
+            centerForTests.closeTab(r.id)
+        }
+        centerForTests.closeTab(a.id)
+        try? fm.removeItem(atPath: root)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

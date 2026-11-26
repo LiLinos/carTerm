@@ -86,6 +86,7 @@ final class PreferencesWindowController: NSWindowController {
     private let downloadChoose = NSButton(title: "选择…", target: nil, action: nil)
     private let downloadReset = NSButton(title: "恢复默认", target: nil, action: nil)
     private let openRulesButton = NSButton(title: "按后缀设置打开方式…", target: nil, action: nil)
+    private let previewLimit = NSTextField()
     private let separateTransfers = NSButton(checkboxWithTitle: "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）", target: nil, action: nil)
 
     private static let optionChoices: [(String, String)] = [
@@ -153,6 +154,11 @@ final class PreferencesWindowController: NSWindowController {
         openRulesButton.target = self; openRulesButton.action = #selector(showOpenRules)
         openRulesButton.toolTip = "例如让 .md 文件双击后用本机的默认应用打开。没有设置的后缀：文本用终端编辑器，图片、PDF 等用本机默认应用。"
         let downloadRow = NSStackView(views: [NSTextField(labelWithString: "下载到"), downloadPath, downloadChoose, downloadReset])
+        previewLimit.formatter = { let n = NumberFormatter(); n.minimum = 1; n.maximum = 10_000; n.maximumFractionDigits = 0; return n }()
+        previewLimit.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        previewLimit.target = self; previewLimit.action = #selector(changed)
+        previewLimit.toolTip = "按空格预览远程文件时要先下载；超过这个大小的文件不下载、不预览。本机文件不受限制。"
+        let previewRow = NSStackView(views: [NSTextField(labelWithString: "远程文件预览上限"), previewLimit, NSTextField(labelWithString: "MB")])
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
         outputHighlighting.toolTip = "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。"
@@ -176,6 +182,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: "容器："), stopContainers],
             [NSTextField(labelWithString: "文件："), downloadRow],
             [NSGridCell.emptyContentView, openRulesButton],
+            [NSGridCell.emptyContentView, previewRow],
             [NSTextField(labelWithString: "传输："), separateTransfers],
             [NSTextField(labelWithString: "状态栏："), serverLoad],
             [NSTextField(labelWithString: "编辑器："), editorConveniences],
@@ -220,6 +227,7 @@ final class PreferencesWindowController: NSWindowController {
         agentEnabled.state = p.agentEnabled ? .on : .off
         agentConfirm.selectItem(at: Self.agentConfirmChoices.firstIndex { $0.0 == p.agentConfirm } ?? 0)
         separateTransfers.state = p.separateTransferConnection ? .on : .off
+        previewLimit.integerValue = p.previewMaxMB
         updateDownloadRow()
     }
 
@@ -314,6 +322,7 @@ final class PreferencesWindowController: NSWindowController {
         p.agentEnabled = agentEnabled.state == .on
         p.agentConfirm = Self.agentConfirmChoices[max(0, agentConfirm.indexOfSelectedItem)].0
         p.separateTransferConnection = separateTransfers.state == .on
+        p.previewMaxMB = min(10_000, max(1, previewLimit.integerValue))
         AppContext.shared.updatePreferences(p)
     }
 

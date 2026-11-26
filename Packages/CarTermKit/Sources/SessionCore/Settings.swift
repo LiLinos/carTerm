@@ -48,6 +48,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var openRules: [OpenRule] = []
     /// Where downloads go; nil = ~/Downloads (§6.4).
     public var downloadDirectory: String?
+    /// Remote files larger than this are not downloaded for a quick preview (§6.4).
+    public var previewMaxMB: Int = 50
 
     public init() {}
 
@@ -77,6 +79,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         agentConfirm = try c.decodeIfPresent(String.self, forKey: .agentConfirm) ?? d.agentConfirm
         openRules = try c.decodeIfPresent([OpenRule].self, forKey: .openRules) ?? d.openRules
         downloadDirectory = try c.decodeIfPresent(String.self, forKey: .downloadDirectory)
+        previewMaxMB = try c.decodeIfPresent(Int.self, forKey: .previewMaxMB) ?? d.previewMaxMB
     }
 }
 
