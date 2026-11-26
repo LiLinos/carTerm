@@ -29,6 +29,14 @@ import Testing
         #expect(OpenRule.match("my.Makefile.bak", in: rules) == nil)
     }
 
+    @Test func rulesWithoutSyncBackDecode() throws {
+        let old = #"[{"id":"0A1B2C3D-0000-4000-8000-123456789ABC","suffix":"md","action":{"defaultApp":{}}}]"#
+        let r = try JSONDecoder().decode([OpenRule].self, from: Data(old.utf8))
+        #expect(r.first?.syncBack == false && r.first?.action == .defaultApp)
+        let new = OpenRule(suffix: "md", action: .app("/x.app"), syncBack: true)
+        #expect(try JSONDecoder().decode(OpenRule.self, from: JSONEncoder().encode(new)) == new)
+    }
+
     @Test func preferencesKeepRulesAndOlderOnesDecode() throws {
         var p = AppPreferences()
         p.openRules = rules

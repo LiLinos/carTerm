@@ -2421,4 +2421,88 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest filesBatchD -selfTestContainer docker:<name>`: editing a remote file in a
+    /// Mac app with upload on save (§6.4), in a /tmp folder of the container (removed).
+    /// Opening is recorded (`-selfTestNoOpen`); the local copy is changed directly. Quits after.
+    func selfTestFilesBatchD() async {
+        func log(_ s: String) { appLog.info("SELFTEST batchD: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let name = UserDefaults.standard.string(forKey: "selfTestContainer") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 700, width: 1100, height: 700), display: true)
+        w.level = .floating
+        let f = filesForTests
+        if f.view.isHidden { toggleFilesPanel(nil) }
+        AppContext.shared.refreshContainers()
+        try? await Task.sleep(for: .seconds(2))
+        guard let t = AppContext.shared.target(for: name) else { log("no container"); NSApp.terminate(nil); return }
+        let r = centerForTests.openTab(t)
+        for _ in 0..<150 where f.isLocalForTests || f.service?.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+        f.setFollowForTests(false)
+        let be = f.backendForTests!
+        let dir = "/tmp/carterm-batchd-\(UUID().uuidString.prefix(6))", file = dir + "/note.md"
+        _ = await be.runScript(#"mkdir -p "$1" && printf v1 > "$2""#, arguments: [dir, file])
+        func remote() async -> String { await be.runScript(#"cat "$1""#, arguments: [file]).stdout }
+        func write(_ u: URL, _ text: String) { try? Data(text.utf8).write(to: u) }
+        f.navigate(to: dir)
+        try? await Task.sleep(for: .seconds(1.5))
+        f.openedForTests = []
+        f.editLocallyForTests(file)
+        try? await Task.sleep(for: .seconds(2))
+        guard let local = EditSync.shared.localCopyForTests(t.value, file) else { log("no local copy"); NSApp.terminate(nil); return }
+        log("1 opened: \(f.openedForTests.map { ($0 as NSString).lastPathComponent }) local=\((try? String(contentsOf: local, encoding: .utf8)) ?? "-") inEditing=\(local.path.contains("/Editing/"))")
+        write(local, "v2 from mac")
+        try? await Task.sleep(for: .seconds(4))
+        let entry = BackgroundCommands.shared.entries.last
+        log("2 saved here → server: \(await remote()) entry=\(entry?.kind.rawValue ?? "-") \(entry?.status.map(String.init) ?? "-")")
+
+        var asked: [String] = []
+        EditSync.shared.decide = { q in asked.append(q); return false }
+        try? await Task.sleep(for: .seconds(1.1))       // a different mtime second on the server
+        _ = await be.runScript(#"printf 'server change' > "$1""#, arguments: [file])
+        write(local, "v3 from mac")
+        try? await Task.sleep(for: .seconds(4))
+        log("3 conflict, declined: server=\(await remote()) asked=\(asked)")
+        EditSync.shared.decide = { q in asked.append(q); return true }
+        write(local, "v4 from mac")
+        try? await Task.sleep(for: .seconds(4))
+        log("4 conflict, overwrite: server=\(await remote()) asked=\(asked.count)")
+
+        // Changed on the server only: opening again fetches it.
+        try? await Task.sleep(for: .seconds(1.1))
+        _ = await be.runScript(#"printf 'v5 server' > "$1""#, arguments: [file])
+        f.editLocallyForTests(file)
+        try? await Task.sleep(for: .seconds(2))
+        log("5 reopen after a server change: local=\((try? String(contentsOf: local, encoding: .utf8)) ?? "-")")
+        EditSync.shared.decide = nil
+
+        // A rule with "保存后上传": double-click goes the same way.
+        var p = AppContext.shared.settings.preferences
+        p.openRules = [OpenRule(suffix: "md", action: .defaultApp, syncBack: true), OpenRule(suffix: "pdf", action: .app("/System/Applications/Preview.app")),
+                       OpenRule(suffix: "log", action: .editor)]
+        AppContext.shared.updatePreferences(p)
+        _ = await be.runScript(#"printf r > "$1/rule.md""#, arguments: [dir])
+        f.navigate(to: dir)
+        try? await Task.sleep(for: .seconds(1.5))
+        f.openedForTests = []
+        f.openForTests(dir + "/rule.md")
+        try? await Task.sleep(for: .seconds(2))
+        log("6 rule md (sync): opened=\(f.openedForTests.map { $0.contains("/Editing/") ? "Editing/…/" + ($0 as NSString).lastPathComponent : $0 })")
+        _ = await be.runScript(#"rm -rf -- "$1""#, arguments: [dir])
+        centerForTests.closeTab(r.id)
+
+        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(600))
+        if let pw = NSApp.windows.first(where: { $0.title == "设置" }) {
+            pw.level = .floating
+            pw.setFrameTopLeftPoint(NSPoint(x: 120, y: screen.frame.height - 60))
+            OpenRulesEditor.present(in: pw)
+            try? await Task.sleep(for: .milliseconds(600))
+            log("7 screenshot")
+            try? await Task.sleep(for: .seconds(3))
+        }
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

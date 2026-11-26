@@ -15,11 +15,25 @@ public struct OpenRule: Codable, Equatable, Sendable, Identifiable {
     /// `md`, `tar.gz`, or a whole name such as `Makefile`; a leading dot is ignored.
     public var suffix: String
     public var action: Action
+    /// With a Mac app: remote files are edited locally and uploaded on save (§6.4).
+    public var syncBack: Bool
 
-    public init(id: UUID = UUID(), suffix: String, action: Action) {
+    public init(id: UUID = UUID(), suffix: String, action: Action, syncBack: Bool = false) {
         self.id = id
         self.suffix = suffix
         self.action = action
+        self.syncBack = syncBack
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, suffix, action, syncBack }
+
+    // Rules saved before `syncBack` existed lack it.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        suffix = try c.decode(String.self, forKey: .suffix)
+        action = try c.decode(Action.self, forKey: .action)
+        syncBack = try c.decodeIfPresent(Bool.self, forKey: .syncBack) ?? false
     }
 
     /// The suffix as matched: trimmed, lower case, without leading dots.

@@ -1186,6 +1186,9 @@ final class RemoteFilesViewController: NSViewController {
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
+    func editLocallyForTests(_ path: String) {
+        if let n = findNode(path, in: roots) ?? roots.first(where: { $0.path == path }) { editLocally(n, app: nil) }
+    }
     func copyForTests(_ paths: [String], cut: Bool) {
         outline.deselectAll(nil)
         for p in paths { if let n = findNode(p, in: roots) ?? roots.first(where: { $0.path == p }), case let r = outline.row(forItem: n), r >= 0 { outline.selectRowIndexes([r], byExtendingSelection: true) } }
@@ -1273,6 +1276,13 @@ final class RemoteFilesViewController: NSViewController {
         guard let c = backend else { return }
         // The user's rule for this suffix comes first (§6.4).
         if let rule = OpenRule.match(node.name, in: AppContext.shared.settings.preferences.openRules) {
+            if rule.syncBack, !isLocal {
+                switch rule.action {
+                case .defaultApp: editLocally(node, app: nil); return
+                case .app(let path): editLocally(node, app: URL(fileURLWithPath: path)); return
+                case .editor: break
+                }
+            }
             switch rule.action {
             case .editor: onEditFile?(node.path)
             case .defaultApp: openInDefaultApp([node])
@@ -1336,6 +1346,25 @@ final class RemoteFilesViewController: NSViewController {
         NSWorkspace.shared.open([u], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
             if let error { appLog.error("open with \(app.path, privacy: .public): \(String(describing: error), privacy: .public)") }
         }
+    }
+
+    /// A local copy edited in a Mac app, uploaded on save (§6.4).
+    private func editLocally(_ node: RemoteNode, app: URL?) {
+        guard !isLocal else { openLocally(URL(fileURLWithPath: node.path), app: app); return }
+        guard let s = service else { return }
+        Task {
+            if (node.attrs.size ?? 0) > 200 << 20 {
+                let size = Self.sizeFormatter.string(fromByteCount: Int64(node.attrs.size ?? 0))
+                guard await confirm("要下载 \(size) 来编辑吗？", detail: "保存后会整份上传回服务器。", ok: "下载并编辑") else { return }
+            }
+            if let e = await EditSync.shared.edit(node.path, service: s, open: { [weak self] u in self?.openLocally(u, app: app) }) {
+                showMessage("无法编辑“\(node.name)”", e)
+            }
+        }
+    }
+
+    @objc private func editSelectedLocally() {
+        for n in selectedNodes where !n.isDirectory { editLocally(n, app: nil) }
     }
 
     /// Right-click "open with another app": pick one for this time only (§6.4).
@@ -2350,6 +2379,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
             add("用编辑器打开（新标签页）", #selector(editSelected))
             add(isLocal ? "用本机默认应用打开" : "下载并用本机默认应用打开", #selector(openSelectedInDefaultApp))
             add("用其他应用打开…", #selector(openSelectedWithOtherApp))
+            if !isLocal { add("用本机应用编辑（保存后上传）", #selector(editSelectedLocally)) }
             menu.addItem(.separator())
         }
         if isLocal {

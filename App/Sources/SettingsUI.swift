@@ -408,7 +408,7 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
     }
 
     private func build() {
-        for (id, title, width) in [("suffix", "后缀", 120.0), ("action", "打开方式", 300.0)] {
+        for (id, title, width) in [("suffix", "后缀", 100.0), ("action", "打开方式", 230.0), ("sync", "保存后上传", 90.0)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = width
@@ -426,7 +426,7 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         removeButton.target = self
         removeButton.action = #selector(removeRule)
         for b in [add, removeButton] { b.bezelStyle = .smallSquare; b.widthAnchor.constraint(equalToConstant: 24).isActive = true }
-        let hint = NSTextField(wrappingLabelWithString: "后缀如 md、tar.gz，也可以是完整文件名（如 Makefile），不区分大小写；多条都匹配时取最长的。没有设置的文件：文本用终端编辑器，图片、PDF 等二进制文件用本机默认应用。远程文件用本机应用打开时是下载的副本，修改不会写回服务器。")
+        let hint = NSTextField(wrappingLabelWithString: "后缀如 md、tar.gz，也可以是完整文件名（如 Makefile），不区分大小写；多条都匹配时取最长的。没有设置的文件：文本用终端编辑器，图片、PDF 等二进制文件用本机默认应用。远程文件用本机应用打开时是下载的副本；勾选“保存后上传”则在本机保存后自动传回服务器。")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         let done = NSButton(title: "完成", target: self, action: #selector(close))
@@ -491,6 +491,19 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let r = rules[row]
+        if tableColumn?.identifier.rawValue == "sync" {
+            // Only with a Mac app: the copy is edited there and uploaded on save.
+            let b = NSButton(checkboxWithTitle: "", target: self, action: #selector(syncToggled(_:)))
+            b.state = r.syncBack ? .on : .off
+            b.isEnabled = r.action != .editor
+            b.tag = row
+            b.toolTip = "远程文件用本机应用编辑，保存后自动上传回服务器"
+            let cell = NSTableCellView()
+            b.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(b)
+            NSLayoutConstraint.activate([b.centerXAnchor.constraint(equalTo: cell.centerXAnchor), b.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
+            return cell
+        }
         if tableColumn?.identifier.rawValue == "suffix" {
             // In a cell view so the text sits in the middle of the row, like the popup.
             let cell = NSTableCellView()
@@ -532,6 +545,12 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         return popup
     }
 
+    @objc private func syncToggled(_ b: NSButton) {
+        guard rules.indices.contains(b.tag) else { return }
+        rules[b.tag].syncBack = b.state == .on
+        save()
+    }
+
     /// "预览" rather than "预览.app".
     static func appName(_ path: String) -> String {
         let n = FileManager.default.displayName(atPath: path)
@@ -542,7 +561,7 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         let row = popup.tag
         guard rules.indices.contains(row) else { return }
         let i = popup.indexOfSelectedItem
-        if i == 0 { rules[row].action = .editor }
+        if i == 0 { rules[row].action = .editor; rules[row].syncBack = false }
         else if i == 1 { rules[row].action = .defaultApp }
         else if popup.titleOfSelectedItem == "选择应用…" {
             let panel = NSOpenPanel()
@@ -552,12 +571,12 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
             panel.beginSheetModal(for: sheet) { [weak self] resp in
                 guard let self else { return }
                 if resp == .OK, let u = panel.url { self.rules[row].action = .app(u.path); self.save() }
-                self.table.reloadData(forRowIndexes: [row], columnIndexes: [1])
+                self.table.reloadData(forRowIndexes: [row], columnIndexes: [1, 2])
             }
             return
         }
         save()
-        table.reloadData(forRowIndexes: [row], columnIndexes: [1])
+        table.reloadData(forRowIndexes: [row], columnIndexes: [1, 2])
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
