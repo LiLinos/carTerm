@@ -51,6 +51,7 @@ final class AppContext {
             var p = settings.preferences
             if p.themeID == "default" { p.themeID = TerminalTheme.automaticID; settings.preferences = p }
         }
+        applyAppAppearance(settings.preferences)
         Palette.update(theme: currentTheme(settings.preferences))
         applyHighlighting(settings.preferences)
         AgentService.shared.start()
@@ -89,6 +90,7 @@ final class AppContext {
             NotificationCenter.default.post(name: Self.preferencesDidChange, object: nil)
         }
         settings.preferences = p
+        applyAppAppearance(p)
         registry.separateTransferConnection = p.separateTransferConnection
         if p.agentEnabled { AgentService.shared.start() } else { AgentService.shared.stop() }
         TerminalEngine.shared.apply(config: terminalConfig(p))
@@ -132,6 +134,19 @@ final class AppContext {
         if let id = UserDefaults.standard.string(forKey: "selfTestTheme") { return TerminalTheme.resolved(id, dark: dark) }
         #endif
         return TerminalTheme.resolved(p.themeID, dark: dark)
+    }
+
+    /// Every window, sheet, alert and menu follows carTerm's theme (§4.4 主题配色): a fixed
+    /// theme sets the app's appearance; the automatic one clears it so macOS decides. Done
+    /// before `currentTheme`, which reads the app's effective appearance for the automatic one.
+    private func applyAppAppearance(_ p: AppPreferences) {
+        if p.themeID == TerminalTheme.automaticID {
+            if NSApp.appearance != nil { NSApp.appearance = nil }
+            return
+        }
+        let dark = TerminalTheme.resolved(p.themeID, dark: true).isDark
+        let want = NSAppearance(named: dark ? .darkAqua : .aqua)
+        if NSApp.appearance?.name != want?.name { NSApp.appearance = want }
     }
 
     private func applyTheme(_ p: AppPreferences) {

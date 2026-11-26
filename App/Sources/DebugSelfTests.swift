@@ -2748,4 +2748,31 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest appearance -demo YES -demoHome <dir>`: the settings window follows carTerm's
+    /// theme, not only the system's (§4.4). Uses demo mode's own settings. Logs; quits after.
+    func selfTestAppearance() async {
+        func log(_ s: String) { appLog.info("SELFTEST appearance: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let primary = NSScreen.screens.first else { log("needs -demo"); NSApp.terminate(nil); return }
+        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        guard let pw = NSApp.windows.first(where: { $0.title == "设置" }) else { log("no settings window"); NSApp.terminate(nil); return }
+        pw.level = .floating
+        pw.setFrameTopLeftPoint(NSPoint(x: 120, y: primary.frame.height - 60))
+        func name(_ a: NSAppearance?) -> String { a?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light" }
+        let system = name(NSAppearance.currentDrawing())
+        for id in ["carterm-dark", "carterm-light", TerminalTheme.automaticID, "carterm-dark"] {
+            var p = AppContext.shared.settings.preferences
+            p.themeID = id
+            AppContext.shared.updatePreferences(p)
+            try? await Task.sleep(for: .milliseconds(700))
+            log("theme=\(id): settings=\(name(pw.effectiveAppearance)) main=\(name(window?.effectiveAppearance)) palette=\(Palette.current.isDark ? "dark" : "light") app=\(NSApp.appearance.map { name($0) } ?? "nil (system)")")
+        }
+        log("system (at start, before any theme): \(system)")
+        log("shoot wid=\(pw.windowNumber)")
+        try? await Task.sleep(for: .seconds(3))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif
