@@ -2267,4 +2267,158 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest filesBatchC -selfTestRoot <dir> [-selfTestContainer docker:<name>] [-selfTestRemote <alias>]`:
+    /// copy / cut / paste and search (§6.4). Writes only under `dir` and a /tmp folder in the
+    /// container (removed); the host is only read. Restores the clipboard; quits after.
+    func selfTestFilesBatchC() async {
+        func log(_ s: String) { appLog.info("SELFTEST batchC: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let root = UserDefaults.standard.string(forKey: "selfTestRoot") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 700, width: 1100, height: 700), display: true)
+        w.level = .floating
+        // The whole clipboard, every type, to put back at the end.
+        let saved = (NSPasteboard.general.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: root + "/d/sub", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: root + "/dst", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: root + "/tree/docs/deep", withIntermediateDirectories: true)
+        for (p, t) in [("/a.txt", "A"), ("/b.txt", "B"), ("/d/sub/f.txt", "F"), ("/tree/README.md", "r"), ("/tree/docs/guide.MD", "g"), ("/tree/docs/deep/notes.md", "n"), ("/tree/other.txt", "o")] {
+            try? Data(t.utf8).write(to: URL(fileURLWithPath: root + p))
+        }
+        func names(_ d: String) -> [String] { ((try? fm.contentsOfDirectory(atPath: d)) ?? []).sorted() }
+        func answer(_ ok: Bool) async {
+            for _ in 0..<30 { if w.attachedSheet != nil { break }; try? await Task.sleep(for: .milliseconds(100)) }
+            if let sh = w.attachedSheet { w.endSheet(sh, returnCode: ok ? .alertFirstButtonReturn : .alertSecondButtonReturn) }
+        }
+        let f = filesForTests
+        if f.view.isHidden { toggleFilesPanel(nil) }
+        f.setFollowForTests(false)
+        let a = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        f.navigate(to: root)
+        try? await Task.sleep(for: .seconds(1))
+
+        // 1. Copy into the same folder: "副本" names.
+        f.copyForTests([root + "/a.txt", root + "/d"], cut: false)
+        f.outlineForTests.deselectAll(nil)
+        await f.pasteForTests()
+        try? await Task.sleep(for: .seconds(1))
+        log("1 same folder: \(names(root)) d副本/sub=\(names(root + "/d 副本/sub"))")
+        // 2. Into dst, then again: replace after asking.
+        f.copyForTests([root + "/a.txt"], cut: false)
+        f.selectForTests(root + "/dst")
+        await f.pasteForTests()
+        f.selectForTests(root + "/dst")
+        async let again: Void = f.pasteForTests()
+        await answer(true)
+        await again
+        try? await Task.sleep(for: .seconds(1))
+        log("2 into dst twice: dst=\(names(root + "/dst"))")
+        // 3. Cut b.txt into dst.
+        f.copyForTests([root + "/b.txt"], cut: true)
+        f.selectForTests(root + "/dst")
+        await f.pasteForTests()
+        try? await Task.sleep(for: .seconds(1))
+        log("3 cut: root has b.txt=\(fm.fileExists(atPath: root + "/b.txt")) dst=\(names(root + "/dst")) clipboard cleared=\(FileClipboard.shared.current == nil)")
+
+        // 4. Search here (local).
+        f.navigate(to: root)
+        try? await Task.sleep(for: .seconds(1))
+        f.expandForTests(root + "/d")
+        try? await Task.sleep(for: .seconds(0.5))
+        await f.search("md", in: root + "/tree")
+        log("4 search: banner=\(f.searchBannerForTests ?? "-") rows=\(f.displayNamesForTests)")
+        log("4b screenshot")
+        try? await Task.sleep(for: .seconds(2.5))
+        f.leaveSearchForTests()
+        try? await Task.sleep(for: .seconds(0.5))
+        log("5 left: dir=\((f.currentDirForTests ?? "-").replacingOccurrences(of: root, with: "<root>")) d expanded=\(f.isExpandedForTests(root + "/d")) banner=\(f.searchBannerForTests ?? "none")")
+        await f.search("notes", in: root + "/tree")
+        f.selectForTests(root + "/tree/docs/deep/notes.md")
+        f.revealResultForTests()
+        try? await Task.sleep(for: .seconds(1))
+        log("6 reveal: dir=\((f.currentDirForTests ?? "-").replacingOccurrences(of: root, with: "<root>")) selected=\(f.selectedPathsForTests.map { ($0 as NSString).lastPathComponent })")
+
+        // 7. Container: same-side copy, and both directions with this Mac.
+        if let name = UserDefaults.standard.string(forKey: "selfTestContainer") {
+            AppContext.shared.refreshContainers()
+            try? await Task.sleep(for: .seconds(2))
+            if let t = AppContext.shared.target(for: name) {
+                f.copyForTests([root + "/a.txt", root + "/d"], cut: false)     // copied on this Mac first
+                let r = centerForTests.openTab(t)
+                for _ in 0..<150 where f.isLocalForTests || f.service?.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+                f.setFollowForTests(false)
+                let dir = "/tmp/carterm-batchc-\(UUID().uuidString.prefix(6))"
+                let be = f.backendForTests!
+                _ = await be.runScript(#"mkdir -p "$1" && printf C > "$1/c.txt""#, arguments: [dir])
+                f.navigate(to: dir)
+                try? await Task.sleep(for: .seconds(1.5))
+                f.outlineForTests.deselectAll(nil)
+                await f.pasteForTests()                                         // this Mac → container
+                try? await Task.sleep(for: .seconds(1.5))
+                f.copyForTests([dir + "/c.txt"], cut: false)
+                f.outlineForTests.deselectAll(nil)
+                await f.pasteForTests()                                         // same side: cp -Rp
+                try? await Task.sleep(for: .seconds(1.5))
+                let ls = await be.runScript(#"cd "$1" && ls && cat "d/sub/f.txt""#, arguments: [dir])
+                log("7 container: \(ls.stdout.replacingOccurrences(of: "\n", with: " | ")) err=\(ls.stderr.prefix(100))")
+                f.copyForTests([dir + "/c.txt"], cut: false)                    // container → this Mac
+                centerForTests.select(a.id)
+                try? await Task.sleep(for: .seconds(1.5))
+                f.navigate(to: root + "/dst")
+                try? await Task.sleep(for: .seconds(1))
+                f.outlineForTests.deselectAll(nil)
+                await f.pasteForTests()
+                try? await Task.sleep(for: .seconds(1))
+                log("8 container → Mac: dst=\(names(root + "/dst")) c=\((try? String(contentsOfFile: root + "/dst/c.txt", encoding: .utf8)) ?? "-")")
+
+                // 9. Host → container (two hosts), and Finder's clipboard → container.
+                if let hn = UserDefaults.standard.string(forKey: "selfTestRemote"), let ht = AppContext.shared.target(for: hn) {
+                    let h = centerForTests.openTab(ht)
+                    for _ in 0..<100 where f.isLocalForTests || f.service?.state != .ready || f.service?.target != ht { try? await Task.sleep(for: .milliseconds(200)) }
+                    f.setFollowForTests(false)
+                    f.navigate(to: "/etc")
+                    try? await Task.sleep(for: .seconds(1.5))
+                    f.copyForTests(["/etc/hostname"], cut: false)
+                    centerForTests.select(r.id)
+                    try? await Task.sleep(for: .seconds(1.5))
+                    f.navigate(to: dir)
+                    try? await Task.sleep(for: .seconds(1))
+                    f.outlineForTests.deselectAll(nil)
+                    await f.pasteForTests()
+                    try? await Task.sleep(for: .seconds(1))
+                    // Finder: a file URL on the clipboard.
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.writeObjects([NSURL(fileURLWithPath: root + "/tree/other.txt")])
+                    f.outlineForTests.deselectAll(nil)
+                    f.paste(nil)
+                    try? await Task.sleep(for: .seconds(3))
+                    let ls2 = await be.runScript(#"cd "$1" && ls"#, arguments: [dir])
+                    log("9 host → container and Finder → container: \(ls2.stdout.replacingOccurrences(of: "\n", with: " | "))")
+                    // 10. A big search on the host (read-only): the 500 cap.
+                    centerForTests.select(h.id)
+                    try? await Task.sleep(for: .seconds(1.5))
+                    await f.search("copyright", in: "/usr/share/doc")
+                    log("10 host search: \(f.searchBannerForTests ?? "-") rows=\(f.displayNamesForTests.count) first=\(f.displayNamesForTests.first ?? "-")")
+                    centerForTests.closeTab(h.id)
+                }
+                _ = await be.runScript(#"rm -rf -- "$1""#, arguments: [dir])
+                centerForTests.closeTab(r.id)
+            }
+        }
+        NSPasteboard.general.clearContents()
+        let items = saved.map { pairs -> NSPasteboardItem in
+            let it = NSPasteboardItem()
+            for (t, d) in pairs { it.setData(d, forType: t) }
+            return it
+        }
+        if !items.isEmpty { NSPasteboard.general.writeObjects(items) }
+        centerForTests.closeTab(a.id)
+        try? fm.removeItem(atPath: root)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

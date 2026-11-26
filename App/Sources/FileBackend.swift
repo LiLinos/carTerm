@@ -29,6 +29,8 @@ protocol FileBackend: AnyObject {
     func runScript(_ script: String, arguments: [String]) async -> SSHRunResult
     /// The host alias shown with background commands ("本机" here).
     var hostLabel: String { get }
+    /// The host's SFTP service; nil for this Mac.
+    var sftpService: SFTPService? { get }
     var deleteVerb: String { get }
 }
 
@@ -87,6 +89,7 @@ final class RemoteBackend: FileBackend {
     }
 
     var hostLabel: String { target.value }
+    var sftpService: SFTPService? { service }
 
     func runScript(_ script: String, arguments: [String]) async -> SSHRunResult {
         let line = (["sh", "-c", script, "sh"] + arguments).map(SSHCommandLine.shellQuote).joined(separator: " ")
@@ -149,6 +152,7 @@ final class LocalBackend: FileBackend {
     }
 
     var hostLabel: String { "本机" }
+    var sftpService: SFTPService? { nil }
 
     func runScript(_ script: String, arguments: [String]) async -> SSHRunResult {
         let r = await TimedProcess.run("/bin/sh", ["-c", script, "sh"] + arguments, timeout: 24 * 3600)
@@ -177,4 +181,62 @@ nonisolated func localAttributes(_ path: String, follow: Bool) throws -> SFTPAtt
                           permissions: UInt32(st.st_mode),
                           atime: UInt32(truncatingIfNeeded: st.st_atimespec.tv_sec),
                           mtime: UInt32(truncatingIfNeeded: st.st_mtimespec.tv_sec))
+}
+
+extension FileBackend {
+    /// Same host (same SFTP service), or both this Mac: copies stay on that side (§6.4).
+    func sameEnd(as other: FileBackend) -> Bool {
+        isLocal ? other.isLocal : (sftpService != nil && sftpService === other.sftpService)
+    }
+
+    /// Copies each source to its destination on this side: `cp -Rp` there, FileManager here.
+    func copyItems(_ pairs: [(from: String, to: String)]) async -> String? {
+        if isLocal {
+            return await Task.detached {
+                for p in pairs {
+                    do { try FileManager.default.copyItem(atPath: p.from, toPath: p.to) } catch { return "\(error.localizedDescription)" }
+                }
+                return nil
+            }.value
+        }
+        let r = await runScript(FileSearch.copyScript, arguments: pairs.flatMap { [$0.from, $0.to] })
+        return r.status == 0 ? nil : (r.stderr.isEmpty ? "cp 失败（\(r.status)）" : r.stderr)
+    }
+}
+
+/// Files copied or cut in a files panel (§6.4): app-wide, so a paste in another window or on
+/// another tab finds them. Valid while the system clipboard is still what was written then.
+@MainActor
+final class FileClipboard {
+    static let shared = FileClipboard()
+
+    struct Item { let path: String; let name: String; let isDirectory: Bool }
+    struct Clip {
+        let items: [Item]
+        let backend: FileBackend
+        let cut: Bool
+        let changeCount: Int
+    }
+
+    private(set) var clip: Clip?
+
+    /// Records the items and puts their paths on the system clipboard (file URLs too for
+    /// this Mac's files, so Finder can paste them).
+    func set(_ items: [Item], from backend: FileBackend, cut: Bool) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        var objects: [NSPasteboardWriting] = []
+        if backend.isLocal { objects += items.map { NSURL(fileURLWithPath: $0.path) } }
+        pb.writeObjects(objects)
+        pb.setString(items.map(\.path).joined(separator: "\n"), forType: .string)
+        clip = Clip(items: items, backend: backend, cut: cut, changeCount: pb.changeCount)
+    }
+
+    /// The clip, if the system clipboard has not changed since.
+    var current: Clip? {
+        guard let c = clip, c.changeCount == NSPasteboard.general.changeCount else { return nil }
+        return c
+    }
+
+    func clear() { clip = nil }
 }

@@ -18,6 +18,8 @@ final class RemoteNode {
     weak var parent: RemoteNode?
     /// The ".." row at the top of the list (go up; drop here to move up a level).
     let isParentLink: Bool
+    /// Shown instead of `name` (a search result's path relative to the searched folder).
+    var display: String?
     /// `du` result for a folder ("计算大小", §6.4), and when it was taken.
     var computedSize: (bytes: UInt64, at: Date)?
 
@@ -114,6 +116,11 @@ final class RemoteFilesViewController: NSViewController {
     private var previewURLs: [URL] = []
     private var previewToken = 0
     private var previewWork: DispatchWorkItem?
+    /// Search results shown (§6.4): the panel as it was before, to go back to.
+    private var searchState: (saved: PanelState, dir: String, query: String)?
+    private let searchBanner = NSView()
+    private let searchLabel = NSTextField(labelWithString: "")
+    private var bannerHeight: NSLayoutConstraint!
     /// Inline rename in progress (§6.4).
     private var renaming: (node: RemoteNode, field: NSTextField)?
     private var activeObserver: NSObjectProtocol?
@@ -254,7 +261,22 @@ final class RemoteFilesViewController: NSViewController {
         status.maximumNumberOfLines = 4
 
         let pathSep = SeparatorLine(vertical: false)
-        for sub in [header, pathField, crumbs, filterField, pathSep, scroll, status] as [NSView] {
+        searchLabel.font = Fonts.ui
+        searchLabel.lineBreakMode = .byTruncatingMiddle
+        searchLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let back = NSButton(title: "返回", target: self, action: #selector(leaveSearch))
+        back.controlSize = .small
+        back.bezelStyle = .rounded
+        for sub in [searchLabel, back] as [NSView] { sub.translatesAutoresizingMaskIntoConstraints = false; searchBanner.addSubview(sub) }
+        NSLayoutConstraint.activate([
+            searchLabel.leadingAnchor.constraint(equalTo: searchBanner.leadingAnchor, constant: 10),
+            searchLabel.centerYAnchor.constraint(equalTo: searchBanner.centerYAnchor),
+            back.leadingAnchor.constraint(greaterThanOrEqualTo: searchLabel.trailingAnchor, constant: 6),
+            back.trailingAnchor.constraint(equalTo: searchBanner.trailingAnchor, constant: -8),
+            back.centerYAnchor.constraint(equalTo: searchBanner.centerYAnchor),
+        ])
+        searchBanner.isHidden = true
+        for sub in [header, pathField, crumbs, filterField, pathSep, searchBanner, scroll, status] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -274,7 +296,11 @@ final class RemoteFilesViewController: NSViewController {
             pathSep.topAnchor.constraint(equalTo: filterField.bottomAnchor, constant: 5),
             pathSep.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             pathSep.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: pathSep.bottomAnchor, constant: 2),
+            searchBanner.topAnchor.constraint(equalTo: pathSep.bottomAnchor),
+            searchBanner.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            searchBanner.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            { bannerHeight = searchBanner.heightAnchor.constraint(equalToConstant: 0); return bannerHeight }(),
+            scroll.topAnchor.constraint(equalTo: searchBanner.bottomAnchor, constant: 2),
             scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: v.bottomAnchor),
@@ -384,6 +410,7 @@ final class RemoteFilesViewController: NSViewController {
     /// The panel as it is now, or nil when nothing is shown.
     func snapshot() -> PanelState? {
         if renaming != nil { finishRename(cancelled: true) }
+        if let s = searchState { return s.saved }
         guard let cur = currentDir, backend != nil else { return nil }
         return PanelState(local: isLocal, service: service, currentDir: cur, rootsDir: rootsDir, roots: roots,
                           expanded: expandedNodes(),
@@ -397,6 +424,8 @@ final class RemoteFilesViewController: NSViewController {
     /// or this Mac). Directories changed meanwhile are re-listed by the auto refresh.
     func restore(_ st: PanelState) -> Bool {
         guard st.local == isLocal, st.local || st.service === service else { return false }
+        searchState = nil
+        showSearchBanner(nil)
         loadTask?.cancel()
         followWork?.cancel()
         pendingFollow = nil
@@ -464,6 +493,7 @@ final class RemoteFilesViewController: NSViewController {
 
     /// `history`: record the directory left behind (off for back / forward themselves).
     private func navigate(to dir: String, quiet: Bool, select: String?, history: Bool) {
+        if searchState != nil { searchState = nil; showSearchBanner(nil) }
         let previous = currentDir
         let savedHistory = (backStack, forwardStack)
         if history, let previous, previous != dir {
@@ -615,7 +645,7 @@ final class RemoteFilesViewController: NSViewController {
         guard !watching, isReady, let c = backend, let cur = currentDir, !roots.isEmpty,
               foreground, let w = view.window, w.isVisible, w.attachedSheet == nil,
               !view.isHiddenOrHasHiddenAncestor, draggedNodes.isEmpty, !outline.isDragDestination,
-              !menuOpen, renaming == nil else { return }
+              !menuOpen, renaming == nil, searchState == nil else { return }
         let dirs = [cur] + expandedNodes().map(\.path).prefix(15)
         let shown = Set(dirs)
         let files = (editedFiles?() ?? []).filter { shown.contains(RemotePath.parent($0)) }
@@ -1156,6 +1186,19 @@ final class RemoteFilesViewController: NSViewController {
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
+    func copyForTests(_ paths: [String], cut: Bool) {
+        outline.deselectAll(nil)
+        for p in paths { if let n = findNode(p, in: roots) ?? roots.first(where: { $0.path == p }), case let r = outline.row(forItem: n), r >= 0 { outline.selectRowIndexes([r], byExtendingSelection: true) } }
+        if cut { self.cut(nil) } else { self.copy(nil) }
+    }
+    func pasteForTests() async {
+        guard let dir = targetDirectory, let clip = FileClipboard.shared.current else { return }
+        await paste(clip, into: dir)
+    }
+    var searchBannerForTests: String? { searchState == nil ? nil : searchLabel.stringValue }
+    var displayNamesForTests: [String] { roots.map { $0.display ?? $0.name } }
+    func leaveSearchForTests() { leaveSearch() }
+    func revealResultForTests() { revealResult() }
     func togglePreviewForTests() { togglePreview() }
     var previewForTests: (visible: Bool, items: [String]) { (previewVisible, previewURLs.map(\.lastPathComponent)) }
     func computeSizeForTests() { computeSize() }
@@ -1374,6 +1417,12 @@ final class RemoteFilesViewController: NSViewController {
             return true
         case 96: // F5: refresh
             refresh()
+            return true
+        case 53 where searchState != nil: // Esc leaves search results
+            leaveSearch()
+            return true
+        case 3 where cmd && e.modifierFlags.contains(.option): // Option+Cmd+F: search in this folder
+            searchHere()
             return true
         case 53 where !filterField.stringValue.isEmpty: // Esc clears the filter
             filterField.stringValue = ""
@@ -1731,6 +1780,188 @@ final class RemoteFilesViewController: NSViewController {
         panel.dataSource = nil
     }
 
+    // MARK: Search in a folder (§6.4)
+
+    @objc private func searchHere() {
+        guard let dir = searchState?.dir ?? targetDirectory else { return }
+        prompt(title: "在文件夹中搜索", message: "在 \(dir) 及其子文件夹中按名称查找（不区分大小写，可用 * ?）", value: searchState?.query ?? "") { [weak self] q in
+            Task { await self?.search(q, in: dir) }
+        }
+    }
+
+    func search(_ query: String, in dir: String) async {
+        guard let c = backend, let saved = searchState?.saved ?? snapshot() else { return }
+        let shownAtStart = currentDir
+        let id = BackgroundCommands.shared.begin(host: c.hostLabel, kind: .command, text: "find \(dir) -iname \(FileSearch.pattern(query))", cwd: dir)
+        let r = await c.runScript(FileSearch.script, arguments: [dir, FileSearch.pattern(query), showHidden ? "1" : "0"])
+        let (paths, more) = FileSearch.parse(r.stdout)
+        BackgroundCommands.shared.finish(id, status: r.status, detail: "\(paths.count)\(more ? "+" : "") 个结果")
+        // Types and sizes for the rows, a batch of requests at a time.
+        var attrs: [String: SFTPAttributes] = [:]
+        for chunk in stride(from: 0, to: paths.count, by: 32).map({ Array(paths[$0..<min($0 + 32, paths.count)]) }) {
+            // Started together (the SFTP requests overlap), awaited in turn.
+            let tasks = chunk.map { p in Task { (p, try? await c.lstat(p)) } }
+            for t in tasks { let (p, a) = await t.value; if let a { attrs[p] = a } }
+        }
+        guard currentDir == shownAtStart else { return }   // the panel moved on meanwhile
+        let prefix = dir == "/" ? "/" : dir + "/"
+        let nodes = paths.compactMap { p -> RemoteNode? in
+            guard let a = attrs[p] else { return nil }
+            let n = RemoteNode(path: p, name: (p as NSString).lastPathComponent, attrs: a, parent: nil)
+            n.display = p.hasPrefix(prefix) ? String(p.dropFirst(prefix.count)) : p
+            return n
+        }
+        for n in nodes where n.attrs.isSymlink { n.linkTarget = try? await c.stat(n.path) }
+        loadTask?.cancel()
+        searchState = (saved, dir, query)
+        roots = nodes.sorted { ($0.display ?? $0.name).localizedStandardCompare($1.display ?? $1.name) == .orderedAscending }
+        outline.reloadData()
+        let folder = dir == "/" ? "/" : (dir as NSString).lastPathComponent
+        showSearchBanner("在“\(folder)”中搜索“\(query)”：\(more ? "前 \(FileSearch.limit)" : "\(nodes.count)") 个结果")
+        searchLabel.toolTip = "在 \(dir) 及其子文件夹中搜索名称包含“\(query)”的项目"
+            + (more ? "；结果超过 \(FileSearch.limit) 个，只显示前 \(FileSearch.limit) 个，可以换个更具体的名称" : "")
+        status.stringValue = nodes.isEmpty ? "没有找到名称包含“\(query)”的项目" : ""
+        status.isHidden = !nodes.isEmpty
+        view.window?.makeFirstResponder(outline)
+    }
+
+    @objc private func leaveSearch() {
+        guard let s = searchState else { return }
+        _ = restore(s.saved)
+    }
+
+    private func showSearchBanner(_ text: String?) {
+        searchLabel.stringValue = text ?? ""
+        searchLabel.textColor = Palette.current.text
+        searchBanner.wantsLayer = true
+        searchBanner.layer?.backgroundColor = Palette.current.accent2.withAlphaComponent(0.12).cgColor
+        searchBanner.isHidden = text == nil
+        bannerHeight.constant = text == nil ? 0 : 28
+    }
+
+    /// A result's folder, with the result selected.
+    @objc private func revealResult() {
+        guard let n = selectedNodes.first else { return }
+        navigate(to: RemotePath.parent(n.path), select: n.path)
+    }
+
+    // MARK: Copy, cut, paste (§6.4)
+
+    @objc func copy(_ sender: Any?) { clipSelected(cut: false) }
+    @objc func cut(_ sender: Any?) { clipSelected(cut: true) }
+
+    private func clipSelected(cut: Bool) {
+        guard let c = backend else { return }
+        let nodes = selectedNodes
+        guard !nodes.isEmpty else { NSSound.beep(); return }
+        FileClipboard.shared.set(nodes.map { .init(path: $0.path, name: $0.name, isDirectory: $0.isDirectory) }, from: c, cut: cut)
+    }
+
+    @objc func paste(_ sender: Any?) {
+        guard let dir = targetDirectory, searchState == nil else { NSSound.beep(); return }
+        if let clip = FileClipboard.shared.current {
+            Task { await paste(clip, into: dir) }
+            return
+        }
+        // Copied elsewhere (Finder): files on the system clipboard are uploaded or copied.
+        let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard !urls.isEmpty else { NSSound.beep(); return }
+        upload(urls, to: dir)
+    }
+
+    private var canPaste: Bool {
+        FileClipboard.shared.current != nil
+            || NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    }
+
+    private func paste(_ clip: FileClipboard.Clip, into dir: String) async {
+        guard let target = backend else { return }
+        let items = clip.items.filter { !(clip.cut && RemotePath.parent($0.path) == dir) }
+        guard !items.isEmpty else { return }
+        if clip.cut, let bad = items.first(where: { !RemotePath.canMove($0.path, into: dir) }) {
+            showMessage("不能把“\(bad.name)”移到它自己里面", ""); return
+        }
+        // Names: a copy into its own folder gets "副本"; otherwise existing names are replaced
+        // after asking.
+        var taken = Set((try? await target.entries(dir))?.map(\.filename) ?? [])
+        var plan: [(item: FileClipboard.Item, dest: String)] = []
+        var conflicts: [String] = []
+        for i in items {
+            var name = i.name
+            if !clip.cut && clip.backend.sameEnd(as: target) && RemotePath.parent(i.path) == dir {
+                name = FileSearch.copyName(i.name, isDirectory: i.isDirectory, taken: taken)
+            } else if taken.contains(name) { conflicts.append(name) }
+            taken.insert(name)
+            plan.append((i, RemotePath.join(dir, name)))
+        }
+        if !conflicts.isEmpty {
+            guard await confirm("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: "、"))",
+                                detail: "粘贴会替换它们（文件夹会被整个替换）。", destructive: true, ok: "替换") else { return }
+            for p in plan where conflicts.contains((p.dest as NSString).lastPathComponent) {
+                do { try await target.delete(p.dest) } catch { showError("无法替换 \(p.dest)", error); return }
+            }
+        }
+        var failed: String?
+        if clip.backend.sameEnd(as: target) {
+            if clip.cut {
+                for p in plan {
+                    do { try await target.move(p.item.path, p.dest) } catch { failed = "移动 \(p.item.name) 失败：\(error)"; break }
+                }
+            } else {
+                let id = BackgroundCommands.shared.begin(host: target.hostLabel, kind: .command,
+                                                         text: FileArchive.describe("cp -Rp", plan.map(\.item.path)) + " → " + dir, cwd: dir)
+                failed = await target.copyItems(plan.map { ($0.item.path, $0.dest) })
+                BackgroundCommands.shared.finish(id, status: failed == nil ? 0 : 1, detail: failed ?? "")
+            }
+        } else {
+            failed = await transfer(plan, from: clip.backend, to: target, dir: dir)
+            if failed == nil, clip.cut {
+                for p in plan { try? await clip.backend.delete(p.item.path) }
+            }
+        }
+        if clip.cut && failed == nil { FileClipboard.shared.clear() }
+        reload(dir: dir)
+        for d in Set(plan.map { RemotePath.parent($0.item.path) }) where d != dir { reload(dir: d) }
+        if let failed { showMessage("粘贴没有全部完成", failed); return }
+        try? await Task.sleep(for: .milliseconds(400))
+        for p in plan { flash(p.dest, select: p.dest == plan.first?.dest) }
+    }
+
+    /// Between two sides through the transfer queues: upload, download, or download to a
+    /// temporary folder on this Mac and upload from there (host to host).
+    private func transfer(_ plan: [(item: FileClipboard.Item, dest: String)], from source: FileBackend,
+                          to target: FileBackend, dir: String) async -> String? {
+        func wait(_ job: TransferJob) async -> String? {
+            await job.wait()
+            if case .failed(let why) = job.state { return why }
+            return job.state == .done ? nil : "已取消"
+        }
+        let names = plan.map { ($0.dest as NSString).lastPathComponent }
+        if source.isLocal, let q = target.sftpService?.queue {
+            // Across sides a name is kept or replaced, never changed: upload as it is.
+            for p in plan {
+                if let e = await wait(q.upload(URL(fileURLWithPath: p.item.path), toDirectory: dir)) { return "上传 \(p.item.name)：\(e)" }
+            }
+            return nil
+        }
+        guard let sq = source.sftpService?.queue else { return "源主机已断开" }
+        if target.isLocal {
+            for (p, name) in zip(plan, names) {
+                if let e = await wait(sq.download(p.item.path, toDirectory: URL(fileURLWithPath: dir), as: name)) { return "下载 \(p.item.name)：\(e)" }
+            }
+            return nil
+        }
+        guard let tq = target.sftpService?.queue else { return "目标主机已断开" }
+        let tmp = Self.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        for (p, name) in zip(plan, names) {
+            if let e = await wait(sq.download(p.item.path, toDirectory: tmp, as: name)) { return "下载 \(p.item.name)：\(e)" }
+            if let e = await wait(tq.upload(tmp.appendingPathComponent(name), toDirectory: dir)) { return "上传 \(name)：\(e)" }
+        }
+        return nil
+    }
+
     // MARK: Size, compress, extract (§6.4)
 
     /// Runs `script` where the files are, shown among the status bar's background commands.
@@ -1924,7 +2155,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         case _ where n.isParentLink:
             cell.textField?.stringValue = ""
         case "name":
-            cell.textField?.stringValue = n.name
+            cell.textField?.stringValue = n.display ?? n.name
             cell.imageView?.image = icon(for: n)
             cell.imageView?.contentTintColor = nil
             // Coloured like `ls --color` (§6 文件树着色); dot files dimmed.
@@ -2097,6 +2328,24 @@ extension RemoteFilesViewController: NSMenuDelegate {
         guard isReady else { return }
         let sel = selectedNodes
         func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
+        if searchState != nil {
+            // Search results: what does not depend on the folder shown.
+            if sel.contains(where: { !$0.isDirectory }) {
+                add("用编辑器打开（新标签页）", #selector(editSelected))
+                add(isLocal ? "用本机默认应用打开" : "下载并用本机默认应用打开", #selector(openSelectedInDefaultApp))
+            }
+            if sel.count == 1 { add("在所在文件夹中显示", #selector(revealResult)) }
+            if !sel.isEmpty {
+                menu.addItem(.separator())
+                add("拷贝（⌘C）", #selector(copy(_:)))
+                add("拷贝路径", #selector(copyPath))
+                if !isLocal { add("下载到“\(downloadsName)”", #selector(downloadToDownloads)) }
+            }
+            menu.addItem(.separator())
+            add("重新搜索…", #selector(searchHere))
+            add("返回", #selector(leaveSearch))
+            return
+        }
         if sel.contains(where: { !$0.isDirectory }) {
             add("用编辑器打开（新标签页）", #selector(editSelected))
             add(isLocal ? "用本机默认应用打开" : "下载并用本机默认应用打开", #selector(openSelectedInDefaultApp))
@@ -2112,6 +2361,12 @@ extension RemoteFilesViewController: NSMenuDelegate {
             }
             add("上传到此处…", #selector(uploadChoose))
         }
+        if !sel.isEmpty {
+            add("拷贝（⌘C）", #selector(copy(_:)))
+            add("剪切（⌘X）", #selector(cut(_:)))
+        }
+        if canPaste { add("粘贴到此处（⌘V）", #selector(paste(_:))) }
+        menu.addItem(.separator())
         add("新建文件…", #selector(newFile))
         add("新建文件夹…", #selector(newFolder))
         if sel.count == 1 { add("重命名（F2）", #selector(renameSelected)) }
@@ -2134,6 +2389,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
         }
         add("在终端中 cd 到此处", #selector(cdHere))
         add("在此处打开新终端", #selector(openTerminalHere))
+        add("在此文件夹中搜索…（⌥⌘F）", #selector(searchHere))
         if !sel.isEmpty {
             menu.addItem(.separator())
             add("\(backend?.deleteVerb ?? "删除")…（⌦）", #selector(deleteSelected))
@@ -2324,5 +2580,15 @@ extension RemoteFilesViewController: QLPreviewPanelDataSource {
         // URL is Sendable; the NSURL is made on this side.
         let u: URL? = MainActor.assumeIsolated { previewURLs.indices.contains(index) ? previewURLs[index] : nil }
         return u.map { $0 as NSURL }
+    }
+}
+
+extension RemoteFilesViewController: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)), #selector(cut(_:)): return isReady && !selectedNodes.isEmpty
+        case #selector(paste(_:)): return isReady && searchState == nil && canPaste
+        default: return true
+        }
     }
 }
