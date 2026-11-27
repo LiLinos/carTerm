@@ -4667,6 +4667,22 @@
         }
       }
     },
+    "开启鼠标的程序里（vim、htop、tmux 等）也用滑动切换标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also in programs that use the mouse (vim, htop, tmux…)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启鼠标的程序里（vim、htop、tmux 等）也用滑动切换标签"
+          }
+        }
+      }
+    },
     "当前标签页" : {
       "localizations" : {
         "en" : {
@@ -9359,6 +9375,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还没有快捷命令。在右侧写好命令后点“存为快捷命令”，或点下方的 +。"
+          }
+        }
+      }
+    },
+    "这些程序能收到横向滚动（例如 vim 横向滚动长行），默认把终端上的横向滑动让给它们；在标签栏上滑动总是切换标签。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These programs receive horizontal scrolling (vim scrolls long lines with it), so by default sideways swipes over their terminal go to them; swiping on the tab strip always switches tabs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些程序能收到横向滚动（例如 vim 横向滚动长行），默认把终端上的横向滑动让给它们；在标签栏上滑动总是切换标签。"
           }
         }
       }

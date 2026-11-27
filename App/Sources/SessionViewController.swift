@@ -354,6 +354,9 @@ final class SessionViewController: NSViewController {
         if active && wantsFocus { focus() }
     }
 
+    /// The program in this tab asked for the mouse (it takes horizontal swipes, §13).
+    var isMouseCaptured: Bool { surface?.isMouseCaptured ?? false }
+
     /// Shown beside the current tab while a swipe brings it in (§13), without the keyboard.
     func setSwipeVisible(_ on: Bool) {
         view.isHidden = !on

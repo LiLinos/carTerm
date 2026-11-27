@@ -260,6 +260,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if e.phase.contains(.began) {
             phase = .began
             swipeGroup = center.group(atWindowPoint: point)
+            // A program that asked for the mouse gets horizontal wheel events: over its terminal
+            // the gesture is its own, unless the user chose otherwise. The tab strip always swipes.
+            if let g = swipeGroup, !g.bar.bounds.contains(g.bar.convert(point, from: nil)),
+               g.active?.isMouseCaptured == true, !AppContext.shared.settings.preferences.swipeInMouseApps {
+                swipeGroup = nil
+            }
         } else if e.phase.contains(.changed) {
             phase = .changed
         } else if e.phase.contains(.ended) {

@@ -28,6 +28,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var rightClickPaste: Bool = true
     /// Two-finger horizontal swipe on a trackpad switches tabs (§13).
     public var swipeBetweenTabs: Bool = true
+    /// …also over programs that asked for the mouse (they get horizontal wheel events otherwise).
+    public var swipeInMouseApps: Bool = false
     /// Ask before closing a tab, window or the app while sessions are still running.
     public var confirmCloseRunning: Bool = true
     /// Reopen the windows and tabs open at quit (§13 恢复窗口和标签).
@@ -80,6 +82,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         copyOnSelect = try c.decodeIfPresent(Bool.self, forKey: .copyOnSelect) ?? d.copyOnSelect
         rightClickPaste = try c.decodeIfPresent(Bool.self, forKey: .rightClickPaste) ?? d.rightClickPaste
         swipeBetweenTabs = try c.decodeIfPresent(Bool.self, forKey: .swipeBetweenTabs) ?? d.swipeBetweenTabs
+        swipeInMouseApps = try c.decodeIfPresent(Bool.self, forKey: .swipeInMouseApps) ?? d.swipeInMouseApps
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
         restoreWorkspace = try c.decodeIfPresent(Bool.self, forKey: .restoreWorkspace) ?? d.restoreWorkspace
         notifyLongCommands = try c.decodeIfPresent(Bool.self, forKey: .notifyLongCommands) ?? d.notifyLongCommands

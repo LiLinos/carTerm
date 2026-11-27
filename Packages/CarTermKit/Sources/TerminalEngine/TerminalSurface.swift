@@ -193,6 +193,10 @@ public final class TerminalSurface {
     public func searchPrevious() { surfaceView.bindingAction("navigate_search:previous") }
     public func endSearch() { surfaceView.bindingAction("end_search") }
 
+    /// The program asked for mouse events (mouse reporting on): it gets wheel events, horizontal
+    /// ones included.
+    public var isMouseCaptured: Bool { surfaceView.isMouseCaptured }
+
     #if DEBUG
     /// The visible screen as text (debug self-tests).
     public var visibleTextForTests: String? { surfaceView.visibleText() }

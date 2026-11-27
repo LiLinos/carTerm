@@ -203,6 +203,9 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         super.updateTrackingAreas()
     }
 
+    /// The program asked for mouse events (mouse reporting on).
+    var isMouseCaptured: Bool { surface.map { ghostty_surface_mouse_captured($0) } ?? false }
+
     /// ⌘ held when the left button went down: where and when (technical-design.md §13 ⌘ 点击路径).
     private var commandDown: (point: NSPoint, time: TimeInterval)?
     /// When libghostty last opened a link here (its own ⌘-click handling).

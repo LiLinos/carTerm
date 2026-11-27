@@ -3325,4 +3325,78 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest hscroll -demo YES -demoHome <dir>`: what a program in the terminal receives
+    /// from a horizontal (and a vertical) trackpad scroll, with tab swiping on (§13): at a plain
+    /// prompt, in the alternate screen, and with mouse reporting on (with "also in programs that
+    /// use the mouse" off, then on). Logs; quits after.
+    func selfTestHorizontalScroll() async {
+        func log(_ s: String) { appLog.info("SELFTEST hscroll: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let home = DemoMode.home, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        let store = AppContext.shared.settings
+        let script = home + "/readmouse.py"
+        try? """
+        import os, sys, select, termios, tty, time
+        mode, out = sys.argv[1], sys.argv[2]
+        fd = 0
+        old = termios.tcgetattr(fd)
+        tty.setraw(fd)
+        on = {"plain": "", "alt": "\\x1b[?1049h", "mouse": "\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h"}[mode]
+        sys.stdout.write(on); sys.stdout.flush()
+        open(out + ".ready", "w").close()
+        data, end = b"", time.time() + 4
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.1)
+            if r: data += os.read(fd, 1024)
+        sys.stdout.write("\\x1b[?1000l\\x1b[?1006l\\x1b[?1049l"); sys.stdout.flush()
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        open(out, "w").write(repr(data))
+        """.write(toFile: script, atomically: true, encoding: .utf8)
+        centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        guard let s = centerForTests.followed, let surface = s.surfaceForTests else { NSApp.terminate(nil); return }
+        let p = surface.view.convert(NSPoint(x: surface.view.bounds.midX, y: surface.view.bounds.midY), to: nil)
+        var clock = ProcessInfo.processInfo.systemUptime
+        func scroll(dx: Int32, dy: Int32) {
+            for (i, ph) in [Int64(1), 2, 2, 2, 2, 4].enumerated() {
+                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                       wheel1: i == 5 ? 0 : dy, wheel2: i == 5 ? 0 : dx, wheel3: 0) else { continue }
+                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: ph)
+                clock += 0.01
+                cg.timestamp = CGEventTimestamp(clock * 1e9)
+                cg.location = CGPoint(x: w.frame.minX + p.x, y: (NSScreen.screens.first?.frame.height ?? 0) - (w.frame.minY + p.y))
+                if let e = NSEvent(cgEvent: cg) {
+                    if handleScroll(e, at: p) { surface.view.scrollWheel(with: e) }
+                }
+            }
+        }
+        for (mode, swipeToo) in [("plain", false), ("alt", false), ("mouse", false), ("mouse", true)] {
+            var prefs = store.preferences
+            prefs.swipeInMouseApps = swipeToo
+            store.preferences = prefs
+            let out = home + "/hscroll-\(mode).txt"
+            try? FileManager.default.removeItem(atPath: out)
+            _ = s.typeInTerminal("python3 '\(script)' \(mode) '\(out)'", pressReturn: true)
+            for _ in 0..<40 where !FileManager.default.fileExists(atPath: out + ".ready") { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            // Where the mouse is: libghostty reports nothing for a pointer outside the terminal.
+            if let m = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: clock,
+                                          windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                surface.view.mouseMoved(with: m)
+            }
+            let captured = surface.isMouseCaptured
+            scroll(dx: -30, dy: 0)                       // horizontal
+            try? await Task.sleep(for: .milliseconds(600))
+            scroll(dx: 0, dy: -30)                       // vertical, to compare
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: out) { try? await Task.sleep(for: .milliseconds(100)) }
+            let got = (try? String(contentsOfFile: out, encoding: .utf8)) ?? "nothing"
+            log("\(mode)\(swipeToo ? " (swipe in mouse apps on)" : ""): mouse reporting on=\(captured), tab \(centerForTests.followed === s ? "kept" : "changed"), received \(got.replacingOccurrences(of: "\\x1b", with: "ESC").prefix(400))")
+            try? FileManager.default.removeItem(atPath: out + ".ready")
+        }
+        NSApp.terminate(nil)
+    }
+}
+
 #endif
