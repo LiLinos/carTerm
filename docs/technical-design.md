@@ -619,6 +619,7 @@ public actor SFTPClient {
   - 结束状态：0 完成；用户取消时终止 rsync（退出码 20），下载取消时删去本机的 `.carterm-partial`；服务器上没有 rsync 或协议不通（127、2、5，以及还没传出数据时的 12）——这条连接不再用 rsync，本任务立即改走 SFTP；连接断开、超时（255、10、12、30、35）记为中断，主机重新连上后自动重试；其他（如 23 权限不足、24 来源文件消失）报错并附上 rsync 的错误输出。
   - 续传与同步：rsync 本身按大小和修改时间跳过没变的文件，变了的只传差异；中断留下的 `.carterm-partial/<名称>` 下次作为基准，只补传差的部分。
   - **[实测 2026-11-27，`Scripts/dev/ssh-e2e.sh` 的 `RsyncEndToEndTests`，openrsync ↔ openrsync]** 经队列上传、下载含空格、单引号、中文名的文件夹，内容一致；改动一个文件后再传，其余文件按未变跳过（计入“已有”）；120 MB 文件限速上传 1.5 秒后杀掉 ssh，任务记为中断、`.carterm-partial` 留在服务器上，重试后完成且内容一致、部分文件清掉；`--rsync-path` 指向不存在的程序时（退出码 127）本任务改走 SFTP 完成，并标记这条连接不再用 rsync；限速下载中途取消，本机不留任何文件。
+  - **[实测 2026-11-27，openrsync ↔ GNU rsync 3.5.0（协议 32），debian_NAS，作者同意只在 `/tmp/carterm-rsync-test-<随机>` 里读写、测完删除]** `RsyncRemoteTests`（需要 `CARTERM_RSYNC_REMOTE=<别名> CARTERM_RSYNC_CONTROL=<ControlPath>`，平时跳过）：协议按 29 协商成功；含空格、单引号、中文名的文件夹上传后各文件 sha256 一致，改一个文件再传只发它、其余跳过；改名下载文件夹和单个文件内容一致；48 MB 文件限速上传、下载各在 2 秒时杀掉 ssh，服务器上留下 10.2 MB 部分文件，重试后两个方向都完成、校验一致、`.carterm-partial` 清掉；`--rsync-path` 指向不存在的程序时改走 SFTP 完成。测完 `/tmp` 下没有遗留。
   - **[实测 2026-11-27，openrsync ↔ openrsync，本机临时 sshd]** 包装脚本传带空格和单引号的目录、文件，上传下载都正确；200 MB 文件限速传到一半终止（退出码 20），部分文件留在 `.carterm-partial`；再传一次 Matched data 122.8 MB、实际发送 77.2 MB，内容一致，`.carterm-partial` 自动删除。上传、下载两个方向相同。
 
 ### 6.4 侧边栏
