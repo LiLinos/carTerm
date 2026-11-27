@@ -48,10 +48,6 @@ final class RemoteFilesViewController: NSViewController {
     var onOpenRecent: ((RecentDirectory, _ newTab: Bool) -> Void)?
     /// 收藏 and 最近 under the tree.
     let places = PlacesView()
-    /// Records a stay in the current directory for 最近.
-    private var visitTimer: Timer?
-    /// Seconds in a directory before it counts as worked in.
-    static let visitDwell: TimeInterval = 5
 
     private(set) var service: SFTPService?
     private var backend: FileBackend?
@@ -845,21 +841,11 @@ final class RemoteFilesViewController: NSViewController {
         isLocal ? SettingsStore.localBookmarksKey : service?.target.value
     }
 
-    /// The panel's directory moved: mark it in 收藏 and, after a stay, count it for 最近.
+    /// The panel's directory moved: mark it in 收藏. (最近 counts work in the terminal, not
+    /// stays here: §6.4 收藏与最近.)
     private func currentDirChanged() {
         places.home = backend?.home
         places.currentDir = currentDir
-        visitTimer?.invalidate()
-        visitTimer = nil
-        guard let dir = currentDir, let host = bookmarkHost else { return }
-        let t = Timer(timeInterval: Self.visitDwell, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.currentDir == dir, self.bookmarkHost == host, self.view.window != nil else { return }
-                AppContext.shared.settings.recordVisit(host: host, path: dir)
-            }
-        }
-        RunLoop.main.add(t, forMode: .common)
-        visitTimer = t
     }
 
     /// representedObject: the directory; nil = the selected folder.

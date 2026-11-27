@@ -159,6 +159,16 @@ final class AppContext {
         applyHighlighting(p)
     }
 
+    /// Work started in `dir` on `target` (nil: this Mac) counts for 最近 (§6.4 收藏与最近); the
+    /// target's home or start directory counts a quarter.
+    func recordWork(on target: SSHTarget?, in dir: String) {
+        let key = target?.value ?? SettingsStore.localBookmarksKey
+        let home = target.map { t in registry.allSFTPServices.first { $0.target == t }?.home } ?? (DemoMode.home ?? NSHomeDirectory())
+        let weight = dir == home ? WorkActivity.homeWeight : 1
+        appLog.info("work in \(dir, privacy: .public) on \(key, privacy: .public) weight=\(weight)")
+        settings.recordVisit(host: key, path: dir, weight: weight)
+    }
+
     /// ~/.ssh/config aliases, then connections saved in carTerm (§5.10).
     /// Session-list names: ~/.ssh/config aliases, saved connections, then containers.
     func hostAliases() -> [String] {

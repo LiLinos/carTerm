@@ -124,6 +124,14 @@ public final class TerminalSurface {
         return path.isEmpty ? nil : path
     }
 
+    /// The terminal's foreground process: pid and name (local shells; for 最近, §6.4).
+    public var foregroundProcess: (pid: Int32, name: String)? {
+        guard let pid = surfaceView.foregroundPID else { return nil }
+        var buf = [CChar](repeating: 0, count: 256)
+        guard proc_name(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
+        return (pid, String(cString: buf))
+    }
+
     /// Bracketed paste (not typing).
     public func paste(_ text: String) {
         surfaceView.pasteText(text)

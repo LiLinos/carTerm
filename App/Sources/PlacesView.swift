@@ -27,7 +27,7 @@ final class PlacesView: SolidView {
     private let bookmarks = PlacesSection(title: L("收藏"), defaultsKey: "placesBookmarksCollapsed",
                                           empty: L("右键文件夹“加入收藏”，或点 +"))
     private let recent = PlacesSection(title: L("最近"), defaultsKey: "placesRecentCollapsed",
-                                       empty: L("在一个目录停留几秒，它就会出现在这里"))
+                                       empty: L("在某个目录里运行 vim、claude 之类的程序，它就会出现在这里"))
     private var marks: [Bookmark] = []
     private var recents: [RecentDirectory] = []
     private var observer: NSObjectProtocol?

@@ -83,8 +83,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         let rootView = NSView()
         root.view = rootView
-        split.frame = rootView.bounds
-        split.autoresizingMask = [.width, .height]
+        // The status bar is the window's bottom line, full width (author 2026-11-27: it is
+        // about the whole app); everything else sits above it.
+        split.translatesAutoresizingMaskIntoConstraints = false
         rootView.addSubview(split)
         for vc in [files, center, sessions] as [NSViewController] { root.addChild(vc) }
         files.view.translatesAutoresizingMaskIntoConstraints = true
@@ -95,22 +96,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             v.translatesAutoresizingMaskIntoConstraints = true
             inner.addSubview(v)
         }
-        // Terminal | sessions above, the dock below them, the status bar at the bottom: all
-        // to the right of the files panel (author 2026-11-25).
+        // Terminal | sessions above, the dock below them: to the right of the files panel
+        // (author 2026-11-25). The status bar under all of it, window wide (2026-11-27).
         center.installDockSplit(top: inner)
         let dockSplit = center.dockSplit, status = center.status
-        for v in [dockSplit, status] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            right.addSubview(v)
-        }
+        dockSplit.translatesAutoresizingMaskIntoConstraints = false
+        right.addSubview(dockSplit)
+        status.translatesAutoresizingMaskIntoConstraints = false
+        rootView.addSubview(status)
         NSLayoutConstraint.activate([
             dockSplit.topAnchor.constraint(equalTo: right.topAnchor),
             dockSplit.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             dockSplit.trailingAnchor.constraint(equalTo: right.trailingAnchor),
-            dockSplit.bottomAnchor.constraint(equalTo: status.topAnchor),
-            status.leadingAnchor.constraint(equalTo: right.leadingAnchor),
-            status.trailingAnchor.constraint(equalTo: right.trailingAnchor),
-            status.bottomAnchor.constraint(equalTo: right.bottomAnchor),
+            dockSplit.bottomAnchor.constraint(equalTo: right.bottomAnchor),
+            split.topAnchor.constraint(equalTo: rootView.topAnchor),
+            split.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            split.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            split.bottomAnchor.constraint(equalTo: status.topAnchor),
+            status.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            status.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            status.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
         ])
         files.view.isHidden = d.bool(forKey: "filesPanelCollapsed")
         sessions.view.isHidden = d.bool(forKey: "sessionsPanelCollapsed")
@@ -221,10 +226,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let now = p.pwd { files.terminalDirectoryChanged(now) }
     }
 
+    private var probeTicks = 0
+
+    /// Every second while following (§7); otherwise every 3 s, only for 最近 (§6.4).
     private func probeTick() {
-        guard NSApp.isActive, window?.isVisible == true, !files.view.isHidden, files.followTerminal,
-              let s = center.followed else { return }
-        s.probeDirectory()
+        guard NSApp.isActive, window?.isVisible == true, let s = center.followed else { return }
+        probeTicks += 1
+        if !files.view.isHidden && files.followTerminal { s.probeDirectory() }
+        else if probeTicks % 3 == 0 { s.probeActivity() }
     }
 
     // MARK: Server load (§5.8)

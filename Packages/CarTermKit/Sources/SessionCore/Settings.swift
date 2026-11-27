@@ -268,14 +268,15 @@ public final class SettingsStore: @unchecked Sendable {
             .sorted { $0.score(at: now) > $1.score(at: now) }
     }
 
-    /// One stay in `path` on `host` (the session-list name, or `localBookmarksKey`).
-    public func recordVisit(host: String, path: String, now: Date = Date()) {
+    /// One piece of work in `path` on `host` (the session-list name, or `localBookmarksKey`);
+    /// `weight` 1, or `WorkActivity.homeWeight` in the home directory.
+    public func recordVisit(host: String, path: String, weight: Double = 1, now: Date = Date()) {
         var list = decode([RecentDirectory].self, Self.recentKey) ?? []
         if let i = list.firstIndex(where: { $0.host == host && $0.path == path }) {
-            list[i].points = list[i].score(at: now) + 1
+            list[i].points = list[i].score(at: now) + weight
             list[i].last = now
         } else {
-            list.append(RecentDirectory(host: host, path: path, points: 1, last: now))
+            list.append(RecentDirectory(host: host, path: path, points: weight, last: now))
         }
         // Full: drop the weakest other entry, so the one just visited always stays.
         while list.count > Self.recentLimit,

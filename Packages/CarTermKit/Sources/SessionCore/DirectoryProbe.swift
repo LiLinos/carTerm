@@ -5,8 +5,25 @@ import SSHControl
 /// Finds this tab's remote processes by the `LC_CARTERM_SESSION` marker and reports
 ///   - inside tmux: the client's active pane path (tmux tracks it itself);
 ///   - otherwise: the cwd of the terminal's foreground process.
-/// Linux only (/proc). Runs read-only through the ControlMaster.
+/// Linux only (/proc). Runs read-only through the ControlMaster. Also names the foreground
+/// program (and its pid outside tmux), for 最近 (§6.4 收藏与最近).
 public enum DirectoryProbe {
+    public struct Result: Equatable, Sendable {
+        public var path: String
+        public var command: String?
+        public var pid: Int32?
+    }
+
+    /// `path<TAB>command<TAB>pid` (command and pid may be empty).
+    public static func parse(_ stdout: String) -> Result? {
+        let line = stdout.trimmingCharacters(in: .newlines)
+        let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard let path = parts.first, path.hasPrefix("/") else { return nil }
+        let command = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
+        let pid = parts.count > 2 ? Int32(parts[2]) : nil
+        return Result(path: path, command: command, pid: pid)
+    }
+
     public static func script(marker: String) -> String {
         // The marker is a UUID; validated so it can be embedded literally.
         precondition(marker.allSatisfy { $0.isHexDigit || $0 == "-" })
@@ -19,25 +36,26 @@ public enum DirectoryProbe {
           case "$(cat /proc/$p/comm 2>/dev/null)" in
             tmux*client*)
               t=$(readlink /proc/$p/fd/0)
-              tmux display-message -p -c "$t" '#{pane_current_path}' 2>/dev/null && exit 0 ;;
+              tmux display-message -p -c "$t" '#{pane_current_path}	#{pane_current_command}	' 2>/dev/null && exit 0 ;;
           esac
         done
         for p in $pids; do
           case "$(readlink /proc/$p/fd/0)" in /dev/pts/*|/dev/tty*) ;; *) continue ;; esac
           # Field 8 of /proc/<pid>/stat (after the parenthesised name); no ps in slim images.
           fg=$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f6)
-          [ -n "$fg" ] && [ "$fg" -gt 0 ] 2>/dev/null && readlink "/proc/$fg/cwd" && exit 0
+          if [ -n "$fg" ] && [ "$fg" -gt 0 ] 2>/dev/null && d=$(readlink "/proc/$fg/cwd"); then
+            printf '%s\t%s\t%s\n' "$d" "$(cat "/proc/$fg/comm" 2>/dev/null)" "$fg"; exit 0
+          fi
         done
         exit 4
         """
     }
 
-    /// The probed directory, or nil (not found, not Linux, no connection).
+    /// The probed directory and foreground program, or nil (not found, not Linux, no connection).
     public static func probe(target: SSHTarget, controlPath: String, marker: String,
-                             runner: any SSHRunner = ProcessSSHRunner()) async -> String? {
+                             runner: any SSHRunner = ProcessSSHRunner()) async -> Result? {
         let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: script(marker: marker)))
         guard r.status == 0 else { return nil }
-        let path = r.stdout.trimmingCharacters(in: .newlines)
-        return path.hasPrefix("/") ? path : nil
+        return parse(r.stdout)
     }
 }

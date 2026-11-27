@@ -3671,22 +3671,6 @@
         }
       }
     },
-    "在一个目录停留几秒，它就会出现在这里" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Folders you stay in for a few seconds show up here"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在一个目录停留几秒，它就会出现在这里"
-          }
-        }
-      }
-    },
     "在全屏程序（tmux、vim 等）中也着色" : {
       "localizations" : {
         "en" : {
@@ -3747,6 +3731,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在新标签中打开"
+          }
+        }
+      }
+    },
+    "在某个目录里运行 vim、claude 之类的程序，它就会出现在这里" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders where you run programs like vim or claude show up here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在某个目录里运行 vim、claude 之类的程序，它就会出现在这里"
           }
         }
       }

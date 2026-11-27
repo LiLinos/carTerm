@@ -27,6 +27,9 @@ final class SessionViewController: NSViewController {
     var onGotoTab: ((TabTarget) -> Void)?
     /// The shell reported a new working directory (OSC 7, non-empty).
     var onPwdChanged: ((String) -> Void)?
+    /// A program worth counting started in this directory (最近, §6.4 收藏与最近).
+    var onWork: ((String) -> Void)?
+    private var work = WorkTracker()
     /// Split bindings and focus (technical-design.md §13 标签页分屏).
     var onSplit: ((SplitDirection) -> Void)?
     var onGotoSplit: ((SplitTarget) -> Void)?
@@ -384,12 +387,21 @@ final class SessionViewController: NSViewController {
     @objc func terminalFindPrevious(_ sender: Any?) { search.previous() }
 
     /// Zero-install follow: ask the server for this tab's directory; report it only when it
-    /// changed, so browsing elsewhere in the files panel is not undone every second.
-    func probeDirectory() {
+    /// changed, so browsing elsewhere in the files panel is not undone every second. The same
+    /// answer names the foreground program, for 最近 (§6.4 收藏与最近).
+    func probeDirectory() { probe(follow: true) }
+
+    /// Only the foreground program (the panel does not follow): for 最近.
+    func probeActivity() { probe(follow: false) }
+
+    private func probe(follow: Bool) {
         guard editingFile == nil else { return }
         if isLocal {
-            // Local shell: the foreground process's cwd straight from the process table.
-            guard let p = surface?.foregroundDirectory, p != pwd else { return }
+            // Local shell: the foreground process and its cwd straight from the process table.
+            let dir = surface?.foregroundDirectory
+            let fg = surface?.foregroundProcess
+            if let d = work.sample(command: fg?.name, pid: fg?.pid, directory: dir) { onWork?(d) }
+            guard follow, let p = dir, p != pwd else { return }
             pwd = p
             onPwdChanged?(p)
             return
@@ -398,10 +410,11 @@ final class SessionViewController: NSViewController {
         probing = true
         let marker = sessionMarker, cp = AppContext.shared.controlPath
         Task { [weak self] in
-            let p = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
+            let r = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
             guard let self else { return }
             self.probing = false
-            guard let p, p != self.lastProbe else { return }
+            if let r, let d = self.work.sample(command: r.command, pid: r.pid, directory: r.path) { self.onWork?(d) }
+            guard follow, let p = r?.path, p != self.lastProbe else { return }
             self.lastProbe = p
             if let t = self.lastOSC7, ContinuousClock.now - t < .seconds(3) { return }
             guard p != self.pwd else { return }

@@ -2967,7 +2967,7 @@ extension MainWindowController {
         let store = AppContext.shared.settings
         let local = SettingsStore.localBookmarksKey
         for d in ["projects/shop-web/src", "Downloads"] { try? fm.createDirectory(atPath: home + "/" + d, withIntermediateDirectories: true) }
-        store.addBookmark(home + "/projects/shop-web", name: L("网店前端"), for: local)
+        store.addBookmark(home + "/projects/shop-web", name: "网店前端", for: local)
         store.addBookmark(home + "/Downloads", for: local)
         let now = Date()
         for (host, path, times) in [(local, home + "/projects/shop-web", 3), ("web-02", "/srv/shop/releases", 4),
@@ -2986,9 +2986,25 @@ extension MainWindowController {
         log("after bookmark: dir=\(filesForTests.currentDirForTests ?? "nil")")
         await shoot("bookmark-opened")
 
-        p.clickBookmarkForTests(1)                 // Downloads: a stay of 5 s makes it recent
-        try? await Task.sleep(for: .seconds(6.5))
-        log("after a stay: recent=\(p.recentTitlesForTests)")
+        // 最近 counts programs that are not everyday ones (§6.4): a few probes during each.
+        func run(_ command: String) async {
+            guard let s = centerForTests.followed else { return }
+            _ = s.typeInTerminal(command, pressReturn: true)
+            for _ in 0..<3 { try? await Task.sleep(for: .seconds(1)); s.probeActivity() }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        func scores() -> String {
+            let now = Date()
+            return store.recentDirectories(now: now).filter { $0.host == local }
+                .map { "\(($0.path as NSString).lastPathComponent)=\(String(format: "%.2f", $0.score(at: now)))" }.joined(separator: " ")
+        }
+        log("before: \(scores())")
+        await run("cd ~/projects/shop-web/src && caffeinate -t 3")
+        log("after caffeinate in src: \(scores())")
+        await run("cd ~ && caffeinate -t 3")
+        log("after caffeinate at home: \(scores())")
+        await run("cd ~/Downloads && ls && sleep 3")
+        log("after ls and sleep in Downloads: \(scores())")
 
         let before = p.collapsedForTests
         p.toggleForTests(recent: false)
