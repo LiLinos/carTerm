@@ -8,6 +8,8 @@ A macOS terminal for working on servers: connect, type commands and manage files
 
 `cd` in the terminal and the Files panel on the left follows to the same folder; double-click a file to edit it in place, drag files in and out to upload and download. Connections use the system's own OpenSSH, so all tabs and the Files panel for one server share a single login, and nothing needs to be installed on the server.
 
+> Files on the left, a terminal in the middle, panels underneath, a status bar across the bottom… somewhere along the way it started to look a lot like VS Code. Every bit of cleverness converges on VS Code in the end.
+
 ## Features
 
 ### Connecting
