@@ -3328,8 +3328,8 @@ extension MainWindowController {
 extension MainWindowController {
     /// `-selfTest hscroll -demo YES -demoHome <dir>`: what a program in the terminal receives
     /// from a horizontal (and a vertical) trackpad scroll, with tab swiping on (§13): at a plain
-    /// prompt, in the alternate screen, and with mouse reporting on (with "also in programs that
-    /// use the mouse" off, then on). Logs; quits after.
+    /// prompt, in the alternate screen, and with mouse reporting on (with "horizontal swipes to
+    /// programs that use the mouse" off, then on). Logs; quits after.
     func selfTestHorizontalScroll() async {
         func log(_ s: String) { appLog.info("SELFTEST hscroll: \(s, privacy: .public)") }
         guard DemoMode.isOn, let home = DemoMode.home, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
@@ -3353,9 +3353,13 @@ extension MainWindowController {
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
         open(out, "w").write(repr(data))
         """.write(toFile: script, atomically: true, encoding: .utf8)
+        // The middle of three tabs: a swipe either way has somewhere to go, so "changed" means it swiped.
         centerForTests.openTab(nil)
-        try? await Task.sleep(for: .seconds(2))
+        centerForTests.openTab(nil)
         guard let s = centerForTests.followed, let surface = s.surfaceForTests else { NSApp.terminate(nil); return }
+        centerForTests.openTab(nil)
+        centerForTests.select(s.id)
+        try? await Task.sleep(for: .seconds(2))
         let p = surface.view.convert(NSPoint(x: surface.view.bounds.midX, y: surface.view.bounds.midY), to: nil)
         var clock = ProcessInfo.processInfo.systemUptime
         func scroll(dx: Int32, dy: Int32) {
@@ -3372,9 +3376,11 @@ extension MainWindowController {
                 }
             }
         }
-        for (mode, swipeToo) in [("plain", false), ("alt", false), ("mouse", false), ("mouse", true)] {
+        for (mode, toProgram) in [("plain", false), ("alt", false), ("mouse", false), ("mouse", true)] {
+            centerForTests.select(s.id)
+            try? await Task.sleep(for: .milliseconds(400))
             var prefs = store.preferences
-            prefs.swipeInMouseApps = swipeToo
+            prefs.horizontalScrollToMouseApps = toProgram
             store.preferences = prefs
             let out = home + "/hscroll-\(mode).txt"
             try? FileManager.default.removeItem(atPath: out)
@@ -3387,12 +3393,16 @@ extension MainWindowController {
                 surface.view.mouseMoved(with: m)
             }
             let captured = surface.isMouseCaptured
+            let tabs = centerForTests.focusedGroupForTests?.sessions.count ?? 0
             scroll(dx: -30, dy: 0)                       // horizontal
             try? await Task.sleep(for: .milliseconds(600))
+            let switched = centerForTests.followed !== s
+            centerForTests.select(s.id)
+            try? await Task.sleep(for: .milliseconds(300))
             scroll(dx: 0, dy: -30)                       // vertical, to compare
             for _ in 0..<60 where !FileManager.default.fileExists(atPath: out) { try? await Task.sleep(for: .milliseconds(100)) }
             let got = (try? String(contentsOfFile: out, encoding: .utf8)) ?? "nothing"
-            log("\(mode)\(swipeToo ? " (swipe in mouse apps on)" : ""): mouse reporting on=\(captured), tab \(centerForTests.followed === s ? "kept" : "changed"), received \(got.replacingOccurrences(of: "\\x1b", with: "ESC").prefix(400))")
+            log("\(mode)\(toProgram ? " (horizontal to mouse apps on)" : ""): mouse reporting on=\(captured), \(tabs) tabs, tab \(switched ? "changed" : "kept"), received \(got.replacingOccurrences(of: "\\x1b", with: "ESC").prefix(400))")
             try? FileManager.default.removeItem(atPath: out + ".ready")
         }
         NSApp.terminate(nil)

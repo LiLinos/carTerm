@@ -72,7 +72,7 @@ final class PreferencesWindowController: NSWindowController {
     private let copyOnSelect = NSButton(checkboxWithTitle: L("选中文字即复制到剪贴板"), target: nil, action: nil)
     private let rightClickPaste = NSButton(checkboxWithTitle: L("右键粘贴"), target: nil, action: nil)
     private let swipeTabs = NSButton(checkboxWithTitle: L("触控板双指左右滑动切换标签页"), target: nil, action: nil)
-    private let swipeInMouseApps = NSButton(checkboxWithTitle: L("开启鼠标的程序里（vim、htop、tmux 等）也用滑动切换标签"), target: nil, action: nil)
+    private let mouseAppsScroll = NSButton(checkboxWithTitle: L("横向滑动交给开启鼠标的程序（例如 vim 横向滚动长行）"), target: nil, action: nil)
     private let confirmClose = NSButton(checkboxWithTitle: L("关闭仍在运行的会话前确认"), target: nil, action: nil)
     private let notifyLong = NSButton(checkboxWithTitle: L("命令运行超过"), target: nil, action: nil)
     private let notifyAfter = NSPopUpButton()
@@ -175,7 +175,7 @@ final class PreferencesWindowController: NSWindowController {
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
         swipeTabs.toolTip = L("在终端或标签栏上左右滑动，切换这一区域的标签；上下滚动不受影响。")
-        swipeInMouseApps.toolTip = L("这些程序能收到横向滚动（例如 vim 横向滚动长行），默认把终端上的横向滑动让给它们；在标签栏上滑动总是切换标签。")
+        mouseAppsScroll.toolTip = L("程序开了鼠标上报时（vim mouse=a、htop、Claude Code 等），终端上的横向滑动发给程序、不切换标签。多数这类程序不用横向滚动，所以默认关；在标签栏上滑动总是切换标签。")
         outputHighlighting.toolTip = L("只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。")
         separateTransfers.toolTip = L("下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。")
         editorConveniences.toolTip = L("只在这次编辑中有效，不改服务器上的 vim、nano 配置。")
@@ -188,7 +188,7 @@ final class PreferencesWindowController: NSWindowController {
         self.notifyRow = notifyRow
         restoreTabs.toolTip = L("每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。")
         openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
-        for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, swipeInMouseApps, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
+        for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: L("语言：")), languagePopup],
@@ -203,7 +203,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: L("鼠标：")), copyOnSelect],
             [NSGridCell.emptyContentView, rightClickPaste],
             [NSGridCell.emptyContentView, swipeTabs],
-            [NSGridCell.emptyContentView, swipeInMouseApps],
+            [NSGridCell.emptyContentView, mouseAppsScroll],
             [NSTextField(labelWithString: L("粘贴多行文本前确认：")), pastePopup],
             [NSTextField(labelWithString: L("通知：")), notifyRow ?? NSView()],
             [NSTextField(labelWithString: L("标签页：")), closeOnExit],
@@ -267,8 +267,8 @@ final class PreferencesWindowController: NSWindowController {
         copyOnSelect.state = p.copyOnSelect ? .on : .off
         rightClickPaste.state = p.rightClickPaste ? .on : .off
         swipeTabs.state = p.swipeBetweenTabs ? .on : .off
-        swipeInMouseApps.state = p.swipeInMouseApps ? .on : .off
-        swipeInMouseApps.isEnabled = p.swipeBetweenTabs
+        mouseAppsScroll.state = p.horizontalScrollToMouseApps ? .on : .off
+        mouseAppsScroll.isEnabled = p.swipeBetweenTabs
         notifyLong.state = p.notifyLongCommands ? .on : .off
         notifyAfter.selectItem(at: CommandWatch.thresholdChoices.firstIndex(of: p.longCommandSeconds) ?? 1)
         notifyAfter.isEnabled = p.notifyLongCommands
@@ -390,8 +390,8 @@ final class PreferencesWindowController: NSWindowController {
         p.notifyLongCommands = notifyLong.state == .on
         p.longCommandSeconds = CommandWatch.thresholdChoices[max(0, notifyAfter.indexOfSelectedItem)]
         notifyAfter.isEnabled = p.notifyLongCommands
-        p.swipeInMouseApps = swipeInMouseApps.state == .on
-        swipeInMouseApps.isEnabled = swipeTabs.state == .on
+        p.horizontalScrollToMouseApps = mouseAppsScroll.state == .on
+        mouseAppsScroll.isEnabled = swipeTabs.state == .on
         p.swipeBetweenTabs = swipeTabs.state == .on
         p.rightClickPaste = rightClickPaste.state == .on
         p.pasteProtection = Self.pasteChoices[max(0, pastePopup.indexOfSelectedItem)].0.rawValue
