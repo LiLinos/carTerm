@@ -295,7 +295,33 @@ final class AppContext {
         Task { _ = await TimedProcess.run(inv.executable, inv.arguments, timeout: 30) }
     }
 
-    func configAliases() -> [String] { DemoMode.isOn ? DemoMode.hosts.map(\.alias) : SSHConfigHostLister().hosts() }
+    func configAliases() -> [String] {
+        if sshConfigPath == nil, DemoMode.isOn { return DemoMode.hosts.map(\.alias) }
+        return SSHConfigHostLister().hosts(configPath: sshConfigPath)
+    }
+
+    /// The ssh config the host list is read from: `~/.ssh/config` (nil), or a self-test's file.
+    var sshConfigPath: String? {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "selfTestSSHConfig")
+        #else
+        return nil
+        #endif
+    }
+
+    /// Where a host of the ssh config is declared (§5.5): file and line of its `Host` line.
+    func configLocation(of alias: String) -> (path: String, line: Int)? {
+        if sshConfigPath == nil, DemoMode.isOn { return nil }
+        return SSHConfigHostLister().location(of: alias, configPath: sshConfigPath)
+    }
+
+    /// The ssh config file and its Includes, to watch for edits (§5.5).
+    func configFiles() -> [String] {
+        if sshConfigPath == nil, DemoMode.isOn { return [] }
+        let main = sshConfigPath ?? NSHomeDirectory() + "/.ssh/config"
+        // The main file even when it does not exist yet: creating it is a change too.
+        return [main] + SSHConfigHostLister().files(configPath: sshConfigPath).filter { $0 != main }
+    }
 
     /// Unsaved connections opened this run (quick connect, or the dialog with "保存" off),
     /// so reconnects and the agent can resolve them by name.

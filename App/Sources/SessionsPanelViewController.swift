@@ -6,7 +6,7 @@ import SSHControl
 /// carTerm (§5.10). Double-click or Return opens a tab; typing filters; Return on text with
 /// `@` (user@host:port, an ssh command line) connects without saving.
 @MainActor
-final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate {
     var onConnect: ((SSHTarget) -> Void)?
     var onOpenLocal: (() -> Void)?
     /// Row id of the pinned "本机" entry.
@@ -21,6 +21,14 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private var allHosts: [String] = []
     private var shown: [String] = []
     private var summaries: [String: String] = [:]
+    /// The row menu's 编辑连接… / 在 … 中编辑… and 删除连接…, set per host (§5.5).
+    private var editItem: NSMenuItem!
+    private var deleteItem: NSMenuItem!
+    /// Modification dates of the ssh config files when the list was last read (§5.5).
+    private var configStamp: [String: Date] = [:]
+    private var configFiles: [String] = []
+    /// 在 ~/.ssh/config 中编辑…: open this file at this line in an editor.
+    var onEditConfig: ((String, Int) -> Void)?
     private var observers: [NSObjectProtocol] = []
 
     override func loadView() {
@@ -53,8 +61,11 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let menu = NSMenu()
         menu.addItem(withTitle: L("连接（新标签页）"), action: #selector(menuConnect), keyEquivalent: "").target = self
         menu.addItem(withTitle: L("会话设置…"), action: #selector(menuSettings), keyEquivalent: "").target = self
-        menu.addItem(withTitle: L("编辑连接…"), action: #selector(menuEdit), keyEquivalent: "").target = self
-        menu.addItem(withTitle: L("删除连接…"), action: #selector(menuDelete), keyEquivalent: "").target = self
+        editItem = menu.addItem(withTitle: L("编辑连接…"), action: #selector(menuEdit), keyEquivalent: "")
+        editItem.target = self
+        deleteItem = menu.addItem(withTitle: L("删除连接…"), action: #selector(menuDelete), keyEquivalent: "")
+        deleteItem.target = self
+        menu.delegate = self
         let colors = NSMenu()
         let none = colors.addItem(withTitle: L("无"), action: #selector(menuColor(_:)), keyEquivalent: "")
         none.target = self
@@ -120,10 +131,27 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     }
 
     func reload() {
+        // An edited ssh config may describe a host differently: its summary is read again.
+        configFiles = AppContext.shared.configFiles()
+        let stamp = Self.stamp(configFiles)
+        if stamp != configStamp { configStamp = stamp; summaries = [:] }
         allHosts = AppContext.shared.hostAliases()
         applyFilter()
         loadSummaries()
         AppContext.shared.refreshContainers()
+    }
+
+    /// Reads the list again if an ssh config file changed since (file dates only).
+    func refreshIfConfigChanged() {
+        if Self.stamp(configFiles) != configStamp { reload() }
+    }
+
+    private static func stamp(_ files: [String]) -> [String: Date] {
+        var out: [String: Date] = [:]
+        for f in files {
+            out[f] = (try? FileManager.default.attributesOfItem(atPath: f)[.modificationDate] as? Date) ?? .distantPast
+        }
+        return out
     }
 
     /// `user@host` for each alias via `ssh -G` (cheap, local only), shown dimmed.
@@ -284,6 +312,13 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     var shownForTests: [String] { shown }
     var tableForTests: NSTableView { table }
     var filterForTests: NSSearchField { filter }
+    /// The row menu as it would show for the selected row: title and visibility of each item.
+    func rowMenuForTests() -> [(title: String, hidden: Bool, enabled: Bool)] {
+        guard let m = table.menu else { return [] }
+        menuNeedsUpdate(m)
+        return m.items.filter { !$0.isSeparatorItem }.map { ($0.title, $0.isHidden, validateMenuItem($0)) }
+    }
+    func editForTests() { menuEdit() }
     #endif
 
     /// ⌘F with the sessions panel focused.
@@ -327,10 +362,32 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         }
     }
 
+    /// 编辑连接… for a connection saved in carTerm; for a host of the ssh config, its `Host`
+    /// line in an editor (carTerm does not write that file, §5.5).
     @objc private func menuEdit() {
-        guard let a = selectedAlias, let h = AppContext.shared.settings.savedHosts.first(where: { $0.name == a }),
-              let window = view.window else { return }
-        ConnectionSheet.present(in: window, editing: h) { _, _ in }
+        guard let a = selectedAlias else { return }
+        if let h = AppContext.shared.settings.savedHosts.first(where: { $0.name == a }) {
+            if let window = view.window { ConnectionSheet.present(in: window, editing: h) { _, _ in } }
+        } else if let loc = configLocation(a) {
+            onEditConfig?(loc.path, loc.line)
+        }
+    }
+
+    private func configLocation(_ alias: String) -> (path: String, line: Int)? {
+        guard alias != Self.localRow, !alias.hasPrefix(ContainerRef.namePrefix) else { return nil }
+        return AppContext.shared.configLocation(of: alias)
+    }
+
+    /// Fits the row menu to the host it is for: a saved connection can be edited and deleted
+    /// here, a host of the ssh config edited in its file, 本机 and containers neither.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === table.menu else { return }
+        let a = selectedAlias
+        let saved = a.map(isSaved) ?? false
+        let loc = saved ? nil : a.flatMap(configLocation)
+        editItem.title = loc.map { L("在 \(($0.path as NSString).abbreviatingWithTildeInPath) 中编辑…") } ?? L("编辑连接…")
+        editItem.isHidden = !saved && loc == nil
+        deleteItem.isHidden = !saved
     }
 
     @objc private func menuDelete() {
@@ -370,8 +427,12 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(menuEdit) || item.action == #selector(menuDelete) {
+        if item.action == #selector(menuDelete) {
             return selectedAlias.map(isSaved) ?? false
+        }
+        if item.action == #selector(menuEdit) {
+            guard let a = selectedAlias else { return false }
+            return isSaved(a) || configLocation(a) != nil
         }
         guard item.action == #selector(menuColor(_:)) else { return true }
         guard let a = selectedAlias, a != Self.localRow else { item.state = .off; return false }

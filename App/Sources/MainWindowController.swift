@@ -132,11 +132,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         sessions.onConnect = { [weak self] t in self?.center.openTab(t) }
         sessions.onOpenLocal = { [weak self] in self?.openLocal() }
         sessions.onEditSettings = { [weak self] alias in self?.editSettings(alias: alias) }
+        sessions.onEditConfig = { [weak self] path, line in self?.editLocal(path, line: line) }
         sessions.currentHost = { [weak self] in self?.center.active?.target?.value }
         // The files panel follows one pane per tab (top-left by default, §13 标签页分屏);
         // status bar, load and forwards follow the focused pane.
         center.onFollowedChanged = { [weak self] p in self?.followedChanged(to: p) }
         center.onActiveTargetChanged = { [weak self] t in
+            // Back from an editor tab: an edited ssh config shows in the list (§5.5).
+            self?.sessions.refreshIfConfigChanged()
             self?.bindForwards(t)
             self?.center.setServerLoad(nil)
             DispatchQueue.main.async { self?.loadTick() }
@@ -503,10 +506,33 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             center.openTab(t, remoteCommand: RemoteEditor.command(for: path,
                            conveniences: AppContext.shared.settings.preferences.editorConveniences, line: line), title: title, editing: path)
         } else {
-            center.openTab(nil, remoteCommand: RemoteEditor.localCommand(for: path, line: line), title: title, editing: path)
+            center.openTab(nil, remoteCommand: Self.localEditorCommand(path, line: line), title: title, editing: path)
         }
         // The panel follows the new tab to the file's directory; show which file it is.
         if files.followTerminal { Task { await files.reveal(path, isDirectory: false) } }
+    }
+
+    /// A file on this Mac in the terminal editor, at `line` (在 ~/.ssh/config 中编辑…, §5.5).
+    /// Already open: that tab is brought forward instead.
+    func editLocal(_ path: String, line: Int?) {
+        if let open = center.sessions.first(where: { $0.editingFile == path && !$0.editingReadOnly && $0.target == nil && $0.isRunning }) {
+            center.select(open.id)
+            return
+        }
+        center.openTab(nil, remoteCommand: Self.localEditorCommand(path, line: line),
+                       title: "✎ " + (path as NSString).lastPathComponent, editing: path)
+    }
+
+    /// The editor for a file on this Mac, at `line`.
+    static func localEditorCommand(_ path: String, line: Int?) -> String {
+        #if DEBUG
+        // Self-tests name their own editor: the user's runs through their login shell, with
+        // their vimrc, and writes their ~/.viminfo (the tab's login resets HOME).
+        if let e = UserDefaults.standard.string(forKey: "selfTestEditor") {
+            return e + (line.map { " +\($0)" } ?? "") + " " + SSHCommandLine.shellQuote(path)
+        }
+        #endif
+        return RemoteEditor.localCommand(for: path, line: line)
     }
 
     /// Sender: type into the chosen sessions without stealing focus from the sender.

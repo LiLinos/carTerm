@@ -21,32 +21,56 @@ public struct SSHConfigHostLister {
     public func hosts(configPath: String? = nil) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
-        var visited = Set<String>()
-        collect(path: configPath ?? home + "/.ssh/config", depth: 0, seen: &seen, out: &out, visited: &visited)
+        walk(configPath) { _, _, aliases in
+            for a in aliases where !seen.contains(a) { seen.insert(a); out.append(a) }
+            return false
+        }
         return out
     }
 
-    private func collect(path: String, depth: Int, seen: inout Set<String>, out: inout [String], visited: inout Set<String>) {
-        guard depth <= maxDepth, !visited.contains(path), let text = readFile(path) else { return }
-        visited.insert(path)
-        for line in text.split(whereSeparator: \.isNewline) {
-            guard let (keyword, args) = Self.parseLine(String(line)) else { continue }
-            switch keyword {
-            case "host":
-                for pattern in args where Self.isConcreteAlias(pattern) && !seen.contains(pattern) {
-                    seen.insert(pattern)
-                    out.append(pattern)
+    /// Where `alias` is declared: the file and line (from 1) of the first `Host` line that
+    /// names it, in the order ssh reads the files (Includes where they appear).
+    public func location(of alias: String, configPath: String? = nil) -> (path: String, line: Int)? {
+        var found: (String, Int)?
+        walk(configPath) { path, line, aliases in
+            guard aliases.contains(alias) else { return false }
+            found = (path, line)
+            return true
+        }
+        return found
+    }
+
+    /// The config file and the files it includes that could be read, in reading order.
+    public func files(configPath: String? = nil) -> [String] {
+        var out: [String] = []
+        walk(configPath, visitFile: { out.append($0) }) { _, _, _ in false }
+        return out
+    }
+
+    /// Calls `host` for each `Host` line with its concrete aliases, following Includes;
+    /// stops when it returns true.
+    private func walk(_ configPath: String?, visitFile: (String) -> Void = { _ in },
+                      host: (_ path: String, _ line: Int, _ aliases: [String]) -> Bool) {
+        var visited = Set<String>()
+        var stop = false
+        func collect(_ path: String, _ depth: Int) {
+            guard !stop, depth <= maxDepth, !visited.contains(path), let text = readFile(path) else { return }
+            visited.insert(path)
+            visitFile(path)
+            // Empty lines kept, so the index is the line number; `\r\n` counts as one break.
+            for (i, line) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+                guard !stop, let (keyword, args) = Self.parseLine(String(line)) else { continue }
+                switch keyword {
+                case "host":
+                    if host(path, i + 1, args.filter(Self.isConcreteAlias)) { stop = true }
+                case "include":
+                    for arg in args { for file in resolveInclude(arg) { collect(file, depth + 1) } }
+                default:
+                    break
                 }
-            case "include":
-                for arg in args {
-                    for file in resolveInclude(arg) {
-                        collect(path: file, depth: depth + 1, seen: &seen, out: &out, visited: &visited)
-                    }
-                }
-            default:
-                break
             }
         }
+        collect(configPath ?? home + "/.ssh/config", 0)
     }
 
     /// Relative Include paths are relative to `~/.ssh` for the user config (ssh_config(5)).

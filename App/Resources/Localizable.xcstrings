@@ -3945,6 +3945,22 @@
         }
       }
     },
+    "在 %@ 中编辑…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit in %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %@ 中编辑…"
+          }
+        }
+      }
+    },
     "在 %@ 及其子文件夹中按名称查找（不区分大小写，可用 * ?）" : {
       "localizations" : {
         "en" : {

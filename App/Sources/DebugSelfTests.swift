@@ -4307,4 +4307,77 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest configEdit -selfTestSSHConfig <file>` (§5.5): a host of the ssh config can be
+    /// edited from the sessions panel's row menu, in its file at its `Host` line; the list follows
+    /// an edit. Needs `-selfTestEditor` too (e.g. `/usr/bin/vim -u NONE -i NONE -N`): the
+    /// user's own editor would run with their vimrc and write their ~/.viminfo, whatever HOME
+    /// the app was given (the tab's login resets it).
+    func selfTestConfigEdit() async {
+        func log(_ s: String) { appLog.info("SELFTEST configEdit: \(s, privacy: .public)") }
+        guard let w = window, let config = AppContext.shared.sshConfigPath,
+              UserDefaults.standard.string(forKey: "selfTestEditor") != nil else {
+            log("needs -selfTestSSHConfig and -selfTestEditor"); NSApp.terminate(nil); return
+        }
+        w.level = .floating
+        w.orderFrontRegardless()
+        let sp = sessionsForTests
+        let center = centerForTests
+        sp.reload()
+        try? await Task.sleep(for: .milliseconds(500))
+        func menu(_ alias: String) -> String {
+            guard let i = sp.shownForTests.firstIndex(of: alias) else { return "\(alias) not in the list" }
+            sp.tableForTests.selectRowIndexes([i], byExtendingSelection: false)
+            return sp.rowMenuForTests().filter { !$0.hidden }.map { $0.enabled ? $0.title : "(\($0.title))" }.joined(separator: " | ")
+        }
+        log("list: \(sp.shownForTests.map { $0 == SessionsPanelViewController.localRow ? "本机" : $0 })")
+        log("menu for an included host: \(menu("fake-gw"))")
+        log("menu for 本机: \(menu(SessionsPanelViewController.localRow))")
+        if DemoMode.isOn {      // demo settings are a domain of their own, emptied at each launch
+            AppContext.shared.settings.saveHost(SavedHost(name: "fake-saved", hostName: "10.3.3.3"))
+            try? await Task.sleep(for: .milliseconds(500))
+            log("menu for a connection saved in carTerm: \(menu("fake-saved"))")
+        }
+
+        // 在 … 中编辑…: the editor opens the included file at the host's line.
+        let tabs = center.sessions.count
+        _ = menu("fake-gw")
+        sp.editForTests()
+        try? await Task.sleep(for: .seconds(3))
+        guard let ed = center.active, ed.editingFile != nil else { log("no editor tab"); NSApp.terminate(nil); return }
+        log("editor tab: \(ed.tabTitle), file \((ed.editingFile! as NSString).lastPathComponent), tabs \(tabs) -> \(center.sessions.count)")
+        _ = ed.typeInTerminal(":echo 'cursor-on-line-' . line('.')", pressReturn: true, focus: true)
+        try? await Task.sleep(for: .seconds(1))
+        let rows = (0..<300).compactMap { ed.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty }
+        log("editor shows: \(rows.prefix(2).joined(separator: " ⏎ ")) … \(rows.first { $0.contains("cursor-on-line-") } ?? "no echo; last: \(rows.last ?? "")")")
+        // Asked again while it is open: the same tab comes forward.
+        center.select(center.sessions.first!.id)
+        try? await Task.sleep(for: .milliseconds(300))
+        sp.editForTests()
+        try? await Task.sleep(for: .milliseconds(800))
+        log("asked again: tabs \(center.sessions.count), the editor in front=\(center.active === ed)")
+        _ = ed.typeInTerminal(":q!", pressReturn: true, focus: true)
+        try? await Task.sleep(for: .seconds(1.5))
+        if center.sessions.contains(where: { $0 === ed }) { center.closeTab(ed.id, quietly: true) }
+
+        // An edit made outside: the list follows when a tab is switched to.
+        try? "\nHost fake-new\n  HostName 10.9.9.9\n".appendLine(to: config)
+        try? await Task.sleep(for: .milliseconds(1100))      // a new modification second
+        let before = sp.shownForTests.contains("fake-new")
+        sp.refreshIfConfigChanged()
+        try? await Task.sleep(for: .milliseconds(300))
+        log("host added to the file: listed before the check=\(before), after=\(sp.shownForTests.contains("fake-new"))")
+        NSApp.terminate(nil)
+    }
+}
+
+private extension String {
+    func appendLine(to path: String) throws {
+        let h = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
+        defer { try? h.close() }
+        try h.seekToEnd()
+        try h.write(contentsOf: Data(utf8))
+    }
+}
 #endif

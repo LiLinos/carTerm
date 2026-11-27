@@ -34,6 +34,21 @@ import Testing
         #expect(l.hosts() == ["a", "b", "extra", "sys", "main"])
     }
 
+    @Test func locatesTheFirstHostLineNamingAnAlias() {
+        let l = lister([
+            "/h/.ssh/config": "# top\n\nHost web db\n  HostName 10.0.0.1\n\nInclude conf.d/*\nHost late\nHost web",
+            "/h/.ssh/conf.d/work": "\r\nHost  work-gw\r\n  User me\r\nHost *.corp late",
+        ], globs: ["/h/.ssh/conf.d/*": ["/h/.ssh/conf.d/work"]])
+        #expect(l.location(of: "db")! == ("/h/.ssh/config", 3))
+        #expect(l.location(of: "web")! == ("/h/.ssh/config", 3))          // the first of two
+        #expect(l.location(of: "work-gw")! == ("/h/.ssh/conf.d/work", 2))  // CRLF lines counted once
+        #expect(l.location(of: "late")! == ("/h/.ssh/conf.d/work", 4))     // included before line 7
+        #expect(l.location(of: "*.corp") == nil)
+        #expect(l.location(of: "nope") == nil)
+        #expect(l.files() == ["/h/.ssh/config", "/h/.ssh/conf.d/work"])
+        #expect(lister([:]).files().isEmpty)
+    }
+
     @Test func missingConfigIsEmpty() {
         #expect(lister([:]).hosts().isEmpty)
     }
