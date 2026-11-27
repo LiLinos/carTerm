@@ -354,6 +354,12 @@ final class SessionViewController: NSViewController {
         if active && wantsFocus { focus() }
     }
 
+    /// Shown beside the current tab while a swipe brings it in (§13), without the keyboard.
+    func setSwipeVisible(_ on: Bool) {
+        view.isHidden = !on
+        surface?.isHidden = !on
+    }
+
     enum FollowMark { case hidden, followed, other }
 
     /// Split decorations: dim when another pane has the focus; the folder mark.

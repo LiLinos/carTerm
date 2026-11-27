@@ -240,6 +240,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var swipe = SwipeRecognizer()
     /// The group a swipe started over; nil while the gesture is not over one.
     private var swipeGroup: TabGroup?
+    /// The swipe being followed or sliding to its end.
+    private var tabSwipe: TabSwipe?
 
     private func installSwipeMonitor() {
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
@@ -260,8 +262,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             swipeGroup = center.group(atWindowPoint: point)
         } else if e.phase.contains(.changed) {
             phase = .changed
-        } else if e.phase.contains(.ended) || e.phase.contains(.cancelled) {
+        } else if e.phase.contains(.ended) {
             phase = .ended
+        } else if e.phase.contains(.cancelled) {
+            phase = .cancelled
         } else if !e.momentumPhase.isEmpty {
             phase = .momentum
         } else {
@@ -273,15 +277,35 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // flag set) the deltas already follow the fingers; with it off they are reversed.
         let dx = Double(e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX)
         let dy = Double(e.isDirectionInvertedFromDevice ? e.scrollingDeltaY : -e.scrollingDeltaY)
-        switch swipe.feed(phase, dx: dx, dy: dy) {
+        switch swipe.feed(phase, dx: dx, dy: dy, time: e.timestamp) {
         case .pass: return true
         case .consume: return false
-        case .swipe(let step):
-            if center.swipe(in: g, by: step) {
+        case .began(let total):
+            tabSwipe?.complete()
+            tabSwipe = TabSwipe(group: g)
+            tabSwipe?.move(total)
+            return false
+        case .moved(let total):
+            tabSwipe?.move(total)
+            return false
+        case .ended(let total, let velocity):
+            finishSwipe(SwipeRecognizer.outcome(total: total, velocity: velocity, width: Double(tabSwipe?.width ?? 0)))
+            return false
+        case .cancelled:
+            finishSwipe(0)
+            return false
+        }
+    }
+
+    private func finishSwipe(_ step: Int) {
+        guard let ts = tabSwipe else { return }
+        ts.finish(step) { [weak self, weak ts] through in
+            guard let self, let ts else { return }
+            if through, self.center.swipe(in: ts.group, by: step) {
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
                 appLog.info("swipe to the \(step < 0 ? "left" : "right", privacy: .public) tab")
             }
-            return false
+            if self.tabSwipe === ts { self.tabSwipe = nil }
         }
     }
 

@@ -3026,19 +3026,27 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
-    /// `-selfTest swipe -demo YES -demoHome <dir>`: two-finger swipes between tabs (§13),
-    /// with synthetic trackpad scroll events (phases set) fed to the window's scroll handler.
-    /// Logs; quits after. Never activates the app.
+    /// `-selfTest swipe -demo YES -demoHome <dir> [-selfTestOut <dir>]`: two-finger swipes
+    /// between tabs (§13), with synthetic trackpad scroll events (phases and times set, one every
+    /// 10 ms) fed to the window's scroll handler; a screenshot half way through one when
+    /// -selfTestOut is given. Logs; quits after. Never activates the app.
     func selfTestSwipe() async {
         func log(_ s: String) { appLog.info("SELFTEST swipe: \(s, privacy: .public)") }
-        guard DemoMode.isOn, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        guard DemoMode.isOn, let w = window, let primary = NSScreen.screens.first else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 60, y: primary.frame.height - 40 - 600, width: 1000, height: 600), display: true)
+        w.level = .floating
         w.orderFrontRegardless()
-        for _ in 0..<3 { centerForTests.openTab(nil) }
-        try? await Task.sleep(for: .seconds(1.5))
+        for (i, cmd) in ["echo FIRST TAB", "echo SECOND TAB", "echo THIRD TAB"].enumerated() {
+            let s = centerForTests.openTab(nil)
+            try? await Task.sleep(for: .seconds(1.2))
+            _ = s.typeInTerminal("clear; " + cmd + " \(i)", pressReturn: true)
+        }
+        try? await Task.sleep(for: .seconds(1))
         guard let g = centerForTests.groupsForTests.first else { NSApp.terminate(nil); return }
         func index() -> Int { g.sessions.firstIndex { $0.id == g.activeID } ?? -1 }
         let terminal = g.view.convert(NSPoint(x: g.view.bounds.midX, y: g.view.bounds.midY), to: nil)
         let files = filesForTests.view.convert(NSPoint(x: filesForTests.view.bounds.midX, y: 300), to: nil)
+        var clock = ProcessInfo.processInfo.systemUptime
 
         /// CG scroll phases: began 1, changed 2, ended 4; momentum: begin 1, continue 2, end 3.
         /// `dx`, `dy`: the fingers' movement (right positive). Synthetic events are not flagged
@@ -3048,37 +3056,63 @@ extension MainWindowController {
             cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
             cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            clock += 0.01
+            cg.timestamp = CGEventTimestamp(clock * 1e9)
             return NSEvent(cgEvent: cg)
         }
-        /// A gesture; returns how many events were let through.
-        func gesture(_ moves: [(Int32, Int32)], at p: NSPoint, momentum: Int = 3) -> Int {
+        /// A gesture, then time for the slide to finish; returns how many events were let through.
+        func gesture(_ moves: [(Int32, Int32)], at p: NSPoint, momentum: Int = 3, beforeLift: (() async -> Void)? = nil) async -> Int {
             var delivered = 0
             for (i, m) in moves.enumerated() {
                 if let e = event(i == 0 ? 1 : 2, dx: m.0, dy: m.1), handleScroll(e, at: p) { delivered += 1 }
             }
+            if let beforeLift { await beforeLift() }
             if let e = event(4, dx: 0, dy: 0), handleScroll(e, at: p) { delivered += 1 }
             for k in 0..<momentum {
                 if let e = event(0, momentum: k == 0 ? 1 : 2, dx: 6, dy: 0), handleScroll(e, at: p) { delivered += 1 }
             }
+            try? await Task.sleep(for: .milliseconds(500))
             return delivered
         }
-        let first = event(1, dx: 10, dy: 0)
-        log("synthetic event: precise=\(first?.hasPreciseScrollingDeltas == true) phase=\(first?.phase.rawValue ?? 0) dx=\(first?.scrollingDeltaX ?? 0) inverted=\(first?.isDirectionInvertedFromDevice == true)")
+        let fast = Array(repeating: (Int32(30), Int32(0)), count: 12)            // 360 pt, quickly
         let start = index()
-        let a = gesture(Array(repeating: (10, 0), count: 10), at: terminal)       // fingers to the right
-        log("swipe right on the terminal: tab \(start) -> \(index()), delivered \(a) of 14")
-        let b = gesture(Array(repeating: (0, -12), count: 10), at: terminal)
-        log("vertical scroll: tab stays \(index()), delivered \(b) of 14")
-        let c = gesture(Array(repeating: (0, -10), count: 3) + Array(repeating: (-20, 0), count: 8), at: terminal)
-        log("vertical then sideways: tab stays \(index()), delivered \(c) of 15")
-        let d = gesture(Array(repeating: (-10, 0), count: 10), at: files)
-        log("swipe on the files panel: tab stays \(index()), delivered \(d) of 14")
-        _ = gesture(Array(repeating: (10, 0), count: 10), at: terminal)
-        let atStart = index()
-        _ = gesture(Array(repeating: (10, 0), count: 10), at: terminal)
-        log("at the first tab, again right: \(atStart) -> \(index())")
-        _ = gesture(Array(repeating: (-10, 0), count: 10), at: terminal)
-        log("swipe left: -> \(index())")
+        var a = await gesture(fast, at: terminal)
+        log("swipe right on the terminal: tab \(start) -> \(index()), delivered \(a) of \(fast.count + 4)")
+        a = await gesture(Array(repeating: (0, -12), count: 10), at: terminal)
+        log("vertical scroll: tab stays \(index()), delivered \(a) of 14")
+        a = await gesture(Array(repeating: (0, -10), count: 3) + Array(repeating: (-20, 0), count: 8), at: terminal)
+        log("vertical then sideways: tab stays \(index()), delivered \(a) of 15")
+        a = await gesture(Array(repeating: (-30, 0), count: 12), at: files)
+        log("swipe on the files panel: tab stays \(index()), delivered \(a) of 16")
+        // Short and slow (a pause before lifting): back to the same tab.
+        _ = await gesture(Array(repeating: (8, 0), count: 6), at: terminal) { clock += 0.3 }
+        log("short slow swipe: tab stays \(index())")
+        // A short flick goes through.
+        _ = await gesture(Array(repeating: (-12, 0), count: 5), at: terminal)
+        log("short flick to the left: -> \(index())")
+        _ = await gesture(fast, at: terminal)
+        _ = await gesture(fast, at: terminal)
+        log("at the first tab after two more: \(index())")
+        _ = await gesture(fast, at: terminal)
+        log("past the first tab: stays \(index())")
+        // Half way, held: what it looks like.
+        let out = UserDefaults.standard.string(forKey: "selfTestOut")
+        _ = await gesture(Array(repeating: (-25, 0), count: 14), at: terminal) {
+            let cur = g.active
+            log("held half way: current offset=\(Int(cur?.view.frame.minX ?? 0)) neighbours shown=\(g.sessions.filter { !$0.view.isHidden }.count)")
+            guard let out else { return }
+            let fm = FileManager.default
+            try? fm.createDirectory(atPath: out, withIntermediateDirectories: true)
+            try? await Task.sleep(for: .milliseconds(400))
+            let r = w.frame
+            try? "n=1\nname=swipe-half\nmode=rect\nwid=\(w.windowNumber)\nrect=\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))\n"
+                .write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
+            try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
+            for _ in 0..<300 where !fm.fileExists(atPath: out + "/ack-1") { try? await Task.sleep(for: .milliseconds(100)) }
+            try? fm.removeItem(atPath: out + "/scene.env")
+            clock += 0.3                                            // held: no flick
+        }
+        log("after the held swipe (350 pt of \(Int(g.view.content.bounds.width))): -> \(index()), offsets back to \(g.sessions.map { Int($0.view.frame.minX) }), visible \(g.sessions.filter { !$0.view.isHidden }.count)")
         NSApp.terminate(nil)
     }
 }

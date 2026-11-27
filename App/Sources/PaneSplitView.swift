@@ -195,6 +195,8 @@ final class TabGroup {
     var bar: TabBarView { view.bar }
     private(set) var sessions: [SessionViewController] = []
     var activeID: UUID?
+    /// Each tab's left and right edge constraints: a swipe moves them sideways.
+    private var edges: [UUID: (NSLayoutConstraint, NSLayoutConstraint)] = [:]
 
     var active: SessionViewController? { sessions.first { $0.id == activeID } ?? sessions.first }
     func contains(_ id: UUID) -> Bool { sessions.contains { $0.id == id } }
@@ -207,18 +209,28 @@ final class TabGroup {
         v.removeFromSuperview()
         v.translatesAutoresizingMaskIntoConstraints = false
         view.content.addSubview(v)
+        let lead = v.leadingAnchor.constraint(equalTo: view.content.leadingAnchor)
+        let trail = v.trailingAnchor.constraint(equalTo: view.content.trailingAnchor)
+        edges[s.id] = (lead, trail)
         NSLayoutConstraint.activate([
             v.topAnchor.constraint(equalTo: view.content.topAnchor),
             v.bottomAnchor.constraint(equalTo: view.content.bottomAnchor),
-            v.leadingAnchor.constraint(equalTo: view.content.leadingAnchor),
-            v.trailingAnchor.constraint(equalTo: view.content.trailingAnchor),
+            lead, trail,
         ])
+    }
+
+    /// Moves a tab's content sideways by `x` (same width; 0 is its place).
+    func setOffset(_ x: CGFloat, for s: SessionViewController) {
+        guard let (l, t) = edges[s.id] else { return }
+        l.constant = x
+        t.constant = x
     }
 
     /// Takes `s` out (its view leaves the content area). The neighbour becomes active.
     func remove(_ s: SessionViewController) {
         guard let i = sessions.firstIndex(where: { $0 === s }) else { return }
         sessions.remove(at: i)
+        edges[s.id] = nil
         s.view.removeFromSuperview()
         if activeID == s.id { activeID = sessions.isEmpty ? nil : sessions[min(max(i - 1, 0), sessions.count - 1)].id }
     }
@@ -239,6 +251,8 @@ final class TabGroupView: NSView {
     init() {
         super.init(frame: .zero)
         content.color = { $0.terminalBackground }
+        // A swipe slides tabs past the edges (§13 双指左右滑动切换标签).
+        content.clipsToBounds = true
         for v in [bar, content] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
