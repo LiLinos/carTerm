@@ -3733,11 +3733,30 @@ extension MainWindowController {
             log("after exit in the second window: windows \(tm.windowCount), tabs \(c.sessions.count)")
         }
 
-        // Closing the tab detaches; the session stays on the server.
+        /// The tab that ran tmux is back at the host's shell after a detach (carTerm's own
+        /// command ends in a login shell): still connected, usable; `exit` then closes it.
+        /// The shell is the author's own: it is told to keep no history first.
+        func shellAfterDetach(_ gate: SessionViewController?, _ what: String) async {
+            guard let gate, c.sessions.contains(where: { $0 === gate }) else { log("\(what): the tab that ran tmux did not come back; tabs \(c.sessions.map(\.tabTitle))"); return }
+            let wasFront = c.active === gate
+            c.select(gate.id)
+            try? await Task.sleep(for: .seconds(1.2))
+            _ = gate.typeInTerminal(" unset HISTFILE")
+            _ = gate.typeInTerminal(" echo back-at-$((40+2))-shell")
+            _ = await wait("shell after detach", 8) { screen(gate).contains("back-at-42-shell") }
+            log("\(what): the tab that ran tmux is back on the strip, connected=\(gate.isRunning) (\(gate.stateText)), bar \(gate.barMessageForTests ?? "-"), it took the keyboard=\(wasFront), its shell answers=\(screen(gate).contains("back-at-42-shell"))")
+            _ = gate.typeInTerminal(" exit")
+            _ = await wait("tab closed after exit", 8) { !c.sessions.contains { $0 === gate } }
+        }
+        // Closing the last tmux tab detaches; the session stays on the server, and the tab
+        // that attached is back at the host's shell.
+        let firstGate = tm.gateway
         c.requestCloseTab(tab.id)
-        _ = await wait("detached", 10) { c.tmuxSessions.isEmpty && c.sessions.count == before }
+        _ = await wait("detached", 10) { c.tmuxSessions.isEmpty }
         try? await Task.sleep(for: .seconds(1))
         log("after closing the tab: tmux sessions here \(c.tmuxSessions.count), tabs \(c.sessions.count) (before the test: \(before))")
+        await shellAfterDetach(firstGate, "attached from the menu, tmux tab closed")
+        log("after exit in that shell: tabs \(c.sessions.count) (before the test: \(before))")
         let left = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket, binary: Self.tmuxBinary)
         log("still on the server: \(left.map { "\($0.name) (\($0.windows) windows, attached \($0.attached))" })")
 
@@ -3747,8 +3766,10 @@ extension MainWindowController {
             try? await Task.sleep(for: .seconds(1.5))
             if let tm3 = c.tmuxSessions.first, let tab3 = tm3.allTabs.first {
                 log("reopened from a saved tab: attached to \(tm3.sessionName), windows \(tm3.windowCount), its tab is in front=\(c.active === tab3), the opening tab is off the strip=\(!c.sessions.contains { $0 === again }), screen \(screen(tab3).suffix(2))")
-                tm3.detach()
-                _ = await wait("detached again", 10) { c.tmuxSessions.isEmpty && c.sessions.count == before }
+                c.requestCloseTab(tab3.id)
+                _ = await wait("detached again", 10) { c.tmuxSessions.isEmpty }
+                try? await Task.sleep(for: .milliseconds(800))
+                await shellAfterDetach(again, "reopened from a saved tab, tmux tab closed")
             } else {
                 log("reopened from a saved tab: not attached")
             }
@@ -3762,8 +3783,13 @@ extension MainWindowController {
             try? await Task.sleep(for: .seconds(1.5))
             if let tm4 = c.tmuxSessions.first {
                 log("reopened in the background: tabs \(c.sessions.count), the tab in front is still the one chosen=\(c.active === front), the opening tab is off the strip=\(!c.sessions.contains { $0 === again })")
-                tm4.detach()
-                _ = await wait("detached once more", 10) { c.tmuxSessions.isEmpty && c.sessions.count == before }
+                // The author's case: the keyboard is in another tab, the tmux tab is closed from
+                // the tab strip.
+                if let tab4 = tm4.allTabs.first { c.requestCloseTab(tab4.id) }
+                _ = await wait("detached once more", 10) { c.tmuxSessions.isEmpty }
+                try? await Task.sleep(for: .milliseconds(800))
+                log("tmux tab closed from the strip with another tab in front: the tab in front is still the one chosen=\(c.active === front), tabs \(c.sessions.count)")
+                await shellAfterDetach(again, "reopened in the background, tmux tab closed")
             } else {
                 log("reopened in the background: not attached")
             }
@@ -3796,6 +3822,32 @@ extension MainWindowController {
             log("the shell still works: \(screen(plain).contains("shell-again"))")
         } else {
             log("typed tmux -CC: not attached; screen \(screen(plain).suffix(3))")
+        }
+        // The same with the keyboard in another tab: the tmux tab is closed from the tab
+        // strip while it is in the background. Detaching must leave the typing tab at its
+        // shell, connected, and the tab in front in front.
+        if let front = c.sessions.first(where: { $0 !== plain }) {
+            c.select(plain.id)
+            try? await Task.sleep(for: .milliseconds(500))
+            _ = plain.typeInTerminal("\(Self.tmuxBinary) -L \(Self.tmuxSocket ?? "") -u -CC attach -t cartermtest")
+            _ = await wait("attach by hand again", 15) { c.tmuxSessions.first?.state == .attached && (c.tmuxSessions.first?.windowCount ?? 0) >= 1 }
+            try? await Task.sleep(for: .seconds(1))
+            if let tm5 = c.tmuxSessions.first, let tab5 = tm5.allTabs.first {
+                c.select(front.id)
+                try? await Task.sleep(for: .milliseconds(600))
+                c.requestCloseTab(tab5.id)
+                _ = await wait("detached in the background", 10) { c.tmuxSessions.isEmpty }
+                try? await Task.sleep(for: .seconds(1.5))
+                log("tmux tab closed while another tab was in front: tabs \(c.sessions.map(\.tabTitle)), the typing tab is back=\(c.sessions.contains { $0 === plain }), still connected=\(plain.isRunning) (\(plain.stateText)), bar \(plain.barMessageForTests ?? "-"), the tab in front is still the one chosen=\(c.active === front)")
+                if c.sessions.contains(where: { $0 === plain }) {
+                    c.select(plain.id)
+                    _ = plain.typeInTerminal("echo shell-after-background-detach")
+                    _ = await wait("shell echo 2", 8) { screen(plain).contains("shell-after-background-detach") }
+                    log("its shell works: \(screen(plain).contains("shell-after-background-detach")), screen \(screen(plain).suffix(3))")
+                }
+            } else {
+                log("second hand-typed attach failed; screen \(screen(plain).suffix(3))")
+            }
         }
         _ = plain.typeInTerminal("exit")
         try? await Task.sleep(for: .seconds(1))

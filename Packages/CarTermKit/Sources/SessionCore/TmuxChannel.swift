@@ -17,9 +17,21 @@ public enum TmuxLaunch {
     /// `-CC` because it runs in the tab's terminal: tmux then marks the start and end of
     /// the control stream (`TmuxGateway`) and turns echo off.
     /// `binary`: another tmux than the one on the PATH (tests of other versions).
+    ///
+    /// A login shell follows: detaching (or the session ending) leaves the tab at the host's
+    /// shell, still connected, as when `tmux -CC` was typed there by hand — not with the
+    /// connection gone because the remote command was over.
     public static func command(session: String, socket: String? = nil, binary: String = "tmux") -> String {
         precondition(TmuxCommand.isValidSessionName(session))
-        return "\(binary)\(option(socket)) -u -CC new-session -A -s \(SSHCommandLine.shellQuote(session))"
+        return "\(binary)\(option(socket)) -u -CC new-session -A -s \(SSHCommandLine.shellQuote(session)); \(shellAfter)"
+    }
+
+    static let shellAfter = #"exec "${SHELL:-/bin/sh}" -l"#
+
+    /// Whether a tab's command goes on to a shell when tmux is done (`command(session:)` does;
+    /// a bare `tmux -CC …` someone set as a host's command does not).
+    public static func returnsToShell(_ command: String?) -> Bool {
+        command?.contains("; " + shellAfter) ?? false
     }
 
     /// Whether a tab's command starts tmux in control mode again when it is run again

@@ -348,8 +348,15 @@ import Testing
     }
 
     @Test func launchCommands() {
-        #expect(TmuxLaunch.command(session: "main") == "tmux -u -CC new-session -A -s 'main'")
-        #expect(TmuxLaunch.command(session: "main", socket: "carterm-test") == "tmux -L carterm-test -u -CC new-session -A -s 'main'")
+        #expect(TmuxLaunch.command(session: "main") == #"tmux -u -CC new-session -A -s 'main'; exec "${SHELL:-/bin/sh}" -l"#)
+        #expect(TmuxLaunch.command(session: "main", socket: "carterm-test", binary: "/opt/tmux")
+                == #"/opt/tmux -L carterm-test -u -CC new-session -A -s 'main'; exec "${SHELL:-/bin/sh}" -l"#)
+        // carTerm's own command goes on to a shell and still attaches again when run again.
+        #expect(TmuxLaunch.returnsToShell(TmuxLaunch.command(session: "main")))
+        #expect(TmuxLaunch.entersControlMode(TmuxLaunch.command(session: "main")))
+        #expect(TmuxLaunch.returnsToShell("/bin/zsh -l -c " + SSHCommandLine.shellQuote(TmuxLaunch.command(session: "main"))))
+        #expect(!TmuxLaunch.returnsToShell("tmux -CC new -A -s main"))
+        #expect(!TmuxLaunch.returnsToShell(nil))
         #expect(TmuxLaunch.entersControlMode("tmux -u -CC new-session -A -s 'main'"))
         #expect(TmuxLaunch.entersControlMode("/usr/local/bin/tmux -CC attach"))
         #expect(!TmuxLaunch.entersControlMode("tmux new -A -s main"))

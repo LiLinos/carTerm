@@ -205,7 +205,7 @@ final class TmuxSessionController {
             tabs[id] = nil
             windows[id] = nil
             wanted[id] = nil
-            center.closeTab(tab.id)
+            center.closeTab(tab.id, quietly: true)
         }
         hidden.formIntersection(ids)
         // The last window shown here ended while others were put away: show those.
@@ -536,9 +536,12 @@ final class TmuxSessionController {
         case .attached:
             log("control mode ended")
             state = .over
-            // A gateway whose command was tmux exits in a moment and, with "close the tab when
-            // its shell ends" on, never shows again: its tabs just go.
-            if TmuxLaunch.entersControlMode(gateway.launchCommand), AppContext.shared.settings.preferences.closeTabOnCleanExit {
+            // A gateway whose command was tmux alone (someone's own host command; carTerm's
+            // goes on to a shell) exits in a moment and, with "close the tab when its shell
+            // ends" on, never shows again: its tabs just go.
+            let command = gateway.launchCommand
+            if TmuxLaunch.entersControlMode(command), !TmuxLaunch.returnsToShell(command),
+               AppContext.shared.settings.preferences.closeTabOnCleanExit {
                 closeTabs()
                 // Should it not exit after all, it comes back.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
@@ -547,20 +550,23 @@ final class TmuxSessionController {
                 }
                 return
             }
-            // Otherwise it is back at its shell (tmux typed by hand): it takes the place of the
-            // session's tabs before they go, so no other tab shows in between.
+            // Otherwise it is back at a shell (tmux typed by hand, or carTerm's command, which
+            // ends in one): it takes the place of the session's tabs before they go, so no
+            // other tab shows in between — with the keyboard only if one of them had it.
             if let first = allTabs.first, let center, let g = center.group(containing: first.id),
                let i = g.sessions.firstIndex(where: { $0 === first }) {
                 anchor = (g.id, i)
             }
             let tabsToClose = tabs
+            let hadKeyboard = tabsToClose.values.contains { $0 === center?.active }
+            let wasShown = tabsToClose.values.contains { center?.isShown($0) == true }
             tabs = [:]
             windows = [:]
             wanted = [:]
             link.router.removeAll()
             isBuried = false
-            center?.unbury(gateway, at: anchor)
-            for t in tabsToClose.values { center?.closeTab(t.id) }
+            center?.unbury(gateway, at: anchor, front: hadKeyboard, shown: wasShown)
+            for t in tabsToClose.values { center?.closeTab(t.id, quietly: true) }
             finish()
         case .lost, .over:
             break
@@ -600,7 +606,7 @@ final class TmuxSessionController {
         tabs = [:]
         windows = [:]
         wanted = [:]
-        for t in all { center?.closeTab(t.id) }
+        for t in all { center?.closeTab(t.id, quietly: true) }
     }
 
     /// The user closed a tab of a session that is not connected: nothing to detach from.

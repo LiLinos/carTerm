@@ -461,12 +461,15 @@ final class CenterViewController: NSViewController {
     }
 
     /// Puts a gateway tab back (its session is over, its shell is not).
-    func unbury(_ s: SessionViewController, at anchor: (group: UUID, index: Int)?) {
+    ///
+    /// `front`: it takes the keyboard (the session's tab it replaces had it); `shown`: it
+    /// becomes the tab its group shows; neither: it is back on the strip and nothing else moves.
+    func unbury(_ s: SessionViewController, at anchor: (group: UUID, index: Int)?, front: Bool = true, shown: Bool = true) {
         guard buried.contains(where: { $0 === s }) else { return }
         buried.removeAll { $0 === s }
         let g = anchor.flatMap { a in groups.first { $0.id == a.group } } ?? focusedGroup ?? groups[0]
         g.insert(s, at: anchor?.index)
-        select(s.id)
+        if front { select(s.id) } else if shown { show(s.id) } else { tabsChanged() }
     }
 
     /// Closes a gateway tab that is off the tab strip.
@@ -750,14 +753,19 @@ final class CenterViewController: NSViewController {
     /// Tabs whose programs closing would interrupt (a tmux session's keep running on the server).
     var runningCount: Int { sessions.filter { $0.isRunning && $0.tmuxWindow == nil }.count }
 
-    func closeTab(_ id: UUID? = nil) {
+    /// `quietly`: not the user closing it (a tmux window that went away): a tab in a group
+    /// the keyboard is not in goes without moving the keyboard there.
+    func closeTab(_ id: UUID? = nil, quietly: Bool = false) {
         guard let tid = id ?? active?.id, let g = group(containing: tid),
               let s = g.sessions.first(where: { $0.id == tid }) else { return }
+        let elsewhere = quietly && g.id != focusedGroupID
         g.remove(s)
         s.closeSession()
         s.removeFromParent()
         removeIfEmpty(g)
-        if let next = (groups.contains { $0 === g } ? g : focusedGroup)?.active {
+        if elsewhere, groups.contains(where: { $0.id == focusedGroupID }) {
+            tabsChanged()
+        } else if let next = (groups.contains { $0 === g } ? g : focusedGroup)?.active {
             select(next.id)
         } else {
             showActiveTabs()
