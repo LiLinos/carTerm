@@ -222,7 +222,7 @@ final class PreferencesWindowController: NSWindowController {
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 10
         grid.translatesAutoresizingMaskIntoConstraints = false
-        let v = NSView()
+        let v = FlippedView()
         v.addSubview(grid)
         NSLayoutConstraint.activate([
             grid.topAnchor.constraint(equalTo: v.topAnchor, constant: 20),
@@ -230,7 +230,26 @@ final class PreferencesWindowController: NSWindowController {
             grid.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -20),
             grid.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -20),
         ])
-        window?.contentView = v
+        // Taller than a small screen (a 13" MacBook has about 900 pt): it scrolls.
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = v
+        v.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            v.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            v.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            v.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+        ])
+        window?.contentView = scroll
+        let fit = v.fittingSize
+        var room = (NSScreen.main?.visibleFrame.height ?? 800) - 80
+        #if DEBUG
+        let forced = UserDefaults.standard.double(forKey: "selfTestSettingsMaxHeight")
+        if forced > 0 { room = forced }
+        #endif
+        window?.setContentSize(NSSize(width: fit.width, height: min(fit.height, room)))
     }
 
     private func load() {
