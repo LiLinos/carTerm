@@ -1073,6 +1073,86 @@ agent（本地标签里的 Claude Code 等）
 
 ---
 
+## 15. tmux 集成（控制模式）
+
+2026-11-27 作者：借鉴 iTerm2 的 `tmux -CC`，把 carTerm 和 tmux 无缝衔接起来。本节是方案；协议事实来自实验 S4（`docs/spikes/S4-report.md`，作者服务器的 tmux 3.3a），标 **[S4]**。尚未开始实现。
+
+### 15.1 做什么
+
+tmux 的控制模式（`tmux -C`）不画界面，改用一行行文本和客户端对话：哪个窗格输出了什么字节、布局变了、窗口开了或关了；客户端把按键、分屏、调整大小作为 tmux 命令发回去。carTerm 当这个客户端，用自己的标签和分屏呈现 tmux 的窗口和窗格，会话本身留在服务器上，断线、退出 carTerm 都不影响里面运行的程序。
+
+**作者确认（2026-11-27）**
+
+| 事项 | 结论 |
+|---|---|
+| 入口 | 先做界面入口：主机设置里选“用 tmux 集成接入”，会话菜单里列出该主机的 tmux 会话。手敲 `tmux -CC` 的识别放在第三步 |
+| 关闭 tmux 标签 | 默认是断开，会话留在服务器上；“结束这个窗口”另给菜单项并确认 |
+| 普通方式 | `tmux attach` 照常可用，按主机选择 |
+
+**呈现**：一个 tmux 窗口是 carTerm 的一个标签（带 tmux 标记和会话名），窗口里的多个窗格在这个标签内部分屏。标签内分屏是新的容器：现有的分屏是“每块有自己的标签栏”的标签组（§13 分屏与标签组），不能用来放窗格。⌘T、⌘D / ⇧⌘D、⌘W 在 tmux 标签里对应 `new-window`、`split-window -h / -v`、`kill-pane`；拖分隔线对应 `resize-pane`。
+
+### 15.2 通道
+
+`ssh -S <master> <host> tmux -C attach-session -t <会话>`（新建用 `new-session -A -s`），标准输入输出是普通管道，不要伪终端，和 SFTP 通道一样挂在现有 ControlMaster 上；本机与容器标签同理，直接起 `tmux -C`。**[S4]** 3.3a 上不带伪终端可用，客户端的终端类型为 `unknown`、标志含 `control-mode`。
+
+协议 **[S4]**：
+- 每条命令的应答夹在 `%begin <时间> <序号> <标志>` 与 `%end` / `%error` 之间；接入时先有一个空应答块，然后是 `%window-add @0`、`%sessions-changed`、`%session-changed $0 <名字>`。服务器退出时 `%exit` 后管道关闭。
+- 窗格输出：`%output %<窗格> <数据>`，小于空格的字节和反斜杠写成 `\ooo` 八进制，其余原样（UTF-8 不转义，可能在一行中间被切开，按字节流处理）。打开 `pause-after` 后改为 `%extended-output %<窗格> <延迟毫秒> : <数据>`。
+- 用到的通知：`%layout-change @窗口 <布局> <可见布局> <标志>`、`%window-add`、`%window-renamed`、`%unlinked-window-close`、`%window-pane-changed @窗口 %窗格`、`%session-window-changed`、`%pause` / `%continue`、`%subscription-changed`。
+
+### 15.3 窗格就是没有伪终端的终端
+
+宿主自管 IO（§4.7）已经把字节流交给 carTerm：窗格的终端不起进程，`%output` 解码后的字节走与读线程相同的路径（着色、时间戳列，再 `ghostty_surface_write_buffer`）；`receive_buffer` 回调拿到的字节（按键、粘贴、鼠标上报）用 `send-keys -t %<窗格> -H <十六进制…>` 发回。libghostty 不需要改。
+
+- **[S4]** `%output` 是程序的原始输出，不是 tmux 重画的结果：OSC 7、OSC 133、同步输出（`?2026h/l`）、OSC 9;4 进度、24 位色、OSC 52、OSC 8 链接、kitty 键盘协议与 modifyOtherKeys 的开关、`DCS tmux;` 透传包，14 种序列全部原样到达。所以隔着 tmux 打折的功能（目录跟随、命令边界、进度、真彩色、原生滚动历史与选择、行号）在窗格里和普通 shell 一样，不再依赖 §8.3 的 `terminal-features` 配置。
+- **[S4]** `send-keys -H` 把字节原样写给窗格里的程序：UTF-8 中文、`CSI 13;2u`（kitty 的 Shift+Enter）、括号粘贴的首尾标记、焦点事件、SGR 鼠标上报都不变。程序看到的 `TERM` 是 `tmux-256color`，而 libghostty 按 xterm 的写法编码按键（Home 是 `ESC[H`，tmux 自己的写法是 `ESC[1~`）；bash、vim、Claude Code 两种都认，只按 terminfo 认键的 ncurses 程序可能不认 Home / End，届时对这几个键改用 tmux 的键名（`send-keys Home`，tmux 会按窗格的模式编码，应用光标键模式下 Up 为 `ESC O A`）。
+- **[S4]** 一条 `send-keys -H` 带约两万个参数时 tmux 报 `parse error: yacc stack overflow`，两千个正常：每条不超过 1000 字节，大段粘贴分多条。`send-keys -l '<文本>'` 一条 25 万字节可用（104 ms），但要处理引号，不作首选。
+- **[S4]** 一次按键从发出命令到收到 shell 回显，中位数 12.6 ms（最小 10.3，30 次；含 ssh 往返）。
+
+**查询应答**：程序向终端发查询时，tmux 自己会答一部分；`%output` 里也带着这条查询，libghostty 见到会再答一次，多出来的应答会被当成按键输入。**[S4]** 3.3a 自己应答的：DA1（`ESC[?1;2c`）、DA2（`ESC[>84;0;0c`）、DSR 5、光标位置（CPR）、XTVERSION（`tmux 3.3a`）、`CSI 18 t`；不应答的：DA3、DECRQM（含 `?2026`）、kitty 键盘查询 `CSI ? u`、OSC 10 / 11 / 4 颜色查询、XTGETTCAP、DECRQSS、`CSI 14 t`、OSC 52 读取。处理：字节交给 libghostty 之前，把 tmux 会应答的查询滤掉；tmux 不应答的留给 libghostty 应答——Claude Code 启动时查 `?2026`（是否支持同步输出）和 OSC 11（背景色，用于自动主题），在普通 tmux 3.3a 里得不到回答，这里能得到，高频重绘的撕裂（R3）预计因此消失，待第一步实测。哪些会应答随 tmux 版本变化，表按版本维护；没核实过的版本全部滤掉，行为与普通 tmux 相同。
+
+### 15.4 尺寸与布局
+
+tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`校验和,宽x高,x,y{…}` 为左右排列，`[…]` 为上下排列，叶子带窗格号），标签内的分屏视图按它精确到字符格摆放，窗格之间留 tmux 那一格边框的位置画分隔线。用户拖分隔线时发 `resize-pane -x / -y`，再按返回的布局重排。也可以直接 `select-layout <布局串>`，校验和是对布局文本逐字符“循环右移一位再相加”的 16 位值 **[S4：自己算的校验和被接受]**。
+
+每个标签的可用大小不同（分属不同的标签组），所以每个 tmux 窗口要有自己的尺寸。**[S4]** 3.3a 上 `resize-window -t @<窗口> -x <列> -y <行>` 可以单独设置，同时把该窗口的 `window-size` 置为 `manual`，此后 `refresh-client -C` 不再影响它；`refresh-client -C @1:90x25` 这种按窗口的写法在 3.3a 上返回成功但不起作用（印象中 tmux 3.4 起才支持，未核实）。`refresh-client -C <列>x<行>` 设整个客户端的尺寸，改变所有非 `manual` 的窗口并触发 `%layout-change`。
+
+同一个会话还挂着普通客户端时 **[S4]**，窗口大小跟着那个客户端走（作者配置 `window-size latest`、`aggressive-resize on`，实测变成 80x23）：标签里按 tmux 给的实际大小显示，四周留空。
+
+### 15.5 流量与积压
+
+**[S4]** 20 万行（17.6 MB）经控制模式 1.79 秒到达，直接走 ssh 管道 0.71 秒。客户端停读 8 秒：
+- 不开 `pause-after`：tmux 把输出全部存在内存里，程序不受影响，恢复读取后一次给完（tmux 对落后太久的控制客户端会断开，上限未测）。
+- `refresh-client -f pause-after=1`，只有这一个客户端：没有 `%pause`，tmux 暂停读取窗格，写输出的程序被挡住（写完 40 万行用了 11.3 秒，不挡时 2.3 秒），与真实终端的背压相同，不丢数据。
+- `pause-after=1`，同时挂着一个普通客户端：收到 `%pause %0`，暂停期间的输出不再发给本客户端（34.4 MB 只到了 5.5 MB）。`refresh-client -A '%0:continue'` 之后才恢复，`%continue %0` 这一行出现在该命令的应答块里面。
+
+所以接入后即打开 `pause-after`（3.3a 可用；印象中自 tmux 3.2 起，未核实更早的版本），收到 `%pause` 时先 continue，再按 §15.6 重新取一次这个窗格的画面。
+
+### 15.6 接入时还原画面
+
+接入已有会话时，每个窗格取一次历史和当前状态，合成一段字节喂给终端：
+- 内容：`capture-pane -p -e -q -J -t %<窗格> -S -<行数>`（`-e` 带颜色属性，`-J` 把折行接回）。**[S4]** 5 万行历史 4.3 MB、453 ms，2000 行 22 ms：先取最近一屏加若干行，其余按需或后台补。程序在备用屏幕时，`-a` 取到的是被存起来的普通屏幕。
+- 状态：`list-panes -F` **[S4，3.3a 都有]**：`cursor_x/y`、`alternate_on`、`alternate_saved_x/y`、`cursor_flag`、`insert_flag`、`keypad_cursor_flag`、`keypad_flag`、`wrap_flag`、`origin_flag`、`mouse_standard_flag` / `mouse_button_flag` / `mouse_any_flag` / `mouse_sgr_flag` / `mouse_utf8_flag`、`scroll_region_upper/lower`、`pane_tabs`、`history_size`。
+- 3.3a 查不到括号粘贴是否打开（`pane_bracket_paste` 为空）。bash、zsh 每次出提示符都会重新打开它，接入后第一个提示符之前按“未打开”处理，粘贴多行时走确认（§4.4）。
+
+### 15.7 与现有功能
+
+- 目录跟随、前台程序：`refresh-client -B '<名字>:%*:#{pane_current_path} #{pane_current_command}'` 订阅 **[S4：3.3a 可用，`cd` 和程序启停各推一条 `%subscription-changed`]**，不再需要每秒探测（§7.6）；shell 装了集成时 OSC 7 也直接到达。
+- 重连：ControlMaster 恢复后重新接入并按 §15.6 还原。启动时恢复标签（§13 恢复窗口和标签）记下“某主机的某个 tmux 会话”，重开后直接接回。
+- tmux 自己的界面（状态栏、前缀键、copy-mode、`choose-tree`、弹出窗口）在控制模式下不显示，由 carTerm 的原生操作代替。
+
+### 15.8 步骤
+
+1. 单窗格可用：通道与协议解析（纯逻辑，单元测试）、窗格终端、每个窗口一个标签、输入输出、查询过滤、历史还原、断线重连。
+2. 标签内分屏：按布局串排版、拖动调整、新建和关闭窗口与窗格、每窗口尺寸。
+3. 手敲 `tmux -CC` 的识别（读线程在字节交给 libghostty 之前认出 `ESC P 1000 p`）、启动时恢复、目录跟随与通知的整合。
+
+### 15.9 未验证
+
+- 真实的 libghostty 窗格里 Claude Code 的显示与按键（同步输出是否消除撕裂、Shift+Enter、中文输入法），第一步交付时由作者验收。**[S4]** Claude Code 2.1 启动时发出 `CSI > 5 u`（kitty 键盘协议）、`CSI > 4;2 m`、`?1004h`、`?2004h`、`?2031h`，查询 `?2026`、`CSI ? u`、XTVERSION、DA1、OSC 11；这些都原样到达。
+- 3.3a 以外的 tmux 版本。
+- 焦点事件：程序打开 `?1004` 后 libghostty 会发焦点进出，tmux 在 `focus-events on` 时自己也发，可能重复。
+
 ## 13. 确认记录与未决项
 
 **已确认（2026-11-23）**

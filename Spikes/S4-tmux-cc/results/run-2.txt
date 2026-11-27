@@ -1,0 +1,52 @@
+== keys
+  -H UTF-8 中文: b'\xe4\xb8\xad\xe6\x96\x87'
+  -H kitty Shift+Enter (CSI 13;2u): b'\x1b[13;2u'
+  hex xterm Home | named Home | End | Up | F5 | S-Up | C-Left | BSpace | Escape: b'\x1b[H|\x1b[1~|\x1b[4~|\x1b[A|\x1b[15~|\x1b[1;2A|\x1b[1;5D|\x7f|\x1b'
+  application cursor keys on: named Up | named Home | hex ESC O A: b'\x1bOA|\x1b[1~|\x1bOA'
+  legacy 0x form: b'A\x1b[B'
+  -l literal: b'lit;eral $x ~ #{pane_id} \\\\ end'
+  bracketed paste bytes via -H: b'\x1b[200~a\rb\x1b[201~'
+  focus-in bytes | SGR mouse press bytes: b'\x1b[I|\x1b[<0;5;5M'
+  one send-keys -l of 4000 bytes: received 4000 in 6 ms 
+  one send-keys -l of 16000 bytes: received 16000 in 10 ms 
+  one send-keys -l of 60000 bytes: received 60000 in 28 ms 
+  one send-keys -l of 250000 bytes: received 250000 in 104 ms 
+  one send-keys -H of 1998 bytes: received 1998 in 36 ms 
+  one send-keys -H of 19998 bytes: received 0 in 22 ms ERROR: parse error: yacc stack overflow
+  key echo round trip over 30 keys: median 12.6 ms, min 10.3, max 74.6
+== size
+refresh-client -C 120x40: ok
+  windows: @0 120x40 aafd,120x40,0,0,0
+  notes: ['%layout-change @0 aafd,120x40,0,0,0 aafd,120x40,0,0,0 *']
+new-window: @1 %1
+  notes: ['%window-add @1', '%window-renamed @1 bash']
+refresh-client -C @1:90x25 (per-window, tmux 3.4?): ok
+  windows: @0 120x40 aafd,120x40,0,0,0 | @1 120x40 aafe,120x40,0,0,1
+resize-window -t @1 -x 90 -y 25: ok
+  windows: @0 120x40 aafd,120x40,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+  notes: ['%layout-change @1 b69e,90x25,0,0,1 b69e,90x25,0,0,1 ']
+  window-size of @1 / @0: window-size manual /  / global window-size latest
+refresh-client -C 110x35 afterwards: ok
+  windows: @0 110x35 bcbd,110x35,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+resize-window -t @0 -x 70 -y 20 (current window too): ok
+  windows: @0 70x20 a21d,70x20,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+  pane %0 stty size: stty size / [?2004l20 70 / [?2004hbash-5.2$ 
+split-window -h in @0: %2
+  notes: ['%window-pane-changed @0 %2', '%layout-change @0 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} *']
+  windows: @0 70x20 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} | @1 90x25 b69e,90x25,0,0,1
+resize-pane -t %0 -x 20: ok
+  notes: ['%layout-change @0 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} *']
+select-layout with a layout string: ERROR: invalid layout: f8f9,70x20,0,0{40x20,0,0,0,29x20,41,0,2}
+  windows: @0 70x20 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} | @1 90x25 b69e,90x25,0,0,1
+split-window -v: %3
+  windows: @0 70x20 ee87,70x20,0,0{20x20,0,0[20x10,0,0,0,20x9,0,11,3],49x20,21,0,2} | @1 90x25 b69e,90x25,0,0,1
+  panes: %0 0,0 20x10 active=0 | %3 0,11 20x9 active=1 | %2 21,0 49x20 active=0
+  select-pane / select-window notes: ['%window-pane-changed @0 %0', '%session-window-changed $0 @1', '%session-window-changed $0 @0']
+  rename / kill-pane notes: ['%window-renamed @1 renamed', '%layout-change @0 be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] *']
+  kill-window notes: ['%unlinked-window-close @1']
+ssh exit: 0 stderr: 
+last notes: ['%sessions-changed', '%exit', '<EOF>']
+cleanup check:
+  ls: cannot access '/tmp/carterm-s4': No such file or directory
+  ls: cannot access '/tmp/tmux-1000/carterm-test': No such file or directory
+  left: 138920 bash -c tmux -L carterm-test kill-server 2>/dev/null; rm -rf /tmp/carterm-s4; rm -f /tmp/tmux-$(id -u)/carterm-test; ls -d /tmp/carterm-s4 /tmp/tmux-$(id -u)/carterm-test 2>&1 | sed 's/^/  /'; pgrep -fa '[t]mux -L carterm-test' | sed 's/^/  left: /'

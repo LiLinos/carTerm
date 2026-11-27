@@ -1,0 +1,16 @@
+== claude code inside the pane
+  first 10 s: 2834 bytes
+  modes and queries: {'CSI <u': 1, 'CSI >0q': 1, 'CSI >4;2m': 1, 'CSI >5u': 1, 'CSI ?1004h': 1, 'CSI ?2004h': 1, 'CSI ?2004l': 1, 'CSI ?2026$p': 1, 'CSI ?2031h': 1, 'CSI ?25h': 1, 'CSI ?25l': 1, 'CSI ?u': 1, 'CSI c': 4, "DCS 'tmux;'": 1, 'ESC 7': 1, 'ESC 8': 1, 'ESC \\': 1, 'OSC 11': 2, 'OSC 7501': 1}
+  other CSI finals: ['A', 'C', 'G', 'm', 'r']
+  screen rows with text: 25 | trust question: False
+  Shift+Enter as kitty CSI 13;2u: not found
+  Shift+Enter as ESC CR: not found
+  Shift+Enter as modifyOtherKeys CSI 27;2;13~: not found
+  Shift+Enter as backslash CR: not found
+  after leaving, foreground: bash
+  sequences on exit: {'CSI <u': 3, 'CSI >4m': 3, 'CSI ?1000l': 3, 'CSI ?1002l': 3, 'CSI ?1003l': 3, 'CSI ?1004l': 3, 'CSI ?1006l': 3, 'CSI ?1016l': 2, 'CSI ?2004h': 1, 'CSI ?2004l': 3, 'CSI ?2031l': 3, 'CSI ?25h': 4, 'CSI ?7h': 2, 'ESC 7': 2, 'ESC 8': 2, 'OSC 0': 1}
+ssh exit: 0 stderr: 
+last notes: ['%sessions-changed', '%exit', '<EOF>']
+cleanup check:
+  ls: cannot access '/tmp/carterm-s4': No such file or directory
+  ls: cannot access '/tmp/tmux-1000/carterm-test': No such file or directory

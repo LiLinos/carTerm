@@ -1,0 +1,35 @@
+== size
+refresh-client -C 120x40: ok
+  windows: @0 120x40 aafd,120x40,0,0,0
+  notes: ['%window-renamed @0 bash', '%layout-change @0 aafd,120x40,0,0,0 aafd,120x40,0,0,0 *']
+new-window: @1 %1
+  notes: ['%window-add @1', '%window-renamed @1 bash']
+refresh-client -C @1:90x25 (per-window, tmux 3.4?): ok
+  windows: @0 120x40 aafd,120x40,0,0,0 | @1 120x40 aafe,120x40,0,0,1
+resize-window -t @1 -x 90 -y 25: ok
+  windows: @0 120x40 aafd,120x40,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+  notes: ['%layout-change @1 b69e,90x25,0,0,1 b69e,90x25,0,0,1 ']
+  window-size of @1 / @0: window-size manual /  / global window-size latest
+refresh-client -C 110x35 afterwards: ok
+  windows: @0 110x35 bcbd,110x35,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+resize-window -t @0 -x 70 -y 20 (current window too): ok
+  windows: @0 70x20 a21d,70x20,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+  pane %0 stty size: stty size / [?2004l20 70 / [?2004hbash-5.2$ 
+split-window -h in @0: %2
+  notes: ['%window-pane-changed @0 %2', '%layout-change @0 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} *']
+  windows: @0 70x20 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} | @1 90x25 b69e,90x25,0,0,1
+resize-pane -t %0 -x 20: ok
+  notes: ['%layout-change @0 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} *']
+select-layout with a layout string: ok
+  windows: @0 70x20 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} | @1 90x25 b69e,90x25,0,0,1
+split-window -v: %3
+  windows: @0 70x20 076c,70x20,0,0{40x20,0,0[40x10,0,0,0,40x9,0,11,3],29x20,41,0,2} | @1 90x25 b69e,90x25,0,0,1
+  panes: %0 0,0 40x10 active=0 | %3 0,11 40x9 active=1 | %2 41,0 29x20 active=0
+  select-pane / select-window notes: ['%window-pane-changed @0 %0', '%session-window-changed $0 @1', '%session-window-changed $0 @0']
+  rename / kill-pane notes: ['%window-renamed @1 renamed', '%layout-change @0 be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] *']
+  kill-window notes: ['%unlinked-window-close @1']
+ssh exit: 0 stderr: 
+last notes: ['%sessions-changed', '%exit', '<EOF>']
+cleanup check:
+  ls: cannot access '/tmp/carterm-s4': No such file or directory
+  ls: cannot access '/tmp/tmux-1000/carterm-test': No such file or directory

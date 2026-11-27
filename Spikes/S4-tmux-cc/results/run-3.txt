@@ -1,0 +1,35 @@
+== flow
+direct ssh pipe: 17.4 MB in 0.71 s
+control mode: 17.6 MB of pane output (18.9 MB on the wire) in 1.79 s; helper says {'lines': 200000, 'writer_seconds': 1.754}
+history after flood: 49973 of 50000 lines
+capture-pane of 2030 lines: 0.17 MB in 22 ms
+capture-pane of 50003 lines: 4.30 MB in 453 ms
+slow client without pause-after: stop reading for 8 s during a flood
+  finished: {'lines': 400000, 'writer_seconds': 2.28}, alive=True, notes: ['%window-renamed @0 python3', '%window-renamed @0 bash']
+pause-after=1: ok
+  client flags: attached,focused,control-mode,pause-after=1,UTF-8
+  after an 8 s stall: notes ['%window-renamed @0 python3'], %extended-output lines so far 25982, pane bytes 35.2 MB
+  no %pause seen; helper says {'lines': 400000, 'writer_seconds': 11.314}
+  pause-after off: ok | flags: attached,focused,control-mode,pause-after=0,UTF-8
+== state: what a client attaching later can learn about a pane
+ssh exit: 0 stderr: 
+last notes: ['%sessions-changed', '%exit', '<EOF>']
+cleanup check:
+  ls: cannot access '/tmp/carterm-s4': No such file or directory
+  ls: cannot access '/tmp/tmux-1000/carterm-test': No such file or directory
+Traceback (most recent call last):
+  File "/Users/africarlee/Documents/proj/macProj/carTerm/Spikes/S4-tmux-cc/probe.py", line 339, in <module>
+    main()
+    ~~~~^^
+  File "/Users/africarlee/Documents/proj/macProj/carTerm/Spikes/S4-tmux-cc/probe.py", line 322, in main
+    {"basics": t_basics, "passthrough": t_passthrough, "queries": t_queries, "keys": t_keys, "size": t_size,
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     "flow": lambda c: t_flow(c, host), "state": t_state}[t](c)
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/Users/africarlee/Documents/proj/macProj/carTerm/Spikes/S4-tmux-cc/probe.py", line 285, in t_state
+    c.type("%0", "clear; seq 1 60; printf 'col\\tumn \\033[1;31mred\\033[0m 中文\\n'"); time.sleep(0.8)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/africarlee/Documents/proj/macProj/carTerm/Spikes/S4-tmux-cc/probe.py", line 79, in type
+    assert "'" not in line
+           ^^^^^^^^^^^^^^^
+AssertionError

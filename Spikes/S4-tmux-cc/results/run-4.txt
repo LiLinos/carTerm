@@ -1,0 +1,26 @@
+== shared: a second, ordinary client is attached to the same session while this one stalls
+  clients: client-139001 unknown 80x [attached,focused,control-mode,UTF-8] | /dev/pts/2 xterm-256color 80x24 [attached,focused,UTF-8]
+  window size now: @0 80x23
+  pause-after=1: ok
+  after an 8 s stall: notes ['%pause %0'], pane bytes 5.5 of 34.4 MB
+  while paused: pane_paused via list-panes: %0 cursor=10,22 history=49980
+  continue: %continue %0
+  after continue: notes ['%pause %0']; new bytes 0.00 MB
+  the stream resumes with: b'' ... ends with: b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n0062538 xxxxxxxxx'
+  clients after the other left: client-139001
+== state: what a client attaching later can learn about a pane
+  while in the alternate screen with mouse, bracketed paste, DECCKM, hidden cursor, region 3-8, insert mode:
+   cursor_x=7 cursor_y=0 alternate_on=1 alternate_saved_x=0 alternate_saved_y=22 cursor_flag=0 insert_flag=1 keypad_cursor_flag=1 keypad_flag=1 wrap_flag=1 origin_flag=0 mouse_standard_flag=1 mouse_button_flag=0 mouse_any_flag=1 mouse_all_flag=0 mouse_utf8_flag=0 mouse_sgr_flag=1 scroll_region_upper=2 scroll_region_lower=7 pane_tabs=8,16,24,32,40,48,56,64,72 history_size=40 pane_in_mode=0 pane_width=80 pane_height=23 pane_current_command=python3 pane_title=debNAS pane_path= cursor_character=  pane_bracket_paste=
+  capture (alternate screen, visible): ['S4READY                                                                         ', '         alt screen text']
+  capture -a (the saved normal screen) ok=True: last lines ['60', 'col     umn \x1b[1m\x1b[31mred\x1b[0m\x1b[39m\x1b[49m 中文', 'bash-5.2$ python3 /tmp/carterm-s4/t.py alt 5', '']
+  capture -P -C (pending bytes): ['']
+  back on the normal screen: alternate_on=0 cursor=10,22 history=40
+  full history capture: 63 lines; the styled line: ['col     umn \x1b[1m\x1b[31mred\x1b[0m\x1b[39m\x1b[49m 中文']
+  with -N (keep trailing spaces) ok=True
+  subscriptions (refresh-client -B, tmux 3.2): ok
+  notes after cd and sleep: ['%subscription-changed s4 $0 @0 1 %0 : /tmp sleep', '%window-renamed @0 sleep', '%window-renamed @0 bash', '%subscription-changed s4 $0 @0 1 %0 : /tmp bash']
+ssh exit: 0 stderr: 
+last notes: ['%sessions-changed', '%exit', '<EOF>']
+cleanup check:
+  ls: cannot access '/tmp/carterm-s4': No such file or directory
+  ls: cannot access '/tmp/tmux-1000/carterm-test': No such file or directory
