@@ -216,6 +216,14 @@ public final class SettingsStore: @unchecked Sendable {
         set { defaults.set(Array(newValue.prefix(30)), forKey: "palette.recent.v1") }
     }
 
+    /// The user's own shortcuts: what differs from the defaults (§16.2).
+    public var shortcuts: ShortcutMap {
+        get { decode(ShortcutMap.self, "shortcuts.v1") ?? ShortcutMap() }
+        set {
+            if newValue.overrides.isEmpty { defaults.removeObject(forKey: "shortcuts.v1") } else { encode(newValue, "shortcuts.v1") }
+        }
+    }
+
     /// Windows and tabs at the last quit (§13 恢复窗口和标签); nil: none saved.
     public var savedWorkspace: SavedWorkspace? {
         get { decode(SavedWorkspace.self, "workspace.v1") }

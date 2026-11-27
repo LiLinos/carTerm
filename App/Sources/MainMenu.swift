@@ -45,10 +45,12 @@ enum MainMenu {
         shell.addItem(withTitle: L("结束 tmux 窗格…"), action: #selector(MainWindowController.tmuxKillPane(_:)), keyEquivalent: "")
         shell.addItem(withTitle: L("结束 tmux 窗口…"), action: #selector(MainWindowController.tmuxKillWindow(_:)), keyEquivalent: "")
         shell.addItem(.separator())
-        // ⌘⇧↑/↓ are libghostty's own bindings when the terminal has focus; listed here for discovery.
-        let prev = shell.addItem(withTitle: L("上一条命令（⌘⇧↑）"), action: #selector(MainWindowController.previousCommand(_:)), keyEquivalent: "")
-        let next = shell.addItem(withTitle: L("下一条命令（⌘⇧↓）"), action: #selector(MainWindowController.nextCommand(_:)), keyEquivalent: "")
-        _ = (prev, next)
+        // ⇧⌘↑/↓ are libghostty's own bindings when the terminal has focus; the menu carries the
+        // same keys so they show, and can be changed like any other shortcut (§16.2).
+        shell.addItem(withTitle: L("上一条命令"), action: #selector(MainWindowController.previousCommand(_:)),
+                      keyEquivalent: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))).keyEquivalentModifierMask = [.command, .shift]
+        shell.addItem(withTitle: L("下一条命令"), action: #selector(MainWindowController.nextCommand(_:)),
+                      keyEquivalent: String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))).keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(.separator())
         // Splits (§13 标签页分屏). In a terminal libghostty's own bindings (same keys) act first.
         shell.addItem(withTitle: L("向右分屏（新区域）"), action: #selector(MainWindowController.splitRight(_:)), keyEquivalent: "d")

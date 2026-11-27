@@ -2054,12 +2054,13 @@ extension MainWindowController {
                   OpenRule(suffix: "log", action: .editor)], dl: root + "/dl")
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(600))
-        if let pw = NSApp.windows.first(where: { $0.title == L("设置") }) {
+        if let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: 120, y: screen.frame.height - 60))
             try? await Task.sleep(for: .milliseconds(400))
             log("9a settings alone frame=\(NSStringFromRect(pw.frame))")
             try? await Task.sleep(for: .seconds(3))
+            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(3)       // 文件
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(600))
             log("9 settings frame=\(NSStringFromRect(pw.frame)) sheet=\(pw.attachedSheet.map { NSStringFromRect($0.frame) } ?? "-") screenH=\(screen.frame.height)")
@@ -2494,9 +2495,10 @@ extension MainWindowController {
 
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(600))
-        if let pw = NSApp.windows.first(where: { $0.title == L("设置") }) {
+        if let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: 120, y: screen.frame.height - 60))
+            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(3)       // 文件
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(600))
             log("7 screenshot")
@@ -2720,9 +2722,10 @@ extension MainWindowController {
         // Settings with the open-with rules.
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(800))
-        if let pw = NSApp.windows.first(where: { $0.title == L("设置") }) {
+        if let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: frame.minX + 280, y: primary.frame.height - 60))
+            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(3)       // 文件
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(800))
             await shoot("settings-open-rules", area: pw.frame)
@@ -2756,7 +2759,8 @@ extension MainWindowController {
         guard DemoMode.isOn, let primary = NSScreen.screens.first else { log("needs -demo"); NSApp.terminate(nil); return }
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(800))
-        guard let pw = NSApp.windows.first(where: { $0.title == L("设置") }) else { log("no settings window"); NSApp.terminate(nil); return }
+        guard let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window else { log("no settings window"); NSApp.terminate(nil); return }
+        (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(1)           // 外观
         pw.level = .floating
         pw.setFrameTopLeftPoint(NSPoint(x: 120, y: primary.frame.height - 60))
         func name(_ a: NSAppearance?) -> String { a?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light" }
@@ -2927,7 +2931,7 @@ extension MainWindowController {
 
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(800))
-        if let pw = NSApp.windows.first(where: { $0.title == L("设置") }) {
+        if let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window {
             pw.setFrameTopLeftPoint(NSPoint(x: 60, y: primary.frame.height - 40))
             await shoot("settings", pw)
             pw.close()
@@ -3819,6 +3823,159 @@ extension MainWindowController {
         sp.currentHost = { "demo-front-host" }
         log("nothing selected, a host's tab in front: \(await press())")
         sp.currentHost = real
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
+    /// `-selfTest settingsTabs -demo YES -demoHome <dir> -selfTestControlDir <dir>`: the
+    /// settings window's pages (§16.1), each captured from outside, and custom shortcuts
+    /// (§16.2): a menu command and a terminal action get new keys, a conflict is resolved,
+    /// the keys act, and everything goes back to the defaults. Quits after.
+    func selfTestSettingsTabs() async {
+        func log(_ s: String) { appLog.info("SELFTEST settingsTabs: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window, let app = NSApp.delegate as? AppDelegate else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        func scene(_ name: String, _ win: NSWindow) async {
+            guard let dir = UserDefaults.standard.string(forKey: "selfTestControlDir") else { return }
+            let f = win.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        app.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(700))
+        guard let prefs = app.preferencesForTests, let pw = prefs.window else { log("no settings window"); NSApp.terminate(nil); return }
+        pw.level = .floating
+        pw.setFrameTopLeftPoint(NSPoint(x: 140, y: (NSScreen.screens.first?.frame.height ?? 900) - 70))
+        log("pages: \(prefs.tabTitles)")
+        for i in prefs.tabTitles.indices {
+            prefs.selectTab(i)
+            try? await Task.sleep(for: .milliseconds(700))
+            log("page \(i) \(prefs.tabTitles[i]): window title “\(pw.title)”, content \(Int(pw.contentLayoutRect.width))x\(Int(pw.contentLayoutRect.height))")
+            await scene("page\(i)", pw)
+        }
+
+        // Shortcuts.
+        let center = ShortcutCenter.shared
+        let pane = prefs.shortcuts
+        prefs.selectTab(4)
+        try? await Task.sleep(for: .milliseconds(500))
+        let rows = pane.rowTitlesForTests
+        log("shortcut rows: \(rows.count) (\(rows.filter { $0.hasPrefix("[") }.joined(separator: " ")))")
+        log("a few: \(rows.filter { $0.contains("底部面板") || $0.contains("窗格或区域") || $0.contains("tmux 会话") || $0.contains("上一条命令") }.prefix(8))")
+        func item(_ id: String) -> String {
+            guard let e = center.entries.first(where: { $0.id == id }) else { return "?" }
+            return center.combo(for: e)?.display ?? "—"
+        }
+        func conf() -> [String] {
+            let path = NSHomeDirectory() + "/Library/Application Support/carTerm/ghostty.conf"
+            return ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init).filter { $0.hasPrefix("keybind") }
+        }
+        /// The menu item carrying a key, if any.
+        func owner(_ ch: String, code: UInt16, _ mods: NSEvent.ModifierFlags) -> String {
+            for top in NSApp.mainMenu?.items ?? [] {
+                for item in top.submenu?.items ?? [] where !item.keyEquivalent.isEmpty {
+                    if item.keyEquivalent == ch, item.keyEquivalentModifierMask == mods { return "menu “\(item.title)”" }
+                }
+            }
+            return "nobody"
+        }
+        let leftArrow = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        /// A key press given to the focused terminal, as when it has the keyboard: libghostty
+        /// acts on it if it has a binding for it.
+        func press(_ ch: String, code: UInt16, _ mods: NSEvent.ModifierFlags) async {
+            guard let v = centerForTests.active?.surfaceForTests?.view else { return }
+            let flags = code >= 123 && code <= 126 ? mods.union([.numericPad, .function]) : mods
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let ev = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: w.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch,
+                                             isARepeat: false, keyCode: code) {
+                    if type == .keyDown { v.keyDown(with: ev) } else { v.keyUp(with: ev) }
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        // Two split areas, the keyboard in the right one: "move left" has somewhere to go.
+        if centerForTests.sessions.isEmpty { openLocal() }
+        try? await Task.sleep(for: .seconds(1.5))
+        centerForTests.split(nil, .right)
+        try? await Task.sleep(for: .seconds(1.5))
+        let groups = centerForTests.groupsForTests
+        func focusRight() async {
+            if let id = groups.last?.active?.id { centerForTests.select(id) }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        func focused() -> String { centerForTests.focusedGroupForTests === groups.first ? "left" : "right" }
+        await focusRight()
+        log("split areas: \(groups.count), tabs \(centerForTests.sessions.count), keyboard in the \(focused()) one, first responder \(w.firstResponder.map { String(describing: type(of: $0)) } ?? "-"), active has a terminal=\(centerForTests.active?.surfaceForTests != nil)")
+        func movesLeft(_ mods: NSEvent.ModifierFlags) async -> Bool {
+            await focusRight()
+            await press(leftArrow, code: 123, mods)
+            return focused() == "left"
+        }
+        func opensTab() async -> Bool {
+            await focusRight()
+            let n = centerForTests.sessions.count
+            await press("t", code: 17, [.command])
+            let opened = centerForTests.sessions.count > n
+            if opened { centerForTests.closeTab() ; try? await Task.sleep(for: .milliseconds(400)) }
+            return opened
+        }
+        let dock = "menu.toggleBottomDock:", newTab = "menu.newTab:", tmux = "menu.tmuxSessions:", left = "terminal.goto_split:left"
+        log("defaults: bottom panel \(item(dock)), new tab \(item(newTab)), tmux sessions \(item(tmux)), move left \(item(left)); keybind lines \(conf().count)")
+        log("by default: ⌃⌘B is \(owner("b", code: 11, [.command, .control])); in a terminal ⌘T opens a tab=\(await opensTab()), ⌃⌘← moves left=\(await movesLeft([.command, .control])), ⌥⌘← moves left=\(await movesLeft([.command, .option]))")
+
+        // A menu command gets another key: the old one is nobody's, the new one is the menu's.
+        pane.assign(KeyCombo("j", command: true, control: true), to: dock)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("bottom panel moved to \(item(dock)): ⌃⌘B is \(owner("b", code: 11, [.command, .control])); ⌃⌘J is \(owner("j", code: 38, [.command, .control])); config \(conf().filter { $0.contains("super+ctrl+b") || $0.contains("super+ctrl+j") })")
+
+        // A command without a default gets one; taking another command's key asks first
+        // (confirmed here), and that command is left without. ⌘T was the terminal's own
+        // binding for a new tab: it has to let go of it.
+        pane.assign(KeyCombo("m", command: true, control: true), to: tmux)
+        pane.assign(KeyCombo("t", command: true), to: tmux, confirmed: true)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("tmux sessions takes ⌘T: tmux sessions \(item(tmux)), new tab \(item(newTab)); ⌘T is \(owner("t", code: 17, [.command])); in a terminal ⌘T still opens a tab=\(await opensTab()); config \(conf().filter { $0.contains("super+t=") })")
+
+        // A terminal action: libghostty's own key stays unbound, the chosen one is bound.
+        pane.assign(KeyCombo("left", command: true, option: true, shift: true), to: left)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("move left on \(item(left)): in a terminal ⌥⇧⌘← moves left=\(await movesLeft([.command, .option, .shift])), the old ⌃⌘← moves left=\(await movesLeft([.command, .control])); config \(conf().filter { $0.contains("goto_split:left") || $0.contains("super+alt+left") || $0.contains("super+ctrl+left=") })")
+        // A key the terminal uses for something else (⌘K clears the screen) given to a menu command.
+        pane.assign(KeyCombo("k", command: true), to: dock, confirmed: true)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("bottom panel takes ⌘K from 清屏: ⌘K is \(owner("k", code: 40, [.command])); 清屏 is now \(item("terminal.clear_screen"))")
+        pane.searchForTests("tmux")
+        try? await Task.sleep(for: .milliseconds(300))
+        log("search “tmux”: \(pane.rowTitlesForTests)")
+        await scene("shortcuts", pw)
+        pane.searchForTests("")
+
+        // The recorder itself: key presses posted to the settings window while it records.
+        AppContext.shared.updateShortcuts(ShortcutMap())
+        func post(_ ch: String, code: UInt16, _ mods: NSEvent.ModifierFlags) async {
+            if let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                                         windowNumber: pw.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch,
+                                         isARepeat: false, keyCode: code) {
+                NSApp.postEvent(ev, atStart: false)
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        pane.selectForTests(dock)
+        pane.recordForTests()
+        await post("a", code: 0, [])
+        log("recording, plain A pressed: still recording=\(pane.isRecordingForTests), shortcut \(item(dock)), hint “\(pane.hintForTests)”")
+        await post("j", code: 38, [.command, .control])
+        log("recording, ⌃⌘J pressed: recording=\(pane.isRecordingForTests), shortcut \(item(dock)), ⌃⌘J is \(owner("j", code: 38, [.command, .control]))")
+        pane.recordForTests()
+        await post("\u{1B}", code: 53, [])
+        log("recording, Esc pressed: recording=\(pane.isRecordingForTests), shortcut still \(item(dock))")
+
+        // Everything back.
+        AppContext.shared.updateShortcuts(ShortcutMap())
+        try? await Task.sleep(for: .milliseconds(500))
+        log("restored: bottom panel \(item(dock)), new tab \(item(newTab)), tmux sessions \(item(tmux)), move left \(item(left)); ⌃⌘B is \(owner("b", code: 11, [.command, .control])); in a terminal ⌘T opens a tab=\(await opensTab()), ⌃⌘← moves left=\(await movesLeft([.command, .control])); keybind lines \(conf().count)")
         NSApp.terminate(nil)
     }
 }

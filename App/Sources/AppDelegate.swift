@@ -13,8 +13,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Tabs live inside the window (custom tab strip), not in macOS window tabs.
         NSWindow.allowsAutomaticWindowTabbing = false
-        NSApp.mainMenu = MainMenu.build()
+        let menu = MainMenu.build()
+        NSApp.mainMenu = menu
+        // The menu as built holds the default shortcuts (§16.2); the terminal's configuration,
+        // written in start(), needs to know which of them were changed.
+        ShortcutCenter.shared.install(menu: menu)
         AppContext.shared.start()
+        ShortcutCenter.shared.applyToMenu()
         TerminalEngine.shared.onAppAction = { [weak self] action in
             switch action {
             case .quit: NSApp.terminate(nil)
@@ -119,6 +124,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.string(forKey: "selfTest") == "hscroll" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestHorizontalScroll() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "settingsTabs" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSettingsTabs() } }
             }
         }
         if UserDefaults.standard.string(forKey: "selfTest") == "sessionGear" {
@@ -568,6 +578,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
         NSApp.activate()
     }
+
+    #if DEBUG
+    /// The settings window, once shown (its title is the selected page's).
+    var preferencesForTests: PreferencesWindowController? { preferencesWindow }
+    #endif
 
     @objc func showPreferences(_ sender: Any?) {
         if preferencesWindow == nil { preferencesWindow = PreferencesWindowController() }

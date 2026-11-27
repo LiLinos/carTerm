@@ -34,10 +34,12 @@ public struct TerminalConfig: Equatable, Sendable {
     /// Right click pastes (otherwise libghostty's selection behaviour, no menu).
     public var rightClickPaste: Bool
     public var pasteProtection: PasteProtection
+    /// `keybind = …` lines for the shortcuts (technical-design.md §16.2).
+    public var keybinds: [String]
 
     public init(fontFamily: String? = nil, cjkFontFamily: String? = nil, fontSize: Double = 13, theme: TerminalTheme = .defaultDark,
                 optionAsAlt: OptionAsAlt = .off, copyOnSelect: Bool = true, rightClickPaste: Bool = true,
-                pasteProtection: PasteProtection = .unsafe) {
+                pasteProtection: PasteProtection = .unsafe, keybinds: [String] = []) {
         self.fontFamily = fontFamily
         self.cjkFontFamily = cjkFontFamily
         self.fontSize = fontSize
@@ -46,6 +48,7 @@ public struct TerminalConfig: Equatable, Sendable {
         self.copyOnSelect = copyOnSelect
         self.rightClickPaste = rightClickPaste
         self.pasteProtection = pasteProtection
+        self.keybinds = keybinds
     }
 
     /// The config file contents. Fixed lines come first; user settings follow.
@@ -85,17 +88,9 @@ public struct TerminalConfig: Equatable, Sendable {
         lines.append("clipboard-paste-protection = \(pasteProtection != .off)")
         lines.append("clipboard-paste-bracketed-safe = \(pasteProtection != .multiline)")
         lines += theme.configLines
-        lines += Self.keybindLines
+        // Only lines of that shape: a value can never start another setting.
+        lines += keybinds.filter { $0.hasPrefix("keybind = ") && !$0.contains("\n") }
         return lines.joined(separator: "\n") + "\n"
-    }
-
-    /// Moving between split areas and tmux panes is ⌃⌘arrows and resizing ⌃⇧⌘arrows (§13 快捷键:
-    /// the author's ⌥⌘ combinations belong to other software). libghostty's own defaults are
-    /// ⌥⌘arrows to move and ⌃⌘arrows to resize.
-    static let keybindLines: [String] = ["left", "right", "up", "down"].flatMap { d in
-        ["keybind = super+alt+\(d)=unbind",
-         "keybind = super+ctrl+\(d)=goto_split:\(d)",
-         "keybind = super+ctrl+shift+\(d)=resize_split:\(d),10"]
     }
 
     /// Drops quotes and control characters so a value can never start a new config line.

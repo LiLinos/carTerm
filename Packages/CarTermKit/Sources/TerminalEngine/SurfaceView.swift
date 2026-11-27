@@ -388,6 +388,19 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         _ = keyAction(GHOSTTY_ACTION_RELEASE, event: event)
     }
 
+    #if DEBUG
+    /// Whether libghostty has a binding for this key press (self-tests of §16.2).
+    func isBinding(_ event: NSEvent) -> Bool {
+        guard let surface else { return false }
+        var kev = Self.keyEvent(event, GHOSTTY_ACTION_PRESS)
+        var flags = ghostty_binding_flags_e(0)
+        return (event.characters ?? "").withCString { ptr in
+            kev.text = ptr
+            return ghostty_surface_key_is_binding(surface, kev, &flags)
+        }
+    }
+    #endif
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown, focused, let surface else { return false }
 

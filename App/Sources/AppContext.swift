@@ -81,7 +81,15 @@ final class AppContext {
             optionAsAlt: TerminalConfig.OptionAsAlt(rawValue: p.optionAsAlt) ?? .off,
             copyOnSelect: p.copyOnSelect,
             rightClickPaste: p.rightClickPaste,
-            pasteProtection: TerminalConfig.PasteProtection(rawValue: p.pasteProtection) ?? .unsafe)
+            pasteProtection: TerminalConfig.PasteProtection(rawValue: p.pasteProtection) ?? .unsafe,
+            keybinds: ShortcutCenter.shared.keybindLines())
+    }
+
+    /// The shortcuts changed (§16.2): the menu and every terminal follow at once.
+    func updateShortcuts(_ map: ShortcutMap) {
+        settings.shortcuts = map
+        ShortcutCenter.shared.applyToMenu()
+        TerminalEngine.shared.apply(config: terminalConfig(settings.preferences))
     }
 
     func updatePreferences(_ p: AppPreferences) {

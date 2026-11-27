@@ -887,6 +887,22 @@
         }
       }
     },
+    "“%@”不能用：要带 ⌘ 或 ⌃，否则会挡住正常打字。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” cannot be used: a shortcut needs ⌘ or ⌃, or it would get in the way of typing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”不能用：要带 ⌘ 或 ⌃，否则会挡住正常打字。"
+          }
+        }
+      }
+    },
     "“%@”太大，不预览" : {
       "localizations" : {
         "en" : {
@@ -931,6 +947,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”已存在，要替换吗？"
+          }
+        }
+      }
+    },
+    "“%@”已经是“%@”的快捷键" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” is already the shortcut for “%2$@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”已经是“%2$@”的快捷键"
           }
         }
       }
@@ -1095,18 +1127,18 @@
         }
       }
     },
-    "上一条命令（⌘⇧↑）" : {
+    "上一条命令" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Previous Command (⌘⇧↑)"
+            "value" : "Previous Command"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "上一条命令（⌘⇧↑）"
+            "value" : "上一条命令"
           }
         }
       }
@@ -1319,18 +1351,18 @@
         }
       }
     },
-    "下一条命令（⌘⇧↓）" : {
+    "下一条命令" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Next Command (⌘⇧↓)"
+            "value" : "Next Command"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下一条命令（⌘⇧↓）"
+            "value" : "下一条命令"
           }
         }
       }
@@ -1539,6 +1571,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载选中项到“%@”（可在设置中更改）"
+          }
+        }
+      }
+    },
+    "下载：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载："
           }
         }
       }
@@ -2489,6 +2537,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部完成，共 %lld 个"
+          }
+        }
+      }
+    },
+    "全部恢复默认" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore All Defaults"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部恢复默认"
           }
         }
       }
@@ -3625,6 +3689,22 @@
         }
       }
     },
+    "向上调整大小" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resize Up"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向上调整大小"
+          }
+        }
+      }
+    },
     "向下分屏（新区域）" : {
       "localizations" : {
         "en" : {
@@ -3641,6 +3721,22 @@
         }
       }
     },
+    "向下调整大小" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resize Down"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下调整大小"
+          }
+        }
+      }
+    },
     "向右分屏（新区域）" : {
       "localizations" : {
         "en" : {
@@ -3653,6 +3749,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "向右分屏（新区域）"
+          }
+        }
+      }
+    },
+    "向右调整大小" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resize Right"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向右调整大小"
+          }
+        }
+      }
+    },
+    "向左调整大小" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resize Left"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向左调整大小"
           }
         }
       }
@@ -4171,6 +4299,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制"
+          }
+        }
+      }
+    },
+    "外观" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appearance"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外观"
           }
         }
       }
@@ -4859,6 +5003,22 @@
         }
       }
     },
+    "录制快捷键" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record Shortcut"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制快捷键"
+          }
+        }
+      }
+    },
     "快捷命令" : {
       "localizations" : {
         "en" : {
@@ -4871,6 +5031,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "快捷命令"
+          }
+        }
+      }
+    },
+    "快捷键" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shortcuts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快捷键"
           }
         }
       }
@@ -5079,6 +5255,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）"
+          }
+        }
+      }
+    },
+    "打开：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开："
           }
         }
       }
@@ -5355,6 +5547,22 @@
         }
       }
     },
+    "按下新的快捷键…（Esc 取消）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press the new shortcut… (Esc cancels)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下新的快捷键…（Esc 取消）"
+          }
+        }
+      }
+    },
     "按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）" : {
       "localizations" : {
         "en" : {
@@ -5531,6 +5739,22 @@
         }
       }
     },
+    "搜索命令或快捷键" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search commands or shortcuts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索命令或快捷键"
+          }
+        }
+      }
+    },
     "收藏" : {
       "localizations" : {
         "en" : {
@@ -5559,6 +5783,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "收藏当前目录"
+          }
+        }
+      }
+    },
+    "改给“%@”的话，“%@”就没有快捷键了。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If it goes to “%1$@”, “%2$@” will have no shortcut."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改给“%1$@”的话，“%2$@”就没有快捷键了。"
+          }
+        }
+      }
+    },
+    "改给它" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reassign"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改给它"
+          }
+        }
+      }
+    },
+    "放大字号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Increase Font Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大字号"
           }
         }
       }
@@ -5639,22 +5911,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文件面板跟随这个分屏"
-          }
-        }
-      }
-    },
-    "文件：" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Files:"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件："
           }
         }
       }
@@ -6999,6 +7255,22 @@
         }
       }
     },
+    "本地程序" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local Programs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地程序"
+          }
+        }
+      }
+    },
     "本地程序请求在 %@ 上%@" : {
       "localizations" : {
         "en" : {
@@ -7363,6 +7635,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "横向滑动交给开启鼠标的程序（例如 vim 横向滚动长行）"
+          }
+        }
+      }
+    },
+    "正在为“%@”录制…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording for “%@”…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在为“%@”录制…"
           }
         }
       }
@@ -7767,6 +8055,22 @@
         }
       }
     },
+    "清屏" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Screen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清屏"
+          }
+        }
+      }
+    },
     "清空" : {
       "localizations" : {
         "en" : {
@@ -7795,6 +8099,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空最近"
+          }
+        }
+      }
+    },
+    "清除" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除"
           }
         }
       }
@@ -8259,6 +8579,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "私钥文件："
+          }
+        }
+      }
+    },
+    "移到上边的窗格或区域" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to the Pane or Area Above"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到上边的窗格或区域"
+          }
+        }
+      }
+    },
+    "移到下边的窗格或区域" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to the Pane or Area Below"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到下边的窗格或区域"
+          }
+        }
+      }
+    },
+    "移到右边的窗格或区域" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to the Pane or Area on the Right"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到右边的窗格或区域"
+          }
+        }
+      }
+    },
+    "移到左边的窗格或区域" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to the Pane or Area on the Left"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到左边的窗格或区域"
           }
         }
       }
@@ -8771,6 +9155,22 @@
         }
       }
     },
+    "终端" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端"
+          }
+        }
+      }
+    },
     "终端字体缺少的中文字符用这个字体显示（粗体用它的粗体）。只列出字库完整的中文字体。" : {
       "localizations" : {
         "en" : {
@@ -8979,22 +9379,6 @@
         }
       }
     },
-    "编辑器：" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Editor:"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑器："
-          }
-        }
-      }
-    },
     "编辑快捷命令" : {
       "localizations" : {
         "en" : {
@@ -9039,6 +9423,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "编辑连接…"
+          }
+        }
+      }
+    },
+    "缩小字号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decrease Font Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缩小字号"
           }
         }
       }
@@ -9279,6 +9679,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "触控板双指左右滑动切换标签页"
+          }
+        }
+      }
+    },
+    "触控板：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trackpad:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触控板："
           }
         }
       }
@@ -9651,6 +10067,22 @@
         }
       }
     },
+    "输出：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出："
+          }
+        }
+      }
+    },
     "过滤命令历史" : {
       "localizations" : {
         "en" : {
@@ -9727,6 +10159,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "返回"
+          }
+        }
+      }
+    },
+    "还原字号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Font Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原字号"
           }
         }
       }
@@ -10163,6 +10611,22 @@
         }
       }
     },
+    "选中一个命令，点“录制快捷键”（或双击），再按下新的组合键。要带 ⌘ 或 ⌃。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a command, click “Record Shortcut” (or double-click), then press the new keys. A shortcut needs ⌘ or ⌃."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选中一个命令，点“录制快捷键”（或双击），再按下新的组合键。要带 ⌘ 或 ⌃。"
+          }
+        }
+      }
+    },
     "选中文字即复制到剪贴板" : {
       "localizations" : {
         "en" : {
@@ -10303,6 +10767,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逐行发送并回车"
+          }
+        }
+      }
+    },
+    "通用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通用"
           }
         }
       }

@@ -238,6 +238,8 @@ public final class TerminalSurface {
         let cw = surfaceView.cellWidthPixelsForTests / scale
         return NSPoint(x: 2 + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - 2 - (CGFloat(row) + 0.5) * m.cellHeight)
     }
+    /// Whether the terminal itself would act on this key press (a libghostty binding).
+    public func isBindingForTests(_ event: NSEvent) -> Bool { surfaceView.isBinding(event) }
     /// Columns x rows the pty was last given.
     public var gridSizeForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
     #endif

@@ -75,7 +75,7 @@ final class ControlAction: NSObject {
 
 /// carTerm ▸ 设置…: font, size, theme, Option key, tab behaviour. Applied live.
 @MainActor
-final class PreferencesWindowController: NSWindowController {
+final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     /// 语言 (§9.8): applies at the next launch.
     private let languagePopup = NSPopUpButton()
     private let fontPopup = NSPopUpButton()
@@ -134,6 +134,7 @@ final class PreferencesWindowController: NSWindowController {
         super.init(window: w)
         build()
         load()
+        w.delegate = self
         w.center()
         // The status bar button and ⌃⌘L switch the column too; keep the box in step so a
         // later change here does not switch it back.
@@ -213,69 +214,108 @@ final class PreferencesWindowController: NSWindowController {
         openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
         for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
 
-        let grid = NSGridView(views: [
-            [NSTextField(labelWithString: L("语言：")), languagePopup],
-            [NSTextField(labelWithString: L("字体：")), fontPopup],
-            [NSTextField(labelWithString: L("中文字体：")), cjkPopup],
-            [NSTextField(labelWithString: L("字号：")), sizeRow],
-            [NSTextField(labelWithString: L("配色：")), themePopup],
-            [NSGridCell.emptyContentView, outputHighlighting],
-            [NSGridCell.emptyContentView, highlightFullScreen],
-            [NSGridCell.emptyContentView, lineGutter],
-            [NSTextField(labelWithString: L("Option 键：")), optionPopup],
-            [NSTextField(labelWithString: L("鼠标：")), copyOnSelect],
-            [NSGridCell.emptyContentView, rightClickPaste],
-            [NSGridCell.emptyContentView, swipeTabs],
-            [NSGridCell.emptyContentView, mouseAppsScroll],
-            [NSTextField(labelWithString: L("粘贴多行文本前确认：")), pastePopup],
-            [NSTextField(labelWithString: L("通知：")), notifyRow ?? NSView()],
-            [NSTextField(labelWithString: L("标签页：")), closeOnExit],
-            [NSGridCell.emptyContentView, confirmClose],
-            [NSGridCell.emptyContentView, restoreTabs],
-            [NSGridCell.emptyContentView, openLocal],
-            [NSTextField(labelWithString: L("容器：")), stopContainers],
-            [NSTextField(labelWithString: L("文件：")), downloadRow],
-            [NSGridCell.emptyContentView, openRulesButton],
-            [NSGridCell.emptyContentView, previewRow],
-            [NSTextField(labelWithString: L("传输：")), useRsync],
-            [NSGridCell.emptyContentView, separateTransfers],
-            [NSTextField(labelWithString: L("状态栏：")), serverLoad],
-            [NSTextField(labelWithString: L("编辑器：")), editorConveniences],
-            [NSTextField(labelWithString: L("本地程序：")), agentEnabled],
-            [NSGridCell.emptyContentView, agentConfirm],
-            [NSGridCell.emptyContentView, agentSetup],
-        ])
-        grid.column(at: 0).xPlacement = .trailing
-        grid.rowSpacing = 10
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        let v = FlippedView()
-        v.addSubview(grid)
-        NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: v.topAnchor, constant: 20),
-            grid.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 20),
-            grid.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -20),
-            grid.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -20),
-        ])
-        // Taller than a small screen (a 13" MacBook has about 900 pt): it scrolls.
-        let scroll = NSScrollView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.documentView = v
-        v.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            v.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            v.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            v.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-        ])
-        window?.contentView = scroll
-        let fit = v.fittingSize
-        var room = (NSScreen.main?.visibleFrame.height ?? 800) - 80
+        // One page per kind of setting (technical-design.md §16.1), as macOS settings windows do.
+        func page(_ title: String, _ symbol: String, _ rows: [[NSView]]) -> NSTabViewItem {
+            let grid = NSGridView(views: rows)
+            grid.column(at: 0).xPlacement = .trailing
+            grid.rowSpacing = 10
+            grid.translatesAutoresizingMaskIntoConstraints = false
+            let v = NSView()
+            v.addSubview(grid)
+            NSLayoutConstraint.activate([
+                grid.topAnchor.constraint(equalTo: v.topAnchor, constant: 22),
+                grid.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 24),
+                grid.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -24),
+                grid.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -22),
+            ])
+            let c = NSViewController()
+            c.view = v
+            let fit = v.fittingSize
+            // No narrower than the widest page would look right at.
+            c.preferredContentSize = NSSize(width: max(fit.width, 560), height: fit.height)
+            return item(title, symbol, c)
+        }
+        func item(_ title: String, _ symbol: String, _ c: NSViewController) -> NSTabViewItem {
+            let i = NSTabViewItem(viewController: c)
+            i.label = title
+            i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            return i
+        }
+        func label(_ s: String) -> NSTextField { NSTextField(labelWithString: s) }
+        let none = NSGridCell.emptyContentView
+        let tabs = NSTabViewController()
+        tabs.tabStyle = .toolbar
+        tabs.addTabViewItem(page(L("通用"), "gearshape", [
+            [label(L("语言：")), languagePopup],
+            [label(L("标签页：")), closeOnExit],
+            [none, confirmClose],
+            [none, restoreTabs],
+            [none, openLocal],
+            [label(L("通知：")), notifyRow ?? NSView()],
+            [label(L("容器：")), stopContainers],
+        ]))
+        tabs.addTabViewItem(page(L("外观"), "paintpalette", [
+            [label(L("字体：")), fontPopup],
+            [label(L("中文字体：")), cjkPopup],
+            [label(L("字号：")), sizeRow],
+            [label(L("配色：")), themePopup],
+            [label(L("输出：")), outputHighlighting],
+            [none, highlightFullScreen],
+            [none, lineGutter],
+            [label(L("状态栏：")), serverLoad],
+        ]))
+        tabs.addTabViewItem(page(L("终端"), "terminal", [
+            [label(L("Option 键：")), optionPopup],
+            [label(L("鼠标：")), copyOnSelect],
+            [none, rightClickPaste],
+            [label(L("粘贴多行文本前确认：")), pastePopup],
+            [label(L("触控板：")), swipeTabs],
+            [none, mouseAppsScroll],
+        ]))
+        tabs.addTabViewItem(page(L("文件"), "folder", [
+            [label(L("下载：")), downloadRow],
+            [label(L("打开：")), openRulesButton],
+            [none, previewRow],
+            [none, editorConveniences],
+            [label(L("传输：")), useRsync],
+            [none, separateTransfers],
+        ]))
+        shortcuts = ShortcutsPane()
+        tabs.addTabViewItem(item(L("快捷键"), "keyboard", shortcuts))
+        tabs.addTabViewItem(page(L("本地程序"), "cpu", [
+            [label(L("本地程序：")), agentEnabled],
+            [none, agentConfirm],
+            [none, agentSetup],
+        ]))
+        self.tabs = tabs
+        window?.contentViewController = tabs
+        // Opens where it was left.
+        var last = UserDefaults.standard.integer(forKey: "settingsTab")
         #if DEBUG
-        let forced = UserDefaults.standard.double(forKey: "selfTestSettingsMaxHeight")
-        if forced > 0 { room = forced }
+        if UserDefaults.standard.string(forKey: "selfTest") != nil { last = 0 }
         #endif
-        window?.setContentSize(NSSize(width: fit.width, height: min(fit.height, room)))
+        if last > 0, last < tabs.tabViewItems.count { tabs.selectedTabViewItemIndex = last }
+    }
+
+    /// The pages; "快捷键" among them.
+    private var tabs: NSTabViewController?
+    private(set) var shortcuts = ShortcutsPane()
+
+    /// Shows a page by its position (self-tests and "open at shortcuts").
+    func selectTab(_ index: Int) {
+        guard let tabs, index >= 0, index < tabs.tabViewItems.count else { return }
+        tabs.selectedTabViewItemIndex = index
+    }
+
+    var tabTitles: [String] { tabs?.tabViewItems.map(\.label) ?? [] }
+
+    /// Remembers the page for next time.
+    func windowWillClose(_ notification: Notification) {
+        #if DEBUG
+        // Self-tests share the author's defaults: they leave no trace there.
+        if UserDefaults.standard.string(forKey: "selfTest") != nil { return }
+        #endif
+        if let tabs { UserDefaults.standard.set(tabs.selectedTabViewItemIndex, forKey: "settingsTab") }
     }
 
     private func load() {
