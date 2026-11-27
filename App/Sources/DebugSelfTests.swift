@@ -2938,4 +2938,74 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest places -demo YES -demoHome <dir> -selfTestOut <dir>`: 收藏 and 最近 under the
+    /// files tree (§6.4 收藏与最近) on this Mac, with invented hosts in 最近. Never activates the
+    /// app; scenes are captured from outside (`scene.env`, `ack-<n>`). Collapsing is undone.
+    func selfTestPlaces() async {
+        func log(_ s: String) { appLog.info("SELFTEST places: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let home = DemoMode.home, let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+              let w = window, let primary = NSScreen.screens.first else { log("needs -demo"); NSApp.terminate(nil); return }
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: out, withIntermediateDirectories: true)
+        w.setFrame(NSRect(x: 60, y: primary.frame.height - 40 - 760, width: 1100, height: 760), display: true)
+        w.level = .floating
+        w.orderFrontRegardless()
+        var n = 0
+        func shoot(_ name: String) async {
+            n += 1
+            try? await Task.sleep(for: .milliseconds(800))
+            let r = w.frame
+            let rect = "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))"
+            try? "n=\(n)\nname=\(name)\nmode=rect\nwid=\(w.windowNumber)\nrect=\(rect)\n".write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
+            try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
+            log("scene \(n) \(name)")
+            for _ in 0..<300 where !fm.fileExists(atPath: out + "/ack-\(n)") { try? await Task.sleep(for: .milliseconds(100)) }
+            try? fm.removeItem(atPath: out + "/scene.env")
+        }
+        // Demo settings only (their own defaults suite).
+        let store = AppContext.shared.settings
+        let local = SettingsStore.localBookmarksKey
+        for d in ["projects/shop-web/src", "Downloads"] { try? fm.createDirectory(atPath: home + "/" + d, withIntermediateDirectories: true) }
+        store.addBookmark(home + "/projects/shop-web", name: L("网店前端"), for: local)
+        store.addBookmark(home + "/Downloads", for: local)
+        let now = Date()
+        for (host, path, times) in [(local, home + "/projects/shop-web", 3), ("web-02", "/srv/shop/releases", 4),
+                                    ("docker:web-01", "/srv/shop", 2), ("db-prod", "/var/lib/postgresql/16/main", 1),
+                                    ("gpu-box", "/home/ml/train/runs", 2), ("nas", "/volume1/backup", 1)] {
+            for i in 0..<times { store.recordVisit(host: host, path: path, now: now - Double(60 * i)) }
+        }
+        centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        let p = filesForTests.places
+        log("bookmarks=\(p.bookmarkTitlesForTests) recent=\(p.recentTitlesForTests)")
+        await shoot("places")
+
+        p.clickBookmarkForTests(0)
+        try? await Task.sleep(for: .seconds(1))
+        log("after bookmark: dir=\(filesForTests.currentDirForTests ?? "nil")")
+        await shoot("bookmark-opened")
+
+        p.clickBookmarkForTests(1)                 // Downloads: a stay of 5 s makes it recent
+        try? await Task.sleep(for: .seconds(6.5))
+        log("after a stay: recent=\(p.recentTitlesForTests)")
+
+        let before = p.collapsedForTests
+        p.toggleForTests(recent: false)
+        log("collapsed=\(p.collapsedForTests)")
+        await shoot("bookmarks-collapsed")
+        p.toggleForTests(recent: false)
+        log("restored collapse: \(p.collapsedForTests == before)")
+
+        let tabs = centerForTests.sessions.count
+        if let i = p.recentTitlesForTests.firstIndex(where: { $0.hasSuffix("/projects/shop-web") }) { p.clickRecentForTests(i) }
+        try? await Task.sleep(for: .seconds(1))
+        log("after recent: dir=\(filesForTests.currentDirForTests ?? "nil") tabs \(tabs)->\(centerForTests.sessions.count)")
+        await shoot("recent-opened")
+        try? "".write(toFile: out + "/done", atomically: true, encoding: .utf8)
+        log("done")
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

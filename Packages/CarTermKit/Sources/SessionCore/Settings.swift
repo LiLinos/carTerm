@@ -1,4 +1,5 @@
 import Foundation
+import SFTPKit
 import SSHControl
 
 /// App-wide preferences (technical-design.md §11 M1: font, theme, Option key).
@@ -167,6 +168,9 @@ public final class SettingsStore: @unchecked Sendable {
     private static let hostsKey = "hostSettings.v1"
     private static let quickKey = "quickCommands.v1"
     private static let bookmarksKey = "bookmarks.v1"
+    /// Bookmarks with optional names (§6.4 收藏与最近); read from v1 until first written.
+    private static let bookmarksV2Key = "bookmarks.v2"
+    private static let recentKey = "recentDirectories.v1"
     private static let savedHostsKey = "savedHosts.v1"
 
     /// Posted after any host's settings change (object: the alias).
@@ -204,20 +208,93 @@ public final class SettingsStore: @unchecked Sendable {
     /// in the order they were added.
     public static let localBookmarksKey = "\u{0}local"
 
+    /// Posted after bookmarks or the recent directories change (§6.4 收藏与最近).
+    public static let placesDidChange = Notification.Name("CarTermPlacesDidChange")
+
     public func bookmarks(for host: String) -> [String] {
-        (decode([String: [String]].self, Self.bookmarksKey) ?? [:])[host] ?? []
+        bookmarkEntries(for: host).map(\.path)
+    }
+
+    /// The host's bookmarks, in the order the author keeps them.
+    public func bookmarkEntries(for host: String) -> [Bookmark] {
+        allBookmarks[host] ?? []
+    }
+
+    private var allBookmarks: [String: [Bookmark]] {
+        if let v2 = decode([String: [Bookmark]].self, Self.bookmarksV2Key) { return v2 }
+        return (decode([String: [String]].self, Self.bookmarksKey) ?? [:]).mapValues { $0.map { Bookmark(path: $0) } }
+    }
+
+    private func saveBookmarks(_ all: [String: [Bookmark]]) {
+        encode(all, Self.bookmarksV2Key)
+        NotificationCenter.default.post(name: Self.placesDidChange, object: nil)
+    }
+
+    public func setBookmarks(_ list: [Bookmark], for host: String) {
+        var all = allBookmarks
+        all[host] = list.isEmpty ? nil : list
+        saveBookmarks(all)
+    }
+
+    /// Adds `path` (or renames it when already there). An empty name means the folder's own.
+    public func addBookmark(_ path: String, name: String? = nil, for host: String) {
+        var list = bookmarkEntries(for: host)
+        let n = name?.trimmingCharacters(in: .whitespaces)
+        let b = Bookmark(path: path, name: (n?.isEmpty ?? true) ? nil : n)
+        if let i = list.firstIndex(where: { $0.path == path }) { list[i] = b } else { list.append(b) }
+        setBookmarks(list, for: host)
     }
 
     /// Adds or removes `path`; returns whether it is bookmarked afterwards.
     @discardableResult
     public func toggleBookmark(_ path: String, for host: String) -> Bool {
-        var all = decode([String: [String]].self, Self.bookmarksKey) ?? [:]
-        var list = all[host] ?? []
+        var list = bookmarkEntries(for: host)
         let added: Bool
-        if let i = list.firstIndex(of: path) { list.remove(at: i); added = false } else { list.append(path); added = true }
-        all[host] = list.isEmpty ? nil : list
-        encode(all, Self.bookmarksKey)
+        if let i = list.firstIndex(where: { $0.path == path }) { list.remove(at: i); added = false }
+        else { list.append(Bookmark(path: path)); added = true }
+        setBookmarks(list, for: host)
         return added
+    }
+
+    // MARK: Recent directories (§6.4 收藏与最近)
+
+    public static let recentLimit = 10
+    /// A visit's weight halves every three days.
+    public static let recentHalfLife: TimeInterval = 3 * 86400
+
+    /// Most visited, most recently first.
+    public func recentDirectories(now: Date = Date()) -> [RecentDirectory] {
+        (decode([RecentDirectory].self, Self.recentKey) ?? [])
+            .sorted { $0.score(at: now) > $1.score(at: now) }
+    }
+
+    /// One stay in `path` on `host` (the session-list name, or `localBookmarksKey`).
+    public func recordVisit(host: String, path: String, now: Date = Date()) {
+        var list = decode([RecentDirectory].self, Self.recentKey) ?? []
+        if let i = list.firstIndex(where: { $0.host == host && $0.path == path }) {
+            list[i].points = list[i].score(at: now) + 1
+            list[i].last = now
+        } else {
+            list.append(RecentDirectory(host: host, path: path, points: 1, last: now))
+        }
+        // Full: drop the weakest other entry, so the one just visited always stays.
+        while list.count > Self.recentLimit,
+              let weakest = list.indices.filter({ !(list[$0].host == host && list[$0].path == path) })
+                  .min(by: { list[$0].score(at: now) < list[$1].score(at: now) }) {
+            list.remove(at: weakest)
+        }
+        saveRecent(list)
+    }
+
+    public func removeRecent(host: String, path: String) {
+        saveRecent((decode([RecentDirectory].self, Self.recentKey) ?? []).filter { !($0.host == host && $0.path == path) })
+    }
+
+    public func clearRecent() { saveRecent([]) }
+
+    private func saveRecent(_ list: [RecentDirectory]) {
+        encode(list, Self.recentKey)
+        NotificationCenter.default.post(name: Self.placesDidChange, object: nil)
     }
 
     // MARK: Connections created in carTerm (technical-design.md §5.10)
@@ -240,8 +317,12 @@ public final class SettingsStore: @unchecked Sendable {
         if let oldName, oldName != host.name {
             var settings = allHostSettings
             if let s = settings.removeValue(forKey: oldName) { settings[host.name] = s; encode(settings, Self.hostsKey) }
-            var marks = decode([String: [String]].self, Self.bookmarksKey) ?? [:]
-            if let b = marks.removeValue(forKey: oldName) { marks[host.name] = b; encode(marks, Self.bookmarksKey) }
+            var marks = allBookmarks
+            if let b = marks.removeValue(forKey: oldName) { marks[host.name] = b; saveBookmarks(marks) }
+            let recent = decode([RecentDirectory].self, Self.recentKey) ?? []
+            if recent.contains(where: { $0.host == oldName }) {
+                saveRecent(recent.map { var r = $0; if r.host == oldName { r.host = host.name }; return r })
+            }
             NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: host.name)
         }
         NotificationCenter.default.post(name: Self.savedHostsDidChange, object: nil)
@@ -252,8 +333,10 @@ public final class SettingsStore: @unchecked Sendable {
         encode(savedHosts.filter { $0.name != name }, Self.savedHostsKey)
         var settings = allHostSettings
         if settings.removeValue(forKey: name) != nil { encode(settings, Self.hostsKey) }
-        var marks = decode([String: [String]].self, Self.bookmarksKey) ?? [:]
-        if marks.removeValue(forKey: name) != nil { encode(marks, Self.bookmarksKey) }
+        var marks = allBookmarks
+        if marks.removeValue(forKey: name) != nil { saveBookmarks(marks) }
+        let recent = decode([RecentDirectory].self, Self.recentKey) ?? []
+        if recent.contains(where: { $0.host == name }) { saveRecent(recent.filter { $0.host != name }) }
         NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: name)
         NotificationCenter.default.post(name: Self.savedHostsDidChange, object: nil)
     }
@@ -339,5 +422,39 @@ public enum SessionEnd: Equatable, Sendable {
         case let s?: self = .remoteFailure(s)
         case nil: self = .unknown
         }
+    }
+}
+
+/// A bookmarked folder (§6.4 收藏与最近); `name` replaces the folder's own name in the list.
+public struct Bookmark: Codable, Equatable, Sendable {
+    public var path: String
+    public var name: String?
+
+    public init(path: String, name: String? = nil) {
+        self.path = path
+        self.name = name
+    }
+
+    /// What the list shows.
+    public var title: String { name ?? RemotePath.name(path) }
+}
+
+/// A directory worked in, on any host (§6.4 收藏与最近).
+public struct RecentDirectory: Codable, Equatable, Sendable {
+    /// The session-list name (alias, carTerm connection, `docker:<name>`), or
+    /// `SettingsStore.localBookmarksKey` for this Mac.
+    public var host: String
+    public var path: String
+    /// Visits, decayed to `last`.
+    public var points: Double
+    public var last: Date
+
+    public init(host: String, path: String, points: Double, last: Date) {
+        self.host = host; self.path = path; self.points = points; self.last = last
+    }
+
+    /// Points decayed to `now`.
+    public func score(at now: Date) -> Double {
+        points * pow(0.5, max(0, now.timeIntervalSince(last)) / SettingsStore.recentHalfLife)
     }
 }

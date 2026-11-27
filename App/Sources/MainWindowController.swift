@@ -153,6 +153,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let self, let f = self.center.followed else { return }
             self.center.openTab(f.target, startDirectory: dir)
         }
+        files.onOpenRecent = { [weak self] r, newTab in self?.openRecent(r, newTab: newTab) }
         files.terminalDirectory = { [weak self] in self?.center.followed?.pwd }
         // Files open in editor tabs on the panel's host (auto refresh, §6.4).
         files.editedFiles = { [weak self] in
@@ -290,6 +291,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func connect(to target: SSHTarget) { center.openTab(target) }
 
     func openLocal() { center.openTab(nil) }
+
+    /// 最近 (§6.4 收藏与最近): an open terminal tab on that host (or this Mac) is selected and
+    /// the panel goes to the directory; otherwise a new tab starts there.
+    func openRecent(_ r: RecentDirectory, newTab: Bool) {
+        let local = r.host == SettingsStore.localBookmarksKey
+        let target = local ? nil : AppContext.shared.target(for: r.host)
+        guard local || target != nil else { NSSound.beep(); return }
+        if !newTab, let s = center.sessions.first(where: { $0.editingFile == nil && $0.target == target }) {
+            center.select(s.id)
+            files.navigate(to: r.path)
+            return
+        }
+        center.openTab(target, startDirectory: r.path)
+    }
 
     @objc func newLocalTab(_ sender: Any?) { openLocal() }
 

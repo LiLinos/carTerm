@@ -44,6 +44,14 @@ final class RemoteFilesViewController: NSViewController {
     var onEditFile: ((String) -> Void)?
     /// Opens a new terminal tab on this host, started in the directory (§6.4).
     var onOpenTerminal: ((String) -> Void)?
+    /// A recent directory chosen in 最近 (§6.4 收藏与最近); `newTab`: never reuse a tab.
+    var onOpenRecent: ((RecentDirectory, _ newTab: Bool) -> Void)?
+    /// 收藏 and 最近 under the tree.
+    let places = PlacesView()
+    /// Records a stay in the current directory for 最近.
+    private var visitTimer: Timer?
+    /// Seconds in a directory before it counts as worked in.
+    static let visitDwell: TimeInterval = 5
 
     private(set) var service: SFTPService?
     private var backend: FileBackend?
@@ -56,7 +64,7 @@ final class RemoteFilesViewController: NSViewController {
         guard let backend else { return false }
         return backend.isLocal || service?.state == .ready
     }
-    private var currentDir: String?
+    private var currentDir: String? { didSet { if currentDir != oldValue { currentDirChanged() } } }
     private var roots: [RemoteNode] = []
     /// The directory `roots` lists (differs from `currentDir` while a listing is loading).
     private var rootsDir: String?
@@ -96,7 +104,6 @@ final class RemoteFilesViewController: NSViewController {
     /// Show names starting with "." (global, default on; §6.4).
     private(set) var showHidden = UserDefaults.standard.object(forKey: "filesShowHidden") as? Bool ?? true
     private var hiddenButton: NSButton!
-    private var bookmarkButton: NSButton!
     private var zoomButton: NSButton!
     private var header: PanelHeader!
     /// Auto refresh (§6.4): each listed directory's mtime when it was listed, and the
@@ -164,7 +171,6 @@ final class RemoteFilesViewController: NSViewController {
         backButton = PanelHeader.iconButton("chevron.left", L("后退（⌘[）"), target: self, action: #selector(goBack))
         forwardButton = PanelHeader.iconButton("chevron.right", L("前进（⌘]）"), target: self, action: #selector(goForward))
         hiddenButton = PanelHeader.iconButton("eye", L("显示隐藏文件（⇧⌘.）"), target: self, action: #selector(toggleHiddenFiles(_:)))
-        bookmarkButton = button("star", L("收藏的目录"), #selector(showBookmarks(_:)))
         zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", L("最大化文件面板（⇧⌘↩）"), target: nil,
                                             action: #selector(MainWindowController.zoomFilesPanel(_:)))
         let header = PanelHeader(title: L("文件"), buttons: [
@@ -172,7 +178,6 @@ final class RemoteFilesViewController: NSViewController {
             forwardButton,
             followButton,
             hiddenButton,
-            bookmarkButton,
             button("arrow.up", L("上级目录（⌫）"), #selector(goUp)),
             button("house", L("主目录"), #selector(goHome)),
             button("arrow.clockwise", L("刷新（F5）"), #selector(refresh)),
@@ -185,10 +190,11 @@ final class RemoteFilesViewController: NSViewController {
         self.header = header
         // Overflow order when the panel is narrow (§13 面板布局): the rest is in the context
         // menu or on a shortcut.
-        // buttons: bookmark, up, home, refresh, new folder, upload, download.
+        // buttons: up, home, refresh, new folder, upload, download. Bookmarks are under the
+        // tree (§6.4 收藏与最近).
         header.setPriority(2, for: sortButton)
-        for (b, p) in [(zoomButton!, 9), (followButton!, 8), (backButton!, 7), (buttons[1], 7), (forwardButton!, 6), (buttons[3], 6), (buttons[2], 5),
-                       (hiddenButton!, 4), (bookmarkButton!, 3), (buttons[4], 2), (uploadButton!, 1), (downloadButton!, 1)] {
+        for (b, p) in [(zoomButton!, 9), (followButton!, 8), (backButton!, 7), (buttons[0], 7), (forwardButton!, 6), (buttons[2], 6), (buttons[1], 5),
+                       (hiddenButton!, 4), (buttons[3], 2), (uploadButton!, 1), (downloadButton!, 1)] {
             header.setPriority(p, for: b)
         }
 
@@ -276,7 +282,10 @@ final class RemoteFilesViewController: NSViewController {
             back.centerYAnchor.constraint(equalTo: searchBanner.centerYAnchor),
         ])
         searchBanner.isHidden = true
-        for sub in [header, pathField, crumbs, filterField, pathSep, searchBanner, scroll, status] as [NSView] {
+        places.onOpenBookmark = { [weak self] p in self?.navigate(to: p) }
+        places.onTerminalHere = { [weak self] p in self?.onOpenTerminal?(p) }
+        places.onOpenRecent = { [weak self] r, newTab in self?.onOpenRecent?(r, newTab) }
+        for sub in [header, pathField, crumbs, filterField, pathSep, searchBanner, scroll, status, places] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -303,7 +312,10 @@ final class RemoteFilesViewController: NSViewController {
             scroll.topAnchor.constraint(equalTo: searchBanner.bottomAnchor, constant: 2),
             scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            scroll.bottomAnchor.constraint(equalTo: places.topAnchor),
+            places.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            places.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            places.bottomAnchor.constraint(equalTo: v.bottomAnchor),
             status.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             status.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 16),
             status.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16),
@@ -385,6 +397,7 @@ final class RemoteFilesViewController: NSViewController {
         outline.reloadData()
         header.setWanted(uploadButton, !local)
         header.setWanted(downloadButton, !local)
+        places.host = bookmarkHost
         if local { apply(state: .ready); return }
         guard let s else { apply(state: .idle); return }
         stateObserver = s.observe { [weak self] st in self?.apply(state: st) }
@@ -832,33 +845,21 @@ final class RemoteFilesViewController: NSViewController {
         isLocal ? SettingsStore.localBookmarksKey : service?.target.value
     }
 
-    @objc private func showBookmarks(_ sender: NSButton) {
-        guard let host = bookmarkHost else { return }
-        let store = AppContext.shared.settings
-        let menu = NSMenu()
-        let list = store.bookmarks(for: host)
-        if list.isEmpty {
-            menu.addItem(withTitle: L("还没有收藏的目录"), action: nil, keyEquivalent: "").isEnabled = false
+    /// The panel's directory moved: mark it in 收藏 and, after a stay, count it for 最近.
+    private func currentDirChanged() {
+        places.home = backend?.home
+        places.currentDir = currentDir
+        visitTimer?.invalidate()
+        visitTimer = nil
+        guard let dir = currentDir, let host = bookmarkHost else { return }
+        let t = Timer(timeInterval: Self.visitDwell, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.currentDir == dir, self.bookmarkHost == host, self.view.window != nil else { return }
+                AppContext.shared.settings.recordVisit(host: host, path: dir)
+            }
         }
-        for p in list {
-            let item = menu.addItem(withTitle: p, action: #selector(openBookmark(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = p
-            item.state = p == currentDir ? .on : .off
-        }
-        menu.addItem(.separator())
-        if let d = currentDir {
-            let on = list.contains(d)
-            let item = menu.addItem(withTitle: on ? L("取消收藏当前目录") : L("收藏当前目录"), action: #selector(toggleBookmark(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = d
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
-    }
-
-    @objc private func openBookmark(_ sender: NSMenuItem) {
-        guard let p = sender.representedObject as? String else { return }
-        navigate(to: p)
+        RunLoop.main.add(t, forMode: .common)
+        visitTimer = t
     }
 
     /// representedObject: the directory; nil = the selected folder.
