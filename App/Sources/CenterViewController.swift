@@ -828,7 +828,11 @@ final class CenterViewController: NSViewController {
         }
         applyTitleInset()
         if let a = active {
-            var left = a.isLocal ? L("本机  ·  \(a.stateText)") : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
+            // A tmux window's tab has no connection of its own: its host is described by the
+            // tab that runs tmux.
+            let summary = a.summary ?? a.tmuxWindow?.controller.gateway.summary
+            var left = a.isLocal ? L("本机  ·  \(a.stateText)")
+                : [a.displayName, summary ?? "", a.stateText].filter { !$0.isEmpty }.joined(separator: "  ·  ")
             if let t = a.tmuxLabel { left += "  ·  \(t)" }
             if let last = a.lastCommand {
                 let code = last.exitCode.map { $0 == 0 ? L("成功") : L("退出 \($0)") } ?? L("结束")

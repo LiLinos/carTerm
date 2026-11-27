@@ -2600,9 +2600,6 @@ extension MainWindowController {
         w.setFrame(frame, display: true)
         w.level = .floating
         if !UserDefaults.standard.bool(forKey: "selfTestNoActivate") { NSApp.activate() } else { w.orderFrontRegardless() }
-        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
-        showSessionsForTests()
-        centerForTests.setDockHidden(true)
         var n = 0
         func rectText(_ r: NSRect) -> String { "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))" }
         /// Writes the scene, then waits for the capture (or opens `menu` until it is taken).
@@ -2629,6 +2626,47 @@ extension MainWindowController {
             try? fm.removeItem(atPath: out + "/scene.env")
         }
 
+        // First, the window as a plain terminal: no panels on any side, no timestamp column,
+        // a local shell at work in a project (the README's opening picture).
+        if zoomed != nil { setZoom(nil) }
+        if !filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
+        centerForTests.setDockHidden(true)
+        var prefs = AppContext.shared.settings.preferences
+        prefs.showLineGutter = false
+        AppContext.shared.updatePreferences(prefs)
+        let small = NSRect(x: 60, y: primary.frame.height - 40 - 600, width: 1000, height: 600)
+        w.setFrame(small, display: true)
+        openLocal()
+        try? await Task.sleep(for: .seconds(2.5))
+        if let local = centerForTests.active {
+            _ = local.typeInTerminal("clear", pressReturn: true, focus: true)
+            try? await Task.sleep(for: .milliseconds(600))
+            for line in ["git log --oneline -5", "git diff --stat HEAD~2", "ls", "wc -l src/*.tsx"] {
+                // A key at a time, as someone types: the shell's echo then arrives a character
+                // at a time and is coloured as it would be for them (a burst is echoed in
+                // pieces, and a piece that ends inside `--oneline` leaves the word half coloured).
+                for ch in line {
+                    _ = local.typeInTerminal(String(ch), pressReturn: false, focus: true)
+                    try? await Task.sleep(for: .milliseconds(25))
+                }
+                _ = local.typeInTerminal("", pressReturn: true, focus: true)
+                try? await Task.sleep(for: .milliseconds(900))
+            }
+            try? await Task.sleep(for: .seconds(1))
+            let rows = (0..<30).compactMap { local.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty }
+            log("text plain: tab=\(local.tabTitle) status=\(centerForTests.statusForTests.leftTextForTests) ⏎ \(rows.joined(separator: " ⏎ "))")
+            await shoot("plain")
+            centerForTests.closeTab(local.id)
+        }
+        prefs.showLineGutter = true
+        AppContext.shared.updatePreferences(prefs)
+        w.setFrame(frame, display: true)
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        showSessionsForTests()
+        centerForTests.setDockHidden(true)
+        try? await Task.sleep(for: .milliseconds(600))
+
         // The demo host: the container the script started, at /srv/shop.
         AppContext.shared.refreshContainers()
         try? await Task.sleep(for: .seconds(2))
@@ -2649,6 +2687,17 @@ extension MainWindowController {
         log("text hosts: \(AppContext.shared.hostAliases()) local=\(DemoMode.localName) tab=\(s.tabTitle) files=\(f.displayNamesForTests)")
         await shoot("overview")
 
+        // The command palette over it: pinyin initials in the Chinese interface.
+        let chinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? true
+        CommandPalette.shared.show(in: self)
+        try? await Task.sleep(for: .milliseconds(500))
+        CommandPalette.shared.typeForTests(chinese ? "xj" : "new")
+        try? await Task.sleep(for: .milliseconds(600))
+        log("text palette: \(CommandPalette.shared.shownForTests.prefix(8).map { "\($0.title) | \($0.detail)" })")
+        await shoot("palette", area: w.frame)
+        CommandPalette.shared.toggle(in: self)
+        try? await Task.sleep(for: .milliseconds(500))
+
         // Split: a deployment running next to the shell (short lines on the left, which is narrow).
         _ = s.typeInTerminal("clear && cat config/settings.yaml requirements.txt", pressReturn: true, focus: true)
         try? await Task.sleep(for: .seconds(1.5))
@@ -2663,6 +2712,51 @@ extension MainWindowController {
         }
         centerForTests.select(s.id)
         try? await Task.sleep(for: .seconds(1))
+
+        // tmux (§15): the session the script prepared in the container. Its windows are tabs,
+        // the first window's three panes share one tab. The sessions panel makes room.
+        if UserDefaults.standard.bool(forKey: "selfTestShotsTmux") {
+            let c = centerForTests
+            if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
+            // Without the timestamp column: three panes side by side need the width.
+            var plain = AppContext.shared.settings.preferences
+            plain.showLineGutter = false
+            AppContext.shared.updatePreferences(plain)
+            attachTmux(session: "shop", on: t)
+            for _ in 0..<125 where !(c.tmuxSessions.first?.state == .attached && (c.tmuxSessions.first?.windowCount ?? 0) >= 2) {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            if let tm = c.tmuxSessions.first, let tab = tm.allTabs.first(where: { $0.tmuxPanes.count == 3 }) {
+                c.select(tab.id)
+                for _ in 0..<50 where !tab.tmuxPanes.values.allSatisfy(\.tmuxGridMatches) { try? await Task.sleep(for: .milliseconds(200)) }
+                try? await Task.sleep(for: .seconds(1.5))
+                let panes = tab.tmuxPanes.sorted { $0.key < $1.key }.map(\.value)
+                let lines = ["clear && ./deploy.sh", "clear && tail -f logs/worker.log", "clear && df -h /srv && ls -l"]
+                // The left pane last: it is the one with the keyboard in the picture.
+                for (pane, line) in zip(panes, lines).reversed() {
+                    pane.focus()
+                    try? await Task.sleep(for: .milliseconds(500))
+                    _ = pane.typeInTerminal(line, pressReturn: true, focus: true)
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                try? await Task.sleep(for: .seconds(5))
+                let text = panes.map { p in (0..<30).compactMap { p.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty }.joined(separator: " ⏎ ") }
+                log("text tmux: tabs=\(c.sessions.map(\.tabTitle)) status=\(c.statusForTests.leftTextForTests) files=\(f.displayNamesForTests) panes=\(text)")
+                await shoot("tmux")
+                tm.detach()
+                for _ in 0..<50 where !c.tmuxSessions.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+                try? await Task.sleep(for: .seconds(1))
+                // The tab that ran tmux is back at the host's shell (§15.5): not needed here.
+                for other in c.sessions where other !== s { c.closeTab(other.id, quietly: true) }
+            } else {
+                log("tmux: not attached; tabs \(c.sessions.map(\.tabTitle))")
+            }
+            plain.showLineGutter = true
+            AppContext.shared.updatePreferences(plain)
+            showSessionsForTests()
+            c.select(s.id)
+            try? await Task.sleep(for: .seconds(1))
+        }
 
         // The files panel's context menu on a file: a taller window, a row near the top, so the
         // whole (long) menu is inside what is captured.
@@ -2730,6 +2824,10 @@ extension MainWindowController {
             try? await Task.sleep(for: .milliseconds(800))
             await shoot("settings-open-rules", area: pw.frame)
             if let sh = pw.attachedSheet { pw.endSheet(sh) }
+            // The shortcuts page (§16.2).
+            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(4)
+            try? await Task.sleep(for: .milliseconds(900))
+            await shoot("settings-shortcuts", area: pw.frame)
             pw.close()
         }
 

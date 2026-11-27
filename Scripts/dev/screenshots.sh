@@ -4,7 +4,8 @@
 # the Debug app stage each scene, captures it, then removes the container, the demo folder and
 # restores the app's defaults.
 #
-# Run it in a terminal other than carTerm (carTerm has no Screen Recording permission):
+# Run it in a terminal that has the Screen Recording permission (iTerm, or an installed
+# carTerm the author has granted it to):
 #   Scripts/dev/screenshots.sh [out-dir]        default out-dir: build/screenshots
 # SHOTS_DRY=1 stages every scene without capturing (checks the pipeline anywhere).
 set -eu
@@ -30,18 +31,29 @@ cleanup() {
 import plistlib, subprocess, sys
 before = plistlib.load(open(sys.argv[1], 'rb'))
 now = plistlib.loads(subprocess.run(['defaults', 'export', 'dev.carterm.CarTerm', '-'], capture_output=True).stdout)
-for k in set(before) | set(now):
+# Written by the author's own carTerm while this ran: theirs, not to be put back.
+live = {'recentDirectories.v1'}
+for k in sorted((set(before) | set(now)) - live):
     v = before.get(k)
     if v == now.get(k):
         continue
+    w = ['defaults', 'write', 'dev.carterm.CarTerm', k]
     if isinstance(v, str):
-        subprocess.run(['defaults', 'write', 'dev.carterm.CarTerm', k, v])
+        subprocess.run(w + ['-string', v])
     elif isinstance(v, bytes):
-        subprocess.run(['defaults', 'write', 'dev.carterm.CarTerm', k, '-data', v.hex()])
+        subprocess.run(w + ['-data', v.hex()])
     elif isinstance(v, bool):
-        subprocess.run(['defaults', 'write', 'dev.carterm.CarTerm', k, '-bool', 'true' if v else 'false'])
+        subprocess.run(w + ['-bool', 'true' if v else 'false'])
+    elif isinstance(v, int):
+        subprocess.run(w + ['-int', str(v)])
+    elif isinstance(v, float):
+        subprocess.run(w + ['-float', repr(v)])
     elif v is None:
         print('note: the run added', k, '(left as is)')
+    else:
+        # Arrays and dictionaries: as a property list.
+        x = plistlib.dumps(v).decode()
+        subprocess.run(w + [x[x.index('<plist'):].split('>', 1)[1].rsplit('</plist>', 1)[0].strip()])
 PY
   fi
   rm -rf "$work"
@@ -49,7 +61,7 @@ PY
 trap cleanup EXIT INT TERM
 
 if [ "$dry" != 1 ] && ! screencapture -x -R0,0,8,8 "$work/probe.png" 2>/dev/null; then
-  echo "这个终端没有屏幕录制权限：请在 carTerm 之外的终端（如 iTerm）里运行。" >&2
+  echo "这个终端没有屏幕录制权限：请在有这项权限的终端（如 iTerm）里运行。" >&2
   exit 1
 fi
 "$docker" image inspect "$image" >/dev/null 2>&1 || { echo "本机没有 $image 镜像（脚本不会去拉取）" >&2; exit 1; }
@@ -64,11 +76,32 @@ mkdir -p "$home/projects/shop-web/src" "$home/Downloads"
 cat > "$home/.zshrc" <<'EOF'
 PROMPT='%F{green}demo@macbook%f %F{blue}%~%f %# '
 export CLICOLOR=1
+export GIT_PAGER=cat
 cd ~/projects/shop-web 2>/dev/null
 EOF
 printf '# shop-web\n\nStorefront for the demo shop.\n' > "$home/projects/shop-web/README.md"
 printf '{\n  "name": "shop-web",\n  "version": "1.8.2"\n}\n' > "$home/projects/shop-web/package.json"
 printf 'export function App() {\n  return <h1>Shop</h1>\n}\n' > "$home/projects/shop-web/src/App.tsx"
+# A little history for the opening picture (a plain terminal at work). The commits are made
+# with the demo folder as HOME and an invented identity: nothing of the author's git
+# configuration, name or signing gets in.
+demo_git() {
+  when=$1; shift
+  HOME="$home" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when" git -C "$home/projects/shop-web" \
+    -c user.name=demo -c user.email=demo@example.com -c commit.gpgsign=false -c init.defaultBranch=main "$@"
+}
+demo_commit() { demo_git "$1" add -A && demo_git "$1" commit -q -m "$2"; }
+demo_git 2026-11-20T09:00:00 init -q
+demo_commit 2026-11-20T09:05:00 "Storefront skeleton"
+printf 'export function Cart({ items }: { items: string[] }) {\n  return <ul>{items.map((i) => <li key={i}>{i}</li>)}</ul>\n}\n' > "$home/projects/shop-web/src/Cart.tsx"
+demo_commit 2026-11-22T14:20:00 "Add the cart"
+printf 'export function Checkout({ total }: { total: number }) {\n  return <button>Pay {total}</button>\n}\n' > "$home/projects/shop-web/src/Checkout.tsx"
+demo_commit 2026-11-25T10:40:00 "Checkout in one step"
+printf '{\n  "name": "shop-web",\n  "version": "1.8.3"\n}\n' > "$home/projects/shop-web/package.json"
+printf 'export function App() {\n  return (\n    <main>\n      <h1>Shop</h1>\n    </main>\n  )\n}\n' > "$home/projects/shop-web/src/App.tsx"
+demo_commit 2026-11-26T16:15:00 "Bump to 1.8.3"
+printf '\n## Development\n\nRun the tests before every deploy.\n' >> "$home/projects/shop-web/README.md"
+demo_commit 2026-11-27T08:30:00 "Document the test step"
 
 # The demo server: a container with a small invented project.
 "$docker" run -d --pull never --name "$name" --hostname "$name" "$image" sleep infinity >/dev/null
@@ -132,6 +165,15 @@ cat > logs/app.log <<'X'
 2026-11-27 09:12:15 INFO  [payment] charge succeeded for order #4821
 2026-11-27 09:12:20 WARN  [cache] redis latency 85ms above threshold
 X
+cat > logs/worker.log <<'X'
+09:12:11 INFO  retrying job #4821 (2/5)
+09:12:15 INFO  job #4821 done in 3.9s
+09:12:31 WARN  queue depth 120
+09:12:40 INFO  job #4822 done in 0.8s
+09:13:02 ERROR job #4823 failed: timeout
+09:13:03 INFO  retrying job #4823 (1/5)
+09:13:08 INFO  job #4823 done in 4.1s
+X
 for i in 1 2 3 4 5 6; do echo "10.0.1.3$i - - [27/Nov/2026:09:1$i:00 +0000] \"GET /api/products HTTP/1.1\" 200 512"; done > logs/access.log
 printf '# Changelog\n\n## 1.8.2\n- Faster checkout\n- Retry failed payments\n' > docs/CHANGELOG.md
 cat > deploy.sh <<'X'
@@ -161,6 +203,18 @@ X
 EOF
 "$docker" cp "$root/App/Resources/Assets.xcassets/AppIcon.appiconset/icon_256.png" "$name:/srv/shop/app/static/logo.png" >/dev/null
 
+# tmux for the tmux scene (§15), installed inside the throwaway container only (the image
+# has none); a session with two windows, the first split in three. Without a network the
+# scene is skipped. SHOTS_TMUX=0 skips it too.
+tmux_ok=0
+if [ "${SHOTS_TMUX:-1}" = 1 ] && "$docker" exec "$name" sh -c \
+    'apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends tmux >/dev/null 2>&1'; then
+  "$docker" exec "$name" sh -c 'cd /srv/shop && tmux new-session -d -s shop -n deploy -x 120 -y 36 \
+    && tmux split-window -h -l 45% -t shop:deploy && tmux split-window -v -t shop:deploy \
+    && tmux new-window -d -t shop -n logs && tmux select-pane -t shop:deploy.0' && tmux_ok=1
+fi
+[ "$tmux_ok" = 1 ] || echo "note: no tmux in the container: the tmux scene is skipped" >&2
+
 # The app, and its defaults to put back afterwards.
 app=${APP:-}
 if [ -z "$app" ]; then
@@ -176,6 +230,7 @@ mkdir -p "$shots" "$out"
 extra=""
 [ -n "${SHOTS_LANG:-}" ] && extra="-AppleLanguages ($SHOTS_LANG)"
 [ "${SHOTS_NO_ACTIVATE:-0}" = 1 ] && extra="$extra -selfTestNoActivate YES"
+[ "$tmux_ok" = 1 ] && extra="$extra -selfTestShotsTmux YES"
 # shellcheck disable=SC2086  # $extra is several words on purpose
 "$app/Contents/MacOS/CarTerm" -demo YES -demoHome "$home" -selfTest screenshots -selfTestOut "$shots" \
   -selfTestIgnoreActive YES -selfTestControlDir "$work/cm" $extra >/dev/null 2>&1 &
@@ -190,7 +245,7 @@ while kill -0 "$pid" 2>/dev/null; do
       case $k in n) n=$v ;; name) name_=$v ;; mode) mode=$v ;; wid) wid=$v ;; rect) rect=$v ;; esac
     done < "$shots/scene.env"
     if [ "$n" -gt "$taken" ]; then
-      f=$(printf '%s/%02d-%s.png' "$out" "$n" "$name_")
+      f=$out/$name_.png
       if [ "$dry" = 1 ]; then
         echo "scene $n $name_ ($mode $rect)"
       elif [ "$mode" = window ]; then
