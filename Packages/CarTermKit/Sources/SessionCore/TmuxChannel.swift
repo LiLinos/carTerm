@@ -14,9 +14,20 @@ public enum TmuxLaunch {
     /// The command for the host's shell: attach to `session`, creating it if it does not
     /// exist. `-u`: UTF-8 whatever the non-interactive shell's locale says. `socket` names a
     /// separate tmux server (`-L`, tests).
+    /// `-CC` because it runs in the tab's terminal: tmux then marks the start and end of
+    /// the control stream (`TmuxGateway`) and turns echo off.
     public static func command(session: String, socket: String? = nil) -> String {
         precondition(TmuxCommand.isValidSessionName(session))
-        return "exec tmux\(option(socket)) -u -C new-session -A -s \(SSHCommandLine.shellQuote(session))"
+        return "tmux\(option(socket)) -u -CC new-session -A -s \(SSHCommandLine.shellQuote(session))"
+    }
+
+    /// Whether a tab's command starts tmux in control mode again when it is run again
+    /// (a reconnect brings the session's tabs back).
+    public static func entersControlMode(_ command: String?) -> Bool {
+        guard let command else { return false }
+        let words = command.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        guard let i = words.firstIndex(where: { $0 == "tmux" || $0.hasSuffix("/tmux") }) else { return false }
+        return words[i...].contains("-CC")
     }
 
     /// The sessions on the host, one per line in `TmuxSessionInfo.format`; no server is no sessions.
@@ -37,82 +48,61 @@ public enum TmuxLaunch {
         if let target { return SSHCommandLine.exec(target, controlPath: controlPath, command: command) }
         return Invocation(localShell, ["-l", "-c", command])
     }
+
+    /// The tmux sessions on a host (none when it has no tmux or no server running).
+    public static func sessions(on target: SSHTarget?, controlPath: String, socket: String? = nil) async -> [TmuxSessionInfo] {
+        let inv = invocation(target, controlPath: controlPath, command: listCommand(socket: socket))
+        let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 8)
+        return r.status == 0 ? TmuxSessionInfo.parseList(r.stdout) : []
+    }
 }
 
-/// One `tmux -C` process: a reader thread turning its output into events, and commands whose
-/// answers come back in the order they were sent [S4]. Panes' output and command answers are
-/// delivered on the reader thread, in stream order — a pane is rebuilt from a capture exactly
-/// between the output before it and the output after (§15.6).
+/// The control stream of one attached tmux client: bytes in, events out, and commands whose
+/// answers come back in the order they were sent [S4]. Whoever owns the transport calls
+/// `receive` from its reader thread; panes' output and command answers are delivered there,
+/// in stream order — a pane is rebuilt from a capture exactly between the output before it
+/// and the output after (§15.6).
 public final class TmuxChannel: @unchecked Sendable {
     public typealias Handler = @Sendable ([TmuxReply]) -> Void
 
-    private let process = Process()
-    private let stdinPipe = Pipe(), stdoutPipe = Pipe(), stderrPipe = Pipe()
-    private let writes = DispatchQueue(label: "dev.carterm.tmux-write")
+    private let write: @Sendable (Data) -> Void
     private let lock = NSLock()
     /// Commands awaiting answers: how many blocks each expects, those so far, who wants them.
     private var pending: [(expected: Int, got: [TmuxReply], handler: Handler?)] = []
     private var closed = false
-    private var stderrTail = Data()
+    /// Only the reader thread touches it.
+    private var parser = TmuxLineParser()
 
     /// A pane's output. Reader thread.
     public var onOutput: (@Sendable (Int, Data) -> Void)?
     /// Everything else tmux says unasked, including the block that greets a new client
     /// (`.block(own: false)`: empty when attached, the reason when not). Reader thread.
     public var onEvent: (@Sendable (TmuxEvent) -> Void)?
-    /// The process is gone: exit status and what it wrote to stderr. Reader thread.
-    public var onClosed: (@Sendable (Int32, String) -> Void)?
 
     static let logger = Logger(subsystem: "dev.carterm.CarTerm", category: "tmux")
 
-    public init(_ invocation: Invocation) {
-        process.executableURL = URL(fileURLWithPath: invocation.executable)
-        process.arguments = invocation.arguments
-        process.standardInput = stdinPipe
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
+    /// `write` sends bytes to tmux; it must not block for long and must keep their order
+    /// (a pty's write queue does both).
+    public init(write: @escaping @Sendable (Data) -> Void) {
+        self.write = write
     }
 
-    public func start() throws {
-        signal(SIGPIPE, SIG_IGN)
-        stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let d = h.availableData
-            guard let self, !d.isEmpty else { return }
-            self.lock.withLock {
-                self.stderrTail.append(d)
-                if self.stderrTail.count > 4096 { self.stderrTail = self.stderrTail.suffix(4096) }
-            }
-        }
-        try process.run()
-        let fd = stdoutPipe.fileHandleForReading.fileDescriptor
-        let t = Thread { [self] in
-            var parser = TmuxLineParser()
-            let cap = 256 * 1024
-            let buf = UnsafeMutableRawPointer.allocate(byteCount: cap, alignment: 16)
-            defer { buf.deallocate() }
-            while true {
-                let n = read(fd, buf, cap)
-                if n > 0 {
-                    for e in parser.feed(UnsafeRawBufferPointer(start: buf, count: n)) { deliver(e) }
-                } else if n < 0 && errno == EINTR {
-                    continue
-                } else {
-                    break
-                }
-            }
-            process.waitUntilExit()
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-            let (waiting, err) = lock.withLock { () -> ([Handler?], String) in
-                closed = true
-                defer { pending = [] }
-                return (pending.map(\.handler), String(decoding: stderrTail, as: UTF8.self))
-            }
-            for h in waiting { h?([]) }
-            onClosed?(process.terminationStatus, err.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        t.name = "carterm tmux \(process.processIdentifier)"
-        t.start()
+    /// Bytes from tmux, in order. One thread at a time.
+    public func receive(_ bytes: UnsafeRawBufferPointer) {
+        for e in parser.feed(bytes) { deliver(e) }
     }
+
+    /// The stream is over: commands still waiting get no answer.
+    public func finish() {
+        let waiting = lock.withLock { () -> [Handler?] in
+            closed = true
+            defer { pending = [] }
+            return pending.map(\.handler)
+        }
+        for h in waiting { h?([]) }
+    }
+
+    public var isClosed: Bool { lock.withLock { closed } }
 
     private func deliver(_ e: TmuxEvent) {
         switch e {
@@ -134,7 +124,7 @@ public final class TmuxChannel: @unchecked Sendable {
     }
 
     /// Sends one command; `reply` gets its answer on the reader thread (ok false with no
-    /// lines if the channel closed first).
+    /// lines if the stream ended first).
     public func send(_ command: String, reply: (@Sendable (TmuxReply) -> Void)? = nil) {
         var handler: Handler?
         if let reply { handler = { got in reply(got.first ?? TmuxReply(ok: false, lines: [])) } }
@@ -143,45 +133,92 @@ public final class TmuxChannel: @unchecked Sendable {
 
     /// Sends several commands as one line: tmux runs them together, so their answers
     /// describe one moment. `reply` gets an answer per command up to the first that failed
-    /// (none if the channel closed first).
+    /// (none if the stream ended first).
     public func send(list commands: [String], reply: Handler? = nil) {
         guard !commands.isEmpty else { reply?([]); return }
         let line = Data((commands.joined(separator: " ; ") + "\n").utf8)
-        writes.async { [self] in
-            let open = lock.withLock { () -> Bool in
-                guard !closed else { return false }
-                pending.append((commands.count, [], reply))
-                return true
-            }
-            guard open else { reply?([]); return }
+        // Queued and written under one lock: answers are matched by order.
+        let open = lock.withLock { () -> Bool in
+            guard !closed else { return false }
+            pending.append((commands.count, [], reply))
             write(line)
+            return true
         }
+        if !open { reply?([]) }
     }
 
-    private func write(_ data: Data) {
+    /// Leaves the session running: tmux detaches a control client on an empty line.
+    public func detach() {
+        lock.withLock { if !closed { write(Data("\n".utf8)) } }
+    }
+}
+
+/// `tmux -C` as a child process on pipes (tests; the app's channel runs inside a tab's
+/// terminal, `TmuxGateway`).
+public final class TmuxProcess: @unchecked Sendable {
+    private let process = Process()
+    private let stdinPipe = Pipe(), stdoutPipe = Pipe(), stderrPipe = Pipe()
+    private let writes = DispatchQueue(label: "dev.carterm.tmux-write")
+    private let lock = NSLock()
+    private var stderrTail = Data()
+    public private(set) var channel: TmuxChannel!
+    /// The process is gone: exit status and what it wrote to stderr. Reader thread.
+    public var onClosed: (@Sendable (Int32, String) -> Void)?
+
+    public init(_ invocation: Invocation) {
+        process.executableURL = URL(fileURLWithPath: invocation.executable)
+        process.arguments = invocation.arguments
+        process.standardInput = stdinPipe
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
         let fd = stdinPipe.fileHandleForWriting.fileDescriptor
-        data.withUnsafeBytes { raw in
-            var off = 0
-            while off < raw.count {
-                let n = Darwin.write(fd, raw.baseAddress! + off, raw.count - off)
-                if n < 0 { if errno == EINTR { continue }; return }
-                off += n
+        channel = TmuxChannel { [writes] data in
+            writes.async {
+                data.withUnsafeBytes { raw in
+                    var off = 0
+                    while off < raw.count {
+                        let n = Darwin.write(fd, raw.baseAddress! + off, raw.count - off)
+                        if n < 0 { if errno == EINTR { continue }; return }
+                        off += n
+                    }
+                }
             }
         }
     }
 
-    /// Leaves the session running: an empty line on stdin detaches a control client, and the
-    /// pipe closing does the same if tmux no longer reads.
-    public func detach() {
-        writes.async { [self] in
-            guard !lock.withLock({ closed }) else { return }
-            write(Data("\n".utf8))
-            try? stdinPipe.fileHandleForWriting.close()
+    public func start() throws {
+        signal(SIGPIPE, SIG_IGN)
+        stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let d = h.availableData
+            guard let self, !d.isEmpty else { return }
+            self.lock.withLock {
+                self.stderrTail.append(d)
+                if self.stderrTail.count > 4096 { self.stderrTail = self.stderrTail.suffix(4096) }
+            }
         }
-    }
-
-    /// Kills the process (the ssh; the tmux server keeps the session).
-    public func terminate() {
-        if process.isRunning { process.terminate() }
+        try process.run()
+        let fd = stdoutPipe.fileHandleForReading.fileDescriptor
+        let t = Thread { [self] in
+            let cap = 256 * 1024
+            let buf = UnsafeMutableRawPointer.allocate(byteCount: cap, alignment: 16)
+            defer { buf.deallocate() }
+            while true {
+                let n = read(fd, buf, cap)
+                if n > 0 {
+                    channel.receive(UnsafeRawBufferPointer(start: buf, count: n))
+                } else if n < 0 && errno == EINTR {
+                    continue
+                } else {
+                    break
+                }
+            }
+            process.waitUntilExit()
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            channel.finish()
+            let err = lock.withLock { String(decoding: stderrTail, as: UTF8.self) }
+            onClosed?(process.terminationStatus, err.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        t.name = "carterm tmux \(process.processIdentifier)"
+        t.start()
     }
 }

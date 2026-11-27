@@ -87,8 +87,8 @@ import Testing
     }
 
     @Test func listings() {
-        #expect(TmuxWindowInfo.parse("@3\t1\tb69e,90x25,0,0,1\tvim notes") ==
-                TmuxWindowInfo(id: 3, active: true, layout: "b69e,90x25,0,0,1", name: "vim notes"))
+        #expect(TmuxWindowInfo.parse("@3\t1\t%7\tb69e,90x25,0,0,1\tvim notes") ==
+                TmuxWindowInfo(id: 3, active: true, pane: 7, layout: "b69e,90x25,0,0,1", name: "vim notes"))
         #expect(TmuxWindowInfo.parse("garbage") == nil)
         let s = TmuxSessionInfo.parseList("spike\t1\t1\t1795763361\nmain\t3\t0\t1795000000\nbad line\n")
         #expect(s.map(\.name) == ["spike", "main"])
@@ -268,7 +268,8 @@ import Testing
 
     @Test func answersArriveInOrderWithOutputBetween() async throws {
         let log = Log()
-        let c = TmuxChannel(Invocation("/bin/sh", ["-c", Self.server]))
+        let p = TmuxProcess(Invocation("/bin/sh", ["-c", Self.server]))
+        let c = p.channel!
         c.onOutput = { pane, data in log.add("output %\(pane) \(String(decoding: data, as: UTF8.self).debugDescription)") }
         c.onEvent = { e in
             switch e {
@@ -279,8 +280,8 @@ import Testing
             }
         }
         let status: Int32 = try await withCheckedThrowingContinuation { cont in
-            c.onClosed = { status, _ in cont.resume(returning: status) }
-            do { try c.start() } catch { cont.resume(throwing: error); return }
+            p.onClosed = { status, _ in cont.resume(returning: status) }
+            do { try p.start() } catch { cont.resume(throwing: error); return }
             c.send("one") { r in log.add("one: \(r.ok) \(r.lines)") }
             c.send("keys")                                           // unanswered commands keep the order
             c.send(list: ["a", "b"]) { r in log.add("list: \(r.map(\.lines))") }
@@ -297,12 +298,12 @@ import Testing
     }
 
     @Test func aChannelThatCannotStartReportsWhy() async throws {
-        let c = TmuxChannel(Invocation("/bin/sh", ["-c", "echo 'tmux: command not found' >&2; exit 127"]))
+        let p = TmuxProcess(Invocation("/bin/sh", ["-c", "echo 'tmux: command not found' >&2; exit 127"]))
         let log = Log()
         let (status, err): (Int32, String) = try await withCheckedThrowingContinuation { cont in
-            c.onClosed = { status, err in cont.resume(returning: (status, err)) }
-            do { try c.start() } catch { cont.resume(throwing: error); return }
-            c.send("list-windows") { r in log.add("reply \(r.ok)") }
+            p.onClosed = { status, err in cont.resume(returning: (status, err)) }
+            do { try p.start() } catch { cont.resume(throwing: error); return }
+            p.channel.send("list-windows") { r in log.add("reply \(r.ok)") }
         }
         #expect(status == 127)
         #expect(err == "tmux: command not found")
@@ -311,10 +312,101 @@ import Testing
     }
 
     @Test func launchCommands() {
-        #expect(TmuxLaunch.command(session: "main") == "exec tmux -u -C new-session -A -s 'main'")
-        #expect(TmuxLaunch.command(session: "main", socket: "carterm-test") == "exec tmux -L carterm-test -u -C new-session -A -s 'main'")
+        #expect(TmuxLaunch.command(session: "main") == "tmux -u -CC new-session -A -s 'main'")
+        #expect(TmuxLaunch.command(session: "main", socket: "carterm-test") == "tmux -L carterm-test -u -CC new-session -A -s 'main'")
+        #expect(TmuxLaunch.entersControlMode("tmux -u -CC new-session -A -s 'main'"))
+        #expect(TmuxLaunch.entersControlMode("/usr/local/bin/tmux -CC attach"))
+        #expect(!TmuxLaunch.entersControlMode("tmux new -A -s main"))
+        #expect(!TmuxLaunch.entersControlMode("vim -CC"))
+        #expect(!TmuxLaunch.entersControlMode(nil))
         #expect(TmuxLaunch.listCommand().hasPrefix("tmux list-sessions -F '#{session_name}\t"))
         let local = TmuxLaunch.invocation(nil, controlPath: "/x", command: "exec tmux", localShell: "/bin/zsh")
         #expect(local == Invocation("/bin/zsh", ["-l", "-c", "exec tmux"]))
+    }
+}
+
+@Suite struct TmuxGatewayTests {
+    final class Log: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+        func add(_ s: String) { lock.withLock { items.append(s) } }
+        var all: [String] { lock.withLock { items } }
+    }
+
+    /// Feeds chunks; returns what the terminal got and what happened on the control side.
+    func run(_ chunks: [String]) -> (terminal: String, log: [String]) {
+        let log = Log()
+        let g = TmuxGateway { d in log.add("write \(String(decoding: d, as: UTF8.self).debugDescription)") }
+        g.onStart = { c in
+            log.add("start")
+            c.onOutput = { pane, d in log.add("output %\(pane) \(String(decoding: d, as: UTF8.self))") }
+            c.onEvent = { e in log.add("event \(e)") }
+            c.send("list-windows") { r in log.add("reply \(r.ok) \(r.lines)") }
+        }
+        g.onEnd = { _ in log.add("end") }
+        var term = Data()
+        for c in chunks {
+            let d = Data(c.utf8)
+            let t = d.withUnsafeBytes { g.tap($0) }
+            term.append(t ?? d)
+        }
+        return (String(decoding: term, as: UTF8.self), log.all)
+    }
+    let e = "\u{1B}"
+
+    @Test func ordinaryOutputIsNotCopied() {
+        let g = TmuxGateway { _ in }
+        for s in ["plain text\r\n", "\u{1B}[1mbold\u{1B}[0m \u{1B}Ptmux;x\u{1B}\\ \u{1B}P+q\u{1B}\\", ""] {
+            #expect(Data(s.utf8).withUnsafeBytes { g.tap($0) } == nil)
+        }
+    }
+
+    @Test func controlModeGoesToTheChannelAndBack() {
+        let r = run(["$ tmux -CC\r\n\(e)P1000p%begin 1 2 0\r\n%end 1 2 0\r\n%output %0 hi\r\n%begin 1 3 1\r\n@0\r\n%end 1 3 1\r\n%exit\r\n\(e)\\[detached]\r\n$ "])
+        #expect(r.terminal == "$ tmux -CC\r\n[detached]\r\n$ ")
+        #expect(r.log == ["start", "write \"list-windows\\n\"", "event block(ok: true, own: false, lines: [])", "output %0 hi",
+                          "reply true [\"@0\"]", "event exit(reason: nil)", "end"])
+    }
+
+    @Test func markersSplitAcrossChunks() {
+        let r = run(["a\(e)", "P10", "00", "p%output %1 x\r\n%exit\r\n\(e)", "\\b"])
+        #expect(r.terminal == "ab")
+        #expect(r.log.contains("output %1 x"))
+        #expect(r.log.last == "end")
+    }
+
+    @Test func aLookalikeIsLeftToTheTerminal() {
+        let r = run(["a\(e)", "P10", "01p", "b\(e)P1000", "qc\(e)"])
+        #expect(r.terminal == "a\(e)P1001pb\(e)P1000qc")      // the last ESC is still held
+        #expect(r.log.isEmpty)
+    }
+
+    @Test func aDeadTerminalEndsTheStream() {
+        let log = Log()
+        let g = TmuxGateway { _ in }
+        g.onStart = { c in c.send("list-windows") { r in log.add("reply \(r.ok)") } }
+        g.onEnd = { _ in log.add("end") }
+        _ = Data("\(e)P1000p%begin 1 2 0\r\n".utf8).withUnsafeBytes { g.tap($0) }
+        g.close()
+        g.close()
+        #expect(log.all == ["reply false", "end"])
+    }
+
+    @Test func aPaneShowsNothingUntilRebuiltAndDropsWhatACaptureCovers() {
+        let log = Log()
+        let s = TmuxPaneStream(policy: .tmux33) { d in log.add(String(decoding: d, as: UTF8.self)) }
+        s.output(Data("early".utf8))
+        s.restore(Data("[screen]".utf8))
+        s.output(Data("a\(e)[cb".utf8))
+        s.gate()
+        s.output(Data("during capture".utf8))
+        s.restore(Data("[again]".utf8))
+        s.output(Data("after".utf8))
+        #expect(log.all == ["[screen]", "ab", "[again]", "after"])
+        let router = TmuxPaneRouter()
+        router.set(s, for: 4)
+        router.output(pane: 4, Data("x".utf8))
+        router.output(pane: 5, Data("nobody shows this".utf8))
+        #expect(log.all.last == "x")
     }
 }

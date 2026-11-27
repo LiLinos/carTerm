@@ -223,15 +223,18 @@ public enum TmuxCommand {
 public struct TmuxWindowInfo: Equatable, Sendable {
     public var id: Int
     public var active: Bool
+    /// The window's active pane.
+    public var pane: Int
     public var layout: String
     public var name: String
 
-    public static let format = "#{window_id}\t#{window_active}\t#{window_layout}\t#{window_name}"
+    public static let format = "#{window_id}\t#{window_active}\t#{pane_id}\t#{window_layout}\t#{window_name}"
 
     public static func parse(_ line: String) -> TmuxWindowInfo? {
-        let p = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false)
-        guard p.count == 4, p[0].first == "@", let id = Int(p[0].dropFirst()) else { return nil }
-        return TmuxWindowInfo(id: id, active: p[1] == "1", layout: String(p[2]), name: String(p[3]))
+        let p = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false)
+        guard p.count == 5, p[0].first == "@", let id = Int(p[0].dropFirst()),
+              p[2].first == "%", let pane = Int(p[2].dropFirst()) else { return nil }
+        return TmuxWindowInfo(id: id, active: p[1] == "1", pane: pane, layout: String(p[3]), name: String(p[4]))
     }
 }
 

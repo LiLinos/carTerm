@@ -205,6 +205,22 @@ public final class TerminalSurface {
     public func searchPrevious() { surfaceView.bindingAction("navigate_search:previous") }
     public func endSearch() { surfaceView.bindingAction("end_search") }
 
+    /// Looks at the process's output before the terminal does (on the terminal's reader
+    /// thread) and returns the part that is the terminal's; nil leaves the chunk as it is.
+    public func tapOutput(_ tap: (@Sendable (UnsafeRawBufferPointer) -> Data?)?) { surfaceView.hostIO.setTap(tap) }
+
+    /// Writes to the terminal's process as if typed, from any thread.
+    public var processWriter: @Sendable (Data) -> Void {
+        let io = surfaceView.hostIO
+        return { io.writeToChild($0) }
+    }
+
+    /// The grid a terminal view of `size` (points) would have, and the size whose grid is
+    /// exactly `cols` x `rows`: cells plus libghostty's 2 pt padding on each side. nil until
+    /// the cell size is known.
+    public func grid(for size: NSSize) -> (cols: Int, rows: Int)? { surfaceView.grid(for: size) }
+    public func viewSize(cols: Int, rows: Int) -> NSSize? { surfaceView.viewSize(cols: cols, rows: rows) }
+
     /// Columns and rows of the grid libghostty last reported.
     public var gridSize: (cols: Int, rows: Int) { let z = surfaceView.hostIO.size; return (Int(z.cols), Int(z.rows)) }
 

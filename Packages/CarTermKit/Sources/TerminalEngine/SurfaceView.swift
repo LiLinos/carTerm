@@ -650,6 +650,31 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         return (Int(size.rows), CGFloat(size.cell_height_px) / scale, 2)
     }
 
+    /// libghostty's default `window-padding-x/y`, on each side (carTerm's config leaves it).
+    private static let padding: CGFloat = 2
+
+    /// The grid a view of `size` points would have: what fits between the paddings.
+    func grid(for size: NSSize) -> (cols: Int, rows: Int)? {
+        guard let surface else { return nil }
+        let m = ghostty_surface_size(surface)
+        guard m.cell_width_px > 0, m.cell_height_px > 0 else { return nil }
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let pad = 2 * (Self.padding * scale).rounded()
+        let w = (size.width * scale).rounded(.down) - pad, h = (size.height * scale).rounded(.down) - pad
+        return (max(1, Int(w / CGFloat(m.cell_width_px))), max(1, Int(h / CGFloat(m.cell_height_px))))
+    }
+
+    /// The view size whose grid is exactly `cols` x `rows` (one pixel to spare each way).
+    func viewSize(cols: Int, rows: Int) -> NSSize? {
+        guard let surface else { return nil }
+        let m = ghostty_surface_size(surface)
+        guard m.cell_width_px > 0, m.cell_height_px > 0 else { return nil }
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let pad = 2 * (Self.padding * scale).rounded()
+        return NSSize(width: (CGFloat(cols) * CGFloat(m.cell_width_px) + pad + 1) / scale,
+                      height: (CGFloat(rows) * CGFloat(m.cell_height_px) + pad + 1) / scale)
+    }
+
     #if DEBUG
     var cellWidthPixelsForTests: CGFloat { surface.map { CGFloat(ghostty_surface_size($0).cell_width_px) } ?? 0 }
 

@@ -13,7 +13,7 @@ M0–M4、M6 已完成并验收；M5 第二档功能已交付。宿主自管 IO�
 ## 架构约定
 
 - 只有 `TerminalEngine` 模块可以 `import GhosttyKit`，GhosttyKit 的类型不出现在它的公开接口里。
-- `ghostty_app_*`、`ghostty_surface_*` 只在主线程调用；唯一例外是 `ghostty_surface_write_buffer`，由每个终端自己的伪终端读线程调用（技术方案 §4.7）。`wakeup_cb` 只做一次到主队列的 `ghostty_app_tick` 投递；`action_cb` 里只拷贝参数并投递事件。
+- `ghostty_app_*`、`ghostty_surface_*` 只在主线程调用；唯一例外是 `ghostty_surface_write_buffer`，由每个终端自己的伪终端读线程调用（技术方案 §4.7）；tmux 窗格的终端没有伪终端，由网关标签的读线程写入（§15.3）。`wakeup_cb` 只做一次到主队列的 `ghostty_app_tick` 投递；`action_cb` 里只拷贝参数并投递事件。
 - SSH 一律通过 `/usr/bin/ssh` + ControlMaster。项目里不引入 libssh2、swift-nio-ssh 或任何加密库。
 - libghostty 依赖用精确版本固定，升级是一次单独的、带 IME 回归的改动。
 - 移植自 Ghostty 的代码保留 MIT 版权声明。

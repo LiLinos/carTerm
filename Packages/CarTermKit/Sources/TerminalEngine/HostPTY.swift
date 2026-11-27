@@ -205,6 +205,13 @@ final class HostIOBridge: @unchecked Sendable {
     /// libghostty's IO thread.
     var sink: (@Sendable (Data) -> Void)?
     var onResize: (@Sendable (_ cols: UInt16, _ rows: UInt16) -> Void)?
+    /// Sees each chunk of the child's output first and returns what is the terminal's (nil:
+    /// all of it). tmux's control stream is taken out here (§15.2). Reader thread.
+    private var tap: (@Sendable (UnsafeRawBufferPointer) -> Data?)?
+    func setTap(_ t: (@Sendable (UnsafeRawBufferPointer) -> Data?)?) { stateLock.withLock { tap = t } }
+
+    /// Types into the child (commands for tmux in control mode); nothing without a pty.
+    func writeToChild(_ data: Data) { stateLock.withLock { pty }?.write(data) }
 
     func attach(surface: UnsafeMutableRawPointer) { writeLock.withLock { self.surface = surface } }
     func attach(pty: HostPTY) { stateLock.withLock { self.pty = pty } }
@@ -239,6 +246,14 @@ final class HostIOBridge: @unchecked Sendable {
 
     /// Child → terminal, on the reader thread. Colouring happens before the write lock.
     func output(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
+        if let t = stateLock.withLock({ tap }), let own = t(bytes) {
+            if !own.isEmpty { own.withUnsafeBytes { deliver($0, write: write) } }
+            return
+        }
+        deliver(bytes, write: write)
+    }
+
+    private func deliver(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
         let coloured = transform?(bytes)
         writeLock.withLock {
             guard let s = surface else { return }
