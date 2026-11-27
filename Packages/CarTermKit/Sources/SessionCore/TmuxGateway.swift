@@ -1,11 +1,14 @@
 import Foundation
 
 /// Watches a terminal's output for `tmux -CC` (technical-design.md §15.2). tmux announces
-/// control mode with `ESC P 1000 p` and ends it with `ESC \`; in between everything is the
-/// control stream (no raw ESC occurs in it: pane output is escaped), which goes to a
-/// `TmuxChannel` instead of the terminal. Runs on the terminal's reader thread.
+/// control mode with `ESC P 1000 p` and ends it with `%exit` and `ESC \`; in between everything
+/// is the control stream, which goes to a `TmuxChannel` instead of the terminal. Pane output
+/// is escaped in it, but the answers to commands are not: a captured screen arrives with its
+/// escape sequences as they are, so an ESC alone ends nothing. Runs on the terminal's reader
+/// thread.
 public final class TmuxGateway: @unchecked Sendable {
     private static let marker: [UInt8] = [0x1B, 0x50, 0x31, 0x30, 0x30, 0x30, 0x70]      // ESC P 1000 p
+    private static let escape: [UInt8] = [0x1B]
 
     private let write: @Sendable (Data) -> Void
     /// `tap` runs on the reader thread, `close` wherever the terminal is torn down.
@@ -49,22 +52,33 @@ public final class TmuxGateway: @unchecked Sendable {
         let n = bytes.count
         while i < n {
             if let c = channel {
-                // Up to the next ESC is control stream.
+                // Everything is control stream, raw ESC included (a captured screen carries
+                // its colour sequences as they are). Only `ESC \` after tmux's %exit ends it.
                 if !held.isEmpty {
                     // An ESC ended the last chunk.
                     held = []
-                    if bytes[i] == 0x5C { i += 1; end(c); continue }
-                    // Not the end after all (should not happen): drop the ESC, go on.
+                    if bytes[i] == 0x5C, c.hasExited { i += 1; end(c); continue }
+                    Self.escape.withUnsafeBytes { c.receive($0) }
                     continue
                 }
-                let esc = Self.find(0x1B, in: bytes, from: i) ?? n
-                if esc > i { c.receive(UnsafeRawBufferPointer(rebasing: bytes[i..<esc])) }
-                i = esc
+                // Up to the next `ESC \` (or an ESC cut off by the end of the chunk).
+                var stop = n
+                var k = i
+                while let esc = Self.find(0x1B, in: bytes, from: k) {
+                    if esc + 1 == n || bytes[esc + 1] == 0x5C { stop = esc; break }
+                    k = esc + 1
+                }
+                if stop > i { c.receive(UnsafeRawBufferPointer(rebasing: bytes[i..<stop])) }
+                i = stop
                 if i < n {
-                    if i + 1 < n {
-                        if bytes[i + 1] == 0x5C { i += 2; end(c) } else { i += 1 }
-                    } else {
+                    if i + 1 == n {
                         held = [0x1B]; i += 1
+                    } else if c.hasExited {
+                        i += 2; end(c)
+                    } else {
+                        // `ESC \` inside a command's answer: data like the rest.
+                        c.receive(UnsafeRawBufferPointer(rebasing: bytes[i..<(i + 2)]))
+                        i += 2
                     }
                 }
             } else {

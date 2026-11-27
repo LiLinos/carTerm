@@ -3474,7 +3474,7 @@ extension MainWindowController {
         log("after cd /tmp: tab directory \(tab.currentDirectory ?? "-"), files panel \(filesForTests.currentDirForTests ?? "-")")
 
         // History for the reconnect below.
-        _ = tab.typeInTerminal("clear; seq 1 300; echo marker-before-loss")
+        _ = tab.typeInTerminal("clear; seq 1 300; printf '\\033[1m\\033[32mgreen-bold\\033[0m plain\\n'; echo marker-before-loss")
         _ = await wait("seq", 8) { screen(tab).contains("marker-before-loss") }
         await scene("attached")
 
@@ -3524,6 +3524,8 @@ extension MainWindowController {
         try? await Task.sleep(for: .seconds(1))
         log("after reconnect: state \(tm.state), tabs \(c.sessions.count), bars \(tm.allTabs.map { $0.barMessageForTests ?? "-" })")
         log("first tab's screen came back: \(screen(tab).suffix(4)), scrollback rows \(tab.scrollTotalForTests)")
+        // The rebuilt screen carries colour sequences: they must be colours, not text.
+        log("coloured line after the rebuild: \(screen(tab).filter { $0.contains("green-bold") }) (literal sequences: \(screen(tab).contains { $0.contains("[1m") || $0.contains("[32m") || $0.contains("[0m") }))")
         _ = tab.typeInTerminal("echo after-reconnect")
         _ = await wait("echo after reconnect", 8) { screen(tab).contains("after-reconnect") }
         log("typing after reconnect: \(screen(tab).suffix(2))")

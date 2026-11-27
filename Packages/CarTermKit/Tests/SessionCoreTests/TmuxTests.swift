@@ -375,6 +375,20 @@ import Testing
         #expect(r.log.last == "end")
     }
 
+    @Test func aCapturedScreenKeepsItsEscapeSequences() {
+        // capture-pane -e answers with raw ESC; `ESC \` (an OSC's end) may be in there too.
+        // Cut everywhere an ESC could be mistaken for the end.
+        let answer = "\(e)[1m\(e)[32muser@host\(e)[0m:\(e)]8;;http://x\(e)\\link\(e)]8;;\(e)\\$ "
+        let stream = "\(e)P1000p%begin 1 2 0\r\n%end 1 2 0\r\n%begin 1 3 1\r\n\(answer)\r\n%end 1 3 1\r\n%exit\r\n\(e)\\shell$ "
+        for cut in 1..<stream.utf8.count {
+            let bytes = Array(stream.utf8)
+            let r = run([String(decoding: bytes[..<cut], as: UTF8.self), String(decoding: bytes[cut...], as: UTF8.self)])
+            #expect(r.terminal == "shell$ ", "cut at \(cut)")
+            #expect(r.log.contains("reply true [\(answer.debugDescription)]"), "cut at \(cut)")
+            #expect(r.log.last == "end", "cut at \(cut)")
+        }
+    }
+
     @Test func aLookalikeIsLeftToTheTerminal() {
         let r = run(["a\(e)", "P10", "01p", "b\(e)P1000", "qc\(e)"])
         #expect(r.terminal == "a\(e)P1001pb\(e)P1000qc")      // the last ESC is still held

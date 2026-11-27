@@ -73,6 +73,8 @@ public final class TmuxChannel: @unchecked Sendable {
     private var closed = false
     /// Only the reader thread touches it.
     private var parser = TmuxLineParser()
+    /// tmux said `%exit`: the control stream ends with the `ESC \` that follows. Reader thread.
+    public private(set) var hasExited = false
 
     /// A pane's output. Reader thread.
     public var onOutput: (@Sendable (Int, Data) -> Void)?
@@ -120,6 +122,7 @@ public final class TmuxChannel: @unchecked Sendable {
             }
             if let (h, got) = done { h?(got) }
         default:
+            if case .exit = e { hasExited = true }
             onEvent?(e)
         }
     }
