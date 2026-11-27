@@ -63,6 +63,8 @@ final class CenterViewController: NSViewController {
     var onExitZoom: (() -> Void)?
     /// Dock shown/hidden or zoom changed: the window refreshes its layout buttons.
     var onLayoutChanged: (() -> Void)?
+    /// A tab's ⌘-click found a path (§13 ⌘ 点击路径): (path, directory, binary, line).
+    var onOpenPath: ((String, Bool, Bool, Int?) -> Void)?
 
     /// What the user chose for the dock, regardless of a zoom.
     var dockPreferredHidden: Bool { UserDefaults.standard.bool(forKey: "bottomDockHidden") }
@@ -325,6 +327,7 @@ final class CenterViewController: NSViewController {
         }
         s.onEqualizeSplits = { [weak self] in self?.tree.equalize() }
         s.onFocused = { [weak self] in self?.sessionFocused(id) }
+        s.onOpenPath = { [weak self] p, dir, bin, line in self?.onOpenPath?(p, dir, bin, line) }
         return s
     }
 

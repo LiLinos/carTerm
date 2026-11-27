@@ -47,10 +47,11 @@ import Testing
     }
 
     @discardableResult
-    func run(_ e: Env, shell: String, editor: String?, path: String, readOnly: Bool = false, conveniences: Bool = true) throws -> Int32 {
+    func run(_ e: Env, shell: String, editor: String?, path: String, readOnly: Bool = false, conveniences: Bool = true,
+             line: Int? = nil) throws -> Int32 {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: shell)
-        p.arguments = ["-c", RemoteEditor.command(for: path, conveniences: conveniences, readOnly: readOnly)]
+        p.arguments = ["-c", RemoteEditor.command(for: path, conveniences: conveniences, readOnly: readOnly, line: line)]
         var env = ["HOME": e.home.path, "PATH": e.bin.path + ":/usr/bin:/bin", "SHELL": shell,
                    "OUT": e.out.path, "TMPDIR": e.tmp.path, "TERM": "xterm-256color"]
         if let editor { env["EDITOR"] = editor }
@@ -160,6 +161,24 @@ import Testing
         try run(e, shell: "/bin/zsh", editor: "nano", path: "/x")
         #expect(!fm.fileExists(atPath: stale.path))
         #expect(fm.fileExists(atPath: fresh.path) && fm.fileExists(atPath: other.path))
+    }
+
+    /// ⌘-click on `file:42` (§13 ⌘ 点击路径): editors that know `+N` start on that line.
+    @Test func aLineGoesToEditorsThatTakeIt() throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        try run(e, shell: "/bin/zsh", editor: "vim", path: "/x", line: 42)
+        #expect(lines(e.out.appendingPathComponent("vim.args")) == ["--cmd", RemoteEditor.vimSettings, "+42", "--", "/x"])
+        try run(e, shell: "/bin/bash", editor: "vim", path: "/y", conveniences: false, line: 7)
+        #expect(lines(e.out.appendingPathComponent("vim.args")) == ["+7", "/y"])
+        try run(e, shell: "/bin/bash", editor: "nano", path: "/z", line: 3)
+        #expect(lines(e.out.appendingPathComponent("nano.args")).dropFirst() == ["+3", "--", "/z"])
+        try run(e, shell: "/bin/zsh", editor: "vi", path: "/w", line: 9)
+        #expect(lines(e.out.appendingPathComponent("vi.args")) == ["+9", "/w"])
+        // Another editor: no guess at its syntax.
+        try FileManager.default.copyItem(at: e.bin.appendingPathComponent("vi"), to: e.bin.appendingPathComponent("hx"))
+        try run(e, shell: "/bin/zsh", editor: "hx", path: "/v", line: 5)
+        #expect(lines(e.out.appendingPathComponent("vi.args")) == ["/v"])
     }
 
     @Test func conveniencesOffIsThePlainCommand() {

@@ -203,7 +203,14 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         super.updateTrackingAreas()
     }
 
+    /// ⌘ held when the left button went down: where and when (technical-design.md §13 ⌘ 点击路径).
+    private var commandDown: (point: NSPoint, time: TimeInterval)?
+    /// When libghostty last opened a link here (its own ⌘-click handling).
+    var linkOpenedAt: TimeInterval = 0
+
     override func mouseDown(with event: NSEvent) {
+        commandDown = event.modifierFlags.contains(.command) && event.clickCount == 1
+            ? (convert(event.locationInWindow, from: nil), event.timestamp) : nil
         guard let surface else { return }
         ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, Self.mods(event.modifierFlags))
     }
@@ -213,6 +220,37 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         guard let surface else { return }
         ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, Self.mods(event.modifierFlags))
         ghostty_surface_mouse_pressure(surface, 0, 0)
+        // A ⌘-click (not a drag) that the program does not take: after libghostty had its
+        // chance to open a link of its own, look at the text under it.
+        if let down = commandDown, event.modifierFlags.contains(.command), !ghostty_surface_mouse_captured(surface) {
+            let p = convert(event.locationInWindow, from: nil)
+            if hypot(p.x - down.point.x, p.y - down.point.y) < 4 {
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.commandClicked(at: p, since: down.time) }
+                }
+            }
+        }
+        commandDown = nil
+    }
+
+    func commandClicked(at p: NSPoint, since time: TimeInterval) {
+        guard linkOpenedAt < time, let (row, column) = cell(at: p), let text = viewportRow(row) else { return }
+        emit?(.commandClicked(row: text, column: column))
+    }
+
+    /// Row and column (cells, 0-based) under a point in this view; libghostty's default
+    /// padding is 2 pt on the left and top.
+    func cell(at p: NSPoint) -> (row: Int, column: Int)? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let cw = CGFloat(size.cell_width_px) / scale, ch = CGFloat(size.cell_height_px) / scale
+        guard cw > 0, ch > 0 else { return nil }
+        let x = p.x - 2, y = frame.height - p.y - 2
+        guard x >= 0, y >= 0 else { return nil }
+        let column = Int(x / cw), row = Int(y / ch)
+        guard column < Int(size.columns), row < Int(size.rows) else { return nil }
+        return (row, column)
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -610,6 +648,8 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     #if DEBUG
+    var cellWidthPixelsForTests: CGFloat { surface.map { CGFloat(ghostty_surface_size($0).cell_width_px) } ?? 0 }
+
     /// The visible screen as text (self-tests only).
     func visibleText() -> String? {
         guard let surface else { return nil }

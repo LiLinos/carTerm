@@ -46,6 +46,9 @@ final class SessionViewController: NSViewController {
     var onFocused: (() -> Void)?
     /// The folder mark was clicked: make the files panel follow this pane.
     var onFollowTapped: (() -> Void)?
+    /// ⌘-click found this path on the tab's host (§13 ⌘ 点击路径): (path, is a directory,
+    /// is binary, line to open at).
+    var onOpenPath: ((String, Bool, Bool, Int?) -> Void)?
 
     private(set) var terminalTitle: String?
     private(set) var connectionState: ConnectionState = .idle
@@ -505,6 +508,52 @@ final class SessionViewController: NSViewController {
                                           body: body, session: id)
     }
 
+    // MARK: ⌘-click (§13 ⌘ 点击路径)
+
+    private func open(_ link: TerminalLink?, raw: String? = nil) {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTest") != nil, case .url(let s)? = link {
+            appLog.info("SELFTEST open url (not opened): \(s, privacy: .public)"); return
+        }
+        #endif
+        switch link {
+        case .url(let s)?:
+            if let u = URL(string: s) { NSWorkspace.shared.open(u) }
+        case .path(let candidates, let line, _)?:
+            Task { await openPath(candidates, line: line) }
+        case nil:
+            if let raw, let u = URL(string: raw), u.scheme != nil { NSWorkspace.shared.open(u) }
+        }
+    }
+
+    /// The first reading of the path that exists on this tab's host, relative to the shell's
+    /// directory now.
+    private func openPath(_ candidates: [String], line: Int?) async {
+        let backend: FileBackend
+        if isLocal { backend = LocalBackend() }
+        else {
+            guard let t = target, isConnected == true else { return }
+            backend = RemoteBackend(service: AppContext.shared.registry.sftp(for: t), controlPath: AppContext.shared.controlPath)
+        }
+        var base = editingFile.map(RemotePath.parent) ?? currentDirectory
+        // A remote shell may have moved since the last report: ask (one command over the master).
+        if !isLocal, editingFile == nil, candidates.contains(where: { !$0.hasPrefix("/") && !$0.hasPrefix("~") }),
+           let t = target, let r = await DirectoryProbe.probe(target: t, controlPath: AppContext.shared.controlPath, marker: sessionMarker) {
+            base = r.path
+        }
+        for c in candidates {
+            guard let p = TerminalLink.resolve(c, base: base, home: backend.home), let a = try? await backend.stat(p) else { continue }
+            var binary = false
+            if !a.isDirectory, line == nil, let head = try? await backend.readPrefix(p, length: FileSniff.prefixLength) {
+                binary = FileSniff.isBinary(head)
+            }
+            appLog.info("cmd-click \(self.displayName, privacy: .public): \(p, privacy: .public)\(line.map { ":\($0)" } ?? "", privacy: .public)")
+            onOpenPath?(p, a.isDirectory, binary, line)
+            return
+        }
+        appLog.info("cmd-click \(self.displayName, privacy: .public): nothing at \(candidates.joined(separator: " | "), privacy: .public) (from \(base ?? "?", privacy: .public))")
+    }
+
     // MARK: Terminal events
 
     private func handle(_ event: TerminalEvent) {
@@ -559,6 +608,10 @@ final class SessionViewController: NSViewController {
             if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
                 NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: id)
             }
+        case .openLink(let s):
+            open(TerminalLink.parse(s), raw: s)
+        case .commandClicked(let row, let column):
+            open(TerminalLink.at(column: column, in: row))
         case .closeRequested, .closeTabRequested:
             onCloseTab?()
         case .closeWindowRequested:

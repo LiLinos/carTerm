@@ -174,6 +174,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         center.setLayoutTarget(self)
         files.zoomTarget = self
         center.onLayoutChanged = { [weak self] in self?.updateLayoutIndicators() }
+        center.onOpenPath = { [weak self] p, dir, bin, line in self?.openClicked(p, isDirectory: dir, binary: bin, line: line) }
         updateLayoutIndicators()
 
         applyPalette()
@@ -379,7 +380,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Opens a remote file in the user's editor in a new tab on the same host.
     /// The file is on the files panel's host: the followed pane's.
-    private func edit(_ path: String) {
+    /// ⌘-click on a path (§13 ⌘ 点击路径): text in the editor (at the line), a folder or a
+    /// binary file in the files panel.
+    private func openClicked(_ path: String, isDirectory: Bool, binary: Bool, line: Int?) {
+        guard isDirectory || binary else { edit(path, line: line); return }
+        if files.view.isHidden { toggleFilesPanel(nil) }
+        Task { await files.reveal(path, isDirectory: isDirectory) }
+    }
+
+    private func edit(_ path: String, line: Int? = nil) {
         guard let active = center.followed else { return }
         // Already open for editing on this host: go there rather than open it twice (§6.4).
         if let open = center.sessions.first(where: {
@@ -392,9 +401,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let title = "✎ " + (path as NSString).lastPathComponent
         if let t = active.target {
             center.openTab(t, remoteCommand: RemoteEditor.command(for: path,
-                           conveniences: AppContext.shared.settings.preferences.editorConveniences), title: title, editing: path)
+                           conveniences: AppContext.shared.settings.preferences.editorConveniences, line: line), title: title, editing: path)
         } else {
-            center.openTab(nil, remoteCommand: RemoteEditor.localCommand(for: path), title: title, editing: path)
+            center.openTab(nil, remoteCommand: RemoteEditor.localCommand(for: path, line: line), title: title, editing: path)
         }
         // The panel follows the new tab to the file's directory; show which file it is.
         if files.followTerminal { Task { await files.reveal(path, isDirectory: false) } }

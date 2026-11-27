@@ -20,6 +20,11 @@ public enum TerminalEvent: Sendable, Equatable {
     case secureInput(Bool?)
     /// OSC 133 D from the shell integration: exit status (nil if not reported) and runtime.
     case commandFinished(exitCode: Int?, seconds: Double)
+    /// ⌘-click on a link libghostty found itself (a URL, or a path it recognises).
+    case openLink(String)
+    /// ⌘-click elsewhere (technical-design.md §13 ⌘ 点击路径): the clicked row's text and
+    /// the cell clicked in it (wide characters take two cells).
+    case commandClicked(row: String, column: Int)
     /// A binding asked to show this terminal's search (⌘F, or ⌘E with the selection as
     /// `needle`). technical-design.md §4.6.
     case searchStarted(needle: String?)
@@ -189,6 +194,13 @@ public final class TerminalSurface {
     #if DEBUG
     /// The visible screen as text (debug self-tests).
     public var visibleTextForTests: String? { surfaceView.visibleText() }
+    /// The middle of a cell, in the terminal view's coordinates (the inverse of SurfaceView.cell(at:)).
+    public func pointForTests(row: Int, column: Int) -> NSPoint {
+        let m = surfaceView.rowMetrics
+        let scale = surfaceView.window?.backingScaleFactor ?? 2
+        let cw = surfaceView.cellWidthPixelsForTests / scale
+        return NSPoint(x: 2 + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - 2 - (CGFloat(row) + 0.5) * m.cellHeight)
+    }
     /// Columns x rows the pty was last given.
     public var gridSizeForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
     #endif

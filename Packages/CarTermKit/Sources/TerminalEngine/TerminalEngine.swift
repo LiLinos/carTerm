@@ -270,7 +270,10 @@ public final class TerminalEngine {
         case GHOSTTY_ACTION_OPEN_URL:
             let u = a.open_url
             let str = String(decoding: UnsafeRawBufferPointer(start: u.url, count: Int(u.len)), as: UTF8.self)
-            if let url = URL(string: str) { NSWorkspace.shared.open(url) }
+            view?.linkOpenedAt = ProcessInfo.processInfo.systemUptime
+            // The owner knows the host: a path means a file there, not on this Mac.
+            if emit(.openLink(str)) { return true }
+            if let url = URL(string: str), url.scheme != nil { NSWorkspace.shared.open(url) }
             return true
 
         case GHOSTTY_ACTION_SECURE_INPUT:

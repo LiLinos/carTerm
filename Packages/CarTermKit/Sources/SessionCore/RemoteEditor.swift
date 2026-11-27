@@ -7,14 +7,20 @@ public enum RemoteEditor {
     /// `$VISUAL`/`$EDITOR` from ~/.profile or ~/.bashrc apply, falling back to vim; the path
     /// is passed as an argument, never spliced into shell code.
     /// `readOnly`: vim/neovim get `-R`, nano `-v` (showing a file, technical-design.md §14.2).
-    public static func command(for path: String, conveniences: Bool = true, readOnly: Bool = false) -> String {
-        guard conveniences || readOnly else { return "exec " + localCommand(for: path) }
+    /// `line`: editors that take `+N` start there (⌘-click on `file:42`, §13 ⌘ 点击路径).
+    public static func command(for path: String, conveniences: Bool = true, readOnly: Bool = false, line: Int? = nil) -> String {
+        guard conveniences || readOnly else { return "exec " + localCommand(for: path, line: line) }
         // The login shell (zsh or bash) supplies $VISUAL/$EDITOR; /bin/sh then runs a POSIX
         // script, so editor commands with arguments split the same everywhere.
-        let inner = "exec /bin/sh -c " + SSHCommandLine.shellQuote(editorScript) + #" carterm "$1" "$2" "$3""#
+        let inner = "exec /bin/sh -c " + SSHCommandLine.shellQuote(editorScript) + #" carterm "$1" "$2" "$3" "$4""#
         return #"exec "${SHELL:-/bin/sh}" -lic "# + SSHCommandLine.shellQuote(inner) + " carterm "
             + SSHCommandLine.shellQuote(path) + (readOnly ? " ro" : " rw") + (conveniences ? " extras" : " plain")
+            + " \(max(0, line ?? 0))"
     }
+
+    /// Editors known to take `+LINE` before the file.
+    static let lineEditors = "vi|vim|nvim|view|nano|rnano|pico|emacs|micro|kak|mg|ne|jed|joe"
+
 
     /// vim/neovim options passed with `--cmd`: they run before the user's vimrc, so anything
     /// the vimrc sets wins. `silent!` keeps vim.tiny quiet about features it lacks.
@@ -35,6 +41,7 @@ public enum RemoteEditor {
         f=$1
         ro=$2
         extras=${3:-extras}
+        line=${4:-0}
         # Start in the file's directory: the files panel follows this tab (§6.4), and vim's
         # relative paths then mean what the user expects.
         case $f in /*) cd -- "${f%/*}/" >/dev/null 2>&1 ;; esac
@@ -49,6 +56,10 @@ public enum RemoteEditor {
         # EDITOR="vim -p".
         if [ -x "$ed" ]; then set -- "$ed"; else set -- $ed; fi
         bin=$1; shift
+        case $line in ''|*[!0-9]*) line=0 ;; esac
+        if [ "$line" -gt 0 ]; then
+          case ${bin##*/} in \(lineEditors)) set -- "$@" "+$line" ;; esac
+        fi
         case ${bin##*/} in
           nano|rnano)
             [ "$ro" = ro ] && set -- -v "$@"
@@ -94,9 +105,14 @@ public enum RemoteEditor {
 
     /// Same, for a local tab. libghostty already wraps commands in `exec -l`, so this one
     /// must not start with `exec` (S1 finding).
-    public static func localCommand(for path: String) -> String {
-        #""${SHELL:-/bin/sh}" -lic 'case $1 in /*) cd -- "${1%/*}/" >/dev/null 2>&1 ;; esac; exec "${VISUAL:-${EDITOR:-vim}}" "$1"' carterm "#
-            + SSHCommandLine.shellQuote(path)
+    public static func localCommand(for path: String, line: Int? = nil) -> String {
+        guard let line, line > 0 else {
+            return #""${SHELL:-/bin/sh}" -lic 'case $1 in /*) cd -- "${1%/*}/" >/dev/null 2>&1 ;; esac; exec "${VISUAL:-${EDITOR:-vim}}" "$1"' carterm "#
+                + SSHCommandLine.shellQuote(path)
+        }
+        let script = #"case $1 in /*) cd -- "${1%/*}/" >/dev/null 2>&1 ;; esac; e="${VISUAL:-${EDITOR:-vim}}"; b=${e%% *}; "#
+            + #"case ${b##*/} in "# + lineEditors + #") exec "$e" "+$2" "$1" ;; esac; exec "$e" "$1""#
+        return #""${SHELL:-/bin/sh}" -lic "# + SSHCommandLine.shellQuote(script) + " carterm " + SSHCommandLine.shellQuote(path) + " \(line)"
     }
 
     /// `mv` on the server, for moves SFTP rename cannot do (across filesystems, e.g. into a

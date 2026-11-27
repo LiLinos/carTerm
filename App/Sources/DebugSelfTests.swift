@@ -3128,4 +3128,61 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest cmdclick -demo YES -demoHome <dir>`: ⌘-click on paths and URLs in terminal
+    /// output (§13 ⌘ 点击路径), with mouse events sent through the window. Never activates
+    /// the app; URLs are logged, not opened. Quits after.
+    func selfTestCommandClick() async {
+        func log(_ s: String) { appLog.info("SELFTEST cmdclick: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let home = DemoMode.home, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        let fm = FileManager.default
+        let proj = home + "/proj"
+        try? fm.createDirectory(atPath: proj + "/src", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: proj + "/docs", withIntermediateDirectories: true)
+        try? (1...60).map { "line \($0)" }.joined(separator: "\n").write(toFile: proj + "/src/main.c", atomically: true, encoding: .utf8)
+        try? Data([0, 1, 2, 0xff, 0, 7]).write(to: URL(fileURLWithPath: proj + "/img.bin"))
+        centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2.5))
+        guard let a = centerForTests.followed, let surface = a.surfaceForTests else { NSApp.terminate(nil); return }
+        _ = a.typeInTerminal("cd ~/proj && clear && printf 'src/main.c:42:5: error: x\\n  see docs here\\n错误：img.bin 不对\\nhttps://example.com/x?a=1\\n'", pressReturn: true)
+        try? await Task.sleep(for: .seconds(1.5))
+        func find(_ needle: String) -> (row: Int, column: Int)? {
+            for y in 0..<surface.rowMetrics.rows {
+                let text = surface.visibleRow(y)
+                guard let r = text.range(of: needle), !text.contains("printf") else { continue }
+                return (y, text[..<r.lowerBound].reduce(0) { $0 + ($1.unicodeScalars.first!.value >= 0x2E80 ? 2 : 1) })
+            }
+            return nil
+        }
+        func click(_ needle: String, offset: Int = 1) async {
+            guard let (row, col) = find(needle) else { log("\(needle): not on screen"); return }
+            let p = surface.view.convert(surface.pointForTests(row: row, column: col + offset), to: nil)
+            let t = ProcessInfo.processInfo.systemUptime
+            for (type, dt) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseUp, 0.05)] {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: .command, timestamp: t + dt,
+                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    w.sendEvent(e)
+                }
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        let tabs = centerForTests.sessions.count
+        await click("main.c")
+        let editor = centerForTests.sessions.last
+        log("main.c:42 -> tabs \(tabs) -> \(centerForTests.sessions.count), editing=\(editor?.editingFile ?? "-") command ends with 42: \(editor?.remoteCommandOverride?.hasSuffix(" 42") == true)")
+        if let editor, editor !== a { centerForTests.closeTab(editor.id) }
+        centerForTests.select(a.id)
+        try? await Task.sleep(for: .seconds(1))
+        await click("docs")
+        log("docs -> files panel shown=\(!filesForTests.view.isHidden) dir=\(filesForTests.currentDirForTests ?? "-")")
+        await click("img.bin")
+        log("img.bin -> dir=\(filesForTests.currentDirForTests ?? "-") selected=\(filesForTests.selectedPathsForTests)")
+        await click("example")
+        await click("error")                                   // not a path: nothing
+        log("tabs at the end: \(centerForTests.sessions.count)")
+        NSApp.terminate(nil)
+    }
+}
+
 #endif
