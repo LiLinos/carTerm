@@ -129,6 +129,21 @@ public enum SSHCommandLine {
         ] + target.destination + ["sftp"]
     }
 
+    /// rsync's remote shell (§6.3 rsync): ssh up to and including the destination; rsync's
+    /// own words follow. The same connection as the SFTP transfer channel.
+    public static func rsyncShellArguments(_ target: SSHTarget, controlPath: String, separate: Bool) -> [String] {
+        if separate {
+            return ["-o", "ControlMaster=auto"] + controlPathOption(transferControlPath(from: controlPath)) + [
+                "-o", "ControlPersist=120", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+                "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-T",
+            ] + target.destination
+        }
+        return ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
+            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false", "-T",
+        ] + target.destination
+    }
+
     /// Runs a non-interactive remote command through the master only (same guards as SFTP).
     public static func execArguments(_ target: SSHTarget, controlPath: String, command: String) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [

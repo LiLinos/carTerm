@@ -1,14 +1,15 @@
 #!/bin/sh
-# End-to-end check of connection proxies (technical-design.md §5.10): real ssh, shells and
-# nc through HTTP / SOCKS5 / SOCKS4 proxies and jump hosts. Starts a throwaway sshd bound to
-# 127.0.0.1 and a small Python proxy, both in a temporary folder with their own keys and
-# known_hosts (nothing under ~/.ssh is read or written), runs ProxyEndToEndTests, stops both.
+# End-to-end checks over real ssh (nothing under ~/.ssh is read or written): connection
+# proxies and jump hosts (technical-design.md §5.10, ProxyEndToEndTests) and rsync transfers
+# (§6.3 rsync, RsyncEndToEndTests). Starts a throwaway sshd bound to 127.0.0.1 and a small
+# Python proxy, both in a temporary folder with their own keys and known_hosts, runs the
+# tests, stops both.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 for port in 22422 23128 21080 21081; do
   if nc -z 127.0.0.1 $port 2>/dev/null; then echo "port $port is in use" >&2; exit 1; fi
 done
-work=$(mktemp -d /tmp/carterm-proxy-e2e.XXXXXX)
+work=$(mktemp -d /tmp/carterm-ssh-e2e.XXXXXX)
 cleanup() {
   [ -f "$work/sshd.pid" ] && kill "$(cat "$work/sshd.pid")" 2>/dev/null || true
   [ -n "${proxy_pid:-}" ] && kill "$proxy_pid" 2>/dev/null || true
@@ -97,4 +98,4 @@ PY
 proxy_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do nc -z 127.0.0.1 22422 && nc -z 127.0.0.1 21081 && break; sleep 0.3; done
 cd "$root/Packages/CarTermKit"
-CARTERM_PROXY_E2E=$work xcrun swift test --no-parallel --filter ProxyEndToEndTests
+CARTERM_PROXY_E2E=$work CARTERM_RSYNC_E2E=$work xcrun swift test --no-parallel --filter 'ProxyEndToEndTests|RsyncEndToEndTests'

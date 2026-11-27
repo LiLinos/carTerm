@@ -31,6 +31,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     /// measurement on the author's link: download 67 vs 61 MiB/s, but keystroke echo during
     /// download 21 vs 11 ms — the link, not the shared TCP, is the bottleneck. Off by default.
     public var separateTransferConnection: Bool = false
+    /// Transfers go through rsync when the server has it, else SFTP (§6.3 rsync).
+    public var useRsync: Bool = true
     /// Open a local shell tab when a window opens (author: a terminal should work locally
     /// out of the box).
     public var openLocalOnLaunch: Bool = true
@@ -71,6 +73,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         rightClickPaste = try c.decodeIfPresent(Bool.self, forKey: .rightClickPaste) ?? d.rightClickPaste
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
         separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
+        useRsync = try c.decodeIfPresent(Bool.self, forKey: .useRsync) ?? d.useRsync
         openLocalOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .openLocalOnLaunch) ?? d.openLocalOnLaunch
         pasteProtection = try c.decodeIfPresent(String.self, forKey: .pasteProtection) ?? d.pasteProtection
         showServerLoad = try c.decodeIfPresent(Bool.self, forKey: .showServerLoad) ?? d.showServerLoad

@@ -39,10 +39,42 @@ public final class SFTPService {
     private var generation = 0
     /// The container has no `sftp-server`: go straight to the bridge (§5.11).
     public private(set) var containerWithoutServer = false
+    /// Transfers go through rsync when the server has it (preference, §6.3 rsync).
+    public var useRsync = true
+    /// Whether this connection's server has a working rsync; nil until probed.
+    private var rsyncAvailable: Bool?
+    private var rsyncProbe: Task<Bool, Never>?
 
     public init(target: SSHTarget, controlPath: String) {
         self.target = target
         self.controlPath = controlPath
+        queue.rsyncRoute = { [weak self] in await self?.rsyncRoute() }
+    }
+
+    /// rsync for this host's transfers, or nil for SFTP (§6.3 rsync): not containers, only
+    /// when the preference is on, this Mac has rsync and the server does (probed once per
+    /// connection with `command -v rsync`).
+    func rsyncRoute() async -> RsyncRoute? {
+        guard useRsync, !target.isContainer, state == .ready,
+              FileManager.default.isExecutableFile(atPath: Rsync.path) else { return nil }
+        if rsyncAvailable == nil {
+            let probe = rsyncProbe ?? Task { [target, controlPath] in
+                let r = await ProcessSSHRunner().run(SSHCommandLine.exec(target, controlPath: controlPath,
+                                                                       command: "command -v rsync >/dev/null 2>&1 && echo yes"))
+                return r.status == 0 && r.stdout.contains("yes")
+            }
+            rsyncProbe = probe
+            let gen = generation
+            let found = await probe.value
+            rsyncProbe = nil
+            guard gen == generation else { return nil }
+            rsyncAvailable = found
+            SFTPChannel.logger.info("rsync on \(self.target.value, privacy: .public): \(found ? "yes" : "no", privacy: .public)")
+        }
+        guard rsyncAvailable == true else { return nil }
+        let separate = separateTransferConnection && transferFallbackReason == nil
+        let ssh = [SSHCommandLine.sshPath] + SSHCommandLine.rsyncShellArguments(target, controlPath: controlPath, separate: separate)
+        return RsyncRoute(ssh: ssh) { [weak self] in self?.rsyncAvailable = false }
     }
 
     @discardableResult
@@ -84,9 +116,12 @@ public final class SFTPService {
     public func disconnect(reason: String) {
         generation += 1
         browse?.close(); browse = nil
+        // Running transfers fail with "connection lost" rather than being cancelled: their
+        // partial files stay and they go on when the host is back (§6.3 断点续传). Queued
+        // ones fail the same way when they start.
         transfer?.close(); transfer = nil
         transferConnecting?.cancel(); transferConnecting = nil
-        queue.cancelAll()
+        rsyncAvailable = nil
         state = .unavailable(reason)
     }
 

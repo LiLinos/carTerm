@@ -3,7 +3,7 @@ import Testing
 @testable import SSHControl
 
 /// Real ssh, shell and nc through real proxies (technical-design.md §5.10). Needs the
-/// throwaway sshd and proxies that Scripts/dev/proxy-e2e.sh starts; skipped otherwise.
+/// throwaway sshd and proxies that Scripts/dev/ssh-e2e.sh starts; skipped otherwise.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["CARTERM_PROXY_E2E"] != nil))
 struct ProxyEndToEndTests {
     let env = ProcessInfo.processInfo.environment

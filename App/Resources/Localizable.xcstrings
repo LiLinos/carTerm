@@ -6319,6 +6319,22 @@
         }
       }
     },
+    "服务器有 rsync 时用 rsync 传输（只传有变化的部分）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use rsync when the server has it (sends only what changed)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器有 rsync 时用 rsync 传输（只传有变化的部分）"
+          }
+        }
+      }
+    },
     "服务器端口 → 本机的地址（-R）" : {
       "localizations" : {
         "en" : {
@@ -6923,6 +6939,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "没变的文件跳过，变了的只传差异，中断后接着传。服务器上没有 rsync 时自动改用 SFTP；容器总是用 SFTP。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unchanged files are skipped, changed ones send only the difference, and interrupted transfers go on. Without rsync on the server carTerm uses SFTP; containers always use SFTP."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没变的文件跳过，变了的只传差异，中断后接着传。服务器上没有 rsync 时自动改用 SFTP；容器总是用 SFTP。"
           }
         }
       }

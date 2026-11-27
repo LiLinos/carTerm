@@ -123,6 +123,8 @@ public final class TransferQueue {
     public var windowOverride: Int?
 
     private let client: () async throws -> SFTPClient
+    /// When a job may go through rsync (§6.3 rsync); nil or a nil route: SFTP.
+    public var rsyncRoute: (@MainActor () async -> RsyncRoute?)?
     private var running: TransferJob?
     private var timer: Timer?
 
@@ -239,6 +241,29 @@ public final class TransferQueue {
             job.state = .running
             changed()
 
+            if let route = await rsyncRoute?(), let root = plan.items.first {
+                let local = job.direction == .upload ? job.source : root.localURL.path
+                let remote = job.direction == .upload ? root.remotePath : job.source
+                let outcome = try await runRsync(job, route, local: local, remote: remote, isDirectory: root.kind == .directory)
+                switch outcome {
+                case .done:
+                    job.state = .done
+                    changed()
+                    return
+                case .cancelled:
+                    throw CancellationError()
+                case .interrupted(let why):
+                    job.interrupted = true
+                    throw SFTPError.connectionLost(why)
+                case .failed(let why):
+                    throw RsyncError(message: why)
+                case .unusable(let why):
+                    // Not this server: SFTP from here on (and for its later jobs).
+                    SFTPChannel.logger.info("rsync unusable, using SFTP: \(why, privacy: .public)")
+                    route.unusable()
+                }
+            }
+
             for item in plan.items where item.kind == .directory {
                 try Task.checkCancellation()
                 switch job.direction {
@@ -307,6 +332,50 @@ public final class TransferQueue {
             job.state = Task.isCancelled ? .cancelled : .failed(String(describing: error))
         }
         changed()
+    }
+
+    /// One rsync for the whole job (§6.3 rsync). Totals come from the SFTP plan; files rsync
+    /// skips as unchanged count as done (carried) at the end.
+    private func runRsync(_ job: TransferJob, _ route: RsyncRoute, local: String, remote: String,
+                          isDirectory: Bool) async throws -> Rsync.Outcome {
+        let fm = FileManager.default
+        let script = fm.temporaryDirectory.appendingPathComponent("carterm-rsh-\(UUID().uuidString)")
+        try Rsync.shellScript(ssh: route.ssh).write(to: script, atomically: true, encoding: .utf8)
+        chmod(script.path, 0o700)
+        defer { try? fm.removeItem(at: script) }
+        let direction: Rsync.Direction = job.direction == .upload ? .upload : .download
+        let run = RsyncRun(counter: job.counter)
+        let status = try await run.run(route.executable, route.extraArguments
+                                       + Rsync.arguments(direction, local: local, remote: remote, isDirectory: isDirectory, rsh: script.path))
+        let outcome = Rsync.outcome(status: status, stderr: run.stderrText, cancelled: Task.isCancelled, sawData: run.sawData)
+        switch outcome {
+        case .done:
+            let c = job.counter
+            if job.totalBytes > c.bytes { c.carry(bytes: job.totalBytes - c.bytes) }
+            while c.files < job.totalFiles { c.fileDone() }
+        case .cancelled where direction == .download:
+            Self.removePartials(under: local, isDirectory: isDirectory)
+        default:
+            break
+        }
+        return outcome
+    }
+
+    /// rsync's partial files of a cancelled download (§6.3 rsync).
+    static func removePartials(under local: String, isDirectory: Bool) {
+        let fm = FileManager.default
+        if !isDirectory {
+            let dir = (local as NSString).deletingLastPathComponent + "/" + Rsync.partialDir
+            try? fm.removeItem(atPath: dir + "/" + (local as NSString).lastPathComponent)
+            if (try? fm.contentsOfDirectory(atPath: dir))?.isEmpty == true { try? fm.removeItem(atPath: dir) }
+            return
+        }
+        guard let e = fm.enumerator(atPath: local) else { return }
+        var found: [String] = []
+        while let rel = e.nextObject() as? String {
+            if (rel as NSString).lastPathComponent == Rsync.partialDir { found.append(local + "/" + rel); e.skipDescendants() }
+        }
+        found.forEach { try? fm.removeItem(atPath: $0) }
     }
 
     /// A retry's file is already complete at the destination: same size and mtime.

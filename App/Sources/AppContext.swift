@@ -35,6 +35,7 @@ final class AppContext {
         registry = HostRegistry(controlPath: controlPath)
         registry.settingsStore = settings
         registry.separateTransferConnection = settings.preferences.separateTransferConnection
+        registry.useRsync = settings.preferences.useRsync
         // Layout state saved by earlier builds (old window, and pane widths saved while the
         // tab strip was squeezing the centre column).
         for key in ["NSSplitView Subview Frames CarTermSplit", "NSWindow Frame CarTermMainWindow",
@@ -92,6 +93,7 @@ final class AppContext {
         settings.preferences = p
         applyAppAppearance(p)
         registry.separateTransferConnection = p.separateTransferConnection
+        registry.useRsync = p.useRsync
         if p.agentEnabled { AgentService.shared.start() } else { AgentService.shared.stop() }
         TerminalEngine.shared.apply(config: terminalConfig(p))
         Palette.update(theme: currentTheme(p))

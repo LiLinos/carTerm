@@ -14,6 +14,10 @@ public final class HostRegistry {
     public var separateTransferConnection = false {
         didSet { sftpServices.values.forEach { $0.separateTransferConnection = separateTransferConnection } }
     }
+    /// Applied to every SFTP service (preference "服务器有 rsync 时用 rsync", §6.3 rsync).
+    public var useRsync = true {
+        didSet { sftpServices.values.forEach { $0.useRsync = useRsync } }
+    }
 
     public init(controlPath: String, runner: any SSHRunner = ProcessSSHRunner()) {
         self.controlPath = controlPath
@@ -36,6 +40,7 @@ public final class HostRegistry {
         if let s = sftpServices[target] { return s }
         let s = SFTPService(target: target, controlPath: controlPath)
         s.separateTransferConnection = separateTransferConnection
+        s.useRsync = useRsync
         sftpServices[target] = s
         connection(for: target).observe { [weak s] state in
             guard let s else { return }

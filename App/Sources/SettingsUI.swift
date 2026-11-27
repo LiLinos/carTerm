@@ -90,6 +90,7 @@ final class PreferencesWindowController: NSWindowController {
     private let openRulesButton = NSButton(title: L("按后缀设置打开方式…"), target: nil, action: nil)
     private let previewLimit = NSTextField()
     private let separateTransfers = NSButton(checkboxWithTitle: L("传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）"), target: nil, action: nil)
+    private let useRsync = NSButton(checkboxWithTitle: L("服务器有 rsync 时用 rsync 传输（只传有变化的部分）"), target: nil, action: nil)
 
     private static let optionChoices: [(String, String)] = [
         ("false", L("关闭（Option 输入特殊字符）")), ("true", L("两侧 Option 都作 Alt")),
@@ -170,7 +171,8 @@ final class PreferencesWindowController: NSWindowController {
         outputHighlighting.toolTip = L("只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。")
         separateTransfers.toolTip = L("下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。")
         editorConveniences.toolTip = L("只在这次编辑中有效，不改服务器上的 vim、nano 配置。")
-        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
+        useRsync.toolTip = L("没变的文件跳过，变了的只传差异，中断后接着传。服务器上没有 rsync 时自动改用 SFTP；容器总是用 SFTP。")
+        for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: L("语言：")), languagePopup],
@@ -192,7 +194,8 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: L("文件：")), downloadRow],
             [NSGridCell.emptyContentView, openRulesButton],
             [NSGridCell.emptyContentView, previewRow],
-            [NSTextField(labelWithString: L("传输：")), separateTransfers],
+            [NSTextField(labelWithString: L("传输：")), useRsync],
+            [NSGridCell.emptyContentView, separateTransfers],
             [NSTextField(labelWithString: L("状态栏：")), serverLoad],
             [NSTextField(labelWithString: L("编辑器：")), editorConveniences],
             [NSTextField(labelWithString: L("本地程序：")), agentEnabled],
@@ -237,6 +240,7 @@ final class PreferencesWindowController: NSWindowController {
         agentEnabled.state = p.agentEnabled ? .on : .off
         agentConfirm.selectItem(at: Self.agentConfirmChoices.firstIndex { $0.0 == p.agentConfirm } ?? 0)
         separateTransfers.state = p.separateTransferConnection ? .on : .off
+        useRsync.state = p.useRsync ? .on : .off
         previewLimit.integerValue = p.previewMaxMB
         updateDownloadRow()
     }
@@ -350,6 +354,7 @@ final class PreferencesWindowController: NSWindowController {
         p.agentEnabled = agentEnabled.state == .on
         p.agentConfirm = Self.agentConfirmChoices[max(0, agentConfirm.indexOfSelectedItem)].0
         p.separateTransferConnection = separateTransfers.state == .on
+        p.useRsync = useRsync.state == .on
         p.previewMaxMB = min(10_000, max(1, previewLimit.integerValue))
         AppContext.shared.updatePreferences(p)
     }
