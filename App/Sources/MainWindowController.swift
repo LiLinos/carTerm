@@ -269,9 +269,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         // Not over a tab strip or terminal when it began: an ordinary scroll throughout.
         guard let g = swipeGroup else { return true }
-        // The fingers' real direction, whatever "natural scrolling" says.
-        let dx = Double(e.isDirectionInvertedFromDevice ? -e.scrollingDeltaX : e.scrollingDeltaX)
-        let dy = Double(e.isDirectionInvertedFromDevice ? -e.scrollingDeltaY : e.scrollingDeltaY)
+        // The fingers' real direction, whatever "natural scrolling" says: with it on (the
+        // flag set) the deltas already follow the fingers; with it off they are reversed.
+        let dx = Double(e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX)
+        let dy = Double(e.isDirectionInvertedFromDevice ? e.scrollingDeltaY : -e.scrollingDeltaY)
         switch swipe.feed(phase, dx: dx, dy: dy) {
         case .pass: return true
         case .consume: return false

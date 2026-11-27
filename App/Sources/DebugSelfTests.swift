@@ -3041,8 +3041,10 @@ extension MainWindowController {
         let files = filesForTests.view.convert(NSPoint(x: filesForTests.view.bounds.midX, y: 300), to: nil)
 
         /// CG scroll phases: began 1, changed 2, ended 4; momentum: begin 1, continue 2, end 3.
+        /// `dx`, `dy`: the fingers' movement (right positive). Synthetic events are not flagged
+        /// as inverted, i.e. natural scrolling off, where the deltas run against the fingers.
         func event(_ phase: Int64, momentum: Int64 = 0, dx: Int32, dy: Int32) -> NSEvent? {
-            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0) else { return nil }
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -dy, wheel2: -dx, wheel3: 0) else { return nil }
             cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
             cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
