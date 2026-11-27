@@ -17,6 +17,7 @@ M0–M4、M6 已完成并验收；M5 第二档功能已交付。宿主自管 IO�
 - SSH 一律通过 `/usr/bin/ssh` + ControlMaster。项目里不引入 libssh2、swift-nio-ssh 或任何加密库。
 - libghostty 依赖用精确版本固定，升级是一次单独的、带 IME 回归的改动。
 - 移植自 Ghostty 的代码保留 MIT 版权声明。
+- 界面文字一律写成 `L("中文原文")`（app 与包里各模块各有一个 `L`），英文在字符串目录里；改完界面文字跑 `make l10n` 同步、补英文，`make l10n-check` 应通过（技术方案 §9.8）。
 
 ## 操作边界
 
@@ -43,6 +44,7 @@ M0–M4、M6 已完成并验收；M5 第二档功能已交付。宿主自管 IO�
 - `make test`：`Packages/CarTermKit` 的全部单元测试（`xcrun swift test`；不要用 PATH 里可能存在的 swiftly `swift`）。
 - `make release` / `make install`：ad-hoc 签名的 Release 构建 / 安装到 `/Applications`（`INSTALL_DIR=` 可改；install 在钥匙串有 Apple Development 证书时用它签名，权限可跨版本保留；须在 carTerm 之外的终端执行，技术方案 §9.5）。
 - `make dist`：打包 `build/dist/carTerm-<版本>.dmg` 与 `.sha256`（`VERSION=` 覆盖版本号）。推送 `v*` tag 时 `.github/workflows/release.yml` 在 GitHub 上做同样的事并发布 Release；推送由作者操作。发版前先在 `CHANGELOG.md` 写该版本的更新说明（面向使用者），Release 页面的说明取自这里，缺了发版流程会失败（技术方案 §9.6）。
+- `make l10n` / `make l10n-check`：从代码同步字符串目录 / 检查是否有不经 `L` 的中文和缺英文的键（技术方案 §9.8）。
 - `make logs`：实时查看 app 日志（subsystem `dev.carterm.CarTerm`）。zsh 里 `log` 可能被同名函数遮蔽，命令行请用 `/usr/bin/log`。
 - 启动参数 `-connect <别名>`：启动后直接连接该主机。
 - `CarTerm --mcp`：MCP 服务端（stdio），只在 carTerm 本地标签里启动的程序可用（技术方案 §14）。

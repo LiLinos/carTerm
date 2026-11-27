@@ -134,13 +134,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         center.onShowSessions = { [weak self] in self?.showSessions() }
         center.onActivePwdChanged = { [weak self] p in self?.files.terminalDirectoryChanged(p) }
         files.typeInTerminal = { [weak self] text in
-            guard let s = self?.center.followed else { return "没有可以输入命令的终端标签。" }
+            guard let s = self?.center.followed else { return L("没有可以输入命令的终端标签。") }
             // Keys typed into vim or htop would run as that program's commands (§6.4).
-            if s.editingFile != nil { return "面板跟随的是编辑器标签（\(s.tabTitle)），里面没有 shell。请先切换到一个终端标签。" }
+            if s.editingFile != nil { return L("面板跟随的是编辑器标签（\(s.tabTitle)），里面没有 shell。请先切换到一个终端标签。") }
             guard s.acceptsShellCommands else {
-                return s.isRunning ? "面板跟随的标签正在运行全屏程序（如 vim、htop），退出后再试。" : "面板跟随的标签已经结束。"
+                return s.isRunning ? L("面板跟随的标签正在运行全屏程序（如 vim、htop），退出后再试。") : L("面板跟随的标签已经结束。")
             }
-            return s.typeInTerminal(text) ? nil : "面板跟随的标签已经结束。"
+            return s.typeInTerminal(text) ? nil : L("面板跟随的标签已经结束。")
         }
         center.dock.onSend = { [weak self] text, scope, perLine in self?.send(text, scope: scope, perLine: perLine) ?? 0 }
         center.dock.history.onLoad = { [weak self] in await self?.loadHistory() ?? .success([]) }
@@ -602,7 +602,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             item.state = files.showHidden ? .on : .off
             return true
         case #selector(toggleZoom(_:)):
-            item.title = zoomed == nil ? "最大化当前面板" : "还原面板布局"
+            item.title = zoomed == nil ? L("最大化当前面板") : L("还原面板布局")
             return true
         default: return true
         }
@@ -616,7 +616,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         let n = center.runningCount
         guard n > 0, !closeConfirmed, AppContext.shared.settings.preferences.confirmCloseRunning else { return true }
-        CloseConfirmation.ask("关闭窗口？", detail: "窗口中有 \(n) 个会话仍在运行，关闭后都会断开。", in: sender) { [weak self] ok in
+        CloseConfirmation.ask(L("关闭窗口？"), detail: L("窗口中有 \(n) 个会话仍在运行，关闭后都会断开。"), in: sender) { [weak self] ok in
             guard ok, let self else { return }
             self.closeConfirmed = true
             sender.close()

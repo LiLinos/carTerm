@@ -23,13 +23,13 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     override func loadView() {
         let v = SolidView()
         v.color = { $0.panel }
-        let header = PanelHeader(title: "会话", buttons: [
-            PanelHeader.iconButton("plus", "新建连接…", target: self, action: #selector(newConnectionTapped)),
-            PanelHeader.iconButton("gearshape", "会话设置…", target: self, action: #selector(menuSettings)),
-            PanelHeader.iconButton("arrow.clockwise", "重新读取 ~/.ssh/config", target: self, action: #selector(reloadTapped)),
+        let header = PanelHeader(title: L("会话"), buttons: [
+            PanelHeader.iconButton("plus", L("新建连接…"), target: self, action: #selector(newConnectionTapped)),
+            PanelHeader.iconButton("gearshape", L("会话设置…"), target: self, action: #selector(menuSettings)),
+            PanelHeader.iconButton("arrow.clockwise", L("重新读取 ~/.ssh/config"), target: self, action: #selector(reloadTapped)),
         ])
 
-        filter.placeholderString = "过滤，或输入 user@host:port 回车连接"
+        filter.placeholderString = L("过滤，或输入 user@host:port 回车连接")
         filter.controlSize = .small
         filter.font = Fonts.ui
         filter.delegate = self
@@ -48,12 +48,12 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         table.target = self
         table.doubleAction = #selector(doubleClicked)
         let menu = NSMenu()
-        menu.addItem(withTitle: "连接（新标签页）", action: #selector(menuConnect), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "会话设置…", action: #selector(menuSettings), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "编辑连接…", action: #selector(menuEdit), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "删除连接…", action: #selector(menuDelete), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("连接（新标签页）"), action: #selector(menuConnect), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("会话设置…"), action: #selector(menuSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("编辑连接…"), action: #selector(menuEdit), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("删除连接…"), action: #selector(menuDelete), keyEquivalent: "").target = self
         let colors = NSMenu()
-        let none = colors.addItem(withTitle: "无", action: #selector(menuColor(_:)), keyEquivalent: "")
+        let none = colors.addItem(withTitle: L("无"), action: #selector(menuColor(_:)), keyEquivalent: "")
         none.target = self
         colors.addItem(.separator())
         for c in HostColor.allCases {
@@ -62,10 +62,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             item.representedObject = c.rawValue
             item.image = Self.swatch(c.nsColor)
         }
-        let colorItem = menu.addItem(withTitle: "标记颜色", action: nil, keyEquivalent: "")
+        let colorItem = menu.addItem(withTitle: L("标记颜色"), action: nil, keyEquivalent: "")
         colorItem.submenu = colors
         menu.addItem(.separator())
-        menu.addItem(withTitle: "拷贝别名", action: #selector(menuCopy), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("拷贝别名"), action: #selector(menuCopy), keyEquivalent: "").target = self
         table.menu = menu
         table.onKey = { [weak self] e in self?.key(e) ?? false }
 
@@ -148,7 +148,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private func applyFilter() {
         let q = filter.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let selected = selectedAlias
-        let local = q.isEmpty || "本机 local localhost mac".contains(q) ? [Self.localRow] : []
+        // 本机 matches in either language.
+        let local = q.isEmpty || (L("本机").lowercased() + " 本机 this mac local localhost").contains(q) ? [Self.localRow] : []  // l10n: ignore
         shown = local + (q.isEmpty ? allHosts : allHosts.filter {
             $0.lowercased().contains(q) || (summaries[$0] ?? "").lowercased().contains(q)
                 || (AppContext.shared.container(named: $0)?.summary.lowercased().contains(q) ?? false)
@@ -229,10 +230,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
         cell.topInset = startsGroup(row) ? Self.groupGap : 0
         if shown[row] == Self.localRow {
-            cell.configure(alias: "本机", summary: DemoMode.localName, symbol: "laptopcomputer")
+            cell.configure(alias: L("本机"), summary: DemoMode.localName, symbol: "laptopcomputer")
         } else if let c = AppContext.shared.container(named: shown[row]) {
             // Containers (§5.11): name, image and whether it runs.
-            cell.configure(alias: c.ref.name, summary: "\(c.summary) · \(c.running ? "运行中" : "已停止")",
+            cell.configure(alias: c.ref.name, summary: "\(c.summary) · \(c.running ? L("运行中") : L("已停止"))",
                            symbol: "shippingbox",
                            color: AppContext.shared.settings.hostSettings(for: shown[row]).color?.nsColor)
         } else {
@@ -332,10 +333,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     @objc private func menuDelete() {
         guard let a = selectedAlias, isSaved(a), let window = view.window else { return }
         let alert = NSAlert()
-        alert.messageText = "删除连接“\(a)”？"
-        alert.informativeText = "它的颜色标记、会话设置、端口转发和收藏目录也会一并删除。已打开的标签页不受影响。"
-        alert.addButton(withTitle: "删除").hasDestructiveAction = true
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.messageText = L("删除连接“\(a)”？")
+        alert.informativeText = L("它的颜色标记、会话设置、端口转发和收藏目录也会一并删除。已打开的标签页不受影响。")
+        alert.addButton(withTitle: L("删除")).hasDestructiveAction = true
+        alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { resp in
             guard resp == .alertFirstButtonReturn else { return }
             AppContext.shared.settings.removeHost(named: a)

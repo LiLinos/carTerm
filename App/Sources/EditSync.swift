@@ -82,7 +82,7 @@ final class EditSync {
         let job = service.queue.download(s.remote, toDirectory: s.local.deletingLastPathComponent(), as: s.local.lastPathComponent)
         await job.wait()
         if case .failed(let why) = job.state { return why }
-        guard job.state == .done else { return "已取消" }
+        guard job.state == .done else { return L("已取消") }
         if let a = try? await service.browser().stat(s.remote) { s.remoteBase = (a.mtime, a.size) }
         if let f = Self.fingerprint(s.local) { s.synced = f }
         s.pending = nil
@@ -109,14 +109,14 @@ final class EditSync {
         let now = try? await s.service.browser().stat(s.remote)
         if now == nil || now?.mtime != s.remoteBase.mtime || now?.size != s.remoteBase.size {
             let name = (s.remote as NSString).lastPathComponent
-            let why = now == nil ? "服务器上的“\(name)”已不存在。" : "服务器上的“\(name)”在你编辑期间被修改过。"
-            guard await ask(why + "要用你的版本覆盖吗？") else { s.declined = f; return }
+            let why = now == nil ? L("服务器上的“\(name)”已不存在。") : L("服务器上的“\(name)”在你编辑期间被修改过。")
+            guard await ask(why + L("要用你的版本覆盖吗？")) else { s.declined = f; return }
         }
         let id = BackgroundCommands.shared.begin(host: s.host, kind: .write, text: s.remote)
         let job = s.service.queue.upload(s.local, toDirectory: RemotePath.parent(s.remote))
         await job.wait()
         guard job.state == .done else {
-            var why = "已取消"
+            var why = L("已取消")
             if case .failed(let w) = job.state { why = w }
             BackgroundCommands.shared.finish(id, status: 1, detail: why)
             s.declined = nil
@@ -125,17 +125,17 @@ final class EditSync {
         if let a = try? await s.service.browser().stat(s.remote) { s.remoteBase = (a.mtime, a.size) }
         s.synced = f
         s.declined = nil
-        BackgroundCommands.shared.finish(id, status: 0, detail: "已从本机副本上传")
+        BackgroundCommands.shared.finish(id, status: 0, detail: L("已从本机副本上传"))
         RemoteFileChange.post(host: s.host, path: s.remote)
     }
 
     private func ask(_ text: String) async -> Bool {
         if let decide { return await decide(text) }
         let a = NSAlert()
-        a.messageText = "上传前发现冲突"
-        a.informativeText = text + "\n选择“这次不上传”会保留本机副本，下次保存时再问。"
-        a.addButton(withTitle: "用我的版本覆盖").hasDestructiveAction = true
-        a.addButton(withTitle: "这次不上传")
+        a.messageText = L("上传前发现冲突")
+        a.informativeText = text + L("\n选择“这次不上传”会保留本机副本，下次保存时再问。")
+        a.addButton(withTitle: L("用我的版本覆盖")).hasDestructiveAction = true
+        a.addButton(withTitle: L("这次不上传"))
         guard let w = NSApp.keyWindow ?? NSApp.mainWindow else { return a.runModal() == .alertFirstButtonReturn }
         return await withCheckedContinuation { c in a.beginSheetModal(for: w) { c.resume(returning: $0 == .alertFirstButtonReturn) } }
     }

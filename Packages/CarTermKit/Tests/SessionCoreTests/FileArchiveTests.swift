@@ -45,6 +45,9 @@ import Testing
         #expect(c == 0, "\(ce)")
         let (again, _) = try sh(FileArchive.compressScript, [root, name, "top.txt"])
         #expect(again == 3)                                   // never overwritten
+        #expect(FileArchive.failureMessage(status: again, stderr: "", archive: name, extracting: false) == "“\(name)”已存在")
+        let (odd, _) = try sh(FileArchive.compressScript, [root, "pack.rar", "top.txt"])
+        #expect(odd == 4)
         let dest = root + "/" + (FileArchive.baseName(of: name) ?? "x")
         let (x, xe) = try sh(FileArchive.extractScript, [root + "/" + name, dest])
         #expect(x == 0, "\(xe)")

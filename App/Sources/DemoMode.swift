@@ -67,10 +67,10 @@ enum DemoMode {
         p.downloadDirectory = home.map { $0 + "/Downloads" }
         s.preferences = p
         s.quickCommands = [
-            QuickCommand(name: "磁盘占用", command: "df -h"),
-            QuickCommand(name: "最近的错误", command: "grep -n ERROR /srv/shop/logs/app.log | tail -n 20"),
-            QuickCommand(name: "重启服务", command: "systemctl restart shop"),
-            QuickCommand(name: "监听端口", command: "ss -tlnp"),
+            QuickCommand(name: L("磁盘占用"), command: "df -h"),
+            QuickCommand(name: L("最近的错误"), command: "grep -n ERROR /srv/shop/logs/app.log | tail -n 20"),
+            QuickCommand(name: L("重启服务"), command: "systemctl restart shop"),
+            QuickCommand(name: L("监听端口"), command: "ss -tlnp"),
         ]
         for h in hosts where h.color != nil { s.setHostSettings(HostSettings(color: h.color), for: h.alias) }
         _ = s.toggleBookmark("/srv/shop", for: "docker:web-01")

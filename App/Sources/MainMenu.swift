@@ -8,105 +8,105 @@ enum MainMenu {
         let main = NSMenu()
 
         let app = submenu(main, "carTerm")
-        app.addItem(withTitle: "关于 carTerm", action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
+        app.addItem(withTitle: L("关于 carTerm"), action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "设置…", action: #selector(AppDelegate.showPreferences(_:)), keyEquivalent: ",")
+        app.addItem(withTitle: L("设置…"), action: #selector(AppDelegate.showPreferences(_:)), keyEquivalent: ",")
         app.addItem(.separator())
-        let services = NSMenuItem(title: "服务", action: nil, keyEquivalent: "")
+        let services = NSMenuItem(title: L("服务"), action: nil, keyEquivalent: "")
         services.submenu = NSMenu()
         NSApp.servicesMenu = services.submenu
         app.addItem(services)
         app.addItem(.separator())
-        app.addItem(withTitle: "隐藏 carTerm", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        let hideOthers = app.addItem(withTitle: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: L("隐藏 carTerm"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = app.addItem(withTitle: L("隐藏其他"), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
-        app.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(withTitle: L("全部显示"), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "退出 carTerm", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: L("退出 carTerm"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
-        let shell = submenu(main, "会话")
-        shell.addItem(withTitle: "新建窗口", action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
-        shell.addItem(withTitle: "新建标签页", action: #selector(AppDelegate.newTab(_:)), keyEquivalent: "t")
-        shell.addItem(withTitle: "新建本地终端", action: #selector(MainWindowController.newLocalTab(_:)), keyEquivalent: "t")
+        let shell = submenu(main, L("会话"))
+        shell.addItem(withTitle: L("新建窗口"), action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
+        shell.addItem(withTitle: L("新建标签页"), action: #selector(AppDelegate.newTab(_:)), keyEquivalent: "t")
+        shell.addItem(withTitle: L("新建本地终端"), action: #selector(MainWindowController.newLocalTab(_:)), keyEquivalent: "t")
             .keyEquivalentModifierMask = [.command, .option]
         shell.addItem(.separator())
-        shell.addItem(withTitle: "连接到主机…", action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
-        shell.addItem(withTitle: "新建连接…", action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "o")
+        shell.addItem(withTitle: L("连接到主机…"), action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
+        shell.addItem(withTitle: L("新建连接…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "o")
             .keyEquivalentModifierMask = [.command, .shift]
-        shell.addItem(withTitle: "重新连接", action: #selector(MainWindowController.reconnect(_:)), keyEquivalent: "r")
+        shell.addItem(withTitle: L("重新连接"), action: #selector(MainWindowController.reconnect(_:)), keyEquivalent: "r")
             .keyEquivalentModifierMask = [.command, .shift]
-        shell.addItem(withTitle: "会话设置…", action: #selector(MainWindowController.editSessionSettings(_:)), keyEquivalent: "")
-        shell.addItem(withTitle: "服务器集成…", action: #selector(MainWindowController.serverIntegration(_:)), keyEquivalent: "")
+        shell.addItem(withTitle: L("会话设置…"), action: #selector(MainWindowController.editSessionSettings(_:)), keyEquivalent: "")
+        shell.addItem(withTitle: L("服务器集成…"), action: #selector(MainWindowController.serverIntegration(_:)), keyEquivalent: "")
         shell.addItem(.separator())
         // ⌘⇧↑/↓ are libghostty's own bindings when the terminal has focus; listed here for discovery.
-        let prev = shell.addItem(withTitle: "上一条命令（⌘⇧↑）", action: #selector(MainWindowController.previousCommand(_:)), keyEquivalent: "")
-        let next = shell.addItem(withTitle: "下一条命令（⌘⇧↓）", action: #selector(MainWindowController.nextCommand(_:)), keyEquivalent: "")
+        let prev = shell.addItem(withTitle: L("上一条命令（⌘⇧↑）"), action: #selector(MainWindowController.previousCommand(_:)), keyEquivalent: "")
+        let next = shell.addItem(withTitle: L("下一条命令（⌘⇧↓）"), action: #selector(MainWindowController.nextCommand(_:)), keyEquivalent: "")
         _ = (prev, next)
         shell.addItem(.separator())
         // Splits (§13 标签页分屏). In a terminal libghostty's own bindings (same keys) act first.
-        shell.addItem(withTitle: "向右分屏（新区域）", action: #selector(MainWindowController.splitRight(_:)), keyEquivalent: "d")
-        shell.addItem(withTitle: "向下分屏（新区域）", action: #selector(MainWindowController.splitDown(_:)), keyEquivalent: "d")
+        shell.addItem(withTitle: L("向右分屏（新区域）"), action: #selector(MainWindowController.splitRight(_:)), keyEquivalent: "d")
+        shell.addItem(withTitle: L("向下分屏（新区域）"), action: #selector(MainWindowController.splitDown(_:)), keyEquivalent: "d")
             .keyEquivalentModifierMask = [.command, .shift]
-        shell.addItem(withTitle: "上一个区域", action: #selector(MainWindowController.previousPane(_:)), keyEquivalent: "[")
-        shell.addItem(withTitle: "下一个区域", action: #selector(MainWindowController.nextPane(_:)), keyEquivalent: "]")
-        shell.addItem(withTitle: "均分分屏", action: #selector(MainWindowController.equalizePanes(_:)), keyEquivalent: "=")
+        shell.addItem(withTitle: L("上一个区域"), action: #selector(MainWindowController.previousPane(_:)), keyEquivalent: "[")
+        shell.addItem(withTitle: L("下一个区域"), action: #selector(MainWindowController.nextPane(_:)), keyEquivalent: "]")
+        shell.addItem(withTitle: L("均分分屏"), action: #selector(MainWindowController.equalizePanes(_:)), keyEquivalent: "=")
             .keyEquivalentModifierMask = [.command, .control]
         shell.addItem(.separator())
-        shell.addItem(withTitle: "关闭标签页", action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
-        shell.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        shell.addItem(withTitle: L("关闭标签页"), action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
+        shell.addItem(withTitle: L("关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
             .keyEquivalentModifierMask = [.command, .shift]
 
-        let edit = submenu(main, "编辑")
-        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let edit = submenu(main, L("编辑"))
+        edit.addItem(withTitle: L("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L("拷贝"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
         // Per terminal (technical-design.md §4.6): the focused terminal's own search bar.
-        edit.addItem(withTitle: "查找…", action: #selector(SessionViewController.terminalFind(_:)), keyEquivalent: "f")
-        edit.addItem(withTitle: "查找下一个", action: #selector(SessionViewController.terminalFindNext(_:)), keyEquivalent: "g")
-        edit.addItem(withTitle: "查找上一个", action: #selector(SessionViewController.terminalFindPrevious(_:)), keyEquivalent: "g")
+        edit.addItem(withTitle: L("查找…"), action: #selector(SessionViewController.terminalFind(_:)), keyEquivalent: "f")
+        edit.addItem(withTitle: L("查找下一个"), action: #selector(SessionViewController.terminalFindNext(_:)), keyEquivalent: "g")
+        edit.addItem(withTitle: L("查找上一个"), action: #selector(SessionViewController.terminalFindPrevious(_:)), keyEquivalent: "g")
             .keyEquivalentModifierMask = [.command, .shift]
-        edit.addItem(withTitle: "用所选内容查找", action: #selector(SessionViewController.terminalFindSelection(_:)), keyEquivalent: "e")
+        edit.addItem(withTitle: L("用所选内容查找"), action: #selector(SessionViewController.terminalFindSelection(_:)), keyEquivalent: "e")
 
-        let view = submenu(main, "显示")
-        view.addItem(withTitle: "显示/隐藏文件面板", action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "f")
+        let view = submenu(main, L("显示"))
+        view.addItem(withTitle: L("显示/隐藏文件面板"), action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: "显示/隐藏会话面板", action: #selector(MainWindowController.toggleSessionsPanel(_:)), keyEquivalent: "s")
+        view.addItem(withTitle: L("显示/隐藏会话面板"), action: #selector(MainWindowController.toggleSessionsPanel(_:)), keyEquivalent: "s")
             .keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: "显示/隐藏底部面板", action: #selector(MainWindowController.toggleBottomDock(_:)), keyEquivalent: "b")
+        view.addItem(withTitle: L("显示/隐藏底部面板"), action: #selector(MainWindowController.toggleBottomDock(_:)), keyEquivalent: "b")
             .keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: "显示/隐藏时间戳与行号", action: #selector(MainWindowController.toggleLineGutter(_:)), keyEquivalent: "l")
+        view.addItem(withTitle: L("显示/隐藏时间戳与行号"), action: #selector(MainWindowController.toggleLineGutter(_:)), keyEquivalent: "l")
             .keyEquivalentModifierMask = [.command, .option]
-        let zoom = view.addItem(withTitle: "最大化当前面板", action: #selector(MainWindowController.toggleZoom(_:)), keyEquivalent: "\r")
+        let zoom = view.addItem(withTitle: L("最大化当前面板"), action: #selector(MainWindowController.toggleZoom(_:)), keyEquivalent: "\r")
         zoom.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(.separator())
-        view.addItem(withTitle: "显示隐藏文件", action: #selector(MainWindowController.toggleHiddenFiles(_:)), keyEquivalent: ".")
+        view.addItem(withTitle: L("显示隐藏文件"), action: #selector(MainWindowController.toggleHiddenFiles(_:)), keyEquivalent: ".")
             .keyEquivalentModifierMask = [.command, .shift]
         view.addItem(.separator())
-        view.addItem(withTitle: "传输", action: #selector(MainWindowController.showTransfers(_:)), keyEquivalent: "1")
+        view.addItem(withTitle: L("传输"), action: #selector(MainWindowController.showTransfers(_:)), keyEquivalent: "1")
             .keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: "本地 Shell", action: #selector(MainWindowController.showLocalShell(_:)), keyEquivalent: "2")
+        view.addItem(withTitle: L("本地 Shell"), action: #selector(MainWindowController.showLocalShell(_:)), keyEquivalent: "2")
             .keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: "发送器", action: #selector(MainWindowController.showSender(_:)), keyEquivalent: "3")
+        view.addItem(withTitle: L("发送器"), action: #selector(MainWindowController.showSender(_:)), keyEquivalent: "3")
             .keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: "命令历史", action: #selector(MainWindowController.showHistory(_:)), keyEquivalent: "4")
+        view.addItem(withTitle: L("命令历史"), action: #selector(MainWindowController.showHistory(_:)), keyEquivalent: "4")
             .keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: "端口转发", action: #selector(MainWindowController.showForwards(_:)), keyEquivalent: "5")
+        view.addItem(withTitle: L("端口转发"), action: #selector(MainWindowController.showForwards(_:)), keyEquivalent: "5")
             .keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: "最近的后台操作…", action: #selector(CenterViewController.showBackgroundHistory(_:)), keyEquivalent: "")
+        view.addItem(withTitle: L("最近的后台操作…"), action: #selector(CenterViewController.showBackgroundHistory(_:)), keyEquivalent: "")
         view.addItem(.separator())
-        view.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        view.addItem(withTitle: L("进入全屏幕"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .control]
 
-        let window = submenu(main, "窗口")
-        window.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        window.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        let window = submenu(main, L("窗口"))
+        window.addItem(withTitle: L("最小化"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: L("缩放"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         window.addItem(.separator())
-        window.addItem(withTitle: "显示上一个标签页", action: #selector(MainWindowController.selectPreviousTab(_:)), keyEquivalent: "{")
-        window.addItem(withTitle: "显示下一个标签页", action: #selector(MainWindowController.selectNextTab(_:)), keyEquivalent: "}")
+        window.addItem(withTitle: L("显示上一个标签页"), action: #selector(MainWindowController.selectPreviousTab(_:)), keyEquivalent: "{")
+        window.addItem(withTitle: L("显示下一个标签页"), action: #selector(MainWindowController.selectNextTab(_:)), keyEquivalent: "}")
         window.addItem(.separator())
-        window.addItem(withTitle: "前置全部窗口", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        window.addItem(withTitle: L("前置全部窗口"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
 
         return main

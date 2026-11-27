@@ -41,21 +41,22 @@ public enum FileArchive {
     }
 
     /// Args: directory, archive name, then the names (relative to the directory) to pack.
-    /// Exit 3: the archive exists; 127: zip missing.
+    /// Exit 3: the archive exists; 4: unknown format; 127: zip missing. It prints no message
+    /// of its own for these: `failureMessage` says them in the app's language (§9.8).
     public static let compressScript = """
         dir=$1; out=$2; shift 2
         cd -- "$dir" || exit 1
-        if [ -e "$out" ] || [ -L "$out" ]; then echo "“$out”已存在" >&2; exit 3; fi
+        if [ -e "$out" ] || [ -L "$out" ]; then exit 3; fi
         case $out in
           *.zip|*.ZIP)
-            command -v zip >/dev/null 2>&1 || { echo "没有 zip 命令（可改用 .tar.gz）" >&2; exit 127; }
+            command -v zip >/dev/null 2>&1 || exit 127
             for a in "$@"; do set -- "$@" "./$a"; shift; done
             zip -qr "$out" "$@" ;;
           *.tar.gz|*.tgz|*.TAR.GZ|*.TGZ) tar -czf "$out" -- "$@" ;;
           *.tar.xz|*.txz|*.TAR.XZ|*.TXZ) tar -cJf "$out" -- "$@" ;;
           *.tar.bz2|*.tbz2|*.TAR.BZ2|*.TBZ2) tar -cjf "$out" -- "$@" ;;
           *.tar|*.TAR) tar -cf "$out" -- "$@" ;;
-          *) echo "不支持的压缩格式：$out" >&2; exit 2 ;;
+          *) exit 4 ;;
         esac
         """
 
@@ -66,11 +67,22 @@ public enum FileArchive {
         mkdir -- "$dest" || exit 1
         case $arc in
           *.zip|*.ZIP)
-            command -v unzip >/dev/null 2>&1 || { rmdir -- "$dest"; echo "没有 unzip 命令" >&2; exit 127; }
+            command -v unzip >/dev/null 2>&1 || { rmdir -- "$dest"; exit 127; }
             unzip -q "$arc" -d "$dest" ;;
           *) tar -xf "$arc" -C "$dest" ;;
         esac
         """
+
+    /// What a failed compress / extract run means: the scripts' own exit codes, else the
+    /// tool's error output.
+    public static func failureMessage(status: Int32, stderr: String, archive: String, extracting: Bool) -> String {
+        switch status {
+        case 3 where !extracting: return L("“\(archive)”已存在")
+        case 4 where !extracting: return L("不支持的压缩格式：\(archive)")
+        case 127: return extracting ? L("没有 unzip 命令") : L("没有 zip 命令（可改用 .tar.gz）")
+        default: return stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
 
     /// Args: paths. Prints `KiB<TAB>path` per path.
     public static let diskUsageScript = #"du -sk -- "$@""#

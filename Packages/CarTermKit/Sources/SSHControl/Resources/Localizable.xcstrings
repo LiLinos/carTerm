@@ -1,0 +1,294 @@
+{
+  "sourceLanguage" : "zh-Hans",
+  "strings" : {
+    "HTTP 代理 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP proxy %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP 代理 %@"
+          }
+        }
+      }
+    },
+    "SOCKS4 代理 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SOCKS4 proxy %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SOCKS4 代理 %@"
+          }
+        }
+      }
+    },
+    "SOCKS5 代理 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SOCKS5 proxy %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SOCKS5 代理 %@"
+          }
+        }
+      }
+    },
+    "主机只能包含字母、数字和 . - : [ ] %。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The host may only contain letters, digits and . - : [ ] %."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机只能包含字母、数字和 . - : [ ] %。"
+          }
+        }
+      }
+    },
+    "代理命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "proxy command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理命令"
+          }
+        }
+      }
+    },
+    "代理命令不能为空，也不能包含换行。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The proxy command may not be empty or contain line breaks."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理命令不能为空，也不能包含换行。"
+          }
+        }
+      }
+    },
+    "代理地址格式应为 host:port，例如 127.0.0.1:7890。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The proxy address takes the form host:port, e.g. 127.0.0.1:7890."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理地址格式应为 host:port，例如 127.0.0.1:7890。"
+          }
+        }
+      }
+    },
+    "名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name may only contain letters, digits and . _ - @ : % + and may not start with -."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头。"
+          }
+        }
+      }
+    },
+    "开发容器 " : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dev container "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开发容器 "
+          }
+        }
+      }
+    },
+    "服务器 %lld → 本机 %@:%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server %lld → local %@:%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器 %1$lld → 本机 %2$@:%3$lld"
+          }
+        }
+      }
+    },
+    "本机 %lld SOCKS 代理" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local %lld SOCKS proxy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机 %lld SOCKS 代理"
+          }
+        }
+      }
+    },
+    "本机 %lld → %@:%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local %lld → %@:%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机 %1$lld → %2$@:%3$lld"
+          }
+        }
+      }
+    },
+    "用户名不能包含空白、引号或 @ 以外的特殊符号。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The user name may not contain spaces, quotes or special characters other than @."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户名不能包含空白、引号或 @ 以外的特殊符号。"
+          }
+        }
+      }
+    },
+    "私钥路径不能包含换行或双引号。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key path may not contain line breaks or double quotes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私钥路径不能包含换行或双引号。"
+          }
+        }
+      }
+    },
+    "端口应为 1–65535。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The port must be 1–65535."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端口应为 1–65535。"
+          }
+        }
+      }
+    },
+    "请填写主机。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please enter a host."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请填写主机。"
+          }
+        }
+      }
+    },
+    "跳板机格式应为 [user@]host[:port]，多个用逗号分隔。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jump hosts take the form [user@]host[:port], separated by commas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机格式应为 [user@]host[:port]，多个用逗号分隔。"
+          }
+        }
+      }
+    },
+    "跳板机里不能出现这个连接本身，也不能互相引用成环。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A connection cannot be its own jump host, directly or through a loop."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机里不能出现这个连接本身，也不能互相引用成环。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

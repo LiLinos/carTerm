@@ -36,7 +36,7 @@ final class TabBarView: SolidView {
     private let plus: NSButton
 
     override init(frame: NSRect) {
-        plus = PanelHeader.iconButton("plus", "在这里的末尾新建标签页（与当前标签同一主机）；右键选择主机", target: nil, action: nil)
+        plus = PanelHeader.iconButton("plus", L("在这里的末尾新建标签页（与当前标签同一主机）；右键选择主机"), target: nil, action: nil)
         super.init(frame: frame)
         color = { $0.chrome }
         plus.target = self
@@ -254,7 +254,7 @@ private final class TabView: NSControl {
         self.id = id
         super.init(frame: .zero)
         wantsLayer = true
-        close.toolTip = "关闭标签页"
+        close.toolTip = L("关闭标签页")
         close.onClick = { [weak self] in self?.closeTapped() }
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3
@@ -403,7 +403,7 @@ private final class TabCloseMark: NSView {
             p.hover.blended(withFraction: pressed ? 0.25 : 0.1, of: p.text)?.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 4, yRadius: 4).fill()
         }
-        guard let img = NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭")?
+        guard let img = NSImage(systemSymbolName: "xmark", accessibilityDescription: L("关闭"))?
             .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold)) else { return }
         let tinted = NSImage(size: img.size, flipped: false) { r in
             img.draw(in: r)
@@ -508,7 +508,7 @@ private final class TabBadge: NSView {
         }
         ring.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         isHidden = !(attention || (progress != nil && progress != .remove))
-        toolTip = progress != nil ? "程序报告了进度" : attention ? "后台有铃声或通知" : nil
+        toolTip = progress != nil ? L("程序报告了进度") : attention ? L("后台有铃声或通知") : nil
     }
 }
 

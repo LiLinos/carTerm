@@ -16,7 +16,7 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
     private let forwardsTable = KeyTableView()
     private let listenersTable = KeyTableView()
     private let title = NSTextField(labelWithString: "")
-    private let listenTitle = NSTextField(labelWithString: "服务器上监听的端口")
+    private let listenTitle = NSTextField(labelWithString: L("服务器上监听的端口"))
     private let message = NSTextField(labelWithString: "")
     private let note = NSTextField(labelWithString: "")
     private var toggleButton: NSButton!
@@ -27,8 +27,8 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         color = { $0.panel }
         // Spelled out: Swift 6.3 (Xcode 26) inferred the mixed literals as [Any].
         let tables: [(NSTableView, [(String, String, CGFloat)])] = [
-            (forwardsTable, [("state", "状态", 90), ("forward", "转发", 300), ("auto", "自动启动", 70)]),
-            (listenersTable, [("port", "端口", 70), ("address", "监听地址", 160), ("process", "进程", 160)]),
+            (forwardsTable, [("state", L("状态"), 90), ("forward", L("转发"), 300), ("auto", L("自动启动"), 70)]),
+            (listenersTable, [("port", L("端口"), 70), ("address", L("监听地址"), 160), ("process", L("进程"), 160)]),
         ]
         for (t, cols) in tables {
             for (id, name, w) in cols {
@@ -56,13 +56,13 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         }
         listenersTable.doubleAction = #selector(forwardListener)
         let fMenu = NSMenu()
-        for (t, s) in [("启动 / 停止", #selector(toggleSelected)), ("在浏览器中打开", #selector(openSelected)),
-                       ("拷贝本机地址", #selector(copySelected)), ("删除", #selector(removeSelected))] {
+        for (t, s) in [(L("启动 / 停止"), #selector(toggleSelected)), (L("在浏览器中打开"), #selector(openSelected)),
+                       (L("拷贝本机地址"), #selector(copySelected)), (L("删除"), #selector(removeSelected))] {
             fMenu.addItem(withTitle: t, action: s, keyEquivalent: "").target = self
         }
         forwardsTable.menu = fMenu
         let lMenu = NSMenu()
-        lMenu.addItem(withTitle: "转发到本机", action: #selector(forwardListener), keyEquivalent: "").target = self
+        lMenu.addItem(withTitle: L("转发到本机"), action: #selector(forwardListener), keyEquivalent: "").target = self
         listenersTable.menu = lMenu
 
         func scroll(_ t: NSTableView) -> NSScrollView {
@@ -78,12 +78,12 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
             b.controlSize = .small
             return b
         }
-        toggleButton = small("启动", #selector(toggleSelected))
-        let forwardBar = NSStackView(views: [title, NSView(), small("新建转发…", #selector(newForward)), toggleButton,
-                                             small("打开", #selector(openSelected)), small("删除", #selector(removeSelected))])
+        toggleButton = small(L("启动"), #selector(toggleSelected))
+        let forwardBar = NSStackView(views: [title, NSView(), small(L("新建转发…"), #selector(newForward)), toggleButton,
+                                             small(L("打开"), #selector(openSelected)), small(L("删除"), #selector(removeSelected))])
         forwardBar.spacing = 6
-        let listenBar = NSStackView(views: [listenTitle, note, NSView(), small("刷新", #selector(refreshListeners)),
-                                            small("转发到本机", #selector(forwardListener))])
+        let listenBar = NSStackView(views: [listenTitle, note, NSView(), small(L("刷新"), #selector(refreshListeners)),
+                                            small(L("转发到本机"), #selector(forwardListener))])
         listenBar.spacing = 6
         for l in [title, listenTitle] { l.font = Fonts.header }
         note.font = Fonts.uiSmall
@@ -153,10 +153,10 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         listenersTable.reloadData()
         content.isHidden = m == nil
         message.isHidden = m != nil
-        message.stringValue = isLocal ? "本机标签没有端口转发"
-            : isContainer ? "容器的端口在创建时映射，这里不提供端口转发"
-            : "打开一个远程主机的标签页后在这里管理端口转发"
-        title.stringValue = m.map { "\($0.target.value) 的端口转发" } ?? ""
+        message.stringValue = isLocal ? L("本机标签没有端口转发")
+            : isContainer ? L("容器的端口在创建时映射，这里不提供端口转发")
+            : L("打开一个远程主机的标签页后在这里管理端口转发")
+        title.stringValue = m.map { L("\($0.target.value) 的端口转发") } ?? ""
         reload()
         if visible { refreshListeners() }
     }
@@ -186,7 +186,7 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
 
     private func updateButtons() {
         let s = selectedItem?.state
-        toggleButton.title = s == .running || s == .starting ? "停止" : "启动"
+        toggleButton.title = s == .running || s == .starting ? L("停止") : L("启动")
     }
 
     @objc func refreshListeners() {
@@ -202,11 +202,11 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
                     self.listenersTable.reloadData()
                     if let sel, let i = l.firstIndex(of: sel) { self.listenersTable.selectRowIndexes([i], byExtendingSelection: false) }
                 }
-                self.note.stringValue = l.contains(where: { $0.process != nil }) ? "" : "（进程名只显示自己用户的）"
+                self.note.stringValue = l.contains(where: { $0.process != nil }) ? "" : L("（进程名只显示自己用户的）")
             case .failure(.notConnected):
-                self.note.stringValue = "（未连接）"
+                self.note.stringValue = L("（未连接）")
             case .failure(.command(let why)):
-                self.note.stringValue = "（读取失败：\(why.prefix(60))）"
+                self.note.stringValue = L("（读取失败：\(why.prefix(60))）")
             }
         }
     }
@@ -227,7 +227,7 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         guard let m = manager, let it = selectedItem else { return }
         Task {
             if it.state == .running || it.state == .starting { await m.stop(it.forward) }
-            else if let err = await m.start(it.forward) { self.showError("无法启动转发", err) }
+            else if let err = await m.start(it.forward) { self.showError(L("无法启动转发"), err) }
         }
     }
 
@@ -252,44 +252,44 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         guard let m = manager, let l = selectedListener else { NSSound.beep(); return }
         let f = m.suggestedForward(for: l)
         Task {
-            if let err = await m.add(f) { self.showError("无法转发端口 \(l.port)", err) }
+            if let err = await m.add(f) { self.showError(L("无法转发端口 \(l.port)"), err) }
         }
     }
 
     @objc func newForward() {
         guard let m = manager, let window else { return }
         let kind = NSPopUpButton()
-        kind.addItems(withTitles: ["本机端口 → 服务器上的地址（-L）", "服务器端口 → 本机的地址（-R）", "本机 SOCKS 代理（-D）"])
+        kind.addItems(withTitles: [L("本机端口 → 服务器上的地址（-L）"), L("服务器端口 → 本机的地址（-R）"), L("本机 SOCKS 代理（-D）")])
         let listen = NSTextField(string: "8080")
         let host = NSTextField(string: "localhost")
         let port = NSTextField(string: "")
-        port.placeholderString = "例如 3000"
-        let auto = NSButton(checkboxWithTitle: "连接后自动启动", target: nil, action: nil)
+        port.placeholderString = L("例如 3000")
+        let auto = NSButton(checkboxWithTitle: L("连接后自动启动"), target: nil, action: nil)
         for f in [listen, host, port] { f.widthAnchor.constraint(equalToConstant: 200).isActive = true }
         let grid = NSGridView(views: [
-            [NSTextField(labelWithString: "类型："), kind],
-            [NSTextField(labelWithString: "监听端口："), listen],
-            [NSTextField(labelWithString: "目标地址："), host],
-            [NSTextField(labelWithString: "目标端口："), port],
+            [NSTextField(labelWithString: L("类型：")), kind],
+            [NSTextField(labelWithString: L("监听端口：")), listen],
+            [NSTextField(labelWithString: L("目标地址：")), host],
+            [NSTextField(labelWithString: L("目标端口：")), port],
             [NSGridCell.emptyContentView, auto],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 8
         grid.frame = NSRect(origin: .zero, size: grid.fittingSize)
         let a = NSAlert()
-        a.messageText = "新建端口转发（\(m.target.value)）"
-        a.informativeText = "本机一侧只监听 127.0.0.1。目标地址按发起连接的一端解析：-L 在服务器上，-R 在本机。"
+        a.messageText = L("新建端口转发（\(m.target.value)）")
+        a.informativeText = L("本机一侧只监听 127.0.0.1。目标地址按发起连接的一端解析：-L 在服务器上，-R 在本机。")
         a.accessoryView = grid
-        a.addButton(withTitle: "启动")
-        a.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        a.addButton(withTitle: L("启动"))
+        a.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         a.window.initialFirstResponder = port
         a.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .alertFirstButtonReturn, let self else { return }
             let k: PortForward.Kind = [.local, .remote, .dynamic][max(0, kind.indexOfSelectedItem)]
             let f = PortForward(kind: k, listenPort: Int(listen.stringValue) ?? 0,
                                 host: host.stringValue.trimmingCharacters(in: .whitespaces), hostPort: Int(port.stringValue) ?? 0)
-            guard f.isValid else { self.showError("参数无效", "端口应在 1–65535 之间，目标地址只能包含字母、数字和 . - _ :"); return }
-            Task { if let err = await m.add(f, autoStart: auto.state == .on) { self.showError("无法启动转发", err) } }
+            guard f.isValid else { self.showError(L("参数无效"), L("端口应在 1–65535 之间，目标地址只能包含字母、数字和 . - _ :")); return }
+            Task { if let err = await m.add(f, autoStart: auto.state == .on) { self.showError(L("无法启动转发"), err) } }
         }
     }
 
@@ -338,10 +338,10 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
             switch id {
             case "state":
                 switch it.state {
-                case .running: f.stringValue = "● 运行中"; f.textColor = .systemGreen
-                case .starting: f.stringValue = "… 启动中"
-                case .stopped: f.stringValue = "○ 已停止"; f.textColor = p.secondaryText
-                case .failed(let why): f.stringValue = "✕ 失败"; f.textColor = .systemOrange; f.toolTip = why
+                case .running: f.stringValue = L("● 运行中"); f.textColor = .systemGreen
+                case .starting: f.stringValue = L("… 启动中")
+                case .stopped: f.stringValue = L("○ 已停止"); f.textColor = p.secondaryText
+                case .failed(let why): f.stringValue = L("✕ 失败"); f.textColor = .systemOrange; f.toolTip = why
                 }
             default:
                 f.stringValue = it.forward.summary

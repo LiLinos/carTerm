@@ -150,7 +150,7 @@ final class TerminalSearchBar: SolidView, NSTextFieldDelegate {
         color = { $0.chrome }
         layer?.cornerRadius = 5
         layer?.borderWidth = 1
-        field.placeholderString = "查找"
+        field.placeholderString = L("查找")
         field.font = Fonts.ui
         field.controlSize = .small
         field.focusRingType = .none
@@ -158,9 +158,9 @@ final class TerminalSearchBar: SolidView, NSTextFieldDelegate {
         field.onEscape = { [weak self] in self?.onClose?() }
         count.font = Fonts.monoDigits
         count.alignment = .right
-        let prev = PanelHeader.iconButton("chevron.up", "上一个（⇧⌘G / ⇧↩）", target: self, action: #selector(prevTapped))
-        let next = PanelHeader.iconButton("chevron.down", "下一个（⌘G / ↩）", target: self, action: #selector(nextTapped))
-        let close = PanelHeader.iconButton("xmark", "关闭（Esc）", target: self, action: #selector(closeTapped))
+        let prev = PanelHeader.iconButton("chevron.up", L("上一个（⇧⌘G / ⇧↩）"), target: self, action: #selector(prevTapped))
+        let next = PanelHeader.iconButton("chevron.down", L("下一个（⌘G / ↩）"), target: self, action: #selector(nextTapped))
+        let close = PanelHeader.iconButton("xmark", L("关闭（Esc）"), target: self, action: #selector(closeTapped))
         buttons = [prev, next, close]
         let stack = NSStackView(views: [field, count] + buttons)
         stack.spacing = 4
@@ -203,9 +203,9 @@ final class TerminalSearchBar: SolidView, NSTextFieldDelegate {
     func setCount(total: Int?, selected: Int?, hasQuery: Bool) {
         count.stringValue = switch (total, selected) {
         case (nil, _): ""
-        case (0?, _): hasQuery ? "无匹配" : ""
+        case (0?, _): hasQuery ? L("无匹配") : ""
         case (let t?, let s?): "\(s + 1)/\(t)"
-        case (let t?, nil): "共 \(t)"
+        case (let t?, nil): L("共 \(t)")
         }
     }
 

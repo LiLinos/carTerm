@@ -2854,4 +2854,19 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest language [-AppleLanguages (en)]`: which language each layer shows (§9.8).
+    /// Logs; quits after.
+    func selfTestLanguage() async {
+        func log(_ s: String) { appLog.info("SELFTEST language: \(s, privacy: .public)") }
+        try? await Task.sleep(for: .milliseconds(500))
+        let menus = NSApp.mainMenu?.items.dropFirst().map(\.title).joined(separator: "|") ?? ""
+        log("running=\(AppLanguage.running) chosen=\(AppLanguage.chosen) preferred=\(Bundle.main.preferredLocalizations)")
+        log("menus=\(menus)")
+        log("app=\(L("设置")) | \(L("有 \(1) 个会话仍在运行，退出后都会断开。")) | \(L("有 \(3) 个会话仍在运行，退出后都会断开。")) | \(L("在“\("dir")”中搜索“\("q")”：\(1) 个结果")) | \(L("在“\("dir")”中搜索“\("q")”：\(7) 个结果"))")
+        log("pkg=\(SavedHost.Problem.missingHost.description) | \(SSHProxy(.socks5, "127.0.0.1:7890").summary) | \(PortForward.local(9999, 3000).summary)")
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

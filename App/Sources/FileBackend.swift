@@ -50,7 +50,7 @@ final class RemoteBackend: FileBackend {
 
     var isLocal: Bool { false }
     var home: String? { service.home }
-    var deleteVerb: String { "删除" }
+    var deleteVerb: String { L("删除") }
     private func c() throws -> SFTPClient { try service.browser() }
 
     func entries(_ dir: String) async throws -> [SFTPEntry] { try await c().entries(dir) }
@@ -105,7 +105,7 @@ final class RemoteBackend: FileBackend {
                 target, controlPath: controlPath, command: RemoteEditor.moveCommand(from: from, to: to)))
             guard r.status == 0 else {
                 let why = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-                throw SFTPError.status(code: SFTPStatusCode.failure.rawValue, message: why.isEmpty ? "mv 失败（\(r.status)）" : why)
+                throw SFTPError.status(code: SFTPStatusCode.failure.rawValue, message: why.isEmpty ? L("mv 失败（\(r.status)）") : why)
             }
         }
     }
@@ -116,7 +116,7 @@ final class RemoteBackend: FileBackend {
 final class LocalBackend: FileBackend {
     var isLocal: Bool { true }
     var home: String? { DemoMode.home ?? NSHomeDirectory() }
-    var deleteVerb: String { "移到废纸篓" }
+    var deleteVerb: String { L("移到废纸篓") }
     private let fm = FileManager.default
 
     /// Off the main thread: a slow volume must not freeze the window.
@@ -151,7 +151,7 @@ final class LocalBackend: FileBackend {
         }.value
     }
 
-    var hostLabel: String { "本机" }
+    var hostLabel: String { L("本机") }
     var sftpService: SFTPService? { nil }
 
     func runScript(_ script: String, arguments: [String]) async -> SSHRunResult {
@@ -200,7 +200,7 @@ extension FileBackend {
             }.value
         }
         let r = await runScript(FileSearch.copyScript, arguments: pairs.flatMap { [$0.from, $0.to] })
-        return r.status == 0 ? nil : (r.stderr.isEmpty ? "cp 失败（\(r.status)）" : r.stderr)
+        return r.status == 0 ? nil : (r.stderr.isEmpty ? L("cp 失败（\(r.status)）") : r.stderr)
     }
 }
 

@@ -249,10 +249,10 @@ final class CenterViewController: NSViewController {
             item.state = on ? .on : .off
             menu.addItem(item)
         }
-        let header = NSMenuItem(title: "在这里新建标签页", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: L("在这里新建标签页"), action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
-        add("本机", subtitle: DemoMode.localName, on: current == nil) { [weak self] in
+        add(L("本机"), subtitle: DemoMode.localName, on: current == nil) { [weak self] in
             self?.openFromMenu(nil, group: gid)
         }
         let all = ctx.hostAliases()
@@ -267,14 +267,14 @@ final class CenterViewController: NSViewController {
         if !ctx.containers.isEmpty { menu.addItem(.separator()) }
         for c in ctx.containers {
             let name = c.ref.sessionName
-            add(c.ref.name, subtitle: "\(c.summary) · \(c.running ? "运行中" : "已停止")",
+            add(c.ref.name, subtitle: "\(c.summary) · \(c.running ? L("运行中") : L("已停止"))",
                 color: ctx.settings.hostSettings(for: name).color?.nsColor,
                 on: current?.value == name) { [weak self] in
                 self?.openFromMenu(ctx.target(for: name), group: gid)
             }
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "新建连接…", action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: L("新建连接…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "")
     }
 
     private func openFromMenu(_ target: SSHTarget?, group gid: UUID) {
@@ -509,7 +509,7 @@ final class CenterViewController: NSViewController {
     func requestCloseTab(_ id: UUID? = nil) {
         guard let tid = id ?? active?.id, let s = sessions.first(where: { $0.id == tid }) else { return }
         guard s.isRunning else { closeTab(tid); return }
-        CloseConfirmation.ask("关闭“\(s.tabTitle)”？", detail: "该会话仍在运行，关闭后连接中的程序会被中断。",
+        CloseConfirmation.ask(L("关闭“\(s.tabTitle)”？"), detail: L("该会话仍在运行，关闭后连接中的程序会被中断。"),
                               in: view.window) { [weak self] ok in
             if ok { self?.closeTab(tid) }
         }
@@ -570,16 +570,16 @@ final class CenterViewController: NSViewController {
         }
         applyTitleInset()
         if let a = active {
-            var left = a.isLocal ? "本机  ·  \(a.stateText)" : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
+            var left = a.isLocal ? L("本机  ·  \(a.stateText)") : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
             if let last = a.lastCommand {
-                let code = last.exitCode.map { $0 == 0 ? "成功" : "退出 \($0)" } ?? "结束"
-                left += "  ·  上一条命令：\(code)，\(Self.duration(last.seconds))"
+                let code = last.exitCode.map { $0 == 0 ? L("成功") : L("退出 \($0)") } ?? L("结束")
+                left += L("  ·  上一条命令：\(code)，\(Self.duration(last.seconds))")
             }
             status.update(left: left, connected: a.isConnected, tag: AppContext.shared.hostColor(a.target)?.nsColor)
             status.updateBackground(a.target.flatMap { BackgroundCommands.shared.current(host: $0.value) })
             onTitleChanged?(a.tabTitle)
         } else {
-            status.update(left: "未连接", connected: nil, tag: nil)
+            status.update(left: L("未连接"), connected: nil, tag: nil)
             status.updateBackground(nil)
             onTitleChanged?("carTerm")
         }
@@ -594,7 +594,7 @@ final class CenterViewController: NSViewController {
         if running.isEmpty { status.updateRight(""); return }
         let speed = running.reduce(0) { $0 + $1.bytesPerSecond }
         let f = ByteCountFormatter()
-        status.updateRight("传输 \(running.count) 个 · \(f.string(fromByteCount: Int64(speed)))/s")
+        status.updateRight(L("传输 \(running.count) 个 · \(f.string(fromByteCount: Int64(speed)))/s"))
     }
 
     func focusActive() { active?.focus() }
@@ -620,7 +620,7 @@ final class CenterViewController: NSViewController {
     static func duration(_ s: Double) -> String {
         if s < 1 { return String(format: "%.0f ms", s * 1000) }
         if s < 60 { return String(format: "%.1f s", s) }
-        return String(format: "%d 分 %02d 秒", Int(s) / 60, Int(s) % 60)
+        return String(format: L("%d 分 %02d 秒"), Int(s) / 60, Int(s) % 60)
     }
 }
 
@@ -729,11 +729,11 @@ final class StatusBarView: SolidView {
         let top = SeparatorLine(vertical: false)
         // Pane toggles and zoom (§13 面板布局); nil target: the window controller handles them.
         for (symbol, tip, action) in [
-            ("clock", "显示/隐藏时间戳与行号（⌥⌘L）", #selector(MainWindowController.toggleLineGutter(_:))),
-            ("sidebar.left", "显示/隐藏文件面板（⌥⌘F）", #selector(MainWindowController.toggleFilesPanel(_:))),
-            ("rectangle.bottomthird.inset.filled", "显示/隐藏底部面板（⌥⌘B）", #selector(MainWindowController.toggleBottomDock(_:))),
-            ("sidebar.right", "显示/隐藏会话面板（⌥⌘S）", #selector(MainWindowController.toggleSessionsPanel(_:))),
-            ("arrow.up.left.and.arrow.down.right", "最大化当前面板（⇧⌘↩）", #selector(MainWindowController.toggleZoom(_:))),
+            ("clock", L("显示/隐藏时间戳与行号（⌥⌘L）"), #selector(MainWindowController.toggleLineGutter(_:))),
+            ("sidebar.left", L("显示/隐藏文件面板（⌥⌘F）"), #selector(MainWindowController.toggleFilesPanel(_:))),
+            ("rectangle.bottomthird.inset.filled", L("显示/隐藏底部面板（⌥⌘B）"), #selector(MainWindowController.toggleBottomDock(_:))),
+            ("sidebar.right", L("显示/隐藏会话面板（⌥⌘S）"), #selector(MainWindowController.toggleSessionsPanel(_:))),
+            ("arrow.up.left.and.arrow.down.right", L("最大化当前面板（⇧⌘↩）"), #selector(MainWindowController.toggleZoom(_:))),
         ] as [(String, String, Selector)] {
             let b = PanelHeader.iconButton(symbol, tip, target: nil, action: action)
             b.heightAnchor.constraint(equalToConstant: 22).isActive = true
@@ -823,12 +823,12 @@ final class StatusBarView: SolidView {
     func updateBackground(_ e: BackgroundCommands.Entry?) {
         guard let e else { background.isHidden = true; return }
         let what = e.text.count > 48 ? String(e.text.prefix(47)) + "…" : e.text
-        let state = e.running ? "执行中…" : e.timedOut ? "超时" : e.failed ? "退出 \(e.status ?? -1)" : "完成 \(BackgroundCommands.duration(e.seconds))"
-        let text = "后台 · \(e.kind == .command ? "" : e.kind.rawValue + " ")\(what) · \(state)"
+        let state = e.running ? L("执行中…") : e.timedOut ? L("超时") : e.failed ? L("退出 \(e.status ?? -1)") : L("完成 \(BackgroundCommands.duration(e.seconds))")
+        let text = L("后台 · \(e.kind == .command ? "" : e.kind.title + " ")\(what) · \(state)")
         let p = Palette.current
         background.attributedTitle = NSAttributedString(string: text, attributes: [
             .font: Fonts.uiSmall, .foregroundColor: e.failed && !e.running ? NSColor.systemRed : (hostTag == nil ? p.secondaryText : p.text)])
-        background.toolTip = "\(e.host)\(e.cwd.map { " · " + $0 } ?? "")\n\(e.text)\n点按查看最近的后台操作"
+        background.toolTip = L("\(e.host)\(e.cwd.map { " · " + $0 } ?? "")\n\(e.text)\n点按查看最近的后台操作")
         background.isHidden = false
         #if DEBUG
         appLog.info("status bar background: \(text, privacy: .public)")
@@ -839,7 +839,7 @@ final class StatusBarView: SolidView {
     func updateForwards(_ running: [String]) {
         forwards.stringValue = running.isEmpty ? "" : "⇄ \(running.count)"
         forwards.textColor = Palette.current.ansi[4]
-        forwards.toolTip = running.isEmpty ? nil : "正在运行的端口转发：\n" + running.joined(separator: "\n")
+        forwards.toolTip = running.isEmpty ? nil : L("正在运行的端口转发：\n") + running.joined(separator: "\n")
         forwards.isHidden = running.isEmpty
     }
 
@@ -857,7 +857,7 @@ final class StatusBarView: SolidView {
         let z = layoutButtons[4]
         z.image = NSImage(systemSymbolName: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                           accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
-        z.toolTip = zoomed ? "还原面板布局（⇧⌘↩）" : "最大化当前面板（⇧⌘↩）"
+        z.toolTip = zoomed ? L("还原面板布局（⇧⌘↩）") : L("最大化当前面板（⇧⌘↩）")
         paletteChanged()
     }
 
@@ -886,9 +886,9 @@ final class StatusBarView: SolidView {
 final class NewSessionPage: SolidView {
     var onShowSessions: (() -> Void)?
     var onOpenLocal: (() -> Void)?
-    private let title = NSTextField(labelWithString: "新建会话")
-    private let hint = NSTextField(labelWithString: "打开本地终端，或在右侧「会话」列表中双击主机")
-    private let shortcut = NSTextField(labelWithString: "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌥⌘F / ⌥⌘S 显示或隐藏两侧面板")
+    private let title = NSTextField(labelWithString: L("新建会话"))
+    private let hint = NSTextField(labelWithString: L("打开本地终端，或在右侧「会话」列表中双击主机"))
+    private let shortcut = NSTextField(labelWithString: L("⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌥⌘F / ⌥⌘S 显示或隐藏两侧面板"))
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -896,10 +896,10 @@ final class NewSessionPage: SolidView {
         title.font = .systemFont(ofSize: 18, weight: .semibold)
         hint.font = Fonts.ui
         shortcut.font = Fonts.uiSmall
-        let local = NSButton(title: "打开本地终端", target: self, action: #selector(openLocal))
+        let local = NSButton(title: L("打开本地终端"), target: self, action: #selector(openLocal))
         local.controlSize = .small
         local.keyEquivalent = "\r"
-        let button = NSButton(title: "选择主机", target: self, action: #selector(show))
+        let button = NSButton(title: L("选择主机"), target: self, action: #selector(show))
         button.controlSize = .small
         let buttons = NSStackView(views: [local, button])
         let stack = NSStackView(views: [title, hint, buttons, shortcut])

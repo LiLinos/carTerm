@@ -116,8 +116,8 @@ public final class PortForwards {
     public func start(_ f: PortForward) async -> String? {
         wanted.insert(f)
         guard connectionReady else {
-            setState(f, .failed("未连接"))
-            return "未连接到 \(target.value)"
+            setState(f, .failed(L("未连接")))
+            return L("未连接到 \(target.value)")
         }
         return await apply(f)
     }
@@ -131,13 +131,13 @@ public final class PortForwards {
 
     @discardableResult
     private func apply(_ f: PortForward) async -> String? {
-        guard f.isValid else { setState(f, .failed("参数无效")); return "参数无效" }
+        guard f.isValid else { setState(f, .failed(L("参数无效"))); return L("参数无效") }
         // Already applied, or being applied (the reconnect restore and a user start can race).
         if states[f] == .running || states[f] == .starting { return nil }
         // A busy local port would make the master print "bind: Address already in use"
         // into the host's first terminal; refuse it here instead.
         if f.kind != .remote && !isLocalPortFree(f.listenPort) {
-            let why = "本机端口 \(f.listenPort) 已被占用"
+            let why = L("本机端口 \(f.listenPort) 已被占用")
             setState(f, .failed(why))
             return why
         }
@@ -145,7 +145,7 @@ public final class PortForwards {
         let r = await runner.run(SSHCommandLine.forwardArguments(target, controlPath: controlPath, .forward, f))
         guard r.status == 0 else {
             let msg = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            let why = msg.isEmpty ? "ssh -O forward 失败（\(r.status)）" : msg
+            let why = msg.isEmpty ? L("ssh -O forward 失败（\(r.status)）") : msg
             setState(f, .failed(why))
             return why
         }

@@ -38,16 +38,16 @@ public struct SavedHost: Codable, Equatable, Sendable {
 
         public var description: String {
             switch self {
-            case .missingHost: "请填写主机。"
-            case .badHost: "主机只能包含字母、数字和 . - : [ ] %。"
-            case .badUser: "用户名不能包含空白、引号或 @ 以外的特殊符号。"
-            case .badPort: "端口应为 1–65535。"
-            case .badIdentityFile: "私钥路径不能包含换行或双引号。"
-            case .badProxyJump: "跳板机格式应为 [user@]host[:port]，多个用逗号分隔。"
-            case .badProxy: "代理地址格式应为 host:port，例如 127.0.0.1:7890。"
-            case .badProxyCommand: "代理命令不能为空，也不能包含换行。"
-            case .jumpLoop: "跳板机里不能出现这个连接本身，也不能互相引用成环。"
-            case .badName: "名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头。"
+            case .missingHost: L("请填写主机。")
+            case .badHost: L("主机只能包含字母、数字和 . - : [ ] %。")
+            case .badUser: L("用户名不能包含空白、引号或 @ 以外的特殊符号。")
+            case .badPort: L("端口应为 1–65535。")
+            case .badIdentityFile: L("私钥路径不能包含换行或双引号。")
+            case .badProxyJump: L("跳板机格式应为 [user@]host[:port]，多个用逗号分隔。")
+            case .badProxy: L("代理地址格式应为 host:port，例如 127.0.0.1:7890。")
+            case .badProxyCommand: L("代理命令不能为空，也不能包含换行。")
+            case .jumpLoop: L("跳板机里不能出现这个连接本身，也不能互相引用成环。")
+            case .badName: L("名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头。")
             }
         }
     }

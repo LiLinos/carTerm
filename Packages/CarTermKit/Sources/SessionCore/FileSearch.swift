@@ -45,7 +45,7 @@ public enum FileSearch {
         let suffix = ext.isEmpty ? "" : "." + ext
         var n = 1
         while true {
-            let candidate = base + (n == 1 ? " 副本" : " 副本 \(n)") + suffix
+            let candidate = base + (n == 1 ? L(" 副本") : L(" 副本 \(n)")) + suffix
             if !taken.contains(candidate) { return candidate }
             n += 1
         }

@@ -66,23 +66,23 @@ public struct ContainerFileSystem: SFTPBridgeFileSystem {
         await limiter.acquire()
         let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 30)
         await limiter.release()
-        if r.timedOut { throw SFTPError.status(code: SFTPStatusCode.failure.rawValue, message: "\(action)超时") }
-        guard r.status == 0 else { throw SFTPError.fromCommand(stderr: r.stderr, fallback: "\(action)失败（\(r.status)）") }
+        if r.timedOut { throw SFTPError.status(code: SFTPStatusCode.failure.rawValue, message: L("\(action)超时")) }
+        guard r.status == 0 else { throw SFTPError.fromCommand(stderr: r.stderr, fallback: L("\(action)失败（\(r.status)）")) }
         return r.stdout
     }
 
     // MARK: SFTPBridgeFileSystem
 
     public func realpath(_ path: String) async throws -> String {
-        let out = try await run(Self.realpathScript, [path], action: "解析路径")
+        let out = try await run(Self.realpathScript, [path], action: L("解析路径"))
         return out.trimmingCharacters(in: .newlines)
     }
 
     public func attributes(_ path: String, followLinks: Bool) async throws -> SFTPAttributes {
         let script = "exec stat \(followLinks ? "-L " : "")-c '\(Self.statFormat)' -- \"$1\""
-        let out = try await run(script, [path], action: "读取属性")
+        let out = try await run(script, [path], action: L("读取属性"))
         guard let a = Self.parseStat(out.trimmingCharacters(in: .newlines)).map(\.attributes) else {
-            throw SFTPError.status(code: SFTPStatusCode.failure.rawValue, message: "无法解析 stat 输出")
+            throw SFTPError.status(code: SFTPStatusCode.failure.rawValue, message: L("无法解析 stat 输出"))
         }
         return a
     }
@@ -95,35 +95,35 @@ public struct ContainerFileSystem: SFTPBridgeFileSystem {
         let entries = Self.parseList(r.stdout)
         // find reports unreadable entries but still lists the rest.
         if r.status != 0 && entries.isEmpty {
-            throw SFTPError.fromCommand(stderr: r.stderr, fallback: "列目录失败（\(r.status)）")
+            throw SFTPError.fromCommand(stderr: r.stderr, fallback: L("列目录失败（\(r.status)）"))
         }
         return entries
     }
 
     public func mkdir(_ path: String, permissions: UInt32) async throws {
-        _ = try await run("exec mkdir -m \"$2\" -- \"$1\"", [path, String(permissions & 0o7777, radix: 8)], action: "新建目录")
+        _ = try await run("exec mkdir -m \"$2\" -- \"$1\"", [path, String(permissions & 0o7777, radix: 8)], action: L("新建目录"))
     }
 
     public func rmdir(_ path: String) async throws {
-        _ = try await run("exec rmdir -- \"$1\"", [path], action: "删除目录")
+        _ = try await run("exec rmdir -- \"$1\"", [path], action: L("删除目录"))
     }
 
     public func remove(_ path: String) async throws {
-        _ = try await run(Self.removeScript, [path], action: "删除")
+        _ = try await run(Self.removeScript, [path], action: L("删除"))
     }
 
     public func rename(_ from: String, to: String, replacing: Bool) async throws {
-        _ = try await run(Self.renameScript, [from, to, replacing ? "replace" : "keep"], action: "重命名")
+        _ = try await run(Self.renameScript, [from, to, replacing ? "replace" : "keep"], action: L("重命名"))
     }
 
     public func symlink(target: String, link: String) async throws {
-        _ = try await run("exec ln -s -- \"$1\" \"$2\"", [target, link], action: "创建链接")
+        _ = try await run("exec ln -s -- \"$1\" \"$2\"", [target, link], action: L("创建链接"))
     }
 
     public func setAttributes(_ path: String, _ a: SFTPAttributes) async throws {
         let (script, args) = Self.setstatScript(a)
         guard !script.isEmpty else { return }
-        _ = try await run(script, [path] + args, action: "修改属性")
+        _ = try await run(script, [path] + args, action: L("修改属性"))
     }
 
     public func readStream(_ path: String, from offset: UInt64) throws -> any SFTPByteSource {

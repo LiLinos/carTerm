@@ -12,7 +12,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
     var onPick: ((QuickCommand) -> Void)?
 
     private let table = KeyTableView()
-    private let empty = NSTextField(wrappingLabelWithString: "还没有快捷命令。在右侧写好命令后点“存为快捷命令”，或点下方的 +。")
+    private let empty = NSTextField(wrappingLabelWithString: L("还没有快捷命令。在右侧写好命令后点“存为快捷命令”，或点下方的 +。"))
     private var commands: [QuickCommand] = []
     private var observer: NSObjectProtocol?
     private var store: SettingsStore { AppContext.shared.settings }
@@ -20,7 +20,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.panel }
-        for (id, title, width) in [("name", "快捷命令", 96.0), ("command", "命令", 150.0)] {
+        for (id, title, width) in [("name", L("快捷命令"), 96.0), ("command", L("命令"), 150.0)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = width
@@ -47,7 +47,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
             }
         }
         let menu = NSMenu()
-        for (t, s) in [("发送", #selector(sendTapped)), ("编辑…", #selector(editTapped)), ("删除", #selector(removeTapped))] {
+        for (t, s) in [(L("发送"), #selector(sendTapped)), (L("编辑…"), #selector(editTapped)), (L("删除"), #selector(removeTapped))] {
             menu.addItem(withTitle: t, action: s, keyEquivalent: "").target = self
         }
         table.menu = menu
@@ -62,11 +62,11 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
             PanelHeader.iconButton(symbol, tip, target: self, action: action)
         }
-        let add = button("plus", "新建快捷命令", #selector(addTapped))
-        let edit = button("pencil", "编辑", #selector(editTapped))
-        let del = button("minus", "删除", #selector(removeTapped))
-        let up = button("arrow.up", "上移", #selector(upTapped))
-        let down = button("arrow.down", "下移", #selector(downTapped))
+        let add = button("plus", L("新建快捷命令"), #selector(addTapped))
+        let edit = button("pencil", L("编辑"), #selector(editTapped))
+        let del = button("minus", L("删除"), #selector(removeTapped))
+        let up = button("arrow.up", L("上移"), #selector(upTapped))
+        let down = button("arrow.down", L("下移"), #selector(downTapped))
         let controls = NSStackView(views: [add, edit, del, up, down])
         controls.spacing = 6
 
@@ -143,7 +143,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
             field.textColor = Palette.current.text
         } else {
             let oneLine = c.command.replacingOccurrences(of: "\n", with: " ⏎ ")
-            field.stringValue = c.pressReturn ? oneLine : oneLine + "  （不回车）"
+            field.stringValue = c.pressReturn ? oneLine : oneLine + L("  （不回车）")
             field.font = Fonts.mono
             field.textColor = Palette.current.secondaryText
         }
@@ -198,7 +198,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         guard let window else { return }
         let start = existing ?? prefill
         let name = NSTextField(string: start?.name ?? "")
-        name.placeholderString = "例如：查看磁盘"
+        name.placeholderString = L("例如：查看磁盘")
         let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 90))
         text.string = start?.command ?? ""
         text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -211,11 +211,11 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         scroll.documentView = text
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        let ret = NSButton(checkboxWithTitle: "发送后回车（多行时逐行回车）", target: nil, action: nil)
+        let ret = NSButton(checkboxWithTitle: L("发送后回车（多行时逐行回车）"), target: nil, action: nil)
         ret.state = (start?.pressReturn ?? true) ? .on : .off
         let grid = NSGridView(views: [
-            [NSTextField(labelWithString: "名称："), name],
-            [NSTextField(labelWithString: "命令："), scroll],
+            [NSTextField(labelWithString: L("名称：")), name],
+            [NSTextField(labelWithString: L("命令：")), scroll],
             [NSGridCell.emptyContentView, ret],
         ])
         grid.column(at: 0).xPlacement = .trailing
@@ -228,10 +228,10 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         grid.frame = NSRect(origin: .zero, size: grid.fittingSize)
 
         let alert = NSAlert()
-        alert.messageText = existing == nil ? "新建快捷命令" : "编辑快捷命令"
+        alert.messageText = existing == nil ? L("新建快捷命令") : L("编辑快捷命令")
         alert.accessoryView = grid
-        alert.addButton(withTitle: "保存")
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L("保存"))
+        alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         alert.window.initialFirstResponder = name
         alert.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .alertFirstButtonReturn, let self else { return }

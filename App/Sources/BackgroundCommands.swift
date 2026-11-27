@@ -9,7 +9,17 @@ final class BackgroundCommands {
     static let shared = BackgroundCommands()
     static let didChange = Notification.Name("CarTermBackgroundCommandsDidChange")
 
-    enum Kind: String { case command = "命令", edit = "修改", write = "写入" }
+    enum Kind: String {
+        case command, edit, write
+
+        var title: String {
+            switch self {
+            case .command: L("命令")
+            case .edit: L("修改")
+            case .write: L("写入")
+            }
+        }
+    }
 
     struct Entry: Identifiable {
         let id = UUID()
@@ -69,7 +79,7 @@ final class BackgroundCommands {
     private func notify() { NotificationCenter.default.post(name: Self.didChange, object: nil) }
 
     static func duration(_ s: Double) -> String {
-        s < 1 ? String(format: "%.0f ms", s * 1000) : s < 60 ? String(format: "%.1f 秒", s) : String(format: "%d 分 %02d 秒", Int(s) / 60, Int(s) % 60)
+        s < 1 ? String(format: "%.0f ms", s * 1000) : s < 60 ? String(format: L("%.1f 秒"), s) : String(format: L("%d 分 %02d 秒"), Int(s) / 60, Int(s) % 60)
     }
 }
 
@@ -84,7 +94,7 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
 
     override func loadView() {
         let v = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 420))
-        for (id, title, w) in [("time", "时间", 64.0), ("host", "主机", 110), ("what", "内容", 300), ("result", "结果", 120)] {
+        for (id, title, w) in [("time", L("时间"), 64.0), ("host", L("主机"), 110), ("what", L("内容"), 300), ("result", L("结果"), 120)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = w
@@ -134,11 +144,11 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
 
     private func showDetail() {
         let r = table.selectedRow
-        guard r >= 0, r < rows.count else { detail.string = rows.isEmpty ? "还没有后台操作。" : ""; return }
+        guard r >= 0, r < rows.count else { detail.string = rows.isEmpty ? L("还没有后台操作。") : ""; return }
         let e = rows[r]
-        var head = "\(e.kind.rawValue) · \(e.host)"
+        var head = "\(e.kind.title) · \(e.host)"
         if let cwd = e.cwd { head += " · \(cwd)" }
-        detail.string = head + "\n" + e.text + "\n\n" + (e.running ? "（执行中…）" : e.detail)
+        detail.string = head + "\n" + e.text + "\n\n" + (e.running ? L("（执行中…）") : e.detail)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
@@ -154,12 +164,12 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
         switch tableColumn?.identifier.rawValue {
         case "time": f.stringValue = Self.clock.string(from: e.started); f.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         case "host": f.stringValue = e.host
-        case "what": f.stringValue = "\(e.kind.rawValue)  \(e.text)"; f.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        case "what": f.stringValue = "\(e.kind.title)  \(e.text)"; f.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         default:
-            if e.running { f.stringValue = "执行中 · \(BackgroundCommands.duration(e.seconds))" }
-            else if e.timedOut { f.stringValue = "超时"; f.textColor = .systemRed }
-            else if e.failed { f.stringValue = "退出 \(e.status ?? -1) · \(BackgroundCommands.duration(e.seconds))"; f.textColor = .systemRed }
-            else { f.stringValue = "完成 · \(BackgroundCommands.duration(e.seconds))"; f.textColor = .secondaryLabelColor }
+            if e.running { f.stringValue = L("执行中 · \(BackgroundCommands.duration(e.seconds))") }
+            else if e.timedOut { f.stringValue = L("超时"); f.textColor = .systemRed }
+            else if e.failed { f.stringValue = L("退出 \(e.status ?? -1) · \(BackgroundCommands.duration(e.seconds))"); f.textColor = .systemRed }
+            else { f.stringValue = L("完成 · \(BackgroundCommands.duration(e.seconds))"); f.textColor = .secondaryLabelColor }
         }
         return f
     }

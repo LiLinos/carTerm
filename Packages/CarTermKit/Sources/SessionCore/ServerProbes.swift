@@ -236,11 +236,11 @@ public struct ServerLoad: Equatable, Sendable {
         var out: [Segment] = []
         if let c = cpuPercent { out.append(.init(key: "cpu", label: "CPU ", value: String(format: "%.0f%%", c), level: Self.level(c))) }
         if sample.memTotal > 0 {
-            out.append(.init(key: "mem", label: "内存 ", value: "\(Self.gb(Double(memUsed)))/\(Self.gb(Double(sample.memTotal)))G",
+            out.append(.init(key: "mem", label: L("内存 "), value: "\(Self.gb(Double(memUsed)))/\(Self.gb(Double(sample.memTotal)))G",
                              level: Self.level(memPercent)))
         }
         if let r = rxRate, let t = txRate { out.append(.init(key: "net", label: "", value: "↓\(Self.size(r))/s ↑\(Self.size(t))/s", level: nil)) }
-        if let d = sample.diskUsedPercent { out.append(.init(key: "disk", label: "磁盘 ", value: "\(d)%", level: Self.level(Double(d)))) }
+        if let d = sample.diskUsedPercent { out.append(.init(key: "disk", label: L("磁盘 "), value: "\(d)%", level: Self.level(Double(d)))) }
         return out
     }
 
@@ -252,17 +252,17 @@ public struct ServerLoad: Equatable, Sendable {
     }
 
     public var details: String {
-        var l = [String(format: "负载（1/5/15 分钟）：%.2f  %.2f  %.2f", sample.load.0, sample.load.1, sample.load.2)]
+        var l = [String(format: L("负载（1/5/15 分钟）：%.2f  %.2f  %.2f"), sample.load.0, sample.load.1, sample.load.2)]
         if sample.memTotal > 0 {
-            l.append(String(format: "内存：已用 %@ / 共 %@（%.0f%%）", Self.size(Double(memUsed)), Self.size(Double(sample.memTotal)), memPercent))
+            l.append(String(format: L("内存：已用 %@ / 共 %@（%.0f%%）"), Self.size(Double(memUsed)), Self.size(Double(sample.memTotal)), memPercent))
         }
         if sample.swapTotal > 0 {
             let used = sample.swapTotal > sample.swapFree ? sample.swapTotal - sample.swapFree : 0
-            l.append("Swap：已用 \(Self.size(Double(used))) / 共 \(Self.size(Double(sample.swapTotal)))")
+            l.append(L("Swap：已用 \(Self.size(Double(used))) / 共 \(Self.size(Double(sample.swapTotal)))"))
         }
-        if let i = sample.interface { l.append("网络：\(i)（默认路由）") }
+        if let i = sample.interface { l.append(L("网络：\(i)（默认路由）")) }
         if let m = sample.diskMount, let d = sample.diskUsedPercent {
-            l.append("磁盘：\(m) 已用 \(Self.size(Double(sample.diskUsed))) / 共 \(Self.size(Double(sample.diskSize)))（\(d)%）")
+            l.append(L("磁盘：\(m) 已用 \(Self.size(Double(sample.diskUsed))) / 共 \(Self.size(Double(sample.diskSize)))（\(d)%）"))
         }
         return l.joined(separator: "\n")
     }

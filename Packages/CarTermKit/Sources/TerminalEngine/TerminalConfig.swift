@@ -181,7 +181,7 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
 
     /// Tailwind CSS v3 palette: zinc neutrals, yellow, fuchsia (contrast in §4.4).
     public static let carTermDark = TerminalTheme(
-        id: "carterm-dark", name: "carTerm 深色", isDark: true,
+        id: "carterm-dark", name: L("carTerm 深色"), isDark: true,
         background: "#09090b", foreground: "#e4e4e7", cursor: "#facc15",
         selectionBackground: "#701a75", selectionForeground: "#fafafa",
         // Normal colours Tailwind 500, bright 400: saturated enough to tell apart at a glance
@@ -193,7 +193,7 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
                accent: "#facc15", accent2: "#e879f9"))
 
     public static let carTermLight = TerminalTheme(
-        id: "carterm-light", name: "carTerm 浅色", isDark: false,
+        id: "carterm-light", name: L("carTerm 浅色"), isDark: false,
         background: "#ffffff", foreground: "#27272a", cursor: "#a16207",
         selectionBackground: "#fae8ff", selectionForeground: "#18181b",
         palette: ["#27272a", "#dc2626", "#15803d", "#a16207", "#1d4ed8", "#a21caf", "#0e7490", "#52525b",

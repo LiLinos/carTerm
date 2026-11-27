@@ -868,6 +868,45 @@ README 里的界面截图不能带出作者的个人信息（主机别名、IP�
 
 ---
 
+### 9.8 界面语言（2026-11-27 作者：加英文支持，设置里可选语言）
+
+- **语言**：简体中文（原文）和英文。其他语言的系统显示英文：Info.plist 的 `CFBundleDevelopmentRegion` 为 `en`，`CFBundleLocalizations` 为 `[zh-Hans, en]`。
+- **设置 → 语言**：跟随系统 / 简体中文 / English。写入 app 自己的 `AppleLanguages`（跟随系统时删去这一键），提示重启后生效，可以“现在重启”（`applicationWillTerminate` 时起一个等 app 退出后 `open` 的子进程，退出被取消就不重启）。界面文字在创建视图时取值，不做运行中切换。作者的系统是英文优先（`en-CN`, `zh-Hans-CN`），加英文后默认会显示英文，需要在这里选简体中文。
+- **字符串**：中文原文就是键。代码里的界面文字一律经 `L("…")`，参数类型是 `String.LocalizationValue`，编译器据此提取，插值变成 `%@` / `%lld` 等格式（多个参数带位置编号，英文可以调换语序）。app 一个字符串目录 `App/Resources/Localizable.xcstrings`；包里 SSHControl、SFTPKit、SessionCore、TerminalEngine 各有 `Resources/Localizable.xcstrings`（`defaultLocalization: "zh-Hans"`），各模块有自己的 `L`。
+- **[实测 2026-11-27]**
+  - 目录里中文要写出显式的 zh-Hans 值：只有英文值时只编译出 `en.lproj`，中文系统找不到 `zh-Hans.lproj` 里的表，会落到英文表。
+  - 一个进程里所有 bundle 用哪种语言，由主 bundle 有哪些语言决定：命令行进程（单元测试、`carterm-transfer`）的主 bundle 没有本地化资源，包里的文字会一律变成英文。为了让测试与机器语言无关，包的 `L` 只在主 bundle 是 `.app` 时查表，其他进程直接返回中文原文。
+  - 插值进 `L` 的数字按 `locale` 格式化：默认的地区格式会把端口 `9999` 写成 `9,999`，所以 `L` 一律用 `en_US_POSIX`。小数插值会变成 `%lf`，输出 `12.500000`，必须先格式化成字符串再插值（同步后在目录里查 `%lf` 的键）。不带插值的字面量原样返回，所以 `String(format: L("…%.1f…"), x)` 可以照常用。
+  - SwiftPM 命令行能编译包里的 `.xcstrings`，并且每个源文件都生成 `.stringsdata`（`.build/out/Intermediates.noindex/…`）；`xcstringstool sync` 把它们合并进目录：加入新键，保留已有翻译，不再使用的键标为 stale。目录文件名必须是表名（`Localizable.xcstrings`），否则全部被当成 stale。
+- **同步与检查**：`Scripts/dev/l10n.sh`。构建 app（`SWIFT_EMIT_LOC_STRINGS=YES`）和包，`xcstringstool sync` 合并进各目录，补上 zh-Hans 原文，删去 stale 的键；`--check` 在下列情况失败：源码里有不经 `L` 的中文字面量（调试自测、注释和标了 `l10n: ignore` 的行除外），或目录里有缺英文的键。
+- **复数**：英文要分单复数的句子在目录里用 plural 变体；中文不变。
+- **不翻译**：MCP 工具说明（给 AI 看的，已是英文）、日志、技术文档。README 另出英文版，截图用 `make screenshots` 在英文界面重拍。
+- **术语**（英文界面统一用词）：
+
+  | 中文 | English |
+  |---|---|
+  | 会话 / 会话列表 | Sessions / session list |
+  | 标签页 | tab |
+  | 主机 | host |
+  | 连接 / 新建连接 | connection / New Connection |
+  | 跳板机 | jump host |
+  | 代理 | proxy |
+  | 文件面板 | Files panel |
+  | 底部面板 | bottom panel |
+  | 发送器 | Broadcast |
+  | 快捷命令 | quick commands |
+  | 命令历史 | History |
+  | 端口转发 | port forwarding |
+  | 传输 | Transfers |
+  | 本机 | This Mac |
+  | 容器 | container |
+  | 目录跟随 | follow directory |
+  | 服务器集成 | server integration |
+  | 收藏 | bookmark |
+  | 时间戳与行号 | timestamps and line numbers |
+  | 输出着色 | output highlighting |
+  | 配色 | theme |
+
 ## 10. 风险清单
 
 | # | 风险 | 影响 | 规避 | 验证点 |

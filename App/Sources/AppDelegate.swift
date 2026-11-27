@@ -110,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainer() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "language" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLanguage() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "connectionProxy" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestConnectionProxy() } }
@@ -241,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             }
                             // Layout check only: cacheDisplay can hide stale layers.
                             if let shot = UserDefaults.standard.string(forKey: "selfTestShot"),
-                               let view = NSApp.windows.first(where: { $0.title == "接入 agent" })?.contentView?.superview {
+                               let view = NSApp.windows.first(where: { $0.title == L("接入 agent") })?.contentView?.superview {
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                                     guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
                                     view.cacheDisplay(in: view.bounds, to: rep)
@@ -385,7 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if running > 0 && confirm {
             // No window: the alert runs modally and answers synchronously.
             var ok = false
-            CloseConfirmation.ask("退出 carTerm？", detail: "有 \(running) 个会话仍在运行，退出后都会断开。", in: nil) { ok = $0 }
+            CloseConfirmation.ask(L("退出 carTerm？"), detail: L("有 \(running) 个会话仍在运行，退出后都会断开。"), in: nil) { ok = $0 }
             if !ok { return .terminateCancel }
         }
         isTerminating = true
@@ -396,6 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppContext.shared.stopContainerEvents()
         let r = AppContext.shared.registry.closeAllMastersForQuit()
         appLog.info("quit: \(r.finished)/\(r.total) masters closed, terminating after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
+        AppLanguage.spawnRelauncherIfAsked()
         return .terminateNow
     }
 
@@ -449,18 +455,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let base: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para,
         ]
-        let credits = NSMutableAttributedString(string: "macOS 原生的 SSH + SFTP 终端\n作者：Africar Li <lafricar@gmail.com>\n终端引擎：libghostty \(TerminalEngine.shared.version)\n\n", attributes: base)
+        let credits = NSMutableAttributedString(string: L("macOS 原生的 SSH + SFTP 终端\n作者：Africar Li <lafricar@gmail.com>\n终端引擎：libghostty \(TerminalEngine.shared.version)\n\n"), attributes: base)
         func link(_ title: String, _ resource: String) {
             guard let url = Bundle.main.url(forResource: resource, withExtension: nil) else { return }
             var a = base
             a[.link] = url
             credits.append(NSAttributedString(string: title, attributes: a))
         }
-        link("许可证（GPL-3.0）", "LICENSE")
+        link(L("许可证（GPL-3.0）"), "LICENSE")
         credits.append(NSAttributedString(string: "  ·  ", attributes: base))
         link("NOTICE", "NOTICE")
         credits.append(NSAttributedString(string: "  ·  ", attributes: base))
-        link("第三方声明", "THIRD_PARTY_NOTICES.md")
+        link(L("第三方声明"), "THIRD_PARTY_NOTICES.md")
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
         NSApp.activate()
     }

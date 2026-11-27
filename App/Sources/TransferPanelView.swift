@@ -9,8 +9,8 @@ final class TransferPanelView: SolidView {
     var onClear: (() -> Void)?
     var onReveal: ((URL) -> Void)?
 
-    private let header = NSTextField(labelWithString: "传输")
-    private let clearButton = NSButton(title: "清除已完成", target: nil, action: nil)
+    private let header = NSTextField(labelWithString: L("传输"))
+    private let clearButton = NSButton(title: L("清除已完成"), target: nil, action: nil)
     private let rowsStack = NSStackView()
     private var rows: [UUID: TransferRowView] = [:]
     /// Host shown in front of each row title.
@@ -89,8 +89,8 @@ final class TransferPanelView: SolidView {
             row.refresh()
         }
         let active = jobs.filter { !$0.state.isFinished }.count
-        header.stringValue = jobs.isEmpty ? "没有传输任务。在左侧文件面板上传、下载，或与访达互相拖拽。"
-            : active > 0 ? "\(active) 个进行中，共 \(jobs.count) 个" : "全部完成，共 \(jobs.count) 个"
+        header.stringValue = jobs.isEmpty ? L("没有传输任务。在左侧文件面板上传、下载，或与访达互相拖拽。")
+            : active > 0 ? L("\(active) 个进行中，共 \(jobs.count) 个") : L("全部完成，共 \(jobs.count) 个")
         clearButton.isHidden = jobs.allSatisfy { !$0.state.isFinished }
     }
 
@@ -161,19 +161,19 @@ final class TransferRowView: NSView {
 
         let done = Self.bytes.string(fromByteCount: Int64(job.bytesDone))
         let total = Self.bytes.string(fromByteCount: Int64(job.totalBytes))
-        let files = job.totalFiles > 1 ? " · \(job.filesDone)/\(job.totalFiles) 个文件" : ""
+        let files = job.totalFiles > 1 ? L(" · \(job.filesDone)/\(job.totalFiles) 个文件") : ""
         switch job.state {
-        case .queued: detail.stringValue = "等待中"
-        case .planning: detail.stringValue = "正在统计…"
+        case .queued: detail.stringValue = L("等待中")
+        case .planning: detail.stringValue = L("正在统计…")
         case .running:
             let speed = Self.bytes.string(fromByteCount: Int64(job.bytesPerSecond)) + "/s"
             detail.stringValue = "\(done) / \(total) · \(speed)\(files)"
         case .done:
             let speed = Self.bytes.string(fromByteCount: Int64(job.bytesPerSecond)) + "/s"
-            let skipped = job.skipped.isEmpty ? "" : " · 跳过 \(job.skipped.count) 项"
-            detail.stringValue = "完成 · \(total) · 平均 \(speed)\(files)\(skipped)"
-        case .failed(let why): detail.stringValue = "失败：\(why)"
-        case .cancelled: detail.stringValue = "已取消"
+            let skipped = job.skipped.isEmpty ? "" : L(" · 跳过 \(job.skipped.count) 项")
+            detail.stringValue = L("完成 · \(total) · 平均 \(speed)\(files)\(skipped)")
+        case .failed(let why): detail.stringValue = L("失败：\(why)")
+        case .cancelled: detail.stringValue = L("已取消")
         }
         title.textColor = Palette.current.text
         detail.textColor = if case .failed = job.state { .systemRed } else { Palette.current.secondaryText }
@@ -184,7 +184,7 @@ final class TransferRowView: NSView {
         let canReveal = job.state == .done && job.direction == .download && job.resultURL != nil
         action.image = NSImage(systemSymbolName: finished ? (canReveal ? "magnifyingglass.circle" : "checkmark.circle") : "xmark.circle.fill",
                                accessibilityDescription: nil)
-        action.toolTip = finished ? (canReveal ? "在访达中显示" : nil) : "取消"
+        action.toolTip = finished ? (canReveal ? L("在访达中显示") : nil) : L("取消")
         action.isEnabled = !finished || canReveal
     }
 

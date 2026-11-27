@@ -90,7 +90,7 @@ public final class SFTPService {
 
     public func browser() throws -> SFTPClient {
         guard state == .ready, let browse, !browse.isClosed else {
-            throw SFTPError.connectionLost("SFTP 未连接")
+            throw SFTPError.connectionLost(L("SFTP 未连接"))
         }
         return browse
     }
@@ -99,7 +99,7 @@ public final class SFTPService {
     public func transferClient() async throws -> SFTPClient {
         if let t = transfer, !t.isClosed { return t }
         if let pending = transferConnecting { return try await pending.value }
-        guard state == .ready else { throw SFTPError.connectionLost("SFTP 未连接") }
+        guard state == .ready else { throw SFTPError.connectionLost(L("SFTP 未连接")) }
         let gen = generation
         let separate = separateTransferConnection
         let task = Task { () throws -> SFTPClient in

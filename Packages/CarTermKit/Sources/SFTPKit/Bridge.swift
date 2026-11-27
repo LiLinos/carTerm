@@ -182,19 +182,19 @@ actor BridgeSession {
             return Self.handle(id, try await open(p, flags, a))
         case SFTPPacketType.read:
             let h = try r.bytes(), off = try r.u64(), len = min(try r.u32(), Self.maxRead)
-            guard case .read(_, let reader)? = handles[try key(h)] else { throw SFTPError.failure("不是可读的句柄") }
+            guard case .read(_, let reader)? = handles[try key(h)] else { throw SFTPError.failure(L("不是可读的句柄")) }
             guard let d = try await reader.read(offset: off, length: Int(len)) else {
                 return Self.status(id, SFTPStatusCode.eof.rawValue, "EOF")
             }
             return Self.data(id, d)
         case SFTPPacketType.write:
             let h = try r.bytes(), off = try r.u64(), d = try r.bytes()
-            guard case .write(_, let w)? = handles[try key(h)] else { throw SFTPError.failure("不是可写的句柄") }
+            guard case .write(_, let w)? = handles[try key(h)] else { throw SFTPError.failure(L("不是可写的句柄")) }
             try await w.write(offset: off, data: d)
             return Self.ok(id)
         case SFTPPacketType.close:
             let k = try key(try r.bytes())
-            guard let h = handles.removeValue(forKey: k) else { throw SFTPError.failure("无效句柄") }
+            guard let h = handles.removeValue(forKey: k) else { throw SFTPError.failure(L("无效句柄")) }
             switch h {
             case .dir: break
             case .read(_, let reader): await reader.cancel()
@@ -254,7 +254,7 @@ actor BridgeSession {
 
     private func readdir(_ id: UInt32, _ h: Data) throws -> Data {
         let k = try key(h)
-        guard case .dir(let entries, let next)? = handles[k] else { throw SFTPError.failure("不是目录句柄") }
+        guard case .dir(let entries, let next)? = handles[k] else { throw SFTPError.failure(L("不是目录句柄")) }
         guard next < entries.count else { return Self.status(id, SFTPStatusCode.eof.rawValue, "EOF") }
         let end = min(entries.count, next + Self.namesPerPacket)
         handles[k] = .dir(entries: entries, next: end)
@@ -269,7 +269,7 @@ actor BridgeSession {
     }
 
     private func key(_ h: Data) throws -> UInt32 {
-        guard h.count == 4 else { throw SFTPError.failure("无效句柄") }
+        guard h.count == 4 else { throw SFTPError.failure(L("无效句柄")) }
         var r = WireReader(h)
         return try r.u32()
     }
@@ -277,7 +277,7 @@ actor BridgeSession {
     private func path(of h: Data) throws -> String {
         switch handles[try key(h)] {
         case .read(let p, _)?, .write(let p, _)?: return p
-        default: throw SFTPError.failure("无效句柄")
+        default: throw SFTPError.failure(L("无效句柄"))
         }
     }
 
@@ -421,7 +421,7 @@ actor OrderedWriter {
 
     func write(offset: UInt64, data: Data) async throws {
         if let failure { throw failure }
-        if offset < next { throw SFTPError.failure("不支持回写已写过的位置（offset \(offset) < \(next)）") }
+        if offset < next { throw SFTPError.failure(L("不支持回写已写过的位置（offset \(offset) < \(next)）")) }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, any Error>) in
             if offset > next {
                 waiting[offset] = (data, c)
@@ -455,7 +455,7 @@ actor OrderedWriter {
     }
 
     func finish() async throws {
-        if !waiting.isEmpty { fail(SFTPError.failure("写入不连续，文件不完整")) }
+        if !waiting.isEmpty { fail(SFTPError.failure(L("写入不连续，文件不完整"))) }
         if let failure { sink.cancel(); throw failure }
         try await sink.finish()
     }
@@ -571,7 +571,7 @@ public final class ProcessByteSource: SFTPByteSource, @unchecked Sendable {
         }
         if !chunk.isEmpty { return chunk }
         let r = await child.result()
-        guard r.status == 0 else { throw SFTPError.fromCommand(stderr: r.stderr, fallback: "读取失败（\(r.status)）") }
+        guard r.status == 0 else { throw SFTPError.fromCommand(stderr: r.stderr, fallback: L("读取失败（\(r.status)）")) }
         return nil
     }
 
@@ -604,7 +604,7 @@ public final class ProcessByteSink: SFTPByteSink, @unchecked Sendable {
         }
         if ready { return }
         let r = await child.result()
-        throw SFTPError.fromCommand(stderr: r.stderr, fallback: "无法打开文件（\(r.status)）")
+        throw SFTPError.fromCommand(stderr: r.stderr, fallback: L("无法打开文件（\(r.status)）"))
     }
 
     public func enqueue(_ data: Data, done: @escaping @Sendable ((any Error)?) -> Void) {
@@ -622,7 +622,7 @@ public final class ProcessByteSink: SFTPByteSink, @unchecked Sendable {
             }
             if failed != 0 {
                 let r = self.child.resultBlocking()
-                let e = SFTPError.fromCommand(stderr: r.stderr, fallback: "写入失败：\(String(cString: strerror(failed)))")
+                let e = SFTPError.fromCommand(stderr: r.stderr, fallback: L("写入失败：\(String(cString: strerror(failed)))"))
                 self.broken = e
                 done(e)
             } else {
@@ -640,7 +640,7 @@ public final class ProcessByteSink: SFTPByteSink, @unchecked Sendable {
         }
         let r = await child.result()
         if let broken = queue.sync(execute: { self.broken }) { throw broken }
-        guard r.status == 0 else { throw SFTPError.fromCommand(stderr: r.stderr, fallback: "写入失败（\(r.status)）") }
+        guard r.status == 0 else { throw SFTPError.fromCommand(stderr: r.stderr, fallback: L("写入失败（\(r.status)）")) }
     }
 
     public func cancel() {

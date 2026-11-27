@@ -8,7 +8,7 @@ public enum ShellStart {
     /// cannot be entered the shell still starts, after saying so.
     public static func command(in dir: String, container: Bool) -> String {
         let q = SSHCommandLine.shellQuote(dir)
-        let cd = "cd -- \(q) || printf '%s\\n' \(SSHCommandLine.shellQuote("carTerm: 无法进入 \(dir)")) >&2; "
+        let cd = "cd -- \(q) || printf '%s\\n' \(SSHCommandLine.shellQuote(L("carTerm: 无法进入 \(dir)"))) >&2; "
         return cd + (container ? Docker.shellScript : #"exec "${SHELL:-/bin/sh}" -l"#)
     }
 }

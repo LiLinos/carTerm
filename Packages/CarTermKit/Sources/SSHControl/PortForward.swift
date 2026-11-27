@@ -61,9 +61,9 @@ public struct PortForward: Codable, Hashable, Sendable {
     /// "本机 8080 → localhost:3000" style summary.
     public var summary: String {
         switch kind {
-        case .local: "本机 \(listenPort) → \(host):\(hostPort)"
-        case .remote: "服务器 \(listenPort) → 本机 \(host):\(hostPort)"
-        case .dynamic: "本机 \(listenPort) SOCKS 代理"
+        case .local: L("本机 \(listenPort) → \(host):\(hostPort)")
+        case .remote: L("服务器 \(listenPort) → 本机 \(host):\(hostPort)")
+        case .dynamic: L("本机 \(listenPort) SOCKS 代理")
         }
     }
 

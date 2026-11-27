@@ -33,3 +33,4 @@ Spikes/**/Generated/
 
 # App
 App/Generated/
+__pycache__/

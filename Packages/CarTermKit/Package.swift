@@ -3,6 +3,8 @@ import PackageDescription
 
 let package = Package(
     name: "CarTermKit",
+    // User-visible text: Chinese originals, English in each module's String Catalog (§9.8).
+    defaultLocalization: "zh-Hans",
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "TerminalEngine", targets: ["TerminalEngine"]),
@@ -19,13 +21,14 @@ let package = Package(
         // The only module allowed to import GhosttyKit.
         .target(
             name: "TerminalEngine",
-            dependencies: [.product(name: "GhosttyKit", package: "libghostty-spm"), "CarTermPTY"]
+            dependencies: [.product(name: "GhosttyKit", package: "libghostty-spm"), "CarTermPTY"],
+            resources: [.process("Resources")]
         ),
         // forkpty for host-managed terminal IO (technical-design.md §4.7).
         .target(name: "CarTermPTY"),
-        .target(name: "SSHControl"),
-        .target(name: "SFTPKit"),
-        .target(name: "SessionCore", dependencies: ["SSHControl", "SFTPKit"]),
+        .target(name: "SSHControl", resources: [.process("Resources")]),
+        .target(name: "SFTPKit", resources: [.process("Resources")]),
+        .target(name: "SessionCore", dependencies: ["SSHControl", "SFTPKit"], resources: [.process("Resources")]),
         // Development tool: the app's transfer path from the command line (M2 acceptance).
         .executableTarget(name: "carterm-transfer", dependencies: ["SessionCore", "SFTPKit", "SSHControl"]),
         .testTarget(name: "TerminalEngineTests", dependencies: ["TerminalEngine"]),

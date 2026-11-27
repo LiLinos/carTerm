@@ -89,12 +89,12 @@ public enum HostColor: String, CaseIterable, Codable, Sendable {
 
     public var title: String {
         switch self {
-        case .red: "红色"
-        case .orange: "橙色"
-        case .yellow: "黄色"
-        case .green: "绿色"
-        case .blue: "蓝色"
-        case .purple: "紫色"
+        case .red: L("红色")
+        case .orange: L("橙色")
+        case .yellow: L("黄色")
+        case .green: L("绿色")
+        case .blue: L("蓝色")
+        case .purple: L("紫色")
         }
     }
 }

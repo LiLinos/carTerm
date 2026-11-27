@@ -227,7 +227,7 @@ final class PanelHeader: SolidView {
     private var unwanted = Set<ObjectIdentifier>()
     private let all: [NSButton]
     /// "⋯": the buttons that do not fit, as a menu (author, M5).
-    private let overflow = PanelHeader.iconButton("ellipsis", "更多", target: nil, action: nil)
+    private let overflow = PanelHeader.iconButton("ellipsis", L("更多"), target: nil, action: nil)
 
     init(title: String, buttons: [NSButton]) {
         self.buttons = NSStackView(views: buttons + [overflow])
@@ -332,7 +332,7 @@ final class PanelHeader: SolidView {
     }
 
     /// "隐藏文件：显示（⇧⌘.）" stays as it is; tooltips are already short labels.
-    static func menuTitle(_ tip: String) -> String { tip.isEmpty ? "（未命名）" : tip }
+    static func menuTitle(_ tip: String) -> String { tip.isEmpty ? L("（未命名）") : tip }
 
     #if DEBUG
     var overflowItemsForTests: [String] { overflowed.map { $0.toolTip ?? "?" } }

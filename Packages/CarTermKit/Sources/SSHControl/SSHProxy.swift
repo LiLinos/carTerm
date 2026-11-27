@@ -34,10 +34,10 @@ public struct SSHProxy: Codable, Equatable, Sendable {
     /// For the session list: `SOCKS5 代理 127.0.0.1:7890`.
     public var summary: String {
         switch kind {
-        case .http: "HTTP 代理 \(value)"
-        case .socks5: "SOCKS5 代理 \(value)"
-        case .socks4: "SOCKS4 代理 \(value)"
-        case .command: "代理命令"
+        case .http: L("HTTP 代理 \(value)")
+        case .socks5: L("SOCKS5 代理 \(value)")
+        case .socks4: L("SOCKS4 代理 \(value)")
+        case .command: L("代理命令")
         }
     }
 

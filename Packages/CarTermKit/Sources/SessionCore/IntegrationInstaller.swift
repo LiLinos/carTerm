@@ -88,7 +88,7 @@ public struct IntegrationInstaller: Sendable {
         try await sftp.mkdirIfNeeded(path(ServerIntegration.directory))
         let scriptPath = path("\(ServerIntegration.directory)/\(shell.scriptName)")
         try await sftp.writeFileAtomically(scriptPath, data: Data(ServerIntegration.script(for: shell).utf8))
-        log.append("写入 ~/\(ServerIntegration.directory)/\(shell.scriptName)")
+        log.append(L("写入 ~/\(ServerIntegration.directory)/\(shell.scriptName)"))
 
         try await edit(shell.rcFile, log: &log) { ServerIntegration.installing(ServerIntegration.rcSnippet(for: shell), into: $0) }
         if let tmux {
@@ -105,7 +105,7 @@ public struct IntegrationInstaller: Sendable {
             let p = path("\(ServerIntegration.directory)/\(shell.scriptName)")
             if (try? await sftp.lstat(p)) != nil {
                 try await sftp.remove(p)
-                log.append("删除 ~/\(ServerIntegration.directory)/\(shell.scriptName)")
+                log.append(L("删除 ~/\(ServerIntegration.directory)/\(shell.scriptName)"))
             }
         }
         try await edit(".tmux.conf", onlyIfExists: true, log: &log) { ServerIntegration.removing(from: $0) }
@@ -120,7 +120,7 @@ public struct IntegrationInstaller: Sendable {
         if existing == nil && onlyIfExists { return }
         let old = existing.map { String(decoding: $0, as: UTF8.self) } ?? ""
         let new = change(old)
-        guard new != old else { log.append("~/\(rel) 无需修改"); return }
+        guard new != old else { log.append(L("~/\(rel) 无需修改")); return }
         if let existing {
             let backupDir = path("\(ServerIntegration.directory)/backup")
             try await sftp.mkdirIfNeeded(backupDir)
@@ -128,14 +128,14 @@ public struct IntegrationInstaller: Sendable {
             f.dateFormat = "yyyyMMdd-HHmmss"
             let name = "\(rel.replacingOccurrences(of: "/", with: "_")).\(f.string(from: now()))"
             try await sftp.writeFileAtomically(RemotePath.join(backupDir, name), data: existing, mode: 0o600)
-            log.append("备份 ~/\(rel) → ~/\(ServerIntegration.directory)/backup/\(name)")
+            log.append(L("备份 ~/\(rel) → ~/\(ServerIntegration.directory)/backup/\(name)"))
         }
         try await sftp.writeFileAtomically(p, data: Data(new.utf8))
-        log.append(existing == nil ? "创建 ~/\(rel)" : "修改 ~/\(rel)")
+        log.append(existing == nil ? L("创建 ~/\(rel)") : L("修改 ~/\(rel)"))
     }
 
     private func reload(_ log: inout [String]) async {
         let r = await run("tmux ls >/dev/null 2>&1 || exit 0; tmux source-file ~/.tmux.conf")
-        log.append(r.status == 0 ? "已让运行中的 tmux 重新加载 ~/.tmux.conf" : "tmux 重新加载失败：\(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
+        log.append(r.status == 0 ? L("已让运行中的 tmux 重新加载 ~/.tmux.conf") : L("tmux 重新加载失败：\(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))"))
     }
 }

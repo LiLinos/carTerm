@@ -20,7 +20,7 @@ LOCAL_SIGN_ID := $(or $(shell security find-identity -v -p codesigning 2>/dev/nu
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: bootstrap project build test run release dist install logs clean icon screenshots
+.PHONY: bootstrap project build test run release dist install logs clean icon screenshots l10n l10n-check
 
 bootstrap:
 	@command -v xcodebuild >/dev/null || { echo "Xcode is required (xcode-select --install / App Store)"; exit 1; }
@@ -36,6 +36,13 @@ build: project
 	$(XCB) -configuration Debug build
 
 # SwiftPM through Xcode's toolchain (a swiftly `swift` on PATH does not match the SDK).
+# String Catalogs (technical-design.md §9.8): sync from the code / check nothing is missing.
+l10n:
+	Scripts/dev/l10n.py sync
+
+l10n-check:
+	Scripts/dev/l10n.py check
+
 test:
 	cd Packages/CarTermKit && xcrun swift test $(TEST_FLAGS)
 

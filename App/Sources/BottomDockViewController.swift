@@ -13,11 +13,11 @@ final class BottomDockViewController: NSViewController {
         static let mergedQuickPage = 4
         var title: String {
             switch self {
-            case .forwards: "端口转发"
-            case .transfers: "传输"
-            case .history: "历史"
-            case .localShell: "本地 Shell"
-            case .sender: "发送器"
+            case .forwards: L("端口转发")
+            case .transfers: L("传输")
+            case .history: L("历史")
+            case .localShell: L("本地 Shell")
+            case .sender: L("发送器")
             }
         }
     }
@@ -38,7 +38,7 @@ final class BottomDockViewController: NSViewController {
         guard let zoomButton else { return }
         zoomButton.image = NSImage(systemSymbolName: z ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                    accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
-        zoomButton.toolTip = z ? "还原（⇧⌘↩）" : "最大化底部面板（⇧⌘↩）"
+        zoomButton.toolTip = z ? L("还原（⇧⌘↩）") : L("最大化底部面板（⇧⌘↩）")
     }
     private let header = SolidView()
     private var tabButtons: [FlatTabButton] = []
@@ -61,8 +61,8 @@ final class BottomDockViewController: NSViewController {
             tabButtons.append(b)
             tabs.addArrangedSubview(b)
         }
-        let collapse = PanelHeader.iconButton("chevron.down", "隐藏底部面板（⌥⌘B）", target: self, action: #selector(collapseTapped))
-        zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", "最大化底部面板（⇧⌘↩）", target: nil,
+        let collapse = PanelHeader.iconButton("chevron.down", L("隐藏底部面板（⌥⌘B）"), target: self, action: #selector(collapseTapped))
+        zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", L("最大化底部面板（⇧⌘↩）"), target: nil,
                                             action: #selector(MainWindowController.zoomDock(_:)))
         let top = SeparatorLine(vertical: false)
         let bottom = SeparatorLine(vertical: false)
@@ -169,7 +169,7 @@ final class BottomDockViewController: NSViewController {
         transfers.hostLabel = { hostOf[$0.id] }
         transfers.update(jobs: jobs)
         let active = jobs.filter { !$0.state.isFinished }.count
-        tabButtons.first?.title = active > 0 ? "传输 (\(active))" : "传输"
+        tabButtons.first?.title = active > 0 ? L("传输 (\(active))") : L("传输")
     }
 
     @objc private func collapseTapped() { onCollapse?() }
@@ -236,10 +236,10 @@ final class LocalShellView: SolidView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.terminalBackground }
-        let label = NSTextField(labelWithString: "本地 shell 已退出")
+        let label = NSTextField(labelWithString: L("本地 shell 已退出"))
         label.font = Fonts.ui
         label.textColor = Palette.current.secondaryText
-        let restart = NSButton(title: "重新启动", target: self, action: #selector(restart))
+        let restart = NSButton(title: L("重新启动"), target: self, action: #selector(restart))
         restart.controlSize = .small
         restart.keyEquivalent = "\r"
         exited.setViews([label, restart], in: .center)
@@ -325,9 +325,9 @@ final class SenderView: SolidView {
         case current, window, all
         var title: String {
             switch self {
-            case .current: "当前标签页"
-            case .window: "本窗口全部标签页"
-            case .all: "所有窗口的全部标签页"
+            case .current: L("当前标签页")
+            case .window: L("本窗口全部标签页")
+            case .all: L("所有窗口的全部标签页")
             }
         }
     }
@@ -336,7 +336,7 @@ final class SenderView: SolidView {
     let quick = QuickCommandsView()
     private let text = SenderTextView()
     private let scope = NSPopUpButton()
-    private let perLine = NSButton(checkboxWithTitle: "逐行发送并回车", target: nil, action: nil)
+    private let perLine = NSButton(checkboxWithTitle: L("逐行发送并回车"), target: nil, action: nil)
     private let result = NSTextField(labelWithString: "")
     private static let listWidth: CGFloat = 260
 
@@ -368,18 +368,18 @@ final class SenderView: SolidView {
         scope.action = #selector(scopeChanged)
         perLine.controlSize = .small
         perLine.state = .on
-        let send = NSButton(title: "发送 ⌘↩", target: self, action: #selector(sendTapped))
+        let send = NSButton(title: L("发送 ⌘↩"), target: self, action: #selector(sendTapped))
         send.controlSize = .small
-        let clear = NSButton(title: "清空", target: self, action: #selector(clear))
+        let clear = NSButton(title: L("清空"), target: self, action: #selector(clear))
         clear.controlSize = .small
-        let save = NSButton(title: "存为快捷命令", target: self, action: #selector(saveTapped))
+        let save = NSButton(title: L("存为快捷命令"), target: self, action: #selector(saveTapped))
         save.controlSize = .small
         result.font = Fonts.uiSmall
         result.lineBreakMode = .byTruncatingTail
         result.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let controls = NSStackView(views: [NSTextField(labelWithString: "发送到："), scope, perLine, result, spacer, save, clear, send])
+        let controls = NSStackView(views: [NSTextField(labelWithString: L("发送到：")), scope, perLine, result, spacer, save, clear, send])
         controls.spacing = 8
         controls.views.forEach { ($0 as? NSTextField)?.font = Fonts.uiSmall }
 
@@ -450,7 +450,8 @@ final class SenderView: SolidView {
     private func deliver(_ command: String, perLine: Bool, label: String?) {
         guard let sc = Scope(rawValue: scope.indexOfSelectedItem) else { NSSound.beep(); return }
         let n = onSend?(command, sc, perLine) ?? 0
-        result.stringValue = n == 0 ? "没有可发送的会话" : "\(label.map { $0 } ?? "")已发送到 \(n) 个会话"
+        result.stringValue = n == 0 ? L("没有可发送的会话")
+            : label.map { L("\($0)已发送到 \(n) 个会话") } ?? L("已发送到 \(n) 个会话")
     }
 
     #if DEBUG

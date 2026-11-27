@@ -13,7 +13,7 @@ final class SessionViewController: NSViewController {
     let target: SSHTarget?
     var isLocal: Bool { target == nil }
     /// Host alias, or "本机".
-    var displayName: String { target?.value ?? "本机" }
+    var displayName: String { target?.value ?? L("本机") }
     /// Replaces the host's configured remote command (editor tabs).
     let remoteCommandOverride: String?
     /// Fixed title (editor tabs); otherwise the terminal's title.
@@ -133,14 +133,14 @@ final class SessionViewController: NSViewController {
     }
 
     var stateText: String {
-        if isLocal { return ended == nil ? "本地终端" : "已结束" }
-        if let ended { return ended == .clean ? "已结束" : "已断开" }
+        if isLocal { return ended == nil ? L("本地终端") : L("已结束") }
+        if let ended { return ended == .clean ? L("已结束") : L("已断开") }
         switch connectionState {
-        case .idle: return "空闲"
-        case .authenticating: return "连接中…"
-        case .ready: return "已连接"
-        case .disconnected: return "已断开"
-        case .failed(let why): return "失败：\(why)"
+        case .idle: return L("空闲")
+        case .authenticating: return L("连接中…")
+        case .ready: return L("已连接")
+        case .disconnected: return L("已断开")
+        case .failed(let why): return L("失败：\(why)")
         }
     }
 
@@ -216,7 +216,7 @@ final class SessionViewController: NSViewController {
         }
         if target.isContainer {
             // Container (§5.11): the image in the status bar; note whether carTerm starts it.
-            summary = AppContext.shared.container(named: target.value)?.summary ?? "容器"
+            summary = AppContext.shared.container(named: target.value)?.summary ?? L("容器")
             Task { [weak self, target] in
                 await AppContext.shared.noteContainerStart(target)
                 self?.startTerminal()
@@ -242,7 +242,7 @@ final class SessionViewController: NSViewController {
                                     settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker)
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
         guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment) else {
-            showBar(message: "无法创建终端")
+            showBar(message: L("无法创建终端"))
             return
         }
         attach(s)
@@ -258,7 +258,7 @@ final class SessionViewController: NSViewController {
         guard let s = TerminalEngine.shared.makeSurface(command: remoteCommandOverride ?? DemoMode.localShellCommand,
                                                         environment: AgentService.shared.environment(tab: id.uuidString.lowercased()),
                                                         workingDirectory: startDirectory ?? DemoMode.home) else {
-            showBar(message: "无法创建终端")
+            showBar(message: L("无法创建终端"))
             return
         }
         attach(s)
@@ -345,7 +345,7 @@ final class SessionViewController: NSViewController {
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
         followMark.contentTintColor = followed ? p.accent : p.secondaryText
         followMark.layer?.backgroundColor = p.chrome.withAlphaComponent(followed ? 0.85 : 0.6).cgColor
-        followMark.toolTip = followed ? "文件面板跟随这个分屏" : "让文件面板跟随这个分屏（⌥⌘L）"
+        followMark.toolTip = followed ? L("文件面板跟随这个分屏") : L("让文件面板跟随这个分屏（⌥⌘L）")
     }
 
     @objc private func followTapped() { onFollowTapped?() }
@@ -441,10 +441,10 @@ final class SessionViewController: NSViewController {
                 return
             }
             switch end {
-            case .clean: showBar(message: "会话已结束")
-            case .connectionLost: showBar(message: "连接已断开")
-            case .remoteFailure(let s): showBar(message: "远端命令已退出（状态 \(s)）")
-            case .unknown: showBar(message: "会话已结束（状态未知）")
+            case .clean: showBar(message: L("会话已结束"))
+            case .connectionLost: showBar(message: L("连接已断开"))
+            case .remoteFailure(let s): showBar(message: L("远端命令已退出（状态 \(s)）"))
+            case .unknown: showBar(message: L("会话已结束（状态未知）"))
             }
             onChange?()
         case .bell:
@@ -556,7 +556,7 @@ final class SessionViewController: NSViewController {
 final class ReconnectBar: SolidView {
     var onReconnect: (() -> Void)?
     var onClose: (() -> Void)?
-    let reconnectButton = NSButton(title: "重新连接 ⏎", target: nil, action: nil)
+    let reconnectButton = NSButton(title: L("重新连接 ⏎"), target: nil, action: nil)
     private let label = NSTextField(labelWithString: "")
 
     var message: String {
@@ -575,7 +575,7 @@ final class ReconnectBar: SolidView {
         reconnectButton.keyEquivalent = "\r"
         reconnectButton.controlSize = .small
         reconnectButton.bezelStyle = .rounded
-        let close = NSButton(title: "关闭标签页", target: self, action: #selector(closeTab))
+        let close = NSButton(title: L("关闭标签页"), target: self, action: #selector(closeTab))
         close.controlSize = .small
         close.bezelStyle = .rounded
         let spacer = NSView()

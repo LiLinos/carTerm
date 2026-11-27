@@ -19,11 +19,11 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.panel }
-        filter.placeholderString = "过滤命令历史"
+        filter.placeholderString = L("过滤命令历史")
         filter.controlSize = .small
         filter.font = Fonts.ui
         filter.delegate = self
-        let refresh = PanelHeader.iconButton("arrow.clockwise", "重新读取", target: self, action: #selector(reload))
+        let refresh = PanelHeader.iconButton("arrow.clockwise", L("重新读取"), target: self, action: #selector(reload))
         note.font = Fonts.uiSmall
 
         table.addTableColumn(NSTableColumn(identifier: .init("cmd")))
@@ -44,9 +44,9 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
             return true
         }
         let menu = NSMenu()
-        menu.addItem(withTitle: "插入到终端", action: #selector(insertSelected), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "执行", action: #selector(runSelected), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "拷贝", action: #selector(copySelected), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("插入到终端"), action: #selector(insertSelected), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("执行"), action: #selector(runSelected), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("拷贝"), action: #selector(copySelected), keyEquivalent: "").target = self
         table.menu = menu
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -84,15 +84,15 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
     @objc func reload() {
         guard !loading, let onLoad else { return }
         loading = true
-        note.stringValue = "读取中…"
+        note.stringValue = L("读取中…")
         Task {
             switch await onLoad() {
             case .success(let cmds):
                 all = cmds
-                note.stringValue = cmds.isEmpty ? "没有记录（shell 集成会让 bash 每条命令后写入历史）" : "\(cmds.count) 条"
+                note.stringValue = cmds.isEmpty ? L("没有记录（shell 集成会让 bash 每条命令后写入历史）") : L("\(cmds.count) 条")
             case .failure(let e):
                 all = []
-                note.stringValue = "无法读取：\(e)"
+                note.stringValue = L("无法读取：\(e)")
             }
             applyFilter()
             loading = false

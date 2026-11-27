@@ -159,27 +159,27 @@ final class RemoteFilesViewController: NSViewController {
             buttons.append(b)
             return b
         }
-        followButton = PanelHeader.iconButton("link", "跟随终端目录", target: self, action: #selector(toggleFollow))
-        sortButton = PanelHeader.iconButton("arrow.up.arrow.down", "排序", target: self, action: #selector(showSortMenu(_:)))
-        backButton = PanelHeader.iconButton("chevron.left", "后退（⌘[）", target: self, action: #selector(goBack))
-        forwardButton = PanelHeader.iconButton("chevron.right", "前进（⌘]）", target: self, action: #selector(goForward))
-        hiddenButton = PanelHeader.iconButton("eye", "显示隐藏文件（⇧⌘.）", target: self, action: #selector(toggleHiddenFiles(_:)))
-        bookmarkButton = button("star", "收藏的目录", #selector(showBookmarks(_:)))
-        zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", "最大化文件面板（⇧⌘↩）", target: nil,
+        followButton = PanelHeader.iconButton("link", L("跟随终端目录"), target: self, action: #selector(toggleFollow))
+        sortButton = PanelHeader.iconButton("arrow.up.arrow.down", L("排序"), target: self, action: #selector(showSortMenu(_:)))
+        backButton = PanelHeader.iconButton("chevron.left", L("后退（⌘[）"), target: self, action: #selector(goBack))
+        forwardButton = PanelHeader.iconButton("chevron.right", L("前进（⌘]）"), target: self, action: #selector(goForward))
+        hiddenButton = PanelHeader.iconButton("eye", L("显示隐藏文件（⇧⌘.）"), target: self, action: #selector(toggleHiddenFiles(_:)))
+        bookmarkButton = button("star", L("收藏的目录"), #selector(showBookmarks(_:)))
+        zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", L("最大化文件面板（⇧⌘↩）"), target: nil,
                                             action: #selector(MainWindowController.zoomFilesPanel(_:)))
-        let header = PanelHeader(title: "文件", buttons: [
+        let header = PanelHeader(title: L("文件"), buttons: [
             backButton,
             forwardButton,
             followButton,
             hiddenButton,
             bookmarkButton,
-            button("arrow.up", "上级目录（⌫）", #selector(goUp)),
-            button("house", "主目录", #selector(goHome)),
-            button("arrow.clockwise", "刷新（F5）", #selector(refresh)),
+            button("arrow.up", L("上级目录（⌫）"), #selector(goUp)),
+            button("house", L("主目录"), #selector(goHome)),
+            button("arrow.clockwise", L("刷新（F5）"), #selector(refresh)),
             sortButton,
-            button("folder.badge.plus", "新建文件夹", #selector(newFolder)),
-            { uploadButton = button("arrow.up.doc", "上传…", #selector(uploadChoose)); return uploadButton }(),
-            { downloadButton = button("arrow.down.doc", "下载选中项", #selector(downloadToDownloads)); return downloadButton }(),
+            button("folder.badge.plus", L("新建文件夹"), #selector(newFolder)),
+            { uploadButton = button("arrow.up.doc", L("上传…"), #selector(uploadChoose)); return uploadButton }(),
+            { downloadButton = button("arrow.down.doc", L("下载选中项"), #selector(downloadToDownloads)); return downloadButton }(),
             zoomButton,
         ])
         self.header = header
@@ -192,7 +192,7 @@ final class RemoteFilesViewController: NSViewController {
             header.setPriority(p, for: b)
         }
 
-        pathField.placeholderString = "远端路径"
+        pathField.placeholderString = L("远端路径")
         pathField.lineBreakMode = .byTruncatingHead
         pathField.target = self
         pathField.action = #selector(pathEntered)
@@ -212,7 +212,7 @@ final class RemoteFilesViewController: NSViewController {
         crumbs.action = #selector(crumbClicked)
         crumbs.doubleAction = #selector(beginPathEditing)
 
-        filterField.placeholderString = "过滤（⌘F，支持 * ?）"
+        filterField.placeholderString = L("过滤（⌘F，支持 * ?）")
         filterField.controlSize = .small
         filterField.font = Fonts.ui
         filterField.sendsSearchStringImmediately = true
@@ -264,7 +264,7 @@ final class RemoteFilesViewController: NSViewController {
         searchLabel.font = Fonts.ui
         searchLabel.lineBreakMode = .byTruncatingMiddle
         searchLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let back = NSButton(title: "返回", target: self, action: #selector(leaveSearch))
+        let back = NSButton(title: L("返回"), target: self, action: #selector(leaveSearch))
         back.controlSize = .small
         back.bezelStyle = .rounded
         for sub in [searchLabel, back] as [NSView] { sub.translatesAutoresizingMaskIntoConstraints = false; searchBanner.addSubview(sub) }
@@ -335,11 +335,11 @@ final class RemoteFilesViewController: NSViewController {
     private func applyPalette() {
         let p = Palette.current
         followButton.contentTintColor = followTerminal ? p.accent : p.secondaryText
-        followButton.toolTip = followTerminal ? "跟随终端目录：开（点击关闭）" : "跟随终端目录：关（点击开启）"
+        followButton.toolTip = followTerminal ? L("跟随终端目录：开（点击关闭）") : L("跟随终端目录：关（点击开启）")
         hiddenButton.image = NSImage(systemSymbolName: showHidden ? "eye" : "eye.slash", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
         hiddenButton.contentTintColor = p.secondaryText
-        hiddenButton.toolTip = showHidden ? "隐藏文件：显示（⇧⌘.）" : "隐藏文件：不显示（⇧⌘.）"
+        hiddenButton.toolTip = showHidden ? L("隐藏文件：显示（⇧⌘.）") : L("隐藏文件：不显示（⇧⌘.）")
         pathField.backgroundColor = p.panel
         pathField.textColor = p.text
         updateCrumbs()
@@ -451,7 +451,8 @@ final class RemoteFilesViewController: NSViewController {
             outline.enclosingScrollView?.reflectScrolledClipView(clip)
         }
         let empty = !roots.contains { !$0.isParentLink }
-        status.stringValue = empty && isReady ? "（空目录）" : ""
+        statusIsNoMatch = false
+        status.stringValue = empty && isReady ? L("（空目录）") : ""
         status.isHidden = !(empty && isReady)
         updateFilterStatus()
         updateHistoryButtons()
@@ -469,11 +470,12 @@ final class RemoteFilesViewController: NSViewController {
         updateHistoryButtons()
         pathField.isEnabled = ready
         crumbs.isEnabled = ready
+        statusIsNoMatch = false
         switch state {
-        case .idle: status.stringValue = service == nil ? "打开一个会话后显示文件" : "等待连接…"
-        case .connecting: status.stringValue = "正在打开 SFTP…"
+        case .idle: status.stringValue = service == nil ? L("打开一个会话后显示文件") : L("等待连接…")
+        case .connecting: status.stringValue = L("正在打开 SFTP…")
         case .ready: status.stringValue = ""
-        case .unavailable(let why): status.stringValue = "SFTP 不可用\n\(why)"
+        case .unavailable(let why): status.stringValue = L("SFTP 不可用\n\(why)")
         }
         status.isHidden = ready && !roots.isEmpty || (ready && currentDir != nil)
         if ready && currentDir == nil, let start = pendingFollow ?? backend?.home {
@@ -525,7 +527,7 @@ final class RemoteFilesViewController: NSViewController {
                 self.rootsDir = dir
                 self.outline.reloadData()
                 self.status.isHidden = true
-                if nodes.isEmpty { self.status.stringValue = "（空目录）"; self.status.isHidden = false }
+                if nodes.isEmpty { self.statusIsNoMatch = false; self.status.stringValue = L("（空目录）"); self.status.isHidden = false }
                 else { self.updateFilterStatus() }
                 if let select, let n = self.roots.first(where: { $0.path == select }) {
                     let row = self.outline.row(forItem: n)
@@ -541,14 +543,14 @@ final class RemoteFilesViewController: NSViewController {
                 if quiet, let previous {
                     self.currentDir = previous
                     self.setPathText(previous)
-                    self.setPathText(previous, warning: "无法跟随到 \(dir)：\(error)")
+                    self.setPathText(previous, warning: L("无法跟随到 \(dir)：\(error)"))
                 } else {
                     // The list still shows the previous directory: so does the path bar.
                     if let previous, previous != dir, self.currentDir == dir {
                         self.currentDir = previous
                         self.setPathText(previous)
                     }
-                    self.showError("无法打开 \(dir)", error)
+                    self.showError(L("无法打开 \(dir)"), error)
                 }
             }
         }
@@ -603,7 +605,7 @@ final class RemoteFilesViewController: NSViewController {
         Task {
             let fresh: [RemoteNode]
             do { fresh = try await load(dir, parent: node) } catch {
-                if reportErrors { showError("无法刷新 \(dir)", error) }
+                if reportErrors { showError(L("无法刷新 \(dir)"), error) }
                 return
             }
             let expanded = expandedNodes()
@@ -757,7 +759,7 @@ final class RemoteFilesViewController: NSViewController {
         guard let zoomButton else { return }
         zoomButton.image = NSImage(systemSymbolName: z ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                    accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
-        zoomButton.toolTip = z ? "还原（⇧⌘↩）" : "最大化文件面板（⇧⌘↩）"
+        zoomButton.toolTip = z ? L("还原（⇧⌘↩）") : L("最大化文件面板（⇧⌘↩）")
     }
 
     // MARK: Filter (§13 面板查找)
@@ -790,16 +792,20 @@ final class RemoteFilesViewController: NSViewController {
         updateFilterStatus()
     }
 
+    /// The status line shows the filter's "no match" note (not some other note).
+    private var statusIsNoMatch = false
+
     private func updateFilterStatus() {
         guard filterMatcher != nil else {
             // Filter cleared: drop its "no match" note (the empty-directory note stays).
-            if status.stringValue.hasPrefix("没有匹配") { status.stringValue = ""; status.isHidden = true }
+            if statusIsNoMatch { status.stringValue = ""; status.isHidden = true; statusIsNoMatch = false }
             return
         }
         guard currentDir != nil else { return }
         let any = shown(roots).contains { !$0.isParentLink }
-        status.stringValue = any ? "" : "没有匹配“\(filterField.stringValue)”的项目"
+        status.stringValue = any ? "" : L("没有匹配“\(filterField.stringValue)”的项目")
         status.isHidden = any
+        statusIsNoMatch = !any
     }
 
     /// ⌘F with the files panel focused (the Edit menu's 查找 reaches the focused panel).
@@ -832,7 +838,7 @@ final class RemoteFilesViewController: NSViewController {
         let menu = NSMenu()
         let list = store.bookmarks(for: host)
         if list.isEmpty {
-            menu.addItem(withTitle: "还没有收藏的目录", action: nil, keyEquivalent: "").isEnabled = false
+            menu.addItem(withTitle: L("还没有收藏的目录"), action: nil, keyEquivalent: "").isEnabled = false
         }
         for p in list {
             let item = menu.addItem(withTitle: p, action: #selector(openBookmark(_:)), keyEquivalent: "")
@@ -843,7 +849,7 @@ final class RemoteFilesViewController: NSViewController {
         menu.addItem(.separator())
         if let d = currentDir {
             let on = list.contains(d)
-            let item = menu.addItem(withTitle: on ? "取消收藏当前目录" : "收藏当前目录", action: #selector(toggleBookmark(_:)), keyEquivalent: "")
+            let item = menu.addItem(withTitle: on ? L("取消收藏当前目录") : L("收藏当前目录"), action: #selector(toggleBookmark(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = d
         }
@@ -871,11 +877,11 @@ final class RemoteFilesViewController: NSViewController {
         let start = (first.attrs.permissions ?? 0o644) & 0o777
         let editor = PermissionsEditor(mode: start)
         let a = NSAlert()
-        a.messageText = nodes.count == 1 ? "“\(first.name)”的权限" : "\(nodes.count) 个项目的权限"
-        a.informativeText = nodes.count == 1 ? first.path : "同一组权限会应用到全部选中项（各自的 setuid/setgid/sticky 位保持不变）。"
+        a.messageText = nodes.count == 1 ? L("“\(first.name)”的权限") : L("\(nodes.count) 个项目的权限")
+        a.informativeText = nodes.count == 1 ? first.path : L("同一组权限会应用到全部选中项（各自的 setuid/setgid/sticky 位保持不变）。")
         a.accessoryView = editor
-        a.addButton(withTitle: "应用")
-        a.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        a.addButton(withTitle: L("应用"))
+        a.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         a.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .alertFirstButtonReturn, let self, let rwx = editor.mode else { return }
             Task { await self.applyPermissions(rwx, to: nodes, using: c) }
@@ -886,7 +892,7 @@ final class RemoteFilesViewController: NSViewController {
         var dirs = Set<String>()
         for n in nodes {
             let mode = FileMode.applying(rwx, to: n.attrs.permissions ?? 0)
-            do { try await c.setMode(n.path, mode) } catch { showError("修改“\(n.name)”的权限失败", error); break }
+            do { try await c.setMode(n.path, mode) } catch { showError(L("修改“\(n.name)”的权限失败"), error); break }
             dirs.insert(RemotePath.parent(n.path))
         }
         dirs.forEach { reload(dir: $0) }
@@ -1082,14 +1088,14 @@ final class RemoteFilesViewController: NSViewController {
 
     @objc private func showSortMenu(_ sender: NSButton) {
         let menu = NSMenu()
-        for (key, title) in [(FileSort.Key.name, "名称"), (.modified, "修改时间"), (.size, "大小")] {
+        for (key, title) in [(FileSort.Key.name, L("名称")), (.modified, L("修改时间")), (.size, L("大小"))] {
             let item = menu.addItem(withTitle: title, action: #selector(sortKeyChosen(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = key.rawValue
             item.state = sort.key == key ? .on : .off
         }
         menu.addItem(.separator())
-        for (asc, title) in [(true, "升序"), (false, "降序")] {
+        for (asc, title) in [(true, L("升序")), (false, L("降序"))] {
             let item = menu.addItem(withTitle: title, action: #selector(sortOrderChosen(_:)), keyEquivalent: "")
             item.target = self
             item.tag = asc ? 1 : 0
@@ -1210,7 +1216,7 @@ final class RemoteFilesViewController: NSViewController {
         let sel = nodes.compactMap { p in findNode(p, in: roots) ?? roots.first { $0.path == p } }
         guard let first = sel.first else { return }
         let dir = RemotePath.parent(first.path)
-        _ = await runShown("压缩为 \(name)：", sel.map(\.path), cwd: dir, FileArchive.compressScript, [dir, name] + sel.map(\.name))
+        _ = await runShown(L("压缩为 \(name)："), sel.map(\.path), cwd: dir, FileArchive.compressScript, [dir, name] + sel.map(\.name))
         reload(dir: dir)
     }
     func computedSizeForTests(_ path: String) -> UInt64? {
@@ -1317,7 +1323,7 @@ final class RemoteFilesViewController: NSViewController {
             let total = nodes.reduce(UInt64(0)) { $0 + ($1.attrs.size ?? 0) }
             if total > 200 << 20 {
                 let size = Self.sizeFormatter.string(fromByteCount: Int64(total))
-                guard await confirm("要下载 \(size) 后打开吗？", detail: "文件会下载到本机的缓存文件夹，用默认应用打开。在那里的修改不会写回服务器。", ok: "下载并打开")
+                guard await confirm(L("要下载 \(size) 后打开吗？"), detail: L("文件会下载到本机的缓存文件夹，用默认应用打开。在那里的修改不会写回服务器。"), ok: L("下载并打开"))
                 else { return }
             }
             let base = Self.openedCache()
@@ -1355,10 +1361,10 @@ final class RemoteFilesViewController: NSViewController {
         Task {
             if (node.attrs.size ?? 0) > 200 << 20 {
                 let size = Self.sizeFormatter.string(fromByteCount: Int64(node.attrs.size ?? 0))
-                guard await confirm("要下载 \(size) 来编辑吗？", detail: "保存后会整份上传回服务器。", ok: "下载并编辑") else { return }
+                guard await confirm(L("要下载 \(size) 来编辑吗？"), detail: L("保存后会整份上传回服务器。"), ok: L("下载并编辑")) else { return }
             }
             if let e = await EditSync.shared.edit(node.path, service: s, open: { [weak self] u in self?.openLocally(u, app: app) }) {
-                showMessage("无法编辑“\(node.name)”", e)
+                showMessage(L("无法编辑“\(node.name)”"), e)
             }
         }
     }
@@ -1374,8 +1380,8 @@ final class RemoteFilesViewController: NSViewController {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "打开"
-        panel.message = isLocal ? "选择用来打开的应用" : "选择用来打开的应用（文件会先下载到本机，是副本）"
+        panel.prompt = L("打开")
+        panel.message = isLocal ? L("选择用来打开的应用") : L("选择用来打开的应用（文件会先下载到本机，是副本）")
         panel.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .OK, let app = panel.url else { return }
             self?.openInDefaultApp(nodes, app: app)
@@ -1409,7 +1415,7 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     private func updateDownloadTooltip() {
-        downloadButton?.toolTip = "下载选中项到“\(downloadsName)”（可在设置中更改）"
+        downloadButton?.toolTip = L("下载选中项到“\(downloadsName)”（可在设置中更改）")
     }
 
     // MARK: Keyboard (panel navigation without the mouse)
@@ -1483,14 +1489,14 @@ final class RemoteFilesViewController: NSViewController {
 
     @objc private func newFolder() {
         guard let dir = targetDirectory else { return }
-        prompt(title: "新建文件夹", message: "在 \(dir) 中", value: "新建文件夹") { [weak self] name in
+        prompt(title: L("新建文件夹"), message: L("在 \(dir) 中"), value: L("新建文件夹")) { [weak self] name in
             guard let self, let c = self.backend else { return }
             guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
             Task {
                 do {
                     try await c.mkdir(RemotePath.join(dir, name))
                     self.reload(dir: dir)
-                } catch { self.showError("新建文件夹失败", error) }
+                } catch { self.showError(L("新建文件夹失败"), error) }
             }
         }
     }
@@ -1498,7 +1504,7 @@ final class RemoteFilesViewController: NSViewController {
     /// An empty file in the selected folder (else the current one), then the editor (§6.4).
     @objc private func newFile() {
         guard let dir = targetDirectory else { return }
-        prompt(title: "新建文件", message: "在 \(dir) 中", value: "") { [weak self] name in
+        prompt(title: L("新建文件"), message: L("在 \(dir) 中"), value: "") { [weak self] name in
             Task { await self?.createFile(name, in: dir) }
         }
     }
@@ -1507,12 +1513,12 @@ final class RemoteFilesViewController: NSViewController {
         guard let c = backend else { return }
         guard RemotePath.isSafeComponent(name) else { NSSound.beep(); return }
         let path = RemotePath.join(dir, name)
-        if (try? await c.lstat(path)) != nil { showMessage("“\(name)”已存在", "没有改动已有的项目。"); return }
+        if (try? await c.lstat(path)) != nil { showMessage(L("“\(name)”已存在"), L("没有改动已有的项目。")); return }
         do {
             try await c.createFile(path)
             reload(dir: dir)
             onEditFile?(path)
-        } catch { showError("新建文件失败", error) }
+        } catch { showError(L("新建文件失败"), error) }
     }
 
     /// Edits the name in place (§6.4): the base name is selected, Return or clicking away
@@ -1564,7 +1570,7 @@ final class RemoteFilesViewController: NSViewController {
         Task {
             do {
                 if (try? await c.lstat(dest)) != nil {
-                    guard await self.confirm("“\(name)”已存在，要替换吗？", destructive: true) else { return }
+                    guard await self.confirm(L("“\(name)”已存在，要替换吗？"), destructive: true) else { return }
                     try await c.delete(dest)
                 }
                 try await c.rename(node.path, dest)
@@ -1575,22 +1581,26 @@ final class RemoteFilesViewController: NSViewController {
                 if let n, case let row = self.outline.row(forItem: n), row >= 0 {
                     self.outline.selectRowIndexes([row], byExtendingSelection: false)
                 }
-            } catch { self.showError("重命名失败", error) }
+            } catch { self.showError(L("重命名失败"), error) }
         }
     }
 
     @objc private func deleteSelected() {
         let nodes = selectedNodes
         guard !nodes.isEmpty, let c = backend else { return }
-        let what = nodes.count == 1 ? "“\(nodes[0].name)”" : "\(nodes.count) 个项目"
+        let what = nodes.count == 1 ? "“\(nodes[0].name)”" : L("\(nodes.count) 个项目")
         let hasDir = nodes.contains { $0.isDirectory }
-        let detail = c.isLocal ? "可以在废纸篓中恢复。"
-            : hasDir ? "文件夹会连同其中所有内容一起删除，无法撤销。" : "此操作无法撤销。"
+        let detail = c.isLocal ? L("可以在废纸篓中恢复。")
+            : hasDir ? L("文件夹会连同其中所有内容一起删除，无法撤销。") : L("此操作无法撤销。")
         Task {
-            guard await confirm("确定要\(c.deleteVerb)\(what)吗？", detail: detail, destructive: true, ok: c.deleteVerb) else { return }
+            let question = c.isLocal ? L("要把\(what)移到废纸篓吗？") : L("要删除\(what)吗？")
+            guard await confirm(question, detail: detail, destructive: true, ok: c.deleteVerb) else { return }
             var dirs = Set<String>()
             for n in nodes {
-                do { try await c.delete(n.path) } catch { showError("\(c.deleteVerb) \(n.name) 失败", error); break }
+                do { try await c.delete(n.path) } catch {
+                    showError(c.isLocal ? L("无法把“\(n.name)”移到废纸篓") : L("无法删除“\(n.name)”"), error)
+                    break
+                }
                 dirs.insert(RemotePath.parent(n.path))
             }
             dirs.forEach { reload(dir: $0) }
@@ -1604,7 +1614,7 @@ final class RemoteFilesViewController: NSViewController {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "下载到这里"
+        panel.prompt = L("下载到这里")
         panel.directoryURL = AppContext.shared.downloadsDirectory
         panel.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .OK, let dir = panel.url else { return }
@@ -1631,8 +1641,8 @@ final class RemoteFilesViewController: NSViewController {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
-        panel.prompt = "上传"
-        panel.message = "上传到 \(dir)"
+        panel.prompt = L("上传")
+        panel.message = L("上传到 \(dir)")
         panel.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .OK else { return }
             self?.upload(panel.urls, to: dir)
@@ -1649,8 +1659,8 @@ final class RemoteFilesViewController: NSViewController {
                 conflicts.append(u.lastPathComponent)
             }
             if !conflicts.isEmpty {
-                let list = conflicts.prefix(5).joined(separator: "、") + (conflicts.count > 5 ? " 等" : "")
-                guard await confirm("\(dir) 中已有同名项目：\(list)", detail: "上传会覆盖同名文件，文件夹会合并。", destructive: true, ok: "覆盖")
+                let list = conflicts.prefix(5).joined(separator: L("、")) + (conflicts.count > 5 ? L(" 等") : "")
+                guard await confirm(L("\(dir) 中已有同名项目：\(list)"), detail: L("上传会覆盖同名文件，文件夹会合并。"), destructive: true, ok: L("覆盖"))
                 else { return }
             }
             for u in urls {
@@ -1668,12 +1678,12 @@ final class RemoteFilesViewController: NSViewController {
         Task {
             let conflicts = urls.map(\.lastPathComponent).filter { FileManager.default.fileExists(atPath: RemotePath.join(dir, $0)) }
             if !conflicts.isEmpty {
-                guard await confirm("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: "、"))",
-                                    detail: "原有项目会被移到废纸篓。", destructive: true, ok: "替换")
+                guard await confirm(L("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: L("、")))"),
+                                    detail: L("原有项目会被移到废纸篓。"), destructive: true, ok: L("替换"))
                 else { return }
                 for name in conflicts { try? await local.delete(RemotePath.join(dir, name)) }
             }
-            do { try local.copy(urls, into: dir) } catch { showError("拷贝失败", error) }
+            do { try local.copy(urls, into: dir) } catch { showError(L("拷贝失败"), error) }
             reload(dir: dir)
         }
     }
@@ -1686,8 +1696,8 @@ final class RemoteFilesViewController: NSViewController {
             var conflicts: [String] = []
             for n in nodes where (try? await c.lstat(RemotePath.join(dir, n.name))) != nil { conflicts.append(n.name) }
             if !conflicts.isEmpty {
-                guard await confirm("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: "、"))",
-                                    detail: "移动会替换它们（文件夹会被整个替换）。", destructive: true, ok: "替换")
+                guard await confirm(L("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: L("、")))"),
+                                    detail: L("移动会替换它们（文件夹会被整个替换）。"), destructive: true, ok: L("替换"))
                 else { return }
             }
             var touched = Set([dir])
@@ -1698,7 +1708,7 @@ final class RemoteFilesViewController: NSViewController {
                     try await c.move(n.path, dest)
                     touched.insert(RemotePath.parent(n.path))
                 } catch {
-                    showError("移动 \(n.name) 失败", error)
+                    showError(L("移动 \(n.name) 失败"), error)
                     break
                 }
             }
@@ -1762,7 +1772,7 @@ final class RemoteFilesViewController: NSViewController {
         if small.isEmpty {
             if alert, let b = big.first {
                 let size = Self.sizeFormatter.string(fromByteCount: Int64(b.attrs.size ?? 0))
-                showMessage("“\(b.name)”太大，不预览", "它有 \(size)，超过设置里的远程文件预览上限 \(limitMB) MB（设置 ▸ 文件）。")
+                showMessage(L("“\(b.name)”太大，不预览"), L("它有 \(size)，超过设置里的远程文件预览上限 \(limitMB) MB（设置 ▸ 文件）。"))
             }
             return false
         }
@@ -1813,7 +1823,7 @@ final class RemoteFilesViewController: NSViewController {
 
     @objc private func searchHere() {
         guard let dir = searchState?.dir ?? targetDirectory else { return }
-        prompt(title: "在文件夹中搜索", message: "在 \(dir) 及其子文件夹中按名称查找（不区分大小写，可用 * ?）", value: searchState?.query ?? "") { [weak self] q in
+        prompt(title: L("在文件夹中搜索"), message: L("在 \(dir) 及其子文件夹中按名称查找（不区分大小写，可用 * ?）"), value: searchState?.query ?? "") { [weak self] q in
             Task { await self?.search(q, in: dir) }
         }
     }
@@ -1824,7 +1834,7 @@ final class RemoteFilesViewController: NSViewController {
         let id = BackgroundCommands.shared.begin(host: c.hostLabel, kind: .command, text: "find \(dir) -iname \(FileSearch.pattern(query))", cwd: dir)
         let r = await c.runScript(FileSearch.script, arguments: [dir, FileSearch.pattern(query), showHidden ? "1" : "0"])
         let (paths, more) = FileSearch.parse(r.stdout)
-        BackgroundCommands.shared.finish(id, status: r.status, detail: "\(paths.count)\(more ? "+" : "") 个结果")
+        BackgroundCommands.shared.finish(id, status: r.status, detail: more ? L("\(paths.count)+ 个结果") : L("\(paths.count) 个结果"))
         // Types and sizes for the rows, a batch of requests at a time.
         var attrs: [String: SFTPAttributes] = [:]
         for chunk in stride(from: 0, to: paths.count, by: 32).map({ Array(paths[$0..<min($0 + 32, paths.count)]) }) {
@@ -1846,10 +1856,11 @@ final class RemoteFilesViewController: NSViewController {
         roots = nodes.sorted { ($0.display ?? $0.name).localizedStandardCompare($1.display ?? $1.name) == .orderedAscending }
         outline.reloadData()
         let folder = dir == "/" ? "/" : (dir as NSString).lastPathComponent
-        showSearchBanner("在“\(folder)”中搜索“\(query)”：\(more ? "前 \(FileSearch.limit)" : "\(nodes.count)") 个结果")
-        searchLabel.toolTip = "在 \(dir) 及其子文件夹中搜索名称包含“\(query)”的项目"
-            + (more ? "；结果超过 \(FileSearch.limit) 个，只显示前 \(FileSearch.limit) 个，可以换个更具体的名称" : "")
-        status.stringValue = nodes.isEmpty ? "没有找到名称包含“\(query)”的项目" : ""
+        showSearchBanner(more ? L("在“\(folder)”中搜索“\(query)”：前 \(FileSearch.limit) 个结果")
+                              : L("在“\(folder)”中搜索“\(query)”：\(nodes.count) 个结果"))
+        searchLabel.toolTip = L("在 \(dir) 及其子文件夹中搜索名称包含“\(query)”的项目")
+            + (more ? L("；结果超过 \(FileSearch.limit) 个，只显示前 \(FileSearch.limit) 个，可以换个更具体的名称") : "")
+        status.stringValue = nodes.isEmpty ? L("没有找到名称包含“\(query)”的项目") : ""
         status.isHidden = !nodes.isEmpty
         view.window?.makeFirstResponder(outline)
     }
@@ -1908,7 +1919,7 @@ final class RemoteFilesViewController: NSViewController {
         let items = clip.items.filter { !(clip.cut && RemotePath.parent($0.path) == dir) }
         guard !items.isEmpty else { return }
         if clip.cut, let bad = items.first(where: { !RemotePath.canMove($0.path, into: dir) }) {
-            showMessage("不能把“\(bad.name)”移到它自己里面", ""); return
+            showMessage(L("不能把“\(bad.name)”移到它自己里面"), ""); return
         }
         // Names: a copy into its own folder gets "副本"; otherwise existing names are replaced
         // after asking.
@@ -1924,17 +1935,17 @@ final class RemoteFilesViewController: NSViewController {
             plan.append((i, RemotePath.join(dir, name)))
         }
         if !conflicts.isEmpty {
-            guard await confirm("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: "、"))",
-                                detail: "粘贴会替换它们（文件夹会被整个替换）。", destructive: true, ok: "替换") else { return }
+            guard await confirm(L("\(dir) 中已有同名项目：\(conflicts.prefix(5).joined(separator: L("、")))"),
+                                detail: L("粘贴会替换它们（文件夹会被整个替换）。"), destructive: true, ok: L("替换")) else { return }
             for p in plan where conflicts.contains((p.dest as NSString).lastPathComponent) {
-                do { try await target.delete(p.dest) } catch { showError("无法替换 \(p.dest)", error); return }
+                do { try await target.delete(p.dest) } catch { showError(L("无法替换 \(p.dest)"), error); return }
             }
         }
         var failed: String?
         if clip.backend.sameEnd(as: target) {
             if clip.cut {
                 for p in plan {
-                    do { try await target.move(p.item.path, p.dest) } catch { failed = "移动 \(p.item.name) 失败：\(error)"; break }
+                    do { try await target.move(p.item.path, p.dest) } catch { failed = L("移动 \(p.item.name) 失败：\(error)"); break }
                 }
             } else {
                 let id = BackgroundCommands.shared.begin(host: target.hostLabel, kind: .command,
@@ -1951,7 +1962,7 @@ final class RemoteFilesViewController: NSViewController {
         if clip.cut && failed == nil { FileClipboard.shared.clear() }
         reload(dir: dir)
         for d in Set(plan.map { RemotePath.parent($0.item.path) }) where d != dir { reload(dir: d) }
-        if let failed { showMessage("粘贴没有全部完成", failed); return }
+        if let failed { showMessage(L("粘贴没有全部完成"), failed); return }
         try? await Task.sleep(for: .milliseconds(400))
         for p in plan { flash(p.dest, select: p.dest == plan.first?.dest) }
     }
@@ -1963,30 +1974,30 @@ final class RemoteFilesViewController: NSViewController {
         func wait(_ job: TransferJob) async -> String? {
             await job.wait()
             if case .failed(let why) = job.state { return why }
-            return job.state == .done ? nil : "已取消"
+            return job.state == .done ? nil : L("已取消")
         }
         let names = plan.map { ($0.dest as NSString).lastPathComponent }
         if source.isLocal, let q = target.sftpService?.queue {
             // Across sides a name is kept or replaced, never changed: upload as it is.
             for p in plan {
-                if let e = await wait(q.upload(URL(fileURLWithPath: p.item.path), toDirectory: dir)) { return "上传 \(p.item.name)：\(e)" }
+                if let e = await wait(q.upload(URL(fileURLWithPath: p.item.path), toDirectory: dir)) { return L("上传 \(p.item.name)：\(e)") }
             }
             return nil
         }
-        guard let sq = source.sftpService?.queue else { return "源主机已断开" }
+        guard let sq = source.sftpService?.queue else { return L("源主机已断开") }
         if target.isLocal {
             for (p, name) in zip(plan, names) {
-                if let e = await wait(sq.download(p.item.path, toDirectory: URL(fileURLWithPath: dir), as: name)) { return "下载 \(p.item.name)：\(e)" }
+                if let e = await wait(sq.download(p.item.path, toDirectory: URL(fileURLWithPath: dir), as: name)) { return L("下载 \(p.item.name)：\(e)") }
             }
             return nil
         }
-        guard let tq = target.sftpService?.queue else { return "目标主机已断开" }
+        guard let tq = target.sftpService?.queue else { return L("目标主机已断开") }
         let tmp = Self.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
         for (p, name) in zip(plan, names) {
-            if let e = await wait(sq.download(p.item.path, toDirectory: tmp, as: name)) { return "下载 \(p.item.name)：\(e)" }
-            if let e = await wait(tq.upload(tmp.appendingPathComponent(name), toDirectory: dir)) { return "上传 \(name)：\(e)" }
+            if let e = await wait(sq.download(p.item.path, toDirectory: tmp, as: name)) { return L("下载 \(p.item.name)：\(e)") }
+            if let e = await wait(tq.upload(tmp.appendingPathComponent(name), toDirectory: dir)) { return L("上传 \(name)：\(e)") }
         }
         return nil
     }
@@ -2011,7 +2022,7 @@ final class RemoteFilesViewController: NSViewController {
             let now = Date()
             for n in nodes { if let b = sizes[n.path] { n.computedSize = (b, now) } }
             for n in nodes { outline.reloadItem(n) }
-            if r.status != 0 && sizes.isEmpty { showMessage("无法计算大小", r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            if r.status != 0 && sizes.isEmpty { showMessage(L("无法计算大小"), r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
         }
     }
 
@@ -2020,20 +2031,20 @@ final class RemoteFilesViewController: NSViewController {
         guard let first = nodes.first else { return }
         let dir = RemotePath.parent(first.path)
         guard nodes.allSatisfy({ RemotePath.parent($0.path) == dir }) else {
-            showMessage("只能压缩同一个文件夹里的项目", "请在同一层里选择要压缩的文件。"); return
+            showMessage(L("只能压缩同一个文件夹里的项目"), L("请在同一层里选择要压缩的文件。")); return
         }
         let base = nodes.count == 1 ? first.name : (dir as NSString).lastPathComponent
         let ext = isLocal ? "zip" : "tar.gz"
-        prompt(title: "压缩", message: "按扩展名选择格式：.zip、.tar.gz、.tar.xz、.tar.bz2、.tar", value: "\(base.isEmpty ? "archive" : base).\(ext)") { [weak self] name in
+        prompt(title: L("压缩"), message: L("按扩展名选择格式：.zip、.tar.gz、.tar.xz、.tar.bz2、.tar"), value: "\(base.isEmpty ? "archive" : base).\(ext)") { [weak self] name in
             guard let self else { return }
             guard RemotePath.isSafeComponent(name), FileArchive.format(of: name) != nil else {
-                self.showMessage("无法压缩为“\(name)”", "文件名需以 .zip、.tar.gz、.tgz、.tar.xz、.tar.bz2 或 .tar 结尾。"); return
+                self.showMessage(L("无法压缩为“\(name)”"), L("文件名需以 .zip、.tar.gz、.tgz、.tar.xz、.tar.bz2 或 .tar 结尾。")); return
             }
             Task {
-                guard let r = await self.runShown("压缩为 \(name)：", nodes.map(\.path), cwd: dir, FileArchive.compressScript,
+                guard let r = await self.runShown(L("压缩为 \(name)："), nodes.map(\.path), cwd: dir, FileArchive.compressScript,
                                                   [dir, name] + nodes.map(\.name)) else { return }
                 self.reload(dir: dir)
-                if r.status != 0 { self.showMessage("压缩失败", r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                if r.status != 0 { self.showMessage(L("压缩失败"), FileArchive.failureMessage(status: r.status, stderr: r.stderr, archive: name, extracting: false)) }
                 else {
                     try? await Task.sleep(for: .milliseconds(400))
                     self.flash(RemotePath.join(dir, name), select: true)
@@ -2050,9 +2061,9 @@ final class RemoteFilesViewController: NSViewController {
             // A new folder next to the archive: "name", else "name 2", "name 3"…
             var dest = RemotePath.join(dir, base), n = 2
             while (try? await c.lstat(dest)) != nil { dest = RemotePath.join(dir, "\(base) \(n)"); n += 1 }
-            guard let r = await self.runShown("解压", [node.path], cwd: dir, FileArchive.extractScript, [node.path, dest]) else { return }
+            guard let r = await self.runShown(L("解压"), [node.path], cwd: dir, FileArchive.extractScript, [node.path, dest]) else { return }
             self.reload(dir: dir)
-            if r.status != 0 { self.showMessage("解压失败", r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            if r.status != 0 { self.showMessage(L("解压失败"), FileArchive.failureMessage(status: r.status, stderr: r.stderr, archive: node.name, extracting: true)) }
             else {
                 try? await Task.sleep(for: .milliseconds(400))
                 self.flash(dest, select: true)
@@ -2069,7 +2080,7 @@ final class RemoteFilesViewController: NSViewController {
         guard let dir = targetDirectory, let why = typeInTerminal?("cd " + Self.shellQuote(dir)) else { return }
         guard let window = view.window else { NSSound.beep(); return }
         let a = NSAlert()
-        a.messageText = "没有在终端中执行 cd"
+        a.messageText = L("没有在终端中执行 cd")
         a.informativeText = why
         a.beginSheetModal(for: window)
     }
@@ -2094,8 +2105,8 @@ final class RemoteFilesViewController: NSViewController {
         let field = NSTextField(string: value)
         field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
         a.accessoryView = field
-        a.addButton(withTitle: "确定")
-        a.addButton(withTitle: "取消")
+        a.addButton(withTitle: L("确定"))
+        a.addButton(withTitle: L("取消"))
         a.window.initialFirstResponder = field
         a.beginSheetModal(for: window) { resp in
             let v = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2103,7 +2114,7 @@ final class RemoteFilesViewController: NSViewController {
         }
     }
 
-    private func confirm(_ text: String, detail: String = "", destructive: Bool = false, ok: String = "确定") async -> Bool {
+    private func confirm(_ text: String, detail: String = "", destructive: Bool = false, ok: String = L("确定")) async -> Bool {
         guard let window = view.window else { return false }
         let a = NSAlert()
         a.messageText = text
@@ -2111,7 +2122,7 @@ final class RemoteFilesViewController: NSViewController {
         a.alertStyle = destructive ? .warning : .informational
         let b = a.addButton(withTitle: ok)
         b.hasDestructiveAction = destructive
-        a.addButton(withTitle: "取消")
+        a.addButton(withTitle: L("取消"))
         return await withCheckedContinuation { cont in
             a.beginSheetModal(for: window) { cont.resume(returning: $0 == .alertFirstButtonReturn) }
         }
@@ -2162,7 +2173,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
                 n.children = try await load(n.path, parent: n)
                 outline.reloadItem(n, reloadChildren: true)
                 outline.expandItem(n)
-            } catch { showError("无法打开 \(n.path)", error) }
+            } catch { showError(L("无法打开 \(n.path)"), error) }
         }
         return false
     }
@@ -2178,9 +2189,9 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         switch col {
         case "name" where n.isParentLink:
             cell.textField?.stringValue = ".."
-            cell.imageView?.image = NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: "上级目录")
+            cell.imageView?.image = NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: L("上级目录"))
             cell.imageView?.contentTintColor = p.secondaryText
-            cell.toolTip = "上级目录：\(n.path)（双击进入；把文件拖到这里即移到上级目录）"
+            cell.toolTip = L("上级目录：\(n.path)（双击进入；把文件拖到这里即移到上级目录）")
         case _ where n.isParentLink:
             cell.textField?.stringValue = ""
         case "name":
@@ -2193,11 +2204,11 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
             var color = kind.ansiIndex.map { p.ansi[$0] } ?? p.text
             if FileKind.isHidden(n.name) { color = color.withAlphaComponent(0.6) }
             cell.textField?.textColor = color
-            cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? "（符号链接）" : "")"
+            cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? L("（符号链接）") : "")"
         case "size":
             if let c = n.computedSize {
                 cell.textField?.stringValue = Self.sizeFormatter.string(fromByteCount: Int64(c.bytes))
-                cell.toolTip = "共 \(Self.sizeFormatter.string(fromByteCount: Int64(c.bytes)))（计算于 \(Self.clockFormatter.string(from: c.at))）"
+                cell.toolTip = L("共 \(Self.sizeFormatter.string(fromByteCount: Int64(c.bytes)))（计算于 \(Self.clockFormatter.string(from: c.at))）")
             } else {
                 cell.textField?.stringValue = n.isDirectory ? "—" : Self.sizeFormatter.string(fromByteCount: Int64(n.attrs.size ?? 0))
                 cell.toolTip = nil
@@ -2251,7 +2262,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
             return n.attrs.isSymlink ? Self.badged(folder) : folder
         }
         if n.attrs.isSymlink && n.linkTarget == nil {
-            return NSImage(systemSymbolName: "link", accessibilityDescription: "断开的链接") ?? NSImage()
+            return NSImage(systemSymbolName: "link", accessibilityDescription: L("断开的链接")) ?? NSImage()
         }
         let ext = (n.name as NSString).pathExtension
         return NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
@@ -2335,7 +2346,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
 
     /// Called by the promise delegate on the main actor.
     func fulfil(_ info: PromiseInfo, at url: URL) async -> Error? {
-        guard let q = service?.queue else { return SFTPError.connectionLost("SFTP 未连接") }
+        guard let q = service?.queue else { return SFTPError.connectionLost(L("SFTP 未连接")) }
         let job = q.download(info.path, toDirectory: url.deletingLastPathComponent(), as: url.lastPathComponent)
         await job.wait()
         switch job.state {
@@ -2360,72 +2371,72 @@ extension RemoteFilesViewController: NSMenuDelegate {
         if searchState != nil {
             // Search results: what does not depend on the folder shown.
             if sel.contains(where: { !$0.isDirectory }) {
-                add("用编辑器打开（新标签页）", #selector(editSelected))
-                add(isLocal ? "用本机默认应用打开" : "下载并用本机默认应用打开", #selector(openSelectedInDefaultApp))
+                add(L("用编辑器打开（新标签页）"), #selector(editSelected))
+                add(isLocal ? L("用本机默认应用打开") : L("下载并用本机默认应用打开"), #selector(openSelectedInDefaultApp))
             }
-            if sel.count == 1 { add("在所在文件夹中显示", #selector(revealResult)) }
+            if sel.count == 1 { add(L("在所在文件夹中显示"), #selector(revealResult)) }
             if !sel.isEmpty {
                 menu.addItem(.separator())
-                add("拷贝（⌘C）", #selector(copy(_:)))
-                add("拷贝路径", #selector(copyPath))
-                if !isLocal { add("下载到“\(downloadsName)”", #selector(downloadToDownloads)) }
+                add(L("拷贝（⌘C）"), #selector(copy(_:)))
+                add(L("拷贝路径"), #selector(copyPath))
+                if !isLocal { add(L("下载到“\(downloadsName)”"), #selector(downloadToDownloads)) }
             }
             menu.addItem(.separator())
-            add("重新搜索…", #selector(searchHere))
-            add("返回", #selector(leaveSearch))
+            add(L("重新搜索…"), #selector(searchHere))
+            add(L("返回"), #selector(leaveSearch))
             return
         }
         if sel.contains(where: { !$0.isDirectory }) {
-            add("用编辑器打开（新标签页）", #selector(editSelected))
-            add(isLocal ? "用本机默认应用打开" : "下载并用本机默认应用打开", #selector(openSelectedInDefaultApp))
-            add("用其他应用打开…", #selector(openSelectedWithOtherApp))
-            if !isLocal { add("用本机应用编辑（保存后上传）", #selector(editSelectedLocally)) }
+            add(L("用编辑器打开（新标签页）"), #selector(editSelected))
+            add(isLocal ? L("用本机默认应用打开") : L("下载并用本机默认应用打开"), #selector(openSelectedInDefaultApp))
+            add(L("用其他应用打开…"), #selector(openSelectedWithOtherApp))
+            if !isLocal { add(L("用本机应用编辑（保存后上传）"), #selector(editSelectedLocally)) }
             menu.addItem(.separator())
         }
         if isLocal {
-            if !sel.isEmpty { add("在访达中显示", #selector(revealInFinder)) }
+            if !sel.isEmpty { add(L("在访达中显示"), #selector(revealInFinder)) }
         } else {
             if !sel.isEmpty {
-                add(sel.count == 1 ? "下载到“\(downloadsName)”" : "下载 \(sel.count) 个项目到“\(downloadsName)”", #selector(downloadToDownloads))
-                add("下载到…", #selector(downloadSelected))
+                add(sel.count == 1 ? L("下载到“\(downloadsName)”") : L("下载 \(sel.count) 个项目到“\(downloadsName)”"), #selector(downloadToDownloads))
+                add(L("下载到…"), #selector(downloadSelected))
             }
-            add("上传到此处…", #selector(uploadChoose))
+            add(L("上传到此处…"), #selector(uploadChoose))
         }
         if !sel.isEmpty {
-            add("拷贝（⌘C）", #selector(copy(_:)))
-            add("剪切（⌘X）", #selector(cut(_:)))
+            add(L("拷贝（⌘C）"), #selector(copy(_:)))
+            add(L("剪切（⌘X）"), #selector(cut(_:)))
         }
-        if canPaste { add("粘贴到此处（⌘V）", #selector(paste(_:))) }
+        if canPaste { add(L("粘贴到此处（⌘V）"), #selector(paste(_:))) }
         menu.addItem(.separator())
-        add("新建文件…", #selector(newFile))
-        add("新建文件夹…", #selector(newFolder))
-        if sel.count == 1 { add("重命名（F2）", #selector(renameSelected)) }
-        if !sel.isEmpty { add("权限…", #selector(editPermissions)) }
+        add(L("新建文件…"), #selector(newFile))
+        add(L("新建文件夹…"), #selector(newFolder))
+        if sel.count == 1 { add(L("重命名（F2）"), #selector(renameSelected)) }
+        if !sel.isEmpty { add(L("权限…"), #selector(editPermissions)) }
         if !sel.isEmpty {
             menu.addItem(.separator())
-            add("计算大小", #selector(computeSize))
-            add("压缩…", #selector(compressSelected))
-            if sel.count == 1, !sel[0].isDirectory, FileArchive.format(of: sel[0].name) != nil { add("解压到同名文件夹", #selector(extractSelected)) }
+            add(L("计算大小"), #selector(computeSize))
+            add(L("压缩…"), #selector(compressSelected))
+            if sel.count == 1, !sel[0].isDirectory, FileArchive.format(of: sel[0].name) != nil { add(L("解压到同名文件夹"), #selector(extractSelected)) }
         }
         if sel.count == 1, sel[0].isDirectory, let host = bookmarkHost {
             let on = AppContext.shared.settings.bookmarks(for: host).contains(sel[0].path)
-            add(on ? "取消收藏" : "加入收藏", #selector(toggleBookmark(_:)))
+            add(on ? L("取消收藏") : L("加入收藏"), #selector(toggleBookmark(_:)))
         }
         menu.addItem(.separator())
         if !sel.isEmpty {
-            add("拷贝路径", #selector(copyPath))
-            add("拷贝名称", #selector(copyName))
-            if !isLocal, service?.target.isContainer == false { add("拷贝为 scp 地址（主机:路径）", #selector(copyScpAddress)) }
+            add(L("拷贝路径"), #selector(copyPath))
+            add(L("拷贝名称"), #selector(copyName))
+            if !isLocal, service?.target.isContainer == false { add(L("拷贝为 scp 地址（主机:路径）"), #selector(copyScpAddress)) }
         }
-        add("在终端中 cd 到此处", #selector(cdHere))
-        add("在此处打开新终端", #selector(openTerminalHere))
-        add("在此文件夹中搜索…（⌥⌘F）", #selector(searchHere))
+        add(L("在终端中 cd 到此处"), #selector(cdHere))
+        add(L("在此处打开新终端"), #selector(openTerminalHere))
+        add(L("在此文件夹中搜索…（⌥⌘F）"), #selector(searchHere))
         if !sel.isEmpty {
             menu.addItem(.separator())
-            add("\(backend?.deleteVerb ?? "删除")…（⌦）", #selector(deleteSelected))
+            add(L("\(backend?.deleteVerb ?? L("删除"))…（⌦）"), #selector(deleteSelected))
         }
         menu.addItem(.separator())
-        let hidden = menu.addItem(withTitle: "显示隐藏文件", action: #selector(toggleHiddenFiles(_:)), keyEquivalent: "")
+        let hidden = menu.addItem(withTitle: L("显示隐藏文件"), action: #selector(toggleHiddenFiles(_:)), keyEquivalent: "")
         hidden.target = self
         hidden.state = showHidden ? .on : .off
     }
@@ -2492,8 +2503,8 @@ final class PermissionsEditor: NSView, NSTextFieldDelegate {
 
     init(mode: UInt32) {
         super.init(frame: .zero)
-        var rows: [[NSView]] = [[NSGridCell.emptyContentView] + ["读", "写", "执行"].map { NSTextField(labelWithString: $0) }]
-        for (r, who) in ["所有者", "组", "其他"].enumerated() {
+        var rows: [[NSView]] = [[NSGridCell.emptyContentView] + [L("读"), L("写"), L("执行")].map { NSTextField(labelWithString: $0) }]
+        for (r, who) in [L("所有者"), L("组"), L("其他")].enumerated() {
             var row: [NSView] = [NSTextField(labelWithString: who)]
             for c in 0..<3 {
                 let b = NSButton(checkboxWithTitle: "", target: self, action: #selector(boxChanged))
@@ -2512,7 +2523,7 @@ final class PermissionsEditor: NSView, NSTextFieldDelegate {
         grid.rowSpacing = 6
         grid.columnSpacing = 14
         for c in 1...3 { grid.column(at: c).xPlacement = .center }
-        let line = NSStackView(views: [NSTextField(labelWithString: "八进制："), octal, symbolic])
+        let line = NSStackView(views: [NSTextField(labelWithString: L("八进制：")), octal, symbolic])
         let stack = NSStackView(views: [grid, line])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -2544,7 +2555,7 @@ final class PermissionsEditor: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let m = mode else { symbolic.stringValue = "无效"; return }
+        guard let m = mode else { symbolic.stringValue = L("无效"); return }
         for b in boxes { b.state = m & UInt32(b.tag) != 0 ? .on : .off }
         symbolic.stringValue = FileMode.symbolic(m)
     }

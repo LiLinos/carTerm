@@ -32,13 +32,15 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     /// 代理 (§5.10): the kind, then its address or command.
     private let proxyKind = NSPopUpButton()
     private let proxyValue = NSTextField()
-    private let proxyValueLabel = NSTextField(labelWithString: "代理地址：")
+    private let proxyValueLabel = NSTextField(labelWithString: L("代理地址："))
     private let proxyHint = NSTextField(wrappingLabelWithString: "")
     /// What was typed for addresses and for commands, kept while switching between them.
     private var proxyStash: [Bool: String] = [:]
+    /// The value field currently holds a command, not an address.
+    private var showingCommand = false
     private var grid: NSGridView!
     private let name = NSTextField()
-    private let save = NSButton(checkboxWithTitle: "保存到会话列表", target: nil, action: nil)
+    private let save = NSButton(checkboxWithTitle: L("保存到会话列表"), target: nil, action: nil)
     private let problem = NSTextField(wrappingLabelWithString: "")
     private var lastHostLength = 0
 
@@ -54,12 +56,12 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private func build() {
-        host.placeholderString = "主机名或 IP；也可粘贴 user@host:port 或整条 ssh 命令"
-        user.placeholderString = "留空则用本机用户名或 ~/.ssh/config 中的设置"
+        host.placeholderString = L("主机名或 IP；也可粘贴 user@host:port 或整条 ssh 命令")
+        user.placeholderString = L("留空则用本机用户名或 ~/.ssh/config 中的设置")
         port.placeholderString = "22"
-        identity.placeholderString = "可选，例如 ~/.ssh/id_ed25519"
-        jump.placeholderString = "可选，多台用逗号隔开"
-        jump.toolTip = "按经过的顺序填写 [user@]host[:port]，多台用逗号隔开。右边可以选 carTerm 中的连接（连同它的用户、端口和私钥）或 ~/.ssh/config 里的主机。"
+        identity.placeholderString = L("可选，例如 ~/.ssh/id_ed25519")
+        jump.placeholderString = L("可选，多台用逗号隔开")
+        jump.toolTip = L("按经过的顺序填写 [user@]host[:port]，多台用逗号隔开。右边可以选 carTerm 中的连接（连同它的用户、端口和私钥）或 ~/.ssh/config 里的主机。")
         buildJumpPicker()
         proxyKind.addItems(withTitles: Self.proxyKinds.map(\.title))
         proxyKind.target = self
@@ -72,7 +74,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
             f.translatesAutoresizingMaskIntoConstraints = false
             if f !== identity, f !== jump { f.widthAnchor.constraint(equalToConstant: f === port ? 80 : 300).isActive = true }
         }
-        let choose = NSButton(title: "选择…", target: self, action: #selector(chooseIdentity))
+        let choose = NSButton(title: L("选择…"), target: self, action: #selector(chooseIdentity))
         // Field plus button rows end where the other fields do.
         let identityRow = NSStackView(views: [identity, choose])
         let jumpRow = NSStackView(views: [jump, jumpPicker])
@@ -87,24 +89,24 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         problem.preferredMaxLayoutWidth = 400
         problem.isHidden = true
 
-        let title = NSTextField(labelWithString: editing == nil ? "新建连接" : "编辑连接")
+        let title = NSTextField(labelWithString: editing == nil ? L("新建连接") : L("编辑连接"))
         title.font = .boldSystemFont(ofSize: 13)
-        let note = NSTextField(wrappingLabelWithString: "保存在 carTerm 自己的设置里，不修改 ~/.ssh/config。口令在连接后的终端里输入。")
+        let note = NSTextField(wrappingLabelWithString: L("保存在 carTerm 自己的设置里，不修改 ~/.ssh/config。口令在连接后的终端里输入。"))
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.preferredMaxLayoutWidth = 420
         note.setContentCompressionResistancePriority(.required, for: .vertical)
 
         let grid = NSGridView(views: [
-            [NSTextField(labelWithString: "主机："), host],
-            [NSTextField(labelWithString: "用户："), user],
-            [NSTextField(labelWithString: "端口："), port],
-            [NSTextField(labelWithString: "私钥文件："), identityRow],
-            [NSTextField(labelWithString: "跳板机："), jumpRow],
-            [NSTextField(labelWithString: "代理："), proxyKind],
+            [NSTextField(labelWithString: L("主机：")), host],
+            [NSTextField(labelWithString: L("用户：")), user],
+            [NSTextField(labelWithString: L("端口：")), port],
+            [NSTextField(labelWithString: L("私钥文件：")), identityRow],
+            [NSTextField(labelWithString: L("跳板机：")), jumpRow],
+            [NSTextField(labelWithString: L("代理：")), proxyKind],
             [proxyValueLabel, proxyValue],
             [NSGridCell.emptyContentView, proxyHint],
-            [NSTextField(labelWithString: "名称："), name],
+            [NSTextField(labelWithString: L("名称：")), name],
             [NSGridCell.emptyContentView, save],
         ])
         self.grid = grid
@@ -112,9 +114,9 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
 
-        let cancel = NSButton(title: "取消", target: self, action: #selector(cancelTapped))
+        let cancel = NSButton(title: L("取消"), target: self, action: #selector(cancelTapped))
         cancel.keyEquivalent = "\u{1b}"
-        let ok = NSButton(title: editing == nil ? "连接" : "保存", target: self, action: #selector(okTapped))
+        let ok = NSButton(title: editing == nil ? L("连接") : L("保存"), target: self, action: #selector(okTapped))
         ok.keyEquivalent = "\r"
         let buttons = NSStackView(views: [cancel, ok])
 
@@ -142,7 +144,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
 
     private func buildJumpPicker() {
         let menu = NSMenu()
-        menu.addItem(withTitle: "选择…", action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: L("选择…"), action: nil, keyEquivalent: "")
         let ctx = AppContext.shared
         let saved = ctx.settings.savedHosts.map(\.name).filter { $0 != editing?.name }
         let config = ctx.configAliases()
@@ -157,15 +159,15 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
                 menu.addItem(item)
             }
         }
-        section("carTerm 中的连接（带上它的私钥）", saved)
+        section(L("carTerm 中的连接（带上它的私钥）"), saved)
         section("~/.ssh/config", config)
         if menu.items.count == 1 {
-            let none = NSMenuItem(title: "没有可选的主机", action: nil, keyEquivalent: "")
+            let none = NSMenuItem(title: L("没有可选的主机"), action: nil, keyEquivalent: "")
             none.isEnabled = false
             menu.addItem(none)
         }
         jumpPicker.menu = menu
-        jumpPicker.toolTip = "添加一台跳板机，排在已有的后面"
+        jumpPicker.toolTip = L("添加一台跳板机，排在已有的后面")
     }
 
     @objc private func addJump(_ sender: NSMenuItem) {
@@ -179,8 +181,8 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     // MARK: 代理
 
     private static let proxyKinds: [(kind: SSHProxy.Kind?, title: String)] = [
-        (nil, "不使用"), (.http, "HTTP 代理"), (.socks5, "SOCKS5 代理"), (.socks4, "SOCKS4 代理"),
-        (.command, "自定义命令（ProxyCommand）"),
+        (nil, L("不使用")), (.http, L("HTTP 代理")), (.socks5, L("SOCKS5 代理")), (.socks4, L("SOCKS4 代理")),
+        (.command, L("自定义命令（ProxyCommand）")),
     ]
 
     private var selectedProxyKind: SSHProxy.Kind? { Self.proxyKinds[max(0, proxyKind.indexOfSelectedItem)].kind }
@@ -193,7 +195,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
 
     @objc private func proxyKindChanged() {
         // Addresses and commands are different things: keep each while switching.
-        let wasCommand = proxyValueLabel.stringValue == "代理命令："
+        let wasCommand = showingCommand
         let isCommand = selectedProxyKind == .command
         if wasCommand != isCommand {
             proxyStash[wasCommand] = proxyValue.stringValue
@@ -207,17 +209,18 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     private func updateProxyRows() {
         let kind = selectedProxyKind
         for row in 6...7 { grid.row(at: row).isHidden = kind == nil }
-        proxyValueLabel.stringValue = kind == .command ? "代理命令：" : "代理地址："
+        showingCommand = kind == .command
+        proxyValueLabel.stringValue = kind == .command ? L("代理命令：") : L("代理地址：")
         proxyValue.placeholderString = switch kind {
-        case .http: "例如 proxy.example.com:8080"
-        case .socks4: "例如 127.0.0.1:1080"
-        case .command: "例如 /opt/homebrew/bin/cloudflared access ssh --hostname %h"
-        default: "例如 127.0.0.1:7890"
+        case .http: L("例如 proxy.example.com:8080")
+        case .socks4: L("例如 127.0.0.1:1080")
+        case .command: L("例如 /opt/homebrew/bin/cloudflared access ssh --hostname %h")
+        default: L("例如 127.0.0.1:7890")
         }
         var hint = kind == .command
-            ? "%h、%p 是要连接的主机和端口。程序不在 /usr/bin 等系统目录时请写完整路径。"
-            : "用 macOS 自带的 nc 连接，不支持需要用户名和口令的代理。"
-        if !jump.stringValue.trimmingCharacters(in: .whitespaces).isEmpty { hint += "有跳板机时，代理用于连接第一台跳板机。" }
+            ? L("%h、%p 是要连接的主机和端口。程序不在 /usr/bin 等系统目录时请写完整路径。")
+            : L("用 macOS 自带的 nc 连接，不支持需要用户名和口令的代理。")
+        if !jump.stringValue.trimmingCharacters(in: .whitespaces).isEmpty { hint += L("有跳板机时，代理用于连接第一台跳板机。") }
         proxyHint.stringValue = hint
         fitWindow()
     }
@@ -237,11 +240,11 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         let fm = FileManager.default
         if ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].contains(where: { fm.isExecutableFile(atPath: "\($0)/\(name)") }) { return nil }
         guard let found = ["/opt/homebrew/bin", "/usr/local/bin"].map({ "\($0)/\(name)" }).first(where: fm.isExecutableFile) else {
-            return "找不到命令“\(name)”，请写完整路径。"
+            return L("找不到命令“\(name)”，请写完整路径。")
         }
         let v = proxyValue.stringValue.trimmingCharacters(in: .whitespaces)
         if v.hasPrefix(name) { proxyValue.stringValue = found + v.dropFirst(name.count) }
-        return "从访达打开的 carTerm 找不到 \(name)，已换成完整路径 \(found)，确认后再点一次。"
+        return L("从访达打开的 carTerm 找不到 \(name)，已换成完整路径 \(found)，确认后再点一次。")
     }
 
     private func fill(_ h: SavedHost) {
@@ -271,7 +274,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
 
     private func updateNamePlaceholder() {
         let d = current()?.defaultName ?? ""
-        name.placeholderString = d.isEmpty ? "可选，默认 user@host" : "默认：\(d)"
+        name.placeholderString = d.isEmpty ? L("可选，默认 user@host") : L("默认：\(d)")
     }
 
     /// A paste (or anything longer than one keystroke) into 主机 that looks like
@@ -303,7 +306,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     @objc private func chooseIdentity() {
         guard let window else { return }
         let panel = NSOpenPanel()
-        panel.message = "选择私钥文件（carTerm 只记录路径，交给 ssh 使用）"
+        panel.message = L("选择私钥文件（carTerm 只记录路径，交给 ssh 使用）")
         panel.showsHiddenFiles = true
         panel.canChooseDirectories = false
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/.ssh")
@@ -331,10 +334,10 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         }
         if let message = checkProxyCommand(h.proxy) { show(message); return }
         if ctx.configAliases().contains(h.name) {
-            show("~/.ssh/config 里已有同名主机“\(h.name)”，请换一个名称。"); return
+            show(L("~/.ssh/config 里已有同名主机“\(h.name)”，请换一个名称。")); return
         }
         if h.name != editing?.name, ctx.settings.savedHosts.contains(where: { $0.name == h.name }) {
-            show("已有名为“\(h.name)”的连接，请换一个名称。"); return
+            show(L("已有名为“\(h.name)”的连接，请换一个名称。")); return
         }
         if let editing {
             ctx.settings.saveHost(h, replacing: editing.name)

@@ -41,7 +41,7 @@ public final class HostRegistry {
             guard let s else { return }
             switch state {
             case .ready: s.connect()
-            case .disconnected: s.disconnect(reason: "连接已断开")
+            case .disconnected: s.disconnect(reason: L("连接已断开"))
             case .failed(let why): s.disconnect(reason: why)
             case .idle, .authenticating: break
             }
@@ -98,7 +98,7 @@ public final class HostRegistry {
     public func closeAllMastersForQuit(timeout: TimeInterval = 1.5) -> (finished: Int, total: Int) {
         var invocations: [Invocation] = []
         for (target, s) in sftpServices {
-            s.disconnect(reason: "退出")
+            s.disconnect(reason: L("退出"))
             if separateTransferConnection, !target.isContainer {
                 invocations.append(Invocation(SSHCommandLine.sshPath, SSHCommandLine.controlArguments(
                     target, controlPath: SSHCommandLine.transferControlPath(from: controlPath), .exit)))
@@ -127,7 +127,7 @@ public final class HostRegistry {
 
     public func closeAllMasters() async {
         for s in sftpServices.values {
-            s.disconnect(reason: "退出")
+            s.disconnect(reason: L("退出"))
             await s.closeSeparateConnection(runner: runner)
         }
         for c in connections.values { await c.closeMaster() }

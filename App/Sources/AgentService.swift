@@ -165,8 +165,8 @@ final class AgentService {
         }
         #endif
         let a = NSAlert()
-        a.messageText = "本地程序请求在 \(t.value) 上\(action)"
-        a.informativeText = isProduction(t) ? "这台主机标记为红色（生产机）。" : ""
+        a.messageText = L("本地程序请求在 \(t.value) 上\(action)")
+        a.informativeText = isProduction(t) ? L("这台主机标记为红色（生产机）。") : ""
         let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 10))
         text.string = String(detail.prefix(4000))
         text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -177,9 +177,9 @@ final class AgentService {
         scroll.borderType = .bezelBorder
         text.autoresizingMask = [.width]
         a.accessoryView = scroll
-        a.addButton(withTitle: "允许")
-        a.addButton(withTitle: "本次运行期间对此主机都允许")
-        a.addButton(withTitle: "拒绝").keyEquivalent = "\u{1b}"
+        a.addButton(withTitle: L("允许"))
+        a.addButton(withTitle: L("本次运行期间对此主机都允许"))
+        a.addButton(withTitle: L("拒绝")).keyEquivalent = "\u{1b}"
         let resp: NSApplication.ModalResponse
         if let w = front?.window {
             w.makeKeyAndOrderFront(nil)
@@ -215,7 +215,7 @@ final class AgentService {
         let command = try string(a, "command")
         let cwd = a["cwd"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         let timeout = TimeInterval(min(600, max(1, a["timeout_seconds"]?.int ?? 120)))
-        guard await approve(t, action: "执行命令", detail: (cwd.map { "cd \($0)\n" } ?? "") + command) else {
+        guard await approve(t, action: L("执行命令"), detail: (cwd.map { "cd \($0)\n" } ?? "") + command) else {
             return .error("The user declined to run this command on \(t.value).")
         }
         try await ensureConnected(t)
@@ -287,7 +287,7 @@ final class AgentService {
         case .failure(let e): throw ToolError(e.description)
         }
         let snippet = AgentFiles.snippet(old: old, new: new)
-        guard await approve(t, action: "修改文件 \(path)", detail: snippet) else {
+        guard await approve(t, action: L("修改文件 \(path)"), detail: snippet) else {
             return .error("The user declined this change to \(path).")
         }
         let id = BackgroundCommands.shared.begin(host: t.value, kind: .edit, text: path)
@@ -310,7 +310,7 @@ final class AgentService {
         let exists = (try? await c.stat(path)) != nil
         if exists { try await checkUnchanged(c, t, path) }
         let preview = AgentFiles.capped(content, limit: 2000)
-        guard await approve(t, action: exists ? "覆盖文件 \(path)" : "新建文件 \(path)", detail: preview) else {
+        guard await approve(t, action: exists ? L("覆盖文件 \(path)") : L("新建文件 \(path)"), detail: preview) else {
             return .error("The user declined writing \(path).")
         }
         let id = BackgroundCommands.shared.begin(host: t.value, kind: .write, text: path)
@@ -395,7 +395,7 @@ final class AgentService {
             "tab \"\(s.tabTitle)\" (id \(s.id.uuidString.prefix(8)), \(s.isLocal ? "a terminal on this Mac" : "host \(s.displayName)"))"
         }
         if tab == "dock" {
-            lines.append("You run in the bottom panel's local shell (本地 Shell), a terminal on this Mac.")
+            lines.append("You run in the bottom panel's local shell (\(L("本地 Shell"))), a terminal on this Mac.")
         } else if let tab, let (wi, w, s) = d.windowControllers.enumerated().lazy.compactMap({ wi, w in
             w.sessionControllers.first { $0.id.uuidString.lowercased() == tab.lowercased() }.map { (wi, w, $0) }
         }).first {

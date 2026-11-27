@@ -20,15 +20,15 @@ final class AgentSetupWindowController: NSWindowController {
     private var status: AgentRegistration.ClaudeStatus?
     private var busy = false
 
-    private let claudeStatus = NSTextField(wrappingLabelWithString: "正在检查…")
-    private let addButton = NSButton(title: "添加到 Claude Code", target: nil, action: nil)
-    private let removeButton = NSButton(title: "移除", target: nil, action: nil)
+    private let claudeStatus = NSTextField(wrappingLabelWithString: L("正在检查…"))
+    private let addButton = NSButton(title: L("添加到 Claude Code"), target: nil, action: nil)
+    private let removeButton = NSButton(title: L("移除"), target: nil, action: nil)
     private static let width: CGFloat = 600
 
     init() {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width + 40, height: 600),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        w.title = "接入 agent"
+        w.title = L("接入 agent")
         w.isReleasedWhenClosed = false
         super.init(window: w)
         build()
@@ -49,21 +49,21 @@ final class AgentSetupWindowController: NSWindowController {
         claudeStatus.textColor = .secondaryLabelColor
 
         let stack = NSStackView(views: [
-            Self.wrapping("在 carTerm 本地标签里启动的 agent，可以通过 carTerm 已建立的连接在远程主机上执行命令、读写文件，并在 carTerm 里打开标签页或文件。每种 agent 需要添加一次；carTerm 不会自行修改 agent 的配置。"),
+            Self.wrapping(L("在 carTerm 本地标签里启动的 agent，可以通过 carTerm 已建立的连接在远程主机上执行命令、读写文件，并在 carTerm 里打开标签页或文件。每种 agent 需要添加一次；carTerm 不会自行修改 agent 的配置。")),
             Self.heading("Claude Code"),
             Self.code(claudeCommand),
             NSStackView(views: [copyButton(claudeCommand), addButton, removeButton]),
             claudeStatus,
             Self.heading("Codex"),
-            Self.wrapping("加到 ~/.codex/config.toml。Codex 默认不把终端里的环境变量传给 MCP 服务，env_vars 这一行不能省；codex mcp add 设不了这一项，所以需要手动粘贴。"),
+            Self.wrapping(L("加到 ~/.codex/config.toml。Codex 默认不把终端里的环境变量传给 MCP 服务，env_vars 这一行不能省；codex mcp add 设不了这一项，所以需要手动粘贴。")),
             Self.code(AgentRegistration.codexSnippet(executable: executable)),
             copyButton(AgentRegistration.codexSnippet(executable: executable)),
-            Self.heading("Gemini CLI（未实测）"),
-            Self.wrapping("合并到 ~/.gemini/settings.json 的最外层对象中。"),
+            Self.heading(L("Gemini CLI（未实测）")),
+            Self.wrapping(L("合并到 ~/.gemini/settings.json 的最外层对象中。")),
             Self.code(AgentRegistration.geminiSnippet(executable: executable)),
             copyButton(AgentRegistration.geminiSnippet(executable: executable)),
-            Self.heading("其他支持 MCP 的 agent"),
-            Self.wrapping("以 stdio 方式运行下面的命令，并把环境变量 \(AgentWire.socketVariable)、\(AgentWire.tokenVariable) 传给它："),
+            Self.heading(L("其他支持 MCP 的 agent")),
+            Self.wrapping(L("以 stdio 方式运行下面的命令，并把环境变量 \(AgentWire.socketVariable)、\(AgentWire.tokenVariable) 传给它：")),
             Self.code(AgentRegistration.shellLine(executable, ["--mcp"])),
         ])
         stack.orientation = .vertical
@@ -120,7 +120,7 @@ final class AgentSetupWindowController: NSWindowController {
     }
 
     private func copyButton(_ text: String) -> NSButton {
-        let b = CopyButton(title: "复制", target: nil, action: nil)
+        let b = CopyButton(title: L("复制"), target: nil, action: nil)
         b.text = text
         b.target = self
         b.action = #selector(copy(_:))
@@ -133,8 +133,8 @@ final class AgentSetupWindowController: NSWindowController {
         guard let b = sender as? CopyButton else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(b.text, forType: .string)
-        b.title = "已复制"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { b.title = "复制" }
+        b.title = L("已复制")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { b.title = L("复制") }
     }
 
     // MARK: Claude Code status
@@ -142,13 +142,13 @@ final class AgentSetupWindowController: NSWindowController {
     func refresh() {
         guard !busy else { return }
         busy = true
-        claudeStatus.stringValue = "正在检查 Claude Code…"
+        claudeStatus.stringValue = L("正在检查 Claude Code…")
         updateButtons()
         Task {
             if claudePath == nil { claudePath = await Self.findClaude() }
             if let claude = claudePath {
                 let r = await Self.runClaude(claude, AgentRegistration.claudeGet, timeout: 30)
-                status = r.timedOut ? .unknown("claude mcp get 超时") : AgentRegistration.parseClaudeGet(status: r.status, output: r.stdout + r.stderr)
+                status = r.timedOut ? .unknown(L("claude mcp get 超时")) : AgentRegistration.parseClaudeGet(status: r.status, output: r.stdout + r.stderr)
             } else {
                 status = nil
             }
@@ -161,17 +161,17 @@ final class AgentSetupWindowController: NSWindowController {
         var s: String
         switch (claudePath, status) {
         case (nil, _):
-            s = "没有找到 claude 命令。安装 Claude Code 后，在终端执行上面的命令即可。"
+            s = L("没有找到 claude 命令。安装 Claude Code 后，在终端执行上面的命令即可。")
         case (_, .notAdded?):
-            s = "尚未添加。"
+            s = L("尚未添加。")
         case (_, .added(true, let cmd)?) where cmd == AgentRegistration.expectedCommand(executable: executable):
-            s = "已添加（用户级，所有目录都可用）。"
+            s = L("已添加（用户级，所有目录都可用）。")
         case (_, .added(true, let cmd)?):
-            s = "已添加，但指向另一个位置：\(cmd)"
+            s = L("已添加，但指向另一个位置：\(cmd)")
         case (_, .added(false, _)?):
-            s = "只在主目录这一个目录添加过。点“添加到 Claude Code”改为所有目录可用。"
+            s = L("只在主目录这一个目录添加过。点“添加到 Claude Code”改为所有目录可用。")
         case (_, .unknown(let msg)?):
-            s = "无法确定是否已添加：\(msg.prefix(300))"
+            s = L("无法确定是否已添加：\(msg.prefix(300))")
         case (_, nil):
             s = ""
         }
@@ -192,7 +192,7 @@ final class AgentSetupWindowController: NSWindowController {
 
     private func updateButtons() {
         let ready = !busy && claudePath != nil
-        addButton.title = registeredElsewhere ? "更新为当前位置" : registeredHere ? "已添加" : "添加到 Claude Code"
+        addButton.title = registeredElsewhere ? L("更新为当前位置") : registeredHere ? L("已添加") : L("添加到 Claude Code")
         addButton.isEnabled = ready && !registeredHere
         if case .added(true, _)? = status { removeButton.isEnabled = ready } else { removeButton.isEnabled = false }
     }
@@ -201,25 +201,25 @@ final class AgentSetupWindowController: NSWindowController {
 
     @objc private func addClaude() {
         let steps = (registeredElsewhere ? [AgentRegistration.claudeRemove] : []) + [AgentRegistration.claudeAdd(executable: executable)]
-        perform(steps, done: "已添加。新启动的 claude 即可使用；已在运行的需要重新启动。")
+        perform(steps, done: L("已添加。新启动的 claude 即可使用；已在运行的需要重新启动。"))
     }
 
     @objc private func removeClaude() {
-        perform([AgentRegistration.claudeRemove], done: "已移除。")
+        perform([AgentRegistration.claudeRemove], done: L("已移除。"))
     }
 
     private func perform(_ steps: [[String]], done: String) {
         guard let claude = claudePath, let window else { return }
         let a = NSAlert()
-        a.messageText = "执行以下命令？"
+        a.messageText = L("执行以下命令？")
         a.informativeText = steps.map { AgentRegistration.shellLine("claude", $0) }.joined(separator: "\n")
-            + "\n\n这会修改 Claude Code 的用户配置（~/.claude.json），只涉及名为 carterm 的一项。"
-        a.addButton(withTitle: "执行")
-        a.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+            + L("\n\n这会修改 Claude Code 的用户配置（~/.claude.json），只涉及名为 carterm 的一项。")
+        a.addButton(withTitle: L("执行"))
+        a.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         a.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .alertFirstButtonReturn, let self else { return }
             self.busy = true
-            self.claudeStatus.stringValue = "正在执行…"
+            self.claudeStatus.stringValue = L("正在执行…")
             self.updateButtons()
             Task {
                 var failure: String?
@@ -228,7 +228,7 @@ final class AgentSetupWindowController: NSWindowController {
                     appLog.info("agent setup: claude \(args.joined(separator: " "), privacy: .public) -> \(r.status)")
                     if r.status != 0 || r.timedOut {
                         let msg = (r.stderr.isEmpty ? r.stdout : r.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
-                        failure = "执行失败：\(r.timedOut ? "超时" : String(msg.prefix(300)))"
+                        failure = L("执行失败：\(r.timedOut ? L("超时") : String(msg.prefix(300)))")
                         break
                     }
                 }
