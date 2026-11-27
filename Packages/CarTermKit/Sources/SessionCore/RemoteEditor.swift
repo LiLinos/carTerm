@@ -52,14 +52,23 @@ public enum RemoteEditor {
           done
         fi
         [ -n "$ed" ] || ed=vi
-        # A whole path that runs (even with spaces) is the editor; otherwise words, as in
-        # EDITOR="vim -p".
-        if [ -x "$ed" ]; then set -- "$ed"; else set -- $ed; fi
+        # A whole path that runs (even with spaces) is the editor; otherwise shell words,
+        # quotes included, as git reads $EDITOR: EDITOR="code --wait", "vim -p".
+        if [ -x "$ed" ]; then set -- "$ed"; else eval "set -- $ed"; fi
+        [ $# -gt 0 ] || set -- vi
         bin=$1; shift
         case $line in ''|*[!0-9]*) line=0 ;; esac
         if [ "$line" -gt 0 ]; then
-          case ${bin##*/} in \(lineEditors)) set -- "$@" "+$line" ;; esac
+          case ${bin##*/} in
+            \(lineEditors)) set -- "$@" "+$line" ;;
+            code|code-insiders|codium|cursor|windsurf) exec "$bin" "$@" -g "$f:$line" ;;
+            subl|zed|zeditor) exec "$bin" "$@" "$f:$line" ;;
+            mate) exec "$bin" "$@" -l "$line" "$f" ;;
+          esac
         fi
+        # Plain and writable: nothing below changes how the editor starts, and asking a
+        # graphical editor's command for --version is slow.
+        [ "$extras" = extras ] || [ "$ro" = ro ] || exec "$bin" "$@" "$f"
         case ${bin##*/} in
           nano|rnano)
             [ "$ro" = ro ] && set -- -v "$@"
@@ -103,16 +112,21 @@ public enum RemoteEditor {
         """
     }
 
-    /// Same, for a local tab. libghostty already wraps commands in `exec -l`, so this one
-    /// must not start with `exec` (S1 finding).
+    /// Same, for a local tab: the same script without the temporary settings, so the user's
+    /// `$VISUAL`/`$EDITOR` is read and split the same way (`code --wait` works). libghostty
+    /// already wraps commands in `exec -l`, so this one must not start with `exec` (S1 finding).
     public static func localCommand(for path: String, line: Int? = nil) -> String {
-        guard let line, line > 0 else {
-            return #""${SHELL:-/bin/sh}" -lic 'case $1 in /*) cd -- "${1%/*}/" >/dev/null 2>&1 ;; esac; exec "${VISUAL:-${EDITOR:-vim}}" "$1"' carterm "#
-                + SSHCommandLine.shellQuote(path)
-        }
-        let script = #"case $1 in /*) cd -- "${1%/*}/" >/dev/null 2>&1 ;; esac; e="${VISUAL:-${EDITOR:-vim}}"; b=${e%% *}; "#
-            + #"case ${b##*/} in "# + lineEditors + #") exec "$e" "+$2" "$1" ;; esac; exec "$e" "$1""#
-        return #""${SHELL:-/bin/sh}" -lic "# + SSHCommandLine.shellQuote(script) + " carterm " + SSHCommandLine.shellQuote(path) + " \(line)"
+        let inner = "exec /bin/sh -c " + SSHCommandLine.shellQuote(editorScript) + #" carterm "$1" "$2" "$3" "$4""#
+        return #""${SHELL:-/bin/sh}" -lic "# + SSHCommandLine.shellQuote(inner) + " carterm "
+            + SSHCommandLine.shellQuote(path) + " rw plain \(max(0, line ?? 0))"
+    }
+
+    /// `$PAGER` (default less) on a file, split like the editor (`less -R` works): a local
+    /// file shown read-only (MCP `open_file`, §14.2).
+    public static func localPagerCommand(for path: String) -> String {
+        let script = #"f=$1; p=${PAGER:-less}; if [ -x "$p" ]; then set -- "$p"; else eval "set -- $p"; fi; "#
+            + #"[ $# -gt 0 ] || set -- less; exec "$@" "$f""#
+        return "/bin/sh -c " + SSHCommandLine.shellQuote(script) + " carterm " + SSHCommandLine.shellQuote(path)
     }
 
     /// `mv` on the server, for moves SFTP rename cannot do (across filesystems, e.g. into a

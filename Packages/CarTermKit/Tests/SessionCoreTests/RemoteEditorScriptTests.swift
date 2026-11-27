@@ -39,6 +39,13 @@ import Testing
               case $a in --rcfile=*) rc=${a#--rcfile=}; cp "$rc" "$OUT/nano.rc"; dirname "$rc" > "$OUT/nano.dir";; esac
             done > "$OUT/nano.args"
             """)
+        // Graphical editors' command-line tools, and a pager.
+        for name in ["code", "subl", "mate", "pg"] {
+            try tool(name, """
+                if [ "$1" = --version ]; then echo called > "$OUT/\(name).version"; exit 0; fi
+                for a in "$@"; do printf '%s\\n' "$a"; done > "$OUT/\(name).args"
+                """)
+        }
         try tool("vi", """
             if [ "$1" = --version ]; then echo "nvi 1.81 (fake)"; exit 0; fi
             for a in "$@"; do printf '%s\\n' "$a"; done > "$OUT/vi.args"
@@ -62,6 +69,68 @@ import Testing
         try p.run()
         p.waitUntilExit()
         return p.terminationStatus
+    }
+
+    /// Runs a local tab's command the way libghostty does (`bash -c "exec -l COMMAND"`).
+    @discardableResult
+    func runLocal(_ e: Env, _ command: String, shell: String = "/bin/zsh", env extra: [String: String] = [:]) throws -> Int32 {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["--noprofile", "--norc", "-c", "exec -l \(command)"]
+        p.environment = ["HOME": e.home.path, "PATH": e.bin.path + ":/usr/bin:/bin", "SHELL": shell,
+                         "OUT": e.out.path, "TMPDIR": e.tmp.path, "TERM": "xterm-256color", "ENV": ""].merging(extra) { $1 }
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        return p.terminationStatus
+    }
+
+    /// The local editor (technical-design.md §13 编辑器临时设置, 取编辑器与传参): `$VISUAL` or
+    /// `$EDITOR` with arguments, as the user's shell would split them; no temporary settings.
+    @Test(arguments: ["/bin/zsh", "/bin/bash"])
+    func localEditorTakesArguments(shell: String) throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        let path = "/srv/a b/it's.txt"
+        func args(_ name: String) -> [String] { lines(e.out.appendingPathComponent("\(name).args")) }
+
+        try runLocal(e, RemoteEditor.localCommand(for: path), shell: shell, env: ["EDITOR": "code --wait"])
+        #expect(args("code") == ["--wait", path])
+        // Not asked for its version: nothing about how it starts depends on it.
+        #expect(!FileManager.default.fileExists(atPath: e.out.appendingPathComponent("code.version").path))
+        try runLocal(e, RemoteEditor.localCommand(for: path), shell: shell, env: ["VISUAL": "vim -c 'set nu'", "EDITOR": "code"])
+        #expect(args("vim") == ["-c", "set nu", path])          // VISUAL first, quotes kept
+        try runLocal(e, RemoteEditor.localCommand(for: path), shell: shell)
+        #expect(args("vim") == [path])                           // none set: vim, plain
+        let spaced = e.bin.appendingPathComponent("my editor")
+        try FileManager.default.copyItem(at: e.bin.appendingPathComponent("subl"), to: spaced)
+        try runLocal(e, RemoteEditor.localCommand(for: path), shell: shell, env: ["EDITOR": spaced.path])
+        #expect(lines(e.out.appendingPathComponent("subl.args")) == [path])
+    }
+
+    @Test func localEditorGoesToTheLine() throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        func args(_ name: String) -> [String] { lines(e.out.appendingPathComponent("\(name).args")) }
+        try runLocal(e, RemoteEditor.localCommand(for: "/x", line: 6), env: ["EDITOR": "vim"])
+        #expect(args("vim") == ["+6", "/x"])
+        try runLocal(e, RemoteEditor.localCommand(for: "/x", line: 42), env: ["EDITOR": "code --wait"])
+        #expect(args("code") == ["--wait", "-g", "/x:42"])
+        try runLocal(e, RemoteEditor.localCommand(for: "/x", line: 7), env: ["EDITOR": "subl -w"])
+        #expect(args("subl") == ["-w", "/x:7"])
+        try runLocal(e, RemoteEditor.localCommand(for: "/x", line: 3), env: ["EDITOR": "mate -w"])
+        #expect(args("mate") == ["-w", "-l", "3", "/x"])
+        try runLocal(e, RemoteEditor.localCommand(for: "/x", line: 9), env: ["EDITOR": "pg"])
+        #expect(args("pg") == ["/x"])                          // unknown: no line, never a "+9" file
+    }
+
+    @Test func localPagerTakesArguments() throws {
+        let e = try makeEnv()
+        defer { try? FileManager.default.removeItem(at: e.root) }
+        try runLocal(e, RemoteEditor.localPagerCommand(for: "/a b/it's.log"), env: ["PAGER": "pg -R"])
+        #expect(lines(e.out.appendingPathComponent("pg.args")) == ["-R", "/a b/it's.log"])
     }
 
     func lines(_ u: URL) -> [String] {

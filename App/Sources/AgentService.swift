@@ -349,8 +349,7 @@ final class AgentService {
         let title = (readOnly ? "" : "✎ ") + (raw as NSString).lastPathComponent
         if host == "local" {
             let path = AgentFiles.absolute(raw, home: NSHomeDirectory())
-            let cmd = readOnly ? "/bin/sh -c " + SSHCommandLine.shellQuote(#"exec "${PAGER:-less}" "$1""#) + " carterm " + SSHCommandLine.shellQuote(path)
-                               : RemoteEditor.localCommand(for: path)
+            let cmd = readOnly ? RemoteEditor.localPagerCommand(for: path) : RemoteEditor.localCommand(for: path)
             w.openTab(nil, command: cmd, title: title, editing: path, readOnly: readOnly)
             return .init(ok: true, text: "Opened \(path) in a local tab.")
         }
