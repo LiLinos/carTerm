@@ -96,7 +96,7 @@ public enum TerminalLink: Equatable, Sendable {
     }
 
     static func isSeparator(_ c: Character) -> Bool {
-        c.isWhitespace || "\"'`()[]{}<>|,;=│：，；（）【】「」《》、。“”‘’".contains(c)
+        c.isWhitespace || "\"'`()[]{}<>|,;=│：，；（）【】「」《》、。“”‘’".contains(c)  // l10n: ignore (separators, not UI text)
     }
 
     static func trimTrailing(_ s: String, _ set: String) -> String {
