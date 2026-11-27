@@ -168,6 +168,8 @@ final class PreferencesWindowController: NSWindowController {
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
         outputHighlighting.toolTip = L("只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。")
+        separateTransfers.toolTip = L("下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。")
+        editorConveniences.toolTip = L("只在这次编辑中有效，不改服务器上的 vim、nano 配置。")
         for b in [closeOnExit, copyOnSelect, rightClickPaste, confirmClose, separateTransfers, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
@@ -434,7 +436,7 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
     }
 
     private func build() {
-        for (id, title, width) in [("suffix", L("后缀"), 100.0), ("action", L("打开方式"), 230.0), ("sync", L("保存后上传"), 90.0)] {
+        for (id, title, width) in [("suffix", L("后缀"), 100.0), ("action", L("打开方式"), 210.0), ("sync", L("保存后上传"), 115.0)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = width

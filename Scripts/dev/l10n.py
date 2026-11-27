@@ -139,6 +139,32 @@ def unlocalized(spans=False):
     return found
 
 
+def not_in_catalog():
+    """(path, line, text) of L("…") literals with Chinese whose key is not in the module's
+    catalog: not synced yet, or the compiler could not extract it (an interpolated value of
+    a type it does not format, such as an Error: interpolate a String instead)."""
+    spec = r"%(?:\d+\$)?[-+ #0-9.]*(?:ll|l|h)?[a-zA-Z@]"
+    found = []
+    for name, (catalog, sources, _) in MODULES.items():
+        keys = set(load(catalog)["strings"])
+        for path in sorted(glob.glob(os.path.join(ROOT, sources, "**", "*.swift"), recursive=True)):
+            if os.path.basename(path) in SKIP_FILES:
+                continue
+            src = open(path, encoding="utf-8").read()
+            starts = [0] + [m.end() for m in re.finditer("\n", src)]
+            for start, _, text, ok in scan(src):
+                if not ok or not CJK.search(text):
+                    continue
+                # Swift escapes as they appear in source; a key holds the characters.
+                plain = text.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\").replace("%", "%%")
+                pattern = "^" + spec.join(re.escape(p) for p in plain.split("\x00")) + "$"
+                rx = re.compile(pattern.replace("%%", "(?:%%|%)"))
+                if not any(rx.match(k) for k in keys):
+                    line = bisect.bisect_right(starts, start)
+                    found.append((os.path.relpath(path, ROOT), line, text.replace("\x00", "\\(…)")))
+    return found
+
+
 # MARK: Catalogs
 
 def load(path):
@@ -192,16 +218,19 @@ def main():
     if cmd == "sync":
         sync()
         return
-    loose, missing = unlocalized(), untranslated()
+    loose, missing, absent = unlocalized(), untranslated(), not_in_catalog()
     if cmd == "status":
-        print(f"{len(loose)} Chinese literals outside L(…), {len(missing)} catalog keys without English")
+        print(f"{len(loose)} Chinese literals outside L(…), {len(absent)} L(…) not in a catalog, "
+              f"{len(missing)} catalog keys without English")
         return
     for path, line, text in loose:
         print(f"{path}:{line}: not localized: {text}")
+    for path, line, text in absent:
+        print(f"{path}:{line}: not in the catalog (make l10n; or interpolate a String): {text}")
     for name, key in missing:
         print(f"{name}: no English for {key!r}")
-    if loose or missing:
-        sys.exit(f"{len(loose)} unlocalized literals, {len(missing)} untranslated keys")
+    if loose or missing or absent:
+        sys.exit(f"{len(loose)} unlocalized literals, {len(absent)} not in a catalog, {len(missing)} untranslated keys")
     print("l10n: all Chinese text goes through L(…) and every key has English")
 
 

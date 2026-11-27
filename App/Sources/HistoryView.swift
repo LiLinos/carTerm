@@ -92,7 +92,7 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
                 note.stringValue = cmds.isEmpty ? L("没有记录（shell 集成会让 bash 每条命令后写入历史）") : L("\(cmds.count) 条")
             case .failure(let e):
                 all = []
-                note.stringValue = L("无法读取：\(e)")
+                note.stringValue = L("无法读取：\(String(describing: e))")
             }
             applyFilter()
             loading = false

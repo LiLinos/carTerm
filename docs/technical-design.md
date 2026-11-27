@@ -877,8 +877,9 @@ README 里的界面截图不能带出作者的个人信息（主机别名、IP�
   - 目录里中文要写出显式的 zh-Hans 值：只有英文值时只编译出 `en.lproj`，中文系统找不到 `zh-Hans.lproj` 里的表，会落到英文表。
   - 一个进程里所有 bundle 用哪种语言，由主 bundle 有哪些语言决定：命令行进程（单元测试、`carterm-transfer`）的主 bundle 没有本地化资源，包里的文字会一律变成英文。为了让测试与机器语言无关，包的 `L` 只在主 bundle 是 `.app` 时查表，其他进程直接返回中文原文。
   - 插值进 `L` 的数字按 `locale` 格式化：默认的地区格式会把端口 `9999` 写成 `9,999`，所以 `L` 一律用 `en_US_POSIX`。小数插值会变成 `%lf`，输出 `12.500000`，必须先格式化成字符串再插值（同步后在目录里查 `%lf` 的键）。不带插值的字面量原样返回，所以 `String(format: L("…%.1f…"), x)` 可以照常用。
+  - 编译器只提取插值都是它会格式化的类型（字符串、整数、浮点数等）的 `L`。插值一个 `Error` 时能编译通过，却不提取，运行时也就查不到翻译，显示中文原文（实测“服务器集成”里的“检查失败：…”）。所以错误一律先转成字符串再插值（`String(describing: error)`），`make l10n-check` 也会报出目录里找不到对应键的 `L`。
   - SwiftPM 命令行能编译包里的 `.xcstrings`，并且每个源文件都生成 `.stringsdata`（`.build/out/Intermediates.noindex/…`）；`xcstringstool sync` 把它们合并进目录：加入新键，保留已有翻译，不再使用的键标为 stale。目录文件名必须是表名（`Localizable.xcstrings`），否则全部被当成 stale。
-- **同步与检查**：`Scripts/dev/l10n.sh`。构建 app（`SWIFT_EMIT_LOC_STRINGS=YES`）和包，`xcstringstool sync` 合并进各目录，补上 zh-Hans 原文，删去 stale 的键；`--check` 在下列情况失败：源码里有不经 `L` 的中文字面量（调试自测、注释和标了 `l10n: ignore` 的行除外），或目录里有缺英文的键。
+- **同步与检查**：`Scripts/dev/l10n.py`（`make l10n` / `make l10n-check`）。构建 app（`SWIFT_EMIT_LOC_STRINGS=YES`）和包，`xcstringstool sync` 合并进各目录，补上 zh-Hans 原文，删去 stale 的键；`check` 在下列情况失败：源码里有不经 `L` 的中文字面量（调试自测、注释和标了 `l10n: ignore` 的行除外）；`L` 里的中文在目录里找不到对应的键；目录里有缺英文的键。
 - **复数**：英文要分单复数的句子在目录里用 plural 变体；中文不变。
 - **不翻译**：MCP 工具说明（给 AI 看的，已是英文）、日志、技术文档。README 另出英文版，截图用 `make screenshots` 在英文界面重拍。
 - **术语**（英文界面统一用词）：

@@ -379,7 +379,10 @@ final class SenderView: SolidView {
         result.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let controls = NSStackView(views: [NSTextField(labelWithString: L("发送到：")), scope, perLine, result, spacer, save, clear, send])
+        // The buttons keep their titles; the result note gives way first (English is longer).
+        let sendTo = NSTextField(labelWithString: L("发送到："))
+        for v in [sendTo, perLine, save, clear, send] as [NSView] { v.setContentCompressionResistancePriority(.required, for: .horizontal) }
+        let controls = NSStackView(views: [sendTo, scope, perLine, result, spacer, save, clear, send])
         controls.spacing = 8
         controls.views.forEach { ($0 as? NSTextField)?.font = Fonts.uiSmall }
 

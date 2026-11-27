@@ -1375,6 +1375,22 @@
         }
       }
     },
+    "下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faster downloads, but the terminal still slows down when the link is full. There is no terminal to type a password in, so it needs key or ssh-agent login."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。"
+          }
+        }
+      }
+    },
     "下载选中项" : {
       "localizations" : {
         "en" : {
@@ -1898,7 +1914,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Separate connection for transfers (needs passwordless login; faster downloads, but the terminal still slows when the link is full)"
+            "value" : "Separate connection for transfers (faster downloads; key login only)"
           }
         },
         "zh-Hans" : {
@@ -3057,6 +3073,22 @@
         }
       }
     },
+    "只在这次编辑中有效，不改服务器上的 vim、nano 配置。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only for that edit; the server's vim and nano configuration is not changed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只在这次编辑中有效，不改服务器上的 vim、nano 配置。"
+          }
+        }
+      }
+    },
     "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。" : {
       "localizations" : {
         "en" : {
@@ -3943,6 +3975,22 @@
         }
       }
     },
+    "安装失败：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install failed: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装失败：%@"
+          }
+        }
+      }
+    },
     "宋体（%@）" : {
       "localizations" : {
         "en" : {
@@ -4440,7 +4488,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quick Commands"
+            "value" : "Name"
           }
         },
         "zh-Hans" : {
@@ -4648,7 +4696,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use temporary editor settings for remote files (vim line numbers, syntax highlighting, mouse; the server's config is untouched)"
+            "value" : "Temporary editor settings for remote files (line numbers, syntax, mouse)"
           }
         },
         "zh-Hans" : {
@@ -4936,7 +4984,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Highlight output by content (errors, warnings, permissions, numbers, dates, paths…, like WindTerm)"
+            "value" : "Highlight output by content (errors, warnings, numbers, paths…)"
           }
         },
         "zh-Hans" : {
@@ -5695,6 +5743,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法计算大小"
+          }
+        }
+      }
+    },
+    "无法读取：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取：%@"
+          }
+        }
+      }
+    },
+    "无法跟随到 %@：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not follow to %@: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法跟随到 %1$@：%2$@"
           }
         }
       }
@@ -6703,6 +6783,22 @@
         }
       }
     },
+    "检查失败：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check failed: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查失败：%@"
+          }
+        }
+      }
+    },
     "正在打开 SFTP…" : {
       "localizations" : {
         "en" : {
@@ -7268,7 +7364,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Empty for a plain login shell, e.g. tmux new -A -s main"
+            "value" : "Empty: login shell. e.g. tmux new -A -s main"
           }
         },
         "zh-Hans" : {
@@ -7503,6 +7599,22 @@
         }
       }
     },
+    "移动 %@ 失败：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not move %@: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移动 %1$@ 失败：%2$@"
+          }
+        }
+      }
+    },
     "移动会替换它们（文件夹会被整个替换）。" : {
       "localizations" : {
         "en" : {
@@ -7531,6 +7643,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除"
+          }
+        }
+      }
+    },
+    "移除失败：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove failed: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除失败：%@"
           }
         }
       }
@@ -8656,7 +8784,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filter, or type user@host:port and Return to connect"
+            "value" : "Filter, or user@host:port ⏎"
           }
         },
         "zh-Hans" : {
@@ -9248,7 +9376,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Send line by line with Return"
+            "value" : "Return after each line"
           }
         },
         "zh-Hans" : {

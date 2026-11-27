@@ -401,7 +401,7 @@ extension MainWindowController {
             try? await Task.sleep(for: .milliseconds(600))
             let sheet = window.attachedSheet
             let title = sheet.flatMap { s in
-                (s.contentView?.subviews ?? []).compactMap { ($0 as? NSTextField)?.stringValue }.first { $0.hasPrefix("粘贴") }
+                (s.contentView?.subviews ?? []).compactMap { ($0 as? NSTextField)?.stringValue }.first { $0.hasPrefix(L("粘贴")) }
             }
             if let sheet { window.endSheet(sheet, returnCode: answer ?? .alertSecondButtonReturn) }
             try? await Task.sleep(for: .milliseconds(400))
@@ -721,10 +721,10 @@ extension MainWindowController {
         let h = files.headerForTests
         let before = files.showHidden
         defer { if files.showHidden != before { files.toggleHiddenFiles(nil) } }
-        h.runOverflowForTests("隐藏文件")
+        h.runOverflowForTests(String(L("隐藏文件：显示（⇧⌘.）").split(whereSeparator: { "：:".contains($0) }).first ?? ""))
         try? await Task.sleep(for: .milliseconds(300))
         log("⋯ › 隐藏文件: showHidden \(before) -> \(files.showHidden)")
-        h.runOverflowForTests("隐藏文件")
+        h.runOverflowForTests(String(L("隐藏文件：显示（⇧⌘.）").split(whereSeparator: { "：:".contains($0) }).first ?? ""))
         try? await Task.sleep(for: .milliseconds(300))
         log("⋯ › 隐藏文件 again: showHidden=\(files.showHidden)")
         await drag(split, 0, to: NSPoint(x: 700, y: split.bounds.midY))
@@ -2054,7 +2054,7 @@ extension MainWindowController {
                   OpenRule(suffix: "log", action: .editor)], dl: root + "/dl")
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(600))
-        if let pw = NSApp.windows.first(where: { $0.title == "设置" }) {
+        if let pw = NSApp.windows.first(where: { $0.title == L("设置") }) {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: 120, y: screen.frame.height - 60))
             try? await Task.sleep(for: .milliseconds(400))
@@ -2494,7 +2494,7 @@ extension MainWindowController {
 
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(600))
-        if let pw = NSApp.windows.first(where: { $0.title == "设置" }) {
+        if let pw = NSApp.windows.first(where: { $0.title == L("设置") }) {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: 120, y: screen.frame.height - 60))
             OpenRulesEditor.present(in: pw)
@@ -2597,7 +2597,7 @@ extension MainWindowController {
         let frame = NSRect(x: 60, y: primary.frame.height - 40 - 800, width: 1280, height: 800)
         w.setFrame(frame, display: true)
         w.level = .floating
-        NSApp.activate()
+        if !UserDefaults.standard.bool(forKey: "selfTestNoActivate") { NSApp.activate() } else { w.orderFrontRegardless() }
         if filesForTests.view.isHidden { toggleFilesPanel(nil) }
         showSessionsForTests()
         centerForTests.setDockHidden(true)
@@ -2720,7 +2720,7 @@ extension MainWindowController {
         // Settings with the open-with rules.
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(800))
-        if let pw = NSApp.windows.first(where: { $0.title == "设置" }) {
+        if let pw = NSApp.windows.first(where: { $0.title == L("设置") }) {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: frame.minX + 280, y: primary.frame.height - 60))
             OpenRulesEditor.present(in: pw)
@@ -2734,8 +2734,8 @@ extension MainWindowController {
         var p = AppContext.shared.settings.preferences
         p.themeID = "carterm-light"
         AppContext.shared.updatePreferences(p)
-        w.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        if UserDefaults.standard.bool(forKey: "selfTestNoActivate") { w.orderFrontRegardless() } else { w.makeKeyAndOrderFront(nil) }
+        if !UserDefaults.standard.bool(forKey: "selfTestNoActivate") { NSApp.activate() }
         try? await Task.sleep(for: .seconds(1.5))
         f.expandForTests("/srv/shop/app")
         f.selectForTests("/srv/shop/app/main.py")
@@ -2756,7 +2756,7 @@ extension MainWindowController {
         guard DemoMode.isOn, let primary = NSScreen.screens.first else { log("needs -demo"); NSApp.terminate(nil); return }
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(800))
-        guard let pw = NSApp.windows.first(where: { $0.title == "设置" }) else { log("no settings window"); NSApp.terminate(nil); return }
+        guard let pw = NSApp.windows.first(where: { $0.title == L("设置") }) else { log("no settings window"); NSApp.terminate(nil); return }
         pw.level = .floating
         pw.setFrameTopLeftPoint(NSPoint(x: 120, y: primary.frame.height - 60))
         func name(_ a: NSAppearance?) -> String { a?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light" }
@@ -2865,6 +2865,75 @@ extension MainWindowController {
         log("menus=\(menus)")
         log("app=\(L("设置")) | \(L("有 \(1) 个会话仍在运行，退出后都会断开。")) | \(L("有 \(3) 个会话仍在运行，退出后都会断开。")) | \(L("在“\("dir")”中搜索“\("q")”：\(1) 个结果")) | \(L("在“\("dir")”中搜索“\("q")”：\(7) 个结果"))")
         log("pkg=\(SavedHost.Problem.missingHost.description) | \(SSHProxy(.socks5, "127.0.0.1:7890").summary) | \(PortForward.local(9999, 3000).summary)")
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
+    /// `-selfTest dialogs -demo YES -demoHome <dir> -selfTestOut <dir> [-AppleLanguages (en)]`:
+    /// the dialogs the README scenes miss, for layout checks in either language (§9.8). Never
+    /// activates the app; each scene waits for `ack-<n>` like `-selfTest screenshots`.
+    func selfTestDialogs() async {
+        func log(_ s: String) { appLog.info("SELFTEST dialogs: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+              let w = window, let primary = NSScreen.screens.first else { log("needs -demo and -selfTestOut"); NSApp.terminate(nil); return }
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: out, withIntermediateDirectories: true)
+        w.setFrame(NSRect(x: 60, y: primary.frame.height - 40 - 760, width: 1000, height: 760), display: true)
+        w.level = .floating
+        w.orderFrontRegardless()
+        var n = 0
+        func shoot(_ name: String, _ target: NSWindow) async {
+            n += 1
+            try? await Task.sleep(for: .milliseconds(800))
+            target.level = .floating
+            target.orderFrontRegardless()
+            let r = target.sheetParent?.frame ?? target.frame
+            let rect = "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))"
+            try? "n=\(n)\nname=\(name)\nmode=rect\nwid=\(target.windowNumber)\nrect=\(rect)\n".write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
+            try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
+            log("scene \(n) \(name)")
+            for _ in 0..<300 where !fm.fileExists(atPath: out + "/ack-\(n)") { try? await Task.sleep(for: .milliseconds(100)) }
+            try? fm.removeItem(atPath: out + "/scene.env")
+        }
+        func endSheet() { if let s = w.attachedSheet { w.endSheet(s) } }
+
+        AppContext.shared.settings.saveHost(SavedHost(name: "bastion", hostName: "bastion.example.com", user: "ops", identityFile: "~/.ssh/id_ops"))
+        ConnectionSheet.present(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres", proxyJump: "bastion",
+                                                          proxy: SSHProxy(.http, "proxy.corp.example:8080"))) { _, _ in }
+        try? await Task.sleep(for: .milliseconds(500))
+        if let s = w.attachedSheet { await shoot("connection", s) }
+        ConnectionSheet.currentForTests?.cancelForTests()
+        try? await Task.sleep(for: .milliseconds(500))
+
+        SessionSettingsSheet.present(alias: "web-02", in: w) {}
+        try? await Task.sleep(for: .milliseconds(500))
+        if let s = w.attachedSheet { await shoot("session-settings", s) }
+        endSheet()
+        try? await Task.sleep(for: .milliseconds(500))
+
+        if let t = AppContext.shared.target(for: "web-02") {
+            ServerIntegrationWindow.present(for: t, in: w)
+            try? await Task.sleep(for: .milliseconds(1500))
+            if let s = w.attachedSheet { await shoot("server-integration", s) }
+            else if let iw = NSApp.windows.first(where: { $0.title.hasPrefix(L("服务器集成")) }) { await shoot("server-integration", iw); iw.close() }
+            endSheet()
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+
+        AgentSetupWindowController.show()
+        try? await Task.sleep(for: .milliseconds(2500))
+        if let aw = NSApp.windows.first(where: { $0.title == L("接入 agent") }) { await shoot("agents", aw); aw.close() }
+
+        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        if let pw = NSApp.windows.first(where: { $0.title == L("设置") }) {
+            pw.setFrameTopLeftPoint(NSPoint(x: 60, y: primary.frame.height - 40))
+            await shoot("settings", pw)
+            pw.close()
+        }
+        try? "".write(toFile: out + "/done", atomically: true, encoding: .utf8)
+        log("done")
         NSApp.terminate(nil)
     }
 }

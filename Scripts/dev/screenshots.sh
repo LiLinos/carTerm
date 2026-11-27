@@ -171,8 +171,14 @@ defaults export dev.carterm.CarTerm "$work/defaults-before.plist"
 
 shots=$work/shots
 mkdir -p "$shots" "$out"
+# SHOTS_LANG=en: the English interface (§9.8). SHOTS_NO_ACTIVATE=1: leave the frontmost app
+# alone (windows only float; for layout checks, not for README pictures).
+extra=""
+[ -n "${SHOTS_LANG:-}" ] && extra="-AppleLanguages ($SHOTS_LANG)"
+[ "${SHOTS_NO_ACTIVATE:-0}" = 1 ] && extra="$extra -selfTestNoActivate YES"
+# shellcheck disable=SC2086  # $extra is several words on purpose
 "$app/Contents/MacOS/CarTerm" -demo YES -demoHome "$home" -selfTest screenshots -selfTestOut "$shots" \
-  -selfTestIgnoreActive YES -selfTestControlDir "$work/cm" >/dev/null 2>&1 &
+  -selfTestIgnoreActive YES -selfTestControlDir "$work/cm" $extra >/dev/null 2>&1 &
 pid=$!
 
 taken=0

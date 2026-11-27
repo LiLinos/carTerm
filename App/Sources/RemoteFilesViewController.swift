@@ -543,7 +543,7 @@ final class RemoteFilesViewController: NSViewController {
                 if quiet, let previous {
                     self.currentDir = previous
                     self.setPathText(previous)
-                    self.setPathText(previous, warning: L("无法跟随到 \(dir)：\(error)"))
+                    self.setPathText(previous, warning: L("无法跟随到 \(dir)：\(String(describing: error))"))
                 } else {
                     // The list still shows the previous directory: so does the path bar.
                     if let previous, previous != dir, self.currentDir == dir {
@@ -1945,7 +1945,7 @@ final class RemoteFilesViewController: NSViewController {
         if clip.backend.sameEnd(as: target) {
             if clip.cut {
                 for p in plan {
-                    do { try await target.move(p.item.path, p.dest) } catch { failed = L("移动 \(p.item.name) 失败：\(error)"); break }
+                    do { try await target.move(p.item.path, p.dest) } catch { failed = L("移动 \(p.item.name) 失败：\(String(describing: error))"); break }
                 }
             } else {
                 let id = BackgroundCommands.shared.begin(host: target.hostLabel, kind: .command,

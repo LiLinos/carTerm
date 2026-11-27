@@ -119,7 +119,7 @@ final class ServerIntegrationWindow: NSWindowController {
                 inspection = s
                 show(describe(s))
             } catch {
-                show([L("检查失败：\(error)"), "", L("需要该主机已连接（SFTP 就绪）。")])
+                show([L("检查失败：\(String(describing: error))"), "", L("需要该主机已连接（SFTP 就绪）。")])
             }
             setBusy(false)
         }
@@ -156,7 +156,7 @@ final class ServerIntegrationWindow: NSWindowController {
                 show(log + ["", L("完成。新开的 shell 立即生效；已打开的 shell 执行 source ~/\(shell.rcFile) 或重新连接。")])
                 inspection = try? await installer().inspect()
             } catch {
-                show([L("安装失败：\(error)")])
+                show([L("安装失败：\(String(describing: error))")])
             }
             setBusy(false)
         }
@@ -171,7 +171,7 @@ final class ServerIntegrationWindow: NSWindowController {
                 show(log + ["", L("已移除。已打开的 shell 和 tmux 中的设置在重启后消失。")])
                 inspection = try? await installer().inspect()
             } catch {
-                show([L("移除失败：\(error)")])
+                show([L("移除失败：\(String(describing: error))")])
             }
             setBusy(false)
         }
