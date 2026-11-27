@@ -215,9 +215,15 @@ final class TmuxSessionController {
             }
             applyLayout(w.id, listed: true)
         }
+        if rebind, let a = center.active, a.tmuxWindow?.controller === self {
+            // Reconnected: the tab in front is the current window again.
+            currentWindow = nil
+            tabSelected(a)
+        }
         rebind = false
         if !shownOnce, let first = list.first(where: \.active) ?? list.first, let tab = tabs[first.id] {
             shownOnce = true
+            currentWindow = first.id
             center.select(tab.id)
         } else if selectNew, let tab = created.last {
             center.select(tab.id)
@@ -574,6 +580,32 @@ final class TmuxSessionController {
     /// What reopens this session next launch: the gateway's tab (a host set to connect through
     /// tmux attaches again by itself), counted once.
     func savedTab(for tab: SessionViewController) -> SavedTab? {
-        tab === allTabs.first ? gateway.savedTab : nil
+        guard tab === allTabs.first else { return nil }
+        // By name (§15.11): attaching again brings every window back from this place.
+        guard TmuxCommand.isValidSessionName(sessionName) else { return gateway.savedTab }
+        return SavedTab(host: gateway.target?.value, tmux: sessionName)
+    }
+
+    /// The command of a tab that attaches to `session` on `target` (nil: this Mac, through the
+    /// login shell, which knows where tmux is installed).
+    static func launchCommand(session: String, target: SSHTarget?) -> String {
+        let command = TmuxLaunch.command(session: session, socket: MainWindowController.tmuxSocket)
+        guard target == nil else { return command }
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        return "\(shell) -l -c \(SSHCommandLine.shellQuote(command))"
+    }
+
+    // MARK: tmux's current window (§15.11)
+
+    /// What this client last made the session's current window.
+    private var currentWindow: Int?
+
+    /// One of the session's tabs came to the front: tmux's current window follows it, so the
+    /// next attach starts on the tab last looked at. Only this way round — a window chosen in
+    /// another client does not move the tabs here.
+    func tabSelected(_ tab: SessionViewController) {
+        guard state == .attached, let w = tab.tmuxWindow?.window, w != currentWindow else { return }
+        currentWindow = w
+        link.channel.send("select-window -t @\(w)")
     }
 }

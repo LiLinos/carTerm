@@ -51,8 +51,11 @@ public struct SavedTab: Codable, Equatable, Sendable {
     public var directory: String?
     /// An editor tab's file (reopened in the editor).
     public var editing: String?
-    public init(host: String?, directory: String? = nil, editing: String? = nil) {
-        self.host = host; self.directory = directory; self.editing = editing
+    /// A tmux session attached through integration (§15.11): reopened by attaching again; the
+    /// session's windows become tabs from here.
+    public var tmux: String?
+    public init(host: String?, directory: String? = nil, editing: String? = nil, tmux: String? = nil) {
+        self.host = host; self.directory = directory; self.editing = editing; self.tmux = tmux
     }
 }
 

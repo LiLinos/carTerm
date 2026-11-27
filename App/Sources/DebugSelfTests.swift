@@ -3437,6 +3437,12 @@ extension MainWindowController {
         w.orderFrontRegardless()
         let c = centerForTests
         let before = c.sessions.count
+        /// A tmux command on the test server, from outside the control channel.
+        func ask(_ args: String) async -> String {
+            let r = await ProcessSSHRunner().run(SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath,
+                command: "tmux -L \(Self.tmuxSocket ?? "") \(args)"))
+            return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
 
         attachTmux(session: "cartermtest", on: t)
         guard await wait("attach", 25, { c.tmuxSessions.first?.state == .attached && (c.tmuxSessions.first?.windowCount ?? 0) >= 1 }),
@@ -3487,6 +3493,20 @@ extension MainWindowController {
         _ = second?.typeInTerminal("echo second-window")
         _ = await wait("second echo", 8) { second.map { screen($0).contains("second-window") } ?? false }
         log("second window typed: \(second.map { screen($0).suffix(2) } ?? [])")
+
+        // tmux's current window follows the tab in front (§15.11).
+        if let second {
+            c.select(tab.id)
+            try? await Task.sleep(for: .milliseconds(700))
+            let a = await ask("display-message -p -t cartermtest '#{window_id}'")
+            c.select(second.id)
+            try? await Task.sleep(for: .milliseconds(700))
+            let b = await ask("display-message -p -t cartermtest '#{window_id}'")
+            log("current window follows the tab: first tab in front -> \(a) (its window @\(tab.tmuxWindow?.window ?? -1)), second -> \(b) (@\(second.tmuxWindow?.window ?? -1))")
+        }
+        // What a restart would reopen: the session once, by name, where its first tab is.
+        let saved = c.savedState(frame: nil)?.groups.flatMap(\.tabs) ?? []
+        log("saved for the next launch: \(saved.map { "\($0.host ?? "this Mac")\($0.tmux.map { " tmux:\($0)" } ?? "")" })")
 
         // Closing one of two tabs puts that window away; nothing ends on the server.
         if let second {
@@ -3598,6 +3618,21 @@ extension MainWindowController {
             return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         log("keyboard moved to the right pane: active here %\(tab.tmuxPane ?? -1), in tmux \(await tmuxActivePane()) (expected %\(secondPane))")
+        // A command that ran long ends in a pane nobody is looking at (the window is not key
+        // in this test): a notification, and clicking it brings that pane to the front.
+        if UserDefaults.standard.double(forKey: "selfTestLongSeconds") > 0, let quiet = tab.tmuxPanes[firstPane] {
+            let long = UserDefaults.standard.double(forKey: "selfTestLongSeconds") + 1
+            tab.tmuxPanes[firstPane]?.focus()
+            try? await Task.sleep(for: .milliseconds(400))
+            _ = tab.typeInTerminal("printf '\\033]133;C\\007'; sleep \(Int(long)); printf '\\033]133;D;0\\007'; echo long-done")
+            tab.tmuxPanes[secondPane]?.focus()
+            _ = await wait("long command", long + 8) { screen(quiet).contains("long-done") }
+            try? await Task.sleep(for: .milliseconds(600))
+            log("a \(Int(long)) s command ended in pane %\(firstPane) while %\(tab.tmuxPane ?? -1) was active: last command \(quiet.lastCommand.map { "exit \($0.exitCode ?? -1), \(Int($0.seconds)) s" } ?? "not reported")")
+            (NSApp.delegate as? AppDelegate)?.showSession(quiet.id, activate: false)
+            try? await Task.sleep(for: .milliseconds(700))
+            log("notification clicked: active pane %\(tab.tmuxPane ?? -1) (the quiet one: %\(firstPane)), tmux says \(await tmuxActivePane())")
+        }
         // The active pane changes twice in quick succession (tmux reports one pane, then
         // another, before the first focus event has been handled): it must settle, not
         // bounce between the two.
@@ -3671,6 +3706,19 @@ extension MainWindowController {
         log("after closing the tab: tmux sessions here \(c.tmuxSessions.count), tabs \(c.sessions.count) (before the test: \(before))")
         let left = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket)
         log("still on the server: \(left.map { "\($0.name) (\($0.windows) windows, attached \($0.attached))" })")
+
+        // A restart: the saved tab attaches again and the session's windows come back.
+        if let again = c.openSavedForTests(SavedTab(host: alias, tmux: "cartermtest")) {
+            _ = await wait("reattach from a saved tab", 25) { c.tmuxSessions.first?.state == .attached && (c.tmuxSessions.first?.windowCount ?? 0) >= 1 }
+            try? await Task.sleep(for: .seconds(1.5))
+            if let tm3 = c.tmuxSessions.first, let tab3 = tm3.allTabs.first {
+                log("reopened from a saved tab: attached to \(tm3.sessionName), windows \(tm3.windowCount), its tab is in front=\(c.active === tab3), the opening tab is off the strip=\(!c.sessions.contains { $0 === again }), screen \(screen(tab3).suffix(2))")
+                tm3.detach()
+                _ = await wait("detached again", 10) { c.tmuxSessions.isEmpty && c.sessions.count == before }
+            } else {
+                log("reopened from a saved tab: not attached")
+            }
+        }
 
         // Typed by hand in an ordinary tab: that tab steps aside, and comes back on detach.
         let plain = c.openTab(t, remoteCommand: "env HISTFILE=/dev/null bash --noprofile --norc")

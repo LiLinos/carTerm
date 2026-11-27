@@ -527,11 +527,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var windowControllers: [MainWindowController] { windows }
 
     /// A notification was clicked: that tab, in front.
-    func showSession(_ id: UUID) {
-        guard let w = windows.first(where: { $0.sessionControllers.contains { $0.id == id } }),
-              let s = w.sessionControllers.first(where: { $0.id == id }) else { return }
-        w.select(s)
-        NSApp.activate()
+    func showSession(_ id: UUID, activate: Bool = true) {
+        guard let w = windows.first(where: { $0.tab(showing: id) != nil }) else { return }
+        w.reveal(id, bringForward: activate)
+        if activate { NSApp.activate() }
     }
     /// The window to act in when none is key (agent requests while carTerm is in the background).
     var frontWindowController: MainWindowController? {

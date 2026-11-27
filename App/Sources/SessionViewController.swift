@@ -564,6 +564,16 @@ final class SessionViewController: NSViewController {
 
     // MARK: Long commands (§13 长命令结束通知)
 
+    /// Seconds a command must have run to be worth a notification.
+    private static var longCommandThreshold: Double {
+        #if DEBUG
+        // Self-tests: a shorter wait, without touching the author's setting.
+        let t = UserDefaults.standard.double(forKey: "selfTestLongSeconds")
+        if t > 0 { return t }
+        #endif
+        return Double(AppContext.shared.settings.preferences.longCommandSeconds)
+    }
+
     /// In front of the user: the active app's key window shows this tab.
     var isSeen: Bool {
         // Main as well as key: a sheet on the window takes the keyboard, not the view.
@@ -622,7 +632,7 @@ final class SessionViewController: NSViewController {
         guard case .finished(let program, let seconds, let exact)? = outcome, !sendsMarks,
               awaySince != nil, lastAwaySample != nil, !isSeen else { return }
         let p = AppContext.shared.settings.preferences
-        guard p.notifyLongCommands, seconds >= Double(p.longCommandSeconds) else { return }
+        guard p.notifyLongCommands, seconds >= Self.longCommandThreshold else { return }
         postFinished(program: program, exitCode: nil, seconds: seconds, exact: exact)
     }
 
@@ -631,7 +641,7 @@ final class SessionViewController: NSViewController {
         let body = CommandWatch.message(program: program, exitCode: exitCode, seconds: seconds, exact: exact)
         appLog.info("command finished out of sight in \(self.displayName, privacy: .public): \(body, privacy: .public)")
         NotificationPresenter.shared.post(title: tabTitle == displayName ? displayName : "\(displayName) · \(tabTitle)",
-                                          body: body, session: tmuxHost?.id ?? id)
+                                          body: body, session: id)
     }
 
     // MARK: ⌘-click (§13 ⌘ 点击路径)
@@ -700,7 +710,7 @@ final class SessionViewController: NSViewController {
             sendsMarks = true
             let program = watch.commandFinished(seconds: seconds)
             let p = AppContext.shared.settings.preferences
-            if p.notifyLongCommands, seconds >= Double(p.longCommandSeconds), !isSeen {
+            if p.notifyLongCommands, seconds >= Self.longCommandThreshold, !isSeen {
                 postFinished(program: program, exitCode: code, seconds: seconds, exact: true)
             }
         case .childExited:
@@ -738,7 +748,7 @@ final class SessionViewController: NSViewController {
         case .desktopNotification(let title, let body):
             markAttention()
             if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
-                NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: tmuxHost?.id ?? id)
+                NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: id)
             }
         case .commandPaletteRequested:
             NSApp.sendAction(#selector(MainWindowController.showCommandPalette(_:)), to: nil, from: self)
@@ -950,6 +960,14 @@ final class SessionViewController: NSViewController {
         if let t = tmuxWindow, !t.controller.isActiveInTmux(pane, window: t.window) { t.controller.selectPane(pane) }
         if tmuxPane != pane { tmuxSetActive(pane) }
         onFocused?()
+    }
+
+    /// A notification about one of the panes was clicked: that pane becomes the active one.
+    func tmuxFocusPane(withID id: UUID) {
+        guard let (pane, c) = tmuxPanes.first(where: { $0.value.id == id }) else { return }
+        tmuxWindow?.controller.selectPane(pane)
+        tmuxSetActive(pane)
+        c.focus()
     }
 
     /// The tab shows what its active pane shows.

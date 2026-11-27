@@ -48,4 +48,14 @@ import Testing
         s.savedWorkspace = nil
         #expect(s.savedWorkspace == nil)
     }
+
+    @Test func tmuxSessionsAreSavedAndOlderFilesStillRead() throws {
+        let tab = SavedTab(host: "debian", tmux: "main")
+        let data = try JSONEncoder().encode(tab)
+        #expect(try JSONDecoder().decode(SavedTab.self, from: data) == tab)
+        // Written before the field existed.
+        let old = try JSONDecoder().decode(SavedTab.self, from: Data(#"{"host":"debian","directory":"/srv"}"#.utf8))
+        #expect(old == SavedTab(host: "debian", directory: "/srv"))
+        #expect(old.tmux == nil)
+    }
 }

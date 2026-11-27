@@ -364,6 +364,10 @@ final class CenterViewController: NSViewController {
             guard let x = AppContext.shared.target(for: h) else { return nil }
             target = x
         }
+        // A tmux session (§15.11): a tab that attaches again; its windows follow as tabs.
+        if let name = t.tmux, TmuxCommand.isValidSessionName(name) {
+            return makeSession(target, remoteCommand: TmuxSessionController.launchCommand(session: name, target: target))
+        }
         if let f = t.editing {
             let cmd = target == nil ? RemoteEditor.localCommand(for: f)
                 : RemoteEditor.command(for: f, conveniences: AppContext.shared.settings.preferences.editorConveniences)
@@ -475,6 +479,17 @@ final class CenterViewController: NSViewController {
         s.start()
         return s
     }
+
+    #if DEBUG
+    /// Opens one saved tab in the focused group, as a restore would.
+    func openSavedForTests(_ t: SavedTab) -> SessionViewController? {
+        guard let s = session(for: t), let g = focusedGroup ?? groups.first else { return nil }
+        g.insert(s)
+        select(s.id)
+        s.start()
+        return s
+    }
+    #endif
 
     /// Tabs were added without selecting one.
     func tabsChanged() {
@@ -658,6 +673,8 @@ final class CenterViewController: NSViewController {
             let targetChanged = a?.target != lastActive?.target || (a == nil) != (lastActive == nil)
             lastActive = a
             if targetChanged { onActiveTargetChanged?(a?.target) }
+            // tmux's current window follows the tab in front (§15.11).
+            if let a, let t = a.tmuxWindow { t.controller.tabSelected(a) }
         }
         if f !== lastFollowed {
             lastFollowed = f

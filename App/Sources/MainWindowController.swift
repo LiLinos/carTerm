@@ -514,6 +514,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// The tab with this id, or the tab holding the tmux pane with this id.
+    func tab(showing id: UUID) -> SessionViewController? {
+        center.sessions.first { $0.id == id || $0.tmuxPanes.values.contains { $0.id == id } }
+    }
+
+    /// Brings a tab or a tmux pane to the front (a notification was clicked).
+    func reveal(_ id: UUID, bringForward: Bool = true) {
+        guard let s = tab(showing: id) else { return }
+        center.select(s.id)
+        if s.id != id { s.tmuxFocusPane(withID: id) }
+        if bringForward { window?.makeKeyAndOrderFront(nil) }
+    }
+
     /// Shows `path` on `target` in the files panel: brings one of the host's tabs forward
     /// (opening one if needed) and opens the directory there.
     func reveal(_ target: SSHTarget, path: String, isDirectory: Bool) async {
@@ -751,13 +764,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Opens the gateway tab for `session`: a tab whose command is tmux in control mode.
     func attachTmux(session: String, on target: SSHTarget?) {
-        var command = TmuxLaunch.command(session: session, socket: Self.tmuxSocket)
-        // This Mac: through the login shell, which knows where tmux is installed.
-        if target == nil {
-            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-            command = "\(shell) -l -c \(SSHCommandLine.shellQuote(command))"
-        }
-        center.openTab(target, remoteCommand: command)
+        center.openTab(target, remoteCommand: TmuxSessionController.launchCommand(session: session, target: target))
     }
 
     @objc func tmuxDetach(_ sender: Any?) { center.active?.tmuxWindow?.controller.detach() }
