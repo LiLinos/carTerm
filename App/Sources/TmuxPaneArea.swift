@@ -15,6 +15,16 @@ final class TmuxPaneArea: NSView {
     var onLayout: (() -> Void)?
 
     private var lines: [TmuxDividerView] = []
+    private var paletteObserver: NSObjectProtocol?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard paletteObserver == nil, window != nil else { return }
+        // The lines are drawn in a theme colour.
+        paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lines.forEach { $0.needsDisplay = true } }
+        }
+    }
 
     override func layout() {
         super.layout()
@@ -65,8 +75,16 @@ final class TmuxDividerView: NSView {
 
     override var isFlipped: Bool { true }
 
+    /// Panes share one background, so the usual separator (a shade of that background) leaves
+    /// them running into each other (the author: no telling where one pane ends). The theme's
+    /// second accent — magenta in carTerm's themes — softened towards the background.
+    static var color: NSColor {
+        let p = Palette.current
+        return p.terminalBackground.blended(withFraction: 0.7, of: p.accent2) ?? p.accent2
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        Palette.current.separator.setFill()
+        Self.color.setFill()
         let line = vertical ? bounds.insetBy(dx: Self.grab, dy: 0) : bounds.insetBy(dx: 0, dy: Self.grab)
         line.fill()
     }

@@ -71,12 +71,17 @@ final class TmuxSessionController {
     private var rebind = false
     private var selectNew = false
     private var shownOnce = false
+    /// How the gateway tab stood when the session took its place.
+    private var gatewayWasShown = true
+    private var gatewayHadKeyboard = true
     private(set) var isBuried = false
     private var anchor: (group: UUID, index: Int)?
     private var failure: String?
     /// Windows whose tab the user closed: still running in the session, not shown here.
     private var hidden: Set<Int> = []
     var hiddenCount: Int { hidden.count }
+    /// A window's new active pane, reported before the pane itself was known here.
+    private var awaitingActive: [Int: Int] = [:]
     /// Panes this client asked tmux to make active, and when: tmux reports each back.
     private var recentSelects: [Int: Date] = [:]
     /// Panes bound to a tab whose terminal does not have the pane's grid yet: rebuilt when it does.
@@ -127,7 +132,9 @@ final class TmuxSessionController {
             // The echo of a pane selected here a moment ago: the tab is there already, or has
             // moved on to a pane clicked since — it must not be pulled back.
             if let t = recentSelects.removeValue(forKey: p), Date().timeIntervalSince(t) < 1.5 { return }
-            tabs[w]?.tmuxSetActive(p)
+            // A new pane is announced as active before the layout that contains it [S4: a
+            // split sends %window-pane-changed, then %layout-change]: it waits for its layout.
+            if let tab = tabs[w], tab.tmuxPanes[p] == nil { awaitingActive[w] = p } else { tabs[w]?.tmuxSetActive(p) }
         case .paused(let p):
             // What was written while paused is not sent later [S4]: continue, then rebuild.
             link.channel.send("refresh-client -A '%\(p):continue'")
@@ -203,6 +210,13 @@ final class TmuxSessionController {
         hidden.formIntersection(ids)
         // The last window shown here ended while others were put away: show those.
         if tabs.isEmpty { hidden = [] }
+        // The session's tabs take the gateway's place: in front if it was, with the keyboard
+        // if it had it — and neither if the gateway was a tab in the background (several
+        // sessions reopened at launch must not each pull the view to themselves).
+        if !isBuried, !shownOnce {
+            gatewayWasShown = center.isShown(gateway)
+            gatewayHadKeyboard = center.active === gateway
+        }
         var created: [SessionViewController] = []
         for w in list where !hidden.contains(w.id) {
             windows[w.id] = w
@@ -238,7 +252,7 @@ final class TmuxSessionController {
         if !shownOnce, let first = list.first(where: \.active) ?? list.first, let tab = tabs[first.id] {
             shownOnce = true
             currentWindow = first.id
-            center.select(tab.id)
+            if gatewayHadKeyboard { center.select(tab.id) } else if gatewayWasShown { center.show(tab.id) } else { center.tabsChanged() }
         } else if selectNew, let tab = created.last {
             center.select(tab.id)
         } else if !created.isEmpty {
@@ -317,7 +331,12 @@ final class TmuxSessionController {
     /// `listed`: from a listing, which also says which pane is active now.
     private func applyLayout(_ window: Int, listed: Bool) {
         guard let w = windows[window], let tab = tabs[window], let layout = TmuxLayout.parse(w.layout) else { return }
-        let change = tab.tmuxSetLayout(layout, active: listed ? w.pane : nil)
+        var active = listed ? w.pane : nil
+        if let p = awaitingActive[window], layout.panes.contains(where: { $0.id == p }) {
+            active = p
+            awaitingActive[window] = nil
+        }
+        let change = tab.tmuxSetLayout(layout, active: active)
         for p in change.removed {
             link.router.set(nil, for: p)
             awaitingGrid.remove(p)

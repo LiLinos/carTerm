@@ -317,11 +317,19 @@ final class CenterViewController: NSViewController {
         let gs = groups
         let saved = gs.map { g -> SavedGroup in
             var active = 0, tabs: [SavedTab] = []
+            // A tmux session is saved once (§15.11), whichever of its tabs is in front: when
+            // the selected tab is one of its others, the session's entry is the selected one.
+            var entry: [ObjectIdentifier: Int] = [:]
+            var selectedSession: ObjectIdentifier?
             for s in g.sessions {
+                let session = s.tmuxWindow.map { ObjectIdentifier($0.controller) }
+                if s.id == g.activeID { selectedSession = session }
                 guard let t = s.savedTab else { continue }
                 if s.id == g.activeID { active = tabs.count }
+                if let session { entry[session] = tabs.count }
                 tabs.append(t)
             }
+            if let selectedSession, let i = entry[selectedSession] { active = i }
             return SavedGroup(tabs: tabs, active: active)
         }
         let focused = gs.firstIndex { $0.id == focusedGroupID } ?? 0
@@ -534,6 +542,19 @@ final class CenterViewController: NSViewController {
         refresh()
         notifyActiveChanges()
     }
+
+    /// Makes tab `id` the one its group shows without moving the keyboard there (a tab that
+    /// replaces another in a group the user is not in).
+    func show(_ id: UUID) {
+        guard let g = group(containing: id) else { return }
+        g.activeID = id
+        showActiveTabs(focus: false)
+        refresh()
+        notifyActiveChanges()
+    }
+
+    /// Whether `s` is the tab its group shows.
+    func isShown(_ s: SessionViewController) -> Bool { group(containing: s.id)?.activeID == s.id }
 
     /// Each group shows its selected tab; the focused group's takes the keyboard.
     private func showActiveTabs(focus: Bool = true) {

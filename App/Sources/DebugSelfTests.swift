@@ -3537,8 +3537,10 @@ extension MainWindowController {
             log("current window follows the tab: first tab in front -> \(a) (its window @\(tab.tmuxWindow?.window ?? -1)), second -> \(b) (@\(second.tmuxWindow?.window ?? -1))")
         }
         // What a restart would reopen: the session once, by name, where its first tab is.
-        let saved = c.savedState(frame: nil)?.groups.flatMap(\.tabs) ?? []
-        log("saved for the next launch: \(saved.map { "\($0.host ?? "this Mac")\($0.tmux.map { " tmux:\($0)" } ?? "")" })")
+        let savedGroup = c.savedState(frame: nil)?.groups.first
+        let saved = savedGroup?.tabs ?? []
+        func entryName(_ t: SavedTab) -> String { "\(t.host ?? "this Mac")\(t.tmux.map { " tmux:\($0)" } ?? "")" }
+        log("saved for the next launch: \(saved.map(entryName)); the selected one (the session's second tab is in front): \(savedGroup.flatMap { g in g.tabs.indices.contains(g.active) ? entryName(g.tabs[g.active]) : nil } ?? "-")")
 
         // Closing one of two tabs puts that window away; nothing ends on the server.
         if let second {
@@ -3749,6 +3751,21 @@ extension MainWindowController {
                 _ = await wait("detached again", 10) { c.tmuxSessions.isEmpty && c.sessions.count == before }
             } else {
                 log("reopened from a saved tab: not attached")
+            }
+        }
+
+        // The same while the user is on another tab (a session reopened at launch in the
+        // background): its tabs appear, the tab in front stays in front.
+        if let front = c.sessions.first, let again = c.openSavedForTests(SavedTab(host: alias, tmux: "cartermtest")) {
+            c.select(front.id)
+            _ = await wait("reattach in the background", 25) { c.tmuxSessions.first?.state == .attached && (c.tmuxSessions.first?.windowCount ?? 0) >= 1 }
+            try? await Task.sleep(for: .seconds(1.5))
+            if let tm4 = c.tmuxSessions.first {
+                log("reopened in the background: tabs \(c.sessions.count), the tab in front is still the one chosen=\(c.active === front), the opening tab is off the strip=\(!c.sessions.contains { $0 === again })")
+                tm4.detach()
+                _ = await wait("detached once more", 10) { c.tmuxSessions.isEmpty && c.sessions.count == before }
+            } else {
+                log("reopened in the background: not attached")
             }
         }
 

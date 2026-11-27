@@ -380,7 +380,10 @@ final class SessionViewController: NSViewController {
         view.addSubview(dim, positioned: .above, relativeTo: tv)
         view.addSubview(followMark, positioned: .above, relativeTo: dim)
         search.attach(s)
-        if !view.isHidden { s.focus() }
+        // A tmux pane does not take the keyboard just by appearing: its tab decides (a pane
+        // created in a tab in the background, or while the user types elsewhere, would
+        // otherwise pull the view to itself).
+        if !view.isHidden, tmuxPaneOf == nil { s.focus() }
 
         eventsTask = Task { [weak self] in
             for await event in s.events {
@@ -781,7 +784,9 @@ final class SessionViewController: NSViewController {
         case .equalizeSplits:
             onEqualizeSplits?()
         case .focusChanged(let f):
-            if f { onFocused?() }
+            // Events arrive after the fact: one for a terminal that has since lost the
+            // keyboard again must not make its tab the selected one (§15.10 焦点不能来回弹).
+            if f, let v = surface?.view, let r = v.window?.firstResponder as? NSView, r.isDescendant(of: v) { onFocused?() }
         case .output:
             refreshGutter()
         case .scrollbar(let total, let offset, let length):
