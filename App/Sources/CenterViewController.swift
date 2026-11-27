@@ -481,6 +481,31 @@ final class CenterViewController: NSViewController {
     }
 
     #if DEBUG
+    /// What dropping a tab on the right half of its group's terminal does: a new group beside it.
+    func moveToNewGroupForTests(_ id: UUID, widerBy points: CGFloat) {
+        guard let source = group(containing: id), let s = source.sessions.first(where: { $0.id == id }) else { return }
+        source.remove(s)
+        let ng = makeGroup()
+        tree.insert(ng, beside: source, .right)
+        ng.insert(s)
+        ng.activeID = s.id
+        tree.root.layoutSubtreeIfNeeded()
+        tree.resize(ng, .left, by: points)
+        tree.root.layoutSubtreeIfNeeded()
+        select(s.id)
+    }
+
+    /// What dropping a tab on another group's tab strip does.
+    func moveForTests(_ id: UUID, into g: TabGroup) {
+        guard let source = group(containing: id), source !== g, let s = source.sessions.first(where: { $0.id == id }) else { return }
+        source.remove(s)
+        g.insert(s)
+        g.activeID = s.id
+        removeIfEmpty(source)
+        tree.root.layoutSubtreeIfNeeded()
+        select(s.id)
+    }
+
     /// Opens one saved tab in the focused group, as a restore would.
     func openSavedForTests(_ t: SavedTab) -> SessionViewController? {
         guard let s = session(for: t), let g = focusedGroup ?? groups.first else { return nil }

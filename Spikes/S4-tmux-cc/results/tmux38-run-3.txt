@@ -1,0 +1,9 @@
+split @0 then per-window resize: ok ok
+   @0 f58b,101x30,0,0{51x30,0,0,0,49x30,52,0,1}
+report: refresh-client -r '%0:\033]10;rgb:1111/2222/3333\033\\' -> ok
+report: refresh-client -r '%0:\033]11;rgb:aaaa/bbbb/cccc\033\\' -> ok
+after reports: OSC10 b'\x1b]10;rgb:0000/0000/0000\x1b\\' OSC11 b'\x1b]11;rgb:0000/0000/0000\x1b\\' OSC4 b''
+OSC 12 ?, CSI ?6n, CSI ?996n -> {'got': "b'\\x1b[?997;1n'"}
+focus-events: focus-events on
+with ?1004h, after select-pane away/back and select-window away/back, the program got: {'got': "b'\\x1b[O\\x1b[I'"}
+left: default

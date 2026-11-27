@@ -1,0 +1,75 @@
+== basics
+first block: (True, [])
+notifications at start: ['%sessions-changed', '%session-changed $0 spike', '%window-renamed @0 bash']
+version/client: 3.8 | client-182080 | attached,focused,control-mode,UTF-8 | unknown | 1
+windows: @0 100x30 a87d,100x30,0,0,0 [*]
+panes: %0 /dev/pts/2 bash /home/linos 100x30
+options: default-terminal=tmux-256color window-size=latest aggressive-resize=1 history-limit=50000 mouse=1 focus-events=1 extended-keys=on escape-time=10
+pane says: echo TERM=$TERM; stty size / [?2004lTERM=tmux-256color / 30 100 / [?2004hbash-5.2$ 
+== queries: what tmux itself answers to a program in a pane (this client answers nothing)
+  DA1            b'\x1b[?1;2c'
+  DA2            b'\x1b[>84;0;0c'
+  DA3            b''
+  DSR5           b'\x1b[0n'
+  CPR            b'\x1b[5;1R'
+  XTVERSION      b'\x1bP>|tmux 3.8\x1b\\'
+  DECRQM2026     b'\x1b[?2026;2$y'
+  DECRQM2004     b'\x1b[?2004;2$y'
+  KITTYKBD       b''
+  OSC10          b'\x1b]10;rgb:0000/0000/0000\x1b\\'
+  OSC11          b'\x1b]11;rgb:0000/0000/0000\x1b\\'
+  OSC4           b''
+  XTGETTCAP_RGB  b''
+  DECRQSS_SGR    b'\x1bP0$r\x1b\\'
+  XTWINOPS18     b'\x1b[8;30;100t'
+  XTWINOPS14     b'\x1b[4;960;1600t'
+  OSC52Q         b''
+  XTMODKEYS      b''
+  DECRQM1004     b'\x1b[?1004;2$y'
+  queries visible in %output: True
+== size
+refresh-client -C 120x40: ok
+  windows: @0 120x40 aafd,120x40,0,0,0
+  notes: ['%layout-change @0 aafd,120x40,0,0,0 aafd,120x40,0,0,0 *']
+new-window: @1 %1
+  notes: ['%window-add @1']
+refresh-client -C @1:90x25 (per-window, tmux 3.4?): ok
+  windows: @0 120x40 aafd,120x40,0,0,0 | @1 120x40 aafe,120x40,0,0,1
+resize-window -t @1 -x 90 -y 25: ok
+  windows: @0 120x40 aafd,120x40,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+  notes: ['%layout-change @1 b69e,90x25,0,0,1 b69e,90x25,0,0,1 ']
+  window-size of @1 / @0: window-size manual /  / global window-size latest
+refresh-client -C 110x35 afterwards: ok
+  windows: @0 110x35 bcbd,110x35,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+resize-window -t @0 -x 70 -y 20 (current window too): ok
+  windows: @0 70x20 a21d,70x20,0,0,0 | @1 90x25 b69e,90x25,0,0,1
+  pane %0 stty size: stty size / [?2004l20 70 / [?2004hbash-5.2$ 
+split-window -h in @0: %2
+  notes: ['%window-pane-changed @0 %2', '%layout-change @0 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} *']
+  windows: @0 70x20 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} | @1 90x25 b69e,90x25,0,0,1
+resize-pane -t %0 -x 20: ok
+  notes: ['%layout-change @0 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} *', '%layout-change @0 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} *']
+select-layout with a layout string: ok
+  windows: @0 70x20 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} | @1 90x25 b69e,90x25,0,0,1
+split-window -v: %3
+  windows: @0 70x20 076c,70x20,0,0{40x20,0,0[40x10,0,0,0,40x9,0,11,3],29x20,41,0,2} | @1 90x25 b69e,90x25,0,0,1
+  panes: %0 0,0 40x10 active=0 | %3 0,11 40x9 active=1 | %2 41,0 29x20 active=0
+  select-pane / select-window notes: ['%window-pane-changed @0 %0', '%session-window-changed $0 @1', '%session-window-changed $0 @0']
+  rename / kill-pane notes: ['%window-renamed @1 renamed', '%layout-change @0 be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] *']
+  kill-window notes: ['%window-close @1']
+== state: what a client attaching later can learn about a pane
+  while in the alternate screen with mouse, bracketed paste, DECCKM, hidden cursor, region 3-8, insert mode:
+   cursor_x=7 cursor_y=0 alternate_on=1 alternate_saved_x=0 alternate_saved_y=29 cursor_flag=0 insert_flag=1 keypad_cursor_flag=1 keypad_flag=1 wrap_flag=1 origin_flag=0 mouse_standard_flag=1 mouse_button_flag=0 mouse_any_flag=1 mouse_all_flag=0 mouse_utf8_flag=0 mouse_sgr_flag=1 scroll_region_upper=2 scroll_region_lower=7 pane_tabs=8,16,24,32,40,48,56,64,72,80,88,96 history_size=33 pane_in_mode=0 pane_width=100 pane_height=30 pane_current_command=python3 pane_title=debNAS pane_path= cursor_character=  pane_bracket_paste=
+  capture (alternate screen, visible): ['S4READY                                                                                             ', '         alt screen text']
+  capture -a (the saved normal screen) ok=True: last lines ['60', 'col\tumn \x1b[1m\x1b[31mred\x1b[0m 中文', 'bash-5.2$ python3 /tmp/carterm-s4/t.py alt 5', '']
+  capture -P -C (pending bytes): ['']
+  back on the normal screen: alternate_on=0 cursor=10,29 history=33
+  full history capture: 63 lines; the styled line: ['col\tumn \x1b[1m\x1b[31mred\x1b[0m 中文']
+  with -N (keep trailing spaces) ok=True
+  subscriptions (refresh-client -B, tmux 3.2): ok
+  notes after cd and sleep: ['%window-renamed @0 sleep', '%subscription-changed s4 $0 @0 1 %0 : /tmp sleep', '%window-renamed @0 bash', '%subscription-changed s4 $0 @0 1 %0 : /tmp bash']
+ssh exit: 0 stderr: 
+last notes: ['%subscription-changed s4 $0 @0 1 %0 : /tmp bash', '%exit', '<EOF>']
+cleanup check:
+  ls: cannot access '/tmp/carterm-s4': No such file or directory
+  ls: cannot access '/tmp/tmux-1000/carterm-test': No such file or directory

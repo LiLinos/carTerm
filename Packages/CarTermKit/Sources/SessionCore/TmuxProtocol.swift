@@ -207,6 +207,20 @@ public enum TmuxCommand {
 
     private static let hex = Array("0123456789abcdef")
 
+    /// Tells tmux the terminal's default foreground (10) or background (11) for a pane, as
+    /// 16-bit `rgb:` components. A control client has no terminal tmux could ask, so without
+    /// this tmux answers a program's colour query with black and calls every pane dark
+    /// [measured on 3.8: the answer to OSC 10 / 11 and to `CSI ? 996 n` follow the report].
+    public static func reportColor(pane: Int, osc: Int, red: Double, green: Double, blue: Double) -> String {
+        func hex(_ v: Double) -> String {
+            let n = Int((min(1, max(0, v)) * 65535).rounded())
+            let h = String(n, radix: 16)
+            return String(repeating: "0", count: 4 - h.count) + h
+        }
+        // Double quotes: tmux reads \033 and \\ as the escape character and a backslash.
+        return "refresh-client -r \"%\(pane):\\033]\(osc);rgb:\(hex(red))/\(hex(green))/\(hex(blue))\\033\\\\\""
+    }
+
     /// A string as one tmux argument: single quotes keep everything literal.
     public static func quote(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -217,6 +231,34 @@ public enum TmuxCommand {
     public static func isValidSessionName(_ s: String) -> Bool {
         !s.isEmpty && s.count <= 64 && s.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
     }
+}
+
+/// tmux's `#{version}`: "3.3a", "3.8", "next-3.9".
+public struct TmuxVersion: Comparable, Equatable, Sendable {
+    public var major: Int
+    public var minor: Int
+
+    public init(major: Int, minor: Int) { self.major = major; self.minor = minor }
+
+    public init?(_ text: String) {
+        // The first "digits.digits" in it.
+        let scalars = Array(text.unicodeScalars)
+        var i = 0
+        while i < scalars.count {
+            guard CharacterSet.decimalDigits.contains(scalars[i]) else { i += 1; continue }
+            var j = i
+            while j < scalars.count, CharacterSet.decimalDigits.contains(scalars[j]) { j += 1 }
+            guard j < scalars.count, scalars[j] == ".", j + 1 < scalars.count, CharacterSet.decimalDigits.contains(scalars[j + 1]) else { i = j; continue }
+            var k = j + 1
+            while k < scalars.count, CharacterSet.decimalDigits.contains(scalars[k]) { k += 1 }
+            guard let a = Int(String(String.UnicodeScalarView(scalars[i..<j]))), let b = Int(String(String.UnicodeScalarView(scalars[(j + 1)..<k]))) else { return nil }
+            major = a; minor = b
+            return
+        }
+        return nil
+    }
+
+    public static func < (a: TmuxVersion, b: TmuxVersion) -> Bool { (a.major, a.minor) < (b.major, b.minor) }
 }
 
 /// One window of the attached session, from `list-windows`.

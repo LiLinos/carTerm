@@ -157,6 +157,36 @@ import Testing
         #expect(TmuxQueryFilter.Policy.forVersion("3.3a") == .tmux33)
         #expect(TmuxQueryFilter.Policy.forVersion("3.5") == .everything)
         #expect(TmuxQueryFilter.Policy.forVersion("next-3.6") == .everything)
+        #expect(TmuxQueryFilter.Policy.forVersion("3.8") == .tmux38)
+        #expect(TmuxQueryFilter.Policy.forVersion("next-3.9") == .tmux38)
+        #expect(TmuxQueryFilter.Policy.forVersion("4.0") == .tmux38)
+        #expect(TmuxQueryFilter.Policy.forVersion("master") == .everything)
+    }
+
+    @Test func tmux38AnswersMoreAndTheTerminalTheRest() {
+        // Answered by tmux 3.8 itself: taken out.
+        let (gone, n) = run(.tmux38, ["\(e)[c\(e)[>c\(e)[5n\(e)[6n\(e)[>q\(e)[?2026$p\(e)[?2004$p\(e)]10;?\(e)\\\(e)]11;?\u{07}\(e)[?996n\(e)P$qm\(e)\\\(e)[18t\(e)[14t"])
+        #expect(gone == "")
+        #expect(n == 13)
+        // Not answered by it: left for the terminal.
+        let s = "\(e)[=c\(e)[?u\(e)]4;1;?\(e)\\\(e)]12;?\u{07}\(e)P+q524742\(e)\\\(e)]52;c;?\u{07}\(e)[?4m\(e)[?6n"
+        let (kept, m) = run(.tmux38, [s])
+        #expect(kept == s)
+        #expect(m == 0)
+    }
+
+    @Test func versions() {
+        #expect(TmuxVersion("3.3a") == TmuxVersion(major: 3, minor: 3))
+        #expect(TmuxVersion("next-3.9") == TmuxVersion(major: 3, minor: 9))
+        #expect(TmuxVersion("3.10") == TmuxVersion(major: 3, minor: 10))
+        #expect(TmuxVersion("3.10")! > TmuxVersion("3.8")!)
+        #expect(TmuxVersion("master") == nil)
+        #expect(TmuxVersion("") == nil)
+    }
+
+    @Test func colourReports() {
+        #expect(TmuxCommand.reportColor(pane: 3, osc: 11, red: 1, green: 0.5, blue: 0)
+                == "refresh-client -r \"%3:\\033]11;rgb:ffff/8000/0000\\033\\\\\"")
     }
 
     @Test func ordinarySequencesPassUntouched() {

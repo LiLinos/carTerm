@@ -1,0 +1,29 @@
+aggressive-resize: aggressive-resize on | window-size: window-size latest
+client size 120x40: ok
+   @0 120x40 active=1
+per-window on the CURRENT window @0:90x25: ok
+   @0 90x25 active=1 | option: (unset)
+new-window (becomes current): @1
+   @0 90x25 active=0 | @1 120x40 active=1
+per-window on the non-current @0:80x20: ok
+   @0 90x25 active=0 | @1 120x40 active=1
+per-window on the current @1:70x15: ok
+   @0 90x25 active=0 | @1 70x15 active=1
+select-window @0: ok
+   @0 80x20 active=1 | @1 70x15 active=0
+aggressive-resize off: ok
+  @0:85x22: ok @1:75x18: ok
+   @0 85x22 active=1 | @1 75x18 active=0
+client size 130x45 with per-window sizes set: ok
+   @0 85x22 active=1 | @1 75x18 active=0
+clear @1's: ok
+   @0 85x22 active=1 | @1 130x45 active=0 | options: (unset) / (unset)
+split @0 then per-window resize: ok ok
+   @0 6a7c,101x30,0,0{50x30,0,0,0,50x30,51,0,2} | @1 bf3e,130x45,0,0,1
+report: refresh-client -r '%0:\033]10;rgb:1111/2222/3333\033\\' -> ok
+report: refresh-client -r '%0:\033]11;rgb:aaaa/bbbb/cccc\033\\' -> ok
+after reports: OSC10 None OSC11 None OSC4 None
+OSC 12 ?, CSI ?6n, CSI ?996n -> None
+focus-events: focus-events on
+with ?1004h, after select-pane away/back and select-window away/back, the program got: None
+left: default

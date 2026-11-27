@@ -3440,7 +3440,7 @@ extension MainWindowController {
         /// A tmux command on the test server, from outside the control channel.
         func ask(_ args: String) async -> String {
             let r = await ProcessSSHRunner().run(SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath,
-                command: "tmux -L \(Self.tmuxSocket ?? "") \(args)"))
+                command: "\(Self.tmuxBinary) -L \(Self.tmuxSocket ?? "") \(args)"))
             return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
@@ -3451,7 +3451,8 @@ extension MainWindowController {
             NSApp.terminate(nil); return
         }
         try? await Task.sleep(for: .seconds(1.5))
-        log("attached: session \(tm.sessionName), windows \(tm.windowCount), tabs \(before) -> \(c.sessions.count), gateway off the strip=\(tm.isBuried), active is the tmux tab=\(c.active === tab), filter=\(tm.policyForTests == .tmux33 ? "tmux 3.3" : "everything")")
+        log("attached: session \(tm.sessionName), windows \(tm.windowCount), tabs \(before) -> \(c.sessions.count), gateway off the strip=\(tm.isBuried), active is the tmux tab=\(c.active === tab), filter=\(tm.policyForTests == .tmux33 ? "tmux 3.3" : tm.policyForTests == .tmux38 ? "tmux 3.8" : "everything")")
+        log("per-window sizes sent: \(tm.windowSizesForTests.isEmpty ? "none" : tm.windowSizesForTests)")
         log("size: client \(tm.clientSizeForTests), pane \(tab.tmuxPaneSizeForTests), terminal grid \(tab.surfaceForTests?.gridSizeForTests ?? "-")")
         log("status bar: \(c.statusForTests.leftTextForTests)")
 
@@ -3472,6 +3473,14 @@ extension MainWindowController {
         _ = tab.typeInTerminal("clear; printf 'wide: 中文 \\033[38;2;255;120;0mtruecolor\\033[0m\\n'")
         try? await Task.sleep(for: .milliseconds(800))
         log("unicode and colour: \(screen(tab).filter { $0.hasPrefix("wide") })")
+        // The background colour a program is told (OSC 11): on tmux 3.3 the terminal answers,
+        // on 3.8 tmux does, with what this client reported for the pane. One answer either way.
+        _ = tab.typeInTerminal("clear; printf '\\033]11;?\\033\\\\'; sleep 1; echo; echo Q3-done")
+        _ = await wait("query 3", 8) { screen(tab).contains("Q3-done") }
+        try? await Task.sleep(for: .milliseconds(500))
+        let bg = Palette.current.terminalBackground.usingColorSpace(.sRGB)
+        log("after OSC 11 ? (the terminal background is \(bg.map { String(format: "%02x%02x%02x", Int($0.redComponent * 255), Int($0.greenComponent * 255), Int($0.blueComponent * 255)) } ?? "?")): \(screen(tab))")
+        _ = tab.typeInTerminal("clear")
 
         // Directory report (subscription).
         _ = tab.typeInTerminal("cd /tmp")
@@ -3494,6 +3503,25 @@ extension MainWindowController {
         _ = await wait("second echo", 8) { second.map { screen($0).contains("second-window") } ?? false }
         log("second window typed: \(second.map { screen($0).suffix(2) } ?? [])")
 
+        // Two of the session's tabs side by side in split areas of different widths: with a
+        // size per window (tmux after 3.3) each fills its own area; on 3.3 both get the smaller.
+        if let second, let home = c.group(containing: tab.id) {
+            c.moveToNewGroupForTests(second.id, widerBy: -160)
+            try? await Task.sleep(for: .seconds(1))
+            c.select(tab.id)
+            try? await Task.sleep(for: .seconds(1))
+            c.select(second.id)
+            try? await Task.sleep(for: .seconds(1.2))
+            func fills(_ x: SessionViewController) -> String {
+                guard let p = x.tmuxActive else { return "-" }
+                return "\(p.tmuxPaneSizeForTests) in \(Int(x.view.bounds.width)) pt, pane view \(Int(p.view.frame.width)) pt"
+            }
+            log("two areas: first tab \(fills(tab)); second tab \(fills(second)); tmux windows \(await ask("list-windows -t cartermtest -F '#{window_id}=#{window_width}x#{window_height}'").replacingOccurrences(of: "\n", with: " ")); sent \(tm.windowSizesForTests.isEmpty ? "one size for the client, \(tm.clientSizeForTests)" : tm.windowSizesForTests)")
+            await scene("areas")
+            c.moveForTests(second.id, into: home)
+            try? await Task.sleep(for: .seconds(1.2))
+            log("back in one area: groups \(c.groupsForTests.count), first tab \(fills(tab)), second tab \(fills(second))")
+        }
         // tmux's current window follows the tab in front (§15.11).
         if let second {
             c.select(tab.id)
@@ -3512,7 +3540,7 @@ extension MainWindowController {
         if let second {
             c.requestCloseTab(second.id)
             _ = await wait("one tab put away", 6) { tm.windowCount == 1 && tm.hiddenCount == 1 }
-            let onServer = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket)
+            let onServer = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket, binary: Self.tmuxBinary)
             log("closed one of two tabs: shown \(tm.windowCount), put away \(tm.hiddenCount), tabs \(c.sessions.count), still attached=\(tm.state == .attached), on the server \(onServer.map { "\($0.name): \($0.windows) windows" })")
             tm.showHidden()
             _ = await wait("shown again", 6) { tm.windowCount == 2 && tm.hiddenCount == 0 }
@@ -3524,7 +3552,7 @@ extension MainWindowController {
         // Panes (§15.10). Someone splits the window from another client: both panes show.
         func remote(_ command: String) async {
             _ = await ProcessSSHRunner().run(SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath,
-                command: "tmux -L \(Self.tmuxSocket ?? "") \(command)"))
+                command: "\(Self.tmuxBinary) -L \(Self.tmuxSocket ?? "") \(command)"))
         }
         func panes() -> String {
             tab.tmuxPanes.sorted { $0.key < $1.key }.map { id, p in
@@ -3614,7 +3642,7 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(500))
         func tmuxActivePane() async -> String {
             let r = await ProcessSSHRunner().run(SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath,
-                command: "tmux -L \(Self.tmuxSocket ?? "") display-message -p -t @\(tab.tmuxWindow?.window ?? 0) '#{pane_id}'"))
+                command: "\(Self.tmuxBinary) -L \(Self.tmuxSocket ?? "") display-message -p -t @\(tab.tmuxWindow?.window ?? 0) '#{pane_id}'"))
             return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         log("keyboard moved to the right pane: active here %\(tab.tmuxPane ?? -1), in tmux \(await tmuxActivePane()) (expected %\(secondPane))")
@@ -3704,7 +3732,7 @@ extension MainWindowController {
         _ = await wait("detached", 10) { c.tmuxSessions.isEmpty && c.sessions.count == before }
         try? await Task.sleep(for: .seconds(1))
         log("after closing the tab: tmux sessions here \(c.tmuxSessions.count), tabs \(c.sessions.count) (before the test: \(before))")
-        let left = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket)
+        let left = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket, binary: Self.tmuxBinary)
         log("still on the server: \(left.map { "\($0.name) (\($0.windows) windows, attached \($0.attached))" })")
 
         // A restart: the saved tab attaches again and the session's windows come back.
@@ -3724,7 +3752,7 @@ extension MainWindowController {
         let plain = c.openTab(t, remoteCommand: "env HISTFILE=/dev/null bash --noprofile --norc")
         _ = await wait("plain shell", 20) { plain.isConnected == true && screen(plain).count >= 1 }
         try? await Task.sleep(for: .seconds(1))
-        _ = plain.typeInTerminal("tmux -L \(Self.tmuxSocket ?? "") -u -CC attach -t cartermtest")
+        _ = plain.typeInTerminal("\(Self.tmuxBinary) -L \(Self.tmuxSocket ?? "") -u -CC attach -t cartermtest")
         _ = await wait("attach by hand", 15) { c.tmuxSessions.first?.state == .attached && (c.tmuxSessions.first?.windowCount ?? 0) >= 1 }
         try? await Task.sleep(for: .seconds(1))
         if let tm2 = c.tmuxSessions.first, let tab2 = tm2.allTabs.first {

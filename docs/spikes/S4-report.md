@@ -143,3 +143,25 @@ rm -rf ~/.claude/backups ~/.claude/cache ~/.claude/sessions
 - 真实 libghostty 窗格里 Claude Code 的显示、Shift+Enter、中文输入法。
 - 3.3a 以外的 tmux 版本；控制客户端落后多久会被断开。
 - 焦点事件是否重复（作者配置没开 `focus-events`）。
+
+## 6. 补充：tmux 3.8（2026-11-27）
+
+作者同意后在服务器上编译 tmux 3.8 到 `~/.local/opt/tmux-3.8`（`./configure --prefix=$HOME/.local/opt/tmux-3.8 && make -j3 && make install`；源码 SHA-256 `e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e`，与 S3 时一致；构建目录 `/tmp/carterm-tmux-build` 编完即删）。不在 PATH 里，系统的 3.3a 不变。作者决定测完先留着。`probe.py` 用环境变量 `S4_TMUX` 指定可执行文件；原始输出为 `results/tmux38-run-1.txt` 至 `-4.txt`。
+
+| 项目 | 3.3a | 3.8 |
+|---|---|---|
+| 接入时的通知 | `%window-add @0`、`%sessions-changed`、`%session-changed` | `%sessions-changed`、`%session-changed`、`%window-renamed`（没有 `%window-add`） |
+| 关闭本会话的窗口 | `%unlinked-window-close` | `%window-close` |
+| DA1、DA2、DSR 5、CPR、XTVERSION、`CSI 18 t` | 应答 | 应答（XTVERSION 为 `tmux 3.8`，`CSI 18 t` 为 `8;30;100`，行列顺序正确了） |
+| DECRQM `?2026` / `?2004` / `?1004` | 无 | `?…;2$y` |
+| OSC 10 / 11 | 无 | 应答；未报告颜色时为 `rgb:0000/0000/0000` |
+| `CSI ?996 n` | 未测 | `?997;1n`（深色）；报告浅色背景后为 `?997;2n` |
+| DECRQSS、`CSI 14 t` | 无 | `P0$r`、`4;960;1600` |
+| DA3、`CSI ? u`、OSC 4、OSC 12、XTGETTCAP、OSC 52 读取、`CSI ? 4 m`、`CSI ? 6 n` | 无 | 无 |
+| `refresh-client -C @窗口:宽x高` | 返回成功，不起作用 | 有效；`aggressive-resize on` 时非当前窗口等成为当前窗口才生效；不留 `window-size` 选项；`@窗口:` 清除；设了之后不受客户端总尺寸影响 |
+| `refresh-client -r "%窗格:\033]10;rgb:…\033\\"` | 没有这个选项 | 之后 OSC 10 / 11 按报告的值回答（双引号里的 `\033`、直接发 ESC 字节、BEL 结尾三种写法都被接受） |
+| 程序打开 `?1004` 后切换窗格 | 作者配置 `focus-events off`，未测 | tmux 自己发 `ESC[O`、`ESC[I` |
+| `pane_bracket_paste` | 空 | 空 |
+| `capture-pane -e` 里的制表符 | 展开成空格 | 保留 |
+| `resize-pane` 后的 `%layout-change` | 一次 | 两次 |
+

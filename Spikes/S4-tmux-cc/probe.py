@@ -11,6 +11,8 @@ import json, os, queue, re, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REMOTE_DIR = "/tmp/carterm-s4"
+# Which tmux: S4_TMUX=~/.local/opt/tmux-3.8/bin/tmux tests another version.
+TMUX = os.environ.get("S4_TMUX", "tmux")
 SHELL = "env HISTFILE=/dev/null bash --noprofile --norc"
 OCTAL = re.compile(rb"\\([0-7]{3})")
 
@@ -28,7 +30,7 @@ class Control:
         self.bytes_in = 0
         self.p = subprocess.Popen(
             ["ssh", "-o", "BatchMode=yes", host,
-             f"tmux -L carterm-test -C new-session -s spike -x 100 -y 30 '{SHELL}'"],
+             f"{TMUX} -L carterm-test -C new-session -s spike -x 100 -y 30 '{SHELL}'"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         threading.Thread(target=self._read, daemon=True).start()
         self.first = self.blocks.get(timeout=15)
@@ -282,7 +284,7 @@ def t_flow(c, host):
 
 def t_shared(c, host):
     say("== shared: a second, ordinary client is attached to the same session while this one stalls")
-    other = subprocess.Popen(["ssh", "-tt", "-o", "BatchMode=yes", host, "tmux -L carterm-test attach -t spike"],
+    other = subprocess.Popen(["ssh", "-tt", "-o", "BatchMode=yes", host, f"{TMUX} -L carterm-test attach -t spike"],
                              stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1.5)
     say("  clients:", c.ok('list-clients -F "#{client_name} #{client_termname} #{client_width}x#{client_height} [#{client_flags}]"'))
@@ -403,7 +405,7 @@ def main():
         say("ssh exit:", c.p.poll(), "stderr:", c.p.stderr.read().decode()[-300:] if c.p.poll() is not None else "")
         say("last notes:", [n for _, n in c.notes[-3:]])
         r = subprocess.run(["ssh", "-o", "BatchMode=yes", host,
-                            f"tmux -L carterm-test kill-server 2>/dev/null; rm -rf {REMOTE_DIR}; rm -f /tmp/tmux-$(id -u)/carterm-test; "
+                            f"{TMUX} -L carterm-test kill-server 2>/dev/null; rm -rf {REMOTE_DIR}; rm -f /tmp/tmux-$(id -u)/carterm-test; "
                             f"ls -d {REMOTE_DIR} /tmp/tmux-$(id -u)/carterm-test 2>&1 | sed 's/^/  /'; ps -eo pid,args | grep '[t]mux -L carterm-test -C' | sed 's/^/  left: /'"],
                            capture_output=True, text=True)
         say("cleanup check:\n" + r.stdout.rstrip())

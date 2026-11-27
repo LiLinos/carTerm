@@ -16,9 +16,10 @@ public enum TmuxLaunch {
     /// separate tmux server (`-L`, tests).
     /// `-CC` because it runs in the tab's terminal: tmux then marks the start and end of
     /// the control stream (`TmuxGateway`) and turns echo off.
-    public static func command(session: String, socket: String? = nil) -> String {
+    /// `binary`: another tmux than the one on the PATH (tests of other versions).
+    public static func command(session: String, socket: String? = nil, binary: String = "tmux") -> String {
         precondition(TmuxCommand.isValidSessionName(session))
-        return "tmux\(option(socket)) -u -CC new-session -A -s \(SSHCommandLine.shellQuote(session))"
+        return "\(binary)\(option(socket)) -u -CC new-session -A -s \(SSHCommandLine.shellQuote(session))"
     }
 
     /// Whether a tab's command starts tmux in control mode again when it is run again
@@ -32,8 +33,8 @@ public enum TmuxLaunch {
     }
 
     /// The sessions on the host, one per line in `TmuxSessionInfo.format`; no server is no sessions.
-    public static func listCommand(socket: String? = nil) -> String {
-        "tmux\(option(socket)) list-sessions -F \(SSHCommandLine.shellQuote(TmuxSessionInfo.format)) 2>/dev/null; true"
+    public static func listCommand(socket: String? = nil, binary: String = "tmux") -> String {
+        "\(binary)\(option(socket)) list-sessions -F \(SSHCommandLine.shellQuote(TmuxSessionInfo.format)) 2>/dev/null; true"
     }
 
     private static func option(_ socket: String?) -> String {
@@ -51,8 +52,9 @@ public enum TmuxLaunch {
     }
 
     /// The tmux sessions on a host (none when it has no tmux or no server running).
-    public static func sessions(on target: SSHTarget?, controlPath: String, socket: String? = nil) async -> [TmuxSessionInfo] {
-        let inv = invocation(target, controlPath: controlPath, command: listCommand(socket: socket))
+    public static func sessions(on target: SSHTarget?, controlPath: String, socket: String? = nil,
+                                binary: String = "tmux") async -> [TmuxSessionInfo] {
+        let inv = invocation(target, controlPath: controlPath, command: listCommand(socket: socket, binary: binary))
         let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 8)
         return r.status == 0 ? TmuxSessionInfo.parseList(r.stdout) : []
     }

@@ -1,135 +1,217 @@
-    0.258 %begin 1795762614 307 0
-    0.258 %end 1795762614 307 0
-    0.258 %window-add @0
-    0.258 %sessions-changed
-    0.258 %session-changed $0 spike
-    0.258 > set-option -g default-command 'env HISTFILE=/dev/null bash --noprofile --norc'
-    0.262 %begin 1795762614 313 1
-    0.262 %end 1795762614 313 1
-    0.768 > refresh-client -C 120x40
-    0.773 %window-renamed @0 bash
-    0.774 %begin 1795762614 315 1
-    0.774 %end 1795762614 315 1
-    0.774 %layout-change @0 aafd,120x40,0,0,0 aafd,120x40,0,0,0 *
-    1.075 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
-    1.081 %begin 1795762614 318 1
-    1.081 %end 1795762614 318 1
-    1.081 > new-window -d -P -F '#{window_id} #{pane_id}' 'env HISTFILE=/dev/null bash --noprofile --norc'
-    1.088 %begin 1795762614 319 1
-    1.088 %end 1795762614 319 1
-    1.088 %window-add @1
-    1.088 %window-renamed @1 bash
-    1.393 > refresh-client -C @1:90x25
-    1.400 %begin 1795762615 322 1
-    1.400 %end 1795762615 322 1
-    1.400 %layout-change @0 aafd,120x40,0,0,0 aafd,120x40,0,0,0 *
-    1.606 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
-    1.611 %begin 1795762615 325 1
-    1.611 %end 1795762615 325 1
-    1.611 > resize-window -t @1 -x 90 -y 25
-    1.618 %begin 1795762615 326 1
-    1.618 %end 1795762615 326 1
-    1.618 %layout-change @1 b69e,90x25,0,0,1 b69e,90x25,0,0,1 
-    1.923 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
-    1.929 %begin 1795762615 329 1
-    1.929 %end 1795762615 329 1
-    1.929 > show-options -w -t @1 window-size
-    1.935 %begin 1795762615 330 1
-    1.935 %end 1795762615 330 1
-    1.935 > show-options -w -t @0 window-size
-    1.940 %begin 1795762615 331 1
-    1.940 %end 1795762615 331 1
-    1.940 > show-options -g window-size
-    1.945 %begin 1795762615 332 1
-    1.945 %end 1795762615 332 1
-    1.945 > refresh-client -C 110x35
-    1.951 %begin 1795762615 333 1
-    1.951 %end 1795762615 333 1
-    1.951 %layout-change @0 bcbd,110x35,0,0,0 bcbd,110x35,0,0,0 *
-    1.951 %layout-change @1 b69e,90x25,0,0,1 b69e,90x25,0,0,1 
-    2.256 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
-    2.263 %begin 1795762616 338 1
-    2.263 %end 1795762616 338 1
-    2.263 > resize-window -t @0 -x 70 -y 20
-    2.271 %begin 1795762616 339 1
-    2.271 %end 1795762616 339 1
-    2.271 %layout-change @0 a21d,70x20,0,0,0 a21d,70x20,0,0,0 *
-    2.571 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
-    2.577 %begin 1795762616 342 1
-    2.577 %end 1795762616 342 1
-    2.577 > send-keys -t %0 -l 'stty size'
-    2.582 %begin 1795762616 343 1
-    2.582 %end 1795762616 343 1
-    2.582 > send-keys -t %0 Enter
-    2.588 %begin 1795762616 344 1
-    2.588 %end 1795762616 344 1
-    3.094 > split-window -h -t %0 -P -F '#{pane_id}' 'env HISTFILE=/dev/null bash --noprofile --norc'
-    3.101 %begin 1795762616 345 1
-    3.101 %end 1795762616 345 1
-    3.101 %window-pane-changed @0 %2
-    3.101 %layout-change @0 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} *
-    3.403 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
-    3.409 %begin 1795762617 348 1
-    3.409 %end 1795762617 348 1
-    3.409 > resize-pane -t %0 -x 20
-    3.414 %begin 1795762617 349 1
-    3.414 %end 1795762617 349 1
-    3.414 %layout-change @0 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} *
-    3.719 > select-layout -t @0 '7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2}'
-    3.813 %begin 1795762617 351 1
-    3.813 %end 1795762617 351 1
-    3.813 %layout-change @0 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} *
-    3.813 %layout-change @0 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} *
-    4.118 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
-    4.124 %begin 1795762617 354 1
-    4.124 %end 1795762617 354 1
-    4.124 > split-window -v -t %0 -P -F '#{pane_id}' 'env HISTFILE=/dev/null bash --noprofile --norc'
-    4.130 %begin 1795762617 355 1
-    4.130 %end 1795762617 355 1
-    4.130 %window-pane-changed @0 %3
-    4.130 %layout-change @0 076c,70x20,0,0{40x20,0,0[40x10,0,0,0,40x9,0,11,3],29x20,41,0,2} 076c,70x20,0,0{40x20,0,0[40x10,0,0,0,40x9,0,11,3],29x20,41,0,2} *
-    4.436 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
-    4.441 %begin 1795762618 358 1
-    4.441 %end 1795762618 358 1
-    4.442 > list-panes -t @0 -F "#{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} active=#{pane_active}"
-    4.447 %begin 1795762618 359 1
-    4.447 %end 1795762618 359 1
-    4.447 > select-pane -t %0
-    4.453 %begin 1795762618 360 1
-    4.453 %end 1795762618 360 1
-    4.453 %window-pane-changed @0 %0
-    4.453 > select-window -t @1
-    4.458 %begin 1795762618 362 1
-    4.458 %end 1795762618 362 1
-    4.458 %session-window-changed $0 @1
-    4.458 > select-window -t @0
-    4.463 %begin 1795762618 364 1
-    4.463 %end 1795762618 364 1
-    4.463 %session-window-changed $0 @0
-    4.766 > rename-window -t @1 renamed
-    4.859 %begin 1795762618 366 1
-    4.859 %end 1795762618 366 1
-    4.859 %window-renamed @1 renamed
-    4.860 > kill-pane -t %2
-    4.866 %begin 1795762618 368 1
-    4.866 %end 1795762618 368 1
-    4.866 %layout-change @0 be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] *
-    5.171 > list-panes -t @0 -F "#{pane_id}"
-    5.176 %begin 1795762618 370 1
-    5.176 %end 1795762618 370 1
-    5.176 > kill-pane -t %3
-    5.183 %begin 1795762618 371 1
-    5.183 %end 1795762618 371 1
-    5.183 %layout-change @0 a21d,70x20,0,0,0 a21d,70x20,0,0,0 *
-    5.183 > kill-window -t @1
-    5.188 %begin 1795762618 373 1
-    5.189 %end 1795762618 373 1
-    5.189 %unlinked-window-close @1
-    5.494 > resize-window -t @0 -x 100 -y 30
-    5.501 %begin 1795762619 375 1
-    5.501 %end 1795762619 375 1
-    5.501 %layout-change @0 a87d,100x30,0,0,0 a87d,100x30,0,0,0 *
-    5.506 %begin 1795762619 378 1
-    5.506 %end 1795762619 378 1
-    5.509 %sessions-changed
-    5.509 %exit
+    0.215 %begin 1795773290 365 0
+    0.215 %end 1795773290 365 0
+    0.215 %sessions-changed
+    0.215 %session-changed $0 spike
+    0.215 %window-renamed @0 bash
+    0.216 > set-option -g default-command 'env HISTFILE=/dev/null bash --noprofile --norc'
+    0.220 %begin 1795773290 367 1
+    0.220 %end 1795773290 367 1
+    0.726 > display-message -p "#{version} | #{client_name} | #{client_flags} | #{client_termname} | #{client_control_mode}"
+    0.734 %begin 1795773291 368 1
+    0.734 %end 1795773291 368 1
+    0.734 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout} [#{window_flags}]"
+    0.741 %begin 1795773291 369 1
+    0.741 %end 1795773291 369 1
+    0.741 > list-panes -a -F "#{pane_id} #{pane_tty} #{pane_current_command} #{pane_current_path} #{pane_width}x#{pane_height}"
+    0.746 %begin 1795773291 370 1
+    0.746 %end 1795773291 370 1
+    0.746 > display-message -p "default-terminal=#{default-terminal} window-size=#{window-size} aggressive-resize=#{aggressive-resize} history-limit=#{history-limit} mouse=#{mouse} focus-events=#{focus-events} extended-keys=#{extended-keys} escape-time=#{escape-time}"
+    0.754 %begin 1795773291 371 1
+    0.754 %end 1795773291 371 1
+    0.754 > send-keys -t %0 -l 'echo TERM=$TERM; stty size'
+    0.762 %begin 1795773291 372 1
+    0.762 %end 1795773291 372 1
+    0.762 > send-keys -t %0 Enter
+    0.767 %begin 1795773291 373 1
+    0.767 %end 1795773291 373 1
+    1.072 > send-keys -t %0 -l 'python3 /tmp/carterm-s4/t.py queries'
+    1.078 %begin 1795773291 374 1
+    1.078 %end 1795773291 374 1
+    1.078 > send-keys -t %0 Enter
+    1.083 %begin 1795773291 375 1
+    1.083 %end 1795773291 375 1
+    1.220 %window-renamed @0 python3
+    7.766 %window-renamed @0 bash
+    8.075 > refresh-client -C 120x40
+    8.081 %begin 1795773298 376 1
+    8.081 %end 1795773298 376 1
+    8.081 %layout-change @0 aafd,120x40,0,0,0 aafd,120x40,0,0,0 *
+    8.383 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
+    8.388 %begin 1795773298 377 1
+    8.388 %end 1795773298 377 1
+    8.388 > new-window -d -P -F '#{window_id} #{pane_id}' 'env HISTFILE=/dev/null bash --noprofile --norc'
+    8.395 %begin 1795773298 378 1
+    8.395 %end 1795773298 378 1
+    8.395 %window-add @1
+    8.701 > refresh-client -C @1:90x25
+    8.708 %begin 1795773299 379 1
+    8.708 %end 1795773299 379 1
+    8.708 %layout-change @0 aafd,120x40,0,0,0 aafd,120x40,0,0,0 *
+    8.900 %window-renamed @1 bash
+    8.913 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
+    8.919 %begin 1795773299 380 1
+    8.919 %end 1795773299 380 1
+    8.919 > resize-window -t @1 -x 90 -y 25
+    8.924 %begin 1795773299 381 1
+    8.924 %end 1795773299 381 1
+    8.924 %layout-change @1 b69e,90x25,0,0,1 b69e,90x25,0,0,1 
+    9.226 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
+    9.232 %begin 1795773299 382 1
+    9.232 %end 1795773299 382 1
+    9.232 > show-options -w -t @1 window-size
+    9.237 %begin 1795773299 383 1
+    9.237 %end 1795773299 383 1
+    9.237 > show-options -w -t @0 window-size
+    9.242 %begin 1795773299 384 1
+    9.242 %end 1795773299 384 1
+    9.242 > show-options -g window-size
+    9.247 %begin 1795773299 385 1
+    9.247 %end 1795773299 385 1
+    9.247 > refresh-client -C 110x35
+    9.341 %begin 1795773299 386 1
+    9.341 %end 1795773299 386 1
+    9.341 %layout-change @0 bcbd,110x35,0,0,0 bcbd,110x35,0,0,0 *
+    9.341 %layout-change @1 b69e,90x25,0,0,1 b69e,90x25,0,0,1 
+    9.646 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
+    9.655 %begin 1795773300 387 1
+    9.655 %end 1795773300 387 1
+    9.655 > resize-window -t @0 -x 70 -y 20
+    9.660 %begin 1795773300 388 1
+    9.660 %end 1795773300 388 1
+    9.660 %layout-change @0 a21d,70x20,0,0,0 a21d,70x20,0,0,0 *
+    9.965 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
+    9.972 %begin 1795773300 389 1
+    9.972 %end 1795773300 389 1
+    9.972 > send-keys -t %0 -l 'stty size'
+    9.978 %begin 1795773300 390 1
+    9.978 %end 1795773300 390 1
+    9.978 > send-keys -t %0 Enter
+    9.983 %begin 1795773300 391 1
+    9.984 %end 1795773300 391 1
+   10.489 > split-window -h -t %0 -P -F '#{pane_id}' 'env HISTFILE=/dev/null bash --noprofile --norc'
+   10.495 %begin 1795773300 392 1
+   10.495 %end 1795773300 392 1
+   10.495 %window-pane-changed @0 %2
+   10.495 %layout-change @0 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} *
+   10.800 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
+   10.809 %begin 1795773301 393 1
+   10.809 %end 1795773301 393 1
+   10.809 > resize-pane -t %0 -x 20
+   10.815 %begin 1795773301 394 1
+   10.815 %end 1795773301 394 1
+   10.815 %layout-change @0 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} *
+   10.815 %layout-change @0 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} 7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2} *
+   11.119 > select-layout -t @0 '7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2}'
+   11.125 %begin 1795773301 395 1
+   11.125 %end 1795773301 395 1
+   11.125 %layout-change @0 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} *
+   11.125 %layout-change @0 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} 7de5,70x20,0,0{40x20,0,0,0,29x20,41,0,2} *
+   11.430 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
+   11.441 %begin 1795773301 396 1
+   11.441 %end 1795773301 396 1
+   11.441 > split-window -v -t %0 -P -F '#{pane_id}' 'env HISTFILE=/dev/null bash --noprofile --norc'
+   11.447 %begin 1795773301 397 1
+   11.447 %end 1795773301 397 1
+   11.448 %window-pane-changed @0 %3
+   11.448 %layout-change @0 076c,70x20,0,0{40x20,0,0[40x10,0,0,0,40x9,0,11,3],29x20,41,0,2} 076c,70x20,0,0{40x20,0,0[40x10,0,0,0,40x9,0,11,3],29x20,41,0,2} *
+   11.753 > list-windows -F "#{window_id} #{window_width}x#{window_height} #{window_layout}"
+   11.759 %begin 1795773302 398 1
+   11.759 %end 1795773302 398 1
+   11.759 > list-panes -t @0 -F "#{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} active=#{pane_active}"
+   11.764 %begin 1795773302 399 1
+   11.764 %end 1795773302 399 1
+   11.764 > select-pane -t %0
+   11.768 %begin 1795773302 400 1
+   11.768 %end 1795773302 400 1
+   11.768 %window-pane-changed @0 %0
+   11.768 > select-window -t @1
+   11.772 %begin 1795773302 401 1
+   11.772 %end 1795773302 401 1
+   11.772 %session-window-changed $0 @1
+   11.772 > select-window -t @0
+   11.776 %begin 1795773302 402 1
+   11.776 %end 1795773302 402 1
+   11.776 %session-window-changed $0 @0
+   12.081 > rename-window -t @1 renamed
+   12.087 %begin 1795773302 403 1
+   12.087 %end 1795773302 403 1
+   12.087 %window-renamed @1 renamed
+   12.087 > kill-pane -t %2
+   12.091 %begin 1795773302 404 1
+   12.091 %end 1795773302 404 1
+   12.091 %layout-change @0 be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3] *
+   12.395 > list-panes -t @0 -F "#{pane_id}"
+   12.486 %begin 1795773302 405 1
+   12.486 %end 1795773302 405 1
+   12.486 > kill-pane -t %3
+   12.492 %begin 1795773302 406 1
+   12.492 %end 1795773302 406 1
+   12.492 %layout-change @0 a21d,70x20,0,0,0 a21d,70x20,0,0,0 *
+   12.492 > kill-window -t @1
+   12.496 %begin 1795773302 407 1
+   12.496 %end 1795773302 407 1
+   12.496 %window-close @1
+   12.801 > resize-window -t @0 -x 100 -y 30
+   12.807 %begin 1795773303 408 1
+   12.807 %end 1795773303 408 1
+   12.807 %layout-change @0 a87d,100x30,0,0,0 a87d,100x30,0,0,0 *
+   12.807 > send-keys -t %0 -l 'clear; seq 1 60; printf "col\tumn \033[1;31mred\033[0m 中文\n"'
+   12.812 %begin 1795773303 409 1
+   12.812 %end 1795773303 409 1
+   12.812 > send-keys -t %0 Enter
+   12.816 %begin 1795773303 410 1
+   12.816 %end 1795773303 410 1
+   13.621 > send-keys -t %0 -l 'python3 /tmp/carterm-s4/t.py alt 5'
+   13.627 %begin 1795773304 411 1
+   13.627 %end 1795773304 411 1
+   13.627 > send-keys -t %0 Enter
+   13.633 %begin 1795773304 412 1
+   13.633 %end 1795773304 412 1
+   13.863 > list-panes -t %0 -F 'cursor_x=#{cursor_x} cursor_y=#{cursor_y} alternate_on=#{alternate_on} alternate_saved_x=#{alternate_saved_x} alternate_saved_y=#{alternate_saved_y} cursor_flag=#{cursor_flag} insert_flag=#{insert_flag} keypad_cursor_flag=#{keypad_cursor_flag} keypad_flag=#{keypad_flag} wrap_fla
+   13.870 %begin 1795773304 413 1
+   13.870 %end 1795773304 413 1
+   13.870 > capture-pane -p -e -q -J -t %0
+   13.875 %begin 1795773304 414 1
+   13.875 %end 1795773304 414 1
+   13.875 > capture-pane -p -e -q -J -a -t %0 -S -5
+   13.880 %begin 1795773304 415 1
+   13.880 %end 1795773304 415 1
+   13.881 > capture-pane -p -P -C -t %0
+   13.885 %begin 1795773304 416 1
+   13.885 %end 1795773304 416 1
+   14.130 %window-renamed @0 python3
+   19.353 %window-renamed @0 bash
+   19.390 > list-panes -t %0 -F 'alternate_on=#{alternate_on} cursor=#{cursor_x},#{cursor_y} history=#{history_size}'
+   19.395 %begin 1795773309 417 1
+   19.395 %end 1795773309 417 1
+   19.395 > capture-pane -p -e -q -J -t %0 -S - -E -
+   19.401 %begin 1795773309 418 1
+   19.401 %end 1795773309 418 1
+   19.401 > capture-pane -p -e -q -J -N -t %0 -S -3
+   19.407 %begin 1795773309 419 1
+   19.407 %end 1795773309 419 1
+   19.407 > refresh-client -B 's4:%*:#{pane_current_path} #{pane_current_command}'
+   19.413 %begin 1795773309 420 1
+   19.413 %end 1795773309 420 1
+   19.413 > send-keys -t %0 -l 'cd /tmp && sleep 1.5'
+   19.418 %begin 1795773309 421 1
+   19.418 %end 1795773309 421 1
+   19.418 > send-keys -t %0 Enter
+   19.423 %begin 1795773309 422 1
+   19.423 %end 1795773309 422 1
+   19.656 %window-renamed @0 sleep
+   20.477 %subscription-changed s4 $0 @0 1 %0 : /tmp sleep
+   20.991 %window-renamed @0 bash
+   21.413 %subscription-changed s4 $0 @0 1 %0 : /tmp bash
+   22.927 > refresh-client -B s4
+   22.973 %begin 1795773313 423 1
+   22.973 %end 1795773313 423 1
+   22.973 > send-keys -t %0 -l 'cd'
+   22.978 %begin 1795773313 424 1
+   22.978 %end 1795773313 424 1
+   22.978 > send-keys -t %0 Enter
+   22.983 %begin 1795773313 425 1
+   22.983 %end 1795773313 425 1
+   22.989 %begin 1795773313 426 1
+   22.989 %end 1795773313 426 1
+   22.989 %exit

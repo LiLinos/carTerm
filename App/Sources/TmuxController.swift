@@ -52,6 +52,13 @@ final class TmuxSessionController {
     private var link: TmuxLink
     private(set) var sessionName = "tmux"
     private var policy = TmuxQueryFilter.Policy.everything
+    private var version: TmuxVersion?
+    /// After 3.3 [measured on 3.8, §15.12]: a size for each window, and the pane's colours
+    /// told to tmux. 3.3a accepts the first without effect and does not know the second.
+    private var isNewer: Bool { version.map { $0 > TmuxVersion(major: 3, minor: 3) } ?? false }
+    /// The per-window sizes tmux has been given.
+    private var windowSizes: [Int: (cols: Int, rows: Int)] = [:]
+    private var paletteObserver: NSObjectProtocol?
     /// Window id → its tab.
     private var tabs: [Int: SessionViewController] = [:]
     private var windows: [Int: TmuxWindowInfo] = [:]
@@ -86,6 +93,11 @@ final class TmuxSessionController {
         self.gateway = gateway
         self.link = link
         link.onEvent = { [weak self] e in self?.handle(e, from: link) }
+        // The theme changed (or the system went dark): tmux answers colour queries with what
+        // it was last told.
+        paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportColors() }
+        }
     }
 
     private func log(_ s: String) { appLog.info("tmux \(self.gateway.displayName, privacy: .public)/\(self.sessionName, privacy: .public): \(s, privacy: .public)") }
@@ -144,12 +156,14 @@ final class TmuxSessionController {
         state = .attached
         failure = nil
         clientSize = nil
+        windowSizes = [:]
         let l = link
         ask(["display-message -p " + TmuxCommand.quote("#{version}\t#{session_name}")]) { [weak self] r in
             guard let self, l === self.link, let line = r.first?.lines.first else { return }
             let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
             let version = String(parts.first ?? "")
             self.policy = .forVersion(version)
+            self.version = TmuxVersion(version)
             if parts.count > 1, !parts[1].isEmpty { self.sessionName = String(parts[1]) }
             self.log("attached, tmux \(version)")
         }
@@ -261,6 +275,7 @@ final class TmuxSessionController {
         link.router.set(TmuxPaneStream(policy: policy) { feed.write($0) }, for: pane)
         #endif
         c.tmuxInput.set(channel: link.channel, pane: pane)
+        reportColors(pane: pane)
         // The rebuilt screen is as tall as the pane: fed to a terminal with fewer rows, its
         // top would scroll away. A new pane's terminal has not been laid out yet.
         if c.tmuxGridMatches { restore(pane); return }
@@ -327,9 +342,32 @@ final class TmuxSessionController {
             self.sizeScheduled = false
             guard self.state == .attached, let c = self.wanted.values.map(\.cols).min(), let r = self.wanted.values.map(\.rows).min(),
                   c >= 2, r >= 2 else { return }
+            // Each window its own size where tmux can (§15.4): a tab in a larger or smaller
+            // split area is not held to the smallest.
+            if self.isNewer {
+                for (w, want) in self.wanted {
+                    if let had = self.windowSizes[w], had == want { continue }
+                    self.windowSizes[w] = want
+                    self.link.channel.send("refresh-client -C @\(w):\(want.cols)x\(want.rows)")
+                }
+            }
             if let s = self.clientSize, s == (c, r) { return }
             self.clientSize = (c, r)
             self.link.channel.send("refresh-client -C \(c)x\(r)")
+        }
+    }
+
+    // MARK: Colours (§15.12)
+
+    /// Tells tmux the terminal's default colours for one pane, or for all of them.
+    private func reportColors(pane: Int? = nil) {
+        guard state == .attached, isNewer else { return }
+        let p = Palette.current
+        guard let fg = p.text.usingColorSpace(.sRGB), let bg = p.terminalBackground.usingColorSpace(.sRGB) else { return }
+        let panes = pane.map { [$0] } ?? tabs.values.flatMap { $0.tmuxPanes.keys }
+        for id in panes {
+            link.channel.send(TmuxCommand.reportColor(pane: id, osc: 10, red: fg.redComponent, green: fg.greenComponent, blue: fg.blueComponent))
+            link.channel.send(TmuxCommand.reportColor(pane: id, osc: 11, red: bg.redComponent, green: bg.greenComponent, blue: bg.blueComponent))
         }
     }
 
@@ -568,6 +606,8 @@ final class TmuxSessionController {
     }
 
     private func finish() {
+        if let o = paletteObserver { NotificationCenter.default.removeObserver(o) }
+        paletteObserver = nil
         gateway.tmuxSession = nil
         center?.forget(self)
     }
@@ -575,6 +615,7 @@ final class TmuxSessionController {
     #if DEBUG
     var clientSizeForTests: String { clientSize.map { "\($0.cols)x\($0.rows)" } ?? "-" }
     var policyForTests: TmuxQueryFilter.Policy { policy }
+    var windowSizesForTests: String { windowSizes.sorted { $0.key < $1.key }.map { "@\($0.key) \($0.value.cols)x\($0.value.rows)" }.joined(separator: ", ") }
     #endif
 
     /// What reopens this session next launch: the gateway's tab (a host set to connect through
@@ -589,7 +630,7 @@ final class TmuxSessionController {
     /// The command of a tab that attaches to `session` on `target` (nil: this Mac, through the
     /// login shell, which knows where tmux is installed).
     static func launchCommand(session: String, target: SSHTarget?) -> String {
-        let command = TmuxLaunch.command(session: session, socket: MainWindowController.tmuxSocket)
+        let command = TmuxLaunch.command(session: session, socket: MainWindowController.tmuxSocket, binary: MainWindowController.tmuxBinary)
         guard target == nil else { return command }
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         return "\(shell) -l -c \(SSHCommandLine.shellQuote(command))"

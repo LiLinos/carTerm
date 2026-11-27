@@ -724,6 +724,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         #endif
     }
 
+    /// Another tmux than the host's own (self-tests of other versions).
+    static var tmuxBinary: String {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "selfTestTmuxPath") ?? "tmux"
+        #else
+        return "tmux"
+        #endif
+    }
+
     /// 会话 ▸ tmux 会话…: attach to (or create) a session on the focused tab's host; its
     /// windows become tabs.
     @objc func tmuxSessions(_ sender: Any?) {
@@ -731,7 +740,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let target = center.active?.target
         let host = target?.value ?? L("本机")
         Task { [weak self] in
-            let found = await TmuxLaunch.sessions(on: target, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket)
+            let found = await TmuxLaunch.sessions(on: target, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket, binary: Self.tmuxBinary)
             guard let self else { return }
             let name = NSComboBox(frame: NSRect(x: 0, y: 0, width: 260, height: 26))
             name.addItems(withObjectValues: found.map(\.name))

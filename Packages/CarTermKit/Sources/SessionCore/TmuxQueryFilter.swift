@@ -12,6 +12,8 @@ public struct TmuxQueryFilter: Sendable {
         case primaryAttributes, secondaryAttributes, tertiaryAttributes
         /// `CSI 5 n`, `CSI 6 n`, `CSI ? … n`.
         case status, cursorPosition, privateStatus
+        /// `CSI ? 996 n`: light or dark.
+        case colorScheme
         /// XTVERSION `CSI > q`.
         case version
         /// `CSI Ps t` reports (11, 13–16, 18–21).
@@ -22,7 +24,9 @@ public struct TmuxQueryFilter: Sendable {
         case kittyKeyboard
         /// XTQMODKEYS `CSI ? Ps m`.
         case modifyKeys
-        /// OSC 4 / 10–19 with `?`.
+        /// OSC 10 / 11 with `?`: the default foreground and background.
+        case foregroundBackground
+        /// OSC 4 / 12–19 with `?`.
         case color
         /// OSC 52 with `?`.
         case clipboard
@@ -41,10 +45,20 @@ public struct TmuxQueryFilter: Sendable {
         public static let tmux33 = Policy(drop: [.primaryAttributes, .secondaryAttributes, .status, .cursorPosition,
                                                  .version, .windowReport(18)])
 
+        /// What tmux 3.8 answers itself [measured, docs/spikes/S4-report.md §6]: also mode
+        /// requests, the default colours and the colour scheme (from what the client reported
+        /// for the pane, `TmuxCommand.reportColor`), settings and the window's pixel size.
+        public static let tmux38 = Policy(drop: [.primaryAttributes, .secondaryAttributes, .status, .cursorPosition, .version,
+                                                 .mode, .foregroundBackground, .colorScheme, .setting,
+                                                 .windowReport(14), .windowReport(18)])
+
         /// By `#{version}`: only versions whose answers were measured let the terminal answer
-        /// the rest.
+        /// the rest. Versions after the newest measured are taken to answer at least as much.
         public static func forVersion(_ version: String) -> Policy {
-            version.hasPrefix("3.3") ? .tmux33 : .everything
+            guard let v = TmuxVersion(version) else { return .everything }
+            if v.major == 3, v.minor == 3 { return .tmux33 }
+            if v >= TmuxVersion(major: 3, minor: 8) { return .tmux38 }
+            return .everything
         }
 
         func drops(_ q: Query) -> Bool { drop?.contains(q) ?? true }
@@ -198,6 +212,7 @@ public struct TmuxQueryFilter: Sendable {
         case (0x63, 0x3D, []) where zero: return .tertiaryAttributes           // = c
         case (0x6E, nil, []) where p == "5": return .status                    // n
         case (0x6E, nil, []) where p == "6": return .cursorPosition
+        case (0x6E, 0x3F, []) where p == "996": return .colorScheme
         case (0x6E, 0x3F, []): return .privateStatus
         case (0x71, 0x3E, []) where zero: return .version                      // > q
         case (0x74, nil, []):                                                  // t
@@ -215,7 +230,8 @@ public struct TmuxQueryFilter: Sendable {
         let parts = body.split(separator: 0x3B, omittingEmptySubsequences: false)
         guard let first = parts.first, let n = Int(String(decoding: first, as: UTF8.self)) else { return nil }
         let asks = parts.dropFirst().contains { $0.elementsEqual([0x3F]) }
-        if n == 4 || (10...19).contains(n) { return asks ? .color : nil }
+        if n == 10 || n == 11 { return asks ? .foregroundBackground : nil }
+        if n == 4 || (12...19).contains(n) { return asks ? .color : nil }
         if n == 52 { return asks ? .clipboard : nil }
         return nil
     }
