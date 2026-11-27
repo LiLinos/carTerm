@@ -6,6 +6,8 @@ import SessionCore
 @MainActor
 final class TransferPanelView: SolidView {
     var onCancel: ((TransferJob) -> Void)?
+    /// A failed job, to queue again where it stopped (§6.3 断点续传).
+    var onRetry: ((TransferJob) -> Void)?
     var onClear: (() -> Void)?
     var onReveal: ((URL) -> Void)?
 
@@ -79,6 +81,7 @@ final class TransferPanelView: SolidView {
             let row = rows[job.id] ?? {
                 let r = TransferRowView(job: job)
                 r.onCancel = { [weak self] in self?.onCancel?(job) }
+                r.onRetry = { [weak self] in self?.onRetry?(job) }
                 r.onReveal = { [weak self] u in self?.onReveal?(u) }
                 rowsStack.addArrangedSubview(r)
                 r.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
@@ -101,6 +104,7 @@ final class TransferPanelView: SolidView {
 @MainActor
 final class TransferRowView: NSView {
     var onCancel: (() -> Void)?
+    var onRetry: (() -> Void)?
     var onReveal: ((URL) -> Void)?
     var host: String?
     private let job: TransferJob
@@ -182,14 +186,18 @@ final class TransferRowView: NSView {
 
         let finished = job.state.isFinished
         let canReveal = job.state == .done && job.direction == .download && job.resultURL != nil
-        action.image = NSImage(systemSymbolName: finished ? (canReveal ? "magnifyingglass.circle" : "checkmark.circle") : "xmark.circle.fill",
+        let canRetry: Bool = if case .failed = job.state { true } else { false }
+        action.image = NSImage(systemSymbolName: canRetry ? "arrow.clockwise.circle"
+                               : finished ? (canReveal ? "magnifyingglass.circle" : "checkmark.circle") : "xmark.circle.fill",
                                accessibilityDescription: nil)
-        action.toolTip = finished ? (canReveal ? L("在访达中显示") : nil) : L("取消")
-        action.isEnabled = !finished || canReveal
+        action.toolTip = canRetry ? L("重试（从中断处接着传）") : finished ? (canReveal ? L("在访达中显示") : nil) : L("取消")
+        action.isEnabled = !finished || canReveal || canRetry
     }
 
     @objc private func tapped() {
-        if job.state.isFinished {
+        if case .failed = job.state {
+            onRetry?()
+        } else if job.state.isFinished {
             if let u = job.resultURL { onReveal?(u) }
         } else {
             onCancel?()

@@ -9,7 +9,8 @@ public final class SFTPClient: @unchecked Sendable {
     private let transport: any SFTPTransport
     private let lock = NSLock()
     private var nextID: UInt32 = 1
-    private var pending: [UInt32: CheckedContinuation<Response, any Error>] = [:]
+    /// Request id → who gets the response (a suspended `request`, or a `ResponseTicket`).
+    private var pending: [UInt32: @Sendable (Result<Response, any Error>) -> Void] = [:]
     private var versionWaiter: CheckedContinuation<Data, any Error>?
     private var framer = PacketFramer()
     private var closedError: SFTPError?
@@ -84,7 +85,7 @@ public final class SFTPClient: @unchecked Sendable {
             let s = b.startIndex
             let id = UInt32(b[s]) << 24 | UInt32(b[s + 1]) << 16 | UInt32(b[s + 2]) << 8 | UInt32(b[s + 3])
             lock.lock(); let cont = pending.removeValue(forKey: id); lock.unlock()
-            cont?.resume(returning: (p.type, b.subdata(in: s + 4..<b.endIndex)))
+            cont?(.success((p.type, b.subdata(in: s + 4..<b.endIndex))))
         }
     }
 
@@ -98,7 +99,7 @@ public final class SFTPClient: @unchecked Sendable {
         let v = versionWaiter
         versionWaiter = nil
         lock.unlock()
-        for (_, c) in waiters { c.resume(throwing: error) }
+        for (_, c) in waiters { c(.failure(error)) }
         v?.resume(throwing: error)
         notify?(error)
     }
@@ -106,12 +107,28 @@ public final class SFTPClient: @unchecked Sendable {
     // MARK: Requests
 
     public func request(_ type: UInt8, _ body: (inout WireWriter) -> Void) async throws -> Response {
+        let (id, packet) = makePacket(type, body)
+        return try await withCheckedThrowingContinuation { cont in
+            submit(id, packet) { cont.resume(with: $0) }
+        }
+    }
+
+    /// Sends a request now, in the caller's order, and returns a ticket for the response.
+    /// Pipelined WRITEs sent this way reach the server in offset order, so a partial upload
+    /// has no gaps (§6.3 断点续传).
+    public func send(_ type: UInt8, _ body: (inout WireWriter) -> Void) -> ResponseTicket {
+        let (id, packet) = makePacket(type, body)
+        let ticket = ResponseTicket()
+        submit(id, packet) { ticket.complete($0) }
+        return ticket
+    }
+
+    private func makePacket(_ type: UInt8, _ body: (inout WireWriter) -> Void) -> (UInt32, Data) {
         let id = lock.withLock {
             let id = nextID
             nextID &+= 1
             return id
         }
-
         var w = WireWriter()
         w.u32(0) // length placeholder
         w.u8(type)
@@ -120,20 +137,21 @@ public final class SFTPClient: @unchecked Sendable {
         var packet = w.data
         let len = UInt32(packet.count - 4).bigEndian
         withUnsafeBytes(of: len) { packet.replaceSubrange(0..<4, with: $0) }
+        return (id, packet)
+    }
 
-        return try await withCheckedThrowingContinuation { cont in
-            let closed: SFTPError? = lock.withLock {
-                if let e = closedError { return e }
-                pending[id] = cont
-                return nil
-            }
-            if let closed { cont.resume(throwing: closed); return }
-            do {
-                try transport.write(packet)
-            } catch {
-                let c = lock.withLock { pending.removeValue(forKey: id) }
-                c?.resume(throwing: error)
-            }
+    private func submit(_ id: UInt32, _ packet: Data, _ deliver: @escaping @Sendable (Result<Response, any Error>) -> Void) {
+        let closed: SFTPError? = lock.withLock {
+            if let e = closedError { return e }
+            pending[id] = deliver
+            return nil
+        }
+        if let closed { deliver(.failure(closed)); return }
+        do {
+            try transport.write(packet)
+        } catch {
+            let c = lock.withLock { pending.removeValue(forKey: id) }
+            c?(.failure(error))
         }
     }
 
@@ -211,6 +229,13 @@ public final class SFTPClient: @unchecked Sendable {
         try expectStatusOK(try await request(SFTPPacketType.write) { $0.bytes(handle); $0.u64(offset); $0.bytes(data) })
     }
 
+    /// Sends a WRITE now; `await ticket.value()` and `checkWrite` for its status.
+    public func startWrite(_ handle: Data, offset: UInt64, data: Data) -> ResponseTicket {
+        send(SFTPPacketType.write) { $0.bytes(handle); $0.u64(offset); $0.bytes(data) }
+    }
+
+    public func checkWrite(_ response: Response) throws { try expectStatusOK(response) }
+
     public func list(_ path: String) async throws -> [SFTPEntry] {
         var r = try expect(SFTPPacketType.handle, try await request(SFTPPacketType.opendir) { $0.string(path) })
         let handle = try r.bytes()
@@ -278,5 +303,32 @@ public final class SFTPClient: @unchecked Sendable {
         })
         return SFTPLimits(maxPacketLength: try r.u64(), maxReadLength: try r.u64(),
                           maxWriteLength: try r.u64(), maxOpenHandles: try r.u64())
+    }
+}
+
+/// The response to a request sent with `send`, to be awaited later (any number of times).
+public final class ResponseTicket: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: Result<SFTPClient.Response, any Error>?
+    private var waiters: [CheckedContinuation<SFTPClient.Response, any Error>] = []
+
+    func complete(_ r: Result<SFTPClient.Response, any Error>) {
+        let w = lock.withLock { () -> [CheckedContinuation<SFTPClient.Response, any Error>] in
+            result = r
+            defer { waiters = [] }
+            return waiters
+        }
+        w.forEach { $0.resume(with: r) }
+    }
+
+    public func value() async throws -> SFTPClient.Response {
+        try await withCheckedThrowingContinuation { cont in
+            let r = lock.withLock { () -> Result<SFTPClient.Response, any Error>? in
+                if let result { return result }
+                waiters.append(cont)
+                return nil
+            }
+            if let r { cont.resume(with: r) }
+        }
     }
 }

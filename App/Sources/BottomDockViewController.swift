@@ -114,6 +114,9 @@ final class BottomDockViewController: NSViewController {
         view = v
 
         transfers.onCancel = { $0.cancel() }
+        transfers.onRetry = { job in
+            AppContext.shared.registry.allSFTPServices.first { $0.queue.jobs.contains { $0 === job } }?.queue.retry(job)
+        }
         transfers.onClear = { AppContext.shared.registry.allSFTPServices.forEach { $0.queue.clearFinished() } }
         transfers.onReveal = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
         sender.onSend = { [weak self] text, scope, newline in self?.onSend?(text, scope, newline) ?? 0 }

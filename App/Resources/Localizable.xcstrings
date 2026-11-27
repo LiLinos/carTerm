@@ -9579,6 +9579,22 @@
         }
       }
     },
+    "重试（从中断处接着传）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry (continues where it stopped)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试（从中断处接着传）"
+          }
+        }
+      }
+    },
     "降序" : {
       "localizations" : {
         "en" : {

@@ -71,6 +71,8 @@ public final class SFTPService {
                 self.browse = c
                 self.home = home
                 self.state = .ready
+                // Back after a disconnect: transfers it cut off go on where they stopped (§6.3).
+                self.queue.retryInterrupted()
             } catch {
                 guard gen == self.generation else { return }
                 self.state = .unavailable(String(describing: error))

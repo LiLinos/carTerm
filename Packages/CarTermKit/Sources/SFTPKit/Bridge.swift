@@ -296,6 +296,8 @@ actor BridgeSession {
         w.u32(3)
         w.string("posix-rename@openssh.com"); w.string("1")
         w.string("limits@openssh.com"); w.string("1")
+        // Writes go to a stream from offset 0: no resumed uploads (§6.3 断点续传).
+        w.string(SFTPClient.sequentialWriteExtension); w.string("1")
         return packet(SFTPPacketType.version, w.data)
     }
 

@@ -5,12 +5,17 @@ import SFTPKit
 public final class TransferCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var _bytes: UInt64 = 0
+    private var _carried: UInt64 = 0
     private var _files = 0
 
     public init() {}
     public func add(bytes: UInt64) { lock.withLock { _bytes += bytes } }
+    /// Bytes already there: a resumed partial file, or a file a retry skips (§6.3). They
+    /// count as done but not towards the speed.
+    public func carry(bytes: UInt64) { lock.withLock { _bytes += bytes; _carried += bytes } }
     public func fileDone() { lock.withLock { _files += 1 } }
     public var bytes: UInt64 { lock.withLock { _bytes } }
+    public var carriedBytes: UInt64 { lock.withLock { _carried } }
     public var files: Int { lock.withLock { _files } }
 }
 
@@ -43,6 +48,10 @@ public final class TransferJob: Identifiable {
     public internal(set) var finishedAt: Date?
     /// Final local URL of a finished download's top item.
     public internal(set) var resultURL: URL?
+    /// Failed because the connection went away: retried when the host is back (§6.3).
+    public internal(set) var interrupted = false
+    /// A retry: files already complete at the destination are skipped.
+    public internal(set) var isRetry = false
     public let counter = TransferCounter()
     var task: Task<Void, Never>?
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -65,11 +74,11 @@ public final class TransferJob: Identifiable {
         totalBytes > 0 ? min(1, Double(bytesDone) / Double(totalBytes)) : (state == .done ? 1 : 0)
     }
 
-    /// Average speed since start, bytes/s.
+    /// Average speed since start, bytes/s (bytes taken over from earlier attempts excluded).
     public var bytesPerSecond: Double {
         guard let s = startedAt else { return 0 }
         let t = (finishedAt ?? Date()).timeIntervalSince(s)
-        return t > 0.05 ? Double(bytesDone) / t : 0
+        return t > 0.05 ? Double(bytesDone - counter.carriedBytes) / t : 0
     }
 
     public func cancel() {
@@ -140,6 +149,25 @@ public final class TransferQueue {
 
     public func cancelAll() {
         jobs.forEach { $0.cancel() }
+    }
+
+    /// Queues a failed job again in its place; it continues where the last attempt stopped
+    /// (§6.3 断点续传). Downloads keep the local name the first attempt used.
+    @discardableResult
+    public func retry(_ job: TransferJob) -> TransferJob? {
+        guard case .failed = job.state, let i = jobs.firstIndex(where: { $0 === job }) else { return nil }
+        let name = job.direction == .download ? (job.resultURL?.lastPathComponent ?? job.localName) : nil
+        let again = TransferJob(direction: job.direction, source: job.source, destination: job.destination, localName: name)
+        again.isRetry = true
+        jobs[i] = again
+        changed()
+        pump()
+        return again
+    }
+
+    /// Retries every job that failed because the connection went away.
+    public func retryInterrupted() {
+        for j in jobs where j.interrupted { retry(j) }
     }
 
     private func add(_ job: TransferJob) -> TransferJob {
@@ -221,8 +249,22 @@ public final class TransferQueue {
                 }
             }
 
-            let files = plan.items.filter { $0.kind == .file }
+            var files = plan.items.filter { $0.kind == .file }
             let counter = job.counter
+            if job.isRetry {
+                // Files the last attempt finished: same size and modification time.
+                var left: [TransferItem] = []
+                for item in files {
+                    try Task.checkCancellation()
+                    if try await alreadyThere(item, job.direction, c) {
+                        counter.carry(bytes: item.size)
+                        counter.fileDone()
+                    } else {
+                        left.append(item)
+                    }
+                }
+                files = left
+            }
             let direction = job.direction
             let limit = maxConcurrentFiles
             let budget = UInt64(options.bytesInFlight)
@@ -240,9 +282,11 @@ public final class TransferQueue {
                         group.addTask {
                             switch direction {
                             case .download:
-                                _ = try await c.download(item.remotePath, to: item.localURL, options: options) { counter.add(bytes: $0) }
+                                _ = try await c.download(item.remotePath, to: item.localURL, options: options,
+                                                         progress: { counter.add(bytes: $0) }, resumed: { counter.carry(bytes: $0) })
                             case .upload:
-                                _ = try await c.upload(item.localURL, to: item.remotePath, options: options) { counter.add(bytes: $0) }
+                                _ = try await c.upload(item.localURL, to: item.remotePath, options: options,
+                                                       progress: { counter.add(bytes: $0) }, resumed: { counter.carry(bytes: $0) })
                             }
                             counter.fileDone()
                             return c0
@@ -259,9 +303,27 @@ public final class TransferQueue {
         } catch is CancellationError {
             job.state = .cancelled
         } catch {
+            if !Task.isCancelled, case SFTPError.connectionLost = error { job.interrupted = true }
             job.state = Task.isCancelled ? .cancelled : .failed(String(describing: error))
         }
         changed()
+    }
+
+    /// A retry's file is already complete at the destination: same size and mtime.
+    private func alreadyThere(_ item: TransferItem, _ direction: TransferJob.Direction, _ c: SFTPClient) async throws -> Bool {
+        switch direction {
+        case .download:
+            guard let mtime = item.mtime,
+                  let a = try? FileManager.default.attributesOfItem(atPath: item.localURL.path),
+                  (a[.size] as? NSNumber)?.uint64Value == item.size,
+                  let d = a[.modificationDate] as? Date else { return false }
+            return UInt32(d.timeIntervalSince1970) == mtime
+        case .upload:
+            guard let a = try? FileManager.default.attributesOfItem(atPath: item.localURL.path),
+                  let d = a[.modificationDate] as? Date,
+                  let r = try? await c.stat(item.remotePath) else { return false }
+            return r.size == item.size && r.mtime == UInt32(d.timeIntervalSince1970)
+        }
     }
 }
 

@@ -36,6 +36,8 @@ public struct TransferItem: Sendable, Equatable {
     public var remotePath: String
     public var localURL: URL
     public var size: UInt64
+    /// Remote modification time (downloads), for skipping files a retry already has (§6.3).
+    public var mtime: UInt32? = nil
 }
 
 public struct TransferPlan: Sendable, Equatable {
@@ -76,12 +78,12 @@ extension SFTPClient {
             }
         } else if attrs.isSymlink {
             if let target = try? await stat(remote), !target.isDirectory, target.isRegularFile {
-                plan.items.append(TransferItem(kind: .file, remotePath: remote, localURL: local, size: target.size ?? 0))
+                plan.items.append(TransferItem(kind: .file, remotePath: remote, localURL: local, size: target.size ?? 0, mtime: target.mtime))
             } else {
                 plan.skipped.append(remote)
             }
         } else if attrs.isRegularFile {
-            plan.items.append(TransferItem(kind: .file, remotePath: remote, localURL: local, size: attrs.size ?? 0))
+            plan.items.append(TransferItem(kind: .file, remotePath: remote, localURL: local, size: attrs.size ?? 0, mtime: attrs.mtime))
         } else {
             plan.skipped.append(remote)
         }
