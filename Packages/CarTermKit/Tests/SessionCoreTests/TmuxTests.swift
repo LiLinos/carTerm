@@ -167,6 +167,12 @@ import Testing
         #expect(n == 0)
     }
 
+    @Test func markedPromptsAreNotToBeClearedOnResize() {
+        let (out, n) = run(.tmux33, ["\(e)]133;A\u{07}$ \(e)]133;B\u{07}", "\(e)]133;A;aid=7", "\(e)\\x\(e)]133;A;redraw=1\u{07}\(e)]133;D;0\u{07}\(e)]133;N\u{07}"])
+        #expect(out == "\(e)]133;A;redraw=0\u{07}$ \(e)]133;B\u{07}\(e)]133;A;aid=7;redraw=0\(e)\\x\(e)]133;A;redraw=1\u{07}\(e)]133;D;0\u{07}\(e)]133;N;redraw=0\u{07}")
+        #expect(n == 0)
+    }
+
     @Test func aQueryInsideATmuxPassthroughIsNotAQuery() {
         // Claude Code wraps queries for the outer terminal this way; it stays one opaque string.
         let s = "\(e)Ptmux;\(e)\(e)]11;?\u{07}\(e)\(e)[c\(e)\\after\(e)[c"

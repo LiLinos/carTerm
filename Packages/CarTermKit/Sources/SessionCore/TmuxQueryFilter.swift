@@ -4,7 +4,8 @@ import Foundation
 /// (technical-design.md §15.3). `%output` carries what the program wrote, queries included;
 /// tmux answers some itself, and a terminal fed the same bytes would answer again — the second
 /// answer would reach the program as typed input. Queries tmux leaves unanswered stay in, so
-/// the terminal answers those (mode 2026, colours: Claude Code asks both).
+/// the terminal answers those (mode 2026, colours: Claude Code asks both). The same pass tells
+/// the terminal not to clear the shell's prompt on a resize (`decideOSC`).
 public struct TmuxQueryFilter: Sendable {
     public enum Query: Hashable, Sendable {
         /// `CSI c`, `CSI > c`, `CSI = c`.
@@ -154,12 +155,29 @@ public struct TmuxQueryFilter: Sendable {
     }
 
     private mutating func decideOSC(end: Int, _ out: inout Data) {
-        if let q = Self.oscQuery(held[2..<(held.count - end)]), policy.drops(q) {
+        let body = held[2..<(held.count - end)]
+        if let q = Self.oscQuery(body), policy.drops(q) {
             held.removeAll(keepingCapacity: true); dropped += 1
+        } else if Self.isPromptStart(body) {
+            // The shell marks its prompt (OSC 133 A). A terminal clears a marked prompt when it
+            // is resized, counting on the shell to draw it again at once — but here the shell's
+            // redraw comes through tmux and may already have arrived when the pane's terminal
+            // is resized, and the prompt would be gone for good. `redraw=0` says: leave it.
+            out.append(contentsOf: held[..<(held.count - end)])
+            out.append(contentsOf: Array(";redraw=0".utf8))
+            out.append(contentsOf: held[(held.count - end)...])
+            held.removeAll(keepingCapacity: true)
         } else {
             flush(&out)
         }
         state = .ground
+    }
+
+    /// `133;A` or `133;N`, with or without options, unless it already says how to redraw.
+    static func isPromptStart(_ body: ArraySlice<UInt8>) -> Bool {
+        let text = String(decoding: body, as: UTF8.self)
+        guard text == "133;A" || text.hasPrefix("133;A;") || text == "133;N" || text.hasPrefix("133;N;") else { return false }
+        return !text.contains("redraw=")
     }
 
     /// `ESC [ <prefix> <params> <intermediates> <final>` as a query, if it is one.

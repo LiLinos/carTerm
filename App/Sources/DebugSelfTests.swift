@@ -3514,6 +3514,10 @@ extension MainWindowController {
         func settled(_ n: Int) -> Bool { tab.tmuxPanes.count == n && tab.tmuxPanes.values.allSatisfy(\.tmuxGridMatches) }
         c.select(tab.id)
         let firstPane = tab.tmuxPane ?? 0
+        // A prompt the shell marks (OSC 133 A), as the shell integration's does: libghostty
+        // clears such a prompt when the terminal is resized, counting on the shell to redraw.
+        _ = tab.typeInTerminal("PS1='\\[\\e]133;A\\a\\]marked-prompt\\$ \\[\\e]133;B\\a\\]'")
+        _ = await wait("marked prompt", 6) { screen(tab).last?.hasPrefix("marked-prompt$") == true }
         log("one pane: \(panes()), tab area \(Int(tab.view.bounds.width))x\(Int(tab.view.bounds.height)), client \(tm.clientSizeForTests)")
         await remote("split-window -h -t %\(firstPane)")
         _ = await wait("two panes", 8) { settled(2) && tab.tmuxPane != firstPane }
@@ -3522,6 +3526,7 @@ extension MainWindowController {
         log("split elsewhere: \(panes()); lines \(tab.tmuxDividersForTests.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" }); client \(tm.clientSizeForTests)")
         _ = tab.typeInTerminal("echo in-the-new-pane; stty size")
         _ = await wait("echo in new pane", 8) { tab.tmuxPanes[secondPane].map { screen($0).contains("in-the-new-pane") } ?? false }
+        log("the first pane's prompt after it was narrowed: \(tab.tmuxPanes[firstPane].map { screen($0).suffix(2) } ?? [])")
         log("typing goes to the active pane: \(tab.tmuxPanes[secondPane].map { screen($0).suffix(3) } ?? []); the first pane still shows \(tab.tmuxPanes[firstPane].map { screen($0).suffix(2) } ?? [])")
         // ⌥⌘←: the pane on the left becomes active; the tab's directory follows it.
         _ = tab.typeInTerminal("cd /")
