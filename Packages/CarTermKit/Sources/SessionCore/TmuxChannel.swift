@@ -217,9 +217,14 @@ public final class TmuxProcess: @unchecked Sendable {
                 }
             }
             process.waitUntilExit()
+            // What the handler has not delivered yet is read here: stdout's end can come first.
             stderrPipe.fileHandleForReading.readabilityHandler = nil
+            let rest = stderrPipe.fileHandleForReading.readDataToEndOfFile()
             channel.finish()
-            let err = lock.withLock { String(decoding: stderrTail, as: UTF8.self) }
+            let err = lock.withLock { () -> String in
+                stderrTail.append(rest)
+                return String(decoding: stderrTail.suffix(4096), as: UTF8.self)
+            }
             onClosed?(process.terminationStatus, err.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         t.name = "carterm tmux \(process.processIdentifier)"
