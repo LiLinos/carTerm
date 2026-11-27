@@ -70,6 +70,8 @@ final class TmuxSessionController {
     /// Windows whose tab the user closed: still running in the session, not shown here.
     private var hidden: Set<Int> = []
     var hiddenCount: Int { hidden.count }
+    /// Panes this client asked tmux to make active, and when: tmux reports each back.
+    private var recentSelects: [Int: Date] = [:]
     /// Panes bound to a tab whose terminal does not have the pane's grid yet: rebuilt when it does.
     private var awaitingGrid: Set<Int> = []
 
@@ -104,12 +106,15 @@ final class TmuxSessionController {
             listWindows()
         case .layoutChanged(let w, let layout):
             windows[w]?.layout = layout
-            applyLayout(w)
+            applyLayout(w, listed: false)
         case .windowRenamed(let w, let name):
             windows[w]?.name = name
             tabs[w]?.tmuxWindowName = name
         case .activePaneChanged(let w, let p):
             windows[w]?.pane = p
+            // The echo of a pane selected here a moment ago: the tab is there already, or has
+            // moved on to a pane clicked since — it must not be pulled back.
+            if let t = recentSelects.removeValue(forKey: p), Date().timeIntervalSince(t) < 1.5 { return }
             tabs[w]?.tmuxSetActive(p)
         case .paused(let p):
             // What was written while paused is not sent later [S4]: continue, then rebuild.
@@ -208,7 +213,7 @@ final class TmuxSessionController {
                 tabs[w.id] = tab
                 created.append(tab)
             }
-            applyLayout(w.id)
+            applyLayout(w.id, listed: true)
         }
         rebind = false
         if !shownOnce, let first = list.first(where: \.active) ?? list.first, let tab = tabs[first.id] {
@@ -288,9 +293,10 @@ final class TmuxSessionController {
     }
 
     /// Gives the window's tab tmux's layout: panes come and go with it.
-    private func applyLayout(_ window: Int) {
+    /// `listed`: from a listing, which also says which pane is active now.
+    private func applyLayout(_ window: Int, listed: Bool) {
         guard let w = windows[window], let tab = tabs[window], let layout = TmuxLayout.parse(w.layout) else { return }
-        let change = tab.tmuxSetLayout(layout, active: w.pane)
+        let change = tab.tmuxSetLayout(layout, active: listed ? w.pane : nil)
         for p in change.removed {
             link.router.set(nil, for: p)
             awaitingGrid.remove(p)
@@ -379,8 +385,17 @@ final class TmuxSessionController {
 
     // MARK: Panes (§15.10)
 
+    /// Whether tmux still has to be told that `pane` is its window's active pane: by what it
+    /// last reported, not by what the tab shows, so the two cannot stay apart.
+    func isActiveInTmux(_ pane: Int, window: Int) -> Bool {
+        if windows[window]?.pane == pane { return true }
+        if let t = recentSelects[pane], Date().timeIntervalSince(t) < 1.5 { return true }
+        return false
+    }
+
     func selectPane(_ pane: Int) {
         guard state == .attached else { return }
+        recentSelects[pane] = Date()
         link.channel.send("select-pane -t %\(pane)")
     }
 

@@ -3598,6 +3598,32 @@ extension MainWindowController {
             return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         log("keyboard moved to the right pane: active here %\(tab.tmuxPane ?? -1), in tmux \(await tmuxActivePane()) (expected %\(secondPane))")
+        // The active pane changes twice in quick succession (tmux reports one pane, then
+        // another, before the first focus event has been handled): it must settle, not
+        // bounce between the two.
+        tab.tmuxPanes[firstPane]?.focus()
+        try? await Task.sleep(for: .milliseconds(500))
+        tab.tmuxSetActive(secondPane)
+        tab.tmuxSetActive(firstPane)
+        tab.tmuxSetActive(secondPane)
+        var flips = 0
+        var lastSeen = tab.tmuxPane
+        for _ in 0..<200 {
+            try? await Task.sleep(for: .milliseconds(10))
+            if tab.tmuxPane != lastSeen { flips += 1; lastSeen = tab.tmuxPane }
+        }
+        log("active pane set three times at once: changed \(flips) more times in 2 s, ends on %\(tab.tmuxPane ?? -1) (asked for %\(secondPane))")
+        // Two panes clicked one after the other, faster than tmux answers: ends on the second,
+        // here and in tmux.
+        tab.tmuxPanes[firstPane]?.focus()
+        tab.tmuxPanes[secondPane]?.focus()
+        flips = 0
+        lastSeen = tab.tmuxPane
+        for _ in 0..<150 {
+            try? await Task.sleep(for: .milliseconds(10))
+            if tab.tmuxPane != lastSeen { flips += 1; lastSeen = tab.tmuxPane }
+        }
+        log("two panes focused in a row: \(flips) changes, ends on %\(tab.tmuxPane ?? -1) (the second: %\(secondPane)), tmux says \(await tmuxActivePane())")
         await scene("split")
         await remote("kill-pane -t %\(thirdPane)")
         _ = await wait("two panes again", 8) { settled(2) }

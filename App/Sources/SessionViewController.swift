@@ -858,7 +858,10 @@ final class SessionViewController: NSViewController {
 
     /// tmux's layout for the window: panes that appeared get a child session (returned, for
     /// the session to connect), panes that are gone lose theirs (their ids returned).
-    func tmuxSetLayout(_ layout: TmuxLayout, active: Int) -> (added: [SessionViewController], removed: [Int]) {
+    /// `active` is given when tmux has just said which pane is active (a listing); a layout
+    /// change alone says nothing about that, and what the session remembered may be older
+    /// than a pane the user has since clicked.
+    func tmuxSetLayout(_ layout: TmuxLayout, active: Int?) -> (added: [SessionViewController], removed: [Int]) {
         guard let t = tmuxWindow else { return ([], []) }
         tmuxLayout = layout
         let now = layout.panes
@@ -889,7 +892,8 @@ final class SessionViewController: NSViewController {
             }
             c.tmuxPaneSize = (p.frame.width, p.frame.height)
         }
-        tmuxSetActive(active)
+        if let active { tmuxSetActive(active) }
+        if tmuxPane.flatMap({ tmuxPanes[$0] }) == nil, let first = now.first?.id { tmuxSetActive(first) }
         tmuxArea.needsLayout = true
         tmuxPlacePanes()
         for c in tmuxPanes.values { c.tmuxGridChanged() }
@@ -935,11 +939,16 @@ final class SessionViewController: NSViewController {
     }
 
     /// A pane's terminal took the keyboard: it becomes the window's active pane.
+    ///
+    /// Focus events arrive later than the focus changes themselves. One for a pane that no
+    /// longer has the keyboard must be dropped: acting on it would move the keyboard back,
+    /// which queues another event for the pane that just lost it, and the two panes then
+    /// take the keyboard from each other without end (the author: the focus switched madly
+    /// between panes after attaching).
     private func tmuxPaneFocused(_ pane: Int) {
-        if tmuxPane != pane {
-            tmuxWindow?.controller.selectPane(pane)
-            tmuxSetActive(pane)
-        }
+        guard let v = tmuxPanes[pane]?.view, let r = v.window?.firstResponder as? NSView, r.isDescendant(of: v) else { return }
+        if let t = tmuxWindow, !t.controller.isActiveInTmux(pane, window: t.window) { t.controller.selectPane(pane) }
+        if tmuxPane != pane { tmuxSetActive(pane) }
         onFocused?()
     }
 
