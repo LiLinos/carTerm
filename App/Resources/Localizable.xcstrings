@@ -263,6 +263,38 @@
         }
       }
     },
+    "%@（%lld 个窗口）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (%lld windows)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@（%2$lld 个窗口）"
+          }
+        }
+      }
+    },
+    "%@（%lld 个窗口，已有客户端接入）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (%lld windows, a client is attached)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@（%2$lld 个窗口，已有客户端接入）"
+          }
+        }
+      }
+    },
     "%@（不存在，暂用“下载”文件夹）" : {
       "localizations" : {
         "en" : {
@@ -775,6 +807,22 @@
         }
       }
     },
+    "tmux 会话…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tmux Sessions…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tmux 会话…"
+          }
+        }
+      }
+    },
     "tmux 集成：" : {
       "localizations" : {
         "en" : {
@@ -803,6 +851,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "tmux："
+          }
+        }
+      }
+    },
+    "tmux：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tmux: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tmux：%@"
           }
         }
       }
@@ -1847,6 +1911,38 @@
         }
       }
     },
+    "会话名" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话名"
+          }
+        }
+      }
+    },
+    "会话名只能用字母、数字、- 和 _" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A session name may only contain letters, digits, - and _"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话名只能用字母、数字、- 和 _"
+          }
+        }
+      }
+    },
     "会话已结束" : {
       "localizations" : {
         "en" : {
@@ -1875,6 +1971,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "会话已结束（状态未知）"
+          }
+        }
+      }
+    },
+    "会话的每个窗口显示为一个标签；关闭标签只是断开，会话和里面的程序留在主机上。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each window of the session becomes a tab. Closing a tab only detaches: the session and its programs stay on the host."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话的每个窗口显示为一个标签；关闭标签只是断开，会话和里面的程序留在主机上。"
           }
         }
       }
@@ -4143,6 +4255,22 @@
         }
       }
     },
+    "它的 %lld 个标签都会关闭。会话和里面运行的程序留在服务器上，之后可以再接入。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its %lld tabs will close. The session and the programs in it stay on the server, and you can attach again later."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它的 %lld 个标签都会关闭。会话和里面运行的程序留在服务器上，之后可以再接入。"
+          }
+        }
+      }
+    },
     "它的颜色标记、会话设置、端口转发和收藏目录也会一并删除。已打开的标签页不受影响。" : {
       "localizations" : {
         "en" : {
@@ -4519,6 +4647,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已有名为“%@”的连接，请换一个名称。"
+          }
+        }
+      }
+    },
+    "已有的会话：\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Existing sessions:\n%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有的会话：\n%@"
           }
         }
       }
@@ -5275,6 +5419,22 @@
         }
       }
     },
+    "接入" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attach"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接入"
+          }
+        }
+      }
+    },
     "接入 agent" : {
       "localizations" : {
         "en" : {
@@ -5303,6 +5463,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接入 agent…"
+          }
+        }
+      }
+    },
+    "接入 tmux 会话：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attach to a tmux Session: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接入 tmux 会话：%@"
           }
         }
       }
@@ -5447,6 +5623,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文件："
+          }
+        }
+      }
+    },
+    "断开" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detach"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开"
+          }
+        }
+      }
+    },
+    "断开 tmux 会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detach tmux Session"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开 tmux 会话"
+          }
+        }
+      }
+    },
+    "断开 tmux 会话“%@”？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detach from tmux session “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开 tmux 会话“%@”？"
           }
         }
       }
@@ -7223,6 +7447,22 @@
         }
       }
     },
+    "正在重新连接…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnecting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新连接…"
+          }
+        }
+      }
+    },
     "此操作无法撤销。" : {
       "localizations" : {
         "en" : {
@@ -7635,6 +7875,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用 macOS 自带的 nc 连接，不支持需要用户名和口令的代理。"
+          }
+        }
+      }
+    },
+    "用 tmux 集成接入，会话名：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect through tmux integration, session:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 tmux 集成接入，会话名："
           }
         }
       }
@@ -8211,6 +8467,22 @@
         }
       }
     },
+    "窗口里运行的程序会被终止，无法恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The programs running in the window will be terminated. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口里运行的程序会被终止，无法恢复。"
+          }
+        }
+      }
+    },
     "端口" : {
       "localizations" : {
         "en" : {
@@ -8511,6 +8783,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "结束"
+          }
+        }
+      }
+    },
+    "结束 tmux 窗口“%@”？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kill tmux window “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束 tmux 窗口“%@”？"
+          }
+        }
+      }
+    },
+    "结束 tmux 窗口…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kill tmux Window…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束 tmux 窗口…"
+          }
+        }
+      }
+    },
+    "结束窗口" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kill Window"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束窗口"
           }
         }
       }
@@ -9391,6 +9711,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还没有快捷命令。在右侧写好命令后点“存为快捷命令”，或点下方的 +。"
+          }
+        }
+      }
+    },
+    "这个 tmux 窗口有 %lld 个窗格，目前只显示当前窗格" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This tmux window has %lld panes; only the active one is shown for now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 tmux 窗口有 %lld 个窗格，目前只显示当前窗格"
+          }
+        }
+      }
+    },
+    "这台主机上还没有 tmux 会话，输入名称新建一个。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This host has no tmux sessions yet. Enter a name to create one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台主机上还没有 tmux 会话，输入名称新建一个。"
           }
         }
       }

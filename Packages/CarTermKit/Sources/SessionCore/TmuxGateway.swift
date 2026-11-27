@@ -8,7 +8,8 @@ public final class TmuxGateway: @unchecked Sendable {
     private static let marker: [UInt8] = [0x1B, 0x50, 0x31, 0x30, 0x30, 0x30, 0x70]      // ESC P 1000 p
 
     private let write: @Sendable (Data) -> Void
-    /// Reader thread only.
+    /// `tap` runs on the reader thread, `close` wherever the terminal is torn down.
+    private let lock = NSLock()
     private var channel: TmuxChannel?
     /// A prefix of the marker (outside control mode) or the ESC that may start the end
     /// (inside), held until the next bytes decide.
@@ -26,6 +27,7 @@ public final class TmuxGateway: @unchecked Sendable {
 
     /// The terminal's process ended or its output stops for good: an open control stream is over.
     public func close() {
+        lock.lock(); defer { lock.unlock() }
         guard let c = channel else { return }
         channel = nil
         held = []
@@ -36,6 +38,7 @@ public final class TmuxGateway: @unchecked Sendable {
     /// Looks at a chunk of output before the terminal does. Returns nil when the terminal
     /// should get all of it (the usual case, nothing copied), else the part that is its own.
     public func tap(_ bytes: UnsafeRawBufferPointer) -> Data? {
+        lock.lock(); defer { lock.unlock() }
         if channel == nil, held.isEmpty {
             // Fast path: no ESC P anywhere, and no ESC at the very end that could start one.
             guard let esc = Self.find(0x1B, in: bytes, from: 0) else { return nil }

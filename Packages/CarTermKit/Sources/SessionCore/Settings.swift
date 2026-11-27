@@ -140,16 +140,26 @@ public struct HostSettings: Codable, Equatable, Sendable {
     public var color: HostColor?
     /// Saved port forwardings (technical-design.md §5.7).
     public var forwards: [SavedForward] = []
+    /// Connect through tmux integration (§15): attach to this session, creating it if needed;
+    /// its windows become tabs. Takes the place of `remoteCommand`. nil = off.
+    public var tmuxSession: String?
 
     public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil,
-                forwards: [SavedForward] = []) {
+                forwards: [SavedForward] = [], tmuxSession: String? = nil) {
         self.remoteCommand = remoteCommand
         self.remoteLang = remoteLang
         self.color = color
         self.forwards = forwards
+        self.tmuxSession = tmuxSession
     }
 
-    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards }
+    /// The command a new tab on this host runs: tmux in control mode when integration is on.
+    public var launchCommand: String? {
+        if let t = tmuxSession, TmuxCommand.isValidSessionName(t) { return TmuxLaunch.command(session: t) }
+        return remoteCommand
+    }
+
+    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession }
 
     // Settings stored by earlier versions lack the newer keys.
     public init(from decoder: Decoder) throws {
@@ -158,6 +168,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         remoteLang = try c.decodeIfPresent(String.self, forKey: .remoteLang)
         color = try c.decodeIfPresent(HostColor.self, forKey: .color)
         forwards = try c.decodeIfPresent([SavedForward].self, forKey: .forwards) ?? []
+        tmuxSession = try c.decodeIfPresent(String.self, forKey: .tmuxSession)
     }
 }
 

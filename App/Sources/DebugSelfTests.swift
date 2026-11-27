@@ -3409,4 +3409,164 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest tmux -selfTestRemote <alias> -selfTestTmuxSocket <name> -selfTestControlDir <dir>`:
+    /// tmux integration (§15) against a tmux server of its own on the host (`-L <name>`; the
+    /// caller creates the session `cartermtest` with shells that keep no history, and kills
+    /// the server afterwards). Attaches, types, checks size, queries, directory reports, a
+    /// second window, a lost connection and its reconnect, then detaches. Logs; quits after.
+    func selfTestTmux() async {
+        func log(_ s: String) { appLog.info("SELFTEST tmux: \(s, privacy: .public)") }
+        func screen(_ s: SessionViewController) -> [String] {
+            (s.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        func wait(_ what: String, _ secs: Double, _ ok: () -> Bool) async -> Bool {
+            let end = Date().addingTimeInterval(secs)
+            while Date() < end { if ok() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            log("TIMEOUT waiting for \(what)"); return false
+        }
+        /// Lets the caller capture the window: writes its rectangle, waits for the answer.
+        func scene(_ name: String) async {
+            guard let dir = UserDefaults.standard.string(forKey: "selfTestControlDir"), let w = window else { return }
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        guard let alias = UserDefaults.standard.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: alias),
+              let w = window else { log("needs -selfTestRemote"); NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        let c = centerForTests
+        let before = c.sessions.count
+
+        attachTmux(session: "cartermtest", on: t)
+        guard await wait("attach", 25, { c.tmuxSessions.first?.state == .attached && (c.tmuxSessions.first?.windowCount ?? 0) >= 1 }),
+              let tm = c.tmuxSessions.first, let tab = tm.allTabs.first else {
+            log("not attached; tabs: \(c.sessions.map { "\($0.tabTitle) [\($0.barMessageForTests ?? "-")]" })")
+            NSApp.terminate(nil); return
+        }
+        try? await Task.sleep(for: .seconds(1.5))
+        log("attached: session \(tm.sessionName), windows \(tm.windowCount), tabs \(before) -> \(c.sessions.count), gateway off the strip=\(tm.isBuried), active is the tmux tab=\(c.active === tab), filter=\(tm.policyForTests == .tmux33 ? "tmux 3.3" : "everything")")
+        log("size: client \(tm.clientSizeForTests), pane \(tab.tmuxPaneSizeForTests), terminal grid \(tab.surfaceForTests?.gridSizeForTests ?? "-")")
+        log("status bar: \(c.statusForTests.leftTextForTests)")
+
+        _ = tab.typeInTerminal("echo hello-$TERM-$((6*7)); stty size")
+        _ = await wait("echo", 8) { screen(tab).contains { $0.hasPrefix("hello-") } }
+        log("typed: \(screen(tab).filter { $0.hasPrefix("hello-") || $0.range(of: #"^\d+ \d+$"#, options: .regularExpression) != nil })")
+
+        // Queries: tmux answers DA1 itself; the terminal must not answer a second time.
+        _ = tab.typeInTerminal("clear; printf '\\033[c'; sleep 1; echo; echo Q1-done")
+        _ = await wait("query 1", 8) { screen(tab).contains("Q1-done") }
+        try? await Task.sleep(for: .milliseconds(500))
+        log("after DA1 (one answer expected, tmux's ?1;2c): \(screen(tab))")
+        // tmux 3.3a does not answer DECRQM 2026; the terminal does.
+        _ = tab.typeInTerminal("clear; printf '\\033[?2026$p'; sleep 1; echo; echo Q2-done")
+        _ = await wait("query 2", 8) { screen(tab).contains("Q2-done") }
+        try? await Task.sleep(for: .milliseconds(500))
+        log("after DECRQM 2026 (the terminal's answer expected): \(screen(tab))")
+        _ = tab.typeInTerminal("clear; printf 'wide: 中文 \\033[38;2;255;120;0mtruecolor\\033[0m\\n'")
+        try? await Task.sleep(for: .milliseconds(800))
+        log("unicode and colour: \(screen(tab).filter { $0.hasPrefix("wide") })")
+
+        // Directory report (subscription).
+        _ = tab.typeInTerminal("cd /tmp")
+        _ = await wait("pwd /tmp", 8) { tab.currentDirectory == "/tmp" }
+        _ = await wait("files panel /tmp", 6) { self.filesForTests.currentDirForTests == "/tmp" }
+        log("after cd /tmp: tab directory \(tab.currentDirectory ?? "-"), files panel \(filesForTests.currentDirForTests ?? "-")")
+
+        // History for the reconnect below.
+        _ = tab.typeInTerminal("clear; seq 1 300; echo marker-before-loss")
+        _ = await wait("seq", 8) { screen(tab).contains("marker-before-loss") }
+        await scene("attached")
+
+        // A second window: ⌘T in a tmux tab.
+        c.newTabForCurrentHost()
+        _ = await wait("second window", 8) { tm.windowCount == 2 }
+        try? await Task.sleep(for: .seconds(1))
+        let second = tm.allTabs.last
+        log("new window: windows \(tm.windowCount), tabs \(c.sessions.count), the new tab is active=\(c.active === second && second !== tab), titles \(c.sessions.map(\.tabTitle)), its screen \(second.map { screen($0) } ?? [])")
+        _ = second?.typeInTerminal("echo second-window")
+        _ = await wait("second echo", 8) { second.map { screen($0).contains("second-window") } ?? false }
+        log("second window typed: \(second.map { screen($0).suffix(2) } ?? [])")
+
+        // Someone splits the window from another client: the tab shows the active pane, at
+        // exactly the pane's size.
+        func remote(_ command: String) async {
+            _ = await ProcessSSHRunner().run(SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath,
+                command: "tmux -L \(Self.tmuxSocket ?? "") \(command)"))
+        }
+        c.select(tab.id)
+        let firstPane = tab.tmuxPane ?? 0
+        await remote("split-window -h -t %\(firstPane)")
+        _ = await wait("pane of a split", 8) { tab.tmuxPaneSizeForTests != tm.clientSizeForTests && tab.tmuxGridMatches }
+        try? await Task.sleep(for: .seconds(1))
+        _ = tab.typeInTerminal("echo in-the-new-pane; stty size")
+        _ = await wait("echo in pane", 8) { screen(tab).contains("in-the-new-pane") }
+        log("split elsewhere: client \(tm.clientSizeForTests), pane \(tab.tmuxPaneSizeForTests), terminal grid \(tab.surfaceForTests?.gridSizeForTests ?? "-"), screen \(screen(tab).suffix(3))")
+        await scene("split")
+        log("shown pane: %\(firstPane) -> %\(tab.tmuxPane ?? -1)")
+        if let p = tab.tmuxPane, p != firstPane { await remote("kill-pane -t %\(p)") }
+        _ = await wait("one pane again", 8) { tab.tmuxPaneSizeForTests == tm.clientSizeForTests && tab.tmuxGridMatches }
+        try? await Task.sleep(for: .seconds(1))
+        log("pane closed: pane \(tab.tmuxPaneSizeForTests), terminal grid \(tab.surfaceForTests?.gridSizeForTests ?? "-"), screen \(screen(tab).suffix(2))")
+
+        // The connection drops: kill the gateway's ssh. The tabs stay and say so.
+        let kill = Process()
+        kill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        kill.arguments = ["-KILL", "-f", "ssh .*tmux -L \(Self.tmuxSocket ?? "") -u -CC"]
+        try? kill.run(); kill.waitUntilExit()
+        _ = await wait("lost", 10) { tm.state == .lost }
+        log("after the gateway's ssh was killed: state \(tm.state), tabs \(c.sessions.count), bars \(tm.allTabs.map { $0.barMessageForTests ?? "-" }), status bar: \(c.statusForTests.leftTextForTests)")
+        await scene("lost")
+        tab.reconnect()
+        _ = await wait("reattach", 25) { tm.state == .attached && tab.barMessageForTests == nil }
+        try? await Task.sleep(for: .seconds(2))
+        c.select(tab.id)
+        try? await Task.sleep(for: .seconds(1))
+        log("after reconnect: state \(tm.state), tabs \(c.sessions.count), bars \(tm.allTabs.map { $0.barMessageForTests ?? "-" })")
+        log("first tab's screen came back: \(screen(tab).suffix(4)), scrollback rows \(tab.scrollTotalForTests)")
+        _ = tab.typeInTerminal("echo after-reconnect")
+        _ = await wait("echo after reconnect", 8) { screen(tab).contains("after-reconnect") }
+        log("typing after reconnect: \(screen(tab).suffix(2))")
+        await scene("reconnected")
+
+        // The second window's shell exits: its tab goes, the session stays.
+        if let second {
+            _ = second.typeInTerminal("exit")
+            _ = await wait("second window closed", 8) { tm.windowCount == 1 }
+            log("after exit in the second window: windows \(tm.windowCount), tabs \(c.sessions.count)")
+        }
+
+        // Closing the tab detaches; the session stays on the server.
+        c.requestCloseTab(tab.id)
+        _ = await wait("detached", 10) { c.tmuxSessions.isEmpty && c.sessions.count == before }
+        try? await Task.sleep(for: .seconds(1))
+        log("after closing the tab: tmux sessions here \(c.tmuxSessions.count), tabs \(c.sessions.count) (before the test: \(before))")
+        let left = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket)
+        log("still on the server: \(left.map { "\($0.name) (\($0.windows) windows, attached \($0.attached))" })")
+
+        // Typed by hand in an ordinary tab: that tab steps aside, and comes back on detach.
+        let plain = c.openTab(t, remoteCommand: "env HISTFILE=/dev/null bash --noprofile --norc")
+        _ = await wait("plain shell", 20) { plain.isConnected == true && screen(plain).count >= 1 }
+        try? await Task.sleep(for: .seconds(1))
+        _ = plain.typeInTerminal("tmux -L \(Self.tmuxSocket ?? "") -u -CC attach -t cartermtest")
+        _ = await wait("attach by hand", 15) { c.tmuxSessions.first?.state == .attached && (c.tmuxSessions.first?.windowCount ?? 0) >= 1 }
+        try? await Task.sleep(for: .seconds(1))
+        if let tm2 = c.tmuxSessions.first, let tab2 = tm2.allTabs.first {
+            log("typed tmux -CC: tabs \(c.sessions.count), the typing tab is off the strip=\(!c.sessions.contains { $0 === plain }), tmux tab screen \(screen(tab2).suffix(2))")
+            tm2.detach()
+            _ = await wait("back to the shell", 10) { c.tmuxSessions.isEmpty && c.sessions.contains { $0 === plain } }
+            try? await Task.sleep(for: .milliseconds(800))
+            log("after detach: tabs \(c.sessions.count), the typing tab is back=\(c.sessions.contains { $0 === plain }), active=\(c.active === plain), its screen \(screen(plain).suffix(3))")
+            _ = plain.typeInTerminal("echo shell-again")
+            _ = await wait("shell echo", 8) { screen(plain).contains("shell-again") }
+            log("the shell still works: \(screen(plain).contains("shell-again"))")
+        } else {
+            log("typed tmux -CC: not attached; screen \(screen(plain).suffix(3))")
+        }
+        _ = plain.typeInTerminal("exit")
+        try? await Task.sleep(for: .seconds(1))
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

@@ -699,6 +699,73 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let t = center.active?.target { editSettings(alias: t.value) }
     }
 
+    // MARK: tmux integration (§15)
+
+    /// A separate tmux server (`-L`) for self-tests.
+    static var tmuxSocket: String? {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "selfTestTmuxSocket")
+        #else
+        return nil
+        #endif
+    }
+
+    /// 会话 ▸ tmux 会话…: attach to (or create) a session on the focused tab's host; its
+    /// windows become tabs.
+    @objc func tmuxSessions(_ sender: Any?) {
+        guard let window else { return }
+        let target = center.active?.target
+        let host = target?.value ?? L("本机")
+        Task { [weak self] in
+            let found = await TmuxLaunch.sessions(on: target, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket)
+            guard let self else { return }
+            let name = NSComboBox(frame: NSRect(x: 0, y: 0, width: 260, height: 26))
+            name.addItems(withObjectValues: found.map(\.name))
+            name.stringValue = found.first?.name ?? "main"
+            name.placeholderString = L("会话名")
+            let a = NSAlert()
+            a.messageText = L("接入 tmux 会话：\(host)")
+            let list = found.map { s in
+                s.attached > 0 ? L("\(s.name)（\(s.windows) 个窗口，已有客户端接入）") : L("\(s.name)（\(s.windows) 个窗口）")
+            }.joined(separator: "\n")
+            a.informativeText = (found.isEmpty ? L("这台主机上还没有 tmux 会话，输入名称新建一个。") : L("已有的会话：\n\(list)"))
+                + "\n\n" + L("会话的每个窗口显示为一个标签；关闭标签只是断开，会话和里面的程序留在主机上。")
+            a.accessoryView = name
+            a.addButton(withTitle: L("接入"))
+            a.addButton(withTitle: L("取消"))
+            a.window.initialFirstResponder = name
+            a.beginSheetModal(for: window) { [weak self] r in
+                guard r == .alertFirstButtonReturn, let self else { return }
+                let n = name.stringValue.trimmingCharacters(in: .whitespaces)
+                guard TmuxCommand.isValidSessionName(n) else {
+                    let e = NSAlert()
+                    e.messageText = L("会话名只能用字母、数字、- 和 _")
+                    e.beginSheetModal(for: window)
+                    return
+                }
+                self.attachTmux(session: n, on: target)
+            }
+        }
+    }
+
+    /// Opens the gateway tab for `session`: a tab whose command is tmux in control mode.
+    func attachTmux(session: String, on target: SSHTarget?) {
+        var command = TmuxLaunch.command(session: session, socket: Self.tmuxSocket)
+        // This Mac: through the login shell, which knows where tmux is installed.
+        if target == nil {
+            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+            command = "\(shell) -l -c \(SSHCommandLine.shellQuote(command))"
+        }
+        center.openTab(target, remoteCommand: command)
+    }
+
+    @objc func tmuxDetach(_ sender: Any?) { center.active?.tmuxWindow?.controller.requestDetach(in: window) }
+
+    @objc func tmuxKillWindow(_ sender: Any?) {
+        guard let a = center.active else { return }
+        a.tmuxWindow?.controller.requestKillWindow(of: a, in: window)
+    }
+
     @objc func selectNextTab(_ sender: Any?) { center.goto(.next) }
     @objc func selectPreviousTab(_ sender: Any?) { center.goto(.previous) }
 
@@ -746,6 +813,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil
+        case #selector(tmuxDetach(_:)), #selector(tmuxKillWindow(_:)): return center.active?.tmuxWindow != nil
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return (center.focusedGroup?.sessions.count ?? 0) > 1
         case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
         case #selector(previousPane(_:)), #selector(nextPane(_:)), #selector(equalizePanes(_:)):

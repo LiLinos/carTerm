@@ -1,0 +1,455 @@
+import AppKit
+import SessionCore
+import SSHControl
+import TerminalEngine
+
+/// One run of tmux control mode, carried from the gateway tab's reader thread to the main
+/// thread (technical-design.md §15.2). Pane output never leaves the reader thread: the router
+/// writes it straight into the panes' terminals.
+final class TmuxLink: @unchecked Sendable {
+    let channel: TmuxChannel
+    let router = TmuxPaneRouter()
+    /// Main thread only.
+    nonisolated(unsafe) var onEvent: (@MainActor (TmuxEvent) -> Void)?
+
+    init(channel: TmuxChannel) {
+        self.channel = channel
+        channel.onOutput = { [router] pane, data in router.output(pane: pane, data) }
+        channel.onEvent = { [weak self] e in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.onEvent?(e) } }
+        }
+    }
+}
+
+/// Where a pane's terminal sends what the user types: libghostty calls it on its IO thread,
+/// while the pane shown and the channel change on the main thread.
+final class TmuxInput: @unchecked Sendable {
+    private let lock = NSLock()
+    private var channel: TmuxChannel?
+    private var pane: Int?
+
+    func set(channel: TmuxChannel?, pane: Int?) {
+        lock.withLock { self.channel = channel; self.pane = pane }
+    }
+
+    func send(_ data: Data) {
+        let (c, p) = lock.withLock { (channel, pane) }
+        guard let c, let p else { return }
+        for command in TmuxCommand.sendKeys(pane: p, data) { c.send(command) }
+    }
+}
+
+/// An attached tmux session (§15): its windows are tabs. The tab whose terminal runs
+/// `tmux -CC` — the gateway — is taken off the tab strip while they are shown; it owns the
+/// connection, so reconnecting it brings the session back.
+@MainActor
+final class TmuxSessionController {
+    enum State { case attaching, attached, lost, over }
+
+    let gateway: SessionViewController
+    weak var center: CenterViewController?
+    private(set) var state = State.attaching
+    private var link: TmuxLink
+    private(set) var sessionName = "tmux"
+    private var policy = TmuxQueryFilter.Policy.everything
+    /// Window id → its tab.
+    private var tabs: [Int: SessionViewController] = [:]
+    private var windows: [Int: TmuxWindowInfo] = [:]
+    /// Grids the visible tabs could hold; the client's size is the smallest (§15.4).
+    private var wanted: [Int: (cols: Int, rows: Int)] = [:]
+    private var clientSize: (cols: Int, rows: Int)?
+    private var sizeScheduled = false
+    private var listing = false, listAgain = false
+    /// After a reconnect: every tab gets a stream on the new channel.
+    private var rebind = false
+    private var selectNew = false
+    private var shownOnce = false
+    private(set) var isBuried = false
+    private var anchor: (group: UUID, index: Int)?
+    private var failure: String?
+    /// Panes bound to a tab whose terminal does not have the pane's grid yet: rebuilt when it does.
+    private var awaitingGrid: Set<Int> = []
+
+    /// Lines of history fetched when a pane is rebuilt [S4: 50,000 lines take 450 ms].
+    static let historyLines = 10_000
+    static let subscription = "carterm"
+
+    var windowCount: Int { tabs.count }
+    var allTabs: [SessionViewController] { tabs.sorted { $0.key < $1.key }.map(\.value) }
+
+    init(gateway: SessionViewController, link: TmuxLink) {
+        self.gateway = gateway
+        self.link = link
+        link.onEvent = { [weak self] e in self?.handle(e, from: link) }
+    }
+
+    private func log(_ s: String) { appLog.info("tmux \(self.gateway.displayName, privacy: .public)/\(self.sessionName, privacy: .public): \(s, privacy: .public)") }
+
+    // MARK: Events
+
+    private func handle(_ e: TmuxEvent, from l: TmuxLink) {
+        guard l === link else { return }
+        switch e {
+        case .block(let ok, false, let lines):
+            // The greeting: empty when attached, the reason when not [S4].
+            if ok { attached() } else {
+                failure = lines.joined(separator: " ")
+                gateway.tmuxFailure = failure
+                log("not attached: \(failure ?? "")")
+            }
+        case .windowsChanged:
+            listWindows()
+        case .layoutChanged(let w, let layout):
+            windows[w]?.layout = layout
+            applyLayout(w)
+        case .windowRenamed(let w, let name):
+            windows[w]?.name = name
+            tabs[w]?.tmuxWindowName = name
+        case .activePaneChanged(let w, let p):
+            windows[w]?.pane = p
+            if let tab = tabs[w], tab.tmuxPane != p { bind(tab, pane: p); applyLayout(w) }
+        case .paused(let p):
+            // What was written while paused is not sent later [S4]: continue, then rebuild.
+            link.channel.send("refresh-client -A '%\(p):continue'")
+            restore(p)
+        case .subscription(Self.subscription, let pane?, let value):
+            guard let tab = tabs.values.first(where: { $0.tmuxPane == pane }) else { return }
+            let parts = value.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+            tab.tmuxReport(path: String(parts.first ?? ""), command: parts.count > 1 ? String(parts[1]) : nil)
+        case .sessionChanged(_, let name), .sessionRenamed(let name):
+            sessionName = name
+            for t in tabs.values { t.tmuxChanged() }
+        case .exit(let reason):
+            log("exit \(reason ?? "")")
+        case .block, .output, .activeWindowChanged, .subscription, .other:
+            break
+        }
+    }
+
+    private func ask(_ commands: [String], _ then: @escaping @MainActor ([TmuxReply]) -> Void) {
+        link.channel.send(list: commands) { replies in
+            DispatchQueue.main.async { MainActor.assumeIsolated { then(replies) } }
+        }
+    }
+
+    private func attached() {
+        state = .attached
+        failure = nil
+        clientSize = nil
+        let l = link
+        ask(["display-message -p " + TmuxCommand.quote("#{version}\t#{session_name}")]) { [weak self] r in
+            guard let self, l === self.link, let line = r.first?.lines.first else { return }
+            let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+            let version = String(parts.first ?? "")
+            self.policy = .forVersion(version)
+            if parts.count > 1, !parts[1].isEmpty { self.sessionName = String(parts[1]) }
+            self.log("attached, tmux \(version)")
+        }
+        // Fall behind and tmux pauses the pane instead of buffering without end (§15.5).
+        link.channel.send("refresh-client -f pause-after=5")
+        // Directory and foreground program of every pane, pushed when they change (§15.7).
+        link.channel.send("refresh-client -B " + TmuxCommand.quote("\(Self.subscription):%*:#{pane_current_path}\t#{pane_current_command}"))
+        listWindows()
+        scheduleSize()
+    }
+
+    private func listWindows() {
+        guard state == .attached else { return }
+        guard !listing else { listAgain = true; return }
+        listing = true
+        let l = link
+        ask(["list-windows -F " + TmuxCommand.quote(TmuxWindowInfo.format)]) { [weak self] r in
+            guard let self, l === self.link else { return }
+            self.listing = false
+            if let first = r.first, first.ok { self.reconcile(first.lines.compactMap(TmuxWindowInfo.parse)) }
+            if self.listAgain { self.listAgain = false; self.listWindows() }
+        }
+    }
+
+    // MARK: Windows ↔ tabs
+
+    private func reconcile(_ list: [TmuxWindowInfo]) {
+        guard state == .attached, let center else { return }
+        let ids = Set(list.map(\.id))
+        for (id, tab) in tabs where !ids.contains(id) {
+            if let p = tab.tmuxPane { link.router.set(nil, for: p) }
+            tabs[id] = nil
+            windows[id] = nil
+            wanted[id] = nil
+            center.closeTab(tab.id)
+        }
+        var created: [SessionViewController] = []
+        for w in list {
+            windows[w.id] = w
+            if let tab = tabs[w.id] {
+                tab.tmuxWindowName = w.name
+                if rebind || tab.tmuxPane != w.pane { bind(tab, pane: w.pane) }
+                if rebind { tab.tmuxResumed() }
+            } else {
+                // Where it goes: after the session's last tab, or where the gateway was.
+                var place: (group: UUID?, index: Int?) = (anchor?.group, anchor.map { $0.index + created.count })
+                if !isBuried, let g = center.group(containing: gateway.id) {
+                    anchor = center.bury(gateway)
+                    isBuried = true
+                    place = (g.id, anchor.map { $0.index + created.count })
+                } else if let last = allTabs.last, let g = center.group(containing: last.id),
+                          let i = g.sessions.firstIndex(where: { $0 === last }) {
+                    place = (g.id, i + 1)
+                }
+                let tab = center.addTmuxTab(self, window: w.id, name: w.name, group: place.group, index: place.index)
+                tabs[w.id] = tab
+                created.append(tab)
+                bind(tab, pane: w.pane)
+            }
+            applyLayout(w.id)
+        }
+        rebind = false
+        if !shownOnce, let first = list.first(where: \.active) ?? list.first, let tab = tabs[first.id] {
+            shownOnce = true
+            center.select(tab.id)
+        } else if selectNew, let tab = created.last {
+            center.select(tab.id)
+        } else if !created.isEmpty {
+            center.tabsChanged()
+        }
+        if !created.isEmpty { selectNew = false }
+        log("windows: \(list.map { "@\($0.id) %\($0.pane) \($0.name)" }.joined(separator: ", "))")
+    }
+
+    /// Shows `pane` in the tab: a stream on the current channel, shut until the pane has
+    /// been rebuilt from tmux's copy.
+    private func bind(_ tab: SessionViewController, pane: Int) {
+        if let old = tab.tmuxPane, old != pane { link.router.set(nil, for: old) }
+        tab.tmuxPane = pane
+        guard let feed = tab.tmuxFeed else { return }
+        #if DEBUG
+        let trace = UserDefaults.standard.bool(forKey: "selfTestTmuxTrace")
+        link.router.set(TmuxPaneStream(policy: policy) { d in
+            if trace { appLog.info("tmux trace write %\(pane): \(String(decoding: d.prefix(200), as: UTF8.self).debugDescription, privacy: .public)") }
+            feed.write(d)
+        }, for: pane)
+        #else
+        link.router.set(TmuxPaneStream(policy: policy) { feed.write($0) }, for: pane)
+        #endif
+        tab.tmuxInput.set(channel: link.channel, pane: pane)
+        // The rebuilt screen is as tall as the pane: fed to a terminal with fewer rows, its
+        // top would scroll away. A new tab's terminal has not been laid out yet.
+        if tab.tmuxGridMatches { restore(pane); return }
+        awaitingGrid.insert(pane)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.awaitingGrid.remove(pane) != nil else { return }
+            self.restore(pane)
+        }
+    }
+
+    /// `tab`'s terminal now has exactly its pane's grid.
+    func tabGridSettled(_ tab: SessionViewController) {
+        guard let p = tab.tmuxPane, awaitingGrid.remove(p) != nil else { return }
+        restore(p)
+    }
+
+    private func restore(_ pane: Int) {
+        guard let stream = link.router.stream(for: pane) else { return }
+        stream.gate()
+        link.channel.send(list: TmuxRestore.commands(pane: pane, history: Self.historyLines)) { r in
+            // Reader thread, in stream order: output before this is in the capture, output
+            // after it is not (§15.6).
+            guard r.count >= 3, r[0].ok, r[1].ok, r[2].ok, let state = r[0].lines.first.flatMap(TmuxPaneState.parse) else {
+                if !r.isEmpty { stream.restore(Data("\u{1B}c".utf8)) }
+                return
+            }
+            let saved = r.count > 3 && r[3].ok ? r[3].lines : []
+            let bytes = TmuxRestore.bytes(state: state, history: r[1].lines, screen: r[2].lines, saved: saved)
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "selfTestTmuxTrace") {
+                appLog.info("tmux trace restore %\(pane): state \(r[0].lines.first ?? "", privacy: .public) | \(String(decoding: bytes.suffix(400), as: UTF8.self).debugDescription, privacy: .public)")
+            }
+            #endif
+            stream.restore(bytes)
+        }
+    }
+
+    private func applyLayout(_ window: Int) {
+        guard let w = windows[window], let tab = tabs[window], let layout = TmuxLayout.parse(w.layout) else { return }
+        let panes = layout.panes
+        guard let p = panes.first(where: { $0.id == tab.tmuxPane }) else { return }
+        tab.tmuxSetPaneSize(cols: p.frame.width, rows: p.frame.height, panes: panes.count)
+    }
+
+    // MARK: Size (§15.4)
+
+    /// The grid `tab` could hold now, or nil while it is not on screen.
+    func tabGrid(_ tab: SessionViewController, _ grid: (cols: Int, rows: Int)?) {
+        guard let (id, _) = tabs.first(where: { $0.value === tab }) else { return }
+        if let grid { wanted[id] = grid } else { wanted[id] = nil }
+        scheduleSize()
+    }
+
+    private func scheduleSize() {
+        guard !sizeScheduled else { return }
+        sizeScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.sizeScheduled = false
+            guard self.state == .attached, let c = self.wanted.values.map(\.cols).min(), let r = self.wanted.values.map(\.rows).min(),
+                  c >= 2, r >= 2 else { return }
+            if let s = self.clientSize, s == (c, r) { return }
+            self.clientSize = (c, r)
+            self.link.channel.send("refresh-client -C \(c)x\(r)")
+        }
+    }
+
+    // MARK: Commands from the user
+
+    /// ⌘T in one of the session's tabs: a new tmux window after that tab's.
+    func newWindow(after tab: SessionViewController?) {
+        guard state == .attached else { NSSound.beep(); return }
+        selectNew = true
+        if let w = tab?.tmuxWindow?.window { link.channel.send("new-window -a -t @\(w)") } else { link.channel.send("new-window") }
+    }
+
+    /// Closing one of the session's tabs detaches from the session (it stays on the server);
+    /// with several tabs open, asks first, since all of them go.
+    func requestDetach(in window: NSWindow?) {
+        guard state == .attached || state == .attaching else { closeEverything(); return }
+        guard tabs.count > 1 else { detach(); return }
+        let a = NSAlert()
+        a.messageText = L("断开 tmux 会话“\(sessionName)”？")
+        a.informativeText = L("它的 \(tabs.count) 个标签都会关闭。会话和里面运行的程序留在服务器上，之后可以再接入。")
+        a.addButton(withTitle: L("断开"))
+        a.addButton(withTitle: L("取消"))
+        let done: (NSApplication.ModalResponse) -> Void = { [weak self] r in if r == .alertFirstButtonReturn { self?.detach() } }
+        if let window { a.beginSheetModal(for: window, completionHandler: done) } else { done(a.runModal()) }
+    }
+
+    func detach() {
+        guard state == .attached || state == .attaching else { closeEverything(); return }
+        log("detach")
+        link.channel.send("detach-client")
+    }
+
+    /// Ends the window for good, with what runs in it.
+    func requestKillWindow(of tab: SessionViewController, in window: NSWindow?) {
+        guard state == .attached, let w = tab.tmuxWindow?.window else { NSSound.beep(); return }
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = L("结束 tmux 窗口“\(tab.tabTitle)”？")
+        a.informativeText = L("窗口里运行的程序会被终止，无法恢复。")
+        a.addButton(withTitle: L("结束窗口")).hasDestructiveAction = true
+        a.addButton(withTitle: L("取消"))
+        let done: (NSApplication.ModalResponse) -> Void = { [weak self] r in
+            if r == .alertFirstButtonReturn { self?.link.channel.send("kill-window -t @\(w)") }
+        }
+        if let window { a.beginSheetModal(for: window, completionHandler: done) } else { done(a.runModal()) }
+    }
+
+    func reconnect() {
+        guard state == .lost else { return }
+        log("reconnect")
+        for t in tabs.values { t.tmuxLost(message: L("正在重新连接…"), canReconnect: false) }
+        gateway.reconnect()
+    }
+
+    // MARK: The gateway's life
+
+    /// The gateway entered control mode again (after a reconnect).
+    func reattach(_ l: TmuxLink) {
+        link = l
+        state = .attaching
+        rebind = true
+        l.onEvent = { [weak self] e in self?.handle(e, from: l) }
+    }
+
+    /// The control stream ended: detached, the session is gone, or the gateway's terminal closed.
+    func ended(_ channel: TmuxChannel) {
+        guard channel === link.channel else { return }
+        switch state {
+        case .attaching:
+            // Never (re)attached. With tabs waiting, they stay disconnected.
+            if isBuried { markLost(failure.map { L("tmux：\($0)") } ?? L("连接已断开")) } else { finish() }
+        case .attached:
+            log("control mode ended")
+            closeTabs()
+            state = .over
+            // A gateway whose command was tmux exits now; one typed by hand is back at its shell.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, self.isBuried else { return }
+                self.unburyGateway()
+            }
+        case .lost, .over:
+            break
+        }
+    }
+
+    /// The gateway's process exited while this session had taken its place on the tab strip.
+    func gatewayExited(_ end: SessionEnd) {
+        log("gateway exited: \(end)")
+        if end == .clean {
+            closeTabs()
+            state = .over
+            if AppContext.shared.settings.preferences.closeTabOnCleanExit { disposeGateway() } else { unburyGateway() }
+        } else if state != .over, !tabs.isEmpty, TmuxLaunch.entersControlMode(gateway.launchCommand) {
+            // Running the gateway's command again attaches again: keep the tabs for it.
+            markLost(L("连接已断开"))
+        } else {
+            closeTabs()
+            state = .over
+            unburyGateway()
+        }
+    }
+
+    private func markLost(_ message: String) {
+        state = .lost
+        link.router.removeAll()
+        for t in tabs.values {
+            t.tmuxInput.set(channel: nil, pane: nil)
+            t.tmuxLost(message: message, canReconnect: true)
+        }
+    }
+
+    private func closeTabs() {
+        link.router.removeAll()
+        let all = tabs.values
+        tabs = [:]
+        windows = [:]
+        wanted = [:]
+        for t in all { center?.closeTab(t.id) }
+    }
+
+    /// The user closed a tab of a session that is not connected: nothing to detach from.
+    private func closeEverything() {
+        closeTabs()
+        state = .over
+        if isBuried { disposeGateway() } else { finish() }
+    }
+
+    private func unburyGateway() {
+        guard isBuried else { finish(); return }
+        isBuried = false
+        center?.unbury(gateway, at: anchor)
+        finish()
+    }
+
+    private func disposeGateway() {
+        guard isBuried else { finish(); return }
+        isBuried = false
+        center?.disposeBuried(gateway)
+        finish()
+    }
+
+    private func finish() {
+        gateway.tmuxSession = nil
+        center?.forget(self)
+    }
+
+    #if DEBUG
+    var clientSizeForTests: String { clientSize.map { "\($0.cols)x\($0.rows)" } ?? "-" }
+    var policyForTests: TmuxQueryFilter.Policy { policy }
+    #endif
+
+    /// What reopens this session next launch: the gateway's tab (a host set to connect through
+    /// tmux attaches again by itself), counted once.
+    func savedTab(for tab: SessionViewController) -> SavedTab? {
+        tab === allTabs.first ? gateway.savedTab : nil
+    }
+}

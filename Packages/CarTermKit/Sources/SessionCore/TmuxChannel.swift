@@ -25,7 +25,8 @@ public enum TmuxLaunch {
     /// (a reconnect brings the session's tabs back).
     public static func entersControlMode(_ command: String?) -> Bool {
         guard let command else { return false }
-        let words = command.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        // Also inside a wrapper: `zsh -l -c 'tmux -CC …'`.
+        let words = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).map { $0.drop { $0 == "'" || $0 == "\"" } }
         guard let i = words.firstIndex(where: { $0 == "tmux" || $0.hasSuffix("/tmux") }) else { return false }
         return words[i...].contains("-CC")
     }

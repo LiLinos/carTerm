@@ -291,6 +291,13 @@ final class CenterViewController: NSViewController {
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
                  in group: TabGroup? = nil, atEnd: Bool = false) -> SessionViewController {
+        // A host that connects through tmux and is attached already: a new window of that
+        // session, not a second client showing the same windows (§15).
+        if remoteCommand == nil, editing == nil, startDirectory == nil, let c = tmuxSession(for: target),
+           let shown = c.allTabs.last {
+            c.newWindow(after: nil)
+            return shown
+        }
         let s = makeSession(target, remoteCommand: remoteCommand, title: title, editing: editing, readOnly: readOnly,
                             startDirectory: startDirectory)
         let g = group ?? focusedGroup ?? groups[0]
@@ -373,6 +380,11 @@ final class CenterViewController: NSViewController {
                              editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil) -> SessionViewController {
         let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title, editing: editing,
                                       readOnly: readOnly, startDirectory: startDirectory)
+        wire(s)
+        return s
+    }
+
+    private func wire(_ s: SessionViewController) {
         addChild(s)
         _ = s.view
         s.view.isHidden = true
@@ -396,12 +408,79 @@ final class CenterViewController: NSViewController {
         s.onEqualizeSplits = { [weak self] in self?.tree.equalize() }
         s.onFocused = { [weak self] in self?.sessionFocused(id) }
         s.onOpenPath = { [weak self] p, dir, bin, line in self?.onOpenPath?(p, dir, bin, line) }
-        return s
+        s.onTmuxSession = { [weak self] c in
+            c.center = self
+            self?.tmuxSessions.append(c)
+        }
     }
 
     func newTabForCurrentHost() {
+        // In a tmux session's tab: a new window of that session (§15).
+        if let t = active?.tmuxWindow { t.controller.newWindow(after: active); return }
         // Same host as the focused tab; a local tab (or no tab) opens a local shell.
         openTab(active?.target)
+    }
+
+    // MARK: tmux sessions (§15)
+
+    /// Attached tmux sessions whose windows are tabs here.
+    private(set) var tmuxSessions: [TmuxSessionController] = []
+    /// Their gateway tabs: alive, off the tab strip while the session's windows take their place.
+    private var buried: [SessionViewController] = []
+
+    func forget(_ c: TmuxSessionController) { tmuxSessions.removeAll { $0 === c } }
+
+    /// The attached session a plain new tab on `target` would attach to again, if any.
+    private func tmuxSession(for target: SSHTarget?) -> TmuxSessionController? {
+        guard let target, let cmd = AppContext.shared.settings.hostSettings(for: target.value).launchCommand,
+              TmuxLaunch.entersControlMode(cmd) else { return nil }
+        return tmuxSessions.first { $0.gateway.target == target && $0.gateway.launchCommand == cmd && $0.state == .attached }
+    }
+
+    /// Takes a gateway tab off the tab strip; returns where it was.
+    func bury(_ s: SessionViewController) -> (group: UUID, index: Int)? {
+        guard let g = group(containing: s.id), let i = g.sessions.firstIndex(where: { $0 === s }) else { return nil }
+        s.setActive(false)
+        g.remove(s)
+        buried.append(s)
+        return (g.id, i)
+    }
+
+    /// Puts a gateway tab back (its session is over, its shell is not).
+    func unbury(_ s: SessionViewController, at anchor: (group: UUID, index: Int)?) {
+        guard buried.contains(where: { $0 === s }) else { return }
+        buried.removeAll { $0 === s }
+        let g = anchor.flatMap { a in groups.first { $0.id == a.group } } ?? focusedGroup ?? groups[0]
+        g.insert(s, at: anchor?.index)
+        select(s.id)
+    }
+
+    /// Closes a gateway tab that is off the tab strip.
+    func disposeBuried(_ s: SessionViewController) {
+        guard buried.contains(where: { $0 === s }) else { return }
+        buried.removeAll { $0 === s }
+        s.closeSession()
+        s.removeFromParent()
+        refresh()
+        notifyActiveChanges()
+    }
+
+    /// A tab for a window of `c`'s session, in `group` at `index` (default: the focused group's end).
+    func addTmuxTab(_ c: TmuxSessionController, window: Int, name: String, group: UUID?, index: Int?) -> SessionViewController {
+        let s = SessionViewController(target: c.gateway.target, tmux: (c, window))
+        wire(s)
+        s.tmuxWindowName = name
+        let g = group.flatMap { id in groups.first { $0.id == id } } ?? focusedGroup ?? groups[0]
+        g.insert(s, at: index)
+        s.start()
+        return s
+    }
+
+    /// Tabs were added without selecting one.
+    func tabsChanged() {
+        showActiveTabs(focus: false)
+        refresh()
+        notifyActiveChanges()
     }
 
     /// Selects tab `id` in its group and focuses that group.
@@ -580,6 +659,8 @@ final class CenterViewController: NSViewController {
     /// User-initiated close of one tab: asks first if it is still running.
     func requestCloseTab(_ id: UUID? = nil) {
         guard let tid = id ?? active?.id, let s = sessions.first(where: { $0.id == tid }) else { return }
+        // A tmux window's tab: closing detaches from the session, which stays on the server.
+        if let t = s.tmuxWindow { t.controller.requestDetach(in: view.window); return }
         guard s.isRunning else { closeTab(tid); return }
         CloseConfirmation.ask(L("关闭“\(s.tabTitle)”？"), detail: L("该会话仍在运行，关闭后连接中的程序会被中断。"),
                               in: view.window) { [weak self] ok in
@@ -590,7 +671,8 @@ final class CenterViewController: NSViewController {
     /// ⌘W: the focused tab.
     func requestClosePane(_ id: UUID? = nil) { requestCloseTab(id) }
 
-    var runningCount: Int { sessions.filter(\.isRunning).count }
+    /// Tabs whose programs closing would interrupt (a tmux session's keep running on the server).
+    var runningCount: Int { sessions.filter { $0.isRunning && $0.tmuxWindow == nil }.count }
 
     func closeTab(_ id: UUID? = nil) {
         guard let tid = id ?? active?.id, let g = group(containing: tid),
@@ -609,7 +691,7 @@ final class CenterViewController: NSViewController {
     }
 
     func closeAll() {
-        for s in sessions { s.closeSession() }
+        for s in sessions + buried { s.closeSession() }
     }
 
     /// ⇧⌘[ / ⇧⌘] / ⌘1…9: within the focused group.
@@ -653,7 +735,8 @@ final class CenterViewController: NSViewController {
         for g in groups {
             g.bar.update(items: g.sessions.map { s in
                 let busy = s.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true
-                return .init(id: s.id, title: s.tabTitle, subtitle: s.summary ?? s.displayName, connected: s.isConnected,
+                let host = s.summary ?? s.displayName
+                return .init(id: s.id, title: s.tabTitle, subtitle: s.tmuxLabel.map { "\($0)  ·  \(host)" } ?? host, connected: s.isConnected,
                              color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
                              progress: s.progress ?? (busy ? .indeterminate : nil))
             }, selected: g.activeID)
@@ -662,6 +745,7 @@ final class CenterViewController: NSViewController {
         applyTitleInset()
         if let a = active {
             var left = a.isLocal ? L("本机  ·  \(a.stateText)") : "\(a.displayName)  ·  \(a.summary ?? "")  ·  \(a.stateText)"
+            if let t = a.tmuxLabel { left += "  ·  \(t)" }
             if let last = a.lastCommand {
                 let code = last.exitCode.map { $0 == 0 ? L("成功") : L("退出 \($0)") } ?? L("结束")
                 left += L("  ·  上一条命令：\(code)，\(Self.duration(last.seconds))")

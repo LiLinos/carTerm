@@ -15,6 +15,17 @@ enum SessionSettingsSheet {
         let lang = NSTextField(string: s.remoteLang ?? "")
         lang.placeholderString = L("留空则不发送")
         for f in [command, lang] { f.widthAnchor.constraint(equalToConstant: 320).isActive = true }
+        // tmux integration (§15): the session's windows become tabs; replaces the command.
+        let tmux = NSButton(checkboxWithTitle: L("用 tmux 集成接入，会话名："), target: nil, action: nil)
+        tmux.state = s.tmuxSession == nil ? .off : .on
+        let tmuxName = NSTextField(string: s.tmuxSession ?? "main")
+        tmuxName.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        let sync = ControlAction { command.isEnabled = tmux.state == .off; tmuxName.isEnabled = tmux.state == .on }
+        tmux.target = sync
+        tmux.action = #selector(ControlAction.run)
+        sync.run()
+        let tmuxRow = NSStackView(views: [tmux, tmuxName])
+        tmuxRow.spacing = 4
 
         let note = NSTextField(wrappingLabelWithString:
             L("设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。"))
@@ -24,6 +35,7 @@ enum SessionSettingsSheet {
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: L("自动执行命令：")), command],
+            [NSGridCell.emptyContentView, tmuxRow],
             [NSTextField(labelWithString: L("远端 LANG：")), lang],
         ])
         grid.column(at: 0).xPlacement = .trailing
@@ -31,7 +43,7 @@ enum SessionSettingsSheet {
         let stack = NSStackView(views: [grid, note])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.frame = NSRect(x: 0, y: 0, width: 440, height: 110)
+        stack.frame = NSRect(x: 0, y: 0, width: 440, height: 140)
 
         let alert = NSAlert()
         alert.messageText = L("会话设置：\(alias)")
@@ -42,12 +54,23 @@ enum SessionSettingsSheet {
             guard resp == .alertFirstButtonReturn else { return }
             let cmd = command.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let l = lang.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let session = tmuxName.stringValue.trimmingCharacters(in: .whitespaces)
+            _ = sync
+            s.tmuxSession = tmux.state == .on && TmuxCommand.isValidSessionName(session) ? session : nil
             s.remoteCommand = cmd.isEmpty ? nil : cmd
             s.remoteLang = l.isEmpty ? nil : l
             store.setHostSettings(s, for: alias)
             onSave()
         }
     }
+}
+
+/// A control's action as a closure (the control does not retain its target: keep this alive).
+@MainActor
+final class ControlAction: NSObject {
+    private let block: () -> Void
+    init(_ block: @escaping () -> Void) { self.block = block }
+    @objc func run() { block() }
 }
 
 /// carTerm ▸ 设置…: font, size, theme, Option key, tab behaviour. Applied live.
