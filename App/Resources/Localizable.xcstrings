@@ -2007,6 +2007,22 @@
         }
       }
     },
+    "会话设置是每台主机各自的（连接后自动执行的命令、tmux 集成、远端 LANG）。在会话列表里选中一台主机，或者切到连着主机的标签页，再点这个按钮。本机没有会话设置。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session settings belong to one host (the command run after connecting, tmux integration, the remote LANG). Select a host in the session list, or switch to a tab connected to one, then click this button again. This Mac has no session settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话设置是每台主机各自的（连接后自动执行的命令、tmux 集成、远端 LANG）。在会话列表里选中一台主机，或者切到连着主机的标签页，再点这个按钮。本机没有会话设置。"
+          }
+        }
+      }
+    },
     "会话设置：%@" : {
       "localizations" : {
         "en" : {
@@ -2425,6 +2441,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允许本地终端中的程序通过 carTerm 操作远程主机"
+          }
+        }
+      }
+    },
+    "先选一台主机" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a Host First"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先选一台主机"
           }
         }
       }
@@ -4171,6 +4203,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "失败：%@"
+          }
+        }
+      }
+    },
+    "好" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好"
           }
         }
       }

@@ -127,6 +127,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         sessions.onConnect = { [weak self] t in self?.center.openTab(t) }
         sessions.onOpenLocal = { [weak self] in self?.openLocal() }
         sessions.onEditSettings = { [weak self] alias in self?.editSettings(alias: alias) }
+        sessions.currentHost = { [weak self] in self?.center.active?.target?.value }
         // The files panel follows one pane per tab (top-left by default, §13 标签页分屏);
         // status bar, load and forwards follow the focused pane.
         center.onFollowedChanged = { [weak self] p in self?.followedChanged(to: p) }

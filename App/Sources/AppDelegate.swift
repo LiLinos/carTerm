@@ -121,6 +121,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestHorizontalScroll() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "sessionGear" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSessionGear() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "palette" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPalette() } }

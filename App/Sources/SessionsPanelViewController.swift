@@ -12,6 +12,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     /// Row id of the pinned "本机" entry.
     static let localRow = "\u{0}local"
     var onEditSettings: ((String) -> Void)?
+    /// The host of the tab in front (nil: this Mac, or no tab): what the header's settings
+    /// button means when no host is selected in the list.
+    var currentHost: (() -> String?)?
 
     private let filter = NSSearchField()
     private let table = KeyTableView()
@@ -343,7 +346,20 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         }
     }
     @objc private func menuConnect() { if let a = selectedAlias { connect(a) } }
-    @objc private func menuSettings() { if let a = selectedAlias, a != Self.localRow { onEditSettings?(a) } }
+    /// 会话设置…, from a row's menu or the header's gear. The gear used to do nothing unless a
+    /// host was selected in the list (the author: it would not open): without a selection it
+    /// now means the host of the tab in front, and says so when there is no host at all.
+    @objc private func menuSettings() {
+        let fromMenu = table.clickedRow >= 0
+        if let a = selectedAlias, a != Self.localRow { onEditSettings?(a); return }
+        if !fromMenu, let a = currentHost?() { onEditSettings?(a); return }
+        guard !fromMenu, let w = view.window else { return }
+        let a = NSAlert()
+        a.messageText = L("先选一台主机")
+        a.informativeText = L("会话设置是每台主机各自的（连接后自动执行的命令、tmux 集成、远端 LANG）。在会话列表里选中一台主机，或者切到连着主机的标签页，再点这个按钮。本机没有会话设置。")
+        a.addButton(withTitle: L("好"))
+        a.beginSheetModal(for: w)
+    }
     /// Sets the clicked host's colour tag (representedObject nil = none).
     @objc private func menuColor(_ sender: NSMenuItem) {
         guard let a = selectedAlias, a != Self.localRow else { return }

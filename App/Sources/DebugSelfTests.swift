@@ -3680,4 +3680,45 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest sessionGear -demo YES -demoHome <dir>`: the gear at the top of the sessions
+    /// panel. With nothing selected and a local tab in front it explains; with a host selected
+    /// it opens that host's settings; with nothing selected it means the front tab's host.
+    func selfTestSessionGear() async {
+        func log(_ s: String) { appLog.info("SELFTEST sessionGear: \(s, privacy: .public)") }
+        guard let w = window else { NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        let sp = sessionsForTests
+        func press() async -> String {
+            NSApp.sendAction(Selector(("menuSettings")), to: sp, from: nil)
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let sheet = w.attachedSheet else { return "nothing opened" }
+            let texts = sheet.contentView.map { v -> [String] in
+                var out: [String] = []
+                func walk(_ v: NSView) { if let t = v as? NSTextField, !t.stringValue.isEmpty, !t.isEditable { out.append(t.stringValue) }; v.subviews.forEach(walk) }
+                walk(v); return out
+            } ?? []
+            w.endSheet(sheet)
+            try? await Task.sleep(for: .milliseconds(400))
+            return "sheet: \(texts.first ?? "?")"
+        }
+        sp.tableForTests.deselectAll(nil)
+        log("local tab in front, nothing selected: \(await press())")
+        if let i = sp.shownForTests.firstIndex(where: { AppContext.shared.target(for: $0) != nil && !$0.hasPrefix("docker:") }) {
+            sp.tableForTests.selectRowIndexes([i], byExtendingSelection: false)
+            log("host \(sp.shownForTests[i]) selected: \(await press())")
+        } else {
+            log("no host in the list")
+        }
+        sp.tableForTests.selectRowIndexes([0], byExtendingSelection: false)
+        log("本机 selected, local tab in front: \(await press())")
+        sp.tableForTests.deselectAll(nil)
+        let real = sp.currentHost
+        sp.currentHost = { "demo-front-host" }
+        log("nothing selected, a host's tab in front: \(await press())")
+        sp.currentHost = real
+        NSApp.terminate(nil)
+    }
+}
+
 #endif
