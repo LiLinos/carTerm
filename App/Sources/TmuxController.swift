@@ -110,13 +110,13 @@ final class TmuxSessionController {
             tabs[w]?.tmuxWindowName = name
         case .activePaneChanged(let w, let p):
             windows[w]?.pane = p
-            if let tab = tabs[w], tab.tmuxPane != p { bind(tab, pane: p); applyLayout(w) }
+            tabs[w]?.tmuxSetActive(p)
         case .paused(let p):
             // What was written while paused is not sent later [S4]: continue, then rebuild.
             link.channel.send("refresh-client -A '%\(p):continue'")
             restore(p)
         case .subscription(Self.subscription, let pane?, let value):
-            guard let tab = tabs.values.first(where: { $0.tmuxPane == pane }) else { return }
+            guard let tab = paneSession(pane) else { return }
             let parts = value.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
             tab.tmuxReport(path: String(parts.first ?? ""), command: parts.count > 1 ? String(parts[1]) : nil)
         case .sessionChanged(_, let name), .sessionRenamed(let name):
@@ -175,7 +175,7 @@ final class TmuxSessionController {
         guard state == .attached, let center else { return }
         let ids = Set(list.map(\.id))
         for (id, tab) in tabs where !ids.contains(id) {
-            if let p = tab.tmuxPane { link.router.set(nil, for: p) }
+            forgetPanes(of: tab)
             tabs[id] = nil
             windows[id] = nil
             wanted[id] = nil
@@ -189,8 +189,10 @@ final class TmuxSessionController {
             windows[w.id] = w
             if let tab = tabs[w.id] {
                 tab.tmuxWindowName = w.name
-                if rebind || tab.tmuxPane != w.pane { bind(tab, pane: w.pane) }
-                if rebind { tab.tmuxResumed() }
+                if rebind {
+                    for c in tab.tmuxPanes.values { bind(c) }
+                    tab.tmuxResumed()
+                }
             } else {
                 // Where it goes: after the session's last tab, or where the gateway was.
                 var place: (group: UUID?, index: Int?) = (anchor?.group, anchor.map { $0.index + created.count })
@@ -205,7 +207,6 @@ final class TmuxSessionController {
                 let tab = center.addTmuxTab(self, window: w.id, name: w.name, group: place.group, index: place.index)
                 tabs[w.id] = tab
                 created.append(tab)
-                bind(tab, pane: w.pane)
             }
             applyLayout(w.id)
         }
@@ -222,12 +223,23 @@ final class TmuxSessionController {
         log("windows: \(list.map { "@\($0.id) %\($0.pane) \($0.name)" }.joined(separator: ", "))")
     }
 
-    /// Shows `pane` in the tab: a stream on the current channel, shut until the pane has
+    /// The session of a pane shown in one of the tabs.
+    private func paneSession(_ pane: Int) -> SessionViewController? {
+        for t in tabs.values { if let c = t.tmuxPanes[pane] { return c } }
+        return nil
+    }
+
+    private func forgetPanes(of tab: SessionViewController) {
+        for p in tab.tmuxPanes.keys {
+            link.router.set(nil, for: p)
+            awaitingGrid.remove(p)
+        }
+    }
+
+    /// Connects a pane's session to the current channel: a stream, shut until the pane has
     /// been rebuilt from tmux's copy.
-    private func bind(_ tab: SessionViewController, pane: Int) {
-        if let old = tab.tmuxPane, old != pane { link.router.set(nil, for: old) }
-        tab.tmuxPane = pane
-        guard let feed = tab.tmuxFeed else { return }
+    private func bind(_ c: SessionViewController) {
+        guard let pane = c.tmuxPaneOf?.pane, let feed = c.tmuxFeed else { return }
         #if DEBUG
         let trace = UserDefaults.standard.bool(forKey: "selfTestTmuxTrace")
         link.router.set(TmuxPaneStream(policy: policy) { d in
@@ -237,10 +249,10 @@ final class TmuxSessionController {
         #else
         link.router.set(TmuxPaneStream(policy: policy) { feed.write($0) }, for: pane)
         #endif
-        tab.tmuxInput.set(channel: link.channel, pane: pane)
+        c.tmuxInput.set(channel: link.channel, pane: pane)
         // The rebuilt screen is as tall as the pane: fed to a terminal with fewer rows, its
-        // top would scroll away. A new tab's terminal has not been laid out yet.
-        if tab.tmuxGridMatches { restore(pane); return }
+        // top would scroll away. A new pane's terminal has not been laid out yet.
+        if c.tmuxGridMatches { restore(pane); return }
         awaitingGrid.insert(pane)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, self.awaitingGrid.remove(pane) != nil else { return }
@@ -249,8 +261,8 @@ final class TmuxSessionController {
     }
 
     /// `tab`'s terminal now has exactly its pane's grid.
-    func tabGridSettled(_ tab: SessionViewController) {
-        guard let p = tab.tmuxPane, awaitingGrid.remove(p) != nil else { return }
+    func tabGridSettled(_ pane: SessionViewController) {
+        guard let p = pane.tmuxPaneOf?.pane, awaitingGrid.remove(p) != nil else { return }
         restore(p)
     }
 
@@ -275,16 +287,20 @@ final class TmuxSessionController {
         }
     }
 
+    /// Gives the window's tab tmux's layout: panes come and go with it.
     private func applyLayout(_ window: Int) {
         guard let w = windows[window], let tab = tabs[window], let layout = TmuxLayout.parse(w.layout) else { return }
-        let panes = layout.panes
-        guard let p = panes.first(where: { $0.id == tab.tmuxPane }) else { return }
-        tab.tmuxSetPaneSize(cols: p.frame.width, rows: p.frame.height, panes: panes.count)
+        let change = tab.tmuxSetLayout(layout, active: w.pane)
+        for p in change.removed {
+            link.router.set(nil, for: p)
+            awaitingGrid.remove(p)
+        }
+        for c in change.added { bind(c) }
     }
 
     // MARK: Size (§15.4)
 
-    /// The grid `tab` could hold now, or nil while it is not on screen.
+    /// The window `tab` could hold now, split as it is, or nil while it is not on screen.
     func tabGrid(_ tab: SessionViewController, _ grid: (cols: Int, rows: Int)?) {
         guard let (id, _) = tabs.first(where: { $0.value === tab }) else { return }
         if let grid { wanted[id] = grid } else { wanted[id] = nil }
@@ -324,7 +340,7 @@ final class TmuxSessionController {
             return
         }
         log("window @\(id) put away")
-        if let p = tab.tmuxPane { link.router.set(nil, for: p); awaitingGrid.remove(p) }
+        forgetPanes(of: tab)
         tabs[id] = nil
         wanted[id] = nil
         hidden.insert(id)
@@ -357,6 +373,60 @@ final class TmuxSessionController {
         a.addButton(withTitle: L("取消"))
         let done: (NSApplication.ModalResponse) -> Void = { [weak self] r in
             if r == .alertFirstButtonReturn { self?.link.channel.send("kill-window -t @\(w)") }
+        }
+        if let window { a.beginSheetModal(for: window, completionHandler: done) } else { done(a.runModal()) }
+    }
+
+    // MARK: Panes (§15.10)
+
+    func selectPane(_ pane: Int) {
+        guard state == .attached else { return }
+        link.channel.send("select-pane -t %\(pane)")
+    }
+
+    /// ⌘D / ⇧⌘D: a new pane beside `pane` (default: the tab's active one).
+    func splitPane(_ pane: Int?, _ d: SplitDirection) {
+        guard state == .attached, let pane else { NSSound.beep(); return }
+        let how: String
+        switch d {
+        case .right: how = "-h"
+        case .down: how = "-v"
+        case .left: how = "-h -b"
+        case .up: how = "-v -b"
+        }
+        link.channel.send("split-window \(how) -t %\(pane)")
+    }
+
+    /// Moves `pane`'s border by `cells` in a direction (negative: the other way).
+    func resizePane(_ pane: Int, _ d: SplitDirection, _ cells: Int) {
+        guard state == .attached, cells != 0 else { return }
+        let flag: String
+        switch d {
+        case .right: flag = cells > 0 ? "-R" : "-L"
+        case .left: flag = cells > 0 ? "-L" : "-R"
+        case .down: flag = cells > 0 ? "-D" : "-U"
+        case .up: flag = cells > 0 ? "-U" : "-D"
+        }
+        link.channel.send("resize-pane -t %\(pane) \(flag) \(abs(cells))")
+    }
+
+    /// Spreads the window's panes evenly.
+    func equalize(window: Int) {
+        guard state == .attached else { return }
+        link.channel.send("select-layout -E -t @\(window)")
+    }
+
+    /// Ends the tab's active pane for good, with what runs in it.
+    func requestKillPane(of tab: SessionViewController, in window: NSWindow?) {
+        guard state == .attached, let p = tab.tmuxPane else { NSSound.beep(); return }
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = L("结束这个 tmux 窗格？")
+        a.informativeText = L("窗格里运行的程序会被终止，无法恢复。")
+        a.addButton(withTitle: L("结束窗格")).hasDestructiveAction = true
+        a.addButton(withTitle: L("取消"))
+        let done: (NSApplication.ModalResponse) -> Void = { [weak self] r in
+            if r == .alertFirstButtonReturn { self?.link.channel.send("kill-pane -t %\(p)") }
         }
         if let window { a.beginSheetModal(for: window, completionHandler: done) } else { done(a.runModal()) }
     }
@@ -439,8 +509,9 @@ final class TmuxSessionController {
     private func markLost(_ message: String) {
         state = .lost
         link.router.removeAll()
+        awaitingGrid = []
         for t in tabs.values {
-            t.tmuxInput.set(channel: nil, pane: nil)
+            for c in t.tmuxPanes.values { c.tmuxInput.set(channel: nil, pane: nil) }
             t.tmuxLost(message: message, canReconnect: true)
         }
     }

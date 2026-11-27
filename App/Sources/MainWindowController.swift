@@ -763,6 +763,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func tmuxShowHidden(_ sender: Any?) { center.active?.tmuxWindow?.controller.showHidden() }
 
+    @objc func tmuxKillPane(_ sender: Any?) {
+        guard let a = center.active else { return }
+        a.tmuxWindow?.controller.requestKillPane(of: a, in: window)
+    }
+
     @objc func tmuxKillWindow(_ sender: Any?) {
         guard let a = center.active else { return }
         a.tmuxWindow?.controller.requestKillWindow(of: a, in: window)
@@ -815,15 +820,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil
-        case #selector(tmuxDetach(_:)), #selector(tmuxKillWindow(_:)): return center.active?.tmuxWindow != nil
+        case #selector(tmuxDetach(_:)), #selector(tmuxKillWindow(_:)), #selector(tmuxKillPane(_:)): return center.active?.tmuxWindow != nil
         case #selector(tmuxShowHidden(_:)):
             let n = center.active?.tmuxWindow?.controller.hiddenCount ?? 0
             item.title = n > 0 ? L("显示收起的 tmux 窗口（\(n)）") : L("显示收起的 tmux 窗口")
             return n > 0
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return (center.focusedGroup?.sessions.count ?? 0) > 1
         case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
-        case #selector(previousPane(_:)), #selector(nextPane(_:)), #selector(equalizePanes(_:)):
-            return center.isSplit
+        case #selector(previousPane(_:)), #selector(nextPane(_:)): return center.isSplit
+        case #selector(equalizePanes(_:)): return center.isSplit || (center.active?.tmuxPanes.count ?? 0) > 1
         case #selector(toggleHiddenFiles(_:)):
             item.state = files.showHidden ? .on : .off
             return true

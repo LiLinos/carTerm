@@ -103,3 +103,151 @@ public indirect enum TmuxLayout: Equatable, Sendable {
         return String(repeating: "0", count: 4 - hex.count) + hex
     }
 }
+
+/// What a pane's view needs on screen (technical-design.md §15.10), in points.
+public struct TmuxPaneMetrics: Equatable, Sendable {
+    public var cellWidth: Double
+    public var cellHeight: Double
+    /// Beyond its cells: the view's insets and the terminal's padding.
+    public var chromeWidth: Double
+    public var chromeHeight: Double
+    /// Thickness of the line between neighbouring panes.
+    public var divider: Double
+
+    public init(cellWidth: Double, cellHeight: Double, chromeWidth: Double, chromeHeight: Double, divider: Double = 1) {
+        self.cellWidth = cellWidth; self.cellHeight = cellHeight
+        self.chromeWidth = chromeWidth; self.chromeHeight = chromeHeight
+        self.divider = divider
+    }
+}
+
+public enum TmuxDirection: Sendable, Equatable { case left, right, up, down }
+
+extension TmuxLayout {
+    public struct Frame: Equatable, Sendable {
+        public var x, y, width, height: Double
+        public init(x: Double, y: Double, width: Double, height: Double) {
+            self.x = x; self.y = y; self.width = width; self.height = height
+        }
+    }
+
+    /// The line between two neighbours. `pane` is the one before it that touches it: growing
+    /// or shrinking that pane moves the line.
+    public struct Divider: Equatable, Sendable {
+        public var frame: Frame
+        /// A vertical line, between panes side by side.
+        public var vertical: Bool
+        public var pane: Int
+    }
+
+    public struct Placement: Equatable, Sendable {
+        public var panes: [Int: Frame] = [:]
+        public var dividers: [Divider] = []
+    }
+
+    /// Pixel size = cells × cell + this, along each axis: panes add their chrome; a line
+    /// between neighbours replaces the cell tmux leaves there.
+    private func extra(_ m: TmuxPaneMetrics) -> (w: Double, h: Double) {
+        switch self {
+        case .pane:
+            return (m.chromeWidth, m.chromeHeight)
+        case .row(_, let c):
+            let k = c.map { $0.extra(m) }
+            return (k.reduce(0) { $0 + $1.w } + Double(c.count - 1) * (m.divider - m.cellWidth), k.map(\.h).max() ?? 0)
+        case .column(_, let c):
+            let k = c.map { $0.extra(m) }
+            return (k.map(\.w).max() ?? 0, k.reduce(0) { $0 + $1.h } + Double(c.count - 1) * (m.divider - m.cellHeight))
+        }
+    }
+
+    /// The points this layout needs at its own size.
+    public func size(_ m: TmuxPaneMetrics) -> (width: Double, height: Double) {
+        let k = extra(m)
+        return (Double(frame.width) * m.cellWidth + k.w, Double(frame.height) * m.cellHeight + k.h)
+    }
+
+    /// The largest window (columns, rows) that, split like this one, fits `width` x `height`.
+    public func windowSize(fittingWidth width: Double, height: Double, _ m: TmuxPaneMetrics) -> (cols: Int, rows: Int) {
+        let k = extra(m)
+        return (max(2, Int(((width - k.w) / m.cellWidth).rounded(.down))), max(2, Int(((height - k.h) / m.cellHeight).rounded(.down))))
+    }
+
+    /// Where every pane and dividing line goes inside `width` x `height`, from the top left
+    /// (y grows downward). Each pane gets exactly the points its cells need; a pane at the
+    /// right or bottom edge takes up to (just under) a cell of leftover space, so the
+    /// terminal's grid stays what tmux says.
+    public func place(width: Double, height: Double, _ m: TmuxPaneMetrics) -> Placement {
+        var p = Placement()
+        place(x: 0, y: 0, width: width, height: height, m, into: &p)
+        return p
+    }
+
+    private static func fit(_ exact: Double, in available: Double, cell: Double) -> Double {
+        let spare = available - exact
+        return spare >= 0 && spare < cell - 1 ? available : exact
+    }
+
+    private func place(x: Double, y: Double, width: Double, height: Double, _ m: TmuxPaneMetrics, into p: inout Placement) {
+        let exact = size(m)
+        let w = Self.fit(exact.width, in: width, cell: m.cellWidth), h = Self.fit(exact.height, in: height, cell: m.cellHeight)
+        switch self {
+        case .pane(let id, _):
+            p.panes[id] = Frame(x: x, y: y, width: w, height: h)
+        case .row(_, let children):
+            var cx = x
+            for (i, c) in children.enumerated() {
+                let last = i == children.count - 1
+                let cw = last ? w - (cx - x) : c.size(m).width
+                c.place(x: cx, y: y, width: cw, height: h, m, into: &p)
+                cx += cw
+                if !last {
+                    p.dividers.append(Divider(frame: Frame(x: cx, y: y, width: m.divider, height: h), vertical: true, pane: c.edgePane(.right)))
+                    cx += m.divider
+                }
+            }
+        case .column(_, let children):
+            var cy = y
+            for (i, c) in children.enumerated() {
+                let last = i == children.count - 1
+                let ch = last ? h - (cy - y) : c.size(m).height
+                c.place(x: x, y: cy, width: w, height: ch, m, into: &p)
+                cy += ch
+                if !last {
+                    p.dividers.append(Divider(frame: Frame(x: x, y: cy, width: w, height: m.divider), vertical: false, pane: c.edgePane(.down)))
+                    cy += m.divider
+                }
+            }
+        }
+    }
+
+    /// A pane of this subtree that touches its right (or bottom) edge.
+    private func edgePane(_ side: TmuxDirection) -> Int {
+        let f = frame
+        let all = panes
+        let hit = all.first { p in
+            side == .right ? p.frame.x + p.frame.width == f.x + f.width : p.frame.y + p.frame.height == f.y + f.height
+        }
+        return (hit ?? all[all.count - 1]).id
+    }
+
+    /// The pane next to `pane` in a direction: the one across the border that shares the most
+    /// of it, nil at the window's edge.
+    public func neighbour(of pane: Int, _ d: TmuxDirection) -> Int? {
+        let all = panes
+        guard let me = all.first(where: { $0.id == pane })?.frame else { return nil }
+        func overlap(_ a0: Int, _ a1: Int, _ b0: Int, _ b1: Int) -> Int { min(a1, b1) - max(a0, b0) }
+        var best: (id: Int, shared: Int)?
+        for p in all where p.id != pane {
+            let f = p.frame
+            let shared: Int
+            switch d {
+            case .right: shared = f.x == me.x + me.width + 1 ? overlap(me.y, me.y + me.height, f.y, f.y + f.height) : 0
+            case .left: shared = f.x + f.width + 1 == me.x ? overlap(me.y, me.y + me.height, f.y, f.y + f.height) : 0
+            case .down: shared = f.y == me.y + me.height + 1 ? overlap(me.x, me.x + me.width, f.x, f.x + f.width) : 0
+            case .up: shared = f.y + f.height + 1 == me.y ? overlap(me.x, me.x + me.width, f.x, f.x + f.width) : 0
+            }
+            if shared > 0, shared > (best?.shared ?? 0) { best = (p.id, shared) }
+        }
+        return best?.id
+    }
+}

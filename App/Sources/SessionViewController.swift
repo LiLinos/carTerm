@@ -108,20 +108,27 @@ final class SessionViewController: NSViewController {
 
     // MARK: tmux integration (technical-design.md §15)
 
-    /// Set for a tab that shows a window of an attached tmux session: its terminal has no
-    /// process, the session's gateway tab carries its bytes.
+    /// Set for a tab that shows a window of an attached tmux session. It has no terminal of
+    /// its own: every pane of the window is a child session inside it (§15.10).
     let tmuxWindow: (controller: TmuxSessionController, window: Int)?
-    /// The pane of that window shown here.
-    var tmuxPane: Int?
+    /// The window's active pane: the one the tab's title, directory and keyboard follow.
+    private(set) var tmuxPane: Int?
+    var tmuxWindowName: String? { didSet { if tmuxWindowName != oldValue { onChange?() } } }
+    private(set) var tmuxPanes: [Int: SessionViewController] = [:]
+    private(set) var tmuxLayout: TmuxLayout?
+    private let tmuxArea = TmuxPaneArea()
+    private var tmuxReported: (cols: Int, rows: Int)?
+    private var tmuxDimmed = false
+
+    /// Set for a pane of such a window: a terminal without a process, fed by the session's
+    /// gateway tab. Not a tab itself; `tmuxHost` is the tab it sits in.
+    let tmuxPaneOf: (controller: TmuxSessionController, pane: Int)?
+    weak var tmuxHost: SessionViewController?
     private(set) var tmuxFeed: TerminalFeed?
     let tmuxInput = TmuxInput()
-    var tmuxWindowName: String? { didSet { if tmuxWindowName != oldValue { onChange?() } } }
     private var tmuxPaneSize: (cols: Int, rows: Int)?
-    private var tmuxReported: (cols: Int, rows: Int)?
-    /// The terminal fills the tab, or is held at exactly the pane's size (§15.4).
-    private var tmuxFill: [NSLayoutConstraint] = []
-    private var tmuxExact: [NSLayoutConstraint] = []
-    private let tmuxNote = NSTextField(labelWithString: "")
+    /// Either role.
+    var isTmux: Bool { tmuxWindow != nil || tmuxPaneOf != nil }
     /// Watches this tab's own terminal for `tmux -CC`; the session it then becomes the gateway of.
     private var tmuxGateway: TmuxGateway?
     var tmuxSession: TmuxSessionController?
@@ -137,8 +144,10 @@ final class SessionViewController: NSViewController {
 
     init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil, editing: String? = nil,
          readOnly: Bool = false, startDirectory: String? = nil,
-         tmux: (controller: TmuxSessionController, window: Int)? = nil) {
+         tmux: (controller: TmuxSessionController, window: Int)? = nil,
+         tmuxPane: (controller: TmuxSessionController, pane: Int)? = nil) {
         self.tmuxWindow = tmux
+        self.tmuxPaneOf = tmuxPane
         self.target = target
         // Remote "here": a command that cds first; a local one starts the process there.
         self.remoteCommandOverride = remoteCommand
@@ -167,7 +176,8 @@ final class SessionViewController: NSViewController {
     /// Whether typing a shell command here reaches a shell: not in an editor tab, nor while a
     /// full-screen program (alternate screen: vim, htop, Claude Code) runs.
     var acceptsShellCommands: Bool {
-        isRunning && editingFile == nil && surface?.isAlternateScreen != true
+        if tmuxWindow != nil { return tmuxActive?.acceptsShellCommands ?? false }
+        return isRunning && editingFile == nil && surface?.isAlternateScreen != true
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -180,7 +190,7 @@ final class SessionViewController: NSViewController {
     var tmuxLabel: String? { tmuxWindow.map { L("tmux：\($0.controller.sessionName)") } }
 
     /// A live terminal whose ssh has not exited (closing it would cut the session).
-    var isRunning: Bool { surface != nil && ended == nil }
+    var isRunning: Bool { tmuxWindow != nil ? !tmuxPanes.isEmpty : surface != nil && ended == nil }
 
     var isConnected: Bool? {
         if ended != nil { return false }
@@ -257,28 +267,29 @@ final class SessionViewController: NSViewController {
         bar.onReconnect = { [weak self] in self?.reconnect() }
         bar.onClose = { [weak self] in self?.onCloseTab?() }
         if tmuxWindow != nil {
-            tmuxNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-            tmuxNote.textColor = .secondaryLabelColor
-            tmuxNote.isHidden = true
-            tmuxNote.translatesAutoresizingMaskIntoConstraints = false
-            v.addSubview(tmuxNote)
+            // The panes' views live here, placed by tmux's layout (§15.10).
+            tmuxArea.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(tmuxArea, positioned: .below, relativeTo: bar)
             NSLayoutConstraint.activate([
-                tmuxNote.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -10),
-                tmuxNote.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -6),
+                tmuxArea.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+                tmuxArea.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+                tmuxArea.topAnchor.constraint(equalTo: v.topAnchor),
+                tmuxArea.bottomAnchor.constraint(equalTo: v.bottomAnchor),
             ])
+            tmuxArea.onLayout = { [weak self] in self?.tmuxPlacePanes() }
+            tmuxArea.onDrag = { [weak self] pane, vertical, cells in
+                self?.tmuxWindow?.controller.resizePane(pane, vertical ? .right : .down, cells)
+            }
+            gutter.isHidden = true
         }
-    }
-
-    override func viewDidLayout() {
-        super.viewDidLayout()
-        layoutTmuxPane()
     }
 
     // MARK: Lifecycle
 
     func start() {
         _ = view
-        if tmuxWindow != nil { startTmuxPane(); return }
+        if tmuxWindow != nil { startTmuxWindow(); return }
+        if tmuxPaneOf != nil { startTmuxPane(); return }
         guard let target else { startTerminal(); return }
         let registry = AppContext.shared.registry!
         registry.tabOpened(target)
@@ -357,10 +368,13 @@ final class SessionViewController: NSViewController {
         view.addSubview(tv, positioned: .below, relativeTo: bar)
         let lead = tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4 + (gutterOn ? LineGutterView.width : 0))
         terminalLeading = lead
-        tmuxFill = [tv.trailingAnchor.constraint(equalTo: view.trailingAnchor), tv.bottomAnchor.constraint(equalTo: view.bottomAnchor)]
-        tmuxExact = [tv.widthAnchor.constraint(equalToConstant: 100), tv.heightAnchor.constraint(equalToConstant: 100)]
-        NSLayoutConstraint.activate([lead, tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2)] + tmuxFill)
-        if tmuxWindow == nil, editingFile == nil { watchForTmux(s) }
+        NSLayoutConstraint.activate([
+            lead,
+            tv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
+            tv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        if !isTmux, editingFile == nil { watchForTmux(s) }
         s.isHidden = view.isHidden
         // Overlays stay above the terminal.
         view.addSubview(dim, positioned: .above, relativeTo: tv)
@@ -383,12 +397,18 @@ final class SessionViewController: NSViewController {
 
     /// Ends the session for good (tab closing).
     func closeSession() {
+        for c in tmuxPanes.values {
+            c.closeSession()
+            c.view.removeFromSuperview()
+            c.removeFromParent()
+        }
+        tmuxPanes = [:]
         tearDownSurface()
         Self.tmuxClaims = Self.tmuxClaims.filter { $0.value != id }
         if let id = observerID { connection?.removeObserver(id) }
         observerID = nil
         // A tmux window's tab holds no connection of its own: the gateway tab counts.
-        if tmuxWindow != nil { connection = nil; return }
+        if isTmux { connection = nil; return }
         if connection != nil, let target, AppContext.shared.registry.tabClosed(target) == 0 {
             AppContext.shared.containerTabsClosed(target)
         }
@@ -419,23 +439,31 @@ final class SessionViewController: NSViewController {
         if active && needsAttention { needsAttention = false; onChange?() }
         view.isHidden = !active
         surface?.isHidden = !active
+        for c in tmuxPanes.values { c.setActive(active, focus: false) }
         if active && wantsFocus { focus() }
-        layoutTmuxPane()
+        if tmuxWindow != nil { tmuxPlacePanes() }
     }
 
     /// The program in this tab asked for the mouse (it takes horizontal swipes, §13).
-    var isMouseCaptured: Bool { surface?.isMouseCaptured ?? false }
+    var isMouseCaptured: Bool { (tmuxActive ?? self).surface?.isMouseCaptured ?? false }
 
     /// Shown beside the current tab while a swipe brings it in (§13), without the keyboard.
     func setSwipeVisible(_ on: Bool) {
         view.isHidden = !on
         surface?.isHidden = !on
+        for c in tmuxPanes.values { c.setSwipeVisible(on) }
     }
 
     enum FollowMark { case hidden, followed, other }
 
     /// Split decorations: dim when another pane has the focus; the folder mark.
     func setSplitState(dimmed: Bool, mark: FollowMark) {
+        if tmuxWindow != nil {
+            // The tab's panes: all dimmed with the tab, else all but the active one.
+            tmuxDimmed = dimmed
+            for (id, c) in tmuxPanes { c.setSplitState(dimmed: dimmed || (tmuxPanes.count > 1 && id != tmuxPane), mark: .hidden) }
+            return
+        }
         dim.layer?.backgroundColor = Palette.current.terminalBackground.withAlphaComponent(0.35).cgColor
         dim.isHidden = !dimmed
         followMark.isHidden = mark == .hidden
@@ -453,6 +481,8 @@ final class SessionViewController: NSViewController {
     func focus() {
         if !bar.isHidden {
             view.window?.makeFirstResponder(bar.reconnectButton)
+        } else if let a = tmuxActive {
+            a.focus()
         } else {
             surface?.focus()
         }
@@ -462,19 +492,22 @@ final class SessionViewController: NSViewController {
     /// session has ended.
     @discardableResult
     func typeInTerminal(_ text: String, pressReturn: Bool = true, focus: Bool = true) -> Bool {
+        if tmuxWindow != nil { return tmuxActive?.typeInTerminal(text, pressReturn: pressReturn, focus: focus) ?? false }
         guard let surface, ended == nil else { return false }
         surface.typeText(text, pressReturn: pressReturn)
         if focus { surface.focus() }
         return true
     }
 
-    func runBinding(_ action: String) { surface?.runBindingAction(action) }
+    func runBinding(_ action: String) { (tmuxActive ?? self).surface?.runBindingAction(action) }
 
     #if DEBUG
     var scrollTotalForTests: Int { scroll?.total ?? 0 }
-    var tmuxPaneSizeForTests: String { tmuxPaneSize.map { "\($0.cols)x\($0.rows)" } ?? "-" }
+    var tmuxPaneSizeForTests: String { (tmuxActive ?? self).tmuxPaneSize.map { "\($0.cols)x\($0.rows)" } ?? "-" }
+    var tmuxDividersForTests: [NSRect] { tmuxArea.dividerFramesForTests }
+    var tmuxDividerViewsForTests: [TmuxDividerView] { tmuxArea.dividersForTests }
     var barMessageForTests: String? { bar.isHidden ? nil : bar.message }
-    var surfaceForTests: TerminalSurface? { surface }
+    var surfaceForTests: TerminalSurface? { (tmuxActive ?? self).surface }
     var lastProbeForTests: String? { lastProbe }
     var sessionMarkerForTests: String { sessionMarker }
     #endif
@@ -496,7 +529,7 @@ final class SessionViewController: NSViewController {
 
     private func probe(follow: Bool) {
         // A tmux window's tab is told by tmux (tmuxReport).
-        guard editingFile == nil, tmuxWindow == nil else { return }
+        guard editingFile == nil, !isTmux else { return }
         if isLocal {
             // Local shell: the foreground process and its cwd straight from the process table.
             let dir = surface?.foregroundDirectory
@@ -542,6 +575,7 @@ final class SessionViewController: NSViewController {
     /// every 2 s (the process table costs nothing); a remote one once, to name what runs, and,
     /// without the shell's marks, again while a program runs, to see it end.
     func alertTick() {
+        if tmuxWindow != nil { for c in tmuxPanes.values { c.alertTick() }; return }
         guard AppContext.shared.settings.preferences.notifyLongCommands, isRunning, editingFile == nil else {
             awaySince = nil; return
         }
@@ -549,7 +583,7 @@ final class SessionViewController: NSViewController {
         let now = Date()
         if awaySince == nil { awaySince = now; lastAwaySample = nil }
         // tmux pushes the foreground program as it changes: nothing to sample.
-        if tmuxWindow != nil { if lastAwaySample == nil { lastAwaySample = now }; return }
+        if isTmux { if lastAwaySample == nil { lastAwaySample = now }; return }
         if let last = lastAwaySample {
             let interval: TimeInterval
             if isLocal { interval = 2 }
@@ -597,7 +631,7 @@ final class SessionViewController: NSViewController {
         let body = CommandWatch.message(program: program, exitCode: exitCode, seconds: seconds, exact: exact)
         appLog.info("command finished out of sight in \(self.displayName, privacy: .public): \(body, privacy: .public)")
         NotificationPresenter.shared.post(title: tabTitle == displayName ? displayName : "\(displayName) · \(tabTitle)",
-                                          body: body, session: id)
+                                          body: body, session: tmuxHost?.id ?? id)
     }
 
     // MARK: ⌘-click (§13 ⌘ 点击路径)
@@ -704,7 +738,7 @@ final class SessionViewController: NSViewController {
         case .desktopNotification(let title, let body):
             markAttention()
             if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
-                NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: id)
+                NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: tmuxHost?.id ?? id)
             }
         case .commandPaletteRequested:
             NSApp.sendAction(#selector(MainWindowController.showCommandPalette(_:)), to: nil, from: self)
@@ -782,8 +816,9 @@ final class SessionViewController: NSViewController {
         onTmuxSession?(c)
     }
 
-    /// A tmux window's tab: a terminal without a process, on the gateway's connection.
-    private func startTmuxPane() {
+    /// A tmux window's tab: no terminal of its own, on the gateway's connection. Its panes
+    /// arrive with the layout (`tmuxSetLayout`).
+    private func startTmuxWindow() {
         if let target {
             let registry = AppContext.shared.registry!
             let conn = registry.connection(for: target)
@@ -798,6 +833,11 @@ final class SessionViewController: NSViewController {
                 self?.onChange?()
             }
         }
+        onChange?()
+    }
+
+    /// A pane: a terminal without a process.
+    private func startTmuxPane() {
         let input = tmuxInput
         let me = WeakTab(self)
         let resized: @Sendable (Int, Int) -> Void = { _, _ in
@@ -809,15 +849,157 @@ final class SessionViewController: NSViewController {
         }
         tmuxFeed = feed
         attach(s)
+    }
+
+    // MARK: A tmux window's tab and its panes (§15.10)
+
+    /// The pane the keyboard and the tab's title follow.
+    var tmuxActive: SessionViewController? { tmuxPane.flatMap { tmuxPanes[$0] } ?? tmuxPanes.values.first }
+
+    /// tmux's layout for the window: panes that appeared get a child session (returned, for
+    /// the session to connect), panes that are gone lose theirs (their ids returned).
+    func tmuxSetLayout(_ layout: TmuxLayout, active: Int) -> (added: [SessionViewController], removed: [Int]) {
+        guard let t = tmuxWindow else { return ([], []) }
+        tmuxLayout = layout
+        let now = layout.panes
+        var removed: [Int] = []
+        for (id, c) in tmuxPanes where !now.contains(where: { $0.id == id }) {
+            c.closeSession()
+            c.view.removeFromSuperview()
+            c.removeFromParent()
+            tmuxPanes[id] = nil
+            removed.append(id)
+        }
+        var added: [SessionViewController] = []
+        for p in now {
+            let c: SessionViewController
+            if let old = tmuxPanes[p.id] { c = old } else {
+                c = SessionViewController(target: target, tmuxPane: (t.controller, p.id))
+                c.tmuxHost = self
+                addChild(c)
+                tmuxWire(c, pane: p.id)
+                // Placed by frame (tmuxPlacePanes), below the dividing lines.
+                c.view.translatesAutoresizingMaskIntoConstraints = true
+                c.view.autoresizingMask = []
+                tmuxArea.addSubview(c.view, positioned: .below, relativeTo: nil)
+                c.start()
+                c.setActive(!view.isHidden, focus: false)
+                tmuxPanes[p.id] = c
+                added.append(c)
+            }
+            c.tmuxPaneSize = (p.frame.width, p.frame.height)
+        }
+        tmuxSetActive(active)
+        tmuxArea.needsLayout = true
+        tmuxPlacePanes()
+        for c in tmuxPanes.values { c.tmuxGridChanged() }
+        return (added, removed)
+    }
+
+    private func tmuxWire(_ c: SessionViewController, pane: Int) {
+        guard let t = tmuxWindow else { return }
+        let controller = t.controller, window = t.window
+        c.onChange = { [weak self] in self?.tmuxMirror() }
+        c.onPwdChanged = { [weak self] p in
+            guard let self, self.tmuxPane == pane else { return }
+            self.pwd = p
+            self.onPwdChanged?(p)
+        }
+        c.onWork = { [weak self] w in self?.onWork?(w) }
+        c.onCloseTab = { [weak self] in self?.onCloseTab?() }
+        c.onNewTab = { [weak self] in self?.onNewTab?() }
+        c.onNewWindow = { [weak self] in self?.onNewWindow?() }
+        c.onGotoTab = { [weak self] target in self?.onGotoTab?(target) }
+        c.onOpenPath = { [weak self] path, dir, bin, line in self?.onOpenPath?(path, dir, bin, line) }
+        c.onSplit = { [weak controller] d in controller?.splitPane(pane, d) }
+        c.onGotoSplit = { [weak self] target in self?.onGotoSplit?(target) }
+        c.onResizeSplit = { [weak controller] d, n in controller?.resizePane(pane, d, n) }
+        c.onEqualizeSplits = { [weak controller] in controller?.equalize(window: window) }
+        c.onFocused = { [weak self] in self?.tmuxPaneFocused(pane) }
+    }
+
+    /// tmux's active pane of the window changed (here or elsewhere).
+    func tmuxSetActive(_ pane: Int) {
+        guard tmuxPanes[pane] != nil else { return }
+        let changed = tmuxPane != pane
+        tmuxPane = pane
+        setSplitState(dimmed: tmuxDimmed, mark: .hidden)
+        guard changed else { return }
+        let old = pwd
+        tmuxMirror()
+        if let p = pwd, p != old { onPwdChanged?(p) }
+        // The keyboard follows if it is in this tab.
+        if !view.isHidden, let w = view.window, let r = w.firstResponder as? NSView, r.isDescendant(of: view), bar.isHidden {
+            tmuxActive?.focus()
+        }
+    }
+
+    /// A pane's terminal took the keyboard: it becomes the window's active pane.
+    private func tmuxPaneFocused(_ pane: Int) {
+        if tmuxPane != pane {
+            tmuxWindow?.controller.selectPane(pane)
+            tmuxSetActive(pane)
+        }
+        onFocused?()
+    }
+
+    /// The tab shows what its active pane shows.
+    private func tmuxMirror() {
+        if let a = tmuxActive {
+            terminalTitle = a.terminalTitle
+            lastCommand = a.lastCommand
+            progress = a.progress
+            if let p = a.pwd { pwd = p }
+        }
+        needsAttention = tmuxPanes.values.contains { $0.needsAttention }
         onChange?()
     }
 
-    /// tmux says how big the pane shown here is, and how many panes its window has.
-    func tmuxSetPaneSize(cols: Int, rows: Int, panes: Int) {
+    /// ⌥⌘arrows inside the tab: the pane in that direction, if there is one.
+    func tmuxGoto(_ d: TmuxDirection) -> Bool {
+        guard let layout = tmuxLayout, let p = tmuxPane, let next = layout.neighbour(of: p, d) else { return false }
+        tmuxWindow?.controller.selectPane(next)
+        tmuxSetActive(next)
+        tmuxPanes[next]?.focus()
+        return true
+    }
+
+    /// What a pane's view needs around its cells, from one of the panes' terminals.
+    private var tmuxMetrics: TmuxPaneMetrics? {
+        guard let c = tmuxPanes.values.first, let s = c.surface,
+              let one = s.viewSize(cols: 1, rows: 1), let two = s.viewSize(cols: 2, rows: 2) else { return nil }
+        let cw = two.width - one.width, ch = two.height - one.height
+        guard cw > 1, ch > 1 else { return nil }
+        // The pane's view insets its terminal: by the gutter and 4 pt on the left, 2 pt on top.
+        return TmuxPaneMetrics(cellWidth: cw, cellHeight: ch, chromeWidth: one.width - cw + (c.terminalLeading?.constant ?? 4),
+                               chromeHeight: one.height - ch + 2, divider: 1)
+    }
+
+    /// Places the panes by tmux's layout, and tells the session how big a window split like
+    /// this one could be here (§15.10).
+    private func tmuxPlacePanes() {
+        guard let t = tmuxWindow, let layout = tmuxLayout, let m = tmuxMetrics else { return }
+        let size = tmuxArea.bounds.size
+        var want: (cols: Int, rows: Int)?
+        if !view.isHidden, view.window != nil, size.width > 60, size.height > 60 {
+            want = layout.windowSize(fittingWidth: size.width, height: size.height, m)
+        }
+        if want?.cols != tmuxReported?.cols || want?.rows != tmuxReported?.rows {
+            tmuxReported = want
+            t.controller.tabGrid(self, want)
+        }
+        let placed = layout.place(width: size.width, height: size.height, m)
+        for (id, f) in placed.panes {
+            guard let v = tmuxPanes[id]?.view else { continue }
+            let frame = NSRect(x: f.x, y: f.y, width: f.width, height: f.height)
+            if v.frame != frame { v.frame = frame }
+        }
+        tmuxArea.setDividers(placed.dividers, cell: NSSize(width: m.cellWidth, height: m.cellHeight))
+    }
+
+    /// tmux says how big this pane is.
+    func tmuxSetPaneSize(cols: Int, rows: Int) {
         tmuxPaneSize = (cols, rows)
-        tmuxNote.stringValue = panes > 1 ? L("这个 tmux 窗口有 \(panes) 个窗格，目前只显示当前窗格") : ""
-        tmuxNote.isHidden = panes <= 1
-        layoutTmuxPane()
         tmuxGridChanged()
     }
 
@@ -828,34 +1010,7 @@ final class SessionViewController: NSViewController {
     }
 
     private func tmuxGridChanged() {
-        if tmuxGridMatches { tmuxWindow?.controller.tabGridSettled(self) }
-    }
-
-    /// Tells the session what grid this tab could hold, and holds the terminal at the pane's
-    /// exact size when tmux gave it another: the two grids must agree or lines wrap
-    /// differently on each side (§15.4).
-    private func layoutTmuxPane() {
-        guard let t = tmuxWindow, let s = surface else { return }
-        let available = NSSize(width: view.bounds.width - (terminalLeading?.constant ?? 4), height: view.bounds.height - 2)
-        let natural = available.width > 40 && available.height > 40 ? s.grid(for: available) : nil
-        let shown = !view.isHidden && view.window != nil ? natural : nil
-        if shown?.cols != tmuxReported?.cols || shown?.rows != tmuxReported?.rows {
-            tmuxReported = shown
-            t.controller.tabGrid(self, shown)
-        }
-        var exact: NSSize?
-        if let p = tmuxPaneSize, let n = natural, p.cols != n.cols || p.rows != n.rows { exact = s.viewSize(cols: p.cols, rows: p.rows) }
-        if let exact {
-            if tmuxExact[0].constant != exact.width { tmuxExact[0].constant = exact.width }
-            if tmuxExact[1].constant != exact.height { tmuxExact[1].constant = exact.height }
-            if !tmuxExact[0].isActive {
-                NSLayoutConstraint.deactivate(tmuxFill)
-                NSLayoutConstraint.activate(tmuxExact)
-            }
-        } else if !tmuxFill[0].isActive {
-            NSLayoutConstraint.deactivate(tmuxExact)
-            NSLayoutConstraint.activate(tmuxFill)
-        }
+        if tmuxGridMatches { tmuxPaneOf?.controller.tabGridSettled(self) } else { tmuxHost?.tmuxPlacePanes() }
     }
 
     /// tmux reports the pane's directory and foreground program as they change (§15.7).
@@ -879,7 +1034,7 @@ final class SessionViewController: NSViewController {
     func tmuxResumed() {
         bar.reconnectButton.isEnabled = true
         bar.isHidden = true
-        if !view.isHidden { surface?.focus() }
+        if !view.isHidden { tmuxActive?.focus() }
         onChange?()
     }
 
@@ -888,6 +1043,12 @@ final class SessionViewController: NSViewController {
     // MARK: Timestamp column (§4.9)
 
     private func applyGutterSetting() {
+        // A tmux window's tab has no terminal of its own; its panes change width with their
+        // gutters, so they are placed again once they have.
+        if tmuxWindow != nil {
+            DispatchQueue.main.async { [weak self] in self?.tmuxPlacePanes() }
+            return
+        }
         let on = gutterOn
         gutter.isHidden = !on
         gutterWidth?.constant = on ? LineGutterView.width : 0

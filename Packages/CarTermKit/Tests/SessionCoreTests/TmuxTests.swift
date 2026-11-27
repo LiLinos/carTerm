@@ -424,3 +424,68 @@ import Testing
         #expect(log.all.last == "x")
     }
 }
+
+@Suite struct TmuxLayoutGeometryTests {
+    /// 8 x 16 pt cells, 10 x 6 pt of chrome per pane, 1 pt lines.
+    let m = TmuxPaneMetrics(cellWidth: 8, cellHeight: 16, chromeWidth: 10, chromeHeight: 6, divider: 1)
+    typealias F = TmuxLayout.Frame
+
+    @Test func aSinglePaneFillsWhenTheLeftoverIsUnderACell() throws {
+        let l = try #require(TmuxLayout.parse("a87d,100x30,0,0,0"))
+        let lSize = l.size(m)
+        #expect(lSize.width == 810 && lSize.height == 486)
+        // 5 pt to spare each way: taken. A whole cell or more: left empty.
+        #expect(l.place(width: 815, height: 491, m).panes[0] == F(x: 0, y: 0, width: 815, height: 491))
+        #expect(l.place(width: 830, height: 520, m).panes[0] == F(x: 0, y: 0, width: 810, height: 486))
+        // 7.5 pt would be within a point of another column: not taken.
+        #expect(l.place(width: 817.5, height: 486, m).panes[0]?.width == 810)
+    }
+
+    @Test func theWindowThatFits() throws {
+        let one = try #require(TmuxLayout.parse("a87d,100x30,0,0,0"))
+        let a = one.windowSize(fittingWidth: 815, height: 491, m)
+        #expect(a.cols == 100 && a.rows == 30)
+        let b = one.windowSize(fittingWidth: 809, height: 485, m)
+        #expect(b.cols == 99 && b.rows == 29)
+        // Two panes side by side: two chromes and a 1 pt line in place of tmux's border cell.
+        let two = try #require(TmuxLayout.parse("aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}"))
+        let twoSize = two.size(m)
+        #expect(twoSize.width == 573 && twoSize.height == 326)       // 35 and 34 columns, two chromes, a line
+        let fit = two.windowSize(fittingWidth: 815, height: 491, m)
+        #expect(fit.cols == 100 && fit.rows == 30)       // (815 - 20 - 1 + 8) / 8 = 100.25
+        // And what fits really fits: lay out a window of that size.
+        let w = TmuxLayout.row(.init(x: 0, y: 0, width: 100, height: 30),
+                               [.pane(id: 0, .init(x: 0, y: 0, width: 50, height: 30)), .pane(id: 2, .init(x: 51, y: 0, width: 49, height: 30))])
+        #expect(w.size(m).width <= 815 && w.size(m).height <= 491)
+    }
+
+    @Test func nestedSplitsArePlacedByTheirCells() throws {
+        let l = try #require(TmuxLayout.parse("ee87,70x20,0,0{20x20,0,0[20x10,0,0,0,20x9,0,11,3],49x20,21,0,2}"))
+        // Left column: 20 cols; its panes 10 and 9 rows with a line between. Right: 49 cols.
+        let size = l.size(m)
+        #expect(size.width == 573)
+        #expect(size.height == 326)                  // the taller side: one pane of 20 rows
+        let p = l.place(width: size.width, height: size.height, m)
+        #expect(p.panes[0] == F(x: 0, y: 0, width: 170, height: 166))
+        // 9 rows need 150 pt; the column is 9 pt shorter than the pane beside it (a line and a
+        // second chrome instead of tmux's border row), and the bottom pane takes that.
+        #expect(p.panes[3] == F(x: 0, y: 167, width: 170, height: 159))
+        #expect(p.panes[2] == F(x: 171, y: 0, width: 402, height: 326))
+        #expect(p.dividers.count == 2)
+        #expect(p.dividers.contains(.init(frame: F(x: 0, y: 166, width: 170, height: 1), vertical: false, pane: 0)))
+        // The line beside the left column belongs to a pane on that column's right edge.
+        #expect(p.dividers.contains { $0.vertical && $0.frame == F(x: 170, y: 0, width: 1, height: 326) && [0, 3].contains($0.pane) })
+    }
+
+    @Test func neighbours() throws {
+        let l = try #require(TmuxLayout.parse("ee87,70x20,0,0{20x20,0,0[20x10,0,0,0,20x9,0,11,3],49x20,21,0,2}"))
+        #expect(l.neighbour(of: 0, .right) == 2)
+        #expect(l.neighbour(of: 0, .down) == 3)
+        #expect(l.neighbour(of: 3, .up) == 0)
+        #expect(l.neighbour(of: 3, .right) == 2)
+        #expect(l.neighbour(of: 2, .left) == 0)      // shares 10 rows with %0, 9 with %3
+        #expect(l.neighbour(of: 2, .right) == nil)
+        #expect(l.neighbour(of: 0, .up) == nil)
+        #expect(l.neighbour(of: 9, .left) == nil)
+    }
+}

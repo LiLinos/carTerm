@@ -517,6 +517,8 @@ final class CenterViewController: NSViewController {
     func split(_ tabID: UUID? = nil, _ dir: SplitDirection) {
         guard let id = tabID ?? active?.id, let g = group(containing: id),
               let s = g.sessions.first(where: { $0.id == id }) else { return }
+        // In a tmux window's tab the split is tmux's: a new pane inside the tab (§15.10).
+        if let t = s.tmuxWindow { t.controller.splitPane(s.tmuxPane, dir); return }
         let new = makeSession(s.target)
         let ng = makeGroup()
         tree.insert(ng, beside: g, dir)
@@ -531,6 +533,11 @@ final class CenterViewController: NSViewController {
     }
 
     func gotoPane(_ t: SplitTarget) {
+        // Inside a tmux window's tab first: the pane in that direction (§15.10).
+        if case .direction(let d) = t, let a = active, a.tmuxWindow != nil {
+            let way: TmuxDirection = switch d { case .left: .left; case .right: .right; case .up: .up; case .down: .down }
+            if a.tmuxGoto(way) { return }
+        }
         guard isSplit, let from = focusedGroup else { return }
         let order = groups
         let i = order.firstIndex { $0 === from } ?? 0
@@ -543,7 +550,10 @@ final class CenterViewController: NSViewController {
         select(a.id)
     }
 
-    func equalizeSplits() { tree.equalize() }
+    func equalizeSplits() {
+        if let a = active, let t = a.tmuxWindow, a.tmuxPanes.count > 1 { t.controller.equalize(window: t.window); return }
+        tree.equalize()
+    }
 
     // MARK: Dragging tabs between groups
 

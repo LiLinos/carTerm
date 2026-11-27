@@ -8467,6 +8467,22 @@
         }
       }
     },
+    "窗格里运行的程序会被终止，无法恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The programs running in the pane will be terminated. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗格里运行的程序会被终止，无法恢复。"
+          }
+        }
+      }
+    },
     "端口" : {
       "localizations" : {
         "en" : {
@@ -8803,6 +8819,22 @@
         }
       }
     },
+    "结束 tmux 窗格…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kill tmux Pane…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束 tmux 窗格…"
+          }
+        }
+      }
+    },
     "结束窗口" : {
       "localizations" : {
         "en" : {
@@ -8815,6 +8847,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "结束窗口"
+          }
+        }
+      }
+    },
+    "结束窗格" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kill Pane"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束窗格"
+          }
+        }
+      }
+    },
+    "结束这个 tmux 窗格？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kill this tmux pane?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束这个 tmux 窗格？"
           }
         }
       }
@@ -9695,22 +9759,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还没有快捷命令。在右侧写好命令后点“存为快捷命令”，或点下方的 +。"
-          }
-        }
-      }
-    },
-    "这个 tmux 窗口有 %lld 个窗格，目前只显示当前窗格" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This tmux window has %lld panes; only the active one is shown for now"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这个 tmux 窗口有 %lld 个窗格，目前只显示当前窗格"
           }
         }
       }

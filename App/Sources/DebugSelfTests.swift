@@ -3501,26 +3501,81 @@ extension MainWindowController {
         }
         let reshown = tm.allTabs.last
 
-        // Someone splits the window from another client: the tab shows the active pane, at
-        // exactly the pane's size.
+        // Panes (§15.10). Someone splits the window from another client: both panes show.
         func remote(_ command: String) async {
             _ = await ProcessSSHRunner().run(SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath,
                 command: "tmux -L \(Self.tmuxSocket ?? "") \(command)"))
         }
+        func panes() -> String {
+            tab.tmuxPanes.sorted { $0.key < $1.key }.map { id, p in
+                "%\(id) \(p.tmuxPaneSizeForTests) grid \(p.surfaceForTests?.gridSizeForTests ?? "-") at \(Int(p.view.frame.minX)),\(Int(p.view.frame.minY)) \(Int(p.view.frame.width))x\(Int(p.view.frame.height))\(id == tab.tmuxPane ? " active" : "")"
+            }.joined(separator: " | ")
+        }
+        func settled(_ n: Int) -> Bool { tab.tmuxPanes.count == n && tab.tmuxPanes.values.allSatisfy(\.tmuxGridMatches) }
         c.select(tab.id)
         let firstPane = tab.tmuxPane ?? 0
+        log("one pane: \(panes()), tab area \(Int(tab.view.bounds.width))x\(Int(tab.view.bounds.height)), client \(tm.clientSizeForTests)")
         await remote("split-window -h -t %\(firstPane)")
-        _ = await wait("pane of a split", 8) { tab.tmuxPaneSizeForTests != tm.clientSizeForTests && tab.tmuxGridMatches }
+        _ = await wait("two panes", 8) { settled(2) && tab.tmuxPane != firstPane }
         try? await Task.sleep(for: .seconds(1))
+        let secondPane = tab.tmuxPane ?? 0
+        log("split elsewhere: \(panes()); lines \(tab.tmuxDividersForTests.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" }); client \(tm.clientSizeForTests)")
         _ = tab.typeInTerminal("echo in-the-new-pane; stty size")
-        _ = await wait("echo in pane", 8) { screen(tab).contains("in-the-new-pane") }
-        log("split elsewhere: client \(tm.clientSizeForTests), pane \(tab.tmuxPaneSizeForTests), terminal grid \(tab.surfaceForTests?.gridSizeForTests ?? "-"), screen \(screen(tab).suffix(3))")
-        await scene("split")
-        log("shown pane: %\(firstPane) -> %\(tab.tmuxPane ?? -1)")
-        if let p = tab.tmuxPane, p != firstPane { await remote("kill-pane -t %\(p)") }
-        _ = await wait("one pane again", 8) { tab.tmuxPaneSizeForTests == tm.clientSizeForTests && tab.tmuxGridMatches }
+        _ = await wait("echo in new pane", 8) { tab.tmuxPanes[secondPane].map { screen($0).contains("in-the-new-pane") } ?? false }
+        log("typing goes to the active pane: \(tab.tmuxPanes[secondPane].map { screen($0).suffix(3) } ?? []); the first pane still shows \(tab.tmuxPanes[firstPane].map { screen($0).suffix(2) } ?? [])")
+        // ⌥⌘←: the pane on the left becomes active; the tab's directory follows it.
+        _ = tab.typeInTerminal("cd /")
+        _ = await wait("pwd /", 6) { tab.currentDirectory == "/" }
+        c.gotoPane(.direction(.left))
+        _ = await wait("left pane active", 6) { tab.tmuxPane == firstPane }
+        try? await Task.sleep(for: .milliseconds(600))
+        log("after ⌥⌘←: active %\(tab.tmuxPane ?? -1) (the first: %\(firstPane)), tab directory \(tab.currentDirectory ?? "-") (the other pane's is /)")
+        // ⌘D here: tmux splits the active pane.
+        c.split(nil, .down)
+        _ = await wait("three panes", 8) { settled(3) }
         try? await Task.sleep(for: .seconds(1))
-        log("pane closed: pane \(tab.tmuxPaneSizeForTests), terminal grid \(tab.surfaceForTests?.gridSizeForTests ?? "-"), screen \(screen(tab).suffix(2))")
+        let thirdPane = tab.tmuxPane ?? 0
+        log("⇧⌘D: \(panes()); tabs \(c.sessions.count), groups \(c.groupsForTests.count)")
+        // Dragging the line right of the first pane by five cells.
+        let wasSize = tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests ?? "-"
+        tm.resizePane(firstPane, .right, 5)
+        _ = await wait("resized", 6) { tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests != wasSize && settled(3) }
+        log("line dragged 5 cells right: first pane \(wasSize) -> \(tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests ?? "-"); \(panes())")
+        // The same through the line's own mouse handling: events built here, sent to the view
+        // (the pointer itself is left alone). Six cells to the left on the vertical line.
+        if let line = tab.tmuxDividerViewsForTests.first(where: { $0.vertical }) {
+            let at = line.convert(NSPoint(x: line.bounds.midX, y: line.bounds.midY), to: nil)
+            func mouse(_ type: NSEvent.EventType, dx: CGFloat) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: NSPoint(x: at.x + dx, y: at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            let cellWidth = line.cell
+            let was = tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests ?? "-"
+            if let down = mouse(.leftMouseDown, dx: 0) { line.mouseDown(with: down) }
+            for step in 1...6 {
+                if let drag = mouse(.leftMouseDragged, dx: -cellWidth * CGFloat(step) - 1) { line.mouseDragged(with: drag) }
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+            if let up = mouse(.leftMouseUp, dx: -cellWidth * 6 - 1) { line.mouseUp(with: up) }
+            _ = await wait("dragged", 6) { tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests != was && settled(3) }
+            log("mouse drag on the line, 6 cells left: first pane \(was) -> \(tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests ?? "-")")
+        } else {
+            log("no vertical line to drag")
+        }
+        // A click in a pane (its terminal takes the keyboard) makes it tmux's active pane.
+        tab.tmuxPanes[secondPane]?.focus()
+        _ = await wait("pane focused", 5) { tab.tmuxPane == secondPane }
+        try? await Task.sleep(for: .milliseconds(500))
+        func tmuxActivePane() async -> String {
+            let r = await ProcessSSHRunner().run(SSHCommandLine.execArguments(t, controlPath: AppContext.shared.controlPath,
+                command: "tmux -L \(Self.tmuxSocket ?? "") display-message -p -t @\(tab.tmuxWindow?.window ?? 0) '#{pane_id}'"))
+            return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        log("keyboard moved to the right pane: active here %\(tab.tmuxPane ?? -1), in tmux \(await tmuxActivePane()) (expected %\(secondPane))")
+        await scene("split")
+        await remote("kill-pane -t %\(thirdPane)")
+        _ = await wait("two panes again", 8) { settled(2) }
+        log("a pane closed: \(panes())")
 
         // The connection drops: kill the gateway's ssh. The tabs stay and say so.
         let kill = Process()
@@ -3536,7 +3591,13 @@ extension MainWindowController {
         c.select(tab.id)
         try? await Task.sleep(for: .seconds(1))
         log("after reconnect: state \(tm.state), tabs \(c.sessions.count), bars \(tm.allTabs.map { $0.barMessageForTests ?? "-" })")
-        log("first tab's screen came back: \(screen(tab).suffix(4)), scrollback rows \(tab.scrollTotalForTests)")
+        log("after reconnect both panes are back: \(panes())")
+        log("the other pane's screen: \(tab.tmuxPanes[secondPane].map { screen($0).suffix(3) } ?? [])")
+        await remote("kill-pane -t %\(secondPane)")
+        _ = await wait("one pane", 8) { settled(1) }
+        try? await Task.sleep(for: .milliseconds(800))
+        log("back to one pane: \(panes()), client \(tm.clientSizeForTests)")
+        log("first tab's screen came back: \(screen(tab).suffix(4)), scrollback rows \(tab.tmuxPanes[firstPane]?.scrollTotalForTests ?? 0)")
         // The rebuilt screen carries colour sequences: they must be colours, not text.
         log("coloured line after the rebuild: \(screen(tab).filter { $0.contains("green-bold") }) (literal sequences: \(screen(tab).contains { $0.contains("[1m") || $0.contains("[32m") || $0.contains("[0m") }))")
         _ = tab.typeInTerminal("echo after-reconnect")
