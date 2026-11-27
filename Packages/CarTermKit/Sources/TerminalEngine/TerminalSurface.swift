@@ -83,6 +83,18 @@ public enum TerminalAppAction: Sendable, Equatable {
     case newWindow
 }
 
+/// Writes a detached terminal's output (a tmux pane's `%output`, §15.3). Like a pty's reader
+/// thread: any thread, one at a time; nothing is written once the surface is closed.
+public final class TerminalFeed: Sendable {
+    private let bridge: HostIOBridge
+    init(bridge: HostIOBridge) { self.bridge = bridge }
+
+    public func write(_ data: Data) {
+        guard !data.isEmpty else { return }
+        data.withUnsafeBytes { bridge.output($0, write: TerminalEngine.write) }
+    }
+}
+
 /// One terminal: an NSView plus an event stream. Main-thread only.
 @MainActor
 public final class TerminalSurface {
@@ -192,6 +204,9 @@ public final class TerminalSurface {
     public func searchNext() { surfaceView.bindingAction("navigate_search:next") }
     public func searchPrevious() { surfaceView.bindingAction("navigate_search:previous") }
     public func endSearch() { surfaceView.bindingAction("end_search") }
+
+    /// Columns and rows of the grid libghostty last reported.
+    public var gridSize: (cols: Int, rows: Int) { let z = surfaceView.hostIO.size; return (Int(z.cols), Int(z.rows)) }
 
     /// The program asked for mouse events (mouse reporting on): it gets wheel events, horizontal
     /// ones included.

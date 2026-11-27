@@ -1,4 +1,5 @@
 import Foundation
+import SSHControl
 import Testing
 @testable import SessionCore
 
@@ -233,5 +234,87 @@ import Testing
         #expect(c.count == 4)
         #expect(c[1] == "capture-pane -p -e -q -J -t %4 -S -2000 -E -1")
         #expect(c[3] == "capture-pane -p -e -q -a -t %4 -S 0")
+    }
+}
+
+@Suite struct TmuxChannelTests {
+    /// A stand-in for `tmux -C`: greets, answers each `;`-separated command with a block that
+    /// echoes it (`fail…` gets an error and ends its line), writes pane output after `say`, and
+    /// leaves on an empty line.
+    static let server = #"""
+    printf '%%begin 1 1 0\n%%end 1 1 0\n%%session-changed $0 fake\n'
+    n=10
+    while IFS= read -r line; do
+      [ -z "$line" ] && { printf '%%exit\n'; exit 0; }
+      rest="$line"
+      while :; do
+        case "$rest" in *" ; "*) part="${rest%% ; *}"; rest="${rest#* ; }"; more=1;; *) part="$rest"; more=0;; esac
+        n=$((n+1))
+        printf '%%begin 1 %s 1\n' "$n"
+        case "$part" in fail*) printf 'no such thing\n%%error 1 %s 1\n' "$n"; break;; esac
+        printf 'echo %s\n%%end 1 %s 1\n' "$part" "$n"
+        [ "$part" = say ] && printf '%%output %%5 hi\\015\\012\n'
+        [ $more = 0 ] && break
+      done
+    done
+    """#
+
+    final class Log: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+        func add(_ s: String) { lock.withLock { items.append(s) } }
+        var all: [String] { lock.withLock { items } }
+    }
+
+    @Test func answersArriveInOrderWithOutputBetween() async throws {
+        let log = Log()
+        let c = TmuxChannel(Invocation("/bin/sh", ["-c", Self.server]))
+        c.onOutput = { pane, data in log.add("output %\(pane) \(String(decoding: data, as: UTF8.self).debugDescription)") }
+        c.onEvent = { e in
+            switch e {
+            case .block(let ok, false, let lines): log.add("greeting \(ok) \(lines)")
+            case .sessionChanged(_, let name): log.add("session \(name)")
+            case .exit: log.add("exit")
+            default: log.add("event \(e)")
+            }
+        }
+        let status: Int32 = try await withCheckedThrowingContinuation { cont in
+            c.onClosed = { status, _ in cont.resume(returning: status) }
+            do { try c.start() } catch { cont.resume(throwing: error); return }
+            c.send("one") { r in log.add("one: \(r.ok) \(r.lines)") }
+            c.send("keys")                                           // unanswered commands keep the order
+            c.send(list: ["a", "b"]) { r in log.add("list: \(r.map(\.lines))") }
+            c.send(list: ["c", "fail here", "d"]) { r in log.add("failing list: \(r.map(\.ok)) \(r.last?.lines ?? [])") }
+            c.send("say") { r in
+                log.add("say: \(r.lines)")
+                c.detach()
+            }
+        }
+        #expect(status == 0)
+        #expect(log.all == ["greeting true []", "session fake", "one: true [\"echo one\"]", "list: [[\"echo a\"], [\"echo b\"]]",
+                            "failing list: [true, false] [\"no such thing\"]", "say: [\"echo say\"]",
+                            "output %5 \"hi\\r\\n\"", "exit"])
+    }
+
+    @Test func aChannelThatCannotStartReportsWhy() async throws {
+        let c = TmuxChannel(Invocation("/bin/sh", ["-c", "echo 'tmux: command not found' >&2; exit 127"]))
+        let log = Log()
+        let (status, err): (Int32, String) = try await withCheckedThrowingContinuation { cont in
+            c.onClosed = { status, err in cont.resume(returning: (status, err)) }
+            do { try c.start() } catch { cont.resume(throwing: error); return }
+            c.send("list-windows") { r in log.add("reply \(r.ok)") }
+        }
+        #expect(status == 127)
+        #expect(err == "tmux: command not found")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(log.all == ["reply false"])
+    }
+
+    @Test func launchCommands() {
+        #expect(TmuxLaunch.command(session: "main") == "exec tmux -u -C new-session -A -s 'main'")
+        #expect(TmuxLaunch.command(session: "main", socket: "carterm-test") == "exec tmux -L carterm-test -u -C new-session -A -s 'main'")
+        #expect(TmuxLaunch.listCommand().hasPrefix("tmux list-sessions -F '#{session_name}\t"))
+        let local = TmuxLaunch.invocation(nil, controlPath: "/x", command: "exec tmux", localShell: "/bin/zsh")
+        #expect(local == Invocation("/bin/zsh", ["-l", "-c", "exec tmux"]))
     }
 }

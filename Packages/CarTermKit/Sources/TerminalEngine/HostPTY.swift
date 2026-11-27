@@ -200,6 +200,11 @@ final class HostIOBridge: @unchecked Sendable {
     var transform: (@Sendable (UnsafeRawBufferPointer) -> Data?)?
     /// After each chunk reached the terminal (on the reader thread).
     var afterOutput: (@Sendable () -> Void)?
+    /// A terminal without a pty (a tmux pane, technical-design.md §15.3): what the terminal
+    /// produces and its grid go here instead. Set before the surface exists; called on
+    /// libghostty's IO thread.
+    var sink: (@Sendable (Data) -> Void)?
+    var onResize: (@Sendable (_ cols: UInt16, _ rows: UInt16) -> Void)?
 
     func attach(surface: UnsafeMutableRawPointer) { writeLock.withLock { self.surface = surface } }
     func attach(pty: HostPTY) { stateLock.withLock { self.pty = pty } }
@@ -218,8 +223,8 @@ final class HostIOBridge: @unchecked Sendable {
 
     /// libghostty → child (keys, paste, replies). On libghostty's IO thread.
     func received(_ bytes: UnsafeRawBufferPointer) {
-        guard let p = stateLock.withLock({ pty }), bytes.count > 0 else { return }
-        p.write(Data(bytes))
+        guard bytes.count > 0 else { return }
+        if let p = stateLock.withLock({ pty }) { p.write(Data(bytes)) } else { sink?(Data(bytes)) }
     }
 
     /// On libghostty's IO thread.
@@ -229,6 +234,7 @@ final class HostIOBridge: @unchecked Sendable {
             return pty
         }
         p?.resize(cols: cols, rows: rows, pxWidth: pxWidth, pxHeight: pxHeight)
+        onResize?(cols, rows)
     }
 
     /// Child → terminal, on the reader thread. Colouring happens before the write lock.

@@ -122,22 +122,49 @@ public final class TerminalEngine {
             return nil
         }
         bridge.attach(pty: pty)
-        // Output colouring (§4.8), one stream state per terminal.
-        let highlighter = OutputHighlighter()
-        bridge.transform = { bytes in highlighter.process(bytes, palette: HighlightSettings.current) }
-        let surface = TerminalSurface(surfaceView: view)
-        surface.highlighter = highlighter
+        let surface = finish(view, bridge)
         // Touched only on the main queue (below); the box just carries it across threads.
         let viewRef = MainThreadRef(view)
         pty.start(output: { bytes in
-            bridge.output(bytes) { s, b in
-                if let base = b.baseAddress { ghostty_surface_write_buffer(s, base.assumingMemoryBound(to: UInt8.self), UInt(b.count)) }
-            }
+            bridge.output(bytes, write: Self.write)
         }, exit: { code, _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { viewRef.value?.emit?(.childExited(code: UInt32(bitPattern: code))) }
             }
         })
+        if let initialInput { pty.write(Data(initialInput.utf8)) }
+        return surface
+    }
+
+    /// A terminal with no process of its own: a tmux pane (technical-design.md §15.3). Its
+    /// output is written through the returned feed; what the terminal produces (keys, paste,
+    /// mouse reports, answers to queries) goes to `input`, and its grid to `resized`, both on
+    /// libghostty's IO thread.
+    public func makeDetachedSurface(input: @escaping @Sendable (Data) -> Void,
+                                    resized: @escaping @Sendable (_ cols: Int, _ rows: Int) -> Void) -> (TerminalSurface, TerminalFeed)? {
+        guard let app else { return nil }
+        let bridge = HostIOBridge()
+        bridge.sink = input
+        bridge.onResize = { c, r in resized(Int(c), Int(r)) }
+        let view = SurfaceView(app: app, hostIO: bridge)
+        guard let raw = view.surface else { view.free(); return nil }
+        bridge.attach(surface: raw)
+        return (finish(view, bridge), TerminalFeed(bridge: bridge))
+    }
+
+    nonisolated static func write(_ s: UnsafeMutableRawPointer, _ b: UnsafeRawBufferPointer) {
+        if let base = b.baseAddress { ghostty_surface_write_buffer(s, base.assumingMemoryBound(to: UInt8.self), UInt(b.count)) }
+    }
+
+    /// What every terminal gets, whoever supplies its bytes: output colouring and the
+    /// coalesced "output" event.
+    private func finish(_ view: SurfaceView, _ bridge: HostIOBridge) -> TerminalSurface {
+        // Output colouring (§4.8), one stream state per terminal.
+        let highlighter = OutputHighlighter()
+        bridge.transform = { bytes in highlighter.process(bytes, palette: HighlightSettings.current) }
+        let surface = TerminalSurface(surfaceView: view)
+        surface.highlighter = highlighter
+        let viewRef = MainThreadRef(view)
         // "output" for the timestamp column (§4.9): at most every 100 ms.
         let pending = OutputCoalescer()
         bridge.afterOutput = {
@@ -147,7 +174,6 @@ public final class TerminalEngine {
                 MainActor.assumeIsolated { viewRef.value?.emit?(.output) }
             }
         }
-        if let initialInput { pty.write(Data(initialInput.utf8)) }
         surfaces[ObjectIdentifier(surface)] = Weak(surface: surface)
         return surface
     }
