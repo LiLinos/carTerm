@@ -3980,4 +3980,46 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest panelState -selfTestPhase <report|hideAll|filesOnly|zoomTerminal|zoomOverFilesOnly|unzoom|showAll> [-selfTestWithTab YES] -demo YES -demoHome <dir>`:
+    /// the side panels and the bottom panel across launches (§13 面板布局). Each run reports
+    /// what the window shows right after launch, then (but for `report`) puts the panels in
+    /// the named state through the same actions the menu uses, and quits normally. The panel
+    /// states live in the app's own defaults: the caller saves and restores them.
+    func selfTestPanelState() async {
+        func log(_ s: String) { appLog.info("SELFTEST panelState: \(s, privacy: .public)") }
+        guard let w = window else { NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        func state() -> String {
+            "files \(filesForTests.view.isHidden ? "hidden" : "shown"), sessions \(sessionsForTests.view.isHidden ? "hidden" : "shown"), bottom \(centerForTests.dock.view.isHidden ? "hidden" : "shown"), maximised \(zoomed.map { "\($0)" } ?? "no")"
+        }
+        let phase = UserDefaults.standard.string(forKey: "selfTestPhase") ?? "report"
+        log("at launch (\(phase)): \(state()), tabs \(centerForTests.sessions.count)")
+        // With a tab the window is saved and restored (§13 恢复窗口和标签); without one the
+        // next launch starts a fresh window.
+        if UserDefaults.standard.bool(forKey: "selfTestWithTab"), centerForTests.sessions.isEmpty {
+            openLocal()
+            try? await Task.sleep(for: .seconds(1))
+        }
+        func set(files: Bool, sessions: Bool, bottom: Bool) {
+            if zoomed != nil { setZoom(nil) }
+            if filesForTests.view.isHidden == files { toggleFilesPanel(nil) }
+            if sessionsForTests.view.isHidden == sessions { toggleSessionsPanel(nil) }
+            if centerForTests.dock.view.isHidden == bottom { toggleBottomDock(nil) }
+        }
+        switch phase {
+        case "hideAll": set(files: false, sessions: false, bottom: false)
+        case "filesOnly": set(files: true, sessions: false, bottom: false)
+        case "showAll": set(files: true, sessions: true, bottom: true)
+        case "zoomTerminal": set(files: true, sessions: true, bottom: true); setZoom(.terminal)
+        case "zoomOverFilesOnly": set(files: true, sessions: false, bottom: false); setZoom(.terminal)
+        case "unzoom": setZoom(nil)
+        default: break
+        }
+        try? await Task.sleep(for: .milliseconds(600))
+        if phase != "report" { log("before quitting (\(phase)): \(state())") }
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

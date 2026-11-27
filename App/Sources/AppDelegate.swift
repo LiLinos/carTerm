@@ -28,7 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
         let connectArg = UserDefaults.standard.string(forKey: "connect")
-        if connectArg != nil || !restoreWorkspace() { openWindow(withLocalTab: connectArg == nil) }
+        if connectArg != nil || !restoreWorkspace() {
+            openWindow(withLocalTab: connectArg == nil)
+            // Nothing to restore: the shared panel settings, and maximised if it quit that way.
+            windows.last?.applyLaunchZoom()
+        }
         // `open -a CarTerm --args -connect <alias>` connects the first window right away.
         if let alias = connectArg, let t = AppContext.shared.target(for: alias) {
             windows.last?.connect(to: t)
@@ -124,6 +128,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.string(forKey: "selfTest") == "hscroll" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestHorizontalScroll() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "panelState" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPanelState() } }
             }
         }
         if UserDefaults.standard.string(forKey: "selfTest") == "settingsTabs" {
@@ -475,13 +484,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func saveWorkspace() {
         #if DEBUG
         // Other self-tests leave the saved windows alone; the restore test saves only in its first run.
-        if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" }) ?? false { return }
+        if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" && $0 != "panelState" }) ?? false { return }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "check" { return }
         #endif
         let store = AppContext.shared.settings
-        guard store.preferences.restoreWorkspace else { store.savedWorkspace = nil; return }
         let ordered = NSApp.orderedWindows.compactMap { w in windows.first { $0.window === w } }
         let rest = windows.filter { wc in !ordered.contains { $0 === wc } }
+        // For a launch with no window to restore (§13 退出时的面板布局): whether the front
+        // window was maximised. The panels' own settings are written as they are toggled.
+        // Several windows may differ: the front one's panels are what a new window starts with.
+        if let front = (ordered + rest).first?.savedPanels {
+            let d = UserDefaults.standard
+            d.set(front.zoom ?? "", forKey: "panelZoom")
+            d.set(front.filesHidden, forKey: "filesPanelCollapsed")
+            d.set(front.sessionsHidden, forKey: "sessionsPanelCollapsed")
+            d.set(front.dockHidden, forKey: "bottomDockHidden")
+        }
+        guard store.preferences.restoreWorkspace else { store.savedWorkspace = nil; return }
         let saved = (ordered + rest).compactMap(\.savedWindow)
         store.savedWorkspace = saved.isEmpty ? nil : SavedWorkspace(windows: saved)
         appLog.info("workspace saved: \(saved.count) windows, \(saved.reduce(0) { $0 + $1.groups.reduce(0) { $0 + $1.tabs.count } }) tabs")
@@ -490,7 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opens the saved windows; false when there was nothing to open.
     private func restoreWorkspace() -> Bool {
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" }) ?? false { return false }
+        if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" && $0 != "panelState" }) ?? false { return false }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "save" { return false }
         #endif
         let store = AppContext.shared.settings

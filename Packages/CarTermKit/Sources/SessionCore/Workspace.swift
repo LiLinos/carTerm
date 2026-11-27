@@ -8,6 +8,20 @@ public struct SavedWorkspace: Codable, Equatable, Sendable {
     public init(windows: [SavedWindow]) { self.windows = windows }
 }
 
+/// Which panels a window showed when the app quit (§13 退出时的面板布局).
+public struct SavedPanels: Codable, Equatable, Sendable {
+    public var filesHidden: Bool
+    public var sessionsHidden: Bool
+    public var dockHidden: Bool
+    /// "terminal", "dock" or "files" while that one is maximised (the three flags are then what
+    /// un-maximising goes back to); nil otherwise.
+    public var zoom: String?
+
+    public init(filesHidden: Bool, sessionsHidden: Bool, dockHidden: Bool, zoom: String? = nil) {
+        self.filesHidden = filesHidden; self.sessionsHidden = sessionsHidden; self.dockHidden = dockHidden; self.zoom = zoom
+    }
+}
+
 public struct SavedWindow: Codable, Equatable, Sendable {
     /// `NSStringFromRect` of the window frame.
     public var frame: String?
@@ -16,9 +30,11 @@ public struct SavedWindow: Codable, Equatable, Sendable {
     public var layout: PaneLayout
     /// Index of the focused group.
     public var focused: Int
+    /// The window's panels; nil in files saved before this was kept.
+    public var panels: SavedPanels?
 
-    public init(frame: String?, groups: [SavedGroup], layout: PaneLayout, focused: Int) {
-        self.frame = frame; self.groups = groups; self.layout = layout; self.focused = focused
+    public init(frame: String?, groups: [SavedGroup], layout: PaneLayout, focused: Int, panels: SavedPanels? = nil) {
+        self.frame = frame; self.groups = groups; self.layout = layout; self.focused = focused; self.panels = panels
     }
 
     /// Groups without tabs dropped, the layout and focus renumbered; nil when none is left.
@@ -32,9 +48,9 @@ public struct SavedWindow: Codable, Equatable, Sendable {
             // Something off: one group per former group, side by side.
             return SavedWindow(frame: frame, groups: keep.map { groups[$0] },
                                layout: keep.count == 1 ? .group(0) : .split(vertical: true, children: keep.indices.map { .group($0) }, ratios: []),
-                               focused: map[focused] ?? 0)
+                               focused: map[focused] ?? 0, panels: panels)
         }
-        return SavedWindow(frame: frame, groups: keep.map { groups[$0] }, layout: l, focused: map[focused] ?? 0)
+        return SavedWindow(frame: frame, groups: keep.map { groups[$0] }, layout: l, focused: map[focused] ?? 0, panels: panels)
     }
 }
 

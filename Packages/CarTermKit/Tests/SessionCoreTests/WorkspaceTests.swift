@@ -58,4 +58,17 @@ import Testing
         #expect(old == SavedTab(host: "debian", directory: "/srv"))
         #expect(old.tmux == nil)
     }
+
+    @Test func aWindowKeepsItsPanels() throws {
+        let panels = SavedPanels(filesHidden: false, sessionsHidden: true, dockHidden: true, zoom: "terminal")
+        let w = SavedWindow(frame: nil, groups: [SavedGroup(tabs: [], active: 0), SavedGroup(tabs: [SavedTab(host: nil)], active: 0)],
+                            layout: .split(vertical: true, children: [.group(0), .group(1)], ratios: []), focused: 1, panels: panels)
+        // Dropping the empty group keeps them.
+        #expect(w.compacted()?.panels == panels)
+        let again = try JSONDecoder().decode(SavedWindow.self, from: JSONEncoder().encode(w))
+        #expect(again.panels == panels)
+        // Saved before panels were kept.
+        let old = try JSONDecoder().decode(SavedWindow.self, from: Data(#"{"groups":[{"tabs":[{}],"active":0}],"layout":{"group":{"_0":0}},"focused":0}"#.utf8))
+        #expect(old.panels == nil)
+    }
 }

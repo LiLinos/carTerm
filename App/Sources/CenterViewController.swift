@@ -66,8 +66,9 @@ final class CenterViewController: NSViewController {
     /// A tab's ⌘-click found a path (§13 ⌘ 点击路径): (path, directory, binary, line).
     var onOpenPath: ((String, Bool, Bool, Int?) -> Void)?
 
-    /// What the user chose for the dock, regardless of a zoom.
-    var dockPreferredHidden: Bool { UserDefaults.standard.bool(forKey: "bottomDockHidden") }
+    /// What the user chose for the dock in this window, regardless of a zoom. New windows
+    /// start from the shared setting; a restored window from what it was saved with.
+    private(set) var dockPreferredHidden = UserDefaults.standard.bool(forKey: "bottomDockHidden")
 
     func setZoom(_ z: Zoom?) {
         zoom = z
@@ -113,7 +114,7 @@ final class CenterViewController: NSViewController {
         dockSplit.onDragBegan = { [weak self] in self?.heightAtDragStart = self?.dockHeight }
         addChild(dock)
         dock.view.translatesAutoresizingMaskIntoConstraints = true
-        dock.view.isHidden = UserDefaults.standard.bool(forKey: "bottomDockHidden")
+        dock.view.isHidden = dockPreferredHidden
         dock.onCollapse = { [weak self] in self?.toggleDock() }
         container.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(container)
@@ -194,6 +195,7 @@ final class CenterViewController: NSViewController {
 
     func setDockHidden(_ hidden: Bool) {
         dock.view.isHidden = hidden
+        dockPreferredHidden = hidden
         UserDefaults.standard.set(hidden, forKey: "bottomDockHidden")
         layoutSplit()
         dock.dockVisibilityChanged(!hidden)

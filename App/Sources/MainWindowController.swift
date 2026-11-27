@@ -31,8 +31,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var closeConfirmed = false
 
     /// Pane zoom (§13 面板布局): temporary, never written to the panels' saved visibility.
-    enum ZoomPane { case terminal, dock, files }
+    enum ZoomPane: String { case terminal, dock, files }
     private(set) var zoomed: ZoomPane?
+    /// What the user chose for the side panels in this window, regardless of a zoom: what
+    /// un-maximising goes back to (§13 退出时的面板布局). New windows start from the shared
+    /// setting; a restored window from what it was saved with.
+    private var filesCollapsed = UserDefaults.standard.bool(forKey: "filesPanelCollapsed")
+    private var sessionsCollapsed = UserDefaults.standard.bool(forKey: "sessionsPanelCollapsed")
 
     /// Side panel widths, kept fixed while the window resizes; the terminal takes the rest.
     private var filesWidth: CGFloat
@@ -117,8 +122,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             status.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             status.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
         ])
-        files.view.isHidden = d.bool(forKey: "filesPanelCollapsed")
-        sessions.view.isHidden = d.bool(forKey: "sessionsPanelCollapsed")
+        files.view.isHidden = filesCollapsed
+        sessions.view.isHidden = sessionsCollapsed
         window.contentViewController = root
         window.setContentSize(NSSize(width: 1360, height: 820))
         layoutPanes()
@@ -409,8 +414,35 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func openLocal() { center.openTab(nil) }
 
-    /// This window for the next launch (§13 恢复窗口和标签).
-    var savedWindow: SavedWindow? { center.savedState(frame: window.map { NSStringFromRect($0.frame) }) }
+    /// This window for the next launch (§13 恢复窗口和标签), with its panels as they are now.
+    var savedWindow: SavedWindow? {
+        var w = center.savedState(frame: window.map { NSStringFromRect($0.frame) })
+        w?.panels = savedPanels
+        return w
+    }
+
+    /// Which panels this window shows, and what is maximised (§13 退出时的面板布局).
+    var savedPanels: SavedPanels {
+        SavedPanels(filesHidden: filesCollapsed, sessionsHidden: sessionsCollapsed, dockHidden: center.dockPreferredHidden,
+                    zoom: zoomed?.rawValue)
+    }
+
+    /// Puts the panels the way a window was saved with.
+    func apply(_ p: SavedPanels) {
+        if zoomed != nil { setZoom(nil) }
+        if filesCollapsed != p.filesHidden || files.view.isHidden != p.filesHidden { setHidden(files.view, p.filesHidden, key: "filesPanelCollapsed") }
+        if sessionsCollapsed != p.sessionsHidden || sessions.view.isHidden != p.sessionsHidden {
+            setHidden(sessions.view, p.sessionsHidden, key: "sessionsPanelCollapsed")
+        }
+        if center.dockPreferredHidden != p.dockHidden { center.setDockHidden(p.dockHidden) }
+        if let z = p.zoom.flatMap(ZoomPane.init(rawValue:)) { setZoom(z) }
+    }
+
+    /// The first window of a launch with nothing to restore: maximised if the app quit that way.
+    func applyLaunchZoom() {
+        guard zoomed == nil, let z = UserDefaults.standard.string(forKey: "panelZoom").flatMap(ZoomPane.init(rawValue:)) else { return }
+        setZoom(z)
+    }
 
     /// Reopens a saved window's frame (when it is still on a screen) and tabs.
     @discardableResult
@@ -419,7 +451,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
            NSScreen.screens.contains(where: { $0.visibleFrame.intersects(f) }) {
             window?.setFrame(f, display: true)
         }
-        return center.restore(saved)
+        let ok = center.restore(saved)
+        // Saved before panels were kept: the shared settings, as for a new window.
+        if ok { if let p = saved.panels { apply(p) } else { applyLaunchZoom() } }
+        return ok
     }
 
     /// 最近 (§6.4 收藏与最近): an open terminal tab on that host (or this Mac) is selected and
@@ -602,6 +637,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     private func setHidden(_ v: NSView, _ hidden: Bool, key: String) {
         v.isHidden = hidden
+        if v === files.view { filesCollapsed = hidden } else if v === sessions.view { sessionsCollapsed = hidden }
         UserDefaults.standard.set(hidden, forKey: key)
         layoutPanes()
         updateLayoutIndicators()
@@ -660,13 +696,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func zoomDock(_ sender: Any?) { setZoom(zoomed == .dock ? nil : .dock) }
 
     func setZoom(_ z: ZoomPane?) {
-        let d = UserDefaults.standard
         zoomed = z
         switch z {
         case nil:
             right.isHidden = false
-            files.view.isHidden = d.bool(forKey: "filesPanelCollapsed")
-            sessions.view.isHidden = d.bool(forKey: "sessionsPanelCollapsed")
+            files.view.isHidden = filesCollapsed
+            sessions.view.isHidden = sessionsCollapsed
             center.view.isHidden = false
             center.setZoom(nil)
         case .terminal?, .dock?:
@@ -964,7 +999,9 @@ extension MainWindowController: NSSplitViewDelegate {
         for (v, key) in [(files.view, "filesPanelCollapsed"), (sessions.view, "sessionsPanelCollapsed")] {
             let collapsed = v.isHidden || v.frame.width < 1
             if collapsed && !v.isHidden { v.isHidden = true }
-            if collapsed != d.bool(forKey: key) {
+            let was = v === files.view ? filesCollapsed : sessionsCollapsed
+            if collapsed != was {
+                if v === files.view { filesCollapsed = collapsed } else { sessionsCollapsed = collapsed }
                 d.set(collapsed, forKey: key)
                 changed = true
                 if collapsed, let w = widthsAtDragStart {
