@@ -1,0 +1,237 @@
+import Foundation
+import Testing
+@testable import SessionCore
+
+/// tmux control mode (technical-design.md §15). Transcripts are from tmux 3.3a (S4).
+@Suite struct TmuxProtocolTests {
+    func parse(_ chunks: [String]) -> [TmuxEvent] {
+        var p = TmuxLineParser()
+        return chunks.flatMap { p.feed(Data($0.utf8)) }
+    }
+
+    @Test func attachGreeting() {
+        let e = parse(["%begin 1795762614 307 0\n%end 1795762614 307 0\n%window-add @0\n%sessions-changed\n%session-changed $0 spike\n"])
+        #expect(e == [.block(ok: true, own: false, lines: []), .windowsChanged, .other("%sessions-changed"),
+                      .sessionChanged(id: 0, name: "spike")])
+    }
+
+    @Test func repliesKeepTheirLinesAndSayWhoAsked() {
+        let e = parse(["%begin 1 313 1\n@0 100x30\n@1 90x25\n%end 1 313 1\n%begin 2 314 1\ncan't find pane: %99\n%error 2 314 1\n"])
+        #expect(e == [.block(ok: true, own: true, lines: ["@0 100x30", "@1 90x25"]),
+                      .block(ok: false, own: true, lines: ["can't find pane: %99"])])
+    }
+
+    @Test func linesInsideAReplyAreNotNotifications() {
+        // A captured screen may show protocol-looking text; only the matching %end closes it.
+        let e = parse(["%begin 5 400 1\n%output %0 hello\n%end 5 399 1\n%layout-change @0 x\n%end 5 400 1\n%pause %3\n"])
+        #expect(e == [.block(ok: true, own: true, lines: ["%output %0 hello", "%end 5 399 1", "%layout-change @0 x"]),
+                      .paused(pane: 3)])
+    }
+
+    @Test func outputIsUnescapedAndMayArriveInPieces() {
+        // The three bytes of 中 arrive in two reads; so does the next line's "%output".
+        var p = TmuxLineParser()
+        var e = p.feed(Data("%output %12 a\\033[1mb\\134c\\015\\012".utf8))
+        e += p.feed(Data([0xE4, 0xB8]))
+        e += p.feed(Data([0xAD, 0x0A] + Array("%out".utf8)))
+        e += p.feed(Data("put %0 \\\n".utf8))
+        #expect(e == [.output(pane: 12, Data("a\u{1B}[1mb\\c\r\n中".utf8)), .output(pane: 0, Data("\\".utf8))])
+    }
+
+    @Test func extendedOutputSkipsItsAge() {
+        let e = parse(["%extended-output %7 1234 : x : y\\012\n"])
+        #expect(e == [.output(pane: 7, Data("x : y\n".utf8))])
+    }
+
+    @Test func notifications() {
+        let e = parse(["""
+        %layout-change @0 aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2} *
+        %window-renamed @1 my window
+        %window-pane-changed @0 %2
+        %session-window-changed $0 @1
+        %unlinked-window-close @1
+        %subscription-changed s4 $0 @0 1 %0 : /tmp sleep
+        %session-renamed work
+        %exit detached
+        %exit
+
+        """])
+        #expect(e == [.layoutChanged(window: 0, layout: "aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}"),
+                      .windowRenamed(window: 1, name: "my window"), .activePaneChanged(window: 0, pane: 2),
+                      .activeWindowChanged(window: 1), .windowsChanged,
+                      .subscription(name: "s4", pane: 0, value: "/tmp sleep"), .sessionRenamed(name: "work"),
+                      .exit(reason: "detached"), .exit(reason: nil)])
+    }
+
+    @Test func carriageReturnsFromAPtyAreDropped() {
+        #expect(parse(["%pause %1\r\n"]) == [.paused(pane: 1)])
+    }
+
+    @Test func sendKeysWritesHexInChunks() {
+        #expect(TmuxCommand.sendKeys(pane: 3, Data("中\r".utf8)) == ["send-keys -t %3 -H e4 b8 ad 0d"])
+        let many = TmuxCommand.sendKeys(pane: 0, Data(repeating: 0x61, count: 1100), chunk: 512)
+        #expect(many.count == 3)
+        #expect(many[0].split(separator: " ").count == 4 + 512)
+        #expect(many[2].split(separator: " ").count == 4 + 76)
+        #expect(TmuxCommand.sendKeys(pane: 0, Data()).isEmpty)
+    }
+
+    @Test func quotingAndNames() {
+        #expect(TmuxCommand.quote("it's #{x}") == "'it'\\''s #{x}'")
+        #expect(TmuxCommand.isValidSessionName("main-2_dev"))
+        #expect(TmuxCommand.isValidSessionName("工作"))
+        #expect(!TmuxCommand.isValidSessionName("a b"))
+        #expect(!TmuxCommand.isValidSessionName("a;rm"))
+        #expect(!TmuxCommand.isValidSessionName(""))
+    }
+
+    @Test func listings() {
+        #expect(TmuxWindowInfo.parse("@3\t1\tb69e,90x25,0,0,1\tvim notes") ==
+                TmuxWindowInfo(id: 3, active: true, layout: "b69e,90x25,0,0,1", name: "vim notes"))
+        #expect(TmuxWindowInfo.parse("garbage") == nil)
+        let s = TmuxSessionInfo.parseList("spike\t1\t1\t1795763361\nmain\t3\t0\t1795000000\nbad line\n")
+        #expect(s.map(\.name) == ["spike", "main"])
+        #expect(s[1].windows == 3 && s[1].attached == 0)
+    }
+}
+
+@Suite struct TmuxLayoutTests {
+    @Test func aSinglePane() {
+        #expect(TmuxLayout.parse("a87d,100x30,0,0,0") == .pane(id: 0, .init(x: 0, y: 0, width: 100, height: 30)))
+    }
+
+    @Test func nestedSplits() throws {
+        let l = try #require(TmuxLayout.parse("ee87,70x20,0,0{20x20,0,0[20x10,0,0,0,20x9,0,11,3],49x20,21,0,2}"))
+        guard case .row(let r, let c) = l else { Issue.record("not a row"); return }
+        #expect(r == .init(x: 0, y: 0, width: 70, height: 20))
+        #expect(c.count == 2)
+        #expect(l.panes.map(\.id) == [0, 3, 2])
+        #expect(l.panes[1].frame == .init(x: 0, y: 11, width: 20, height: 9))
+        #expect(l.panes[2].frame == .init(x: 21, y: 0, width: 49, height: 20))
+    }
+
+    @Test func checksumsMatchTmux() {
+        // Layouts tmux 3.3a printed itself.
+        for s in ["a87d,100x30,0,0,0", "aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}", "7405,70x20,0,0{20x20,0,0,0,49x20,21,0,2}",
+                  "ee87,70x20,0,0{20x20,0,0[20x10,0,0,0,20x9,0,11,3],49x20,21,0,2}", "be5e,70x20,0,0[70x10,0,0,0,70x9,0,11,3]"] {
+            #expect(TmuxLayout.parse(s)?.string == s)
+        }
+        #expect(TmuxLayout.checksum("70x20,0,0{40x20,0,0,0,29x20,41,0,2}") == "7de5")
+    }
+
+    @Test func malformedLayoutsAreRefused() {
+        for s in ["", "a87d", "a87d,100x30,0,0", "a87d,100x30,0,0{", "a87d,100x30,0,0{50x30,0,0,1", "a87d,100x30,0,0,0junk"] {
+            #expect(TmuxLayout.parse(s) == nil, "\(s)")
+        }
+    }
+}
+
+@Suite struct TmuxQueryFilterTests {
+    func run(_ policy: TmuxQueryFilter.Policy, _ chunks: [String]) -> (String, Int) {
+        var f = TmuxQueryFilter(policy: policy)
+        var out = Data()
+        for c in chunks { out.append(f.filter(Data(c.utf8))) }
+        return (String(decoding: out, as: UTF8.self), f.dropped)
+    }
+    let e = "\u{1B}"
+
+    @Test func tmux33AnswersTheseItself() {
+        let (out, n) = run(.tmux33, ["a\(e)[cb\(e)[>cc\(e)[5nd\(e)[6ne\(e)[>qf\(e)[>0qg\(e)[18th\(e)[0ci"])
+        #expect(out == "abcdefghi")
+        #expect(n == 8)
+    }
+
+    @Test func theTerminalAnswersWhatTmux33DoesNot() {
+        let s = "\(e)[?2026$p\(e)[?u\(e)]11;?\(e)\\\(e)]10;?\u{07}\(e)[=c\(e)[14t\(e)P+q524742\(e)\\\(e)P$qm\(e)\\\(e)[?4m\(e)[?996n"
+        let (out, n) = run(.tmux33, [s])
+        #expect(out == s)
+        #expect(n == 0)
+    }
+
+    @Test func unknownVersionsAnswerNothing() {
+        let s = "x\(e)[?2026$p\(e)[?u\(e)]11;?\(e)\\\(e)]4;1;?\u{07}\(e)[=c\(e)[14t\(e)P+q524742\(e)\\\(e)P$qm\(e)\\\(e)[?4m\(e)[c\(e)]52;c;?\u{07}y"
+        let (out, n) = run(.everything, [s])
+        #expect(out == "xy")
+        #expect(n == 11)
+        #expect(TmuxQueryFilter.Policy.forVersion("3.3a") == .tmux33)
+        #expect(TmuxQueryFilter.Policy.forVersion("3.5") == .everything)
+        #expect(TmuxQueryFilter.Policy.forVersion("next-3.6") == .everything)
+    }
+
+    @Test func ordinarySequencesPassUntouched() {
+        let s = "\(e)[1;31mred\(e)[0m\(e)[2 q\(e)[!p\(e)[?25l\(e)[?2026h\(e)]0;title\u{07}\(e)]11;#000000\(e)\\\(e)]52;c;aGk=\u{07}"
+            + "\(e)[>1u\(e)[<u\(e)[>4;2m\(e)[8;30;100t\(e)[22;0t\(e)7\(e)8\(e)=\(e)(B\(e)[10;5H中文"
+        let (out, n) = run(.everything, [s])
+        #expect(out == s)
+        #expect(n == 0)
+    }
+
+    @Test func aQueryInsideATmuxPassthroughIsNotAQuery() {
+        // Claude Code wraps queries for the outer terminal this way; it stays one opaque string.
+        let s = "\(e)Ptmux;\(e)\(e)]11;?\u{07}\(e)\(e)[c\(e)\\after\(e)[c"
+        let (out, n) = run(.everything, [s])
+        #expect(out == "\(e)Ptmux;\(e)\(e)]11;?\u{07}\(e)\(e)[c\(e)\\after")
+        #expect(n == 1)
+    }
+
+    @Test func sequencesSplitAcrossChunksAreDecidedWhenComplete() {
+        let (out, n) = run(.tmux33, ["a\(e)", "[", "6", "nb\(e)[1", ";31mc\(e)]11", ";?", "\(e)", "\\d\(e)[>", "c"])
+        #expect(out == "ab\(e)[1;31mc\(e)]11;?\(e)\\d")
+        #expect(n == 2)
+    }
+
+    @Test func brokenSequencesAreLetThrough() {
+        let (out, _) = run(.everything, ["\(e)[12\n\(e)\(e)[c\(e)]11;?\(e)x\(e)[5"])
+        // CSI cut by a newline; ESC ESC; an OSC query abandoned for another escape.
+        #expect(out == "\(e)[12\n\(e)\(e)]11;?\(e)x")
+        let long = "\(e)]1337;File=" + String(repeating: "A", count: 600) + "\u{07}\(e)[c!"
+        #expect(run(.everything, [long]).0 == "\(e)]1337;File=" + String(repeating: "A", count: 600) + "\u{07}!")
+    }
+}
+
+@Suite struct TmuxRestoreTests {
+    let e = "\u{1B}"
+
+    @Test func stateParses() throws {
+        // S4 §2.7: alternate screen, mouse 1000 + 1006, DECCKM, keypad, hidden cursor, region 3–8, insert.
+        let s = try #require(TmuxPaneState.parse("7 0 1 0 22 0 1 1 1 1 0 1 0 0 1 0 2 7 80 23 40"))
+        #expect(s.cursorX == 7 && s.cursorY == 0 && s.alternate && s.savedY == 22)
+        #expect(!s.cursorVisible && s.insert && s.applicationCursorKeys && s.applicationKeypad && s.wrap && !s.origin)
+        #expect(s.mouseStandard && s.mouseSGR && !s.mouseButton && !s.mouseAll)
+        #expect(s.scrollTop == 2 && s.scrollBottom == 7 && s.width == 80 && s.height == 23 && s.historySize == 40)
+        #expect(TmuxPaneState.parse("1 2 3") == nil)
+        #expect(TmuxPaneState.format.hasPrefix("#{cursor_x} #{cursor_y} #{alternate_on}"))
+    }
+
+    @Test func aShellPrompt() {
+        var s = TmuxPaneState()
+        s.width = 20; s.height = 3; s.historySize = 2; s.cursorX = 2; s.cursorY = 1
+        let b = TmuxRestore.bytes(state: s, history: ["one", "\(e)[31mtwo"], screen: ["three", "$ ", ""], saved: [])
+        #expect(String(decoding: b, as: UTF8.self) ==
+                "\(e)cone\(e)[0m\r\n\(e)[31mtwo\(e)[0m\r\nthree\r\n$ \r\n\(e)[0m\(e)[2;3H")
+    }
+
+    @Test func noHistoryMeansTheHistoryAnswerIsIgnored() {
+        var s = TmuxPaneState()
+        s.width = 20; s.height = 2; s.historySize = 0
+        // tmux 3.3a answers the history capture with the first screen row when there is none.
+        let b = TmuxRestore.bytes(state: s, history: ["$ "], screen: ["$ ", "", "extra"], saved: [])
+        #expect(String(decoding: b, as: UTF8.self) == "\(e)c$ \r\n\(e)[0m\(e)[1;1H")
+    }
+
+    @Test func aFullScreenProgram() {
+        var s = TmuxPaneState.parse("7 0 1 0 2 0 1 1 1 1 0 1 0 0 1 0 1 2 20 3 1")!
+        s.height = 3
+        let b = TmuxRestore.bytes(state: s, history: ["old"], screen: ["top", "", "bottom"], saved: ["a", "b", "$ vim"])
+        #expect(String(decoding: b, as: UTF8.self) ==
+                "\(e)cold\(e)[0m\r\na\r\nb\r\n$ vim\(e)[0m\(e)[3;1H\(e)[?1049h\(e)[1;1Htop\(e)[3;1Hbottom\(e)[0m"
+                + "\(e)[2;3r\(e)[?1h\(e)=\(e)[4h\(e)[?1000h\(e)[?1006h\(e)[1;8H\(e)[?25l")
+    }
+
+    @Test func commandsAskForOneMoment() {
+        let c = TmuxRestore.commands(pane: 4, history: 2000)
+        #expect(c.count == 4)
+        #expect(c[1] == "capture-pane -p -e -q -J -t %4 -S -2000 -E -1")
+        #expect(c[3] == "capture-pane -p -e -q -a -t %4 -S 0")
+    }
+}
