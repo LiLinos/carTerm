@@ -542,6 +542,25 @@ final class CenterViewController: NSViewController {
     }
 
     /// ⇧⌘[ / ⇧⌘] / ⌘1…9: within the focused group.
+    /// The tab group (tab strip and terminal) under a point in the window, if any.
+    func group(atWindowPoint p: NSPoint) -> TabGroup? {
+        groups.first { g in
+            guard !g.view.isHiddenOrHasHiddenAncestor, g.view.window != nil else { return false }
+            return g.view.bounds.contains(g.view.convert(p, from: nil))
+        }
+    }
+
+    /// A swipe (§13 双指左右滑动切换标签): the neighbouring tab in that group; false at either end.
+    @discardableResult
+    func swipe(in g: TabGroup, by step: Int) -> Bool {
+        let list = g.sessions
+        guard let i = list.firstIndex(where: { $0.id == g.activeID }) ?? (list.isEmpty ? nil : 0) else { return false }
+        let j = i + step
+        guard list.indices.contains(j) else { return false }
+        select(list[j].id)
+        return true
+    }
+
     func goto(_ t: TabTarget) {
         guard let g = focusedGroup, !g.sessions.isEmpty else { return }
         let list = g.sessions

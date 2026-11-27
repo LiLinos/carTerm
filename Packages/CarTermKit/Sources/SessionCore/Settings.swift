@@ -26,6 +26,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     /// Mouse habits (author: select-to-copy, right-click paste).
     public var copyOnSelect: Bool = true
     public var rightClickPaste: Bool = true
+    /// Two-finger horizontal swipe on a trackpad switches tabs (§13).
+    public var swipeBetweenTabs: Bool = true
     /// Ask before closing a tab, window or the app while sessions are still running.
     public var confirmCloseRunning: Bool = true
     /// Transfers use their own SSH connection (key/agent auth only) at full window. M4
@@ -72,6 +74,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         closeTabOnCleanExit = try c.decodeIfPresent(Bool.self, forKey: .closeTabOnCleanExit) ?? d.closeTabOnCleanExit
         copyOnSelect = try c.decodeIfPresent(Bool.self, forKey: .copyOnSelect) ?? d.copyOnSelect
         rightClickPaste = try c.decodeIfPresent(Bool.self, forKey: .rightClickPaste) ?? d.rightClickPaste
+        swipeBetweenTabs = try c.decodeIfPresent(Bool.self, forKey: .swipeBetweenTabs) ?? d.swipeBetweenTabs
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
         separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
         useRsync = try c.decodeIfPresent(Bool.self, forKey: .useRsync) ?? d.useRsync

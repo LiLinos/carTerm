@@ -186,6 +186,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         RunLoop.main.add(t, forMode: .common)
         probeTimer = t
+        installSwipeMonitor()
         let lt = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.loadTick() }
         }
@@ -227,6 +228,56 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private var probeTicks = 0
+
+    // MARK: Swipe between tabs (§13 双指左右滑动切换标签)
+
+    private var scrollMonitor: Any?
+    private var swipe = SwipeRecognizer()
+    /// The group a swipe started over; nil while the gesture is not over one.
+    private var swipeGroup: TabGroup?
+
+    private func installSwipeMonitor() {
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+            let deliver = MainActor.assumeIsolated { () -> Bool in
+                guard let self, e.window === self.window else { return true }
+                return self.handleScroll(e, at: e.locationInWindow)
+            }
+            return deliver ? e : nil
+        }
+    }
+
+    /// Whether to deliver the event (false: swallowed by a swipe).
+    func handleScroll(_ e: NSEvent, at point: NSPoint) -> Bool {
+        guard AppContext.shared.settings.preferences.swipeBetweenTabs, e.hasPreciseScrollingDeltas else { return true }
+        let phase: SwipeRecognizer.Phase
+        if e.phase.contains(.began) {
+            phase = .began
+            swipeGroup = center.group(atWindowPoint: point)
+        } else if e.phase.contains(.changed) {
+            phase = .changed
+        } else if e.phase.contains(.ended) || e.phase.contains(.cancelled) {
+            phase = .ended
+        } else if !e.momentumPhase.isEmpty {
+            phase = .momentum
+        } else {
+            phase = .other
+        }
+        // Not over a tab strip or terminal when it began: an ordinary scroll throughout.
+        guard let g = swipeGroup else { return true }
+        // The fingers' real direction, whatever "natural scrolling" says.
+        let dx = Double(e.isDirectionInvertedFromDevice ? -e.scrollingDeltaX : e.scrollingDeltaX)
+        let dy = Double(e.isDirectionInvertedFromDevice ? -e.scrollingDeltaY : e.scrollingDeltaY)
+        switch swipe.feed(phase, dx: dx, dy: dy) {
+        case .pass: return true
+        case .consume: return false
+        case .swipe(let step):
+            if center.swipe(in: g, by: step) {
+                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                appLog.info("swipe to the \(step < 0 ? "left" : "right", privacy: .public) tab")
+            }
+            return false
+        }
+    }
 
     /// Every second while following (§7); otherwise every 3 s, only for 最近 (§6.4).
     private func probeTick() {
@@ -651,6 +702,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var runningCount: Int { center.runningCount }
 
     func windowWillClose(_ notification: Notification) {
+        if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }
         probeTimer?.invalidate()
         loadTimer?.invalidate()
         center.closeAll()

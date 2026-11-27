@@ -110,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainer() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "swipe" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSwipe() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "places" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPlaces() } }

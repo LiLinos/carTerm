@@ -3815,6 +3815,22 @@
         }
       }
     },
+    "在终端或标签栏上左右滑动，切换这一区域的标签；上下滚动不受影响。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swipe sideways over a terminal or its tab strip to switch that pane's tabs; scrolling up and down is unaffected."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在终端或标签栏上左右滑动，切换这一区域的标签；上下滚动不受影响。"
+          }
+        }
+      }
+    },
     "在访达中显示" : {
       "localizations" : {
         "en" : {
@@ -8583,6 +8599,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "解压失败"
+          }
+        }
+      }
+    },
+    "触控板双指左右滑动切换标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swipe left or right with two fingers to switch tabs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触控板双指左右滑动切换标签页"
           }
         }
       }

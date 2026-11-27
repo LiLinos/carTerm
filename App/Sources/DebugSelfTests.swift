@@ -3025,4 +3025,60 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest swipe -demo YES -demoHome <dir>`: two-finger swipes between tabs (§13),
+    /// with synthetic trackpad scroll events (phases set) fed to the window's scroll handler.
+    /// Logs; quits after. Never activates the app.
+    func selfTestSwipe() async {
+        func log(_ s: String) { appLog.info("SELFTEST swipe: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        for _ in 0..<3 { centerForTests.openTab(nil) }
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let g = centerForTests.groupsForTests.first else { NSApp.terminate(nil); return }
+        func index() -> Int { g.sessions.firstIndex { $0.id == g.activeID } ?? -1 }
+        let terminal = g.view.convert(NSPoint(x: g.view.bounds.midX, y: g.view.bounds.midY), to: nil)
+        let files = filesForTests.view.convert(NSPoint(x: filesForTests.view.bounds.midX, y: 300), to: nil)
+
+        /// CG scroll phases: began 1, changed 2, ended 4; momentum: begin 1, continue 2, end 3.
+        func event(_ phase: Int64, momentum: Int64 = 0, dx: Int32, dy: Int32) -> NSEvent? {
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0) else { return nil }
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            return NSEvent(cgEvent: cg)
+        }
+        /// A gesture; returns how many events were let through.
+        func gesture(_ moves: [(Int32, Int32)], at p: NSPoint, momentum: Int = 3) -> Int {
+            var delivered = 0
+            for (i, m) in moves.enumerated() {
+                if let e = event(i == 0 ? 1 : 2, dx: m.0, dy: m.1), handleScroll(e, at: p) { delivered += 1 }
+            }
+            if let e = event(4, dx: 0, dy: 0), handleScroll(e, at: p) { delivered += 1 }
+            for k in 0..<momentum {
+                if let e = event(0, momentum: k == 0 ? 1 : 2, dx: 6, dy: 0), handleScroll(e, at: p) { delivered += 1 }
+            }
+            return delivered
+        }
+        let first = event(1, dx: 10, dy: 0)
+        log("synthetic event: precise=\(first?.hasPreciseScrollingDeltas == true) phase=\(first?.phase.rawValue ?? 0) dx=\(first?.scrollingDeltaX ?? 0) inverted=\(first?.isDirectionInvertedFromDevice == true)")
+        let start = index()
+        let a = gesture(Array(repeating: (10, 0), count: 10), at: terminal)       // fingers to the right
+        log("swipe right on the terminal: tab \(start) -> \(index()), delivered \(a) of 14")
+        let b = gesture(Array(repeating: (0, -12), count: 10), at: terminal)
+        log("vertical scroll: tab stays \(index()), delivered \(b) of 14")
+        let c = gesture(Array(repeating: (0, -10), count: 3) + Array(repeating: (-20, 0), count: 8), at: terminal)
+        log("vertical then sideways: tab stays \(index()), delivered \(c) of 15")
+        let d = gesture(Array(repeating: (-10, 0), count: 10), at: files)
+        log("swipe on the files panel: tab stays \(index()), delivered \(d) of 14")
+        _ = gesture(Array(repeating: (10, 0), count: 10), at: terminal)
+        let atStart = index()
+        _ = gesture(Array(repeating: (10, 0), count: 10), at: terminal)
+        log("at the first tab, again right: \(atStart) -> \(index())")
+        _ = gesture(Array(repeating: (-10, 0), count: 10), at: terminal)
+        log("swipe left: -> \(index())")
+        NSApp.terminate(nil)
+    }
+}
+
 #endif
