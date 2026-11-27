@@ -403,6 +403,34 @@
         }
       }
     },
+    "%lld 分钟" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld minute"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld minutes"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分钟"
+          }
+        }
+      }
+    },
     "%lld 条" : {
       "localizations" : {
         "en" : {
@@ -427,6 +455,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 条"
+          }
+        }
+      }
+    },
+    "%lld 秒" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld second"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld seconds"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 秒"
           }
         }
       }
@@ -3361,6 +3417,22 @@
         }
       }
     },
+    "后结束时通知" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ends"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后结束时通知"
+          }
+        }
+      }
+    },
     "后缀" : {
       "localizations" : {
         "en" : {
@@ -3517,6 +3589,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "命令历史"
+          }
+        }
+      }
+    },
+    "命令运行超过" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify when a command running over"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令运行超过"
           }
         }
       }
@@ -6879,6 +6967,22 @@
         }
       }
     },
+    "标签在后台、窗口不在最前或 carTerm 不在前台时，命令结束后发一条系统通知；点通知回到那个标签。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When its tab is in the background, its window is not in front or carTerm is not the active app, a command that ends posts a notification; click it to go back to that tab."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签在后台、窗口不在最前或 carTerm 不在前台时，命令结束后发一条系统通知；点通知回到那个标签。"
+          }
+        }
+      }
+    },
     "标签页：" : {
       "localizations" : {
         "en" : {
@@ -9607,6 +9711,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逐行发送并回车"
+          }
+        }
+      }
+    },
+    "通知：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知："
           }
         }
       }

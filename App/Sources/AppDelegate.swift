@@ -110,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainer() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "longcmd" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLongCommand() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "swipe" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSwipe() } }
@@ -450,6 +455,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     var windowControllers: [MainWindowController] { windows }
+
+    /// A notification was clicked: that tab, in front.
+    func showSession(_ id: UUID) {
+        guard let w = windows.first(where: { $0.sessionControllers.contains { $0.id == id } }),
+              let s = w.sessionControllers.first(where: { $0.id == id }) else { return }
+        w.select(s)
+        NSApp.activate()
+    }
     /// The window to act in when none is key (agent requests while carTerm is in the background).
     var frontWindowController: MainWindowController? {
         keyWindowController ?? windows.first { $0.window?.isVisible == true } ?? windows.last

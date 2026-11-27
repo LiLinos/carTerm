@@ -30,6 +30,14 @@ final class SessionViewController: NSViewController {
     /// Work to count for 最近 (a program started here, or one that keeps going; §6.4).
     var onWork: ((WorkEvent) -> Void)?
     private var work = WorkTracker()
+    /// Long-command notifications (§13 长命令结束通知).
+    private var watch = CommandWatch()
+    /// The shell marks command ends (OSC 133 D): they give the end; samples only name it.
+    private var sendsMarks = false
+    /// Out of sight since (nil while seen), and the last sample taken since.
+    private var awaySince: Date?
+    private var lastAwaySample: Date?
+    private var awayProbing = false
     /// Split bindings and focus (technical-design.md §13 标签页分屏).
     var onSplit: ((SplitDirection) -> Void)?
     var onGotoSplit: ((SplitTarget) -> Void)?
@@ -401,6 +409,7 @@ final class SessionViewController: NSViewController {
             let dir = surface?.foregroundDirectory
             let fg = surface?.foregroundProcess
             for w in work.sample(command: fg?.name, args: fg?.args ?? [], pid: fg?.pid, directory: dir) { onWork?(w) }
+            consider(watch.sample(command: fg?.name, args: fg?.args ?? [], pid: fg?.pid))
             guard follow, let p = dir, p != pwd else { return }
             pwd = p
             onPwdChanged?(p)
@@ -413,7 +422,10 @@ final class SessionViewController: NSViewController {
             let r = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
             guard let self else { return }
             self.probing = false
-            if let r { for w in self.work.sample(command: r.command, args: r.args, pid: r.pid, directory: r.path) { self.onWork?(w) } }
+            if let r {
+                for w in self.work.sample(command: r.command, args: r.args, pid: r.pid, directory: r.path) { self.onWork?(w) }
+                self.consider(self.watch.sample(command: r.command, args: r.args, pid: r.pid))
+            }
             guard follow, let p = r?.path, p != self.lastProbe else { return }
             self.lastProbe = p
             if let t = self.lastOSC7, ContinuousClock.now - t < .seconds(3) { return }
@@ -422,6 +434,75 @@ final class SessionViewController: NSViewController {
             self.pwd = p
             self.onPwdChanged?(p)
         }
+    }
+
+    // MARK: Long commands (§13 长命令结束通知)
+
+    /// In front of the user: the active app's key window shows this tab.
+    var isSeen: Bool {
+        // Main as well as key: a sheet on the window takes the keyboard, not the view.
+        guard NSApp.isActive, let w = view.window, w.isKeyWindow || w.isMainWindow, !w.isMiniaturized else { return false }
+        return !view.isHiddenOrHasHiddenAncestor
+    }
+
+    /// Every second from the window. Out of sight, a local tab's foreground program is sampled
+    /// every 2 s (the process table costs nothing); a remote one once, to name what runs, and,
+    /// without the shell's marks, again while a program runs, to see it end.
+    func alertTick() {
+        guard AppContext.shared.settings.preferences.notifyLongCommands, isRunning, editingFile == nil else {
+            awaySince = nil; return
+        }
+        if isSeen { awaySince = nil; return }
+        let now = Date()
+        if awaySince == nil { awaySince = now; lastAwaySample = nil }
+        if let last = lastAwaySample {
+            let interval: TimeInterval
+            if isLocal { interval = 2 }
+            else if !sendsMarks, watch.isBusy {
+                interval = now.timeIntervalSince(watch.current?.since ?? now) < 300 ? 5 : 15
+            } else { return }
+            guard now.timeIntervalSince(last) >= interval else { return }
+        }
+        sampleWhileAway(first: lastAwaySample == nil)
+        lastAwaySample = now
+    }
+
+    private func sampleWhileAway(first: Bool) {
+        if isLocal {
+            let fg = surface?.foregroundProcess
+            let r = watch.sample(command: fg?.name, args: fg?.args ?? [], pid: fg?.pid)
+            if !first { consider(r) }
+            return
+        }
+        guard !awayProbing, isConnected == true, let target else { return }
+        awayProbing = true
+        let marker = sessionMarker, cp = AppContext.shared.controlPath
+        Task { [weak self] in
+            let r = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
+            guard let self else { return }
+            self.awayProbing = false
+            guard let r else { return }
+            let o = self.watch.sample(command: r.command, args: r.args, pid: r.pid)
+            if !first { self.consider(o) }
+        }
+    }
+
+    /// A run that samples saw end: worth a notification only without the shell's marks, out
+    /// of sight, and for a run that was going when the user looked away.
+    private func consider(_ outcome: CommandWatch.Outcome?) {
+        guard case .finished(let program, let seconds, let exact)? = outcome, !sendsMarks,
+              awaySince != nil, lastAwaySample != nil, !isSeen else { return }
+        let p = AppContext.shared.settings.preferences
+        guard p.notifyLongCommands, seconds >= Double(p.longCommandSeconds) else { return }
+        postFinished(program: program, exitCode: nil, seconds: seconds, exact: exact)
+    }
+
+    private func postFinished(program: String?, exitCode: Int?, seconds: Double, exact: Bool) {
+        markAttention()
+        let body = CommandWatch.message(program: program, exitCode: exitCode, seconds: seconds, exact: exact)
+        appLog.info("command finished out of sight in \(self.displayName, privacy: .public): \(body, privacy: .public)")
+        NotificationPresenter.shared.post(title: tabTitle == displayName ? displayName : "\(displayName) · \(tabTitle)",
+                                          body: body, session: id)
     }
 
     // MARK: Terminal events
@@ -441,6 +522,12 @@ final class SessionViewController: NSViewController {
         case .commandFinished(let code, let seconds):
             lastCommand = (code, seconds)
             onChange?()
+            sendsMarks = true
+            let program = watch.commandFinished(seconds: seconds)
+            let p = AppContext.shared.settings.preferences
+            if p.notifyLongCommands, seconds >= Double(p.longCommandSeconds), !isSeen {
+                postFinished(program: program, exitCode: code, seconds: seconds, exact: true)
+            }
         case .childExited:
             // libghostty's exit code is always 0 on macOS (login(1)); use the wrapper's file.
             // A local shell has no wrapper: its end is always "clean".
@@ -470,7 +557,7 @@ final class SessionViewController: NSViewController {
         case .desktopNotification(let title, let body):
             markAttention()
             if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
-                NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body)
+                NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: id)
             }
         case .closeRequested, .closeTabRequested:
             onCloseTab?()

@@ -3081,4 +3081,51 @@ extension MainWindowController {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest longcmd -demo YES -demoHome <dir>`: commands ending while carTerm is not the
+    /// active app (§13 长命令结束通知). Never activates the app, so every tab is out of sight.
+    /// Notifications are logged, not shown. Quits after.
+    func selfTestLongCommand() async {
+        func log(_ s: String) { appLog.info("SELFTEST longcmd: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        let store = AppContext.shared.settings
+        let saved = store.preferences
+        var p = saved
+        p.notifyLongCommands = true
+        p.longCommandSeconds = 2
+        store.preferences = p
+        log("app active=\(NSApp.isActive)")
+
+        // 1. A local zsh (carTerm's integration: OSC 133 marks with exit code and duration).
+        centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2.5))
+        guard let a = centerForTests.followed else { NSApp.terminate(nil); return }
+        log("tab seen=\(a.isSeen)")
+        // The demo shell starts without carTerm's integration (env -i): load it, as a real
+        // local zsh does (HostPTY: ZDOTDIR first, the user's restored from GHOSTTY_ZSH_ZDOTDIR).
+        let integration = (Bundle.main.resourcePath ?? "") + "/ghostty/shell-integration/zsh"
+        _ = a.typeInTerminal("exec env GHOSTTY_ZSH_ZDOTDIR=\"$ZDOTDIR\" ZDOTDIR='\(integration)' zsh -i", pressReturn: true)
+        try? await Task.sleep(for: .seconds(2))
+        _ = a.typeInTerminal("true", pressReturn: true)
+        try? await Task.sleep(for: .seconds(1))
+        log("marks after true: lastCommand=\(String(describing: a.lastCommand))")
+        let typed = a.typeInTerminal("sleep 4; false", pressReturn: true)
+        try? await Task.sleep(for: .seconds(6))
+        log("typed=\(typed) lastCommand=\(String(describing: a.lastCommand)) screen=\((a.surfaceForTests?.visibleTextForTests ?? "").suffix(200).replacingOccurrences(of: "\n", with: "⏎"))")
+        _ = a.typeInTerminal("sleep 1", pressReturn: true)          // below the threshold: nothing
+        try? await Task.sleep(for: .seconds(3))
+
+        // 2. No marks (bash without integration): samples see the program end.
+        centerForTests.openTab(nil, remoteCommand: "/bin/bash --norc --noprofile", title: "bash")
+        try? await Task.sleep(for: .seconds(2.5))
+        guard let b = centerForTests.followed, b !== a else { NSApp.terminate(nil); return }
+        _ = b.typeInTerminal("sudo -n true 2>/dev/null; sleep 7", pressReturn: true)
+        try? await Task.sleep(for: .seconds(14))
+        log("done")
+        store.preferences = saved
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

@@ -182,7 +182,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         // Zero-install directory follow: poll the active tab once a second while it matters.
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.probeTick() }
+            MainActor.assumeIsolated {
+                self?.probeTick()
+                // Long commands ending out of sight (§13 长命令结束通知).
+                for s in self?.center.sessions ?? [] { s.alertTick() }
+            }
         }
         RunLoop.main.add(t, forMode: .common)
         probeTimer = t

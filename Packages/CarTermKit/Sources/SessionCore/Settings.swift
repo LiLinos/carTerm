@@ -30,6 +30,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var swipeBetweenTabs: Bool = true
     /// Ask before closing a tab, window or the app while sessions are still running.
     public var confirmCloseRunning: Bool = true
+    /// A command that ran at least this long and ends out of sight posts a notification (§13).
+    public var notifyLongCommands: Bool = true
+    public var longCommandSeconds: Int = CommandWatch.defaultThreshold
     /// Transfers use their own SSH connection (key/agent auth only) at full window. M4
     /// measurement on the author's link: download 67 vs 61 MiB/s, but keystroke echo during
     /// download 21 vs 11 ms — the link, not the shared TCP, is the bottleneck. Off by default.
@@ -76,6 +79,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         rightClickPaste = try c.decodeIfPresent(Bool.self, forKey: .rightClickPaste) ?? d.rightClickPaste
         swipeBetweenTabs = try c.decodeIfPresent(Bool.self, forKey: .swipeBetweenTabs) ?? d.swipeBetweenTabs
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
+        notifyLongCommands = try c.decodeIfPresent(Bool.self, forKey: .notifyLongCommands) ?? d.notifyLongCommands
+        longCommandSeconds = try c.decodeIfPresent(Int.self, forKey: .longCommandSeconds) ?? d.longCommandSeconds
         separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
         useRsync = try c.decodeIfPresent(Bool.self, forKey: .useRsync) ?? d.useRsync
         openLocalOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .openLocalOnLaunch) ?? d.openLocalOnLaunch

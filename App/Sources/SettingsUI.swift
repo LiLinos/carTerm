@@ -73,6 +73,9 @@ final class PreferencesWindowController: NSWindowController {
     private let rightClickPaste = NSButton(checkboxWithTitle: L("右键粘贴"), target: nil, action: nil)
     private let swipeTabs = NSButton(checkboxWithTitle: L("触控板双指左右滑动切换标签页"), target: nil, action: nil)
     private let confirmClose = NSButton(checkboxWithTitle: L("关闭仍在运行的会话前确认"), target: nil, action: nil)
+    private let notifyLong = NSButton(checkboxWithTitle: L("命令运行超过"), target: nil, action: nil)
+    private let notifyAfter = NSPopUpButton()
+    private var notifyRow: NSStackView?
     private let openLocal = NSButton(checkboxWithTitle: L("启动时打开本地终端"), target: nil, action: nil)
     private let editorConveniences = NSButton(checkboxWithTitle: L("打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）"), target: nil, action: nil)
     private let agentEnabled = NSButton(checkboxWithTitle: L("允许本地终端中的程序通过 carTerm 操作远程主机"), target: nil, action: nil)
@@ -174,7 +177,13 @@ final class PreferencesWindowController: NSWindowController {
         separateTransfers.toolTip = L("下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。")
         editorConveniences.toolTip = L("只在这次编辑中有效，不改服务器上的 vim、nano 配置。")
         useRsync.toolTip = L("没变的文件跳过，变了的只传差异，中断后接着传。服务器上没有 rsync 时自动改用 SFTP；容器总是用 SFTP。")
-        for b in [closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
+        for s in CommandWatch.thresholdChoices { notifyAfter.addItem(withTitle: s < 60 ? L("\(s) 秒") : L("\(s / 60) 分钟")) }
+        notifyAfter.target = self; notifyAfter.action = #selector(changed)
+        notifyLong.toolTip = L("标签在后台、窗口不在最前或 carTerm 不在前台时，命令结束后发一条系统通知；点通知回到那个标签。")
+        let notifyRow = NSStackView(views: [notifyLong, notifyAfter, NSTextField(labelWithString: L("后结束时通知"))])
+        notifyRow.spacing = 6
+        self.notifyRow = notifyRow
+        for b in [notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: L("语言：")), languagePopup],
@@ -190,6 +199,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSGridCell.emptyContentView, rightClickPaste],
             [NSGridCell.emptyContentView, swipeTabs],
             [NSTextField(labelWithString: L("粘贴多行文本前确认：")), pastePopup],
+            [NSTextField(labelWithString: L("通知：")), notifyRow ?? NSView()],
             [NSTextField(labelWithString: L("标签页：")), closeOnExit],
             [NSGridCell.emptyContentView, confirmClose],
             [NSGridCell.emptyContentView, openLocal],
@@ -231,6 +241,9 @@ final class PreferencesWindowController: NSWindowController {
         copyOnSelect.state = p.copyOnSelect ? .on : .off
         rightClickPaste.state = p.rightClickPaste ? .on : .off
         swipeTabs.state = p.swipeBetweenTabs ? .on : .off
+        notifyLong.state = p.notifyLongCommands ? .on : .off
+        notifyAfter.selectItem(at: CommandWatch.thresholdChoices.firstIndex(of: p.longCommandSeconds) ?? 1)
+        notifyAfter.isEnabled = p.notifyLongCommands
         pastePopup.selectItem(at: Self.pasteChoices.firstIndex { $0.0.rawValue == p.pasteProtection } ?? 0)
         confirmClose.state = p.confirmCloseRunning ? .on : .off
         openLocal.state = p.openLocalOnLaunch ? .on : .off
@@ -344,6 +357,9 @@ final class PreferencesWindowController: NSWindowController {
         p.optionAsAlt = Self.optionChoices[max(0, optionPopup.indexOfSelectedItem)].0
         p.closeTabOnCleanExit = closeOnExit.state == .on
         p.copyOnSelect = copyOnSelect.state == .on
+        p.notifyLongCommands = notifyLong.state == .on
+        p.longCommandSeconds = CommandWatch.thresholdChoices[max(0, notifyAfter.indexOfSelectedItem)]
+        notifyAfter.isEnabled = p.notifyLongCommands
         p.swipeBetweenTabs = swipeTabs.state == .on
         p.rightClickPaste = rightClickPaste.state == .on
         p.pasteProtection = Self.pasteChoices[max(0, pastePopup.indexOfSelectedItem)].0.rawValue
@@ -377,7 +393,15 @@ final class PreferencesWindowController: NSWindowController {
 final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, Sendable {
     static let shared = NotificationPresenter()
 
-    func post(title: String, body: String) {
+    /// `session`: clicking the notification brings that tab forward.
+    func post(title: String, body: String, session: UUID? = nil) {
+        #if DEBUG
+        // Self-tests log what they would show; nothing appears on the author's screen.
+        if UserDefaults.standard.string(forKey: "selfTest") != nil {
+            appLog.info("SELFTEST notification: \(title, privacy: .public) | \(body, privacy: .public)")
+            return
+        }
+        #endif
         Task {
             let center = UNUserNotificationCenter.current()
             let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
@@ -386,6 +410,7 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, S
             c.title = title
             c.body = body
             c.sound = .default
+            if let session { c.userInfo = ["session": session.uuidString] }
             try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
         }
     }
@@ -393,6 +418,14 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, S
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let id = (response.notification.request.content.userInfo["session"] as? String).flatMap(UUID.init(uuidString:))
+        completionHandler()
+        guard let id else { return }
+        Task { @MainActor in (NSApp.delegate as? AppDelegate)?.showSession(id) }
     }
 }
 
