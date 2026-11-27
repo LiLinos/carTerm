@@ -759,7 +759,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         center.openTab(target, remoteCommand: command)
     }
 
-    @objc func tmuxDetach(_ sender: Any?) { center.active?.tmuxWindow?.controller.requestDetach(in: window) }
+    @objc func tmuxDetach(_ sender: Any?) { center.active?.tmuxWindow?.controller.detach() }
+
+    @objc func tmuxShowHidden(_ sender: Any?) { center.active?.tmuxWindow?.controller.showHidden() }
 
     @objc func tmuxKillWindow(_ sender: Any?) {
         guard let a = center.active else { return }
@@ -814,6 +816,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil
         case #selector(tmuxDetach(_:)), #selector(tmuxKillWindow(_:)): return center.active?.tmuxWindow != nil
+        case #selector(tmuxShowHidden(_:)):
+            let n = center.active?.tmuxWindow?.controller.hiddenCount ?? 0
+            item.title = n > 0 ? L("显示收起的 tmux 窗口（\(n)）") : L("显示收起的 tmux 窗口")
+            return n > 0
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return (center.focusedGroup?.sessions.count ?? 0) > 1
         case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
         case #selector(previousPane(_:)), #selector(nextPane(_:)), #selector(equalizePanes(_:)):

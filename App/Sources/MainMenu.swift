@@ -40,6 +40,7 @@ enum MainMenu {
         shell.addItem(.separator())
         // tmux integration (§15): a session's windows as tabs.
         shell.addItem(withTitle: L("tmux 会话…"), action: #selector(MainWindowController.tmuxSessions(_:)), keyEquivalent: "")
+        shell.addItem(withTitle: L("显示收起的 tmux 窗口"), action: #selector(MainWindowController.tmuxShowHidden(_:)), keyEquivalent: "")
         shell.addItem(withTitle: L("断开 tmux 会话"), action: #selector(MainWindowController.tmuxDetach(_:)), keyEquivalent: "")
         shell.addItem(withTitle: L("结束 tmux 窗口…"), action: #selector(MainWindowController.tmuxKillWindow(_:)), keyEquivalent: "")
         shell.addItem(.separator())

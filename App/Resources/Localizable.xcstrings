@@ -4255,22 +4255,6 @@
         }
       }
     },
-    "它的 %lld 个标签都会关闭。会话和里面运行的程序留在服务器上，之后可以再接入。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Its %lld tabs will close. The session and the programs in it stay on the server, and you can attach again later."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它的 %lld 个标签都会关闭。会话和里面运行的程序留在服务器上，之后可以再接入。"
-          }
-        }
-      }
-    },
     "它的颜色标记、会话设置、端口转发和收藏目录也会一并删除。已打开的标签页不受影响。" : {
       "localizations" : {
         "en" : {
@@ -5627,22 +5611,6 @@
         }
       }
     },
-    "断开" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detach"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "断开"
-          }
-        }
-      }
-    },
     "断开 tmux 会话" : {
       "localizations" : {
         "en" : {
@@ -5655,22 +5623,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "断开 tmux 会话"
-          }
-        }
-      }
-    },
-    "断开 tmux 会话“%@”？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detach from tmux session “%@”?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "断开 tmux 会话“%@”？"
           }
         }
       }
@@ -6439,6 +6391,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示下一个标签页"
+          }
+        }
+      }
+    },
+    "显示收起的 tmux 窗口" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Hidden tmux Windows"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示收起的 tmux 窗口"
+          }
+        }
+      }
+    },
+    "显示收起的 tmux 窗口（%lld）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Hidden tmux Windows (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示收起的 tmux 窗口（%lld）"
           }
         }
       }

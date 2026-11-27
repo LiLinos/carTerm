@@ -3488,6 +3488,19 @@ extension MainWindowController {
         _ = await wait("second echo", 8) { second.map { screen($0).contains("second-window") } ?? false }
         log("second window typed: \(second.map { screen($0).suffix(2) } ?? [])")
 
+        // Closing one of two tabs puts that window away; nothing ends on the server.
+        if let second {
+            c.requestCloseTab(second.id)
+            _ = await wait("one tab put away", 6) { tm.windowCount == 1 && tm.hiddenCount == 1 }
+            let onServer = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket)
+            log("closed one of two tabs: shown \(tm.windowCount), put away \(tm.hiddenCount), tabs \(c.sessions.count), still attached=\(tm.state == .attached), on the server \(onServer.map { "\($0.name): \($0.windows) windows" })")
+            tm.showHidden()
+            _ = await wait("shown again", 6) { tm.windowCount == 2 && tm.hiddenCount == 0 }
+            try? await Task.sleep(for: .seconds(1))
+            log("shown again: windows \(tm.windowCount), tabs \(c.sessions.count), its screen \(tm.allTabs.last.map { screen($0).suffix(2) } ?? [])")
+        }
+        let reshown = tm.allTabs.last
+
         // Someone splits the window from another client: the tab shows the active pane, at
         // exactly the pane's size.
         func remote(_ command: String) async {
@@ -3532,7 +3545,7 @@ extension MainWindowController {
         await scene("reconnected")
 
         // The second window's shell exits: its tab goes, the session stays.
-        if let second {
+        if let second = reshown, second !== tab {
             _ = second.typeInTerminal("exit")
             _ = await wait("second window closed", 8) { tm.windowCount == 1 }
             log("after exit in the second window: windows \(tm.windowCount), tabs \(c.sessions.count)")

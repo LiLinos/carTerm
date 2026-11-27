@@ -659,8 +659,9 @@ final class CenterViewController: NSViewController {
     /// User-initiated close of one tab: asks first if it is still running.
     func requestCloseTab(_ id: UUID? = nil) {
         guard let tid = id ?? active?.id, let s = sessions.first(where: { $0.id == tid }) else { return }
-        // A tmux window's tab: closing detaches from the session, which stays on the server.
-        if let t = s.tmuxWindow { t.controller.requestDetach(in: view.window); return }
+        // A tmux window's tab: the window is put away, or with the last one the session is
+        // detached from; either way everything keeps running on the server (§15.1).
+        if let t = s.tmuxWindow { t.controller.close(s); return }
         guard s.isRunning else { closeTab(tid); return }
         CloseConfirmation.ask(L("关闭“\(s.tabTitle)”？"), detail: L("该会话仍在运行，关闭后连接中的程序会被中断。"),
                               in: view.window) { [weak self] ok in

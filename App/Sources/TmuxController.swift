@@ -67,6 +67,9 @@ final class TmuxSessionController {
     private(set) var isBuried = false
     private var anchor: (group: UUID, index: Int)?
     private var failure: String?
+    /// Windows whose tab the user closed: still running in the session, not shown here.
+    private var hidden: Set<Int> = []
+    var hiddenCount: Int { hidden.count }
     /// Panes bound to a tab whose terminal does not have the pane's grid yet: rebuilt when it does.
     private var awaitingGrid: Set<Int> = []
 
@@ -178,8 +181,11 @@ final class TmuxSessionController {
             wanted[id] = nil
             center.closeTab(tab.id)
         }
+        hidden.formIntersection(ids)
+        // The last window shown here ended while others were put away: show those.
+        if tabs.isEmpty { hidden = [] }
         var created: [SessionViewController] = []
-        for w in list {
+        for w in list where !hidden.contains(w.id) {
             windows[w.id] = w
             if let tab = tabs[w.id] {
                 tab.tmuxWindowName = w.name
@@ -308,18 +314,30 @@ final class TmuxSessionController {
         if let w = tab?.tmuxWindow?.window { link.channel.send("new-window -a -t @\(w)") } else { link.channel.send("new-window") }
     }
 
-    /// Closing one of the session's tabs detaches from the session (it stays on the server);
-    /// with several tabs open, asks first, since all of them go.
-    func requestDetach(in window: NSWindow?) {
-        guard state == .attached || state == .attaching else { closeEverything(); return }
-        guard tabs.count > 1 else { detach(); return }
-        let a = NSAlert()
-        a.messageText = L("断开 tmux 会话“\(sessionName)”？")
-        a.informativeText = L("它的 \(tabs.count) 个标签都会关闭。会话和里面运行的程序留在服务器上，之后可以再接入。")
-        a.addButton(withTitle: L("断开"))
-        a.addButton(withTitle: L("取消"))
-        let done: (NSApplication.ModalResponse) -> Void = { [weak self] r in if r == .alertFirstButtonReturn { self?.detach() } }
-        if let window { a.beginSheetModal(for: window, completionHandler: done) } else { done(a.runModal()) }
+    /// The user closed one of the session's tabs. Nothing on the server ends: the window is
+    /// put away (it keeps running, and comes back with 显示收起的 tmux 窗口 or the next
+    /// attach); closing the last tab shown detaches from the session.
+    func close(_ tab: SessionViewController) {
+        guard let (id, _) = tabs.first(where: { $0.value === tab }) else { return }
+        guard tabs.count > 1 else {
+            if state == .attached || state == .attaching { detach() } else { closeEverything() }
+            return
+        }
+        log("window @\(id) put away")
+        if let p = tab.tmuxPane { link.router.set(nil, for: p); awaitingGrid.remove(p) }
+        tabs[id] = nil
+        wanted[id] = nil
+        hidden.insert(id)
+        center?.closeTab(tab.id)
+        scheduleSize()
+    }
+
+    /// Brings back the windows whose tabs were closed.
+    func showHidden() {
+        guard state == .attached, !hidden.isEmpty else { NSSound.beep(); return }
+        hidden = []
+        selectNew = true
+        listWindows()
     }
 
     func detach() {
