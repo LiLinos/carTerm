@@ -77,6 +77,8 @@ cat > "$home/.zshrc" <<'EOF'
 PROMPT='%F{green}demo@macbook%f %F{blue}%~%f %# '
 export CLICOLOR=1
 export GIT_PAGER=cat
+# A cursor that does not blink (DECSCUSR 2): it is in every picture, not in every other one.
+printf '\033[2 q'
 cd ~/projects/shop-web 2>/dev/null
 EOF
 printf '# shop-web\n\nStorefront for the demo shop.\n' > "$home/projects/shop-web/README.md"
@@ -158,8 +160,8 @@ printf 'fastapi==0.115.0\nuvicorn==0.30.6\nredis==5.0.8\n' > requirements.txt
 cat > logs/app.log <<'X'
 2026-11-27 09:12:01 INFO  [api] GET /api/products 200 12ms 10.0.1.31
 2026-11-27 09:12:03 INFO  [api] POST /api/cart 201 31ms 10.0.1.44
-2026-11-27 09:12:07 WARN  [db] slow query (1.2s): SELECT * FROM orders WHERE status = 'pending'
-2026-11-27 09:12:10 ERROR [payment] timeout after 5000ms calling https://pay.example.com/charge
+2026-11-27 09:12:07 WARN  [db] slow query (1.2s): SELECT * FROM orders
+2026-11-27 09:12:10 ERROR [payment] timeout: https://pay.example.com/charge
 2026-11-27 09:12:11 INFO  [worker] retrying job #4821 (attempt 2/5)
 2026-11-27 09:12:14 INFO  [api] GET /api/orders/4821 200 18ms 10.0.1.31
 2026-11-27 09:12:15 INFO  [payment] charge succeeded for order #4821
@@ -180,17 +182,22 @@ cat > deploy.sh <<'X'
 #!/bin/sh
 step() { printf '\033[1;34m==>\033[0m %s\n' "$1"; sleep 0.4; }
 step "Pulling shop-api:1.8.2"
-echo "1.8.2: Pulling from registry.example.com/shop-api"
-echo "Digest: sha256:4f1c9a7e2b55d0c3a1e8f6b2d9c4e7a1b3f5d8c2"
+echo "1.8.2: Pulling from registry.example.com"
+echo "Digest: sha256:4f1c9a7e2b55d0c3"
 step "Running migrations"
 echo "Applying 0042_add_order_index ... OK"
 echo "Applying 0043_payment_retry ... OK"
 step "Restarting shop-api.service"
-echo "shop-api.service: active (running) since $(date '+%Y-%m-%d %H:%M:%S')"
+echo "shop-api.service: active (running)"
 printf '\033[1;32mDeploy finished in 4.2s\033[0m\n'
 X
 chmod +x deploy.sh
+# The same steady cursor for the shells here (tmux panes included).
+printf '%s\n' "printf '\\033[2 q'" >> /root/.bashrc
 tar -czf backups/config-2026-11-26.tar.gz config
+# One invented time for every file: `ls -l` then says nothing about when the pictures were
+# taken (the container's clock is UTC; next to the timestamp column it gave away the offset).
+find /srv/shop -exec touch -h -d '2026-11-27 09:10:00' {} +
 cat > /root/.bash_history <<'X'
 cd /srv/shop
 ./deploy.sh
@@ -210,7 +217,7 @@ tmux_ok=0
 if [ "${SHOTS_TMUX:-1}" = 1 ] && "$docker" exec "$name" sh -c \
     'apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends tmux >/dev/null 2>&1'; then
   "$docker" exec "$name" sh -c 'cd /srv/shop && tmux new-session -d -s shop -n deploy -x 120 -y 36 \
-    && tmux split-window -h -l 45% -t shop:deploy && tmux split-window -v -t shop:deploy \
+    && tmux split-window -h -t shop:deploy && tmux split-window -v -t shop:deploy \
     && tmux new-window -d -t shop -n logs && tmux select-pane -t shop:deploy.0' && tmux_ok=1
 fi
 [ "$tmux_ok" = 1 ] || echo "note: no tmux in the container: the tmux scene is skipped" >&2
@@ -260,9 +267,14 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.2
 done
 [ -f "$shots/done" ] || { echo "the app stopped after $taken scenes" >&2; exit 1; }
-# README copies, 1600 px wide: look at each, then copy the good ones to docs/images/.
+# README copies, at most 1600 px wide (smaller windows, such as Settings, keep their size):
+# look at each, then copy the good ones to docs/images/.
 if [ "$dry" != 1 ]; then
   mkdir -p "$out/readme"
-  for f in "$out"/*.png; do sips -Z 1600 "$f" --out "$out/readme/$(basename "$f")" >/dev/null; done
+  for f in "$out"/*.png; do
+    w=$(sips -g pixelWidth "$f" | awk '/pixelWidth/ {print $2}')
+    if [ "$w" -gt 1600 ]; then sips --resampleWidth 1600 "$f" --out "$out/readme/$(basename "$f")" >/dev/null
+    else cp "$f" "$out/readme/$(basename "$f")"; fi
+  done
 fi
 echo "all $taken scenes done → $out (README copies in $out/readme)"

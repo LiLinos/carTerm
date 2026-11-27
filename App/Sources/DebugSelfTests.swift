@@ -2603,12 +2603,13 @@ extension MainWindowController {
         var n = 0
         func rectText(_ r: NSRect) -> String { "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))" }
         /// Writes the scene, then waits for the capture (or opens `menu` until it is taken).
-        func shoot(_ name: String, area: NSRect? = nil, menu: (NSMenu, NSPoint, NSView)? = nil) async {
+        /// `window`: another window than the main one, captured by itself.
+        func shoot(_ name: String, area: NSRect? = nil, menu: (NSMenu, NSPoint, NSView)? = nil, window: NSWindow? = nil) async {
             n += 1
             let k = n
             try? await Task.sleep(for: .milliseconds(700))      // let drawing settle
             let mode = area == nil && menu == nil ? "window" : "rect"
-            let env = "n=\(k)\nname=\(name)\nmode=\(mode)\nwid=\(w.windowNumber)\nrect=\(rectText(area ?? w.frame))\n"
+            let env = "n=\(k)\nname=\(name)\nmode=\(mode)\nwid=\((window ?? w).windowNumber)\nrect=\(rectText(area ?? w.frame))\n"
             try? env.write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
             try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
             log("scene \(k) \(name)")
@@ -2699,6 +2700,8 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(500))
 
         // Split: a deployment running next to the shell (short lines on the left, which is narrow).
+        // Without the sessions panel: two terminals with their timestamp columns need the width.
+        if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
         _ = s.typeInTerminal("clear && cat config/settings.yaml requirements.txt", pressReturn: true, focus: true)
         try? await Task.sleep(for: .seconds(1.5))
         centerForTests.split(nil, .right)
@@ -2710,6 +2713,7 @@ extension MainWindowController {
             centerForTests.closeTab(right.id)
             try? await Task.sleep(for: .seconds(1))
         }
+        showSessionsForTests()
         centerForTests.select(s.id)
         try? await Task.sleep(for: .seconds(1))
 
@@ -2822,11 +2826,17 @@ extension MainWindowController {
             (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(3)       // 文件
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(800))
-            await shoot("settings-open-rules", area: pw.frame)
+            // The sheet by itself: the page under it is short, so the sheet hangs below the
+            // settings window and a picture of the window's area would cut it off.
+            await shoot("settings-open-rules", window: pw.attachedSheet ?? pw)
             if let sh = pw.attachedSheet { pw.endSheet(sh) }
-            // The shortcuts page (§16.2).
+            // The shortcuts page (§16.2), with a command selected.
             (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(4)
-            try? await Task.sleep(for: .milliseconds(900))
+            try? await Task.sleep(for: .milliseconds(600))
+            if let e = ShortcutCenter.shared.entries.first(where: { $0.title == L("新建本地终端") }) {
+                (NSApp.delegate as? AppDelegate)?.preferencesForTests?.shortcuts.selectForTests(e.id)
+            }
+            try? await Task.sleep(for: .milliseconds(600))
             await shoot("settings-shortcuts", area: pw.frame)
             pw.close()
         }
