@@ -387,13 +387,33 @@ final class TmuxSessionController {
             if isBuried { markLost(failure.map { L("tmux：\($0)") } ?? L("连接已断开")) } else { finish() }
         case .attached:
             log("control mode ended")
-            closeTabs()
             state = .over
-            // A gateway whose command was tmux exits now; one typed by hand is back at its shell.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                guard let self, self.isBuried else { return }
-                self.unburyGateway()
+            // A gateway whose command was tmux exits in a moment and, with "close the tab when
+            // its shell ends" on, never shows again: its tabs just go.
+            if TmuxLaunch.entersControlMode(gateway.launchCommand), AppContext.shared.settings.preferences.closeTabOnCleanExit {
+                closeTabs()
+                // Should it not exit after all, it comes back.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self, self.isBuried else { return }
+                    self.unburyGateway()
+                }
+                return
             }
+            // Otherwise it is back at its shell (tmux typed by hand): it takes the place of the
+            // session's tabs before they go, so no other tab shows in between.
+            if let first = allTabs.first, let center, let g = center.group(containing: first.id),
+               let i = g.sessions.firstIndex(where: { $0 === first }) {
+                anchor = (g.id, i)
+            }
+            let tabsToClose = tabs
+            tabs = [:]
+            windows = [:]
+            wanted = [:]
+            link.router.removeAll()
+            isBuried = false
+            center?.unbury(gateway, at: anchor)
+            for t in tabsToClose.values { center?.closeTab(t.id) }
+            finish()
         case .lost, .over:
             break
         }

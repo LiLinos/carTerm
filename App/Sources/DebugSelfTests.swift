@@ -3568,7 +3568,16 @@ extension MainWindowController {
         try? await Task.sleep(for: .seconds(1))
         if let tm2 = c.tmuxSessions.first, let tab2 = tm2.allTabs.first {
             log("typed tmux -CC: tabs \(c.sessions.count), the typing tab is off the strip=\(!c.sessions.contains { $0 === plain }), tmux tab screen \(screen(tab2).suffix(2))")
-            tm2.detach()
+            // Closing the last tmux tab: the typing tab must be the next thing shown, with no
+            // other tab in between.
+            c.requestCloseTab(tab2.id)
+            var shown: [String] = []
+            for _ in 0..<150 {
+                let name = c.active === tab2 ? "tmux tab" : c.active === plain ? "typing tab" : (c.active.map { "other: \($0.tabTitle.prefix(12))" } ?? "none")
+                if shown.last != name { shown.append(name) }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            log("shown while the last tmux tab closed: \(shown)")
             _ = await wait("back to the shell", 10) { c.tmuxSessions.isEmpty && c.sessions.contains { $0 === plain } }
             try? await Task.sleep(for: .milliseconds(800))
             log("after detach: tabs \(c.sessions.count), the typing tab is back=\(c.sessions.contains { $0 === plain }), active=\(c.active === plain), its screen \(screen(plain).suffix(3))")
