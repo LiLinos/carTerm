@@ -3625,6 +3625,22 @@
         }
       }
     },
+    "命令面板…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command Palette…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令面板…"
+          }
+        }
+      }
+    },
     "命令：" : {
       "localizations" : {
         "en" : {
@@ -7015,6 +7031,22 @@
         }
       }
     },
+    "标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页"
+          }
+        }
+      }
+    },
     "标签页：" : {
       "localizations" : {
         "en" : {
@@ -7251,6 +7283,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有匹配“%@”的项目"
+          }
+        }
+      }
+    },
+    "没有匹配的项目" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配的项目"
           }
         }
       }
@@ -8083,6 +8131,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "窗口"
+          }
+        }
+      }
+    },
+    "窗口 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口 %lld"
           }
         }
       }
@@ -9103,6 +9167,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "转发到本机"
+          }
+        }
+      }
+    },
+    "输入命令、标签、主机、目录…（支持拼音）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type a command, tab, host or folder…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入命令、标签、主机、目录…（支持拼音）"
           }
         }
       }

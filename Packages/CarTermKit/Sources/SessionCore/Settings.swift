@@ -194,6 +194,12 @@ public final class SettingsStore: @unchecked Sendable {
         set { encode(newValue, Self.prefsKey) }
     }
 
+    /// Command palette picks, most recent first (§13 命令面板).
+    public var paletteRecent: [String] {
+        get { defaults.stringArray(forKey: "palette.recent.v1") ?? [] }
+        set { defaults.set(Array(newValue.prefix(30)), forKey: "palette.recent.v1") }
+    }
+
     /// Windows and tabs at the last quit (§13 恢复窗口和标签); nil: none saved.
     public var savedWorkspace: SavedWorkspace? {
         get { decode(SavedWorkspace.self, "workspace.v1") }

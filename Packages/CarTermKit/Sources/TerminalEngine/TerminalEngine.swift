@@ -378,6 +378,9 @@ public final class TerminalEngine {
         case GHOSTTY_ACTION_EQUALIZE_SPLITS:
             return emit(.equalizeSplits)
 
+        case GHOSTTY_ACTION_TOGGLE_COMMAND_PALETTE:
+            return emit(.commandPaletteRequested)
+
         case GHOSTTY_ACTION_QUIT:
             shared.onAppAction?(.quit)
             return true

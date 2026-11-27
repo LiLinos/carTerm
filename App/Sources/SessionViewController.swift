@@ -616,6 +616,8 @@ final class SessionViewController: NSViewController {
             if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
                 NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: id)
             }
+        case .commandPaletteRequested:
+            NSApp.sendAction(#selector(MainWindowController.showCommandPalette(_:)), to: nil, from: self)
         case .openLink(let s):
             open(TerminalLink.parse(s), raw: s)
         case .commandClicked(let row, let column):

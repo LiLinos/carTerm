@@ -3236,4 +3236,57 @@ extension AppDelegate {
     }
 }
 
+extension MainWindowController {
+    /// `-selfTest palette -demo YES -demoHome <dir> -selfTestOut <dir>` (§13 命令面板): what
+    /// typing finds, running a pick, and screenshots (scene.env / ack-N). Never activates the app.
+    func selfTestPalette() async {
+        func log(_ s: String) { appLog.info("SELFTEST palette: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let home = DemoMode.home, let out = UserDefaults.standard.string(forKey: "selfTestOut"),
+              let w = window, let primary = NSScreen.screens.first else { log("needs -demo and -selfTestOut"); NSApp.terminate(nil); return }
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: out, withIntermediateDirectories: true)
+        w.setFrame(NSRect(x: 60, y: primary.frame.height - 40 - 700, width: 1100, height: 700), display: true)
+        w.level = .floating
+        w.orderFrontRegardless()
+        var n = 0
+        func shoot(_ name: String) async {
+            n += 1
+            try? await Task.sleep(for: .milliseconds(600))
+            let r = w.frame
+            let rect = "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))"
+            try? "n=\(n)\nname=\(name)\nmode=rect\nwid=\(w.windowNumber)\nrect=\(rect)\n".write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
+            try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
+            for _ in 0..<300 where !fm.fileExists(atPath: out + "/ack-\(n)") { try? await Task.sleep(for: .milliseconds(100)) }
+            try? fm.removeItem(atPath: out + "/scene.env")
+        }
+        let store = AppContext.shared.settings
+        try? fm.createDirectory(atPath: home + "/projects/shop-web", withIntermediateDirectories: true)
+        store.addBookmark(home + "/projects/shop-web", name: "网店前端", for: SettingsStore.localBookmarksKey)
+        store.recordVisit(host: "web-02", path: "/srv/shop/releases")
+        centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        let p = CommandPalette.shared
+        p.show(in: self)
+        func top(_ q: String, _ k: Int = 4) -> String {
+            p.typeForTests(q)
+            let s = p.shownForTests
+            return "\"\(q)\" -> \(s.count): " + s.prefix(k).map { "\($0.kind)/\($0.title)\($0.detail.isEmpty ? "" : " [\($0.detail)]")" }.joined(separator: ", ")
+        }
+        log(top("", 6))
+        await shoot("palette-empty")
+        for q in ["xjbq", "分屏", "wjmb", "gpu", "磁盘", "shop", "拷贝", "查找", "zzzz"] { log(top(q)) }
+        p.typeForTests("wjmb")
+        await shoot("palette-pinyin")
+        let tabs = centerForTests.sessions.count
+        log(top("xyfp", 2))
+        p.runSelectedForTests()
+        try? await Task.sleep(for: .seconds(2))
+        log("ran 向右分屏: tabs \(tabs) -> \(centerForTests.sessions.count), groups=\(centerForTests.groupsForTests.count), shown=\(p.isShown)")
+        p.show(in: self)
+        log("again, empty query (recent first): " + top("", 3))
+        p.close()
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

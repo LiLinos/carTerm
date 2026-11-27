@@ -837,7 +837,7 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     /// Bookmark list key: the host alias, or this Mac.
-    private var bookmarkHost: String? {
+    var bookmarkHost: String? {
         isLocal ? SettingsStore.localBookmarksKey : service?.target.value
     }
 

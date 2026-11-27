@@ -70,6 +70,9 @@ enum MainMenu {
         edit.addItem(withTitle: L("用所选内容查找"), action: #selector(SessionViewController.terminalFindSelection(_:)), keyEquivalent: "e")
 
         let view = submenu(main, L("显示"))
+        view.addItem(withTitle: L("命令面板…"), action: #selector(MainWindowController.showCommandPalette(_:)), keyEquivalent: "p")
+            .keyEquivalentModifierMask = [.command, .shift]
+        view.addItem(.separator())
         view.addItem(withTitle: L("显示/隐藏文件面板"), action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .option]
         view.addItem(withTitle: L("显示/隐藏会话面板"), action: #selector(MainWindowController.toggleSessionsPanel(_:)), keyEquivalent: "s")

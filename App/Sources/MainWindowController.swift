@@ -355,6 +355,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func connect(to target: SSHTarget) { center.openTab(target) }
 
+    // MARK: Command palette (§13 命令面板)
+
+    @objc func showCommandPalette(_ sender: Any?) { CommandPalette.shared.toggle(in: self) }
+
+    /// Whose bookmarks the files panel lists (the active tab's host, or this Mac).
+    var filesHostKey: String { files.bookmarkHost ?? center.active?.target?.value ?? SettingsStore.localBookmarksKey }
+
+    /// A bookmark picked in the palette: the files panel goes there.
+    func openFolderInFiles(_ path: String) {
+        if files.view.isHidden { toggleFilesPanel(nil) }
+        files.navigate(to: path)
+    }
+
+    /// A quick command picked in the palette: typed into the current tab, as the panel does.
+    func runQuickCommand(_ q: QuickCommand) {
+        if send(q.command, scope: .current, perLine: q.pressReturn) == 0 { NSSound.beep() }
+    }
+
     func openLocal() { center.openTab(nil) }
 
     /// This window for the next launch (§13 恢复窗口和标签).

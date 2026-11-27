@@ -20,6 +20,8 @@ public enum TerminalEvent: Sendable, Equatable {
     case secureInput(Bool?)
     /// OSC 133 D from the shell integration: exit status (nil if not reported) and runtime.
     case commandFinished(exitCode: Int?, seconds: Double)
+    /// libghostty's ⇧⌘P binding: carTerm's command palette (§13 命令面板).
+    case commandPaletteRequested
     /// ⌘-click on a link libghostty found itself (a URL, or a path it recognises).
     case openLink(String)
     /// ⌘-click elsewhere (technical-design.md §13 ⌘ 点击路径): the clicked row's text and
