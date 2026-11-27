@@ -54,6 +54,12 @@ import Testing
 
     @Test func defaultsConfigureOnlyTheTerminalActions() {
         #expect(ShortcutConfig.keybindLines(bindings, ShortcutMap()) == [
+            // libghostty's keys for actions carTerm leaves to the menu (⌘, ⌃⌘F ⌥⇧⌘W); its own
+            // binding for ⌘, is on the character.
+            "keybind = super+comma=unbind",
+            "keybind = super+,=unbind",
+            "keybind = super+ctrl+f=unbind",
+            "keybind = super+alt+shift+w=unbind",
             "keybind = super+alt+left=unbind",
             // libghostty's own resize key is where "move" goes: not unbound again.
             "keybind = super+ctrl+left=goto_split:left",
@@ -80,6 +86,42 @@ import Testing
         #expect(!lines.contains { $0.hasSuffix("=goto_split:left") })
         #expect(lines.contains("keybind = super+alt+left=unbind"))
         #expect(lines.contains("keybind = super+ctrl+left=unbind"))     // libghostty's resize default, now free
+    }
+
+    @Test func punctuationIsUnboundInBothSpellings() {
+        #expect(KeyCombo(",", command: true).ghosttyUnbindTriggers == ["super+comma", "super+,"])
+        #expect(KeyCombo("]", command: true, shift: true).ghosttyUnbindTriggers == ["super+shift+bracket_right", "super+shift+]"])
+        #expect(KeyCombo("=", command: true, control: true).ghosttyUnbindTriggers == ["super+ctrl+equal", "super+ctrl+="])
+        #expect(KeyCombo("left", command: true).ghosttyUnbindTriggers == ["super+left"])
+        #expect(KeyCombo("t", command: true).ghosttyUnbindTriggers == ["super+t"])
+        #expect(KeyCombo.unset.ghosttyUnbindTriggers.isEmpty)
+        // A changed menu command on a punctuation key: its old key is freed in libghostty too.
+        var m = ShortcutMap()
+        let prevArea = ShortcutBinding(id: "menu.previousArea", defaultCombo: KeyCombo("[", command: true))
+        m.set(KeyCombo("j", command: true, control: true), for: prevArea.id, default: prevArea.defaultCombo)
+        let lines = ShortcutConfig.keybindLines([prevArea], m)
+        #expect(lines.contains("keybind = super+[=unbind"))
+        #expect(lines.contains("keybind = super+bracket_left=unbind"))
+    }
+
+    @Test func theMenuKeepsSettingsAndFullScreen() {
+        var m = ShortcutMap()
+        let settings = ShortcutBinding(id: "menu.showPreferences:", defaultCombo: KeyCombo(",", command: true))
+        m.set(KeyCombo(";", command: true), for: settings.id, default: settings.defaultCombo)
+        let lines = ShortcutConfig.keybindLines(bindings + [settings], m)
+        #expect(lines.filter { $0 == "keybind = super+comma=unbind" }.count == 1)
+        #expect(lines.filter { $0 == "keybind = super+,=unbind" }.count == 1)
+        #expect(lines.contains("keybind = super+semicolon=unbind"))
+        // Someone binds ⌘, to a terminal action: theirs wins. libghostty's own binding (on the
+        // character) is still removed, theirs (on the key) is added after it.
+        let clear = ShortcutBinding(id: "terminal.clear_screen", defaultCombo: KeyCombo("k", command: true), terminalAction: "clear_screen",
+                                    builtIn: [KeyCombo("k", command: true)])
+        var n = ShortcutMap()
+        n.set(KeyCombo(",", command: true), for: clear.id, default: clear.defaultCombo)
+        let mine = ShortcutConfig.keybindLines([clear], n)
+        #expect(!mine.contains("keybind = super+comma=unbind"))
+        #expect(mine.contains("keybind = super+,=unbind"))
+        #expect(mine.firstIndex(of: "keybind = super+,=unbind")! < mine.firstIndex(of: "keybind = super+comma=clear_screen")!)
     }
 
     @Test func conflictsAreFound() {

@@ -57,6 +57,17 @@ public struct KeyCombo: Codable, Hashable, Sendable {
         parts.append(Self.ghosttyNames[key] ?? key)
         return parts.joined(separator: "+")
     }
+
+    /// What an unbind must say to free this key (§16.2). A `keybind` that names a punctuation
+    /// key (`super+comma`) is on the physical key, but libghostty's own bindings for those keys
+    /// are on the character (`super+,`), and an unbind removes only a binding spelled the same
+    /// way: both spellings, for a punctuation key.
+    public var ghosttyUnbindTriggers: [String] {
+        guard let named = ghosttyTrigger else { return [] }
+        guard Self.ghosttyNames[key] != nil, key.count == 1, key != "+" else { return [named] }
+        let mods = named.split(separator: "+").dropLast().map(String.init)
+        return [named, (mods + [key]).joined(separator: "+")]
+    }
 }
 
 /// The user's changes to the default shortcuts: only what differs is kept (§16.2).
@@ -102,16 +113,16 @@ public enum ShortcutConfig {
     /// key unbound, so neither is caught by a default binding of libghostty's and the menu
     /// decides; one that was not changed adds nothing. Unbinds come first.
     public static func keybindLines(_ bindings: [ShortcutBinding], _ map: ShortcutMap) -> [String] {
-        var unbind: [String] = [], bind: [String] = []
+        var unbind = leftToMenu.flatMap(\.ghosttyUnbindTriggers), bind: [String] = []
         var bound: Set<String> = []
         for b in bindings {
             let current = map.combo(for: b.id, default: b.defaultCombo)
             if let action = b.terminalAction {
-                for k in b.builtIn { if let t = k.ghosttyTrigger { unbind.append(t) } }
+                for k in b.builtIn { unbind += k.ghosttyUnbindTriggers }
                 if let t = current?.ghosttyTrigger { bind.append("keybind = \(t)=\(action)"); bound.insert(t) }
             } else if map.isChanged(b.id) {
-                if let t = b.defaultCombo?.ghosttyTrigger { unbind.append(t) }
-                if let t = current?.ghosttyTrigger { unbind.append(t) }
+                unbind += b.defaultCombo?.ghosttyUnbindTriggers ?? []
+                unbind += current?.ghosttyUnbindTriggers ?? []
             }
         }
         var seen: Set<String> = []
@@ -119,6 +130,13 @@ public enum ShortcutConfig {
         let unbinds = unbind.filter { !bound.contains($0) && seen.insert($0).inserted }.map { "keybind = \($0)=unbind" }
         return unbinds + bind
     }
+
+    /// libghostty's own bindings on keys the menu also uses, for actions carTerm does not take
+    /// from it (§16.2): ⌘, opens its config file, ⌃⌘F and ⌥⇧⌘W act on its windows. Bound,
+    /// they would swallow the key while a terminal has the keyboard and nothing would happen;
+    /// unbound, the key reaches 设置…, 进入全屏幕 and 全部关闭.
+    public static let leftToMenu = [KeyCombo(",", command: true), KeyCombo("f", command: true, control: true),
+                                    KeyCombo("w", command: true, option: true, shift: true)]
 
     /// Commands (other than `id`) that use `combo` now.
     public static func users(of combo: KeyCombo, except id: String, _ bindings: [ShortcutBinding], _ map: ShortcutMap) -> [String] {

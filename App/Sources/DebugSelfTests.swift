@@ -4200,3 +4200,111 @@ extension MainWindowController {
 }
 
 #endif
+
+extension MainWindowController {
+    /// `-selfTest menuKeys`: which menu shortcuts libghostty takes first when a terminal has the
+    /// keyboard (technical-design.md §16.2). A key it binds never reaches the menu. Logs; quits.
+    func selfTestMenuKeys() async {
+        func log(_ s: String) { appLog.info("SELFTEST menuKeys: \(s, privacy: .public)") }
+        guard let window else { NSApp.terminate(nil); return }
+        window.level = .floating
+        window.orderFrontRegardless()
+        openLocal()
+        try? await Task.sleep(for: .seconds(2))
+        guard let tab = centerForTests.active, let surface = tab.surfaceForTests else { log("no local tab"); NSApp.terminate(nil); return }
+        tab.focus()
+        try? await Task.sleep(for: .milliseconds(300))
+        // US layout key codes.
+        let codes: [String: UInt16] = [
+            "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14,
+            "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27,
+            "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41,
+            "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50, "return": 36, "tab": 48, "space": 49, "delete": 51,
+            "escape": 53, "left": 123, "right": 124, "down": 125, "up": 126, "f2": 120,
+        ]
+        let chars: [String: String] = ["return": "\r", "tab": "\t", "space": " ", "delete": "\u{7F}", "escape": "\u{1B}",
+                                       "left": "\u{F702}", "right": "\u{F703}", "down": "\u{F701}", "up": "\u{F700}", "f2": "\u{F705}"]
+        var caught: [String] = [], free: [String] = [], unknown: [String] = []
+        for top in NSApp.mainMenu?.items ?? [] {
+            for item in top.submenu?.items ?? [] where !item.keyEquivalent.isEmpty && item.submenu == nil {
+                guard let c = ShortcutCenter.combo(key: item.keyEquivalent, mask: item.keyEquivalentModifierMask) else { continue }
+                let name = "\(c.display) \(item.title)"
+                guard let code = codes[c.key] else { unknown.append(name); continue }
+                let base = chars[c.key] ?? c.key
+                let typed = c.shift ? (base.count == 1 && base.first!.isLetter ? base.uppercased() : base) : base
+                guard let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: ShortcutCenter.mask(c),
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, characters: typed, charactersIgnoringModifiers: base,
+                                                isARepeat: false, keyCode: code) else { continue }
+                if surface.isBindingForTests(ev) { caught.append(name) } else { free.append(name) }
+            }
+        }
+        log("caught by libghostty (\(caught.count)): \(caught.joined(separator: " | "))")
+        log("reach the menu (\(free.count)): \(free.joined(separator: " | "))")
+        if !unknown.isEmpty { log("not checked: \(unknown.joined(separator: " | "))") }
+        // How an unbind must spell a punctuation key to remove libghostty's default for it:
+        // by key name (`comma`) or by the character (`,`). Applied to the engine for this run
+        // only, then put back.
+        func press(_ key: String, _ code: UInt16, _ mods: NSEvent.ModifierFlags, typed: String? = nil) -> NSEvent? {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                             windowNumber: window.windowNumber, context: nil, characters: typed ?? key,
+                             charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)
+        }
+        let probes: [(label: String, ev: NSEvent?, name: String, char: String)] = [
+            ("⌘,", press(",", 43, .command), "super+comma", "super+,"),
+            ("⌘=", press("=", 24, .command), "super+equal", "super+="),
+            ("⌘-", press("-", 27, .command), "super+minus", "super+-"),
+            ("⌘[", press("[", 33, .command), "super+bracket_left", "super+["),
+            ("⇧⌘]", press("]", 30, [.command, .shift], typed: "}"), "super+shift+bracket_right", "super+shift+]"),
+            ("⌃⌘=", press("=", 24, [.command, .control]), "super+ctrl+equal", "super+ctrl+="),
+            ("⇧⌘↑", press("\u{F700}", 126, [.command, .shift]), "super+shift+up", "super+shift+up"),
+        ]
+        let base = AppContext.shared.terminalConfig(AppContext.shared.settings.preferences)
+        for (label, ev, name, char) in probes {
+            guard let ev else { continue }
+            let before = surface.isBindingForTests(ev)
+            var c = base; c.keybinds = [ "keybind = \(name)=unbind" ] + base.keybinds
+            TerminalEngine.shared.apply(config: c)
+            let byName = surface.isBindingForTests(ev)
+            c = base; c.keybinds = [ "keybind = \(char)=unbind" ] + base.keybinds
+            TerminalEngine.shared.apply(config: c)
+            let byChar = surface.isBindingForTests(ev)
+            c = base; c.keybinds = [ "keybind = \(name)=clear_screen" ] + base.keybinds
+            TerminalEngine.shared.apply(config: c)
+            let boundByName = surface.isBindingForTests(ev)
+            TerminalEngine.shared.apply(config: base)
+            log("spelling \(label): bound=\(before); after unbind \(name) bound=\(byName); after unbind \(char) bound=\(byChar); bind \(name) catches it=\(boundByName)")
+        }
+        TerminalEngine.shared.apply(config: base)
+        // A changed menu command on a punctuation key: libghostty lets go of its old key. Only
+        // the engine is given the lines; the user's shortcuts are not touched.
+        if let prev = ShortcutCenter.shared.entries.first(where: { $0.id == "menu.previousPane:" }), let ev = press("[", 33, .command) {
+            var m = ShortcutMap()
+            m.set(KeyCombo("j", command: true, control: true), for: prev.id, default: prev.defaultCombo)
+            var c = base; c.keybinds = ShortcutConfig.keybindLines(ShortcutCenter.shared.bindings, m)
+            TerminalEngine.shared.apply(config: c)
+            log("上一个区域 moved to ⌃⌘J: libghostty still takes ⌘[=\(surface.isBindingForTests(ev))")
+            TerminalEngine.shared.apply(config: base)
+        }
+
+        // ⌘, the way AppKit routes it: the window's views first, then the menu.
+        tab.focus()
+        try? await Task.sleep(for: .milliseconds(300))
+        let delegate = NSApp.delegate as? AppDelegate
+        let openBefore = delegate?.preferencesForTests?.window?.isVisible == true
+        if let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                     windowNumber: window.windowNumber, context: nil, characters: ",",
+                                     charactersIgnoringModifiers: ",", isARepeat: false, keyCode: 43) {
+            let terminalFocused = window.firstResponder === surface.view || (window.firstResponder as? NSView)?.isDescendant(of: surface.view) == true
+            let byTerminal = window.performKeyEquivalent(with: ev)
+            let byMenu = byTerminal ? false : (NSApp.mainMenu?.performKeyEquivalent(with: ev) ?? false)
+            try? await Task.sleep(for: .milliseconds(800))
+            let pw = delegate?.preferencesForTests?.window
+            log("cmd-comma with the terminal focused=\(terminalFocused): taken by the terminal=\(byTerminal) by the menu=\(byMenu); settings open before=\(openBefore) after=\(pw?.isVisible == true)")
+            pw?.close()
+        }
+        centerForTests.closeTab(tab.id)
+        try? await Task.sleep(for: .milliseconds(300))
+        NSApp.terminate(nil)
+    }
+}
