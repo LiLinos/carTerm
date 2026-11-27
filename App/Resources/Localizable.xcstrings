@@ -3545,6 +3545,22 @@
         }
       }
     },
+    "启动时恢复上次退出时的窗口和标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen the windows and tabs from last time at launch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动时恢复上次退出时的窗口和标签"
+          }
+        }
+      }
+    },
     "启动时打开本地终端" : {
       "localizations" : {
         "en" : {
@@ -5691,6 +5707,22 @@
         }
       }
     },
+    "新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New windows start with a local terminal; not when tabs from last time were reopened at launch."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。"
+          }
+        }
+      }
+    },
     "无" : {
       "localizations" : {
         "en" : {
@@ -7155,6 +7187,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each tab comes back on its host and in its folder (remote tabs reconnect), with the same splits. Commands that were running are not run again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。"
           }
         }
       }

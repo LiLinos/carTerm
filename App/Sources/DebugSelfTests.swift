@@ -3185,4 +3185,55 @@ extension MainWindowController {
     }
 }
 
+extension AppDelegate {
+    /// `-selfTest restore -selfTestRestorePhase save|check -demo YES -demoHome <dir>` (§13 恢复
+    /// 窗口和标签). save: splits, tabs in different folders and an editor tab, then quit (which
+    /// saves). check: what the launch reopened. Demo settings only; never activates the app.
+    func selfTestRestore() async {
+        func log(_ s: String) { appLog.info("SELFTEST restore: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let home = DemoMode.home, let wc = windowControllers.last else { log("needs -demo"); NSApp.terminate(nil); return }
+        wc.window?.orderFrontRegardless()
+        let c = wc.centerForTests
+        func describe() -> String {
+            c.groupsForTests.enumerated().map { gi, g in
+                "group \(gi): " + g.sessions.map { s in
+                    let dir = (s.editingFile ?? s.currentDirectory ?? "?").replacingOccurrences(of: home, with: "~")
+                    return (s.id == g.activeID ? "*" : "") + (s.isLocal ? "local" : s.displayName) + (s.editingFile != nil ? " edit " : " ") + dir
+                }.joined(separator: ", ")
+            }.joined(separator: " | ")
+        }
+        let phase = UserDefaults.standard.string(forKey: "selfTestRestorePhase") ?? ""
+        if phase == "save" {
+            let fm = FileManager.default
+            for d in ["proj/src", "proj/docs"] { try? fm.createDirectory(atPath: home + "/" + d, withIntermediateDirectories: true) }
+            try? "hello\n".write(toFile: home + "/proj/notes.txt", atomically: true, encoding: .utf8)
+            if c.sessions.isEmpty { c.openTab(nil) }
+            try? await Task.sleep(for: .seconds(2))
+            guard let a = c.followed else { NSApp.terminate(nil); return }
+            _ = a.typeInTerminal("cd ~/proj/src", pressReturn: true)
+            c.split(a.id, .right)
+            try? await Task.sleep(for: .seconds(2))
+            if let b = c.followed, b !== a { _ = b.typeInTerminal("cd ~/proj/docs", pressReturn: true) }
+            let cc = c.openTab(nil)
+            try? await Task.sleep(for: .seconds(2))
+            _ = cc.typeInTerminal("cd /tmp", pressReturn: true)
+            c.select(a.id)
+            let file = home + "/proj/notes.txt"
+            c.openTab(nil, remoteCommand: RemoteEditor.localCommand(for: file), title: "✎ notes.txt", editing: file)
+            // The new editor's terminal takes the keyboard when it starts; choose after that.
+            try? await Task.sleep(for: .seconds(2))
+            c.select(cc.id)
+            try? await Task.sleep(for: .seconds(1))
+            log("before quit: \(describe())")
+            log("layout: \(String(describing: wc.savedWindow?.layout)) saved focus=\(wc.savedWindow?.focused ?? -1) focused group=\(c.groupsForTests.firstIndex { $0 === c.focusedGroupForTests } ?? -1)")
+        } else {
+            try? await Task.sleep(for: .seconds(3))
+            log("windows=\(windowControllers.count) after launch: \(describe())")
+            log("layout: \(String(describing: wc.savedWindow?.layout)) focused group=\(c.groupsForTests.firstIndex { $0 === c.focusedGroupForTests } ?? -1)")
+            AppContext.shared.settings.savedWorkspace = nil
+        }
+        NSApp.terminate(nil)
+    }
+}
+
 #endif

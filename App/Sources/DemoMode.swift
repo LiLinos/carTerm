@@ -51,7 +51,10 @@ enum DemoMode {
     // UserDefaults is thread-safe; written once at launch.
     nonisolated(unsafe) static let defaults: UserDefaults? = {
         guard isOn, let d = UserDefaults(suiteName: "dev.carterm.CarTerm.demo") else { return nil }
+        // The restore self-test's second launch reads what its first one saved (§13 恢复窗口和标签).
+        let keep = UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "check" ? d.data(forKey: "workspace.v1") : nil
         d.removePersistentDomain(forName: "dev.carterm.CarTerm.demo")
+        if let keep { d.set(keep, forKey: "workspace.v1") }
         let s = SettingsStore(defaults: d)
         var p = AppPreferences()
         p.themeID = "carterm-dark"

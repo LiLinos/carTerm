@@ -1,4 +1,5 @@
 import AppKit
+import SessionCore
 import TerminalEngine
 
 /// A row (side by side) or column of panes with draggable 1-px dividers (technical-design.md
@@ -280,6 +281,41 @@ final class GroupTree {
         }
         walk(root)
         return out
+    }
+
+    /// The splits, with groups numbered as in `ordered` (§13 恢复窗口和标签).
+    var layout: PaneLayout {
+        let order = ordered
+        func node(_ s: PaneSplitView) -> PaneLayout {
+            .split(vertical: s.vertical, children: s.children.compactMap { c in
+                if let sub = c as? PaneSplitView { return node(sub) }
+                return order.firstIndex { $0.view === c }.map(PaneLayout.group)
+            }, ratios: s.ratios.map(Double.init))
+        }
+        let l = node(root)
+        if case .split(_, let kids, _) = l, kids.count == 1 { return kids[0] }
+        return l
+    }
+
+    /// Replaces the panes: `groups` (in reading order) placed as `layout` says. The layout
+    /// must be valid for them (PaneLayout.isValid).
+    func rebuild(_ layout: PaneLayout, with groups: [TabGroup]) {
+        self.groups = groups
+        func view(_ l: PaneLayout) -> NSView {
+            switch l {
+            case .group(let i): return groups[i].view
+            case .split(let v, let kids, let r):
+                let s = PaneSplitView(vertical: v)
+                s.setChildren(kids.map(view), ratios: r.map { CGFloat($0) })
+                return s
+            }
+        }
+        switch layout {
+        case .group(let i): root.setChildren([groups[i].view], ratios: [1])
+        case .split(let v, let kids, let r):
+            root.vertical = v
+            root.setChildren(kids.map(view), ratios: r.map { CGFloat($0) })
+        }
     }
 
     /// Puts `new` next to `group` (right/down after it, left/up before it).

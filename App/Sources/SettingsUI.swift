@@ -77,6 +77,7 @@ final class PreferencesWindowController: NSWindowController {
     private let notifyAfter = NSPopUpButton()
     private var notifyRow: NSStackView?
     private let openLocal = NSButton(checkboxWithTitle: L("启动时打开本地终端"), target: nil, action: nil)
+    private let restoreTabs = NSButton(checkboxWithTitle: L("启动时恢复上次退出时的窗口和标签"), target: nil, action: nil)
     private let editorConveniences = NSButton(checkboxWithTitle: L("打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）"), target: nil, action: nil)
     private let agentEnabled = NSButton(checkboxWithTitle: L("允许本地终端中的程序通过 carTerm 操作远程主机"), target: nil, action: nil)
     private let agentConfirm = NSPopUpButton()
@@ -183,7 +184,9 @@ final class PreferencesWindowController: NSWindowController {
         let notifyRow = NSStackView(views: [notifyLong, notifyAfter, NSTextField(labelWithString: L("后结束时通知"))])
         notifyRow.spacing = 6
         self.notifyRow = notifyRow
-        for b in [notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
+        restoreTabs.toolTip = L("每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。")
+        openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
+        for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: L("语言：")), languagePopup],
@@ -202,6 +205,7 @@ final class PreferencesWindowController: NSWindowController {
             [NSTextField(labelWithString: L("通知：")), notifyRow ?? NSView()],
             [NSTextField(labelWithString: L("标签页：")), closeOnExit],
             [NSGridCell.emptyContentView, confirmClose],
+            [NSGridCell.emptyContentView, restoreTabs],
             [NSGridCell.emptyContentView, openLocal],
             [NSTextField(labelWithString: L("容器：")), stopContainers],
             [NSTextField(labelWithString: L("文件：")), downloadRow],
@@ -247,6 +251,7 @@ final class PreferencesWindowController: NSWindowController {
         pastePopup.selectItem(at: Self.pasteChoices.firstIndex { $0.0.rawValue == p.pasteProtection } ?? 0)
         confirmClose.state = p.confirmCloseRunning ? .on : .off
         openLocal.state = p.openLocalOnLaunch ? .on : .off
+        restoreTabs.state = p.restoreWorkspace ? .on : .off
         serverLoad.state = p.showServerLoad ? .on : .off
         outputHighlighting.state = p.outputHighlighting ? .on : .off
         highlightFullScreen.state = p.highlightFullScreen ? .on : .off
@@ -357,6 +362,7 @@ final class PreferencesWindowController: NSWindowController {
         p.optionAsAlt = Self.optionChoices[max(0, optionPopup.indexOfSelectedItem)].0
         p.closeTabOnCleanExit = closeOnExit.state == .on
         p.copyOnSelect = copyOnSelect.state == .on
+        p.restoreWorkspace = restoreTabs.state == .on
         p.notifyLongCommands = notifyLong.state == .on
         p.longCommandSeconds = CommandWatch.thresholdChoices[max(0, notifyAfter.indexOfSelectedItem)]
         notifyAfter.isEnabled = p.notifyLongCommands

@@ -120,6 +120,14 @@ final class SessionViewController: NSViewController {
         if let editing { pwd = RemotePath.parent(editing) } else if let startDirectory { pwd = startDirectory }
     }
 
+    /// What to reopen next launch (§13 恢复窗口和标签): the host and directory, or the file of
+    /// an editor tab. Files only shown (read-only) are not reopened.
+    var savedTab: SavedTab? {
+        if editingReadOnly { return nil }
+        if let f = editingFile { return SavedTab(host: target?.value, editing: f) }
+        return SavedTab(host: target?.value, directory: currentDirectory)
+    }
+
     /// The directory now: a local tab's foreground process (exact, even in the background),
     /// else the last one reported or probed.
     var currentDirectory: String? { isLocal ? surface?.foregroundDirectory ?? pwd : pwd }

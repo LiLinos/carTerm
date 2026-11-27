@@ -30,6 +30,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var swipeBetweenTabs: Bool = true
     /// Ask before closing a tab, window or the app while sessions are still running.
     public var confirmCloseRunning: Bool = true
+    /// Reopen the windows and tabs open at quit (§13 恢复窗口和标签).
+    public var restoreWorkspace: Bool = true
     /// A command that ran at least this long and ends out of sight posts a notification (§13).
     public var notifyLongCommands: Bool = true
     public var longCommandSeconds: Int = CommandWatch.defaultThreshold
@@ -79,6 +81,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         rightClickPaste = try c.decodeIfPresent(Bool.self, forKey: .rightClickPaste) ?? d.rightClickPaste
         swipeBetweenTabs = try c.decodeIfPresent(Bool.self, forKey: .swipeBetweenTabs) ?? d.swipeBetweenTabs
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
+        restoreWorkspace = try c.decodeIfPresent(Bool.self, forKey: .restoreWorkspace) ?? d.restoreWorkspace
         notifyLongCommands = try c.decodeIfPresent(Bool.self, forKey: .notifyLongCommands) ?? d.notifyLongCommands
         longCommandSeconds = try c.decodeIfPresent(Int.self, forKey: .longCommandSeconds) ?? d.longCommandSeconds
         separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
@@ -189,6 +192,14 @@ public final class SettingsStore: @unchecked Sendable {
     public var preferences: AppPreferences {
         get { decode(AppPreferences.self, Self.prefsKey) ?? AppPreferences() }
         set { encode(newValue, Self.prefsKey) }
+    }
+
+    /// Windows and tabs at the last quit (§13 恢复窗口和标签); nil: none saved.
+    public var savedWorkspace: SavedWorkspace? {
+        get { decode(SavedWorkspace.self, "workspace.v1") }
+        set {
+            if let newValue { encode(newValue, "workspace.v1") } else { defaults.removeObject(forKey: "workspace.v1") }
+        }
     }
 
     public func hostSettings(for alias: String) -> HostSettings {

@@ -1,4 +1,5 @@
 import AppKit
+import SessionCore
 import SSHControl
 import TerminalEngine
 import UserNotifications
@@ -22,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
         let connectArg = UserDefaults.standard.string(forKey: "connect")
-        openWindow(withLocalTab: connectArg == nil)
+        if connectArg != nil || !restoreWorkspace() { openWindow(withLocalTab: connectArg == nil) }
         // `open -a CarTerm --args -connect <alias>` connects the first window right away.
         if let alias = connectArg, let t = AppContext.shared.target(for: alias) {
             windows.last?.connect(to: t)
@@ -108,6 +109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.string(forKey: "selfTest") == "container" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestContainer() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "restore" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { Task { await self.selfTestRestore() } }
             }
         }
         if UserDefaults.standard.string(forKey: "selfTest") == "cmdclick" {
@@ -420,6 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !ok { return .terminateCancel }
         }
         isTerminating = true
+        saveWorkspace()
         let quitStart = ContinuousClock.now
         for w in windows { w.closeAllSessions() }
         appLog.info("quit: sessions closed after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
@@ -429,6 +436,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appLog.info("quit: \(r.finished)/\(r.total) masters closed, terminating after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
         AppLanguage.spawnRelauncherIfAsked()
         return .terminateNow
+    }
+
+    // MARK: Restore (§13 恢复窗口和标签)
+
+    /// The windows and tabs now, for the next launch (front window first, so it opens last
+    /// and ends up in front again).
+    private func saveWorkspace() {
+        #if DEBUG
+        // Other self-tests leave the saved windows alone; the restore test saves only in its first run.
+        if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" }) ?? false { return }
+        if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "check" { return }
+        #endif
+        let store = AppContext.shared.settings
+        guard store.preferences.restoreWorkspace else { store.savedWorkspace = nil; return }
+        let ordered = NSApp.orderedWindows.compactMap { w in windows.first { $0.window === w } }
+        let rest = windows.filter { wc in !ordered.contains { $0 === wc } }
+        let saved = (ordered + rest).compactMap(\.savedWindow)
+        store.savedWorkspace = saved.isEmpty ? nil : SavedWorkspace(windows: saved)
+        appLog.info("workspace saved: \(saved.count) windows, \(saved.reduce(0) { $0 + $1.groups.reduce(0) { $0 + $1.tabs.count } }) tabs")
+    }
+
+    /// Opens the saved windows; false when there was nothing to open.
+    private func restoreWorkspace() -> Bool {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" }) ?? false { return false }
+        if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "save" { return false }
+        #endif
+        let store = AppContext.shared.settings
+        appLog.info("workspace at launch: restore=\(store.preferences.restoreWorkspace) saved=\(store.savedWorkspace?.windows.count ?? -1)")
+        guard store.preferences.restoreWorkspace, let ws = store.savedWorkspace, !ws.windows.isEmpty else { return false }
+        var opened = 0
+        for saved in ws.windows.reversed() {
+            let wc = makeWindow()
+            wc.showWindow(nil)
+            if wc.restore(saved) { opened += 1 } else { wc.window?.close() }
+        }
+        appLog.info("workspace restored: \(opened) of \(ws.windows.count) windows")
+        return opened > 0
     }
 
     // MARK: Windows and tabs

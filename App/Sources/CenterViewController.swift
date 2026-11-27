@@ -89,6 +89,7 @@ final class CenterViewController: NSViewController {
     var vsplitForTests: NSView { dockSplit }
     var tabBarForTests: TabBarView? { groups.first?.bar }
     var groupsForTests: [TabGroup] { groups }
+    var focusedGroupForTests: TabGroup? { focusedGroup }
     #endif
 
     /// The window controller handles the status bar's layout buttons (an explicit target
@@ -298,6 +299,73 @@ final class CenterViewController: NSViewController {
         select(s.id)
         s.start()
         return s
+    }
+
+    // MARK: Restore (§13 恢复窗口和标签)
+
+    /// The tab groups, their splits and the focus, for the next launch.
+    func savedState(frame: String?) -> SavedWindow? {
+        let gs = groups
+        let saved = gs.map { g -> SavedGroup in
+            var active = 0, tabs: [SavedTab] = []
+            for s in g.sessions {
+                guard let t = s.savedTab else { continue }
+                if s.id == g.activeID { active = tabs.count }
+                tabs.append(t)
+            }
+            return SavedGroup(tabs: tabs, active: active)
+        }
+        let focused = gs.firstIndex { $0.id == focusedGroupID } ?? 0
+        return SavedWindow(frame: frame, groups: saved, layout: tree.layout, focused: focused).compacted()
+    }
+
+    /// Opens a saved window's tabs into this (empty) column. Tabs on hosts that no longer
+    /// resolve are left out. False when nothing could be opened.
+    @discardableResult
+    func restore(_ saved: SavedWindow) -> Bool {
+        guard sessions.isEmpty else { return false }
+        let resolvable = SavedWindow(frame: saved.frame, groups: saved.groups.map { g in
+            var tabs: [SavedTab] = [], active = 0
+            for (i, t) in g.tabs.enumerated() where t.host.map({ AppContext.shared.target(for: $0) != nil }) ?? true {
+                if i == g.active { active = tabs.count }
+                tabs.append(t)
+            }
+            return SavedGroup(tabs: tabs, active: active)
+        }, layout: saved.layout, focused: saved.focused)
+        guard let w = resolvable.compacted() else { return false }
+        let gs = [groups[0]] + (1..<max(1, w.groups.count)).map { _ in makeGroup() }
+        tree.rebuild(w.layout, with: gs)
+        for (g, sg) in zip(gs, w.groups) {
+            for t in sg.tabs {
+                guard let s = session(for: t) else { continue }
+                g.insert(s)
+                s.start()
+            }
+        }
+        for (g, sg) in zip(gs, w.groups) where !g.sessions.isEmpty {
+            g.activeID = g.sessions[min(sg.active, g.sessions.count - 1)].id
+        }
+        focusedGroupID = gs[min(w.focused, gs.count - 1)].id
+        if let a = focusedGroup?.activeID { select(a) } else { refresh() }
+        onLayoutChanged?()
+        return !sessions.isEmpty
+    }
+
+    private func session(for t: SavedTab) -> SessionViewController? {
+        var target: SSHTarget?
+        if let h = t.host {
+            guard let x = AppContext.shared.target(for: h) else { return nil }
+            target = x
+        }
+        if let f = t.editing {
+            let cmd = target == nil ? RemoteEditor.localCommand(for: f)
+                : RemoteEditor.command(for: f, conveniences: AppContext.shared.settings.preferences.editorConveniences)
+            return makeSession(target, remoteCommand: cmd, title: "✎ " + (f as NSString).lastPathComponent, editing: f)
+        }
+        var dir = t.directory
+        // A local folder that is gone: the home folder. A remote one says so and stays home.
+        if target == nil, let d = dir, !FileManager.default.fileExists(atPath: d) { dir = nil }
+        return makeSession(target, startDirectory: dir)
     }
 
     /// A session wired to this column; the caller puts it into a group.

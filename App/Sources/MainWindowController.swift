@@ -357,6 +357,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func openLocal() { center.openTab(nil) }
 
+    /// This window for the next launch (§13 恢复窗口和标签).
+    var savedWindow: SavedWindow? { center.savedState(frame: window.map { NSStringFromRect($0.frame) }) }
+
+    /// Reopens a saved window's frame (when it is still on a screen) and tabs.
+    @discardableResult
+    func restore(_ saved: SavedWindow) -> Bool {
+        if let f = saved.frame.map(NSRectFromString), f.width > 200, f.height > 150,
+           NSScreen.screens.contains(where: { $0.visibleFrame.intersects(f) }) {
+            window?.setFrame(f, display: true)
+        }
+        return center.restore(saved)
+    }
+
     /// 最近 (§6.4 收藏与最近): an open terminal tab on that host (or this Mac) is selected and
     /// the panel goes to the directory; otherwise a new tab starts there.
     func openRecent(_ r: RecentDirectory, newTab: Bool) {
