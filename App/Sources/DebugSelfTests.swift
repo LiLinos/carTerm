@@ -4199,7 +4199,6 @@ extension MainWindowController {
     }
 }
 
-#endif
 
 extension MainWindowController {
     /// `-selfTest menuKeys`: which menu shortcuts libghostty takes first when a terminal has the
@@ -4308,3 +4307,4 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+#endif
