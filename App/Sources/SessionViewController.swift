@@ -27,8 +27,8 @@ final class SessionViewController: NSViewController {
     var onGotoTab: ((TabTarget) -> Void)?
     /// The shell reported a new working directory (OSC 7, non-empty).
     var onPwdChanged: ((String) -> Void)?
-    /// A program worth counting started in this directory (最近, §6.4 收藏与最近).
-    var onWork: ((String) -> Void)?
+    /// Work to count for 最近 (a program started here, or one that keeps going; §6.4).
+    var onWork: ((WorkEvent) -> Void)?
     private var work = WorkTracker()
     /// Split bindings and focus (technical-design.md §13 标签页分屏).
     var onSplit: ((SplitDirection) -> Void)?
@@ -400,7 +400,7 @@ final class SessionViewController: NSViewController {
             // Local shell: the foreground process and its cwd straight from the process table.
             let dir = surface?.foregroundDirectory
             let fg = surface?.foregroundProcess
-            if let d = work.sample(command: fg?.name, pid: fg?.pid, directory: dir) { onWork?(d) }
+            for w in work.sample(command: fg?.name, args: fg?.args ?? [], pid: fg?.pid, directory: dir) { onWork?(w) }
             guard follow, let p = dir, p != pwd else { return }
             pwd = p
             onPwdChanged?(p)
@@ -413,7 +413,7 @@ final class SessionViewController: NSViewController {
             let r = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
             guard let self else { return }
             self.probing = false
-            if let r, let d = self.work.sample(command: r.command, pid: r.pid, directory: r.path) { self.onWork?(d) }
+            if let r { for w in self.work.sample(command: r.command, args: r.args, pid: r.pid, directory: r.path) { self.onWork?(w) } }
             guard follow, let p = r?.path, p != self.lastProbe else { return }
             self.lastProbe = p
             if let t = self.lastOSC7, ContinuousClock.now - t < .seconds(3) { return }

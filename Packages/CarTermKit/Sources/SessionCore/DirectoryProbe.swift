@@ -12,16 +12,19 @@ public enum DirectoryProbe {
         public var path: String
         public var command: String?
         public var pid: Int32?
+        /// The foreground process's command line (empty inside tmux).
+        public var args: [String] = []
     }
 
-    /// `path<TAB>command<TAB>pid` (command and pid may be empty).
+    /// `path<TAB>command<TAB>pid<TAB>args` (args separated by 0x1F; any may be empty).
     public static func parse(_ stdout: String) -> Result? {
         let line = stdout.trimmingCharacters(in: .newlines)
         let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         guard let path = parts.first, path.hasPrefix("/") else { return nil }
         let command = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
         let pid = parts.count > 2 ? Int32(parts[2]) : nil
-        return Result(path: path, command: command, pid: pid)
+        let args = parts.count > 3 ? parts[3].split(separator: "\u{1F}").map(String.init) : []
+        return Result(path: path, command: command, pid: pid, args: args)
     }
 
     public static func script(marker: String) -> String {
@@ -44,7 +47,8 @@ public enum DirectoryProbe {
           # Field 8 of /proc/<pid>/stat (after the parenthesised name); no ps in slim images.
           fg=$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f6)
           if [ -n "$fg" ] && [ "$fg" -gt 0 ] 2>/dev/null && d=$(readlink "/proc/$fg/cwd"); then
-            printf '%s\t%s\t%s\n' "$d" "$(cat "/proc/$fg/comm" 2>/dev/null)" "$fg"; exit 0
+            a=$(head -c 512 "/proc/$fg/cmdline" 2>/dev/null | tr '\\000\\t\\n' '\\037  ')
+            printf '%s\t%s\t%s\t%s\n' "$d" "$(cat "/proc/$fg/comm" 2>/dev/null)" "$fg" "$a"; exit 0
           fi
         done
         exit 4

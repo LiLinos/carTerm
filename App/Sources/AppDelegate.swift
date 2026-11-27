@@ -395,7 +395,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let running = windows.reduce(0) { $0 + $1.runningCount }
         var confirm = AppContext.shared.settings.preferences.confirmCloseRunning
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest") == "quit" { confirm = false }
+        // Self-tests end with tabs open and nobody to answer (a window never activated).
+        if UserDefaults.standard.string(forKey: "selfTest") != nil { confirm = false }
         #endif
         if running > 0 && confirm {
             // No window: the alert runs modally and answers synchronously.

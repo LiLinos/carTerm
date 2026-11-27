@@ -2999,10 +2999,11 @@ extension MainWindowController {
                 .map { "\(($0.path as NSString).lastPathComponent)=\(String(format: "%.2f", $0.score(at: now)))" }.joined(separator: " ")
         }
         log("before: \(scores())")
-        await run("cd ~/projects/shop-web/src && caffeinate -t 3")
-        log("after caffeinate in src: \(scores())")
-        await run("cd ~ && caffeinate -t 3")
-        log("after caffeinate at home: \(scores())")
+        try? "sleep 3\n".write(toFile: home + "/projects/shop-web/src/build.sh", atomically: true, encoding: .utf8)
+        await run("cd ~/projects/shop-web/src && bash build.sh")
+        log("after bash build.sh in src: \(scores())")
+        await run("cd ~ && nice -n 5 caffeinate -t 3")
+        log("after nice caffeinate at home: \(scores())")
         await run("cd ~/Downloads && ls && sleep 3")
         log("after ls and sleep in Downloads: \(scores())")
 

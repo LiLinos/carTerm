@@ -315,7 +315,7 @@ final class CenterViewController: NSViewController {
         s.onPwdChanged = { [weak self] p in
             if self?.followed?.id == id { self?.onActivePwdChanged?(p) }
         }
-        s.onWork = { [weak s] dir in AppContext.shared.recordWork(on: s?.target, in: dir) }
+        s.onWork = { [weak s] w in AppContext.shared.recordWork(on: s?.target, w) }
         s.onSplit = { [weak self] d in self?.split(id, d) }
         s.onGotoSplit = { [weak self] t in self?.gotoPane(t) }
         s.onResizeSplit = { [weak self] d, n in

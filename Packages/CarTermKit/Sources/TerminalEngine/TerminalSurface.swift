@@ -124,12 +124,35 @@ public final class TerminalSurface {
         return path.isEmpty ? nil : path
     }
 
-    /// The terminal's foreground process: pid and name (local shells; for 最近, §6.4).
-    public var foregroundProcess: (pid: Int32, name: String)? {
+    /// The terminal's foreground process: pid, name and command line (local shells; for
+    /// 最近, §6.4).
+    public var foregroundProcess: (pid: Int32, name: String, args: [String])? {
         guard let pid = surfaceView.foregroundPID else { return nil }
         var buf = [CChar](repeating: 0, count: 256)
         guard proc_name(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
-        return (pid, String(cString: buf))
+        return (pid, String(cString: buf), Self.arguments(of: pid))
+    }
+
+    /// A process's argv (`KERN_PROCARGS2`: argc, the executable path, padding, then argv),
+    /// or [] when it cannot be read.
+    static func arguments(of pid: Int32) -> [String] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return [] }
+        var buf = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return [] }
+        let argc = buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        var i = MemoryLayout<Int32>.size
+        while i < size && buf[i] != 0 { i += 1 }        // executable path
+        while i < size && buf[i] == 0 { i += 1 }        // padding
+        var args: [String] = []
+        while args.count < Int(argc) && i < size {
+            let start = i
+            while i < size && buf[i] != 0 { i += 1 }
+            args.append(String(decoding: buf[start..<i], as: UTF8.self))
+            i += 1
+        }
+        return args
     }
 
     /// Bracketed paste (not typing).
