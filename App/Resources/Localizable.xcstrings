@@ -983,18 +983,18 @@
         }
       }
     },
-    "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌥⌘F / ⌥⌘S 显示或隐藏两侧面板" : {
+    "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌃⌘E / ⌃⌘S 显示或隐藏两侧面板" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "⌘T new tab · ⌘W close tab · ⌘1…9 switch tabs · ⌥⌘F / ⌥⌘S show or hide the side panels"
+            "value" : "⌘T new tab · ⌘W close tab · ⌘1…9 switch tabs · ⌃⌘E / ⌃⌘S show or hide the side panels"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌥⌘F / ⌥⌘S 显示或隐藏两侧面板"
+            "value" : "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌃⌘E / ⌃⌘S 显示或隐藏两侧面板"
           }
         }
       }
@@ -3999,18 +3999,18 @@
         }
       }
     },
-    "在此文件夹中搜索…（⌥⌘F）" : {
+    "在此文件夹中搜索…（⇧⌘F）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search in This Folder… (⌥⌘F)"
+            "value" : "Search in This Folder… (⇧⌘F)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在此文件夹中搜索…（⌥⌘F）"
+            "value" : "在此文件夹中搜索…（⇧⌘F）"
           }
         }
       }
@@ -6251,18 +6251,18 @@
         }
       }
     },
-    "显示/隐藏会话面板（⌥⌘S）" : {
+    "显示/隐藏会话面板（⌃⌘S）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show/Hide the Sessions Panel (⌥⌘S)"
+            "value" : "Show/Hide the Sessions Panel (⌃⌘S)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示/隐藏会话面板（⌥⌘S）"
+            "value" : "显示/隐藏会话面板（⌃⌘S）"
           }
         }
       }
@@ -6283,18 +6283,18 @@
         }
       }
     },
-    "显示/隐藏底部面板（⌥⌘B）" : {
+    "显示/隐藏底部面板（⌃⌘B）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show/Hide the Bottom Panel (⌥⌘B)"
+            "value" : "Show/Hide the Bottom Panel (⌃⌘B)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示/隐藏底部面板（⌥⌘B）"
+            "value" : "显示/隐藏底部面板（⌃⌘B）"
           }
         }
       }
@@ -6315,18 +6315,18 @@
         }
       }
     },
-    "显示/隐藏文件面板（⌥⌘F）" : {
+    "显示/隐藏文件面板（⌃⌘E）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show/Hide the Files Panel (⌥⌘F)"
+            "value" : "Show/Hide the Files Panel (⌃⌘E)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示/隐藏文件面板（⌥⌘F）"
+            "value" : "显示/隐藏文件面板（⌃⌘E）"
           }
         }
       }
@@ -6347,18 +6347,18 @@
         }
       }
     },
-    "显示/隐藏时间戳与行号（⌥⌘L）" : {
+    "显示/隐藏时间戳与行号（⌃⌘L）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show/Hide Timestamps and Line Numbers (⌥⌘L)"
+            "value" : "Show/Hide Timestamps and Line Numbers (⌃⌘L)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示/隐藏时间戳与行号（⌥⌘L）"
+            "value" : "显示/隐藏时间戳与行号（⌃⌘L）"
           }
         }
       }
@@ -9267,18 +9267,18 @@
         }
       }
     },
-    "让文件面板跟随这个分屏（⌥⌘L）" : {
+    "让文件面板跟随这个分屏" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Make the Files panel follow this pane (⌥⌘L)"
+            "value" : "Make the Files panel follow this pane"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "让文件面板跟随这个分屏（⌥⌘L）"
+            "value" : "让文件面板跟随这个分屏"
           }
         }
       }
@@ -10563,18 +10563,18 @@
         }
       }
     },
-    "隐藏底部面板（⌥⌘B）" : {
+    "隐藏底部面板（⌃⌘B）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hide the Bottom Panel (⌥⌘B)"
+            "value" : "Hide the Bottom Panel (⌃⌘B)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "隐藏底部面板（⌥⌘B）"
+            "value" : "隐藏底部面板（⌃⌘B）"
           }
         }
       }

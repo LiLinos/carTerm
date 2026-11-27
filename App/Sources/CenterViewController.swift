@@ -533,7 +533,7 @@ final class CenterViewController: NSViewController {
     }
 
     func gotoPane(_ t: SplitTarget) {
-        // Inside a tmux window's tab first: the pane in that direction (§15.10).
+        // ⌃⌘arrows. Inside a tmux window's tab first: the pane in that direction (§15.10).
         if case .direction(let d) = t, let a = active, a.tmuxWindow != nil {
             let way: TmuxDirection = switch d { case .left: .left; case .right: .right; case .up: .up; case .down: .down }
             if a.tmuxGoto(way) { return }
@@ -840,7 +840,7 @@ extension CenterViewController: NSSplitViewDelegate {
         dock.view.isHidden
     }
 
-    /// Dragging the dock's divider past half its minimum height collapses the dock: the same state as ⌥⌘B (§13 面板布局).
+    /// Dragging the dock's divider past half its minimum height collapses the dock: the same state as ⌃⌘B (§13 面板布局).
     func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
         zoom == nil && subview === dock.view
     }
@@ -915,10 +915,10 @@ final class StatusBarView: SolidView {
         let top = SeparatorLine(vertical: false)
         // Pane toggles and zoom (§13 面板布局); nil target: the window controller handles them.
         for (symbol, tip, action) in [
-            ("clock", L("显示/隐藏时间戳与行号（⌥⌘L）"), #selector(MainWindowController.toggleLineGutter(_:))),
-            ("sidebar.left", L("显示/隐藏文件面板（⌥⌘F）"), #selector(MainWindowController.toggleFilesPanel(_:))),
-            ("rectangle.bottomthird.inset.filled", L("显示/隐藏底部面板（⌥⌘B）"), #selector(MainWindowController.toggleBottomDock(_:))),
-            ("sidebar.right", L("显示/隐藏会话面板（⌥⌘S）"), #selector(MainWindowController.toggleSessionsPanel(_:))),
+            ("clock", L("显示/隐藏时间戳与行号（⌃⌘L）"), #selector(MainWindowController.toggleLineGutter(_:))),
+            ("sidebar.left", L("显示/隐藏文件面板（⌃⌘E）"), #selector(MainWindowController.toggleFilesPanel(_:))),
+            ("rectangle.bottomthird.inset.filled", L("显示/隐藏底部面板（⌃⌘B）"), #selector(MainWindowController.toggleBottomDock(_:))),
+            ("sidebar.right", L("显示/隐藏会话面板（⌃⌘S）"), #selector(MainWindowController.toggleSessionsPanel(_:))),
             ("arrow.up.left.and.arrow.down.right", L("最大化当前面板（⇧⌘↩）"), #selector(MainWindowController.toggleZoom(_:))),
         ] as [(String, String, Selector)] {
             let b = PanelHeader.iconButton(symbol, tip, target: nil, action: action)
@@ -1074,7 +1074,7 @@ final class NewSessionPage: SolidView {
     var onOpenLocal: (() -> Void)?
     private let title = NSTextField(labelWithString: L("新建会话"))
     private let hint = NSTextField(labelWithString: L("打开本地终端，或在右侧「会话」列表中双击主机"))
-    private let shortcut = NSTextField(labelWithString: L("⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌥⌘F / ⌥⌘S 显示或隐藏两侧面板"))
+    private let shortcut = NSTextField(labelWithString: L("⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌃⌘E / ⌃⌘S 显示或隐藏两侧面板"))
 
     override init(frame: NSRect) {
         super.init(frame: frame)

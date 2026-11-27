@@ -28,7 +28,7 @@ A macOS terminal for working on servers: connect, type commands and manage files
 
 - Built on Ghostty's renderer: GPU drawing, true color, ligatures, solid input methods; tmux, vim, Claude Code and other full-screen programs look right.
 - Output is highlighted by content: errors, warnings, successes, permissions, paths, IPs, dates and numbers stand out; text a program colored itself is left alone.
-- Each line shows its time and line number on the left; toggle them with ⌥⌘L.
+- Each line shows its time and line number on the left; toggle them with ⌃⌘L.
 - Every terminal has its own search bar (⌘F); pasting several lines asks first, so nothing runs by accident.
 - Dark and light themes follow the system.
 - The interface is in English or Chinese; pick one in **Settings → Language**.
@@ -49,7 +49,7 @@ Drag a tab to an edge of the terminal to split that side. Each pane has its own 
 
 ![The right-click menu](docs/images/en/03-files-menu.png)
 
-**Find files.** ⌥⌘F searches a whole folder by name, unexpanded subfolders included; click any part of the path to jump there; sort by name, date or size, go back and forward with ⌘[ / ⌘], and bookmark folders you use often.
+**Find files.** ⇧⌘F searches a whole folder by name, unexpanded subfolders included; click any part of the path to jump there; sort by name, date or size, go back and forward with ⌘[ / ⌘], and bookmark folders you use often.
 
 ![Searching a folder by name](docs/images/en/04-files-search.png)
 

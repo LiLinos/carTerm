@@ -61,7 +61,7 @@ final class BottomDockViewController: NSViewController {
             tabButtons.append(b)
             tabs.addArrangedSubview(b)
         }
-        let collapse = PanelHeader.iconButton("chevron.down", L("隐藏底部面板（⌥⌘B）"), target: self, action: #selector(collapseTapped))
+        let collapse = PanelHeader.iconButton("chevron.down", L("隐藏底部面板（⌃⌘B）"), target: self, action: #selector(collapseTapped))
         zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", L("最大化底部面板（⇧⌘↩）"), target: nil,
                                             action: #selector(MainWindowController.zoomDock(_:)))
         let top = SeparatorLine(vertical: false)

@@ -3528,13 +3528,34 @@ extension MainWindowController {
         _ = await wait("echo in new pane", 8) { tab.tmuxPanes[secondPane].map { screen($0).contains("in-the-new-pane") } ?? false }
         log("the first pane's prompt after it was narrowed: \(tab.tmuxPanes[firstPane].map { screen($0).suffix(2) } ?? [])")
         log("typing goes to the active pane: \(tab.tmuxPanes[secondPane].map { screen($0).suffix(3) } ?? []); the first pane still shows \(tab.tmuxPanes[firstPane].map { screen($0).suffix(2) } ?? [])")
-        // ⌥⌘←: the pane on the left becomes active; the tab's directory follows it.
+        // Keys, as events to the pane's terminal (arrow key codes 123 ←, 124 →).
+        func press(_ code: UInt16, _ mods: NSEvent.ModifierFlags) {
+            guard let v = tab.tmuxActive?.surfaceForTests?.view else { return }
+            let arrow = String(UnicodeScalar(code == 123 ? NSLeftArrowFunctionKey : NSRightArrowFunctionKey)!)
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let ev = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods.union([.numericPad, .function]), timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: w.windowNumber, context: nil, characters: arrow, charactersIgnoringModifiers: arrow,
+                                             isARepeat: false, keyCode: code) {
+                    if type == .keyDown { v.keyDown(with: ev) } else { v.keyUp(with: ev) }
+                }
+            }
+        }
         _ = tab.typeInTerminal("cd /")
         _ = await wait("pwd /", 6) { tab.currentDirectory == "/" }
-        c.gotoPane(.direction(.left))
+        // ⌥⌘← is no longer ours (§13 快捷键): nothing moves.
+        press(123, [.command, .option])
+        try? await Task.sleep(for: .milliseconds(700))
+        log("after ⌥⌘←: active %\(tab.tmuxPane ?? -1) (still the new pane %\(secondPane))")
+        // ⌃⌘←: the pane on the left becomes active; the tab's directory follows it.
+        press(123, [.command, .control])
         _ = await wait("left pane active", 6) { tab.tmuxPane == firstPane }
         try? await Task.sleep(for: .milliseconds(600))
-        log("after ⌥⌘←: active %\(tab.tmuxPane ?? -1) (the first: %\(firstPane)), tab directory \(tab.currentDirectory ?? "-") (the other pane's is /)")
+        // ⌃⇧⌘→ resizes: the left pane grows.
+        let widthBefore = tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests ?? "-"
+        press(124, [.command, .control, .shift])
+        _ = await wait("resized by key", 6) { tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests != widthBefore && settled(2) }
+        log("⌃⇧⌘→: left pane \(widthBefore) -> \(tab.tmuxPanes[firstPane]?.tmuxPaneSizeForTests ?? "-")")
+        log("after ⌃⌘←: active %\(tab.tmuxPane ?? -1) (the first: %\(firstPane)), tab directory \(tab.currentDirectory ?? "-") (the other pane's is /)")
         // ⌘D here: tmux splits the active pane.
         c.split(nil, .down)
         _ = await wait("three panes", 8) { settled(3) }

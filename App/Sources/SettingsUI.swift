@@ -135,7 +135,7 @@ final class PreferencesWindowController: NSWindowController {
         build()
         load()
         w.center()
-        // The status bar button and ⌥⌘L switch the column too; keep the box in step so a
+        // The status bar button and ⌃⌘L switch the column too; keep the box in step so a
         // later change here does not switch it back.
         NotificationCenter.default.addObserver(forName: AppContext.gutterSettingDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {

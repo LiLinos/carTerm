@@ -85,7 +85,17 @@ public struct TerminalConfig: Equatable, Sendable {
         lines.append("clipboard-paste-protection = \(pasteProtection != .off)")
         lines.append("clipboard-paste-bracketed-safe = \(pasteProtection != .multiline)")
         lines += theme.configLines
+        lines += Self.keybindLines
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Moving between split areas and tmux panes is ⌃⌘arrows and resizing ⌃⇧⌘arrows (§13 快捷键:
+    /// the author's ⌥⌘ combinations belong to other software). libghostty's own defaults are
+    /// ⌥⌘arrows to move and ⌃⌘arrows to resize.
+    static let keybindLines: [String] = ["left", "right", "up", "down"].flatMap { d in
+        ["keybind = super+alt+\(d)=unbind",
+         "keybind = super+ctrl+\(d)=goto_split:\(d)",
+         "keybind = super+ctrl+shift+\(d)=resize_split:\(d),10"]
     }
 
     /// Drops quotes and control characters so a value can never start a new config line.

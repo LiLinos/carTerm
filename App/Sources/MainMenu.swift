@@ -28,7 +28,7 @@ enum MainMenu {
         shell.addItem(withTitle: L("新建窗口"), action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
         shell.addItem(withTitle: L("新建标签页"), action: #selector(AppDelegate.newTab(_:)), keyEquivalent: "t")
         shell.addItem(withTitle: L("新建本地终端"), action: #selector(MainWindowController.newLocalTab(_:)), keyEquivalent: "t")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         shell.addItem(.separator())
         shell.addItem(withTitle: L("连接到主机…"), action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
         shell.addItem(withTitle: L("新建连接…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "o")
@@ -80,14 +80,14 @@ enum MainMenu {
         view.addItem(withTitle: L("命令面板…"), action: #selector(MainWindowController.showCommandPalette(_:)), keyEquivalent: "p")
             .keyEquivalentModifierMask = [.command, .shift]
         view.addItem(.separator())
-        view.addItem(withTitle: L("显示/隐藏文件面板"), action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "f")
-            .keyEquivalentModifierMask = [.command, .option]
+        view.addItem(withTitle: L("显示/隐藏文件面板"), action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "e")
+            .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("显示/隐藏会话面板"), action: #selector(MainWindowController.toggleSessionsPanel(_:)), keyEquivalent: "s")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("显示/隐藏底部面板"), action: #selector(MainWindowController.toggleBottomDock(_:)), keyEquivalent: "b")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("显示/隐藏时间戳与行号"), action: #selector(MainWindowController.toggleLineGutter(_:)), keyEquivalent: "l")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         let zoom = view.addItem(withTitle: L("最大化当前面板"), action: #selector(MainWindowController.toggleZoom(_:)), keyEquivalent: "\r")
         zoom.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(.separator())
@@ -95,15 +95,15 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .shift]
         view.addItem(.separator())
         view.addItem(withTitle: L("传输"), action: #selector(MainWindowController.showTransfers(_:)), keyEquivalent: "1")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("本地 Shell"), action: #selector(MainWindowController.showLocalShell(_:)), keyEquivalent: "2")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("发送器"), action: #selector(MainWindowController.showSender(_:)), keyEquivalent: "3")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("命令历史"), action: #selector(MainWindowController.showHistory(_:)), keyEquivalent: "4")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("端口转发"), action: #selector(MainWindowController.showForwards(_:)), keyEquivalent: "5")
-            .keyEquivalentModifierMask = [.command, .option]
+            .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("最近的后台操作…"), action: #selector(CenterViewController.showBackgroundHistory(_:)), keyEquivalent: "")
         view.addItem(.separator())
         view.addItem(withTitle: L("进入全屏幕"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")

@@ -473,7 +473,7 @@ final class SessionViewController: NSViewController {
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
         followMark.contentTintColor = followed ? p.accent : p.secondaryText
         followMark.layer?.backgroundColor = p.chrome.withAlphaComponent(followed ? 0.85 : 0.6).cgColor
-        followMark.toolTip = followed ? L("文件面板跟随这个分屏") : L("让文件面板跟随这个分屏（⌥⌘L）")
+        followMark.toolTip = followed ? L("文件面板跟随这个分屏") : L("让文件面板跟随这个分屏")
     }
 
     @objc private func followTapped() { onFollowTapped?() }
@@ -955,7 +955,7 @@ final class SessionViewController: NSViewController {
         onChange?()
     }
 
-    /// ⌥⌘arrows inside the tab: the pane in that direction, if there is one.
+    /// ⌃⌘arrows inside the tab: the pane in that direction, if there is one.
     func tmuxGoto(_ d: TmuxDirection) -> Bool {
         guard let layout = tmuxLayout, let p = tmuxPane, let next = layout.neighbour(of: p, d) else { return false }
         tmuxWindow?.controller.selectPane(next)

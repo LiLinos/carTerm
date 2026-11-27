@@ -1443,7 +1443,7 @@ final class RemoteFilesViewController: NSViewController {
         case 53 where searchState != nil: // Esc leaves search results
             leaveSearch()
             return true
-        case 3 where cmd && e.modifierFlags.contains(.option): // Option+Cmd+F: search in this folder
+        case 3 where cmd && e.modifierFlags.contains(.shift): // Shift+Cmd+F: search in this folder
             searchHere()
             return true
         case 53 where !filterField.stringValue.isEmpty: // Esc clears the filter
@@ -2417,7 +2417,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
         }
         add(L("在终端中 cd 到此处"), #selector(cdHere))
         add(L("在此处打开新终端"), #selector(openTerminalHere))
-        add(L("在此文件夹中搜索…（⌥⌘F）"), #selector(searchHere))
+        add(L("在此文件夹中搜索…（⇧⌘F）"), #selector(searchHere))
         if !sel.isEmpty {
             menu.addItem(.separator())
             add(L("\(backend?.deleteVerb ?? L("删除"))…（⌦）"), #selector(deleteSelected))
