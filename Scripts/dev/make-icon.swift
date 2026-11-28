@@ -1,11 +1,15 @@
 // Draws carTerm's app icon (1024×1024) and writes it to the path given as the first argument.
-// A yellow ">_" prompt on black: the dark theme's background (zinc-950) and accent
-// (yellow-400), technical-design.md §4.4.
-// Usage: xcrun swift Scripts/dev/make-icon.swift out.png
+// A screen in a graphite bezel with a prompt on its first line: a yellow ">" and a magenta
+// block cursor, the theme's two accents (yellow-400, fuchsia-400; technical-design.md §4.4,
+// §13 图标).
+// Usage: xcrun swift Scripts/dev/make-icon.swift out.png [small]
+// `small`: the drawing for 16 and 32 px — a larger prompt, no glow, a thinner bezel — which
+// stays legible once scaled down.
 import AppKit
 
 let size: CGFloat = 1024
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "icon-1024.png"
+let small = CommandLine.arguments.count > 2 && CommandLine.arguments[2] == "small"
 
 let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size),
                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -30,39 +34,64 @@ color(0x09090b).setFill()
 tilePath.fill()
 ctx.restoreGState()
 
-// Black body, a touch lighter at the top so it does not read as a hole in a dark Dock.
+// The bezel: graphite, lighter at the top (zinc-600 to zinc-800), with a hairline edge.
 ctx.saveGState()
 tilePath.addClip()
-NSGradient(colors: [color(0x1c1c20), color(0x09090b)])!.draw(in: tile, angle: -90)
+NSGradient(colors: [color(0x52525b), color(0x27272a)])!.draw(in: tile, angle: -90)
 ctx.restoreGState()
-
-// Hairline edge.
 let edge = NSBezierPath(roundedRect: tile.insetBy(dx: 2, dy: 2), xRadius: 183, yRadius: 183)
 edge.lineWidth = 4
-color(0xffffff, 0.08).setStroke()
+color(0xffffff, 0.16).setStroke()
 edge.stroke()
 
-// ">_" in yellow-400, optically centred.
-let yellow = color(0xfacc15)
-let stroke: CGFloat = 76
-let midY: CGFloat = 528, half: CGFloat = 150
-let left: CGFloat = 306, tip: CGFloat = 486
+// The screen, set into the bezel: near black, a soft light from the top left as on glass.
+let inset: CGFloat = small ? 40 : 58
+let screen = tile.insetBy(dx: inset, dy: inset)
+let screenPath = NSBezierPath(roundedRect: screen, xRadius: 185 - inset + 3, yRadius: 185 - inset + 3)
+ctx.saveGState()
+screenPath.addClip()
+NSGradient(colors: [color(0x141417), color(0x050506)])!.draw(in: screen, angle: -90)
+NSGradient(colors: [color(0xffffff, 0.07), color(0xffffff, 0)])!
+    .draw(in: screen, relativeCenterPosition: NSPoint(x: -0.6, y: 0.7))
+ctx.restoreGState()
+screenPath.lineWidth = 5
+color(0x000000, 0.7).setStroke()
+screenPath.stroke()
+
+// The prompt on the screen's first line: ">" in yellow-400, a block cursor in fuchsia-400,
+// each with a little glow of its own colour. The same margin to the left and above.
+let yellow = color(0xfacc15), magenta = color(0xe879f9)
+let stroke: CGFloat = small ? 72 : 50
+let half: CGFloat = small ? 132 : 88                // half the chevron's height
+let width: CGFloat = small ? 158 : 108
+let margin: CGFloat = small ? 96 : 104              // screen edge to the glyph's outer edge
+let left = screen.minX + margin + stroke / 2
+let midY = screen.maxY - margin - stroke / 2 - half
+
+func glowing(_ c: NSColor, _ body: () -> Void) {
+    ctx.saveGState()
+    if !small { ctx.setShadow(offset: .zero, blur: 34, color: c.withAlphaComponent(0.5).cgColor) }
+    body()
+    ctx.restoreGState()
+}
 
 let chevron = NSBezierPath()
 chevron.lineWidth = stroke
 chevron.lineCapStyle = .round
 chevron.lineJoinStyle = .round
 chevron.move(to: NSPoint(x: left, y: midY + half))
-chevron.line(to: NSPoint(x: tip, y: midY))
+chevron.line(to: NSPoint(x: left + width, y: midY))
 chevron.line(to: NSPoint(x: left, y: midY - half))
-yellow.setStroke()
-chevron.stroke()
+glowing(yellow) { yellow.setStroke(); chevron.stroke() }
 
-// The cursor bar: bottom flush with the chevron's lower stroke edge.
-let barBottom = midY - half - stroke / 2
-yellow.setFill()
-NSBezierPath(roundedRect: NSRect(x: 566, y: barBottom, width: 190, height: stroke),
-             xRadius: stroke / 2, yRadius: stroke / 2).fill()
+// The cursor: as tall as the chevron with its stroke, a cell's width.
+let cursorHeight = 2 * half + stroke * 0.4
+let cursor = NSRect(x: left + width + stroke / 2 + (small ? 44 : 34), y: midY - cursorHeight / 2,
+                    width: small ? 136 : 94, height: cursorHeight)
+glowing(magenta) {
+    magenta.setFill()
+    NSBezierPath(roundedRect: cursor, xRadius: small ? 16 : 12, yRadius: small ? 16 : 12).fill()
+}
 
 NSGraphicsContext.restoreGraphicsState()
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))

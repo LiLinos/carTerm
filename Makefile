@@ -75,7 +75,10 @@ ICONSET := App/Resources/Assets.xcassets/AppIcon.appiconset
 icon:
 	@mkdir -p "$(ICONSET)"
 	xcrun swift Scripts/dev/make-icon.swift "$(ICONSET)/icon_1024.png"
-	@for s in 16 32 64 128 256 512; do sips -z $$s $$s "$(ICONSET)/icon_1024.png" --out "$(ICONSET)/icon_$$s.png" >/dev/null; done
+	@for s in 64 128 256 512; do sips -z $$s $$s "$(ICONSET)/icon_1024.png" --out "$(ICONSET)/icon_$$s.png" >/dev/null; done
+	@# 16 and 32 px have a drawing of their own: a larger prompt that survives the scaling.
+	xcrun swift Scripts/dev/make-icon.swift build/icon-small.png small
+	@for s in 16 32; do sips -z $$s $$s build/icon-small.png --out "$(ICONSET)/icon_$$s.png" >/dev/null; done
 	@echo "icon set updated"
 
 # Live log of the running app.
