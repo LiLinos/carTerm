@@ -208,7 +208,11 @@ df -h
 du -sh /srv/shop/*
 X
 EOF
-"$docker" cp "$root/App/Resources/Assets.xcassets/AppIcon.appiconset/icon_256.png" "$name:/srv/shop/app/static/logo.png" >/dev/null
+# The picture previewed in the Quick Look scene: carTerm's own icon, drawn from its Icon
+# Composer document.
+"$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool" "$root/App/Resources/AppIcon.icon" \
+  --export-image --output-file "$work/logo.png" --platform macOS --rendition Default --width 256 --height 256 --scale 1 >/dev/null
+"$docker" cp "$work/logo.png" "$name:/srv/shop/app/static/logo.png" >/dev/null
 
 # tmux for the tmux scene (§15), installed inside the throwaway container only (the image
 # has none); a session with two windows, the first split in three. Without a network the

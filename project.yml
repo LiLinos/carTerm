@@ -41,6 +41,12 @@ targets:
         excludes:
           - "ghostty/**"
           - "fonts/**"
+          - "AppIcon.icon/**"
+      # The app icon as an Icon Composer document (technical-design.md §13 图标): one file to
+      # Xcode, not a folder of resources.
+      - path: App/Resources/AppIcon.icon
+        type: file
+        buildPhase: resources
       # Copied as a folder: libghostty expects ghostty/shell-integration/zsh/.zshenv.
       - path: App/Resources/ghostty
         type: folder

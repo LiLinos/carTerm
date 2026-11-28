@@ -20,7 +20,7 @@ LOCAL_SIGN_ID := $(or $(shell security find-identity -v -p codesigning 2>/dev/nu
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: bootstrap project build test run release dist install logs clean icon screenshots l10n l10n-check
+.PHONY: bootstrap project build test run release dist install logs clean icon-preview screenshots l10n l10n-check
 
 bootstrap:
 	@command -v xcodebuild >/dev/null || { echo "Xcode is required (xcode-select --install / App Store)"; exit 1; }
@@ -70,16 +70,16 @@ install: release
 	cp -R "$(REL_APP)" "$(INSTALL_DIR)/"
 	@echo "installed to $(INSTALL_DIR)/CarTerm.app"
 
-# Regenerates the app icon set from Scripts/dev/make-icon.swift.
-ICONSET := App/Resources/Assets.xcassets/AppIcon.appiconset
-icon:
-	@mkdir -p "$(ICONSET)"
-	xcrun swift Scripts/dev/make-icon.swift "$(ICONSET)/icon_1024.png"
-	@for s in 64 128 256 512; do sips -z $$s $$s "$(ICONSET)/icon_1024.png" --out "$(ICONSET)/icon_$$s.png" >/dev/null; done
-	@# 16 and 32 px have a drawing of their own: a larger prompt that survives the scaling.
-	xcrun swift Scripts/dev/make-icon.swift build/icon-small.png small
-	@for s in 16 32; do sips -z $$s $$s build/icon-small.png --out "$(ICONSET)/icon_$$s.png" >/dev/null; done
-	@echo "icon set updated"
+# The app icon is an Icon Composer document, App/Resources/AppIcon.icon (technical-design.md
+# §13 图标); Xcode compiles it. This draws it in each of the system's icon styles into
+# build/icon/, to look at after an edit.
+ICTOOL := $(shell xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool
+icon-preview:
+	@mkdir -p build/icon
+	@for r in Default Dark TintedLight TintedDark ClearLight ClearDark; do \
+	  "$(ICTOOL)" App/Resources/AppIcon.icon --export-image --output-file build/icon/$$r.png \
+	    --platform macOS --rendition $$r --width 512 --height 512 --scale 2 >/dev/null || exit 1; done
+	@echo "build/icon/: Default Dark TintedLight TintedDark ClearLight ClearDark"
 
 # Live log of the running app.
 logs:
