@@ -1,7 +1,7 @@
 // Draws carTerm's app icon (1024×1024) and writes it to the path given as the first argument.
-// A screen in a graphite bezel with a prompt on its first line: a yellow ">" and a magenta
-// block cursor, the theme's two accents (yellow-400, fuchsia-400; technical-design.md §4.4,
-// §13 图标).
+// A screen in a graphite bezel with a prompt on its first line: a ">" in the theme's accent
+// (yellow-400), the only colour in the icon, and a light grey block cursor
+// (technical-design.md §4.4, §13 图标).
 // Usage: xcrun swift Scripts/dev/make-icon.swift out.png [small]
 // `small`: the drawing for 16 and 32 px — a larger prompt, no glow, a thinner bezel — which
 // stays legible once scaled down.
@@ -58,9 +58,9 @@ screenPath.lineWidth = 5
 color(0x000000, 0.7).setStroke()
 screenPath.stroke()
 
-// The prompt on the screen's first line: ">" in yellow-400, a block cursor in fuchsia-400,
-// each with a little glow of its own colour. The same margin to the left and above.
-let yellow = color(0xfacc15), magenta = color(0xe879f9)
+// The prompt on the screen's first line: ">" in yellow-400, a block cursor in a neutral
+// light grey (zinc-200), each with a faint glow. The same margin to the left and above.
+let yellow = color(0xfacc15), cursorColor = color(0xe4e4e7)
 let stroke: CGFloat = small ? 72 : 50
 let half: CGFloat = small ? 132 : 88                // half the chevron's height
 let width: CGFloat = small ? 158 : 108
@@ -70,7 +70,7 @@ let midY = screen.maxY - margin - stroke / 2 - half
 
 func glowing(_ c: NSColor, _ body: () -> Void) {
     ctx.saveGState()
-    if !small { ctx.setShadow(offset: .zero, blur: 34, color: c.withAlphaComponent(0.5).cgColor) }
+    if !small { ctx.setShadow(offset: .zero, blur: 34, color: c.withAlphaComponent(0.3).cgColor) }
     body()
     ctx.restoreGState()
 }
@@ -88,8 +88,8 @@ glowing(yellow) { yellow.setStroke(); chevron.stroke() }
 let cursorHeight = 2 * half + stroke * 0.4
 let cursor = NSRect(x: left + width + stroke / 2 + (small ? 44 : 34), y: midY - cursorHeight / 2,
                     width: small ? 136 : 94, height: cursorHeight)
-glowing(magenta) {
-    magenta.setFill()
+glowing(cursorColor) {
+    cursorColor.setFill()
     NSBezierPath(roundedRect: cursor, xRadius: small ? 16 : 12, yRadius: small ? 16 : 12).fill()
 }
 
