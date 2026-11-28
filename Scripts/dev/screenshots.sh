@@ -8,6 +8,7 @@
 # carTerm the author has granted it to):
 #   Scripts/dev/screenshots.sh [out-dir]        default out-dir: build/screenshots
 # SHOTS_DRY=1 stages every scene without capturing (checks the pipeline anywhere).
+# SHOTS_ONLY=quick-look,tmux stages and takes only those scenes (a retake of some pictures).
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -218,13 +219,15 @@ EOF
 # has none); a session with two windows, the first split in three. Without a network the
 # scene is skipped. SHOTS_TMUX=0 skips it too.
 tmux_ok=0
+only=${SHOTS_ONLY:-}
+case ",$only," in ",,"|*,tmux,*) ;; *) SHOTS_TMUX=0 ;; esac
 if [ "${SHOTS_TMUX:-1}" = 1 ] && "$docker" exec "$name" sh -c \
     'apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends tmux >/dev/null 2>&1'; then
   "$docker" exec "$name" sh -c 'cd /srv/shop && tmux new-session -d -s shop -n deploy -x 120 -y 36 \
     && tmux split-window -h -t shop:deploy && tmux split-window -v -t shop:deploy \
     && tmux new-window -d -t shop -n logs && tmux select-pane -t shop:deploy.0' && tmux_ok=1
 fi
-[ "$tmux_ok" = 1 ] || echo "note: no tmux in the container: the tmux scene is skipped" >&2
+[ "$tmux_ok" = 1 ] || [ -n "$only" ] || echo "note: no tmux in the container: the tmux scene is skipped" >&2
 
 # The app, and its defaults to put back afterwards.
 app=${APP:-}
@@ -242,9 +245,13 @@ extra=""
 [ -n "${SHOTS_LANG:-}" ] && extra="-AppleLanguages ($SHOTS_LANG)"
 [ "${SHOTS_NO_ACTIVATE:-0}" = 1 ] && extra="$extra -selfTestNoActivate YES"
 [ "$tmux_ok" = 1 ] && extra="$extra -selfTestShotsTmux YES"
+[ -n "$only" ] && extra="$extra -selfTestOnly $only"
 # shellcheck disable=SC2086  # $extra is several words on purpose
+# The side panels at fixed widths (launch arguments override the saved ones without changing
+# them): whatever the author's own panels are at, every picture has the same layout.
 "$app/Contents/MacOS/CarTerm" -demo YES -demoHome "$home" -selfTest screenshots -selfTestOut "$shots" \
-  -selfTestIgnoreActive YES -selfTestControlDir "$work/cm" $extra >/dev/null 2>&1 &
+  -selfTestIgnoreActive YES -selfTestControlDir "$work/cm" -filesPanelWidth 278 -sessionsPanelWidth 258 \
+  $extra >/dev/null 2>&1 &
 pid=$!
 
 taken=0

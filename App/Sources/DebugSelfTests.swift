@@ -2601,10 +2601,14 @@ extension MainWindowController {
         w.level = .floating
         if !UserDefaults.standard.bool(forKey: "selfTestNoActivate") { NSApp.activate() } else { w.orderFrontRegardless() }
         var n = 0
+        // `-selfTestOnly a,b`: only these scenes are staged and taken (a retake of some pictures).
+        let only = UserDefaults.standard.string(forKey: "selfTestOnly").map { Set($0.split(separator: ",").map(String.init)) }
+        func want(_ names: String...) -> Bool { only.map { o in names.contains { o.contains($0) } } ?? true }
         func rectText(_ r: NSRect) -> String { "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))" }
         /// Writes the scene, then waits for the capture (or opens `menu` until it is taken).
         /// `window`: another window than the main one, captured by itself.
         func shoot(_ name: String, area: NSRect? = nil, menu: (NSMenu, NSPoint, NSView)? = nil, window: NSWindow? = nil) async {
+            guard want(name) else { return }
             n += 1
             let k = n
             try? await Task.sleep(for: .milliseconds(700))      // let drawing settle
@@ -2630,10 +2634,11 @@ extension MainWindowController {
         // First, the window as a plain terminal: no panels on any side, no timestamp column,
         // a local shell at work in a project (the README's opening picture).
         if zoomed != nil { setZoom(nil) }
+        var prefs = AppContext.shared.settings.preferences
+        if want("plain") {
         if !filesForTests.view.isHidden { toggleFilesPanel(nil) }
         if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
         centerForTests.setDockHidden(true)
-        var prefs = AppContext.shared.settings.preferences
         prefs.showLineGutter = false
         AppContext.shared.updatePreferences(prefs)
         let small = NSRect(x: 60, y: primary.frame.height - 40 - 600, width: 1000, height: 600)
@@ -2659,6 +2664,7 @@ extension MainWindowController {
             log("text plain: tab=\(local.tabTitle) status=\(centerForTests.statusForTests.leftTextForTests) ⏎ \(rows.joined(separator: " ⏎ "))")
             await shoot("plain")
             centerForTests.closeTab(local.id)
+        }
         }
         prefs.showLineGutter = true
         AppContext.shared.updatePreferences(prefs)
@@ -2690,6 +2696,7 @@ extension MainWindowController {
 
         // The command palette over it: pinyin initials in the Chinese interface.
         let chinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? true
+        if want("palette") {
         CommandPalette.shared.show(in: self)
         try? await Task.sleep(for: .milliseconds(500))
         CommandPalette.shared.typeForTests(chinese ? "xj" : "new")
@@ -2698,9 +2705,11 @@ extension MainWindowController {
         await shoot("palette", area: w.frame)
         CommandPalette.shared.toggle(in: self)
         try? await Task.sleep(for: .milliseconds(500))
+        }
 
         // Split: a deployment running next to the shell (short lines on the left, which is narrow).
         // Without the sessions panel: two terminals with their timestamp columns need the width.
+        if want("split") {
         if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
         _ = s.typeInTerminal("clear && cat config/settings.yaml requirements.txt", pressReturn: true, focus: true)
         try? await Task.sleep(for: .seconds(1.5))
@@ -2716,10 +2725,11 @@ extension MainWindowController {
         showSessionsForTests()
         centerForTests.select(s.id)
         try? await Task.sleep(for: .seconds(1))
+        }
 
         // tmux (§15): the session the script prepared in the container. Its windows are tabs,
         // the first window's three panes share one tab. The sessions panel makes room.
-        if UserDefaults.standard.bool(forKey: "selfTestShotsTmux") {
+        if want("tmux"), UserDefaults.standard.bool(forKey: "selfTestShotsTmux") {
             let c = centerForTests
             if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
             // Without the timestamp column: three panes side by side need the width.
@@ -2764,6 +2774,7 @@ extension MainWindowController {
 
         // The files panel's context menu on a file: a taller window, a row near the top, so the
         // whole (long) menu is inside what is captured.
+        if want("files-menu") {
         _ = s.typeInTerminal("clear && ls -l && tail -n 8 logs/app.log", pressReturn: true, focus: true)
         f.navigate(to: "/srv/shop")
         try? await Task.sleep(for: .seconds(1))
@@ -2780,14 +2791,18 @@ extension MainWindowController {
         }
         w.setFrame(frame, display: true)
         try? await Task.sleep(for: .milliseconds(600))
+        }
 
         // Search in the folder.
+        if want("files-search") {
         await f.search("py", in: "/srv/shop")
         await shoot("files-search")
         f.leaveSearchForTests()
         try? await Task.sleep(for: .seconds(1))
+        }
 
         // Quick Look on an image.
+        if want("quick-look") {
         f.navigate(to: "/srv/shop/app/static")
         try? await Task.sleep(for: .seconds(1.5))
         f.selectForTests("/srv/shop/app/static/logo.png")
@@ -2800,6 +2815,7 @@ extension MainWindowController {
         }
         f.navigate(to: "/srv/shop")
         try? await Task.sleep(for: .seconds(1))
+        }
 
         // The tab bar's "+" menu.
         if let g = centerForTests.groupsForTests.first, let m = g.bar.plusMenuForTests {
@@ -2808,6 +2824,7 @@ extension MainWindowController {
         }
 
         // The bottom panel: sender with quick commands and a draft, then history.
+        if want("sender", "history") {
         centerForTests.showDock(.sender)
         centerForTests.dock.sender.setTextForTests("uptime\ndf -h /srv\ntail -n 3 /srv/shop/logs/app.log")
         try? await Task.sleep(for: .seconds(1))
@@ -2816,8 +2833,10 @@ extension MainWindowController {
         try? await Task.sleep(for: .seconds(2.5))
         await shoot("history")
         centerForTests.setDockHidden(true)
+        }
 
         // Settings with the open-with rules.
+        if want("settings-open-rules", "settings-shortcuts") {
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(800))
         if let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window {
@@ -2840,8 +2859,10 @@ extension MainWindowController {
             await shoot("settings-shortcuts", area: pw.frame)
             pw.close()
         }
+        }
 
         // The overview again in the light theme.
+        if want("overview-light") {
         var p = AppContext.shared.settings.preferences
         p.themeID = "carterm-light"
         AppContext.shared.updatePreferences(p)
@@ -2851,6 +2872,7 @@ extension MainWindowController {
         f.expandForTests("/srv/shop/app")
         f.selectForTests("/srv/shop/app/main.py")
         await shoot("overview-light")
+        }
 
         try? "done".write(toFile: out + "/done", atomically: true, encoding: .utf8)
         centerForTests.closeTab(s.id)
