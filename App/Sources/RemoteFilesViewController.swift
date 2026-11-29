@@ -155,7 +155,9 @@ final class RemoteFilesViewController: NSViewController {
     override func loadView() {
         let v = SolidView()
         v.color = { $0.panel }
-        v.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
+        // The split view keeps the panel this wide while it shows (§13 面板布局); collapsed, it
+        // has no width at all, and this gives way.
+        v.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).yielding().isActive = true
 
         func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
             let b = PanelHeader.iconButton(symbol, tip, target: self, action: action)
@@ -288,33 +290,33 @@ final class RemoteFilesViewController: NSViewController {
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: v.topAnchor),
             header.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            header.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
             pathField.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
             pathField.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
-            pathField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+            pathField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8).yielding(),
             crumbs.leadingAnchor.constraint(equalTo: pathField.leadingAnchor, constant: -2),
             crumbs.trailingAnchor.constraint(equalTo: pathField.trailingAnchor),
             crumbs.centerYAnchor.constraint(equalTo: pathField.centerYAnchor),
             filterField.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 4),
             filterField.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 6),
-            filterField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6),
+            filterField.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6).yielding(),
             pathSep.topAnchor.constraint(equalTo: filterField.bottomAnchor, constant: 5),
             pathSep.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            pathSep.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            pathSep.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
             searchBanner.topAnchor.constraint(equalTo: pathSep.bottomAnchor),
             searchBanner.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            searchBanner.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            searchBanner.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
             { bannerHeight = searchBanner.heightAnchor.constraint(equalToConstant: 0); return bannerHeight }(),
             scroll.topAnchor.constraint(equalTo: searchBanner.bottomAnchor, constant: 2),
             scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
             scroll.bottomAnchor.constraint(equalTo: places.topAnchor),
             places.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            places.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            places.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            places.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
+            places.bottomAnchor.constraint(equalTo: v.bottomAnchor).yielding(),
             status.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             status.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 16),
-            status.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16),
+            status.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16).yielding(),
         ])
         view = v
         paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in

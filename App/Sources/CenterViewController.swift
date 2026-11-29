@@ -136,9 +136,9 @@ final class CenterViewController: NSViewController {
             container.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             container.bottomAnchor.constraint(equalTo: v.bottomAnchor),
             emptyPage.topAnchor.constraint(equalTo: container.topAnchor, constant: PanelHeader.height),
-            emptyPage.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            emptyPage.bottomAnchor.constraint(equalTo: container.bottomAnchor).yielding(),
             emptyPage.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            emptyPage.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            emptyPage.trailingAnchor.constraint(equalTo: container.trailingAnchor).yielding(),
         ])
         view = v
         dropZone.wantsLayer = true
@@ -998,9 +998,7 @@ final class StatusBarView: SolidView {
             ("sidebar.right", L("显示/隐藏会话面板（⌃⌘S）"), #selector(MainWindowController.toggleSessionsPanel(_:))),
             ("arrow.up.left.and.arrow.down.right", L("最大化当前面板（⇧⌘↩）"), #selector(MainWindowController.toggleZoom(_:))),
         ] as [(String, String, Selector)] {
-            let b = PanelHeader.iconButton(symbol, tip, target: nil, action: action)
-            b.heightAnchor.constraint(equalToConstant: 22).isActive = true
-            b.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            let b = PanelHeader.iconButton(symbol, tip, target: nil, action: action, size: NSSize(width: 26, height: 22))
             layoutButtons.append(b)
         }
         let buttons = NSStackView(views: layoutButtons)

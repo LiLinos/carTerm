@@ -96,14 +96,14 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: v.topAnchor),
             header.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            header.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
             filter.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
             filter.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 6),
-            filter.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6),
+            filter.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6).yielding(),
             scroll.topAnchor.constraint(equalTo: filter.bottomAnchor, constant: 6),
             scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
+            scroll.bottomAnchor.constraint(equalTo: v.bottomAnchor).yielding(),
         ])
         view = v
         reload()
@@ -490,7 +490,7 @@ final class HostCell: NSTableCellView {
             icon.heightAnchor.constraint(equalToConstant: 14),
             name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
             detail.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 8),
-            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).yielding(),
         ])
     }
 

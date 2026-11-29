@@ -260,11 +260,11 @@ final class TabGroupView: NSView {
         NSLayoutConstraint.activate([
             bar.topAnchor.constraint(equalTo: topAnchor),
             bar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bar.trailingAnchor.constraint(equalTo: trailingAnchor).yielding(),
             content.topAnchor.constraint(equalTo: bar.bottomAnchor),
             content.leadingAnchor.constraint(equalTo: leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: trailingAnchor),
-            content.bottomAnchor.constraint(equalTo: bottomAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor).yielding(),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor).yielding(),
         ])
     }
 

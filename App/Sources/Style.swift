@@ -360,7 +360,10 @@ final class PanelHeader: SolidView {
         for case let b as NSButton in buttons.views { b.contentTintColor = Palette.current.secondaryText }
     }
 
-    static func iconButton(_ symbol: String, _ tip: String, target: AnyObject?, action: Selector?) -> NSButton {
+    /// `size`: the button's size; one place sets it (a second, different constraint on the
+    /// same button is a conflict AppKit resolves by dropping one of the two).
+    static func iconButton(_ symbol: String, _ tip: String, target: AnyObject?, action: Selector?,
+                           size: NSSize = NSSize(width: 22, height: 20)) -> NSButton {
         let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?.withSymbolConfiguration(config) ?? NSImage()
         let b = NSButton(image: image, target: target, action: action)
@@ -369,9 +372,25 @@ final class PanelHeader: SolidView {
         b.imagePosition = .imageOnly
         b.toolTip = tip
         b.contentTintColor = Palette.current.secondaryText
-        b.widthAnchor.constraint(equalToConstant: 22).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        // Sized by these, not by the frame the button was born with (which would be turned
+        // into constraints saying otherwise).
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.widthAnchor.constraint(equalToConstant: size.width).isActive = true
+        b.heightAnchor.constraint(equalToConstant: size.height).isActive = true
         return b
+    }
+}
+
+extension NSLayoutConstraint {
+    /// For the far edge of content inside a view that carTerm places by frames (a panel, a
+    /// tab, a list cell). Such a view is at times narrower or lower than its content's fixed
+    /// sizes — collapsed to nothing, or not placed yet — and a required pin to its far edge
+    /// then cannot hold: AppKit logs a conflict and drops some constraint of its choosing.
+    /// Just short of required, this one gives way instead, and the content runs past the edge
+    /// of a view that is hidden or about to be sized.
+    func yielding() -> NSLayoutConstraint {
+        priority = NSLayoutConstraint.Priority(999)
+        return self
     }
 }
 

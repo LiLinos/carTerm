@@ -94,11 +94,11 @@ final class BottomDockViewController: NSViewController {
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: v.topAnchor),
             header.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            header.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
             content.topAnchor.constraint(equalTo: header.bottomAnchor),
             content.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            content.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            content.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
+            content.bottomAnchor.constraint(equalTo: v.bottomAnchor).yielding(),
         ])
         for page in [transfers, shell, sender, history, forwards] as [NSView] {
             page.translatesAutoresizingMaskIntoConstraints = false

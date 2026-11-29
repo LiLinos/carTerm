@@ -454,7 +454,7 @@ private final class PlaceCell: NSTableCellView {
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 14),
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8).yielding(),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }

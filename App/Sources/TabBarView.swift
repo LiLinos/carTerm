@@ -48,6 +48,10 @@ final class TabBarView: SolidView {
 
         // Tabs are laid out by frame in layout(): width constraints tied to the bar's width
         // pulled the whole centre column down to its minimum (and capped window zoom).
+        // Placed by frame in layout(): the size constraints it was built with go, or they
+        // contradict whatever frame the button has before the first layout.
+        plus.removeConstraints(plus.constraints)
+        plus.frame.size = NSSize(width: 22, height: 20)
         plus.translatesAutoresizingMaskIntoConstraints = true
         addSubview(plus)
         let bottom = SeparatorLine(vertical: false)
@@ -276,7 +280,7 @@ private final class TabView: NSControl {
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
             badge.widthAnchor.constraint(equalToConstant: 10),
             badge.heightAnchor.constraint(equalToConstant: 10),
-            close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4).yielding(),
             close.centerYAnchor.constraint(equalTo: centerYAnchor),
             close.widthAnchor.constraint(equalToConstant: 20),
             close.heightAnchor.constraint(equalToConstant: 20),

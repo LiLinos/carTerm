@@ -4714,4 +4714,62 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest layout -demo YES -demoHome <dir>`: takes the window through the states in
+    /// which content used to be squeezed into a panel of no size (§13 面板布局): start-up,
+    /// every panel collapsed and shown, each dock page, zooming, tabs and splits coming and
+    /// going, a very small window. The runner counts AppKit's constraint complaints of this
+    /// process afterwards; this only logs what it did.
+    func selfTestLayout() async {
+        func log(_ s: String) { appLog.info("SELFTEST layout: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func pause(_ ms: Int = 350) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        let c = centerForTests
+        let a = c.openTab(nil)
+        await pause(1500)
+        for _ in 0..<2 {
+            toggleFilesPanel(nil); await pause()
+            toggleSessionsPanel(nil); await pause()
+            toggleBottomDock(nil); await pause()
+        }
+        for page in [BottomDockViewController.Page.transfers, .localShell, .sender, .history, .forwards] {
+            c.showDock(page); await pause()
+        }
+        c.setDockHidden(true); await pause()
+        c.showDock(.sender); await pause()
+        for _ in 0..<2 { toggleZoom(nil); await pause() }
+        let b = c.openTab(nil); await pause(900)
+        let third = c.openTab(nil); await pause(900)
+        c.split(nil, .right); await pause(1200)
+        c.split(nil, .down); await pause(1200)
+        let frame = w.frame
+        for size in [NSSize(width: 420, height: 260), NSSize(width: 200, height: 140), frame.size] {
+            w.setFrame(NSRect(origin: frame.origin, size: size), display: true); await pause(500)
+        }
+        for s in c.sessions where s !== a { c.closeTab(s.id, quietly: true); await pause(200) }
+        _ = (b, third)
+        if !filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
+        c.setDockHidden(true)
+        await pause(500)
+        // Buttons placed by frame that also carry a size constraint: the two can disagree.
+        var odd: [String] = []
+        func walk(_ v: NSView, _ path: String) {
+            if let b = v as? NSButton, b.translatesAutoresizingMaskIntoConstraints,
+               b.constraints.contains(where: { $0.firstAttribute == .height || $0.firstAttribute == .width }) {
+                odd.append("\(path) frame \(Int(b.frame.width))x\(Int(b.frame.height)) tip=\(b.toolTip?.prefix(12) ?? "-")")
+            }
+            for s in v.subviews { walk(s, path + "/" + String(describing: type(of: s))) }
+        }
+        if let root = w.contentView { walk(root, "") }
+        log("frame-placed buttons with size constraints: \(odd)")
+        log("done: panels toggled, 5 dock pages, zoom, 5 tabs in 3 groups, window down to 200x140 and back")
+        c.closeTab(a.id, quietly: true)
+        await pause(300)
+        NSApp.terminate(nil)
+    }
+}
 #endif
