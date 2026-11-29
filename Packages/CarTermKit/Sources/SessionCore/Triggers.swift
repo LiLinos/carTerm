@@ -259,33 +259,43 @@ public final class TriggerRunner: @unchecked Sendable {
     /// Lines dropped because too many were waiting.
     public var dropped: Int { lock.withLock { droppedCount } }
 
-    /// A line of output: `complete` when it ended, false for what stands unfinished at the end
-    /// of a read. Any thread; returns at once.
-    public func submit(_ text: String, complete: Bool) {
-        let seq: Int? = lock.withLock {
-            guard active else { return nil }
+    /// What one read of the terminal produced: the lines that ended in it, and what stands
+    /// unfinished at its end (nil unless some rule asks). Bytes as they came; decoded here,
+    /// off the caller's thread. Any thread; returns at once, with one hand-over per read
+    /// however many lines it holds — a flood of output is a flood of lines.
+    public func submit(lines: [[UInt8]], unfinished: [UInt8]?) {
+        let (take, seq, wantsUnfinished): (Int, Int, Bool) = lock.withLock {
+            guard active else { return (0, 0, false) }
             sequence += 1
-            if complete {
-                guard waiting < limit else { droppedCount += 1; return nil }
-                waiting += 1
-            } else if !partialWanted {
-                return nil
-            }
-            return sequence
+            let room = max(0, limit - waiting)
+            let take = min(room, lines.count)
+            droppedCount += lines.count - take
+            waiting += take
+            return (take, sequence, partialWanted && unfinished != nil)
         }
-        guard let seq else { return }
-        if complete {
+        if take > 0 {
             queue.async { [self] in
-                let m = lock.withLock { waiting -= 1; return matcher }
-                report(m.line(text), m)
+                let m = lock.withLock { matcher }
+                var firings: [TriggerFiring] = []
+                for l in lines.prefix(take) {
+                    if let text = String(validating: l, as: UTF8.self) { firings += m.line(text) }
+                }
+                lock.withLock { waiting -= take }
+                report(firings, m)
             }
-        } else {
+        }
+        if wantsUnfinished, let unfinished {
             // Only if nothing more arrived meanwhile: the line really is standing there.
             queue.asyncAfter(deadline: .now() + partialDelay) { [self] in
                 let m: TriggerMatcher? = lock.withLock { sequence == seq ? matcher : nil }
-                if let m { report(m.partial(text), m) }
+                if let m, let text = String(validating: unfinished, as: UTF8.self) { report(m.partial(text), m) }
             }
         }
+    }
+
+    /// One line: `complete` when it ended, false for an unfinished one.
+    public func submit(_ text: String, complete: Bool) {
+        if complete { submit(lines: [Array(text.utf8)], unfinished: nil) } else { submit(lines: [], unfinished: Array(text.utf8)) }
     }
 
     private func report(_ firings: [TriggerFiring], _ m: TriggerMatcher) {
@@ -296,6 +306,9 @@ public final class TriggerRunner: @unchecked Sendable {
         }
     }
     private var reported: Set<UUID> = []
+
+    /// Lines waiting to be matched (tests).
+    public var waitingForTests: Int { lock.withLock { waiting } }
 
     /// Waits until everything submitted so far has been matched (tests).
     public func drain() { queue.sync {} }

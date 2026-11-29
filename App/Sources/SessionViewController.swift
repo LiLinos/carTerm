@@ -380,6 +380,7 @@ final class SessionViewController: NSViewController {
         view.addSubview(dim, positioned: .above, relativeTo: tv)
         view.addSubview(followMark, positioned: .above, relativeTo: dim)
         search.attach(s)
+        attachTriggers(s)
         // A tmux pane does not take the keyboard just by appearing: its tab decides (a pane
         // created in a tab in the background, or while the user types elsewhere, would
         // otherwise pull the view to itself).
@@ -400,6 +401,7 @@ final class SessionViewController: NSViewController {
 
     /// Ends the session for good (tab closing).
     func closeSession() {
+        if let o = triggerObserver { NotificationCenter.default.removeObserver(o); triggerObserver = nil }
         for c in tmuxPanes.values {
             c.closeSession()
             c.view.removeFromSuperview()
@@ -418,7 +420,49 @@ final class SessionViewController: NSViewController {
         connection = nil
     }
 
+    // MARK: Triggers (§17)
+
+    private var triggerRunner: TriggerRunner?
+    private var triggerObserver: NSObjectProtocol?
+    /// Lines this terminal's triggers did not see: too many were waiting (最近触发).
+    var triggerDropped: Int { (triggerRunner?.dropped ?? 0) + tmuxPanes.values.reduce(0) { $0 + $1.triggerDropped } }
+    #if DEBUG
+    var triggerBacklogForTests: Int { triggerRunner?.waitingForTests ?? 0 }
+    #endif
+
+    /// The terminal's lines go to a runner of its own; what fires comes back here.
+    private func attachTriggers(_ s: TerminalSurface) {
+        let me = WeakTab(self)
+        let runner = TriggerRunner(triggers: AppContext.shared.triggers, onFiring: { firings in
+            DispatchQueue.main.async { MainActor.assumeIsolated { me.tab?.triggersFired(firings) } }
+        }, onSlow: { t in
+            DispatchQueue.main.async { MainActor.assumeIsolated { TriggerLog.shared.slow(t.id, highlight: false) } }
+        })
+        triggerRunner = runner
+        s.onOutputLines = { lines, unfinished in runner.submit(lines: lines, unfinished: unfinished) }
+        if triggerObserver == nil {
+            triggerObserver = NotificationCenter.default.addObserver(forName: AppContext.triggersDidChange, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { me.tab?.triggerRunner?.update(AppContext.shared.triggers) }
+            }
+        }
+    }
+
+    private func triggersFired(_ firings: [TriggerFiring]) {
+        let place = tabTitle == displayName ? displayName : "\(displayName) · \(tabTitle)"
+        for f in firings {
+            TriggerLog.shared.fired(f, in: place)
+            if f.markTab { markAttention() }
+            if f.bell { NSSound.beep() }
+            if let n = f.notify, n == .always || !isSeen {
+                markAttention()
+                let more = f.alsoMatched > 0 ? L("（另有 \(f.alsoMatched) 次）") : ""
+                NotificationPresenter.shared.post(title: f.name.isEmpty ? place : "\(place) · \(f.name)", body: f.line + more, session: id)
+            }
+        }
+    }
+
     private func tearDownSurface() {
+        triggerRunner = nil
         eventsTask?.cancel()
         eventsTask = nil
         if let s = surface {

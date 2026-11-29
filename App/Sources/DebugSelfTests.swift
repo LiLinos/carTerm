@@ -4480,4 +4480,132 @@ private extension String {
         try h.write(contentsOf: Data(utf8))
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest triggers -demo YES -demoHome <dir> -selfTestControlDir <dir>` (§17): rules on
+    /// a local terminal's output mark the tab, post notifications (logged, not shown), fire on
+    /// an unfinished prompt, stay out of full-screen programs and do not slow a flood; the
+    /// highlight and the editor sheet are captured from outside. Demo settings only.
+    func selfTestTriggers() async {
+        func log(_ s: String) { appLog.info("SELFTEST triggers: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window, let app = NSApp.delegate as? AppDelegate else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func scene(_ name: String, _ win: NSWindow) async {
+            guard let dir = UserDefaults.standard.string(forKey: "selfTestControlDir") else { return }
+            let f = win.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        let ctx = AppContext.shared
+        log("first launch: \(ctx.triggers.count) example rules, all off=\(ctx.triggers.allSatisfy { !$0.enabled })")
+        ctx.updateTriggers([
+            Trigger(name: "mark", pattern: "deploy failed", markTab: true),
+            Trigger(name: "note", pattern: "build (ok|broken)", ignoreCase: true, notify: .always),
+            Trigger(name: "prompt", pattern: "Passphrase:", instant: true, notify: .always),
+            Trigger(name: "red", pattern: "disk .* full", foreground: .red),
+            Trigger(name: "band", pattern: "job \\d+ failed", background: .yellow),
+        ])
+        let c = centerForTests
+        let a = c.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        let b = c.openTab(nil)
+        try? await Task.sleep(for: .seconds(1.5))
+        func fired(_ rule: String) -> Int { TriggerLog.shared.entries.filter { $0.rule == rule }.count }
+        func screen(_ s: SessionViewController) -> [String] { (0..<60).compactMap { s.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty } }
+
+        // Tab A is behind B. The words are put together by printf, so the command as typed
+        // (which the shell echoes, and triggers see like any output) does not match.
+        _ = a.typeInTerminal("printf 'deploy fai%s\\n' led; printf 'BUILD %s\\n' ok", pressReturn: true, focus: false)
+        _ = await wait(4) { fired("mark") == 1 && fired("note") == 1 }
+        log("in a tab behind: mark fired \(fired("mark")), note fired \(fired("note")); the tab is marked=\(a.needsAttention), the tab in front is not=\(!b.needsAttention)")
+        log("logged: \(TriggerLog.shared.entries.map { "[\($0.rule)] \($0.line)" })")
+
+        // The quiet time: three more matches at once give one notification's worth.
+        _ = a.typeInTerminal("for i in 1 2 3; do printf 'build bro%s\\n' ken; done", pressReturn: true, focus: false)
+        _ = await wait(4) { fired("note") == 4 }
+        log("three more builds at once: note fired \(fired("note")) in the log (notifications are in the lines above this one, tagged notification)")
+
+        // A prompt that does not end its line.
+        let before = fired("prompt")
+        _ = a.typeInTerminal("printf 'Passph%s' rase:; sleep 2; echo", pressReturn: true, focus: false)
+        let early = await wait(1.2) { fired("prompt") == before + 1 }
+        try? await Task.sleep(for: .seconds(2))
+        log("unfinished prompt: fired while the line stood open=\(early); after the line ended still once=\(fired("prompt") == before + 1)")
+
+        // A full-screen program's screen is not output.
+        let marks = fired("mark")
+        _ = a.typeInTerminal("printf '\\033[?1049hdeploy fai%s\\n' led; sleep 1; printf '\\033[?1049l'", pressReturn: true, focus: false)
+        try? await Task.sleep(for: .seconds(2))
+        log("the same words inside the alternate screen: mark fired \(fired("mark") - marks) more")
+
+        // A flood: with the rules on and off, how long until the shell is back.
+        func flood(_ tag: String) async -> Double {
+            let start = Date()
+            // The marker is put together by the shell: the command as echoed does not hold it.
+            _ = a.typeInTerminal("clear; seq 1 400000 | sed 's/$/ deploy ok/'; echo flood-\(tag)-$((6*7))", pressReturn: true, focus: false)
+            _ = await wait(90) { screen(a).contains { $0.hasPrefix("flood-\(tag)-42") } }
+            return Date().timeIntervalSince(start)
+        }
+        let rules = ctx.triggers
+        ctx.updateTriggers([])
+        try? await Task.sleep(for: .milliseconds(300))
+        let without = await flood("off")
+        ctx.updateTriggers(rules)
+        try? await Task.sleep(for: .milliseconds(300))
+        let withRules = await flood("on")
+        let dropped = TriggerLog.shared.dropped
+        log(String(format: "400000 lines: %.1f s without rules, %.1f s with them; lines not matched (backlog full): %d", without, withRules, dropped))
+        _ = await wait(20) { a.triggerBacklogForTests == 0 }
+
+        // The highlights, on screen for the capture.
+        c.select(a.id)
+        try? await Task.sleep(for: .milliseconds(500))
+        _ = a.typeInTerminal("clear; printf 'disk sda1 is f%s\\n' ull; printf 'job 42 fai%s in 3s\\n' led; echo 'error: nothing matched here'; ls -l /usr | head -3",
+                             pressReturn: true, focus: true)
+        try? await Task.sleep(for: .seconds(1.5))
+        log("screen for the capture: \(screen(a).suffix(8))")
+        await scene("highlight", w)
+
+        // The sheet.
+        app.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(700))
+        if let prefs = app.preferencesForTests, let pw = prefs.window {
+            pw.level = .floating
+            pw.setFrameTopLeftPoint(NSPoint(x: 160, y: (NSScreen.screens.first?.frame.height ?? 900) - 60))
+            prefs.selectTab(2)
+            // Above the test's own (floating) main window.
+            pw.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+            pw.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(500))
+            await scene("terminal-page", pw)
+            TriggersEditor.present(in: pw)
+            try? await Task.sleep(for: .milliseconds(700))
+            if let e = TriggersEditor.currentForTests {
+                e.selectForTests(1)
+                e.setSampleForTests("12:00 Build OK in 3s")
+                log("sheet: \(e.rulesForTests.count) rules; sample against “note”: \(e.sampleResultForTests); log shows \(e.logForTests.split(separator: "\n").count) lines")
+                await scene("sheet", pw.frame.union(e.sheetForTests.frame).isEmpty ? pw : e.sheetForTests)
+                e.addForTests()
+                e.setPatternForTests("(unclosed")
+                log("a new rule with a bad pattern: \(e.problemForTests.prefix(60)); rules saved=\(ctx.triggers.count), effective highlight+acting rules unchanged")
+                e.setSampleForTests("anything")
+                log("its sample result is empty=\(e.sampleResultForTests.isEmpty)")
+                e.removeForTests()
+                log("removed again: \(ctx.triggers.count) rules")
+                e.closeForTests()
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            pw.close()
+        }
+        c.closeTab(b.id, quietly: true)
+        c.closeTab(a.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(400))
+        NSApp.terminate(nil)
+    }
+}
 #endif

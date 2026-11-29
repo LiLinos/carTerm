@@ -103,7 +103,7 @@ public final class OutputHighlighter: @unchecked Sendable {
     private var line: [UInt8] = []
     /// A carriage return came: text after it (not a line feed) overwrites the line.
     private var pendingCR = false
-    private var sink: (@Sendable (_ text: String, _ complete: Bool) -> Void)?
+    private var sink: (@Sendable (_ lines: [[UInt8]], _ unfinished: [UInt8]?) -> Void)?
     /// Longest line kept for matching; the rest is cut off.
     public static let maxLine = 4096
     private var altScreen = false {
@@ -115,9 +115,10 @@ public final class OutputHighlighter: @unchecked Sendable {
     /// For other threads (the timestamp column, §4.9).
     public var isAlternateScreen: Bool { flagLock.withLock { altFlag } }
 
-    /// Where the lines of plain output go (triggers): called on the reader thread with each
-    /// line as it ends, and with what stands unfinished at the end of a read.
-    public var onLine: (@Sendable (_ text: String, _ complete: Bool) -> Void)? {
+    /// Where the lines of plain output go (triggers): called on the reader thread once per
+    /// read, with the lines that ended in it and, when asked for, what stands unfinished at
+    /// its end. Bytes as they came (UTF-8 or not): decoding is the receiver's, off this thread.
+    public var onLines: (@Sendable (_ lines: [[UInt8]], _ unfinished: [UInt8]?) -> Void)? {
         get { flagLock.withLock { sink } }
         set { flagLock.withLock { sink = newValue } }
     }
@@ -131,7 +132,8 @@ public final class OutputHighlighter: @unchecked Sendable {
         let colour = palette != nil && input.count <= Self.maxChunk
         let tap = triggers ?? TriggerTap.current
         let user = input.count <= Self.maxChunk ? tap.highlights : []
-        let lineSink = tap.lines ? onLine : nil
+        let lineSink = tap.lines ? onLines : nil
+        var ended: [[UInt8]] = []
         var out = Data()
         var changed = false
         var runStart = -1
@@ -163,7 +165,7 @@ public final class OutputHighlighter: @unchecked Sendable {
             guard lineSink != nil, !altScreen else { return }
             switch b {
             case 0x0A:
-                if let text = String(validating: line, as: UTF8.self), !text.isEmpty { lineSink?(text, true) }
+                if !line.isEmpty { ended.append(line) }
                 line.removeAll(keepingCapacity: true)
                 pendingCR = false
             case 0x0D:
@@ -224,8 +226,9 @@ public final class OutputHighlighter: @unchecked Sendable {
         }
         flushRun(input.count)
         // What stands unfinished (a prompt): matched if the output pauses here.
-        if tap.partial, let lineSink, !altScreen, !pendingCR, !line.isEmpty, let text = String(validating: line, as: UTF8.self) {
-            lineSink(text, false)
+        if let lineSink {
+            let unfinished = tap.partial && !altScreen && !pendingCR && !line.isEmpty ? line : nil
+            if !ended.isEmpty || unfinished != nil { lineSink(ended, unfinished) }
         }
         return changed ? out : nil
     }

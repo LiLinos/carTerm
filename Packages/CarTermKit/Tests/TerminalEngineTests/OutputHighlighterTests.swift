@@ -189,12 +189,17 @@ import Testing
     final class Lines: @unchecked Sendable {
         private let lock = NSLock()
         private var got: [String] = []
-        func add(_ text: String, _ complete: Bool) { lock.withLock { got.append((complete ? "" : "…") + text) } }
+        func add(_ lines: [[UInt8]], _ unfinished: [UInt8]?) {
+            lock.withLock {
+                got += lines.map { String(decoding: $0, as: UTF8.self) }
+                if let unfinished { got.append("…" + String(decoding: unfinished, as: UTF8.self)) }
+            }
+        }
         var all: [String] { lock.withLock { got } }
     }
     func lines(_ chunks: [String], partial: Bool = false) -> [String] {
         let h = OutputHighlighter(), sink = Lines()
-        h.onLine = sink.add
+        h.onLines = sink.add
         for s in chunks { _ = run(h, s, tap: ([], true, partial), palette: nil) }
         return sink.all
     }
@@ -205,7 +210,7 @@ import Testing
         #expect(lines(["build \u{1B}[31mfai", "led\u{1B}[0m in 3s\n"]) == ["build failed in 3s"])
         let cut = Array("好的\n".utf8)
         let h = OutputHighlighter(), sink = Lines()
-        h.onLine = sink.add
+        h.onLines = sink.add
         for part in [Data(cut[0..<2]), Data(cut[2...])] { part.withUnsafeBytes { _ = h.process($0, palette: nil, triggers: ([], true, false)) } }
         #expect(sink.all == ["好的"])
         // A carriage return without a line feed: the line is written over (a progress bar).
@@ -227,7 +232,7 @@ import Testing
         #expect(lines(["50%\r"], partial: true) == ["…50%"] || lines(["50%\r"], partial: true).isEmpty)
         // Without a sink asked for, lines are not built at all.
         let h = OutputHighlighter(), sink = Lines()
-        h.onLine = sink.add
+        h.onLines = sink.add
         _ = run(h, "one\n", tap: ([], false, false), palette: nil)
         #expect(sink.all.isEmpty)
     }

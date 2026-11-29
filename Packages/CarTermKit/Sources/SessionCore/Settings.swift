@@ -224,6 +224,13 @@ public final class SettingsStore: @unchecked Sendable {
         }
     }
 
+    /// Triggers (§17): one list for every terminal until there are profiles. Nil: never set
+    /// (the app then starts the list with its examples).
+    public var triggers: [Trigger]? {
+        get { decode([Trigger].self, "triggers.v1") }
+        set { if let newValue { encode(Array(newValue.prefix(Trigger.limit)), "triggers.v1") } else { defaults.removeObject(forKey: "triggers.v1") } }
+    }
+
     /// Windows and tabs at the last quit (§13 恢复窗口和标签); nil: none saved.
     public var savedWorkspace: SavedWorkspace? {
         get { decode(SavedWorkspace.self, "workspace.v1") }

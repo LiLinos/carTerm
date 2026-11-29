@@ -251,10 +251,11 @@ public final class TerminalSurface {
     public var isAlternateScreen: Bool { highlighter?.isAlternateScreen ?? false }
 
     /// The terminal's plain output by line, for triggers (technical-design.md §17.3): called
-    /// on the reader thread, with `complete` false for a line still unfinished when a read ends.
-    public var onOutputLine: (@Sendable (_ text: String, _ complete: Bool) -> Void)? {
-        get { highlighter?.onLine }
-        set { highlighter?.onLine = newValue }
+    /// on the reader thread once per read, with the lines that ended and what stands
+    /// unfinished at its end (when some rule asks for that), as bytes.
+    public var onOutputLines: (@Sendable (_ lines: [[UInt8]], _ unfinished: [UInt8]?) -> Void)? {
+        get { highlighter?.onLines }
+        set { highlighter?.onLines = newValue }
     }
 
     /// Text of visible row `y` (0 = top), trailing blanks removed.

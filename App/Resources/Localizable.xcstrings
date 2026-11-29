@@ -903,6 +903,22 @@
         }
       }
     },
+    "“%@”匹配太慢，已在一个终端里停用。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” matches too slowly and was switched off in one terminal."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”匹配太慢，已在一个终端里停用。"
+          }
+        }
+      }
+    },
     "“%@”太大，不预览" : {
       "localizations" : {
         "en" : {
@@ -979,6 +995,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”的权限"
+          }
+        }
+      }
+    },
+    "“%@”的高亮匹配太慢，已停用，改过规则后恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The highlight of “%@” matches too slowly and was switched off; it comes back when the rules are changed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”的高亮匹配太慢，已停用，改过规则后恢复。"
           }
         }
       }
@@ -1623,6 +1655,22 @@
         }
       }
     },
+    "不匹配" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No match"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不匹配"
+          }
+        }
+      }
+    },
     "不指定（由系统逐字选择）" : {
       "localizations" : {
         "en" : {
@@ -1635,6 +1683,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不指定（由系统逐字选择）"
+          }
+        }
+      }
+    },
+    "不改" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unchanged"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不改"
+          }
+        }
+      }
+    },
+    "不等换行（Password: 这类后面不换行的提示）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without waiting for the line to end (prompts such as Password:)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不等换行（Password: 这类后面不换行的提示）"
           }
         }
       }
@@ -2253,6 +2333,22 @@
         }
       }
     },
+    "例如 \\b(error|failed)\\b" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "e.g. \\b(error|failed)\\b"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如 \\b(error|failed)\\b"
+          }
+        }
+      }
+    },
     "例如 proxy.example.com:8080" : {
       "localizations" : {
         "en" : {
@@ -2825,6 +2921,22 @@
         }
       }
     },
+    "其他：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他："
+          }
+        }
+      }
+    },
     "内容" : {
       "localizations" : {
         "en" : {
@@ -2869,6 +2981,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "写入"
+          }
+        }
+      }
+    },
+    "出现 error、fatal、panic 时标记标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark the tab on error, fatal or panic"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出现 error、fatal、panic 时标记标签"
           }
         }
       }
@@ -3081,6 +3209,22 @@
         }
       }
     },
+    "动作" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Does"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动作"
+          }
+        }
+      }
+    },
     "包含 extended-keys（Shift+Enter 等组合键）" : {
       "localizations" : {
         "en" : {
@@ -3109,6 +3253,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "包含 focus-events"
+          }
+        }
+      }
+    },
+    "匹配：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配："
+          }
+        }
+      }
+    },
+    "匹配：“%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matches “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配：“%@”"
           }
         }
       }
@@ -3237,6 +3413,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "参数无效"
+          }
+        }
+      }
+    },
+    "发系统通知" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post a notification"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发系统通知"
           }
         }
       }
@@ -3913,6 +4105,22 @@
         }
       }
     },
+    "启用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用"
+          }
+        }
+      }
+    },
     "命令" : {
       "localizations" : {
         "en" : {
@@ -3989,6 +4197,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "命令："
+          }
+        }
+      }
+    },
+    "响铃" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ring the bell"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响铃"
           }
         }
       }
@@ -5131,6 +5355,22 @@
         }
       }
     },
+    "忽略大小写" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignore case"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忽略大小写"
+          }
+        }
+      }
+    },
     "总是" : {
       "localizations" : {
         "en" : {
@@ -5995,6 +6235,22 @@
         }
       }
     },
+    "文字" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字"
+          }
+        }
+      }
+    },
     "断开 tmux 会话" : {
       "localizations" : {
         "en" : {
@@ -6295,6 +6551,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。"
+          }
+        }
+      }
+    },
+    "新规则" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新规则"
           }
         }
       }
@@ -7035,6 +7307,22 @@
         }
       }
     },
+    "最近触发" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently Fired"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近触发"
+          }
+        }
+      }
+    },
     "有 %lld 个会话仍在运行，退出后都会断开。" : {
       "localizations" : {
         "en" : {
@@ -7559,6 +7847,22 @@
         }
       }
     },
+    "构建结束时通知" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify when a build ends"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "构建结束时通知"
+          }
+        }
+      }
+    },
     "查找" : {
       "localizations" : {
         "en" : {
@@ -7623,6 +7927,22 @@
         }
       }
     },
+    "标签不在眼前时" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the tab is out of sight"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签不在眼前时"
+          }
+        }
+      }
+    },
     "标签在后台、窗口不在最前或 carTerm 不在前台时，命令结束后发一条系统通知；点通知回到那个标签。" : {
       "localizations" : {
         "en" : {
@@ -7671,6 +7991,38 @@
         }
       }
     },
+    "标记" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记"
+          }
+        }
+      }
+    },
+    "标记标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark the tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记标签"
+          }
+        }
+      }
+    },
     "标记颜色" : {
       "localizations" : {
         "en" : {
@@ -7715,6 +8067,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "横向滑动交给开启鼠标的程序（例如 vim 横向滚动长行）"
+          }
+        }
+      }
+    },
+    "橙" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orange"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "橙"
+          }
+        }
+      }
+    },
+    "正则" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regular Expression"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正则"
+          }
+        }
+      }
+    },
+    "正则写得不对，这条规则不生效：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The regular expression is not valid, so this rule does nothing: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正则写得不对，这条规则不生效：%@"
+          }
+        }
+      }
+    },
+    "正则：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regex:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正则："
           }
         }
       }
@@ -8083,6 +8499,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有记录（shell 集成会让 bash 每条命令后写入历史）"
+          }
+        }
+      }
+    },
+    "洋红" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Magenta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "洋红"
           }
         }
       }
@@ -9123,6 +9555,22 @@
         }
       }
     },
+    "等待输入密码时通知" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify when a password is asked for"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待输入密码时通知"
+          }
+        }
+      }
+    },
     "等待连接…" : {
       "localizations" : {
         "en" : {
@@ -9187,6 +9635,22 @@
         }
       }
     },
+    "粘贴一行输出，看这条规则是否匹配" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste a line of output to see whether this rule matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴一行输出，看这条规则是否匹配"
+          }
+        }
+      }
+    },
     "粘贴会替换它们（文件夹会被整个替换）。" : {
       "localizations" : {
         "en" : {
@@ -9247,6 +9711,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "粘贴没有全部完成"
+          }
+        }
+      }
+    },
+    "红" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Red"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "红"
           }
         }
       }
@@ -9459,6 +9939,38 @@
         }
       }
     },
+    "给自己看的名字" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A name for yourself"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给自己看的名字"
+          }
+        }
+      }
+    },
+    "绿" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Green"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "绿"
+          }
+        }
+      }
+    },
     "编辑" : {
       "localizations" : {
         "en" : {
@@ -9571,6 +10083,22 @@
         }
       }
     },
+    "背景" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景"
+          }
+        }
+      }
+    },
     "自动启动" : {
       "localizations" : {
         "en" : {
@@ -9615,6 +10143,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自定义命令（ProxyCommand）"
+          }
+        }
+      }
+    },
+    "蓝" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蓝"
           }
         }
       }
@@ -9779,6 +10323,22 @@
         }
       }
     },
+    "触发器…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Triggers…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触发器…"
+          }
+        }
+      }
+    },
     "触控板双指左右滑动切换标签页" : {
       "localizations" : {
         "en" : {
@@ -9935,6 +10495,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。"
+          }
+        }
+      }
+    },
+    "试一行：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try a line:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "试一行："
           }
         }
       }
@@ -10179,6 +10755,54 @@
         }
       }
     },
+    "输出太多时有 %lld 行没有参加匹配。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld lines were not matched while output was flooding."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出太多时有 %lld 行没有参加匹配。"
+          }
+        }
+      }
+    },
+    "输出里出现匹配某条正则的文字时，高亮、发通知、标记标签或响铃。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When output matches a regular expression: highlight it, post a notification, mark the tab or ring the bell."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出里出现匹配某条正则的文字时，高亮、发通知、标记标签或响铃。"
+          }
+        }
+      }
+    },
+    "输出里的一行匹配正则时，做勾选的那些事。高亮只改默认颜色的文字，程序自己上了色的不动；vim、htop 这类全屏程序里不匹配。通知的正文是匹配到的那一行，会出现在系统的通知中心里。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When a line of output matches the regular expression, what is checked happens. Highlighting changes only text in the default colour, not what a program coloured itself; nothing is matched in full-screen programs such as vim or htop. A notification shows the matched line, which then appears in the system’s Notification Center."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出里的一行匹配正则时，做勾选的那些事。高亮只改默认颜色的文字，程序自己上了色的不动；vim、htop 这类全屏程序里不匹配。通知的正文是匹配到的那一行，会出现在系统的通知中心里。"
+          }
+        }
+      }
+    },
     "输出：" : {
       "localizations" : {
         "en" : {
@@ -10339,6 +10963,22 @@
         }
       }
     },
+    "还没有写正则，这条规则不生效。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No regular expression yet, so this rule does nothing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有写正则，这条规则不生效。"
+          }
+        }
+      }
+    },
     "还没有后台操作。" : {
       "localizations" : {
         "en" : {
@@ -10367,6 +11007,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还没有快捷命令。在右侧写好命令后点“存为快捷命令”，或点下方的 +。"
+          }
+        }
+      }
+    },
+    "还没有触发过。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing has fired yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有触发过。"
           }
         }
       }
@@ -10899,6 +11555,22 @@
         }
       }
     },
+    "通知" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知"
+          }
+        }
+      }
+    },
     "通知：" : {
       "localizations" : {
         "en" : {
@@ -11267,6 +11939,22 @@
         }
       }
     },
+    "青" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cyan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "青"
+          }
+        }
+      }
+    },
     "面板跟随的是编辑器标签（%@），里面没有 shell。请先切换到一个终端标签。" : {
       "localizations" : {
         "en" : {
@@ -11315,6 +12003,54 @@
         }
       }
     },
+    "高亮" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlight"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高亮"
+          }
+        }
+      }
+    },
+    "高亮：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlight:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高亮："
+          }
+        }
+      }
+    },
+    "黄" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yellow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黄"
+          }
+        }
+      }
+    },
     "默认（JetBrains Mono）" : {
       "localizations" : {
         "en" : {
@@ -11359,6 +12095,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "鼠标："
+          }
+        }
+      }
+    },
+    "（另有 %lld 次）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (and %lld more)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（另有 %lld 次）"
           }
         }
       }

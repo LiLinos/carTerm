@@ -127,6 +127,38 @@ final class AppContext {
     private func applyHighlighting(_ p: AppPreferences) {
         HighlightSettings.set(enabled: p.outputHighlighting, fullScreen: p.highlightFullScreen,
                               palette: currentTheme(p).isDark ? .dark : .light)
+        applyTriggers()         // their colours follow the theme too
+    }
+
+    // MARK: Triggers (§17)
+
+    static let triggersDidChange = Notification.Name("CarTermTriggersDidChange")
+
+    /// The rules; the examples (switched off) the first time.
+    var triggers: [Trigger] {
+        settings.triggers ?? Trigger.examples(names: (L("出现 error、fatal、panic 时标记标签"), L("等待输入密码时通知"), L("构建结束时通知")))
+    }
+
+    func updateTriggers(_ list: [Trigger]) {
+        settings.triggers = list
+        applyTriggers()
+        NotificationCenter.default.post(name: Self.triggersDidChange, object: nil)
+    }
+
+    /// Tells every terminal's output stream what the rules need of it: the highlights, done
+    /// in the stream, and whether lines are wanted at all.
+    private func applyTriggers() {
+        let dark = currentTheme(settings.preferences).isDark
+        let on = triggers.filter { $0.enabled && $0.patternProblem == nil }
+        let highlights = on.filter(\.highlights).compactMap { t -> UserHighlight? in
+            guard let re = try? t.regex() else { return nil }
+            return UserHighlight(id: t.id, regex: re, foreground: t.foreground.map { .init($0.foreground(dark: dark)) },
+                                 background: t.background.map { .init($0.background(dark: dark)) })
+        }
+        TriggerTap.set(highlights: highlights, lines: on.contains(where: \.acts), partial: on.contains { $0.acts && $0.instant })
+        TriggerTap.onSlowHighlight { id in
+            DispatchQueue.main.async { MainActor.assumeIsolated { TriggerLog.shared.slow(id, highlight: true) } }
+        }
     }
 
     /// The host's colour tag (nil for local tabs and untagged hosts).

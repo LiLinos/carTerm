@@ -117,6 +117,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let downloadChoose = NSButton(title: L("选择…"), target: nil, action: nil)
     private let downloadReset = NSButton(title: L("恢复默认"), target: nil, action: nil)
     private let openRulesButton = NSButton(title: L("按后缀设置打开方式…"), target: nil, action: nil)
+    private let triggersButton = NSButton(title: L("触发器…"), target: nil, action: nil)
     private let previewLimit = NSTextField()
     private let separateTransfers = NSButton(checkboxWithTitle: L("传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）"), target: nil, action: nil)
     private let useRsync = NSButton(checkboxWithTitle: L("服务器有 rsync 时用 rsync 传输（只传有变化的部分）"), target: nil, action: nil)
@@ -188,6 +189,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         downloadPath.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         downloadChoose.target = self; downloadChoose.action = #selector(chooseDownloadFolder)
         downloadReset.target = self; downloadReset.action = #selector(resetDownloadFolder)
+        triggersButton.target = self; triggersButton.action = #selector(showTriggers)
+        triggersButton.toolTip = L("输出里出现匹配某条正则的文字时，高亮、发通知、标记标签或响铃。")
         openRulesButton.target = self; openRulesButton.action = #selector(showOpenRules)
         openRulesButton.toolTip = L("例如让 .md 文件双击后用本机的默认应用打开。没有设置的后缀：文本用终端编辑器，图片、PDF 等用本机默认应用。")
         let downloadRow = NSStackView(views: [NSTextField(labelWithString: L("下载到")), downloadPath, downloadChoose, downloadReset])
@@ -271,6 +274,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [label(L("粘贴多行文本前确认：")), pastePopup],
             [label(L("触控板：")), swipeTabs],
             [none, mouseAppsScroll],
+            [label(L("输出：")), triggersButton],
         ]))
         tabs.addTabViewItem(page(L("文件"), "folder", [
             [label(L("下载：")), downloadRow],
@@ -390,6 +394,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     @objc private func showOpenRules() {
         guard let window else { return }
         OpenRulesEditor.present(in: window)
+    }
+
+    @objc private func showTriggers() {
+        guard let window else { return }
+        TriggersEditor.present(in: window)
     }
 
     @objc private func sizeFieldChanged() { sizeStepper.doubleValue = sizeField.doubleValue; changed() }
