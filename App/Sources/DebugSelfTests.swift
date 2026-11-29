@@ -2060,7 +2060,7 @@ extension MainWindowController {
             try? await Task.sleep(for: .milliseconds(400))
             log("9a settings alone frame=\(NSStringFromRect(pw.frame))")
             try? await Task.sleep(for: .seconds(3))
-            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(3)       // 文件
+            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(4)       // 文件
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(600))
             log("9 settings frame=\(NSStringFromRect(pw.frame)) sheet=\(pw.attachedSheet.map { NSStringFromRect($0.frame) } ?? "-") screenH=\(screen.frame.height)")
@@ -2498,7 +2498,7 @@ extension MainWindowController {
         if let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: 120, y: screen.frame.height - 60))
-            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(3)       // 文件
+            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(4)       // 文件
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(600))
             log("7 screenshot")
@@ -2842,7 +2842,7 @@ extension MainWindowController {
         if let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window {
             pw.level = .floating
             pw.setFrameTopLeftPoint(NSPoint(x: frame.minX + 280, y: primary.frame.height - 60))
-            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(3)       // 文件
+            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(4)       // 文件
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(800))
             // The sheet by itself: the page under it is short, so the sheet hangs below the
@@ -2850,7 +2850,7 @@ extension MainWindowController {
             await shoot("settings-open-rules", window: pw.attachedSheet ?? pw)
             if let sh = pw.attachedSheet { pw.endSheet(sh) }
             // The shortcuts page (§16.2), with a command selected.
-            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(4)
+            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(5)
             try? await Task.sleep(for: .milliseconds(600))
             if let e = ShortcutCenter.shared.entries.first(where: { $0.title == L("新建本地终端") }) {
                 (NSApp.delegate as? AppDelegate)?.preferencesForTests?.shortcuts.selectForTests(e.id)
@@ -4057,7 +4057,7 @@ extension MainWindowController {
         // Shortcuts.
         let center = ShortcutCenter.shared
         let pane = prefs.shortcuts
-        prefs.selectTab(4)
+        prefs.selectTab(5)
         try? await Task.sleep(for: .milliseconds(500))
         let rows = pane.rowTitlesForTests
         log("shortcut rows: \(rows.count) (\(rows.filter { $0.hasPrefix("[") }.joined(separator: " ")))")
@@ -4378,7 +4378,7 @@ extension MainWindowController {
         (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
         try? await Task.sleep(for: .milliseconds(600))
         if let prefsWC = (NSApp.delegate as? AppDelegate)?.preferencesForTests {
-            prefsWC.selectTab(4)
+            prefsWC.selectTab(5)
             try? await Task.sleep(for: .milliseconds(600))
             let tv = prefsWC.shortcuts.tableForTests
             let sv = tv.enclosingScrollView
@@ -4582,7 +4582,7 @@ extension MainWindowController {
             pw.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
             pw.orderFrontRegardless()
             try? await Task.sleep(for: .milliseconds(500))
-            await scene("terminal-page", pw)
+            await scene("profiles-page", pw)
             TriggersEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(700))
             if let e = TriggersEditor.currentForTests {
@@ -4603,6 +4603,101 @@ extension MainWindowController {
             pw.close()
         }
         c.closeTab(b.id, quietly: true)
+        c.closeTab(a.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(400))
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
+    /// `-selfTest profiles -demo YES -demoHome <dir> -selfTestControlDir <dir>` (§18): a profile
+    /// made in the settings page and given to this Mac changes its open terminals at once —
+    /// colours, font size, the timestamp column, the output colouring's palette, the triggers —
+    /// and only them; an app-wide configuration change leaves it; removing it puts the default
+    /// back. Captured from outside. Demo settings only.
+    func selfTestProfiles() async {
+        func log(_ s: String) { appLog.info("SELFTEST profiles: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window, let app = NSApp.delegate as? AppDelegate else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func scene(_ name: String, _ win: NSWindow) async {
+            guard let dir = UserDefaults.standard.string(forKey: "selfTestControlDir") else { return }
+            let f = win.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        let ctx = AppContext.shared
+        let local = SettingsStore.localBookmarksKey
+        ctx.updateTriggers([Trigger(name: "default-rule", pattern: "deploy failed", markTab: true)])
+        let c = centerForTests
+        let a = c.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        guard let surface = a.surfaceForTests else { log("no terminal"); NSApp.terminate(nil); return }
+        func show() { _ = a.typeInTerminal("clear; ls -l /usr | head -4; echo error warning ok 42; printf 'deploy fai%s\\n' led", pressReturn: true, focus: false) }
+        show()
+        try? await Task.sleep(for: .seconds(1.5))
+        let grid0 = surface.gridSizeForTests
+        log("default profile: grid \(grid0), own style=\(ctx.style(for: nil).profile != nil), fired \(TriggerLog.shared.entries.map(\.rule))")
+
+        // The settings page: a new profile, its look, and this Mac assigned to it.
+        app.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(700))
+        guard let prefs = app.preferencesForTests, let pw = prefs.window else { log("no settings window"); NSApp.terminate(nil); return }
+        pw.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        pw.setFrameTopLeftPoint(NSPoint(x: 180, y: (NSScreen.screens.first?.frame.height ?? 900) - 60))
+        log("pages: \(prefs.tabTitles)")
+        prefs.selectTab(2)
+        pw.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(500))
+        let pane = prefs.profilesPane
+        await scene("page-default", pw)
+        pane.addForTests()
+        pane.renameForTests("Production")
+        pane.setLookForTests(theme: "solarized-light", size: 16)
+        guard let made = ctx.settings.profiles.first else { log("no profile made"); NSApp.terminate(nil); return }
+        log("new profile: \(made.name), theme \(made.themeID ?? "-"), size \(made.fontSize ?? 0), triggers copied from the default=\(made.triggers.map(\.name)); hosts offered \(pane.hostTitlesForTests.prefix(4))")
+        // Its own rules: one that marks, one that colours.
+        var all = ctx.settings.profiles
+        all[0].triggers = [Trigger(name: "profile-rule", pattern: "deploy failed", background: .red, markTab: true)]
+        ctx.updateProfiles(all)
+        log("before the host is assigned: grid \(surface.gridSizeForTests)")
+        ctx.setProfile(made.id, forHost: local)
+        try? await Task.sleep(for: .seconds(1))
+        pane.selectForTests(1)
+        try? await Task.sleep(for: .milliseconds(400))
+        await scene("page-profile", pw)
+        pw.orderOut(nil)
+
+        TriggerLog.shared.clearForTests()
+        show()
+        try? await Task.sleep(for: .seconds(1.5))
+        log("this Mac on the profile: grid \(grid0) -> \(surface.gridSizeForTests); fired \(TriggerLog.shared.entries.map(\.rule)); another host still default=\(ctx.style(for: ctx.target(for: "web-02")).profile == nil)")
+        await scene("terminal-profile", w)
+
+        // A second tab on the same host gets the profile from the start.
+        let b = c.openTab(nil)
+        try? await Task.sleep(for: .seconds(1.5))
+        log("a new tab on this Mac: grid \(b.surfaceForTests?.gridSizeForTests ?? "-")")
+        c.closeTab(b.id, quietly: true)
+        // An app-wide configuration change (a shortcut) does not take the look away.
+        ctx.updateShortcuts(ctx.settings.shortcuts)
+        try? await Task.sleep(for: .seconds(1))
+        log("after the app's configuration was applied again: grid \(surface.gridSizeForTests)")
+        // The profile edited while in use.
+        all = ctx.settings.profiles
+        all[0].fontSize = nil
+        ctx.updateProfiles(all)
+        try? await Task.sleep(for: .seconds(1))
+        log("size back to the default's, theme kept: grid \(surface.gridSizeForTests)")
+        await scene("terminal-theme-only", w)
+        // Removed: the default again.
+        ctx.removeProfile(made.id)
+        try? await Task.sleep(for: .seconds(1))
+        TriggerLog.shared.clearForTests()
+        show()
+        try? await Task.sleep(for: .seconds(1.5))
+        log("profile removed: grid \(surface.gridSizeForTests), host's assignment cleared=\(ctx.settings.hostSettings(for: local).profile == nil), fired \(TriggerLog.shared.entries.map(\.rule))")
+        await scene("terminal-back", w)
         c.closeTab(a.id, quietly: true)
         try? await Task.sleep(for: .milliseconds(400))
         NSApp.terminate(nil)

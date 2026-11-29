@@ -244,6 +244,14 @@ public final class TerminalSurface {
     public var gridSizeForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
     #endif
 
+    /// Colours and trigger rules of this terminal alone (its profile's, technical-design.md
+    /// §18.2); nil: the app's.
+    public var outputStyle: OutputStyle? {
+        get { outputStyleBox?.value }
+        set { outputStyleBox?.value = newValue }
+    }
+    var outputStyleBox: OutputStyleBox?
+
     /// Set by the engine: the output stream's parser (alternate screen state).
     var highlighter: OutputHighlighter?
 

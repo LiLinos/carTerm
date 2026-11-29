@@ -84,15 +84,38 @@ public final class TerminalEngine {
         }
     }
 
-    /// Regenerates the config file and applies it to the app and every live surface.
+    /// Regenerates the config file and applies it to the app and every live surface that has
+    /// no configuration of its own.
     public func apply(config new: TerminalConfig) {
         guard let app, let cfg = makeConfig(new) else { return }
         ghostty_app_update_config(app, cfg)
+        // libghostty hands the app's configuration to every surface, also those with one of
+        // their own (§18.2): they get theirs again.
         for case let s? in surfaces.values.map(\.surface) {
-            s.applyConfig { $0.updateConfig(cfg) }
+            let mine = own[ObjectIdentifier(s)]?.handle ?? cfg
+            s.applyConfig { $0.updateConfig(mine) }
         }
         if let old = config { ghostty_config_free(old) }
         config = cfg
+    }
+
+    /// Configurations that single terminals have instead of the app's (profiles, §18).
+    private var own: [ObjectIdentifier: (config: TerminalConfig, handle: ghostty_config_t)] = [:]
+
+    /// Gives one terminal a configuration of its own (its profile's colours and font); nil
+    /// puts it back on the app's.
+    public func setConfig(_ new: TerminalConfig?, for surface: TerminalSurface) {
+        let key = ObjectIdentifier(surface)
+        if let new {
+            if own[key]?.config == new { return }
+            guard let cfg = makeConfig(new, file: "ghostty-profile.conf") else { return }
+            surface.applyConfig { $0.updateConfig(cfg) }
+            if let old = own[key] { ghostty_config_free(old.handle) }
+            own[key] = (new, cfg)
+        } else if let old = own.removeValue(forKey: key) {
+            if let config { surface.applyConfig { $0.updateConfig(config) } }
+            ghostty_config_free(old.handle)
+        }
     }
 
     /// Creates a terminal running `command` (see `SSHCommandLine.terminalCommand`); nil runs
@@ -161,9 +184,16 @@ public final class TerminalEngine {
     private func finish(_ view: SurfaceView, _ bridge: HostIOBridge) -> TerminalSurface {
         // Output colouring (§4.8), one stream state per terminal.
         let highlighter = OutputHighlighter()
-        bridge.transform = { bytes in highlighter.process(bytes, palette: HighlightSettings.current) }
+        let style = OutputStyleBox()
+        bridge.transform = { bytes in
+            // The terminal's own colours and rules (its profile's, §18.2), else the app's.
+            guard let s = style.value else { return highlighter.process(bytes, palette: HighlightSettings.current) }
+            return highlighter.process(bytes, palette: HighlightSettings.isEnabled ? s.palette : nil,
+                                       triggers: (s.highlights.filter { !TriggerTap.isSlow($0.id) }, s.lines, s.partial))
+        }
         let surface = TerminalSurface(surfaceView: view)
         surface.highlighter = highlighter
+        surface.outputStyleBox = style
         let viewRef = MainThreadRef(view)
         // "output" for the timestamp column (§4.9): at most every 100 ms.
         let pending = OutputCoalescer()
@@ -190,15 +220,17 @@ public final class TerminalEngine {
     }
 
     func surfaceClosed(_ s: TerminalSurface) {
+        if let old = own.removeValue(forKey: ObjectIdentifier(s)) { ghostty_config_free(old.handle) }
         surfaces[ObjectIdentifier(s)] = nil
     }
 
     /// technical-design.md §4.4: our own config file, never the user's Ghostty config.
-    private func makeConfig(_ c: TerminalConfig) -> ghostty_config_t? {
+    private func makeConfig(_ c: TerminalConfig, file: String = "ghostty.conf") -> ghostty_config_t? {
         let dir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/carTerm", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let path = dir.appendingPathComponent("ghostty.conf")
+        // Read once, here: a profile's file is only a way to hand libghostty the text.
+        let path = dir.appendingPathComponent(file)
         do { try c.render().write(to: path, atomically: true, encoding: .utf8) } catch {
             engineLog.error("writing ghostty.conf failed: \(error.localizedDescription, privacy: .public)")
         }

@@ -28,11 +28,16 @@ final class TriggerLog {
     /// A rule took too long: `highlight` when it was the colouring (off everywhere), otherwise
     /// its actions in one terminal.
     func slow(_ id: UUID, highlight: Bool) {
-        let name = AppContext.shared.triggers.first { $0.id == id }.map { $0.name.isEmpty ? $0.pattern : $0.name } ?? "?"
+        let every = AppContext.shared.triggers + AppContext.shared.settings.profiles.flatMap(\.triggers)
+        let name = every.first { $0.id == id }.map { $0.name.isEmpty ? $0.pattern : $0.name } ?? "?"
         let note = highlight ? L("“\(name)”的高亮匹配太慢，已停用，改过规则后恢复。") : L("“\(name)”匹配太慢，已在一个终端里停用。")
         if !notes.contains(note) { notes.append(note) }
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
+
+    #if DEBUG
+    func clearForTests() { entries = []; notes = [] }
+    #endif
 
     /// Lines the triggers did not see, over every terminal open now.
     var dropped: Int { ((NSApp.delegate as? AppDelegate)?.allSessions ?? []).reduce(0) { $0 + $1.triggerDropped } }
@@ -75,8 +80,9 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private var form: [NSControl] = []
     private var logObserver: NSObjectProtocol?
 
-    static func present(in window: NSWindow) {
-        let e = TriggersEditor()
+    /// `profile`: whose rules (nil: the default profile's).
+    static func present(in window: NSWindow, profile: UUID? = nil) {
+        let e = TriggersEditor(profile: profile)
         current = e
         window.beginSheet(e.sheet) { _ in
             if let o = current?.logObserver { NotificationCenter.default.removeObserver(o) }
@@ -84,8 +90,11 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
-    private override init() {
-        rules = AppContext.shared.triggers
+    private let profile: UUID?
+
+    private init(profile: UUID?) {
+        self.profile = profile
+        rules = profile.flatMap { id in AppContext.shared.settings.profiles.first { $0.id == id }?.triggers } ?? AppContext.shared.triggers
         sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         super.init()
         build()
@@ -309,7 +318,13 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if (obj.object as? NSTextField) === sample { check() } else { formChanged() }
     }
 
-    private func save() { AppContext.shared.updateTriggers(rules) }
+    private func save() {
+        guard let profile else { AppContext.shared.updateTriggers(rules); return }
+        var all = AppContext.shared.settings.profiles
+        guard let i = all.firstIndex(where: { $0.id == profile }) else { return }
+        all[i].triggers = rules
+        AppContext.shared.updateProfiles(all)
+    }
 
     private func refreshLog() { log.string = TriggerLog.shared.text() }
 

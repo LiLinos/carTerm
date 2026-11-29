@@ -313,3 +313,40 @@ public final class TriggerRunner: @unchecked Sendable {
     /// Waits until everything submitted so far has been matched (tests).
     public func drain() { queue.sync {} }
 }
+
+/// A set of terminal looks and triggers that hosts are assigned to (technical-design.md §18).
+/// The default profile is not one of these: its look is the app's appearance settings and its
+/// triggers are the store's own list.
+public struct Profile: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    /// Each nil: as the default profile has it.
+    public var themeID: String?
+    public var fontFamily: String?
+    public var fontSize: Double?
+    public var triggers: [Trigger]
+
+    /// Most profiles kept.
+    public static let limit = 20
+
+    public init(id: UUID = UUID(), name: String, themeID: String? = nil, fontFamily: String? = nil, fontSize: Double? = nil,
+                triggers: [Trigger] = []) {
+        self.id = id; self.name = name; self.themeID = themeID; self.fontFamily = fontFamily; self.fontSize = fontSize
+        self.triggers = triggers
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, themeID, fontFamily, fontSize, triggers }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        themeID = try c.decodeIfPresent(String.self, forKey: .themeID)
+        fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
+        fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize)
+        triggers = try c.decodeIfPresent([Trigger].self, forKey: .triggers) ?? []
+    }
+
+    /// Changes how a terminal looks (otherwise only its triggers differ from the default's).
+    public var changesLook: Bool { themeID != nil || fontFamily != nil || fontSize != nil }
+}

@@ -37,6 +37,7 @@ public enum HighlightSettings {
     }
 
     static var current: HighlightPalette? { lock.withLock { enabled ? palette : nil } }
+    static var isEnabled: Bool { lock.withLock { enabled } }
     public static var fullScreen: Bool { lock.withLock { inFullScreen } }
 }
 
@@ -51,6 +52,28 @@ public struct UserHighlight: @unchecked Sendable {
     }
 }
 
+/// How one terminal's output is coloured and what its triggers need, when that differs from
+/// the app's (a profile, technical-design.md §18.2).
+public struct OutputStyle: Sendable {
+    public var palette: HighlightPalette
+    public var highlights: [UserHighlight]
+    public var lines: Bool
+    public var partial: Bool
+    public init(palette: HighlightPalette, highlights: [UserHighlight], lines: Bool, partial: Bool) {
+        self.palette = palette; self.highlights = highlights; self.lines = lines; self.partial = partial
+    }
+}
+
+/// Read by the terminal's reader thread, set from the main thread.
+final class OutputStyleBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: OutputStyle?
+    var value: OutputStyle? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
 /// What triggers ask of every terminal's output stream, read by the reader threads (§17.3).
 public enum TriggerTap {
     /// A highlight that takes longer than this on one run of text is dropped.
@@ -61,11 +84,16 @@ public enum TriggerTap {
     nonisolated(unsafe) private static var lines = false
     nonisolated(unsafe) private static var partial = false
     nonisolated(unsafe) private static var slowHandler: (@Sendable (UUID) -> Void)?
+    /// Highlights dropped for being slow, whichever terminal's list they are in.
+    nonisolated(unsafe) private static var slowIDs: Set<UUID> = []
 
     /// `lines`: some rule acts on whole lines; `partial`: some rule also on unfinished ones.
+    /// The rules changed: what was dropped as slow gets another chance.
     public static func set(highlights h: [UserHighlight], lines l: Bool, partial p: Bool) {
-        lock.withLock { highlights = h; lines = l; partial = p }
+        lock.withLock { highlights = h; lines = l; partial = p; slowIDs = [] }
     }
+
+    static func isSlow(_ id: UUID) -> Bool { lock.withLock { slowIDs.contains(id) } }
 
     /// Called (on a reader thread) when a highlight was dropped for being slow.
     public static func onSlowHighlight(_ f: (@Sendable (UUID) -> Void)?) { lock.withLock { slowHandler = f } }
@@ -74,7 +102,7 @@ public enum TriggerTap {
 
     static func dropSlow(_ id: UUID) {
         let f: (@Sendable (UUID) -> Void)? = lock.withLock {
-            guard highlights.contains(where: { $0.id == id }) else { return nil }
+            guard slowIDs.insert(id).inserted else { return nil }
             highlights.removeAll { $0.id == id }
             return slowHandler
         }

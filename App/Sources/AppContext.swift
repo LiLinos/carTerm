@@ -145,20 +145,80 @@ final class AppContext {
         NotificationCenter.default.post(name: Self.triggersDidChange, object: nil)
     }
 
-    /// Tells every terminal's output stream what the rules need of it: the highlights, done
-    /// in the stream, and whether lines are wanted at all.
-    private func applyTriggers() {
-        let dark = currentTheme(settings.preferences).isDark
+    /// What a list of rules needs of an output stream: the highlights, done in the stream
+    /// in the theme's colours, and whether lines are wanted at all.
+    private func tap(_ triggers: [Trigger], dark: Bool) -> (highlights: [UserHighlight], lines: Bool, partial: Bool) {
         let on = triggers.filter { $0.enabled && $0.patternProblem == nil }
         let highlights = on.filter(\.highlights).compactMap { t -> UserHighlight? in
             guard let re = try? t.regex() else { return nil }
             return UserHighlight(id: t.id, regex: re, foreground: t.foreground.map { .init($0.foreground(dark: dark)) },
                                  background: t.background.map { .init($0.background(dark: dark)) })
         }
-        TriggerTap.set(highlights: highlights, lines: on.contains(where: \.acts), partial: on.contains { $0.acts && $0.instant })
+        return (highlights, on.contains(where: \.acts), on.contains { $0.acts && $0.instant })
+    }
+
+    /// The default profile's rules, for every terminal without a profile of its own.
+    private func applyTriggers() {
+        let t = tap(triggers, dark: currentTheme(settings.preferences).isDark)
+        TriggerTap.set(highlights: t.highlights, lines: t.lines, partial: t.partial)
         TriggerTap.onSlowHighlight { id in
             DispatchQueue.main.async { MainActor.assumeIsolated { TriggerLog.shared.slow(id, highlight: true) } }
         }
+    }
+
+    // MARK: Profiles (§18)
+
+    static let profilesDidChange = Notification.Name("CarTermProfilesDidChange")
+
+    /// The key a host's profile is kept under (this Mac has one too).
+    static func profileKey(_ target: SSHTarget?) -> String { target?.value ?? SettingsStore.localBookmarksKey }
+
+    func updateProfiles(_ list: [Profile]) {
+        settings.profiles = list
+        applyTriggers()         // slow highlights get another chance
+        NotificationCenter.default.post(name: Self.profilesDidChange, object: nil)
+    }
+
+    func removeProfile(_ id: UUID) {
+        settings.removeProfile(id)
+        NotificationCenter.default.post(name: Self.profilesDidChange, object: nil)
+    }
+
+    func setProfile(_ id: UUID?, forHost alias: String) {
+        settings.setProfile(id, forHost: alias)
+        NotificationCenter.default.post(name: Self.profilesDidChange, object: nil)
+    }
+
+    /// How the terminals of one host look and what they watch for (§18.2).
+    struct TerminalStyle {
+        /// Nil: the default profile.
+        let profile: Profile?
+        let palette: Palette
+        /// A configuration of the terminal's own; nil: the app's.
+        let config: TerminalConfig?
+        let output: OutputStyle?
+        let triggers: [Trigger]
+    }
+
+    func style(for target: SSHTarget?) -> TerminalStyle {
+        guard let profile = settings.profile(forHost: Self.profileKey(target)) else {
+            return TerminalStyle(profile: nil, palette: Palette.current, config: nil, output: nil, triggers: triggers)
+        }
+        let p = settings.preferences
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let theme = profile.themeID.map { TerminalTheme.resolved($0, dark: dark) } ?? currentTheme(p)
+        var config: TerminalConfig?
+        if profile.changesLook {
+            var c = terminalConfig(p)
+            c.theme = theme
+            if let f = profile.fontFamily { c.fontFamily = f }
+            if let s = profile.fontSize { c.fontSize = s }
+            config = c
+        }
+        let t = tap(profile.triggers, dark: theme.isDark)
+        return TerminalStyle(profile: profile, palette: profile.themeID == nil ? Palette.current : Palette(theme: theme), config: config,
+                             output: OutputStyle(palette: theme.isDark ? .dark : .light, highlights: t.highlights, lines: t.lines, partial: t.partial),
+                             triggers: profile.triggers)
     }
 
     /// The host's colour tag (nil for local tabs and untagged hosts).

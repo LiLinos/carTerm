@@ -162,4 +162,38 @@ import Testing
         plain.drain()
         #expect(sink.all.count == 2)
     }
+
+    // MARK: Profiles (technical-design.md §18.1)
+
+    @Test func profilesAreStoredAndHostsAssigned() throws {
+        let suite = "carterm-test-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        defer { d.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(defaults: d)
+        #expect(store.profiles.isEmpty && store.profile(forHost: "web") == nil)
+        let prod = Profile(name: "prod", themeID: "solarized-light", fontSize: 15, triggers: [Trigger(name: "t", pattern: "x", bell: true)])
+        let plain = Profile(name: "plain")
+        store.profiles = [prod, plain]
+        #expect(store.profiles == [prod, plain] && prod.changesLook && !plain.changesLook)
+        store.setProfile(prod.id, forHost: "web")
+        store.setProfile(prod.id, forHost: SettingsStore.localBookmarksKey)
+        store.setProfile(plain.id, forHost: "db")
+        #expect(store.profile(forHost: "web") == prod && store.profile(forHost: SettingsStore.localBookmarksKey) == prod)
+        #expect(store.hosts(usingProfile: prod.id) == ["web", SettingsStore.localBookmarksKey])
+        // A host has one profile: assigning another moves it.
+        store.setProfile(plain.id, forHost: "web")
+        #expect(store.hosts(usingProfile: prod.id) == [SettingsStore.localBookmarksKey] && store.profile(forHost: "web") == plain)
+        // The host's other settings are untouched by the assignment.
+        var h = store.hostSettings(for: "db")
+        h.remoteCommand = "htop"
+        store.setHostSettings(h, for: "db")
+        store.setProfile(nil, forHost: "db")
+        #expect(store.hostSettings(for: "db").remoteCommand == "htop" && store.profile(forHost: "db") == nil)
+        // A removed profile's hosts are back on the default.
+        store.removeProfile(plain.id)
+        #expect(store.profiles == [prod] && store.profile(forHost: "web") == nil && store.hostSettings(for: "web").profile == nil)
+        // Saved by a version without a field.
+        let old = try JSONDecoder().decode(Profile.self, from: Data(#"{"name":"old"}"#.utf8))
+        #expect(old.name == "old" && old.triggers.isEmpty && !old.changesLook)
+    }
 }

@@ -42,8 +42,11 @@ final class LineGutterView: NSView {
         needsDisplay = true
     }
 
+    /// The colours of the terminal beside it when its profile has its own (§18.2); nil: the app's.
+    var palette: Palette? { didSet { needsDisplay = true } }
+
     override func draw(_ dirtyRect: NSRect) {
-        let p = Palette.current
+        let p = palette ?? Palette.current
         p.terminalBackground.setFill()
         bounds.intersection(dirtyRect).fill()
         guard cellHeight > 0 else { return }

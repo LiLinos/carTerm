@@ -401,7 +401,8 @@ final class SessionViewController: NSViewController {
 
     /// Ends the session for good (tab closing).
     func closeSession() {
-        if let o = triggerObserver { NotificationCenter.default.removeObserver(o); triggerObserver = nil }
+        styleObservers.forEach(NotificationCenter.default.removeObserver)
+        styleObservers = []
         for c in tmuxPanes.values {
             c.closeSession()
             c.view.removeFromSuperview()
@@ -423,28 +424,51 @@ final class SessionViewController: NSViewController {
     // MARK: Triggers (§17)
 
     private var triggerRunner: TriggerRunner?
-    private var triggerObserver: NSObjectProtocol?
+    private var styleObservers: [NSObjectProtocol] = []
+    /// The palette of this host's profile, where it has colours of its own (§18.2).
+    private var ownPalette: Palette?
     /// Lines this terminal's triggers did not see: too many were waiting (最近触发).
     var triggerDropped: Int { (triggerRunner?.dropped ?? 0) + tmuxPanes.values.reduce(0) { $0 + $1.triggerDropped } }
     #if DEBUG
     var triggerBacklogForTests: Int { triggerRunner?.waitingForTests ?? 0 }
     #endif
 
-    /// The terminal's lines go to a runner of its own; what fires comes back here.
+    /// The terminal's lines go to a runner of its own; what fires comes back here. Then the
+    /// host's profile is put on the terminal, and again whenever something it rests on changes.
     private func attachTriggers(_ s: TerminalSurface) {
         let me = WeakTab(self)
-        let runner = TriggerRunner(triggers: AppContext.shared.triggers, onFiring: { firings in
+        let runner = TriggerRunner(triggers: AppContext.shared.style(for: target).triggers, onFiring: { firings in
             DispatchQueue.main.async { MainActor.assumeIsolated { me.tab?.triggersFired(firings) } }
         }, onSlow: { t in
             DispatchQueue.main.async { MainActor.assumeIsolated { TriggerLog.shared.slow(t.id, highlight: false) } }
         })
         triggerRunner = runner
         s.onOutputLines = { lines, unfinished in runner.submit(lines: lines, unfinished: unfinished) }
-        if triggerObserver == nil {
-            triggerObserver = NotificationCenter.default.addObserver(forName: AppContext.triggersDidChange, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { me.tab?.triggerRunner?.update(AppContext.shared.triggers) }
+        if styleObservers.isEmpty {
+            for name in [AppContext.triggersDidChange, AppContext.profilesDidChange, AppContext.preferencesDidChange, Palette.didChange] {
+                styleObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { me.tab?.applyStyle() }
+                })
             }
         }
+        applyStyle()
+    }
+
+    /// Puts the host's profile on this terminal: its colours and font, the colours of what
+    /// carTerm draws around it, the output colouring's palette, and its triggers (§18.2).
+    private func applyStyle() {
+        let style = AppContext.shared.style(for: target)
+        if let s = surface {
+            TerminalEngine.shared.setConfig(style.config, for: s)
+            s.outputStyle = style.output
+        }
+        triggerRunner?.update(style.triggers)
+        let own = style.profile?.themeID == nil ? nil : style.palette
+        guard own?.terminalBackground != ownPalette?.terminalBackground || (own == nil) != (ownPalette == nil) else { return }
+        ownPalette = own
+        (view as? SolidView)?.color = { own?.terminalBackground ?? $0.terminalBackground }
+        gutter.palette = own
+        dim.layer?.backgroundColor = (own ?? Palette.current).terminalBackground.withAlphaComponent(0.35).cgColor
     }
 
     private func triggersFired(_ firings: [TriggerFiring]) {
@@ -511,7 +535,7 @@ final class SessionViewController: NSViewController {
             for (id, c) in tmuxPanes { c.setSplitState(dimmed: dimmed || (tmuxPanes.count > 1 && id != tmuxPane), mark: .hidden) }
             return
         }
-        dim.layer?.backgroundColor = Palette.current.terminalBackground.withAlphaComponent(0.35).cgColor
+        dim.layer?.backgroundColor = (ownPalette ?? Palette.current).terminalBackground.withAlphaComponent(0.35).cgColor
         dim.isHidden = !dimmed
         followMark.isHidden = mark == .hidden
         let p = Palette.current

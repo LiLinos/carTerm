@@ -135,6 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPanelState() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "profiles" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestProfiles() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "triggers" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTriggers() } }

@@ -143,9 +143,12 @@ public struct HostSettings: Codable, Equatable, Sendable {
     /// Connect through tmux integration (§15): attach to this session, creating it if needed;
     /// its windows become tabs. Takes the place of `remoteCommand`. nil = off.
     public var tmuxSession: String?
+    /// The profile this host's terminals use (§18); nil, or one that is gone: the default.
+    public var profile: UUID?
 
     public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil,
-                forwards: [SavedForward] = [], tmuxSession: String? = nil) {
+                forwards: [SavedForward] = [], tmuxSession: String? = nil, profile: UUID? = nil) {
+        self.profile = profile
         self.remoteCommand = remoteCommand
         self.remoteLang = remoteLang
         self.color = color
@@ -159,7 +162,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         return remoteCommand
     }
 
-    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession }
+    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile }
 
     // Settings stored by earlier versions lack the newer keys.
     public init(from decoder: Decoder) throws {
@@ -169,6 +172,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         color = try c.decodeIfPresent(HostColor.self, forKey: .color)
         forwards = try c.decodeIfPresent([SavedForward].self, forKey: .forwards) ?? []
         tmuxSession = try c.decodeIfPresent(String.self, forKey: .tmuxSession)
+        profile = try c.decodeIfPresent(UUID.self, forKey: .profile)
     }
 }
 
@@ -224,8 +228,41 @@ public final class SettingsStore: @unchecked Sendable {
         }
     }
 
-    /// Triggers (§17): one list for every terminal until there are profiles. Nil: never set
-    /// (the app then starts the list with its examples).
+    /// Profiles other than the default one (§18).
+    public var profiles: [Profile] {
+        get { decode([Profile].self, "profiles.v1") ?? [] }
+        set {
+            if newValue.isEmpty { defaults.removeObject(forKey: "profiles.v1") } else { encode(Array(newValue.prefix(Profile.limit)), "profiles.v1") }
+        }
+    }
+
+    /// The profile a host is assigned (`localBookmarksKey` for this Mac), if it still exists.
+    public func profile(forHost alias: String) -> Profile? {
+        guard let id = hostSettings(for: alias).profile else { return nil }
+        return profiles.first { $0.id == id }
+    }
+
+    /// Assigns a host to a profile (nil: the default). A host has one profile.
+    public func setProfile(_ id: UUID?, forHost alias: String) {
+        var h = hostSettings(for: alias)
+        guard h.profile != id else { return }
+        h.profile = id
+        setHostSettings(h, for: alias)
+    }
+
+    /// The hosts assigned to a profile.
+    public func hosts(usingProfile id: UUID) -> Set<String> {
+        Set(allHostSettings.filter { $0.value.profile == id }.keys)
+    }
+
+    /// Removes a profile; its hosts go back to the default.
+    public func removeProfile(_ id: UUID) {
+        profiles = profiles.filter { $0.id != id }
+        for alias in hosts(usingProfile: id) { setProfile(nil, forHost: alias) }
+    }
+
+    /// The default profile's triggers (§17). Nil: never set (the app then starts the list
+    /// with its examples).
     public var triggers: [Trigger]? {
         get { decode([Trigger].self, "triggers.v1") }
         set { if let newValue { encode(Array(newValue.prefix(Trigger.limit)), "triggers.v1") } else { defaults.removeObject(forKey: "triggers.v1") } }

@@ -3225,6 +3225,22 @@
         }
       }
     },
+    "勾选的主机用这个方案；一台主机只属于一个方案。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked hosts use this profile; a host belongs to one profile."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "勾选的主机用这个方案；一台主机只属于一个方案。"
+          }
+        }
+      }
+    },
     "包含 extended-keys（Shift+Enter 等组合键）" : {
       "localizations" : {
         "en" : {
@@ -3765,6 +3781,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同时写入 ~/.tmux.conf（目录跟随在 tmux 里需要）"
+          }
+        }
+      }
+    },
+    "同默认方案" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same as Default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同默认方案"
           }
         }
       }
@@ -4907,6 +4939,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "容器"
+          }
+        }
+      }
+    },
+    "容器 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Container %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "容器 %@"
           }
         }
       }
@@ -6539,6 +6587,22 @@
         }
       }
     },
+    "新方案" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Profile"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新方案"
+          }
+        }
+      }
+    },
     "新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。" : {
       "localizations" : {
         "en" : {
@@ -7543,6 +7607,22 @@
         }
       }
     },
+    "未命名" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untitled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命名"
+          }
+        }
+      }
+    },
     "未安装" : {
       "localizations" : {
         "en" : {
@@ -8471,6 +8551,22 @@
         }
       }
     },
+    "没有指定方案的主机都用默认方案。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hosts without a profile use the default one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有指定方案的主机都用默认方案。"
+          }
+        }
+      }
+    },
     "没有改动已有的项目。" : {
       "localizations" : {
         "en" : {
@@ -8787,6 +8883,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用 tmux 集成接入，会话名："
+          }
+        }
+      }
+    },
+    "用于：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used by:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于："
           }
         }
       }
@@ -10323,18 +10435,18 @@
         }
       }
     },
-    "触发器…" : {
+    "触发器…（%lld 条）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Triggers…"
+            "value" : "Triggers… (%lld)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "触发器…"
+            "value" : "触发器…（%lld 条）"
           }
         }
       }
@@ -10767,22 +10879,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "输出太多时有 %lld 行没有参加匹配。"
-          }
-        }
-      }
-    },
-    "输出里出现匹配某条正则的文字时，高亮、发通知、标记标签或响铃。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When output matches a regular expression: highlight it, post a notification, mark the tab or ring the bell."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输出里出现匹配某条正则的文字时，高亮、发通知、标记标签或响铃。"
           }
         }
       }
@@ -11587,6 +11683,22 @@
         }
       }
     },
+    "配置方案" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profiles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置方案"
+          }
+        }
+      }
+    },
     "配色：" : {
       "localizations" : {
         "en" : {
@@ -12051,6 +12163,38 @@
         }
       }
     },
+    "默认方案" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认方案"
+          }
+        }
+      }
+    },
+    "默认方案的配色、字体和字号在“外观”页设置。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The default profile’s theme, font and size are set on the Appearance page."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认方案的配色、字体和字号在“外观”页设置。"
+          }
+        }
+      }
+    },
     "默认（JetBrains Mono）" : {
       "localizations" : {
         "en" : {
@@ -12191,6 +12335,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "（正在运行）"
+          }
+        }
+      }
+    },
+    "（现用：%@）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (now: %@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（现用：%@）"
           }
         }
       }
