@@ -4054,6 +4054,17 @@ extension MainWindowController {
             await scene("page\(i)", pw)
         }
 
+        // Switching pages (§16.1 切换页的过渡): one width, the top edge fixed, the height sliding.
+        prefs.selectTab(0)
+        try? await Task.sleep(for: .milliseconds(500))
+        let top0 = pw.frame.maxY, from = pw.frame.height
+        prefs.selectTab(5)
+        var heights: [Int] = []
+        for _ in 0..<10 { heights.append(Int(pw.frame.height)); try? await Task.sleep(for: .milliseconds(30)) }
+        try? await Task.sleep(for: .milliseconds(300))
+        let between = heights.filter { CGFloat($0) > min(from, pw.frame.height) + 1 && CGFloat($0) < max(from, pw.frame.height) - 1 }.count
+        log("page 0 -> 5: height \(Int(from)) -> \(Int(pw.frame.height)), samples on the way \(heights), in between=\(between); top edge moved \(Int(abs(pw.frame.maxY - top0))) pt; page shown fully=\((pw.contentViewController as? NSTabViewController)?.tabViewItems[5].view?.alphaValue == 1)")
+
         // Shortcuts.
         let center = ShortcutCenter.shared
         let pane = prefs.shortcuts

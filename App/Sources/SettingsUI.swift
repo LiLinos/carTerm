@@ -226,24 +226,30 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
                 grid.topAnchor.constraint(equalTo: v.topAnchor, constant: 22),
                 grid.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 24),
                 grid.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -24),
-                grid.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -22),
+                // At least this far from the bottom: while the window slides from one page's
+                // height to another's, the page is taller than its content.
+                grid.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -22),
             ])
             let c = NSViewController()
             c.view = v
             let fit = v.fittingSize
-            // No narrower than the widest page would look right at.
-            c.preferredContentSize = NSSize(width: max(fit.width, 560), height: fit.height)
+            c.preferredContentSize = NSSize(width: fit.width, height: fit.height)
             return item(title, symbol, c)
         }
+        let tabs = SettingsTabs()
+        // The page's size is kept by the tab controller, which resizes the window itself,
+        // animated; a preferred size left on the page would make AppKit jump there first.
         func item(_ title: String, _ symbol: String, _ c: NSViewController) -> NSTabViewItem {
             let i = NSTabViewItem(viewController: c)
             i.label = title
             i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            _ = c.view
+            tabs.sizes[i] = c.preferredContentSize
+            c.preferredContentSize = .zero
             return i
         }
         func label(_ s: String) -> NSTextField { NSTextField(labelWithString: s) }
         let none = NSGridCell.emptyContentView
-        let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         tabs.addTabViewItem(page(L("通用"), "gearshape", [
             [label(L("语言：")), languagePopup],
@@ -289,6 +295,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [none, agentSetup],
         ]))
         self.tabs = tabs
+        tabs.useOneWidth()
         window?.contentViewController = tabs
         // Opens where it was left.
         var last = UserDefaults.standard.integer(forKey: "settingsTab")
@@ -296,10 +303,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         if UserDefaults.standard.string(forKey: "selfTest") != nil { last = 0 }
         #endif
         if last > 0, last < tabs.tabViewItems.count { tabs.selectedTabViewItemIndex = last }
+        tabs.fitWindow(animated: false)
     }
 
     /// The pages; "快捷键" among them.
-    private var tabs: NSTabViewController?
+    private var tabs: SettingsTabs?
     private(set) var shortcuts = ShortcutsPane()
     private(set) var profilesPane = ProfilesPane()
 
@@ -751,5 +759,56 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         guard let f = obj.object as? NSTextField, rules.indices.contains(f.tag) else { return }
         rules[f.tag].suffix = f.stringValue.trimmingCharacters(in: .whitespaces)
         save()
+    }
+}
+
+/// The settings window's pages (technical-design.md §16.1). Every page has the same width, so
+/// switching only changes the window's height, and that change slides: AppKit's own resize to
+/// a page's preferred size is immediate (the author: the width jumps, with no transition).
+@MainActor
+final class SettingsTabs: NSTabViewController {
+    /// What each page needs; set while the pages are added.
+    var sizes: [NSTabViewItem: NSSize] = [:]
+
+    /// The widest page's width for all of them.
+    func useOneWidth() {
+        let width = sizes.values.map(\.width).max() ?? 560
+        for (item, size) in sizes { sizes[item] = NSSize(width: max(width, 560), height: size.height) }
+    }
+
+    override func tabView(_ tabView: NSTabView, willSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, willSelect: tabViewItem)
+        // The new page comes in as the window reaches its size.
+        if view.window?.isVisible == true { tabViewItem?.view?.alphaValue = 0 }
+    }
+
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        fitWindow(animated: view.window?.isVisible == true)
+    }
+
+    /// Sizes the window for the selected page, its top edge staying where it is.
+    func fitWindow(animated: Bool) {
+        guard let window = view.window, selectedTabViewItemIndex >= 0, selectedTabViewItemIndex < tabViewItems.count else { return }
+        let item = tabViewItems[selectedTabViewItemIndex]
+        guard let size = sizes[item] else { return }
+        // The toolbar is part of the frame, not of the content: only the content changes.
+        let chrome = window.frame.height - window.contentLayoutRect.height
+        var frame = window.frame
+        let height = size.height + chrome
+        frame.origin.y += frame.height - height
+        frame.size = NSSize(width: size.width, height: height)
+        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window.setFrame(frame, display: true)
+            item.view?.alphaValue = 1
+            return
+        }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            ctx.allowsImplicitAnimation = true
+            window.animator().setFrame(frame, display: true)
+            item.view?.animator().alphaValue = 1
+        }
     }
 }
