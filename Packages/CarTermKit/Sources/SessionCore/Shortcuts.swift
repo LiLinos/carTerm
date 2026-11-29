@@ -61,11 +61,15 @@ public struct KeyCombo: Codable, Hashable, Sendable {
     /// What an unbind must say to free this key (§16.2). A `keybind` that names a punctuation
     /// key (`super+comma`) is on the physical key, but libghostty's own bindings for those keys
     /// are on the character (`super+,`), and an unbind removes only a binding spelled the same
-    /// way: both spellings, for a punctuation key.
+    /// way: both spellings, for a punctuation key. A digit has both kinds of default binding
+    /// at once (`super+1` and `super+digit_1` for goto_tab): both again.
     public var ghosttyUnbindTriggers: [String] {
         guard let named = ghosttyTrigger else { return [] }
-        guard Self.ghosttyNames[key] != nil, key.count == 1, key != "+" else { return [named] }
         let mods = named.split(separator: "+").dropLast().map(String.init)
+        if key.count == 1, let d = key.first, d.isASCII, d.isNumber {
+            return [named, (mods + ["digit_" + key]).joined(separator: "+")]
+        }
+        guard Self.ghosttyNames[key] != nil, key.count == 1, key != "+" else { return [named] }
         return [named, (mods + [key]).joined(separator: "+")]
     }
 }

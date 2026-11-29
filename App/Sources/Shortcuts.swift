@@ -25,11 +25,9 @@ final class ShortcutCenter {
 
     private(set) var entries: [Entry] = []
 
-    /// The system's own conventions stay as they are.
-    private static let fixed: Set<String> = [
-        "terminate:", "hide:", "hideOtherApplications:", "unhideAllApplications:", "orderFrontStandardAboutPanel:",
-        "cut:", "copy:", "paste:", "selectAll:", "performMiniaturize:", "performZoom:", "arrangeInFront:", "toggleFullScreen:",
-    ]
+    /// Items macOS puts into the menus itself (dictation, the character palette, the window
+    /// list): not carTerm's commands. Its fn-key shortcuts (fn F, fn E, fn D) mark more of them.
+    private static let systemAdded: Set<String> = ["startDictation:", "orderFrontCharacterPalette:", "makeKeyAndOrderFront:"]
 
     /// Reads the menu as built: its key equivalents are the defaults.
     func install(menu: NSMenu) {
@@ -40,7 +38,7 @@ final class ShortcutCenter {
             for item in sub.items {
                 guard !item.isSeparatorItem, item.submenu == nil, let action = item.action else { continue }
                 let name = NSStringFromSelector(action)
-                if Self.fixed.contains(name) { continue }
+                if Self.systemAdded.contains(name) || item.keyEquivalentModifierMask.contains(.function) { continue }
                 seen[name, default: 0] += 1
                 let id = "menu." + name + (seen[name]! > 1 ? "#\(seen[name]!)" : "")
                 found.append(Entry(id: id, title: item.title, category: sub.title,
@@ -75,6 +73,17 @@ final class ShortcutCenter {
         out.append(entry("decrease_font_size", L("缩小字号"), "decrease_font_size:1", KeyCombo("-", command: true), builtIn: [KeyCombo("-", command: true)]))
         out.append(entry("reset_font_size", L("还原字号"), "reset_font_size", KeyCombo("0", command: true), builtIn: [KeyCombo("0", command: true)]))
         out.append(entry("clear_screen", L("清屏"), "clear_screen", KeyCombo("k", command: true), builtIn: [KeyCombo("k", command: true)]))
+        // Tabs by number and scrolling: libghostty's own keys, with no menu item.
+        for n in 1...8 {
+            let key = KeyCombo(String(n), command: true)
+            out.append(entry("goto_tab:\(n)", L("切换到第 \(n) 个标签页"), "goto_tab:\(n)", key, builtIn: [key]))
+        }
+        for (id, title, key) in [("last_tab", L("切换到最后一个标签页"), "9"), ("scroll_to_top", L("滚动到顶部"), "home"),
+                                 ("scroll_to_bottom", L("滚动到底部"), "end"), ("scroll_page_up", L("向上翻一页"), "pageup"),
+                                 ("scroll_page_down", L("向下翻一页"), "pagedown")] {
+            let combo = KeyCombo(key, command: true)
+            out.append(entry(id, title, id, combo, builtIn: [combo]))
+        }
         return out
     }
 
@@ -195,7 +204,7 @@ final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewD
     private var recordingID: String?
 
     override func loadView() {
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 470))
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 560))
         search.placeholderString = L("搜索命令或快捷键")
         search.delegate = self
         let name = NSTableColumn(identifier: .init("name"))
@@ -216,7 +225,12 @@ final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewD
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
+        // Always there: with the system's overlay scroller nothing says the list goes on, and
+        // the commands of the lower menus (显示: the panels) were taken to be missing.
+        scroll.scrollerStyle = .legacy
+        scroll.autohidesScrollers = false
         scroll.borderType = .bezelBorder
+        table.floatsGroupRows = true
         for (b, a) in [(record, #selector(startRecording)), (clear, #selector(clearShortcut)), (restore, #selector(restoreDefault)),
                        (restoreAll, #selector(restoreEverything))] {
             b.target = self
@@ -455,6 +469,7 @@ final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewD
     func selectForTests(_ id: String) { reload(keeping: id) }
     func recordForTests() { startRecording() }
     var isRecordingForTests: Bool { recordingID != nil }
+    var tableForTests: NSTableView { table }
     var hintForTests: String { hint.stringValue }
     #endif
 }

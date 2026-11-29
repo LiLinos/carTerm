@@ -93,6 +93,10 @@ import Testing
         #expect(KeyCombo("]", command: true, shift: true).ghosttyUnbindTriggers == ["super+shift+bracket_right", "super+shift+]"])
         #expect(KeyCombo("=", command: true, control: true).ghosttyUnbindTriggers == ["super+ctrl+equal", "super+ctrl+="])
         #expect(KeyCombo("left", command: true).ghosttyUnbindTriggers == ["super+left"])
+        // Digits: libghostty binds both the character and the key (goto_tab).
+        #expect(KeyCombo("1", command: true).ghosttyUnbindTriggers == ["super+1", "super+digit_1"])
+        #expect(KeyCombo("0", command: true, control: true).ghosttyUnbindTriggers == ["super+ctrl+0", "super+ctrl+digit_0"])
+        #expect(KeyCombo("home", command: true).ghosttyUnbindTriggers == ["super+home"])
         #expect(KeyCombo("t", command: true).ghosttyUnbindTriggers == ["super+t"])
         #expect(KeyCombo.unset.ghosttyUnbindTriggers.isEmpty)
         // A changed menu command on a punctuation key: its old key is freed in libghostty too.

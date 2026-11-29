@@ -2873,6 +2873,38 @@
         }
       }
     },
+    "切换到最后一个标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Last Tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到最后一个标签页"
+          }
+        }
+      }
+    },
+    "切换到第 %lld 个标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Tab %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到第 %lld 个标签页"
+          }
+        }
+      }
+    },
     "删除" : {
       "localizations" : {
         "en" : {
@@ -3689,6 +3721,22 @@
         }
       }
     },
+    "向上翻一页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page Up"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向上翻一页"
+          }
+        }
+      }
+    },
     "向上调整大小" : {
       "localizations" : {
         "en" : {
@@ -3717,6 +3765,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "向下分屏（新区域）"
+          }
+        }
+      }
+    },
+    "向下翻一页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page Down"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下翻一页"
           }
         }
       }
@@ -8163,6 +8227,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "源主机已断开"
+          }
+        }
+      }
+    },
+    "滚动到底部" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to Bottom"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动到底部"
+          }
+        }
+      }
+    },
+    "滚动到顶部" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to Top"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动到顶部"
           }
         }
       }

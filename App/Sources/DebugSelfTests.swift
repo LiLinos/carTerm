@@ -4260,6 +4260,26 @@ extension MainWindowController {
                 if surface.isBindingForTests(ev) { caught.append(name) } else { free.append(name) }
             }
         }
+        // What 设置 ▸ 快捷键 lists, and what the menu bar has that it does not.
+        let listed = Set(ShortcutCenter.shared.entries.compactMap { $0.item.map(ObjectIdentifier.init) })
+        var missing: [String] = []
+        func walk(_ m: NSMenu, _ path: String) {
+            for item in m.items where !item.isSeparatorItem {
+                if let sub = item.submenu { walk(sub, path + item.title + " ▸ "); continue }
+                if !listed.contains(ObjectIdentifier(item)) {
+                    let key = ShortcutCenter.combo(key: item.keyEquivalent, mask: item.keyEquivalentModifierMask)?.display ?? "—"
+                    missing.append("\(path)\(item.title) [\(key)] \(item.action.map { NSStringFromSelector($0) } ?? "no action")")
+                }
+            }
+        }
+        if let main = NSApp.mainMenu { walk(main, "") }
+        var byCategory: [String: [String]] = [:], order: [String] = []
+        for e in ShortcutCenter.shared.entries {
+            if byCategory[e.category] == nil { order.append(e.category) }
+            byCategory[e.category, default: []].append("\(e.title)=\(ShortcutCenter.shared.combo(for: e)?.display ?? "—")")
+        }
+        for c in order { log("listed [\(c)] (\(byCategory[c]!.count)): \(byCategory[c]!.joined(separator: " | "))") }
+        log("in the menu bar but not listed (\(missing.count)): \(missing.joined(separator: " | "))")
         log("caught by libghostty (\(caught.count)): \(caught.joined(separator: " | "))")
         log("reach the menu (\(free.count)): \(free.joined(separator: " | "))")
         if !unknown.isEmpty { log("not checked: \(unknown.joined(separator: " | "))") }
@@ -4279,6 +4299,10 @@ extension MainWindowController {
             ("⇧⌘]", press("]", 30, [.command, .shift], typed: "}"), "super+shift+bracket_right", "super+shift+]"),
             ("⌃⌘=", press("=", 24, [.command, .control]), "super+ctrl+equal", "super+ctrl+="),
             ("⇧⌘↑", press("\u{F700}", 126, [.command, .shift]), "super+shift+up", "super+shift+up"),
+            ("⌘1", press("1", 18, .command), "super+1", "super+digit_1"),
+            ("⌘9", press("9", 25, .command), "super+9", "super+digit_9"),
+            ("⌘Home", press("\u{F729}", 115, .command), "super+home", "super+home"),
+            ("⌘PageUp", press("\u{F72C}", 116, .command), "super+page_up", "super+page_up"),
         ]
         let base = AppContext.shared.terminalConfig(AppContext.shared.settings.preferences)
         for (label, ev, name, char) in probes {
@@ -4306,6 +4330,60 @@ extension MainWindowController {
             TerminalEngine.shared.apply(config: c)
             log("上一个区域 moved to ⌃⌘J: libghostty still takes ⌘[=\(surface.isBindingForTests(ev))")
             TerminalEngine.shared.apply(config: base)
+        }
+
+        // ⌘1 (goto_tab:1): which unbind lines free it.
+        if let ev = press("1", 18, .command) {
+            for set in [["super+1", "super+digit_1"], ["super+physical:one"], ["super+physical:digit_1"], ["super+one"], ["super+1", "super+physical:one"]] {
+                var c = base; c.keybinds = set.map { "keybind = \($0)=unbind" } + base.keybinds
+                TerminalEngine.shared.apply(config: c)
+                log("cmd-1 after unbinding \(set): bound=\(surface.isBindingForTests(ev))")
+            }
+            TerminalEngine.shared.apply(config: base)
+        }
+
+        // The tab and scroll keys are now carTerm's own lines in the config (§16.2 补全): with
+        // the defaults they still act, and a moved one lets go of its old key.
+        if let one = ShortcutCenter.shared.entries.first(where: { $0.id == "terminal.goto_tab:1" }), let ev = press("1", 18, .command) {
+            let second = centerForTests.openTab(nil)
+            try? await Task.sleep(for: .seconds(1.5))
+            second.focus()
+            try? await Task.sleep(for: .milliseconds(300))
+            let before = centerForTests.active === second
+            _ = window.performKeyEquivalent(with: ev)
+            try? await Task.sleep(for: .milliseconds(500))
+            log("two tabs, cmd-1 pressed in the second: second in front before=\(before), first in front after=\(centerForTests.active === tab)")
+            var m = ShortcutMap()
+            m.set(KeyCombo("j", command: true, control: true), for: one.id, default: one.defaultCombo)
+            var c = base; c.keybinds = ShortcutConfig.keybindLines(ShortcutCenter.shared.bindings, m)
+            TerminalEngine.shared.apply(config: c)
+            let moved = press("j", 38, [.command, .control]).map { surface.isBindingForTests($0) } ?? false
+            log("goto_tab:1 moved to ⌃⌘J: libghostty still takes ⌘1=\(surface.isBindingForTests(ev)), takes ⌃⌘J=\(moved)")
+            TerminalEngine.shared.apply(config: base)
+            centerForTests.closeTab(second.id, quietly: true)
+            tab.focus()
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+
+        // Terminal keys that have no menu item: does libghostty bind them by default?
+        let extra: [(String, NSEvent?)] = [
+            ("⌘1", press("1", 18, .command)), ("⌘8", press("8", 28, .command)), ("⌘9", press("9", 25, .command)),
+            ("⌘Home", press("\u{F729}", 115, .command)), ("⌘End", press("\u{F72B}", 119, .command)),
+            ("⌘PageUp", press("\u{F72C}", 116, .command)), ("⌘PageDown", press("\u{F72D}", 121, .command)),
+            ("⇧PageUp", press("\u{F72C}", 116, .shift)), ("⌘↑", press("\u{F700}", 126, .command)), ("⌘↓", press("\u{F701}", 125, .command)),
+            ("⌥⌘↑", press("\u{F700}", 126, [.command, .option])), ("⌘⌫", press("\u{7F}", 51, .command)), ("⌘↩", press("\r", 36, .command)),
+        ]
+        log("unlisted terminal keys bound by libghostty: \(extra.compactMap { n, e in e.map { surface.isBindingForTests($0) ? n : nil } ?? nil })")
+        // The shortcuts page: can its list be scrolled to the 显示 group?
+        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(600))
+        if let prefsWC = (NSApp.delegate as? AppDelegate)?.preferencesForTests {
+            prefsWC.selectTab(4)
+            try? await Task.sleep(for: .milliseconds(600))
+            let tv = prefsWC.shortcuts.tableForTests
+            let sv = tv.enclosingScrollView
+            log("shortcuts list: \(tv.numberOfRows) rows, table height \(Int(tv.frame.height)), visible height \(Int(sv?.contentView.bounds.height ?? 0)), rows visible at once \(tv.rows(in: tv.visibleRect).length), scroller style \(sv?.scrollerStyle == .overlay ? "overlay (hidden until scrolling)" : "legacy (always shown)")")
+            prefsWC.window?.close()
         }
 
         // ⌘, the way AppKit routes it: the window's views first, then the menu.
