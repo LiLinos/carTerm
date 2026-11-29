@@ -250,6 +250,13 @@ public final class TerminalSurface {
     /// A full-screen program (tmux, vim) is on the alternate screen.
     public var isAlternateScreen: Bool { highlighter?.isAlternateScreen ?? false }
 
+    /// The terminal's plain output by line, for triggers (technical-design.md §17.3): called
+    /// on the reader thread, with `complete` false for a line still unfinished when a read ends.
+    public var onOutputLine: (@Sendable (_ text: String, _ complete: Bool) -> Void)? {
+        get { highlighter?.onLine }
+        set { highlighter?.onLine = newValue }
+    }
+
     /// Text of visible row `y` (0 = top), trailing blanks removed.
     public func visibleRow(_ y: Int) -> String { surfaceView.viewportRow(y) ?? "" }
 

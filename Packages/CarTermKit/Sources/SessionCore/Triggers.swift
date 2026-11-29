@@ -1,0 +1,302 @@
+import Foundation
+
+/// A colour a trigger highlights with, kept by name: its value follows the light or dark theme
+/// (technical-design.md §17.4).
+public enum TriggerColor: String, Codable, CaseIterable, Sendable {
+    case red, orange, yellow, green, blue, magenta, cyan
+
+    /// 0xRRGGBB for text in this colour.
+    public func foreground(dark: Bool) -> UInt32 {
+        switch self {
+        case .red: dark ? 0xf87171 : 0xdc2626
+        case .orange: dark ? 0xfb923c : 0xc2410c
+        case .yellow: dark ? 0xfacc15 : 0xa16207
+        case .green: dark ? 0x4ade80 : 0x15803d
+        case .blue: dark ? 0x60a5fa : 0x1d4ed8
+        case .magenta: dark ? 0xe879f9 : 0xa21caf
+        case .cyan: dark ? 0x22d3ee : 0x0e7490
+        }
+    }
+
+    /// 0xRRGGBB for a background: deep on a dark theme, pale on a light one, so the text on it
+    /// stays readable.
+    public func background(dark: Bool) -> UInt32 {
+        switch self {
+        case .red: dark ? 0x7f1d1d : 0xfecaca
+        case .orange: dark ? 0x7c2d12 : 0xfed7aa
+        case .yellow: dark ? 0x713f12 : 0xfef08a
+        case .green: dark ? 0x14532d : 0xbbf7d0
+        case .blue: dark ? 0x1e3a8a : 0xbfdbfe
+        case .magenta: dark ? 0x701a75 : 0xf5d0fe
+        case .cyan: dark ? 0x164e63 : 0xa5f3fc
+        }
+    }
+}
+
+/// A rule on terminal output (technical-design.md §17): when a line matches `pattern`, the
+/// actions that are set happen. Triggers belong to a profile, as in iTerm2; until carTerm has
+/// profiles there is one list, for every terminal.
+public struct Trigger: Codable, Equatable, Identifiable, Sendable {
+    public enum Notify: String, Codable, Sendable {
+        /// Only when the tab is not what the user is looking at.
+        case whenAway
+        case always
+    }
+
+    public var id: UUID
+    public var name: String
+    /// ICU regular expression, matched against a line without its escape sequences.
+    public var pattern: String
+    public var ignoreCase: Bool
+    /// Also matched on a line that has not ended (a prompt such as `Password:`).
+    public var instant: Bool
+    public var enabled: Bool
+    /// Highlight: colours for the matched text (either, both, or neither).
+    public var foreground: TriggerColor?
+    public var background: TriggerColor?
+    public var notify: Notify?
+    public var markTab: Bool
+    public var bell: Bool
+
+    public init(id: UUID = UUID(), name: String = "", pattern: String = "", ignoreCase: Bool = false, instant: Bool = false,
+                enabled: Bool = true, foreground: TriggerColor? = nil, background: TriggerColor? = nil, notify: Notify? = nil,
+                markTab: Bool = false, bell: Bool = false) {
+        self.id = id; self.name = name; self.pattern = pattern; self.ignoreCase = ignoreCase; self.instant = instant
+        self.enabled = enabled; self.foreground = foreground; self.background = background; self.notify = notify
+        self.markTab = markTab; self.bell = bell
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, pattern, ignoreCase, instant, enabled, foreground, background, notify, markTab, bell
+    }
+
+    /// Missing fields take their defaults: a list saved by an older version still loads.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        pattern = try c.decodeIfPresent(String.self, forKey: .pattern) ?? ""
+        ignoreCase = try c.decodeIfPresent(Bool.self, forKey: .ignoreCase) ?? false
+        instant = try c.decodeIfPresent(Bool.self, forKey: .instant) ?? false
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        foreground = try? c.decodeIfPresent(TriggerColor.self, forKey: .foreground)
+        background = try? c.decodeIfPresent(TriggerColor.self, forKey: .background)
+        notify = try? c.decodeIfPresent(Notify.self, forKey: .notify)
+        markTab = try c.decodeIfPresent(Bool.self, forKey: .markTab) ?? false
+        bell = try c.decodeIfPresent(Bool.self, forKey: .bell) ?? false
+    }
+
+    /// Most rules a list holds.
+    public static let limit = 50
+
+    /// Colours the matched text.
+    public var highlights: Bool { foreground != nil || background != nil }
+    /// Does something beyond colouring: needs whole lines matched off the reader thread.
+    public var acts: Bool { notify != nil || markTab || bell }
+
+    public func regex() throws -> NSRegularExpression {
+        try NSRegularExpression(pattern: pattern, options: ignoreCase ? [.caseInsensitive] : [])
+    }
+
+    /// Why the pattern cannot be used, or nil.
+    public var patternProblem: String? {
+        if pattern.isEmpty { return "empty" }
+        do { _ = try regex(); return nil } catch { return (error as NSError).localizedDescription }
+    }
+
+    /// The range `pattern` matches in `line` (the form's 试一行).
+    public func firstMatch(in line: String) -> Range<String.Index>? {
+        guard let re = try? regex(),
+              let m = re.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else { return nil }
+        return Range(m.range, in: line)
+    }
+
+    /// Shipped switched off, to turn on or to copy from (§17.2). Names are set by the app, in
+    /// the interface's language.
+    public static func examples(names: (errors: String, password: String, build: String)) -> [Trigger] {
+        [
+            Trigger(name: names.errors, pattern: #"\b(error|fatal|panic)\b"#, ignoreCase: true, enabled: false, markTab: true),
+            Trigger(name: names.password, pattern: #"\[sudo\] password for|[Pp]assword:"#, instant: true, enabled: false, notify: .whenAway),
+            Trigger(name: names.build, pattern: #"build (succeeded|failed)"#, ignoreCase: true, enabled: false, notify: .whenAway),
+        ]
+    }
+}
+
+/// A trigger matched a line: what is to happen (the highlight is done in the output stream).
+public struct TriggerFiring: Equatable, Sendable {
+    public var trigger: UUID
+    public var name: String
+    public var line: String
+    /// Nil when the rule has no notification, or it is within its quiet time.
+    public var notify: Trigger.Notify?
+    public var markTab: Bool
+    public var bell: Bool
+    /// Matches since the last notification or bell that were kept quiet ("另有 N 次").
+    public var alsoMatched: Int
+}
+
+/// Matches the lines of one terminal against the rules that act (§17.3). Not thread-safe: one
+/// per terminal, used from its `TriggerRunner`'s queue.
+public final class TriggerMatcher {
+    /// A rule's notifications and bells: one per this many seconds.
+    public static let quiet: TimeInterval = 10
+    /// A rule that takes longer than this on one line is switched off for this terminal.
+    public static let slow: TimeInterval = 0.1
+    /// Longest text of a line shown in a notification or the log.
+    public static let shownLength = 200
+
+    private struct Rule {
+        let trigger: Trigger
+        let regex: NSRegularExpression
+        var lastAlert: Date?
+        var kept = 0
+        /// Fired on this line while it was unfinished: not again when it ends.
+        var firedOnPartial = false
+        var disabled = false
+    }
+    private var rules: [Rule]
+    /// Rules switched off here for being slow, to report once.
+    public private(set) var slowRules: [Trigger] = []
+    private let clock: () -> Date
+
+    public init(triggers: [Trigger], clock: @escaping () -> Date = Date.init) {
+        self.clock = clock
+        rules = triggers.filter { $0.enabled && $0.acts }.compactMap { t in (try? t.regex()).map { Rule(trigger: t, regex: $0) } }
+    }
+
+    /// Whether any rule is matched on unfinished lines.
+    public var wantsPartial: Bool { rules.contains { $0.trigger.instant && !$0.disabled } }
+    public var isEmpty: Bool { rules.allSatisfy(\.disabled) }
+
+    /// A line ended.
+    public func line(_ text: String) -> [TriggerFiring] {
+        let out = match(text, partial: false)
+        for i in rules.indices { rules[i].firedOnPartial = false }
+        return out
+    }
+
+    /// The output paused on an unfinished line.
+    public func partial(_ text: String) -> [TriggerFiring] { match(text, partial: true) }
+
+    private func match(_ text: String, partial: Bool) -> [TriggerFiring] {
+        guard !text.isEmpty else { return [] }
+        var out: [TriggerFiring] = []
+        let range = NSRange(text.startIndex..., in: text)
+        for i in rules.indices where !rules[i].disabled {
+            if partial ? (!rules[i].trigger.instant || rules[i].firedOnPartial) : rules[i].firedOnPartial { continue }
+            let start = clock()
+            let hit = rules[i].regex.firstMatch(in: text, range: range) != nil
+            if clock().timeIntervalSince(start) > Self.slow {
+                rules[i].disabled = true
+                slowRules.append(rules[i].trigger)
+                continue
+            }
+            guard hit else { continue }
+            if partial { rules[i].firedOnPartial = true }
+            let t = rules[i].trigger
+            var firing = TriggerFiring(trigger: t.id, name: t.name, line: String(text.prefix(Self.shownLength)), notify: nil,
+                                       markTab: t.markTab, bell: false, alsoMatched: 0)
+            if t.notify != nil || t.bell {
+                let now = clock()
+                if let last = rules[i].lastAlert, now.timeIntervalSince(last) < Self.quiet {
+                    rules[i].kept += 1
+                } else {
+                    firing.notify = t.notify
+                    firing.bell = t.bell
+                    firing.alsoMatched = rules[i].kept
+                    rules[i].kept = 0
+                    rules[i].lastAlert = now
+                }
+            }
+            out.append(firing)
+        }
+        return out
+    }
+}
+
+/// Takes one terminal's lines from its reader thread and matches them elsewhere (§17.3): the
+/// terminal is never slowed by matching, and a flood beyond the backlog is dropped and counted.
+public final class TriggerRunner: @unchecked Sendable {
+    /// Lines that may wait; more are dropped.
+    public static let backlog = 20_000
+    /// How long the output has to pause before an unfinished line is matched.
+    public static let partialDelay: TimeInterval = 0.15
+
+    private let lock = NSLock()
+    private let queue: DispatchQueue
+    private var matcher: TriggerMatcher
+    private var waiting = 0
+    private var droppedCount = 0
+    private var sequence = 0
+    private var active: Bool
+    private var partialWanted: Bool
+    private let onFiring: @Sendable ([TriggerFiring]) -> Void
+    private let onSlow: @Sendable (Trigger) -> Void
+    private let partialDelay: TimeInterval
+    private let limit: Int
+
+    /// `onFiring` and `onSlow` are called on the runner's own queue.
+    public init(triggers: [Trigger], partialDelay: TimeInterval = TriggerRunner.partialDelay, backlog: Int = TriggerRunner.backlog,
+                onFiring: @escaping @Sendable ([TriggerFiring]) -> Void, onSlow: @escaping @Sendable (Trigger) -> Void = { _ in }) {
+        queue = DispatchQueue(label: "dev.carterm.triggers", qos: .utility)
+        matcher = TriggerMatcher(triggers: triggers)
+        active = !matcher.isEmpty
+        partialWanted = matcher.wantsPartial
+        self.partialDelay = partialDelay
+        self.limit = backlog
+        self.onFiring = onFiring
+        self.onSlow = onSlow
+    }
+
+    /// The rules changed.
+    public func update(_ triggers: [Trigger]) {
+        queue.async { [self] in
+            let m = TriggerMatcher(triggers: triggers)
+            lock.withLock { matcher = m; active = !m.isEmpty; partialWanted = m.wantsPartial }
+        }
+    }
+
+    /// Lines dropped because too many were waiting.
+    public var dropped: Int { lock.withLock { droppedCount } }
+
+    /// A line of output: `complete` when it ended, false for what stands unfinished at the end
+    /// of a read. Any thread; returns at once.
+    public func submit(_ text: String, complete: Bool) {
+        let seq: Int? = lock.withLock {
+            guard active else { return nil }
+            sequence += 1
+            if complete {
+                guard waiting < limit else { droppedCount += 1; return nil }
+                waiting += 1
+            } else if !partialWanted {
+                return nil
+            }
+            return sequence
+        }
+        guard let seq else { return }
+        if complete {
+            queue.async { [self] in
+                let m = lock.withLock { waiting -= 1; return matcher }
+                report(m.line(text), m)
+            }
+        } else {
+            // Only if nothing more arrived meanwhile: the line really is standing there.
+            queue.asyncAfter(deadline: .now() + partialDelay) { [self] in
+                let m: TriggerMatcher? = lock.withLock { sequence == seq ? matcher : nil }
+                if let m { report(m.partial(text), m) }
+            }
+        }
+    }
+
+    private func report(_ firings: [TriggerFiring], _ m: TriggerMatcher) {
+        if !firings.isEmpty { onFiring(firings) }
+        if let last = m.slowRules.last, lock.withLock({ reported.insert(last.id).inserted }) {
+            onSlow(last)
+            lock.withLock { active = !m.isEmpty; partialWanted = m.wantsPartial }
+        }
+    }
+    private var reported: Set<UUID> = []
+
+    /// Waits until everything submitted so far has been matched (tests).
+    public func drain() { queue.sync {} }
+}

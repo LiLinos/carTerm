@@ -40,6 +40,48 @@ public enum HighlightSettings {
     public static var fullScreen: Bool { lock.withLock { inFullScreen } }
 }
 
+/// A user's highlight (triggers, technical-design.md §17.3): colours for what `regex` matches.
+public struct UserHighlight: @unchecked Sendable {
+    public let id: UUID
+    public let regex: NSRegularExpression
+    public let foreground: HighlightPalette.RGB?
+    public let background: HighlightPalette.RGB?
+    public init(id: UUID, regex: NSRegularExpression, foreground: HighlightPalette.RGB?, background: HighlightPalette.RGB?) {
+        self.id = id; self.regex = regex; self.foreground = foreground; self.background = background
+    }
+}
+
+/// What triggers ask of every terminal's output stream, read by the reader threads (§17.3).
+public enum TriggerTap {
+    /// A highlight that takes longer than this on one run of text is dropped.
+    public static let slow: TimeInterval = 0.02
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var highlights: [UserHighlight] = []
+    nonisolated(unsafe) private static var lines = false
+    nonisolated(unsafe) private static var partial = false
+    nonisolated(unsafe) private static var slowHandler: (@Sendable (UUID) -> Void)?
+
+    /// `lines`: some rule acts on whole lines; `partial`: some rule also on unfinished ones.
+    public static func set(highlights h: [UserHighlight], lines l: Bool, partial p: Bool) {
+        lock.withLock { highlights = h; lines = l; partial = p }
+    }
+
+    /// Called (on a reader thread) when a highlight was dropped for being slow.
+    public static func onSlowHighlight(_ f: (@Sendable (UUID) -> Void)?) { lock.withLock { slowHandler = f } }
+
+    static var current: (highlights: [UserHighlight], lines: Bool, partial: Bool) { lock.withLock { (highlights, lines, partial) } }
+
+    static func dropSlow(_ id: UUID) {
+        let f: (@Sendable (UUID) -> Void)? = lock.withLock {
+            guard highlights.contains(where: { $0.id == id }) else { return nil }
+            highlights.removeAll { $0.id == id }
+            return slowHandler
+        }
+        f?(id)
+    }
+}
+
 /// Colours plain program output the way WindTerm does (technical-design.md §4.8). Fed every
 /// chunk a terminal's child writes; returns the chunk with colour sequences added around
 /// matches, or nil when nothing changed. Only text in the default foreground colour on the
@@ -54,7 +96,16 @@ public final class OutputHighlighter: @unchecked Sendable {
     private var csiParams: [UInt8] = []
     /// A program set a foreground colour (or reverse video): leave its text alone.
     private var fgSet = false
+    /// A program set a background colour: a user highlight would not know what to restore.
+    private var bgSet = false
     private var inverse = false
+    /// The current line's text without escape sequences, for triggers (§17.3).
+    private var line: [UInt8] = []
+    /// A carriage return came: text after it (not a line feed) overwrites the line.
+    private var pendingCR = false
+    private var sink: (@Sendable (_ text: String, _ complete: Bool) -> Void)?
+    /// Longest line kept for matching; the rest is cut off.
+    public static let maxLine = 4096
     private var altScreen = false {
         didSet { if altScreen != oldValue { flagLock.withLock { altFlag = altScreen } } }
     }
@@ -64,11 +115,23 @@ public final class OutputHighlighter: @unchecked Sendable {
     /// For other threads (the timestamp column, §4.9).
     public var isAlternateScreen: Bool { flagLock.withLock { altFlag } }
 
+    /// Where the lines of plain output go (triggers): called on the reader thread with each
+    /// line as it ends, and with what stands unfinished at the end of a read.
+    public var onLine: (@Sendable (_ text: String, _ complete: Bool) -> Void)? {
+        get { flagLock.withLock { sink } }
+        set { flagLock.withLock { sink = newValue } }
+    }
+
     public init() {}
 
+    /// `triggers`: what triggers ask for (tests pass their own; the app's is process-wide).
     public func process(_ input: UnsafeRawBufferPointer, palette: HighlightPalette?,
-                        fullScreen: Bool = HighlightSettings.fullScreen) -> Data? {
+                        fullScreen: Bool = HighlightSettings.fullScreen,
+                        triggers: (highlights: [UserHighlight], lines: Bool, partial: Bool)? = nil) -> Data? {
         let colour = palette != nil && input.count <= Self.maxChunk
+        let tap = triggers ?? TriggerTap.current
+        let user = input.count <= Self.maxChunk ? tap.highlights : []
+        let lineSink = tap.lines ? onLine : nil
         var out = Data()
         var changed = false
         var runStart = -1
@@ -78,11 +141,38 @@ public final class OutputHighlighter: @unchecked Sendable {
             guard runStart >= 0 else { return }
             let run = UnsafeRawBufferPointer(rebasing: input[runStart..<end])
             runStart = -1
-            if colour, !fgSet, !inverse, !altScreen || fullScreen, let palette, let coloured = Self.colour(run, palette) {
+            // Triggers see output, not a full-screen program's redraws.
+            if lineSink != nil, !altScreen {
+                if pendingCR { line.removeAll(keepingCapacity: true); pendingCR = false }
+                let room = Self.maxLine - line.count
+                if room > 0 { line.append(contentsOf: run.prefix(room)) }
+            }
+            let builtIn = colour && !fgSet && !inverse && (!altScreen || fullScreen) ? palette : nil
+            if !user.isEmpty, !fgSet, !bgSet, !inverse, !altScreen, run.count <= Self.maxLine,
+               let coloured = Self.colour(run, user: user, builtIn: builtIn) {
+                out.append(coloured)
+                changed = true
+            } else if let builtIn, let coloured = Self.colour(run, builtIn) {
                 out.append(coloured)
                 changed = true
             } else {
                 out.append(contentsOf: run)
+            }
+        }
+        func control(_ b: UInt8) {
+            guard lineSink != nil, !altScreen else { return }
+            switch b {
+            case 0x0A:
+                if let text = String(validating: line, as: UTF8.self), !text.isEmpty { lineSink?(text, true) }
+                line.removeAll(keepingCapacity: true)
+                pendingCR = false
+            case 0x0D:
+                pendingCR = true
+            case 0x08:
+                // Backspace: the last character goes (continuation bytes with it).
+                while let last = line.popLast(), last & 0xC0 == 0x80 {}
+            default:
+                break
             }
         }
 
@@ -93,7 +183,7 @@ public final class OutputHighlighter: @unchecked Sendable {
                 if b == 0x1B {
                     flushRun(i); state = .esc; out.append(b)
                 } else if (b < 0x20 && b != 0x09) || b == 0x7F {
-                    flushRun(i); out.append(b)
+                    flushRun(i); out.append(b); control(b)
                 } else if runStart < 0 {
                     runStart = i
                 }
@@ -133,6 +223,10 @@ public final class OutputHighlighter: @unchecked Sendable {
             }
         }
         flushRun(input.count)
+        // What stands unfinished (a prompt): matched if the output pauses here.
+        if tap.partial, let lineSink, !altScreen, !pendingCR, !line.isEmpty, let text = String(validating: line, as: UTF8.self) {
+            lineSink(text, false)
+        }
         return changed ? out : nil
     }
 
@@ -145,6 +239,8 @@ public final class OutputHighlighter: @unchecked Sendable {
             let modes = text.dropFirst().split(separator: ";")
             if modes.contains(where: { $0 == "1049" || $0 == "1047" || $0 == "47" }) {
                 altScreen = final == UInt8(ascii: "h")
+                line.removeAll(keepingCapacity: true)
+                pendingCR = false
             }
         }
     }
@@ -157,11 +253,13 @@ public final class OutputHighlighter: @unchecked Sendable {
             let p = params[i]
             let head = Int(p.split(separator: ":").first ?? "") ?? 0
             switch head {
-            case 0: fgSet = false; inverse = false
+            case 0: fgSet = false; bgSet = false; inverse = false
             case 7: inverse = true
             case 27: inverse = false
             case 30...37, 90...97: fgSet = true
             case 39: fgSet = false
+            case 40...47, 100...107: bgSet = true
+            case 49: bgSet = false
             case 38:
                 fgSet = true
                 if !p.contains(":") {
@@ -170,6 +268,7 @@ public final class OutputHighlighter: @unchecked Sendable {
                     i += mode == 5 ? 2 : mode == 2 ? 4 : 0
                 }
             case 48, 58:
+                if head == 48 { bgSet = true }
                 if !p.contains(":") {
                     let mode = i + 1 < params.count ? Int(params[i + 1]) : nil
                     i += mode == 5 ? 2 : mode == 2 ? 4 : 0
@@ -226,9 +325,54 @@ public final class OutputHighlighter: @unchecked Sendable {
     private static func rgb(_ c: HighlightPalette.RGB) -> String { "\u{1B}[38;2;\(c.r);\(c.g);\(c.b)m" }
     private static let reset = "\u{1B}[39m"
 
+    private static func sgr(_ code: Int, _ c: HighlightPalette.RGB) -> String { "\u{1B}[\(code);2;\(c.r);\(c.g);\(c.b)m" }
+
+    /// The run with the user's highlights (and the built-in colours around and, under a
+    /// background-only highlight, inside them), or nil if no user rule matched. Rules claim
+    /// text in list order; a later rule gets what is left (§17.3).
+    static func colour(_ run: UnsafeRawBufferPointer, user: [UserHighlight], builtIn: HighlightPalette?) -> Data? {
+        guard let text = String(validating: run, as: UTF8.self) else { return nil }
+        let ns = text as NSString
+        let all = NSRange(location: 0, length: ns.length)
+        var claimed: [(range: NSRange, rule: UserHighlight)] = []
+        for h in user {
+            let start = DispatchTime.now().uptimeNanoseconds
+            let found = h.regex.matches(in: text, range: all)
+            if Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9 > TriggerTap.slow { TriggerTap.dropSlow(h.id); continue }
+            for m in found where m.range.length > 0 && !claimed.contains(where: { NSIntersectionRange($0.range, m.range).length > 0 }) {
+                claimed.append((m.range, h))
+            }
+        }
+        guard !claimed.isEmpty else { return nil }
+        claimed.sort { $0.range.location < $1.range.location }
+        func plain(_ r: NSRange) -> String {
+            let s = ns.substring(with: r)
+            return builtIn.flatMap { colour(text: s, $0) } ?? s
+        }
+        var out = ""
+        var pos = 0
+        for (r, h) in claimed {
+            out += plain(NSRange(location: pos, length: r.location - pos))
+            if let f = h.foreground { out += sgr(38, f) }
+            if let b = h.background { out += sgr(48, b) }
+            // Its own text colour replaces the built-in one; a background alone goes under it.
+            out += h.foreground == nil ? plain(r) : ns.substring(with: r)
+            if h.foreground != nil { out += reset }
+            if h.background != nil { out += "\u{1B}[49m" }
+            pos = r.location + r.length
+        }
+        out += plain(NSRange(location: pos, length: ns.length - pos))
+        return Data(out.utf8)
+    }
+
     /// The run with colours added, or nil if no rule matched (or it is not UTF-8).
     static func colour(_ run: UnsafeRawBufferPointer, _ p: HighlightPalette) -> Data? {
         guard let text = String(validating: run, as: UTF8.self) else { return nil }
+        return colour(text: text, p).map { Data($0.utf8) }
+    }
+
+    /// `text` with colour sequences around what the built-in rules match, or nil for none.
+    static func colour(text: String, _ p: HighlightPalette) -> String? {
         let ns = text as NSString
         let all = NSRange(location: 0, length: ns.length)
         // Directory and link names in `ls -l` output (WindTerm shows them in blue).
@@ -271,6 +415,6 @@ public final class OutputHighlighter: @unchecked Sendable {
             pos = r.location + r.length
         }
         out += ns.substring(from: pos)
-        return Data(out.utf8)
+        return out
     }
 }

@@ -128,4 +128,107 @@ import Testing
             #expect(TerminalConfigTests.contrast(c.hex, "#ffffff") >= 4.5, "light \(c.hex)")
         }
     }
+
+    // MARK: Triggers (technical-design.md §17.3)
+
+    typealias Tap = (highlights: [UserHighlight], lines: Bool, partial: Bool)
+    func rule(_ pattern: String, fg: UInt32? = nil, bg: UInt32? = nil) -> UserHighlight {
+        UserHighlight(id: UUID(), regex: try! NSRegularExpression(pattern: pattern),
+                      foreground: fg.map(HighlightPalette.RGB.init), background: bg.map(HighlightPalette.RGB.init))
+    }
+    func run(_ h: OutputHighlighter, _ s: String, tap: Tap, palette: HighlightPalette? = .dark) -> String {
+        let d = Data(s.utf8)
+        return d.withUnsafeBytes { h.process($0, palette: palette, triggers: tap).map { String(decoding: $0, as: UTF8.self) } ?? s }
+    }
+    let fgOn = "\u{1B}[38;2;1;2;3m", bgOn = "\u{1B}[48;2;4;5;6m", fgOff = "\u{1B}[39m", bgOff = "\u{1B}[49m"
+
+    @Test func aUserHighlightOverridesTheBuiltInColours() {
+        let p = HighlightPalette.dark
+        let tap: Tap = ([rule("disk .* failed", fg: 0x010203)], false, false)
+        // "failed" alone is red by the built-in rules; inside the user's match it is the user's.
+        #expect(run(OutputHighlighter(), "disk sda failed now\n", tap: tap) == "\(fgOn)disk sda failed\(fgOff) now\n")
+        // Outside the match the built-in rules go on.
+        #expect(run(OutputHighlighter(), "error: disk sda failed\n", tap: tap) == "\(c(p.error, "error")): \(fgOn)disk sda failed\(fgOff)\n")
+        // With the built-in colouring switched off, the user's still applies.
+        #expect(run(OutputHighlighter(), "error: disk sda failed\n", tap: tap, palette: nil) == "error: \(fgOn)disk sda failed\(fgOff)\n")
+        #expect(run(OutputHighlighter(), "nothing to see\n", tap: tap, palette: nil) == "nothing to see\n")
+    }
+
+    @Test func aBackgroundAloneKeepsTheBuiltInTextColours() {
+        let p = HighlightPalette.dark
+        let tap: Tap = ([rule("job \\d+ failed", bg: 0x040506)], false, false)
+        #expect(run(OutputHighlighter(), "job 42 failed\n", tap: tap)
+            == "\(bgOn)job \(c(p.number, "42")) \(c(p.error, "failed"))\(bgOff)\n")
+        let both: Tap = ([rule("job \\d+", fg: 0x010203, bg: 0x040506)], false, false)
+        #expect(run(OutputHighlighter(), "job 42\n", tap: both, palette: nil) == "\(fgOn)\(bgOn)job 42\(fgOff)\(bgOff)\n")
+    }
+
+    @Test func earlierUserRulesClaimTheirTextFirst() {
+        let tap: Tap = ([rule("abc", fg: 0x010203), rule("bcd|xyz", bg: 0x040506)], false, false)
+        // "bcd" overlaps the first rule's "abc": the second rule only gets "xyz".
+        #expect(run(OutputHighlighter(), "abcd xyz\n", tap: tap, palette: nil) == "\(fgOn)abc\(fgOff)d \(bgOn)xyz\(bgOff)\n")
+    }
+
+    @Test func userHighlightsLeaveProgramColoursAndFullScreenAlone() {
+        let tap: Tap = ([rule("failed", fg: 0x010203)], false, false)
+        // The program set a foreground, or a background: its text is not touched.
+        #expect(run(OutputHighlighter(), "\u{1B}[32mfailed\u{1B}[0m failed\n", tap: tap, palette: nil)
+            == "\u{1B}[32mfailed\u{1B}[0m \(fgOn)failed\(fgOff)\n")
+        #expect(run(OutputHighlighter(), "\u{1B}[44mfailed\u{1B}[49m failed\n", tap: tap, palette: nil)
+            == "\u{1B}[44mfailed\u{1B}[49m \(fgOn)failed\(fgOff)\n")
+        // A full-screen program's screen is not output.
+        let h = OutputHighlighter()
+        #expect(run(h, "\u{1B}[?1049hfailed", tap: tap, palette: nil) == "\u{1B}[?1049hfailed")
+        #expect(run(h, "\u{1B}[?1049lfailed", tap: tap, palette: nil) == "\u{1B}[?1049l\(fgOn)failed\(fgOff)")
+        // Bulk output passes through.
+        let big = String(repeating: "failed ", count: 3000)
+        #expect(run(OutputHighlighter(), big, tap: tap, palette: nil) == big)
+    }
+
+    /// Lines as the triggers get them.
+    final class Lines: @unchecked Sendable {
+        private let lock = NSLock()
+        private var got: [String] = []
+        func add(_ text: String, _ complete: Bool) { lock.withLock { got.append((complete ? "" : "…") + text) } }
+        var all: [String] { lock.withLock { got } }
+    }
+    func lines(_ chunks: [String], partial: Bool = false) -> [String] {
+        let h = OutputHighlighter(), sink = Lines()
+        h.onLine = sink.add
+        for s in chunks { _ = run(h, s, tap: ([], true, partial), palette: nil) }
+        return sink.all
+    }
+
+    @Test func linesAreAssembledWithoutEscapeSequences() {
+        #expect(lines(["one\ntwo\r\nthree"]) == ["one", "two"])
+        // Split across reads, with colours in between, and a UTF-8 character cut in two.
+        #expect(lines(["build \u{1B}[31mfai", "led\u{1B}[0m in 3s\n"]) == ["build failed in 3s"])
+        let cut = Array("好的\n".utf8)
+        let h = OutputHighlighter(), sink = Lines()
+        h.onLine = sink.add
+        for part in [Data(cut[0..<2]), Data(cut[2...])] { part.withUnsafeBytes { _ = h.process($0, palette: nil, triggers: ([], true, false)) } }
+        #expect(sink.all == ["好的"])
+        // A carriage return without a line feed: the line is written over (a progress bar).
+        #expect(lines(["10%\r50%\r100% done\n"]) == ["100% done"])
+        // Backspace removes what was typed.
+        #expect(lines(["lss\u{08} -l\n"]) == ["ls -l"])
+        // Empty lines are not reported; a long line is cut.
+        #expect(lines(["\n\n"]).isEmpty)
+        #expect(lines([String(repeating: "x", count: 5000) + "\n"]).first?.utf8.count == OutputHighlighter.maxLine)
+        // Nothing from a full-screen program.
+        #expect(lines(["\u{1B}[?1049hstatus line\nmore\n\u{1B}[?1049lback\n"]) == ["back"])
+    }
+
+    @Test func anUnfinishedLineIsOfferedWhenAskedFor() {
+        #expect(lines(["Password:"]).isEmpty)
+        #expect(lines(["Password:"], partial: true) == ["…Password:"])
+        #expect(lines(["a\nPass", "word:"], partial: true) == ["a", "…Pass", "…Password:"])
+        // After a bare carriage return nothing stands there yet.
+        #expect(lines(["50%\r"], partial: true) == ["…50%"] || lines(["50%\r"], partial: true).isEmpty)
+        // Without a sink asked for, lines are not built at all.
+        let h = OutputHighlighter(), sink = Lines()
+        h.onLine = sink.add
+        _ = run(h, "one\n", tap: ([], false, false), palette: nil)
+        #expect(sink.all.isEmpty)
+    }
 }
