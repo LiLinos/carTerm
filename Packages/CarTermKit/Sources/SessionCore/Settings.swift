@@ -45,6 +45,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var separateTransferConnection: Bool = false
     /// Transfers go through rsync when the server has it, else SFTP (§6.3 rsync).
     public var useRsync: Bool = true
+    /// The file tree marks what git says of each file (§19.3a).
+    public var gitMarks: Bool = true
     /// Open a local shell tab when a window opens (author: a terminal should work locally
     /// out of the box).
     public var openLocalOnLaunch: Bool = true
@@ -91,6 +93,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         longCommandSeconds = try c.decodeIfPresent(Int.self, forKey: .longCommandSeconds) ?? d.longCommandSeconds
         separateTransferConnection = try c.decodeIfPresent(Bool.self, forKey: .separateTransferConnection) ?? d.separateTransferConnection
         useRsync = try c.decodeIfPresent(Bool.self, forKey: .useRsync) ?? d.useRsync
+        gitMarks = try c.decodeIfPresent(Bool.self, forKey: .gitMarks) ?? d.gitMarks
         openLocalOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .openLocalOnLaunch) ?? d.openLocalOnLaunch
         pasteProtection = try c.decodeIfPresent(String.self, forKey: .pasteProtection) ?? d.pasteProtection
         showServerLoad = try c.decodeIfPresent(Bool.self, forKey: .showServerLoad) ?? d.showServerLoad

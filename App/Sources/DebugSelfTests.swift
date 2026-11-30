@@ -4772,4 +4772,129 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest git -selfTestRepo <dir> -selfTestGit /usr/bin/git -demo YES -demoHome <dir>
+    /// -selfTestIgnoreActive YES -selfTestControlDir <dir>` (§19): the files panel on a scratch
+    /// repository (made by the runner, with branches, a merge and every kind of change): the
+    /// tree's marks, the Git view, a diff and a commit in tabs, what git costs while nothing
+    /// changes, and how changes made outside are noticed. Captured from outside.
+    func selfTestGit() async {
+        func log(_ s: String) { appLog.info("SELFTEST git: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window, let repo = UserDefaults.standard.string(forKey: "selfTestRepo") else { log("needs -demo and -selfTestRepo"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func scene(_ name: String) async {
+            guard let dir = UserDefaults.standard.string(forKey: "selfTestControlDir") else { return }
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        /// git from outside the app, as someone in a terminal would run it.
+        func outside(_ args: String...) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            p.arguments = ["-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "commit.gpgsign=false", "-C", repo] + args
+            p.environment = ["HOME": NSTemporaryDirectory(), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+        }
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
+        let c = centerForTests
+        let a = c.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        let f = filesForTests
+        let git = f.git, pane = f.gitPaneForTests
+        f.setFollowForTests(false)
+        f.navigate(to: repo)
+        _ = await wait(8) { git.state == .ready && git.status != nil }
+        try? await Task.sleep(for: .milliseconds(600))
+        func mark(_ rel: String, dir: Bool = false) -> String { git.mark(forPanelPath: repo + "/" + rel, isDirectory: dir)?.letter ?? "-" }
+        log("in the repository: state \(git.state), branch \(git.status?.branch ?? "-"), button enabled=\(f.gitButtonEnabledForTests), title \(f.headerTitleForTests)")
+        log("marks: app.py=\(mark("app.py")) staged.txt=\(mark("staged.txt")) notes.txt=\(mark("notes.txt")) moved.txt=\(mark("moved.txt")) README.md=\(mark("README.md")) src(folder)=\(mark("src", dir: true)) scratch(folder)=\(mark("scratch", dir: true)) docs(folder)=\(mark("docs", dir: true))")
+        log("git commands so far (tree only): \(git.commandsRun); history loaded=\(git.commits.count)")
+        f.expandForTests(repo + "/src")
+        try? await Task.sleep(for: .seconds(1))
+        await scene("tree")
+
+        // Nothing changes: the regular check costs no git.
+        let idle = git.commandsRun
+        try? await Task.sleep(for: .seconds(7))
+        log("7 s with nothing changing: \(git.commandsRun - idle) more git commands")
+
+        // The Git view.
+        f.toggleGit(nil)
+        _ = await wait(8) { !git.commits.isEmpty }
+        try? await Task.sleep(for: .milliseconds(600))
+        log("git view: title \(f.headerTitleForTests), header “\(pane.headerForTests)”, changes \(pane.changeTextsForTests)")
+        log("history: \(zip(git.commits, git.rows).map { "\($0.1.lane):\($0.0.subject)\($0.0.refs.isEmpty ? "" : " \($0.0.refs)")" })")
+        await scene("git")
+
+        // A file's changes and a commit, each in a tab.
+        let tabs = c.sessions.count
+        if let i = pane.changeTextsForTests.firstIndex(of: "M app.py") { pane.clickForTests(change: i) }
+        _ = await wait(6) { c.sessions.count == tabs + 1 }
+        try? await Task.sleep(for: .seconds(2))
+        func screen(_ s: SessionViewController) -> [String] { (0..<40).compactMap { s.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty } }
+        if let d = c.active, d !== a {
+            log("diff tab: “\(d.tabTitle)”, shows \(screen(d).filter { $0.hasPrefix("+") || $0.hasPrefix("-") || $0.hasPrefix("@@") }.prefix(5))")
+            await scene("diff")
+            _ = d.typeInTerminal("q", pressReturn: false, focus: true)
+            _ = await wait(5) { c.sessions.count == tabs }
+            log("after q: tabs back to \(c.sessions.count == tabs)")
+            if c.sessions.count != tabs { c.closeTab(d.id, quietly: true) }
+        }
+        pane.clickForTests(commit: 0)
+        _ = await wait(6) { c.sessions.count == tabs + 1 }
+        try? await Task.sleep(for: .seconds(2))
+        if let d = c.active, d !== a {
+            log("commit tab: “\(d.tabTitle)”, first lines \(screen(d).prefix(3))")
+            _ = d.typeInTerminal("q", pressReturn: false, focus: true)
+            _ = await wait(5) { c.sessions.count == tabs }
+            if c.sessions.count != tabs { c.closeTab(d.id, quietly: true) }
+        }
+        c.select(a.id)
+
+        // Changes made outside are noticed by the regular check.
+        let before = (pane.changeTextsForTests, git.commits.count)
+        outside("add", "app.py")
+        let staged = await wait(6) { pane.changeTextsForTests.contains("M app.py") && pane.changeTextsForTests != before.0 }
+        log("git add outside: noticed=\(staged), changes now \(pane.changeTextsForTests.prefix(4))")
+        outside("commit", "-q", "-m", "Made outside")
+        let committed = await wait(6) { git.commits.first?.subject == "Made outside" }
+        log("git commit outside: noticed=\(committed), history \(before.1) -> \(git.commits.count), top “\(git.commits.first?.subject ?? "-")”")
+
+        // A folder inside the repository, and one outside it.
+        f.toggleGit(nil)
+        f.navigate(to: repo + "/src")
+        _ = await wait(5) { git.repo?.prefix == "src/" }
+        try? await Task.sleep(for: .milliseconds(800))
+        log("in src: prefix “\(git.repo?.prefix ?? "-")”, util.py=\(git.mark(forPanelPath: repo + "/src/util.py", isDirectory: false)?.letter ?? "-"), state \(git.state)")
+        f.navigate(to: (repo as NSString).deletingLastPathComponent)
+        _ = await wait(5) { git.state == .notARepository }
+        log("outside the repository: state \(git.state), button enabled=\(f.gitButtonEnabledForTests), marks none=\(git.marks == nil)")
+
+        // With the marks switched off, browsing runs no git.
+        var p = AppContext.shared.settings.preferences
+        p.gitMarks = false
+        AppContext.shared.updatePreferences(p)
+        let off = git.commandsRun
+        f.navigate(to: repo)
+        try? await Task.sleep(for: .seconds(3))
+        log("marks off, back in the repository: \(git.commandsRun - off) git commands, button still usable=\(f.gitButtonEnabledForTests), tree unmarked=\(git.mark(forPanelPath: repo + "/notes.txt", isDirectory: false) == nil)")
+        f.toggleGit(nil)
+        _ = await wait(6) { !git.commits.isEmpty }
+        log("git view opened with marks off: history \(git.commits.count), commands \(git.commandsRun - off)")
+        c.closeTab(a.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(400))
+        NSApp.terminate(nil)
+    }
+}
 #endif

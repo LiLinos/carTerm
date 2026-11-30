@@ -279,6 +279,12 @@ final class PanelHeader: SolidView {
     // zooms or minimises per the system setting.
     override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
+    /// The bar's title (the files panel shows "Git" while its Git view is up).
+    var title: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue; needsLayout = true }
+    }
+
     func setPriority(_ p: Int, for b: NSButton) { priority[ObjectIdentifier(b)] = p; needsLayout = true }
 
     /// The owner's own visibility for a button (overflow may still hide a wanted one).

@@ -551,6 +551,54 @@
         }
       }
     },
+    "Git 面板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git Pane"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git 面板"
+          }
+        }
+      }
+    },
+    "Git：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git："
+          }
+        }
+      }
+    },
+    "Git：分支、改动和提交历史" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git: branch, changes and history"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git：分支、改动和提交历史"
+          }
+        }
+      }
+    },
     "HTTP 代理" : {
       "localizations" : {
         "en" : {
@@ -675,6 +723,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "UTF-8 locale："
+          }
+        }
+      }
+    },
+    "[回车关闭]" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Return closes]"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[回车关闭]"
           }
         }
       }
@@ -1955,6 +2019,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从远程主机下载的文件放在这里"
+          }
+        }
+      }
+    },
+    "仓库较大，读取超时。点刷新重试。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The repository is large and reading it timed out. Click Refresh to try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仓库较大，读取超时。点刷新重试。"
           }
         }
       }
@@ -4431,6 +4511,22 @@
         }
       }
     },
+    "在文件列表里显示 git 状态" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show git status in the file list"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在文件列表里显示 git 状态"
+          }
+        }
+      }
+    },
     "在文件夹中搜索" : {
       "localizations" : {
         "en" : {
@@ -5163,6 +5259,22 @@
         }
       }
     },
+    "已暂存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staged"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂存"
+          }
+        }
+      }
+    },
     "已有名为“%@”的连接，请换一个名称。" : {
       "localizations" : {
         "en" : {
@@ -5767,6 +5879,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把 carTerm 添加到 Claude Code、Codex 等 agent"
+          }
+        }
+      }
+    },
+    "把远端分支也画出来" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draw remote branches too"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把远端分支也画出来"
           }
         }
       }
@@ -7227,6 +7355,22 @@
         }
       }
     },
+    "更早的提交…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier commits…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更早的提交…"
+          }
+        }
+      }
+    },
     "替换" : {
       "localizations" : {
         "en" : {
@@ -7635,6 +7779,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未安装"
+          }
+        }
+      }
+    },
+    "未暂存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not staged"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未暂存"
           }
         }
       }
@@ -9187,6 +9347,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目标端口："
+          }
+        }
+      }
+    },
+    "相对 %@：领先 %lld，落后 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Against %1$@: %2$lld ahead, %3$lld behind"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相对 %1$@：领先 %2$lld，落后 %3$lld"
           }
         }
       }
@@ -11059,6 +11235,22 @@
         }
       }
     },
+    "还有 %lld 个" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld more"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有 %lld 个"
+          }
+        }
+      }
+    },
     "还没有写正则，这条规则不生效。" : {
       "localizations" : {
         "en" : {
@@ -11107,6 +11299,22 @@
         }
       }
     },
+    "还没有提交" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No commits yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有提交"
+          }
+        }
+      }
+    },
     "还没有触发过。" : {
       "localizations" : {
         "en" : {
@@ -11119,6 +11327,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还没有触发过。"
+          }
+        }
+      }
+    },
+    "这台主机上没有 git" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This host has no git"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台主机上没有 git"
           }
         }
       }
@@ -11167,6 +11391,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这次不上传"
+          }
+        }
+      }
+    },
+    "这里不是 git 仓库" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not a git repository"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里不是 git 仓库"
           }
         }
       }
@@ -12063,6 +12303,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "青"
+          }
+        }
+      }
+    },
+    "面板显示的目录在 git 仓库里时，名字后面标出改动（M）、新增（A）、未跟踪（U）等。关掉后只有打开 Git 面板才运行 git。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the panel’s folder is in a git repository, names are marked as modified (M), added (A), untracked (U) and so on. Off: git runs only while the Git pane is open."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板显示的目录在 git 仓库里时，名字后面标出改动（M）、新增（A）、未跟踪（U）等。关掉后只有打开 Git 面板才运行 git。"
           }
         }
       }

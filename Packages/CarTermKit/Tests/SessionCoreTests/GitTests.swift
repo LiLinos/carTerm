@@ -176,7 +176,7 @@ import Testing
             let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
             try p.run(); let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return d
         }(), as: UTF8.self).split(separator: "\n").map(String.init)
-        #expect(located.count == 2 && located[0].hasSuffix("/repo with space") && located[1].hasSuffix("/repo with space/.git"))
+        #expect(located.count == 3 && located[0].hasSuffix("/repo with space") && located[1].hasSuffix("/repo with space/.git") && located[2] == "deep/er/")
     }
 
     func commit(_ hash: String, _ parents: String...) -> Git.Commit {

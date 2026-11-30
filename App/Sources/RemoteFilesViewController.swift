@@ -44,6 +44,16 @@ final class RemoteFilesViewController: NSViewController {
     var onEditFile: ((String) -> Void)?
     /// Opens a new terminal tab on this host, started in the directory (§6.4).
     var onOpenTerminal: ((String) -> Void)?
+    /// A command in a new tab on the panel's host, with this title (the Git view's diffs, §19.3).
+    var onRunInTab: ((_ command: String, _ title: String) -> Void)?
+
+    // MARK: Git (§19)
+
+    let git = GitWatcher()
+    private lazy var gitPane = GitPaneView(watcher: git)
+    private var gitButton: NSButton!
+    /// The Git view takes the tree's place.
+    private(set) var showingGit = false
     /// A recent directory chosen in 最近 (§6.4 收藏与最近); `newTab`: never reuse a tab.
     var onOpenRecent: ((RecentDirectory, _ newTab: Bool) -> Void)?
     /// 收藏 and 最近 under the tree.
@@ -171,7 +181,9 @@ final class RemoteFilesViewController: NSViewController {
         hiddenButton = PanelHeader.iconButton("eye", L("显示隐藏文件（⇧⌘.）"), target: self, action: #selector(toggleHiddenFiles(_:)))
         zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", L("最大化文件面板（⇧⌘↩）"), target: nil,
                                             action: #selector(MainWindowController.zoomFilesPanel(_:)))
+        gitButton = PanelHeader.iconButton("arrow.triangle.branch", L("Git：分支、改动和提交历史"), target: self, action: #selector(toggleGit(_:)))
         let header = PanelHeader(title: L("文件"), buttons: [
+            gitButton,
             backButton,
             forwardButton,
             followButton,
@@ -191,6 +203,8 @@ final class RemoteFilesViewController: NSViewController {
         // buttons: up, home, refresh, new folder, upload, download. Bookmarks are under the
         // tree (§6.4 收藏与最近).
         header.setPriority(2, for: sortButton)
+        // Never folded into "⋯": it is the way into (and out of) the Git view.
+        header.setPriority(10, for: gitButton)
         for (b, p) in [(zoomButton!, 9), (followButton!, 8), (backButton!, 7), (buttons[0], 7), (forwardButton!, 6), (buttons[2], 6), (buttons[1], 5),
                        (hiddenButton!, 4), (buttons[3], 2), (uploadButton!, 1), (downloadButton!, 1)] {
             header.setPriority(p, for: b)
@@ -319,6 +333,7 @@ final class RemoteFilesViewController: NSViewController {
             status.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16).yielding(),
         ])
         view = v
+        setUpGit()
         paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyPalette() }
         }
@@ -330,7 +345,7 @@ final class RemoteFilesViewController: NSViewController {
         apply(state: .idle)
         updateDownloadTooltip()
         prefsObserver = NotificationCenter.default.addObserver(forName: AppContext.preferencesDidChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateDownloadTooltip() }
+            MainActor.assumeIsolated { self?.updateDownloadTooltip(); self?.gitPreferenceChanged() }
         }
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchTick() }
@@ -338,7 +353,8 @@ final class RemoteFilesViewController: NSViewController {
         RunLoop.main.add(t, forMode: .common)
         watchTimer = t
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.watchTick() }
+            // Back from another app: files may have been edited there.
+            MainActor.assumeIsolated { self?.watchTick(); self?.gitIfShown { $0.workTreeMayHaveChanged() } }
         }
     }
 
@@ -665,6 +681,7 @@ final class RemoteFilesViewController: NSViewController {
         watching = true
         Task {
             defer { watching = false }
+            await git.tick()
             var changed = Set<String>()
             for d in dirs {
                 guard let m = try? await c.stat(d).mtime else { continue }
@@ -677,6 +694,8 @@ final class RemoteFilesViewController: NSViewController {
                 if n == nil || n?.attrs.size != a.size || n?.attrs.mtime != a.mtime { changed.insert(dir) }
             }
             guard currentDir == cur else { return }
+            // A folder changed, or an editor saved: what git says of the files may have too.
+            if !changed.isEmpty { git.workTreeMayHaveChanged() }
             let again = settle.subtracting(changed).intersection(shown)
             settle = changed
             for d in changed.union(again) {
@@ -848,7 +867,91 @@ final class RemoteFilesViewController: NSViewController {
     private func currentDirChanged() {
         places.home = backend?.home
         places.currentDir = currentDir
+        git.follow(backend, dir: currentDir)
     }
+
+    // MARK: Git (§19)
+
+    private func setUpGit() {
+        gitPane.translatesAutoresizingMaskIntoConstraints = false
+        gitPane.isHidden = true
+        view.addSubview(gitPane)
+        NSLayoutConstraint.activate([
+            // From under the path down to the bookmarks: the filter field and the tree's place.
+            gitPane.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 4),
+            gitPane.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            gitPane.trailingAnchor.constraint(equalTo: view.trailingAnchor).yielding(),
+            gitPane.bottomAnchor.constraint(equalTo: places.topAnchor),
+        ])
+        git.wantsMarks = AppContext.shared.settings.preferences.gitMarks
+        git.onChange = { [weak self] in self?.gitChanged() }
+        func viewer(_ command: String) -> String {
+            var c = command
+            #if DEBUG
+            // Self-tests: a plain pager and no configuration of the author's (their pager may
+            // be another program, and less keeps a history file in their home).
+            if UserDefaults.standard.string(forKey: "selfTestGit") != nil {
+                c = "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_PAGER=less LESSHISTFILE=- " + c
+            }
+            #endif
+            return Git.viewer(c, hint: L("[回车关闭]"))
+        }
+        gitPane.onShowDiff = { [weak self] root, change, staged in
+            let untracked = !staged && change.unstaged == .untracked
+            self?.onRunInTab?(viewer(Git.diffCommand(root: root, path: change.path, staged: staged, untracked: untracked)),
+                              "± " + (change.path as NSString).lastPathComponent)
+        }
+        gitPane.onShowCommit = { [weak self] root, commit in
+            self?.onRunInTab?(viewer(Git.showCommand(root: root, hash: commit.hash)), "◆ " + commit.short)
+        }
+        gitChanged()
+    }
+
+    /// What the watcher knows changed: the marks in the tree, the Git view, the button.
+    private func gitChanged() {
+        let p = Palette.current
+        gitButton.contentTintColor = showingGit ? p.accent : p.secondaryText
+        // Grey outside a repository — unless the tree's marks are off: then nothing has asked
+        // git yet, and the button is how to ask.
+        gitButton.isEnabled = showingGit || git.repo != nil || (!git.wantsMarks && currentDir != nil)
+        if showingGit { gitPane.update() }
+        if searchState == nil, outline.numberOfRows > 0, outline.tableColumns.first != nil {
+            outline.reloadData(forRowIndexes: IndexSet(integersIn: 0..<outline.numberOfRows), columnIndexes: [0])
+        }
+    }
+
+    private func gitIfShown(_ body: (GitWatcher) -> Void) {
+        guard isViewLoaded, !view.isHiddenOrHasHiddenAncestor else { return }
+        body(git)
+    }
+
+    private func gitPreferenceChanged() {
+        let on = AppContext.shared.settings.preferences.gitMarks
+        guard on != git.wantsMarks else { return }
+        git.wantsMarks = on
+        if on { git.reload() }
+        gitChanged()
+    }
+
+    /// 显示 ▸ Git 面板, and the header's branch button: the Git view in the tree's place.
+    @objc func toggleGit(_ sender: Any?) {
+        setShowingGit(!showingGit)
+    }
+
+    func setShowingGit(_ on: Bool) {
+        guard on != showingGit, isViewLoaded else { return }
+        if on, searchState != nil { leaveSearch() }
+        showingGit = on
+        header.title = on ? "Git" : L("文件")
+        gitPane.isHidden = !on
+        outline.enclosingScrollView?.isHidden = on
+        filterField.isHidden = on
+        if on { status.isHidden = true } else { status.isHidden = !(roots.isEmpty && currentDir != nil && statusText != nil) }
+        git.wantsHistory = on
+        if on { git.reload() }
+        gitChanged()
+    }
+    private var statusText: String? { status.stringValue.isEmpty ? nil : status.stringValue }
 
     /// representedObject: the directory; nil = the selected folder.
     @objc private func toggleBookmark(_ sender: NSMenuItem) {
@@ -924,6 +1027,7 @@ final class RemoteFilesViewController: NSViewController {
     /// Re-lists the current directory and the expanded folders in place: the tree keeps its
     /// shape (§6.4). With nothing listed yet, a full navigate says what is wrong.
     @objc private func refresh() {
+        git.reload()
         guard let d = currentDir else { return }
         guard !roots.isEmpty else { navigate(to: d); return }
         reload(dir: d, reportErrors: true)
@@ -1196,6 +1300,9 @@ final class RemoteFilesViewController: NSViewController {
     var searchBannerForTests: String? { searchState == nil ? nil : searchLabel.stringValue }
     var displayNamesForTests: [String] { roots.map { $0.display ?? $0.name } }
     func leaveSearchForTests() { leaveSearch() }
+    var gitPaneForTests: GitPaneView { gitPane }
+    var gitButtonEnabledForTests: Bool { gitButton.isEnabled }
+    var headerTitleForTests: String { header.title }
     func revealResultForTests() { revealResult() }
     func togglePreviewForTests() { togglePreview() }
     var previewForTests: (visible: Bool, items: [String]) { (previewVisible, previewURLs.map(\.lastPathComponent)) }
@@ -2194,6 +2301,16 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
             if FileKind.isHidden(n.name) { color = color.withAlphaComponent(0.6) }
             cell.textField?.textColor = color
             cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? L("（符号链接）") : "")"
+            // What git says of it (§19.3a): its name in that colour, a letter after it (a dot
+            // for a folder with changes inside). Middle truncation keeps the letter in sight.
+            if searchState == nil, let m = git.mark(forPanelPath: n.path, isDirectory: n.isDirectory) {
+                let c = GitColors.mark(m)
+                let s = NSMutableAttributedString(string: n.display ?? n.name, attributes: [.foregroundColor: c, .font: Fonts.ui])
+                s.append(NSAttributedString(string: "  " + (n.isDirectory ? "•" : m.letter), attributes: [
+                    .foregroundColor: c, .font: NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold),
+                ]))
+                cell.textField?.attributedStringValue = s
+            }
         case "size":
             if let c = n.computedSize {
                 cell.textField?.stringValue = Self.sizeFormatter.string(fromByteCount: Int64(c.bytes))

@@ -267,8 +267,20 @@ public enum Git {
             + args.map(SSHCommandLine.shellQuote)).joined(separator: " ")
     }
 
-    /// Where the repository holding `dir` is: its root and its git directory, one per line.
-    public static let locateArguments = ["rev-parse", "--show-toplevel", "--absolute-git-dir"]
+    /// The same as an argument list, for `sh -c '"$@"'` (no quoting needed).
+    public static func arguments(_ args: [String], in dir: String, git: String = "git") -> [String] {
+        ["env", "GIT_TERMINAL_PROMPT=0", git] + safe + ["-C", dir] + args
+    }
+
+    /// Runs its arguments (after the first, a number of seconds) and ends them if they take
+    /// longer: `sh -c WATCHDOG sh 5 git …`. Exit status 143 when it had to.
+    public static let watchdog = #"t=$1; shift; "$@" & p=$!; (sleep "$t"; kill "$p" 2>/dev/null) >/dev/null 2>&1 & w=$!; wait "$p"; s=$?; kill "$w" 2>/dev/null; exit "$s""#
+    public static let timedOut: Int32 = 143
+    public static let notFound: Int32 = 127
+
+    /// Where the repository holding `dir` is: its root, its git directory, and `dir` relative
+    /// to the root ("" or "a/b/"), one per line.
+    public static let locateArguments = ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix"]
     public static let statusArguments = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"]
 
     /// The history: HEAD, its upstream and the local branches; `remotes`: the remote ones too.
@@ -292,5 +304,14 @@ public enum Git {
 
     public static func showCommand(root: String, hash: String, git: String = "git") -> String {
         "\(git) -C \(SSHCommandLine.shellQuote(root)) show \(SSHCommandLine.shellQuote(hash))"
+    }
+
+    /// `command` for a tab of its own: git's pager stays up until q even for a short answer
+    /// (less without -F, unless the user set LESS themselves); should it end at once all the
+    /// same (another pager, or nothing to show), `hint` is printed and Return closes the tab.
+    public static func viewer(_ command: String, hint: String) -> String {
+        let script = #"s=$(date +%s); LESS="${LESS-R}" "# + command
+            + #"; if [ $(( $(date +%s) - s )) -lt 1 ]; then printf '\n\033[2m%s\033[0m' "# + SSHCommandLine.shellQuote(hint) + "; read -r _; fi"
+        return "/bin/sh -c " + SSHCommandLine.shellQuote(script)
     }
 }

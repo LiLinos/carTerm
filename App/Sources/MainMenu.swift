@@ -88,6 +88,7 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("显示/隐藏底部面板"), action: #selector(MainWindowController.toggleBottomDock(_:)), keyEquivalent: "b")
             .keyEquivalentModifierMask = [.command, .control]
+        view.addItem(withTitle: L("Git 面板"), action: #selector(MainWindowController.toggleGitPane(_:)), keyEquivalent: "")
         view.addItem(withTitle: L("显示/隐藏时间戳与行号"), action: #selector(MainWindowController.toggleLineGutter(_:)), keyEquivalent: "l")
             .keyEquivalentModifierMask = [.command, .control]
         let zoom = view.addItem(withTitle: L("最大化当前面板"), action: #selector(MainWindowController.toggleZoom(_:)), keyEquivalent: "\r")

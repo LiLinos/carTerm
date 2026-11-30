@@ -120,6 +120,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let previewLimit = NSTextField()
     private let separateTransfers = NSButton(checkboxWithTitle: L("传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）"), target: nil, action: nil)
     private let useRsync = NSButton(checkboxWithTitle: L("服务器有 rsync 时用 rsync 传输（只传有变化的部分）"), target: nil, action: nil)
+    private let gitMarks = NSButton(checkboxWithTitle: L("在文件列表里显示 git 状态"), target: nil, action: nil)
 
     private static let optionChoices: [(String, String)] = [
         ("false", L("关闭（Option 输入特殊字符）")), ("true", L("两侧 Option 都作 Alt")),
@@ -203,6 +204,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         outputHighlighting.toolTip = L("只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。")
         separateTransfers.toolTip = L("下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。")
         editorConveniences.toolTip = L("只在这次编辑中有效，不改服务器上的 vim、nano 配置。")
+        gitMarks.toolTip = L("面板显示的目录在 git 仓库里时，名字后面标出改动（M）、新增（A）、未跟踪（U）等。关掉后只有打开 Git 面板才运行 git。")
         useRsync.toolTip = L("没变的文件跳过，变了的只传差异，中断后接着传。服务器上没有 rsync 时自动改用 SFTP；容器总是用 SFTP。")
         for s in CommandWatch.thresholdChoices { notifyAfter.addItem(withTitle: s < 60 ? L("\(s) 秒") : L("\(s / 60) 分钟")) }
         notifyAfter.target = self; notifyAfter.action = #selector(changed)
@@ -212,7 +214,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         self.notifyRow = notifyRow
         restoreTabs.toolTip = L("每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。")
         openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
-        for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
+        for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
 
         // One page per kind of setting (technical-design.md §16.1), as macOS settings windows do.
         func page(_ title: String, _ symbol: String, _ rows: [[NSView]]) -> NSTabViewItem {
@@ -284,6 +286,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [label(L("打开：")), openRulesButton],
             [none, previewRow],
             [none, editorConveniences],
+            [label(L("Git：")), gitMarks],
             [label(L("传输：")), useRsync],
             [none, separateTransfers],
         ]))
@@ -360,6 +363,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         agentConfirm.selectItem(at: Self.agentConfirmChoices.firstIndex { $0.0 == p.agentConfirm } ?? 0)
         separateTransfers.state = p.separateTransferConnection ? .on : .off
         useRsync.state = p.useRsync ? .on : .off
+        gitMarks.state = p.gitMarks ? .on : .off
         previewLimit.integerValue = p.previewMaxMB
         updateDownloadRow()
     }
@@ -481,6 +485,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         p.agentConfirm = Self.agentConfirmChoices[max(0, agentConfirm.indexOfSelectedItem)].0
         p.separateTransferConnection = separateTransfers.state == .on
         p.useRsync = useRsync.state == .on
+        p.gitMarks = gitMarks.state == .on
         p.previewMaxMB = min(10_000, max(1, previewLimit.integerValue))
         AppContext.shared.updatePreferences(p)
     }

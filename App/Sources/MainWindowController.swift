@@ -162,6 +162,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let s = self?.center.active, s.typeInTerminal(cmd, pressReturn: run) else { NSSound.beep(); return }
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
+        // What the Git view shows of a file or a commit: git's own output, in a tab on the
+        // panel's host that closes with the pager (§19.3).
+        files.onRunInTab = { [weak self] command, title in
+            guard let self, let f = self.center.followed else { return }
+            self.center.openTab(f.target, remoteCommand: command, title: title)
+        }
         // A new tab on the panel's host, started in `dir` (§6.4).
         files.onOpenTerminal = { [weak self] dir in
             guard let self, let f = self.center.followed else { return }
@@ -892,6 +898,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func showHistory(_ sender: Any?) { center.showDock(.history) }
     @objc func showForwards(_ sender: Any?) { center.showDock(.forwards) }
     @objc func toggleHiddenFiles(_ sender: Any?) { files.toggleHiddenFiles(sender) }
+    /// 显示 ▸ Git 面板 (§19.3): the files panel comes up if it was hidden.
+    @objc func toggleGitPane(_ sender: Any?) {
+        if files.view.isHidden { toggleFilesPanel(nil); files.setShowingGit(true) } else { files.toggleGit(sender) }
+    }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
