@@ -1,0 +1,296 @@
+import Foundation
+import SSHControl
+
+/// What carTerm shows of a git repository (technical-design.md §19): parsed from git's own
+/// output, no git library.
+public enum Git {
+    /// How a path differs from HEAD, as the file tree marks it (§19.3a). Ordered by how much it
+    /// matters: a folder shows the gravest state among what it holds.
+    public enum Mark: Int, Comparable, Sendable {
+        case renamed = 1, untracked, added, modified, deleted, conflicted
+
+        public static func < (a: Mark, b: Mark) -> Bool { a.rawValue < b.rawValue }
+
+        /// The letter beside a file's name.
+        public var letter: String {
+            switch self {
+            case .renamed: "R"
+            case .untracked: "U"
+            case .added: "A"
+            case .modified: "M"
+            case .deleted: "D"
+            case .conflicted: "!"
+            }
+        }
+    }
+
+    public struct Change: Equatable, Sendable {
+        /// Relative to the repository's root.
+        public var path: String
+        /// For a rename: where it was.
+        public var from: String?
+        /// Its state in the index against HEAD; nil: nothing staged.
+        public var staged: Mark?
+        /// Its state in the work tree against the index; nil: nothing unstaged.
+        public var unstaged: Mark?
+
+        public var mark: Mark { max(staged ?? .renamed, unstaged ?? .renamed) }
+        public var isUntrackedDirectory: Bool { unstaged == .untracked && path.hasSuffix("/") }
+    }
+
+    public struct Status: Equatable, Sendable {
+        /// The branch's name; nil when HEAD is detached.
+        public var branch: String?
+        /// HEAD's commit (full hash); nil in a repository without commits.
+        public var head: String?
+        public var upstream: String?
+        public var ahead = 0
+        public var behind = 0
+        public var changes: [Change] = []
+
+        public init() {}
+
+        /// `git status --porcelain=v2 --branch -z`.
+        public init(porcelain data: Data) {
+            // NUL ends every record; a rename's record is followed by one more field, the old path.
+            let fields = data.split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) }
+            var i = 0
+            while i < fields.count {
+                let f = fields[i]
+                i += 1
+                if f.hasPrefix("# ") {
+                    let parts = f.dropFirst(2).split(separator: " ", maxSplits: 1).map(String.init)
+                    guard parts.count == 2 else { continue }
+                    switch parts[0] {
+                    case "branch.oid": head = parts[1] == "(initial)" ? nil : parts[1]
+                    case "branch.head": branch = parts[1] == "(detached)" ? nil : parts[1]
+                    case "branch.upstream": upstream = parts[1]
+                    case "branch.ab":
+                        for p in parts[1].split(separator: " ") {
+                            if p.hasPrefix("+") { ahead = Int(p.dropFirst()) ?? 0 }
+                            if p.hasPrefix("-") { behind = Int(p.dropFirst()) ?? 0 }
+                        }
+                    default: break
+                    }
+                } else if f.hasPrefix("1 ") {
+                    // 1 XY sub mH mI mW hH hI path
+                    let p = f.split(separator: " ", maxSplits: 8, omittingEmptySubsequences: false)
+                    guard p.count == 9 else { continue }
+                    changes.append(Change(path: String(p[8]), from: nil, staged: Self.mark(p[1].first), unstaged: Self.mark(p[1].last)))
+                } else if f.hasPrefix("2 ") {
+                    // 2 XY sub mH mI mW hH hI Xscore path, then the original path as its own field
+                    let p = f.split(separator: " ", maxSplits: 9, omittingEmptySubsequences: false)
+                    guard p.count == 10 else { continue }
+                    let from = i < fields.count ? fields[i] : nil
+                    i += 1
+                    let x = p[1].first, y = p[1].last
+                    changes.append(Change(path: String(p[9]), from: from, staged: x == "." ? nil : (x == "R" || x == "C" ? .renamed : Self.mark(x)),
+                                          unstaged: Self.mark(y)))
+                } else if f.hasPrefix("u ") {
+                    // u XY sub m1 m2 m3 mW h1 h2 h3 path
+                    let p = f.split(separator: " ", maxSplits: 10, omittingEmptySubsequences: false)
+                    guard p.count == 11 else { continue }
+                    changes.append(Change(path: String(p[10]), from: nil, staged: nil, unstaged: .conflicted))
+                } else if f.hasPrefix("? ") {
+                    changes.append(Change(path: String(f.dropFirst(2)), from: nil, staged: nil, unstaged: .untracked))
+                }
+            }
+        }
+
+        private static func mark(_ c: Character?) -> Mark? {
+            switch c {
+            case "M", "T": .modified
+            case "A": .added
+            case "D": .deleted
+            case "R", "C": .renamed
+            case "U": .conflicted
+            default: nil
+            }
+        }
+
+        /// The mark of every changed path and of every folder above one, by path relative to
+        /// the root (folders without a trailing slash). What lies inside an untracked folder is
+        /// found with `mark(for:)`.
+        public func marks() -> (files: [String: Mark], folders: [String: Mark], untrackedFolders: [String]) {
+            var files: [String: Mark] = [:], folders: [String: Mark] = [:], untracked: [String] = []
+            for c in changes {
+                var path = c.path
+                if c.isUntrackedDirectory {
+                    path.removeLast()
+                    untracked.append(path + "/")
+                    folders[path] = max(folders[path] ?? .renamed, .untracked)
+                } else {
+                    files[path] = c.mark
+                }
+                var dir = (path as NSString).deletingLastPathComponent
+                while !dir.isEmpty {
+                    folders[dir] = max(folders[dir] ?? .renamed, c.mark)
+                    dir = (dir as NSString).deletingLastPathComponent
+                }
+            }
+            return (files, folders, untracked)
+        }
+    }
+
+    /// The marks of one repository, looked up by path relative to its root.
+    public struct Marks: Sendable {
+        private let files: [String: Mark]
+        private let folders: [String: Mark]
+        private let untrackedFolders: [String]
+
+        public init(_ status: Status) {
+            (files, folders, untrackedFolders) = status.marks()
+        }
+
+        public var isEmpty: Bool { files.isEmpty && folders.isEmpty }
+
+        /// `folder`: the path is a directory. Nil: nothing to show for it.
+        public func mark(for path: String, folder: Bool) -> Mark? {
+            if let m = folder ? folders[path] : files[path] { return m }
+            return untrackedFolders.contains { path.hasPrefix($0) } ? .untracked : nil
+        }
+    }
+
+    public struct Commit: Equatable, Sendable {
+        public var hash: String
+        public var parents: [String]
+        /// Branch and tag names on it, as `git log %D` gives them (`HEAD -> main`, `tag: v1`).
+        public var refs: [String]
+        public var author: String
+        public var date: Date
+        public var subject: String
+
+        public var short: String { String(hash.prefix(7)) }
+
+        /// `%H%x00%P%x00%D%x00%an%x00%at%x00%s%x1e` records.
+        public static let format = "%H%x00%P%x00%D%x00%an%x00%at%x00%s%x1e"
+
+        public static func parse(log data: Data) -> [Commit] {
+            data.split(separator: 0x1e, omittingEmptySubsequences: true).compactMap { record in
+                var bytes = record
+                while let first = bytes.first, first == 0x0a || first == 0x0d { bytes = bytes.dropFirst() }
+                let f = bytes.split(separator: 0, maxSplits: 5, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+                guard f.count == 6, f[0].count >= 7 else { return nil }
+                return Commit(hash: f[0], parents: f[1].split(separator: " ").map(String.init),
+                              refs: f[2].isEmpty ? [] : f[2].components(separatedBy: ", "),
+                              author: f[3], date: Date(timeIntervalSince1970: TimeInterval(f[4]) ?? 0), subject: f[5])
+            }
+        }
+    }
+
+    /// A commit's place in the drawn history (§19.4): its lane, and the lines that cross its row.
+    public struct Row: Equatable, Sendable {
+        /// A line through the row: from a lane at the row's top to a lane at its bottom. Either
+        /// end nil: the line starts or ends at this row's dot.
+        public struct Segment: Equatable, Sendable {
+            public var from: Int?
+            public var to: Int?
+            /// The lane whose colour the line has.
+            public var colour: Int
+        }
+        public var lane: Int
+        public var segments: [Segment]
+        /// Lanes beyond the last one drawn, folded into one grey line (0: none).
+        public var hidden: Int
+    }
+
+    /// Lays the commits (newest first, as `git log --date-order` lists them) out in lanes: a
+    /// commit continues the lane that was waiting for it, its first parent stays on that lane
+    /// and every other parent gets a lane of its own. A lane keeps its colour from the commit
+    /// that opened it to where it joins another. Lanes past `maxLanes` are counted, not drawn.
+    public static func layout(_ commits: [Commit], maxLanes: Int = 8) -> [Row] {
+        /// Per lane: the hash it waits for and its colour.
+        var lanes: [(hash: String, colour: Int)?] = []
+        var nextColour = 0
+        var rows: [Row] = []
+        func free() -> Int { lanes.firstIndex { $0 == nil } ?? lanes.count }
+        func put(_ i: Int, _ v: (String, Int)?) {
+            if i < lanes.count { lanes[i] = v.map { (hash: $0.0, colour: $0.1) } } else { lanes.append(v.map { (hash: $0.0, colour: $0.1) }) }
+        }
+        for c in commits {
+            let before = lanes
+            // The lanes waiting for this commit: it sits on the first, the others end here.
+            let waiting = lanes.indices.filter { lanes[$0]?.hash == c.hash }
+            let lane: Int, colour: Int
+            if let first = waiting.first {
+                lane = first
+                colour = lanes[first]!.colour
+            } else {
+                lane = free()
+                colour = nextColour
+                nextColour += 1
+            }
+            for w in waiting { lanes[w] = nil }
+            var segments: [Row.Segment] = []
+            // Lines of other branches pass straight through.
+            for i in before.indices where before[i] != nil && !waiting.contains(i) {
+                segments.append(.init(from: i, to: i, colour: before[i]!.colour))
+            }
+            // Lines that arrive at this commit from above.
+            for w in waiting { segments.append(.init(from: w, to: nil, colour: before[w]!.colour)) }
+            // Lines that leave it towards its parents.
+            for (n, parent) in c.parents.enumerated() {
+                if let existing = lanes.firstIndex(where: { $0?.hash == parent }) {
+                    // Another line already leads to this parent: join it.
+                    segments.append(.init(from: nil, to: existing, colour: n == 0 ? colour : lanes[existing]!.colour))
+                } else if n == 0 {
+                    put(lane, (parent, colour))
+                    segments.append(.init(from: nil, to: lane, colour: colour))
+                } else {
+                    let l = free()
+                    put(l, (parent, nextColour))
+                    segments.append(.init(from: nil, to: l, colour: nextColour))
+                    nextColour += 1
+                }
+            }
+            while let last = lanes.last, last == nil { lanes.removeLast() }
+            // What does not fit is counted.
+            let width = max(before.count, lanes.count, lane + 1)
+            let hidden = max(0, width - maxLanes)
+            if hidden > 0 {
+                segments = segments.filter { ($0.from ?? 0) < maxLanes && ($0.to ?? 0) < maxLanes }
+            }
+            rows.append(Row(lane: min(lane, maxLanes - 1), segments: segments, hidden: hidden))
+        }
+        return rows
+    }
+
+    // MARK: Commands
+
+    /// Options for every command carTerm runs on its own (§19.5, §19.6): no pager, no locks
+    /// taken, no prompt, and the repository's own fsmonitor program not run.
+    public static let safe = ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]
+
+    /// `git <safe options> -C <dir> <args…>` as one shell command; `git`: the program.
+    public static func command(_ args: [String], in dir: String, git: String = "git") -> String {
+        (["GIT_TERMINAL_PROMPT=0", git] + safe.map(SSHCommandLine.shellQuote) + ["-C", SSHCommandLine.shellQuote(dir)]
+            + args.map(SSHCommandLine.shellQuote)).joined(separator: " ")
+    }
+
+    /// Where the repository holding `dir` is: its root and its git directory, one per line.
+    public static let locateArguments = ["rev-parse", "--show-toplevel", "--absolute-git-dir"]
+    public static let statusArguments = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"]
+
+    /// The history: HEAD, its upstream and the local branches; `remotes`: the remote ones too.
+    public static func logArguments(count: Int, skip: Int = 0, remotes: Bool, hasUpstream: Bool) -> [String] {
+        ["log", "--date-order", "-n", String(count), "--skip", String(skip), "--format=" + Commit.format, "HEAD", "--branches"]
+            + (remotes ? ["--remotes"] : []) + (hasUpstream ? ["@{upstream}"] : [])
+    }
+
+    /// The files in the git directory whose change tells that the repository did (§19.5).
+    public static func watched(gitDir: String) -> (index: String, history: [String]) {
+        (gitDir + "/index", [gitDir + "/HEAD", gitDir + "/logs/HEAD", gitDir + "/FETCH_HEAD"])
+    }
+
+    /// What a terminal tab runs to show a file's changes or a commit: the user's own git, with
+    /// their configuration and pager.
+    public static func diffCommand(root: String, path: String, staged: Bool, untracked: Bool, git: String = "git") -> String {
+        let q = SSHCommandLine.shellQuote
+        if untracked { return "\(git) -C \(q(root)) diff --no-index -- /dev/null \(q(path))" }
+        return "\(git) -C \(q(root)) diff\(staged ? " --cached" : "") -- \(q(path))"
+    }
+
+    public static func showCommand(root: String, hash: String, git: String = "git") -> String {
+        "\(git) -C \(SSHCommandLine.shellQuote(root)) show \(SSHCommandLine.shellQuote(hash))"
+    }
+}

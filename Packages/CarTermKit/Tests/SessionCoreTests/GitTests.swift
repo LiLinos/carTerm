@@ -1,0 +1,224 @@
+import Foundation
+import Testing
+@testable import SessionCore
+
+/// The git pane's parsing and lane layout (technical-design.md §19), against what a real git
+/// prints for a repository made here with an invented identity.
+@Suite struct GitTests {
+    /// A scratch repository; nothing of the user's git configuration is read.
+    struct Repo {
+        let root: URL
+        let home: URL
+
+        init() throws {
+            let base = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-git-\(UUID().uuidString)")
+            root = base.appendingPathComponent("repo with space")
+            home = base.appendingPathComponent("home")
+            for d in [root, home] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+            try git("init", "-q", "-b", "main")
+        }
+
+        func remove() { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+
+        @discardableResult
+        func git(_ args: String..., date: Int = 1_800_000_000) throws -> Data { try run(args, date: date) }
+
+        func run(_ args: [String], date: Int = 1_800_000_000) throws -> Data {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            p.arguments = ["-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "commit.gpgsign=false", "-C", root.path] + args
+            p.environment = ["HOME": home.path, "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin",
+                             "GIT_AUTHOR_DATE": "\(date) +0000", "GIT_COMMITTER_DATE": "\(date) +0000"]
+            let out = Pipe()
+            p.standardOutput = out
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return data
+        }
+
+        /// As carTerm runs git: through a shell, with its safe options.
+        func safe(_ args: [String]) throws -> Data {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", Git.command(args, in: root.path, git: "/usr/bin/git")]
+            p.environment = ["HOME": home.path, "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin"]
+            let out = Pipe()
+            p.standardOutput = out
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return data
+        }
+
+        func write(_ path: String, _ text: String) throws {
+            let u = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: u, atomically: true, encoding: .utf8)
+        }
+
+        func commit(_ message: String, date: Int) throws {
+            try git("add", "-A")
+            try run(["commit", "-q", "-m", message], date: date)
+        }
+    }
+
+    @Test func statusOfARealRepository() throws {
+        let r = try Repo()
+        defer { r.remove() }
+        // Before any commit.
+        var s = Git.Status(porcelain: try r.safe(Git.statusArguments))
+        #expect(s.branch == "main" && s.head == nil && s.changes.isEmpty)
+
+        try r.write("kept.txt", "one\n")
+        try r.write("src/app main.py", "print(1)\n")
+        try r.write("src/中文.txt", "x\n")
+        try r.write("old name.txt", "a rather long content to be recognised as the same file\n")
+        try r.write("gone.txt", "bye\n")
+        try r.commit("first", date: 1_800_000_000)
+
+        try r.write("src/app main.py", "print(2)\n")                    // modified, not staged
+        try r.write("src/中文.txt", "y\n"); try r.git("add", "src/中文.txt")    // modified, staged
+        try r.write("new staged.txt", "n\n"); try r.git("add", "new staged.txt")
+        try r.write("untracked.txt", "u\n")
+        try r.write("fresh dir/inner/deep.txt", "d\n")                  // an untracked folder
+        try r.git("mv", "old name.txt", "new name.txt")
+        try FileManager.default.removeItem(at: r.root.appendingPathComponent("gone.txt"))
+
+        s = Git.Status(porcelain: try r.safe(Git.statusArguments))
+        #expect(s.branch == "main" && s.head?.count == 40 && s.upstream == nil && s.ahead == 0)
+        func change(_ path: String) -> Git.Change? { s.changes.first { $0.path == path } }
+        #expect(change("src/app main.py") == Git.Change(path: "src/app main.py", from: nil, staged: nil, unstaged: .modified))
+        #expect(change("src/中文.txt") == Git.Change(path: "src/中文.txt", from: nil, staged: .modified, unstaged: nil))
+        #expect(change("new staged.txt")?.staged == .added)
+        #expect(change("untracked.txt")?.unstaged == .untracked)
+        #expect(change("fresh dir/")?.isUntrackedDirectory == true)
+        #expect(change("new name.txt") == Git.Change(path: "new name.txt", from: "old name.txt", staged: .renamed, unstaged: nil))
+        #expect(change("gone.txt")?.unstaged == .deleted)
+        #expect(change("kept.txt") == nil)
+
+        // What the file tree shows.
+        let m = Git.Marks(s)
+        #expect(m.mark(for: "src/app main.py", folder: false) == .modified && m.mark(for: "src/中文.txt", folder: false) == .modified)
+        #expect(m.mark(for: "new staged.txt", folder: false) == .added && m.mark(for: "untracked.txt", folder: false) == .untracked)
+        #expect(m.mark(for: "new name.txt", folder: false) == .renamed && m.mark(for: "kept.txt", folder: false) == nil)
+        #expect(m.mark(for: "src", folder: true) == .modified)                       // the gravest inside
+        #expect(m.mark(for: "fresh dir", folder: true) == .untracked)
+        #expect(m.mark(for: "fresh dir/inner", folder: true) == .untracked && m.mark(for: "fresh dir/inner/deep.txt", folder: false) == .untracked)
+        #expect(m.mark(for: "elsewhere", folder: true) == nil && !m.isEmpty)
+        #expect(Git.Mark.conflicted > .modified && Git.Mark.modified > .added && Git.Mark.added > .untracked && Git.Mark.untracked > .renamed)
+        #expect([Git.Mark.modified, .added, .untracked, .renamed, .conflicted].map(\.letter) == ["M", "A", "U", "R", "!"])
+    }
+
+    @Test func conflictsAndUpstreamAreRead() throws {
+        let r = try Repo()
+        defer { r.remove() }
+        try r.write("a.txt", "base\n"); try r.commit("base", date: 1_800_000_000)
+        try r.git("checkout", "-q", "-b", "side")
+        try r.write("a.txt", "side\n"); try r.commit("side", date: 1_800_000_100)
+        try r.git("checkout", "-q", "main")
+        try r.write("a.txt", "main\n"); try r.commit("main", date: 1_800_000_200)
+        try r.git("merge", "-q", "side")
+        var s = Git.Status(porcelain: try r.safe(Git.statusArguments))
+        #expect(s.changes == [Git.Change(path: "a.txt", from: nil, staged: nil, unstaged: .conflicted)])
+        #expect(Git.Marks(s).mark(for: "a.txt", folder: false) == .conflicted)
+        try r.git("merge", "--abort")
+        // An upstream two commits behind, one ahead of us.
+        try r.git("update-ref", "refs/remotes/origin/main", "side")
+        try r.git("config", "branch.main.remote", "origin")
+        try r.git("config", "branch.main.merge", "refs/heads/main")
+        try r.git("config", "remote.origin.url", "/nowhere")
+        try r.git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+        s = Git.Status(porcelain: try r.safe(Git.statusArguments))
+        #expect(s.upstream == "origin/main" && s.ahead == 1 && s.behind == 1)
+        // Detached.
+        try r.git("checkout", "-q", "--detach")
+        s = Git.Status(porcelain: try r.safe(Git.statusArguments))
+        #expect(s.branch == nil && s.head?.count == 40)
+    }
+
+    @Test func historyOfARealRepositoryIsLaidOut() throws {
+        let r = try Repo()
+        defer { r.remove() }
+        try r.write("a", "1"); try r.commit("root", date: 1_800_000_000)
+        try r.git("checkout", "-q", "-b", "feature")
+        try r.write("f", "1"); try r.commit("feature work", date: 1_800_000_100)
+        try r.git("checkout", "-q", "main")
+        try r.write("a", "2"); try r.commit("main work, with a \"quote\" and 中文", date: 1_800_000_200)
+        try r.run(["merge", "-q", "--no-ff", "-m", "merge feature", "feature"], date: 1_800_000_300)
+        try r.git("tag", "v1")
+        let commits = Git.Commit.parse(log: try r.safe(Git.logArguments(count: 50, remotes: false, hasUpstream: false)))
+        #expect(commits.map(\.subject) == ["merge feature", "main work, with a \"quote\" and 中文", "feature work", "root"])
+        #expect(commits[0].parents.count == 2 && commits[3].parents.isEmpty && commits[0].author == "demo")
+        #expect(commits[0].refs.contains("HEAD -> main") && commits[0].refs.contains("tag: v1") && commits[2].refs == ["feature"])
+        #expect(commits[0].date == Date(timeIntervalSince1970: 1_800_000_300) && commits[0].short.count == 7)
+        let rows = Git.layout(commits)
+        // The merge and main's commits on lane 0; the feature commit beside them on lane 1.
+        #expect(rows.map(\.lane) == [0, 0, 1, 0])
+        typealias S = Git.Row.Segment
+        #expect(rows[0].segments == [S(from: nil, to: 0, colour: 0), S(from: nil, to: 1, colour: 1)])
+        #expect(rows[1].segments == [S(from: 1, to: 1, colour: 1), S(from: 0, to: nil, colour: 0), S(from: nil, to: 0, colour: 0)])
+        // The feature commit's parent is the root, which main's line already leads to: it joins.
+        #expect(rows[2].segments == [S(from: 0, to: 0, colour: 0), S(from: 1, to: nil, colour: 1), S(from: nil, to: 0, colour: 1)])
+        #expect(rows[3].segments == [S(from: 0, to: nil, colour: 0)] && rows.allSatisfy { $0.hidden == 0 })
+        // Paging.
+        let second = Git.Commit.parse(log: try r.safe(Git.logArguments(count: 2, skip: 2, remotes: false, hasUpstream: false)))
+        #expect(second.map(\.subject) == ["feature work", "root"])
+        // Where the repository is, as asked from a folder inside it.
+        try r.write("deep/er/x", "1")
+        let located = String(decoding: try { () -> Data in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", Git.command(Git.locateArguments, in: r.root.appendingPathComponent("deep/er").path, git: "/usr/bin/git")]
+            p.environment = ["HOME": r.home.path, "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin"]
+            let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+            try p.run(); let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return d
+        }(), as: UTF8.self).split(separator: "\n").map(String.init)
+        #expect(located.count == 2 && located[0].hasSuffix("/repo with space") && located[1].hasSuffix("/repo with space/.git"))
+    }
+
+    func commit(_ hash: String, _ parents: String...) -> Git.Commit {
+        Git.Commit(hash: hash + String(repeating: "0", count: 7), parents: parents.map { $0 + String(repeating: "0", count: 7) },
+                   refs: [], author: "", date: Date(timeIntervalSince1970: 0), subject: hash)
+    }
+
+    @Test func lanesAreReusedAndUnrelatedHistoriesStandApart() {
+        // Two branches off one commit, and a root of an unrelated history between them.
+        let rows = Git.layout([commit("a", "c"), commit("b", "c"), commit("x"), commit("c", "d"), commit("d")])
+        // "b" joins the line that already leads to "c", so its lane is free for "x".
+        #expect(rows.map(\.lane) == [0, 1, 1, 0, 0])
+        #expect(rows[1].segments.contains(Git.Row.Segment(from: nil, to: 0, colour: 1)))
+        // "x" has no parent: nothing leaves it; main's line passes beside it.
+        #expect(rows[2].segments == [Git.Row.Segment(from: 0, to: 0, colour: 0)])
+        #expect(rows[4].segments == [Git.Row.Segment(from: 0, to: nil, colour: 0)])
+    }
+
+    @Test func historyCutOffByThePageStillDraws() {
+        // The parent is beyond what was fetched: the line just runs off the bottom.
+        let rows = Git.layout([commit("a", "b"), commit("b", "zz")])
+        #expect(rows.map(\.lane) == [0, 0] && rows[1].segments.last == Git.Row.Segment(from: nil, to: 0, colour: 0))
+        #expect(Git.layout([]).isEmpty)
+    }
+
+    @Test func lanesBeyondTheLimitAreCounted() {
+        // Five heads of five branches, drawn at most three wide.
+        let heads = (0..<5).map { commit("h\($0)", "p\($0)") }
+        let rows = Git.layout(heads, maxLanes: 3)
+        #expect(rows.map(\.lane) == [0, 1, 2, 2, 2])
+        #expect(rows.map(\.hidden) == [0, 0, 0, 1, 2])
+        #expect(rows[4].segments.allSatisfy { ($0.from ?? 0) < 3 && ($0.to ?? 0) < 3 })
+    }
+
+    @Test func commandsQuoteWhatTheyAreGiven() {
+        let c = Git.command(Git.statusArguments, in: "/srv/it's here")
+        #expect(c.hasPrefix("GIT_TERMINAL_PROMPT=0 git '--no-pager' '--no-optional-locks' '-c' 'core.fsmonitor=false'"))
+        #expect(c.contains(#"-C '/srv/it'\''s here' 'status'"#))
+        #expect(Git.diffCommand(root: "/r", path: "a b.txt", staged: true, untracked: false) == "git -C '/r' diff --cached -- 'a b.txt'")
+        #expect(Git.diffCommand(root: "/r", path: "new.txt", staged: false, untracked: true) == "git -C '/r' diff --no-index -- /dev/null 'new.txt'")
+        #expect(Git.showCommand(root: "/r", hash: "abc1234") == "git -C '/r' show 'abc1234'")
+        #expect(Git.logArguments(count: 200, remotes: true, hasUpstream: true).suffix(4) == ["HEAD", "--branches", "--remotes", "@{upstream}"])
+        #expect(Git.watched(gitDir: "/r/.git").index == "/r/.git/index")
+    }
+}
