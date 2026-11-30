@@ -18,8 +18,7 @@ enum GitColors {
         }
     }
 
-    /// A lane's colour; the first lane (the branch checked out, when HEAD is on top) is the
-    /// theme's accent.
+    /// A line's colour; colour 0, the branch checked out (§19.4), is the theme's accent.
     static func lane(_ index: Int) -> NSColor {
         if index == 0 { return Palette.current.accent }
         let cycle: [TriggerColor] = [.blue, .green, .magenta, .cyan, .orange, .yellow]
@@ -294,7 +293,7 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private static func width(of rows: [Git.Row]) -> Int {
         var w = 1
         for r in rows {
-            w = max(w, r.lane + 1 + (r.hidden > 0 ? 1 : 0))
+            w = max(w, r.lane + 1, r.hidden > 0 ? Git.maxLanes + 1 : 0)
             for s in r.segments { w = max(w, (s.from ?? 0) + 1, (s.to ?? 0) + 1) }
         }
         return w
@@ -494,7 +493,8 @@ private final class GitCommitCell: NSTableCellView {
             // "HEAD -> main" is the branch checked out; "tag: v1" a tag.
             let current = ref.hasPrefix("HEAD -> ")
             let name = current ? String(ref.dropFirst(8)) : ref.hasPrefix("tag: ") ? String(ref.dropFirst(5)) : ref
-            let color = ref.hasPrefix("tag: ") ? p.secondaryText : current ? p.accent : GitColors.lane(1)
+            // A branch's name in the colour of the line it is on.
+            let color = ref.hasPrefix("tag: ") ? p.secondaryText : GitColors.lane(r.colour)
             s.append(NSAttributedString(string: (ref.hasPrefix("tag: ") ? "◇ " : "") + name, attributes: [
                 .font: NSFont.systemFont(ofSize: Self.metaFont.pointSize, weight: current ? .bold : .semibold), .foregroundColor: color,
             ]))
@@ -517,55 +517,92 @@ private final class GitCommitCell: NSTableCellView {
         needsDisplay = true
     }
 
+    /// A lane's middle, on a pixel boundary that keeps a 1.5 pt line sharp at 2x.
+    static func laneX(_ lane: Int) -> CGFloat { 8 + CGFloat(lane) * GitPaneView.laneWidth + 5.25 }
+
+    /// The lines of the row and its dot (§19.4 画法).
     override func draw(_ dirtyRect: NSRect) {
         guard let row else { return }
-        let w = GitPaneView.laneWidth
-        func x(_ lane: Int) -> CGFloat { 8 + CGFloat(lane) * w + w / 2 }
+        let x = Self.laneX
         // The view is not flipped: the row's top is at maxY. The dot is level with the subject's
         // first line, whatever the row's height.
         let top = bounds.maxY, mid = bounds.maxY - Self.dotOffset, bottom = bounds.minY
-        for s in row.segments {
-            let path = NSBezierPath()
+        let radius: CGFloat = 6, gap: CGFloat = 3
+        func stroke(_ path: NSBezierPath, _ colour: Int) {
             path.lineWidth = 1.5
-            switch (s.from, s.to) {
-            case let (from?, to?):
-                path.move(to: NSPoint(x: x(from), y: top))
-                path.line(to: NSPoint(x: x(to), y: bottom))
-            case let (from?, nil):
-                path.move(to: NSPoint(x: x(from), y: top))
-                if from == row.lane { path.line(to: NSPoint(x: x(row.lane), y: mid)) }
-                else { path.curve(to: NSPoint(x: x(row.lane), y: mid), controlPoint1: NSPoint(x: x(from), y: mid + 2), controlPoint2: NSPoint(x: x(from), y: mid)) }
-            case let (nil, to?):
-                path.move(to: NSPoint(x: x(row.lane), y: mid))
-                if to == row.lane { path.line(to: NSPoint(x: x(to), y: bottom)) }
-                else {
-                    // Out to the other lane within a line's height, then straight down it.
-                    let turn = mid - 14
-                    path.curve(to: NSPoint(x: x(to), y: turn), controlPoint1: NSPoint(x: x(to), y: mid), controlPoint2: NSPoint(x: x(to), y: mid - 2))
-                    path.line(to: NSPoint(x: x(to), y: bottom))
-                }
-            default: continue
-            }
-            GitColors.lane(s.colour).setStroke()
+            path.lineJoinStyle = .round
+            GitColors.lane(colour).setStroke()
             path.stroke()
         }
+        func line(_ lane: Int, _ from: CGFloat, _ to: CGFloat, _ colour: Int) {
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: x(lane), y: from))
+            path.line(to: NSPoint(x: x(lane), y: to))
+            stroke(path, colour)
+        }
+        // Straight lines first. One that a sideways line crosses is broken there: the sideways
+        // line passes over it instead of seeming to meet it.
+        let crossed = Set(row.crossed)
+        var sideways: [Git.Row.Segment] = []
+        for s in row.segments {
+            switch (s.from, s.to) {
+            case let (from?, to?) where from == to:
+                if crossed.contains(from) {
+                    line(from, top, mid + gap, s.colour)
+                    line(from, mid - gap, bottom, s.colour)
+                } else {
+                    line(from, top, bottom, s.colour)
+                }
+            case let (from?, to?):
+                // The layout keeps a line on its lane; should one ever move, an S.
+                let path = NSBezierPath()
+                path.move(to: NSPoint(x: x(from), y: top))
+                path.curve(to: NSPoint(x: x(to), y: bottom), controlPoint1: NSPoint(x: x(from), y: (top + bottom) / 2), controlPoint2: NSPoint(x: x(to), y: (top + bottom) / 2))
+                stroke(path, s.colour)
+            case let (from?, nil) where from == row.lane: line(from, top, mid, s.colour)
+            case let (nil, to?) where to == row.lane: line(to, mid, bottom, s.colour)
+            case (nil, nil): break
+            default: sideways.append(s)
+            }
+        }
         if row.hidden > 0 {
-            // Lanes that are not drawn: one grey line where the next would be.
-            let lx = x(row.segments.compactMap { max($0.from ?? 0, $0.to ?? 0) }.max().map { $0 + 1 } ?? row.lane + 1)
+            // The lanes that are not drawn: one grey line in the place after the last.
             let path = NSBezierPath()
             path.lineWidth = 1.5
             path.setLineDash([2, 2], count: 2, phase: 0)
-            path.move(to: NSPoint(x: lx, y: top))
-            path.line(to: NSPoint(x: lx, y: bottom))
+            path.move(to: NSPoint(x: x(Git.maxLanes), y: top))
+            path.line(to: NSPoint(x: x(Git.maxLanes), y: bottom))
             Palette.current.secondaryText.withAlphaComponent(0.6).setStroke()
             path.stroke()
         }
-        // The commit's dot, in its line's colour, on the panel's background.
-        let colour = row.segments.first { $0.from == nil || $0.to == nil }.map { GitColors.lane($0.colour) } ?? Palette.current.accent
+        // Lines that reach or leave the dot from another lane: level with the dot, and a rounded
+        // corner onto the lane. The same shape upwards and downwards, however far the lane. The
+        // farthest first: where several share the stretch next to the dot, the nearest shows.
+        func reach(_ s: Git.Row.Segment) -> Int { abs((s.from ?? s.to ?? row.lane) - row.lane) }
+        for s in sideways.sorted(by: { reach($0) > reach($1) }) {
+            guard let lane = s.from ?? s.to else { continue }
+            let towards: CGFloat = lane > row.lane ? 1 : -1
+            let path = NSBezierPath()
+            if s.from != nil {
+                // From above: down its lane, round the corner, into the dot.
+                path.move(to: NSPoint(x: x(lane), y: top))
+                path.line(to: NSPoint(x: x(lane), y: mid + radius))
+                path.appendArc(from: NSPoint(x: x(lane), y: mid), to: NSPoint(x: x(lane) - towards * radius, y: mid), radius: radius)
+                path.line(to: NSPoint(x: x(row.lane), y: mid))
+            } else {
+                // Out of the dot, round the corner, down the lane.
+                path.move(to: NSPoint(x: x(row.lane), y: mid))
+                path.line(to: NSPoint(x: x(lane) - towards * radius, y: mid))
+                path.appendArc(from: NSPoint(x: x(lane), y: mid), to: NSPoint(x: x(lane), y: mid - radius), radius: radius)
+                path.line(to: NSPoint(x: x(lane), y: bottom))
+            }
+            stroke(path, s.colour)
+        }
+        // The commit's dot, in its line's colour, ringed with the panel's background.
         let dot = NSRect(x: x(row.lane) - 4, y: mid - 4, width: 8, height: 8)
         Palette.current.panel.setFill()
         NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
-        colour.setFill()
+        (row.lane >= Git.maxLanes ? Palette.current.secondaryText : GitColors.lane(row.colour)).setFill()
         NSBezierPath(ovalIn: dot).fill()
     }
 }

@@ -4779,6 +4779,21 @@ extension MainWindowController {
     /// repository (made by the runner, with branches, a merge and every kind of change): the
     /// tree's marks, the Git view, a diff and a commit in tabs, what git costs while nothing
     /// changes, and how changes made outside are noticed. Captured from outside.
+    /// Rows where two lines of different colours run down the same lane (what the first
+    /// version of the history drew when a branch left main): none, if the layout is right.
+    static func overlaps(_ rows: [Git.Row]) -> [Int] {
+        rows.indices.filter { i in
+            let r = rows[i]
+            var above: [Int: Int] = [:], below: [Int: Int] = [:]
+            var clash = false
+            for s in r.segments {
+                if let f = s.from { if let c = above[f], c != s.colour { clash = true }; above[f] = s.colour }
+                if let t = s.to { if let c = below[t], c != s.colour { clash = true }; below[t] = s.colour }
+            }
+            return clash
+        }
+    }
+
     func selfTestGit() async {
         func log(_ s: String) { appLog.info("SELFTEST git: \(s, privacy: .public)") }
         guard DemoMode.isOn, let w = window, let repo = UserDefaults.standard.string(forKey: "selfTestRepo") else { log("needs -demo and -selfTestRepo"); NSApp.terminate(nil); return }
@@ -4834,7 +4849,9 @@ extension MainWindowController {
         _ = await wait(8) { !git.commits.isEmpty }
         try? await Task.sleep(for: .milliseconds(600))
         log("git view: title \(f.headerTitleForTests), header “\(pane.headerForTests)”, changes \(pane.changeTextsForTests)")
-        log("history: \(zip(git.commits, git.rows).map { "\($0.1.lane):\($0.0.subject.prefix(28))\($0.0.refs.isEmpty ? "" : " \($0.0.refs)")" })")
+        log("history: \(zip(git.commits, git.rows).map { "\($0.1.lane):\($0.0.subject.prefix(28))\($0.0.refs.isEmpty ? "" : " \($0.0.refs)")\($0.1.crossed.isEmpty ? "" : " crossing \($0.1.crossed)")" })")
+        let headRow = git.commits.firstIndex { $0.refs.contains { $0.hasPrefix("HEAD") } } ?? 0
+        log("the branch checked out: row \(headRow) on lane \(git.rows[headRow].lane), colour \(git.rows[headRow].colour); lines over one another: \(Self.overlaps(git.rows))")
         log("row heights (a long subject takes two lines): \(pane.historyRowHeightsForTests)")
         pane.hoverForTests(history: 2)
         try? await Task.sleep(for: .milliseconds(300))
@@ -4857,7 +4874,7 @@ extension MainWindowController {
             if c.sessions.count != tabs { c.closeTab(d.id, quietly: true) }
         }
         // A click on a commit: its details beside it; the full diff from there.
-        pane.clickForTests(commit: 0)
+        pane.clickForTests(commit: headRow)
         _ = await wait(6) { pane.detailsForTests?.filled == true }
         try? await Task.sleep(for: .milliseconds(500))
         log("popover: \(pane.detailsForTests?.textsForTests.map { $0.replacingOccurrences(of: "\n", with: " ⏎ ").prefix(70) } ?? ["none"]); tabs still \(c.sessions.count == tabs)")

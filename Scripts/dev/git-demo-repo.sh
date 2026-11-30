@@ -29,6 +29,13 @@ g "$((now-3600*2))" commit -q -am "Update the guide so that new contributors can
 
 - list the services to start first
 - say which port each one listens on"
+# Two branches newer than what is checked out, for lines that cross: one off an older commit of
+# main, and main merged into fix/login.
+g "$((now-60*90))" checkout -q fix/login
+g "$((now-60*90))" merge -q --no-ff -m "Merge main into fix/login" main
+g "$((now-3600))" checkout -q -b wip/banner main~1
+printf 'print("shop, taller")\n' > app.py; g "$((now-3600))" commit -q -am "Try a taller banner"
+g "$now" checkout -q main
 # The work tree: modified, staged new, untracked, renamed, an untracked folder.
 printf 'print("shop 3")\n' > app.py
 printf 'staged\n' > staged.txt; g "$now" add staged.txt

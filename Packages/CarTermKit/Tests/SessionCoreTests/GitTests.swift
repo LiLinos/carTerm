@@ -160,9 +160,11 @@ import Testing
         typealias S = Git.Row.Segment
         #expect(rows[0].segments == [S(from: nil, to: 0, colour: 0), S(from: nil, to: 1, colour: 1)])
         #expect(rows[1].segments == [S(from: 1, to: 1, colour: 1), S(from: 0, to: nil, colour: 0), S(from: nil, to: 0, colour: 0)])
-        // The feature commit's parent is the root, which main's line already leads to: it joins.
-        #expect(rows[2].segments == [S(from: 0, to: 0, colour: 0), S(from: 1, to: nil, colour: 1), S(from: nil, to: 0, colour: 1)])
-        #expect(rows[3].segments == [S(from: 0, to: nil, colour: 0)] && rows.allSatisfy { $0.hidden == 0 })
+        // The feature commit's parent is the root, which main's line already leads to: the
+        // feature line stays on its lane and the two meet at the root.
+        #expect(rows[2].segments == [S(from: 0, to: 0, colour: 0), S(from: 1, to: nil, colour: 1), S(from: nil, to: 1, colour: 1)])
+        #expect(rows[3].segments == [S(from: 0, to: nil, colour: 0), S(from: 1, to: nil, colour: 1)] && rows.allSatisfy { $0.hidden == 0 })
+        #expect(rows.map(\.colour) == [0, 0, 1, 0])
         // What the popover shows of a commit: the whole message and the files against its parent.
         try r.write("a", "3"); try r.write("new file.txt", "n")
         try r.git("mv", "f", "f renamed")
@@ -196,36 +198,88 @@ import Testing
         #expect(located.count == 3 && located[0].hasSuffix("/repo with space") && located[1].hasSuffix("/repo with space/.git") && located[2] == "deep/er/")
     }
 
-    func commit(_ hash: String, _ parents: String...) -> Git.Commit {
+    func commit(_ hash: String, _ parents: String..., refs: [String] = []) -> Git.Commit {
         Git.Commit(hash: hash + String(repeating: "0", count: 7), parents: parents.map { $0 + String(repeating: "0", count: 7) },
-                   refs: [], author: "", date: Date(timeIntervalSince1970: 0), subject: hash)
+                   refs: refs, author: "", date: Date(timeIntervalSince1970: 0), subject: hash)
     }
 
-    @Test func lanesAreReusedAndUnrelatedHistoriesStandApart() {
-        // Two branches off one commit, and a root of an unrelated history between them.
-        let rows = Git.layout([commit("a", "c"), commit("b", "c"), commit("x"), commit("c", "d"), commit("d")])
-        // "b" joins the line that already leads to "c", so its lane is free for "x".
-        #expect(rows.map(\.lane) == [0, 1, 1, 0, 0])
-        #expect(rows[1].segments.contains(Git.Row.Segment(from: nil, to: 0, colour: 1)))
-        // "x" has no parent: nothing leaves it; main's line passes beside it.
-        #expect(rows[2].segments == [Git.Row.Segment(from: 0, to: 0, colour: 0)])
-        #expect(rows[4].segments == [Git.Row.Segment(from: 0, to: nil, colour: 0)])
+    typealias S = Git.Row.Segment
+
+    @Test func aBranchStaysOnItsLaneUntilItsParent() {
+        // Two branches off one commit; nothing is checked out here, so lanes start at 0.
+        let rows = Git.layout([commit("a", "c"), commit("b", "c"), commit("c", "d"), commit("x"), commit("d")])
+        #expect(rows.map(\.lane) == [0, 1, 0, 1, 0])
+        // "b" keeps its lane below its dot instead of jumping onto the line of "a"…
+        #expect(rows[1].segments == [S(from: 0, to: 0, colour: 1), S(from: nil, to: 1, colour: 2)])
+        // …and both lines end in the row of "c".
+        #expect(rows[2].segments == [S(from: 0, to: nil, colour: 1), S(from: 1, to: nil, colour: 2), S(from: nil, to: 0, colour: 1)])
+        // The lane of "b" is free again for "x", a root of an unrelated history: nothing
+        // leaves it and the other line passes beside it.
+        #expect(rows[3].segments == [S(from: 0, to: 0, colour: 1)] && rows[3].colour == 3)
+        #expect(rows[4].segments == [S(from: 0, to: nil, colour: 1)])
+    }
+
+    @Test func theBranchCheckedOutHasTheFirstLane() {
+        // A newer commit on another branch comes first in the list; HEAD is the second.
+        let rows = Git.layout([commit("f", "b"), commit("m", "b", refs: ["HEAD -> main"]), commit("b", "r"), commit("r")])
+        #expect(rows.map(\.lane) == [1, 0, 0, 0])
+        #expect(rows.map(\.colour) == [1, 0, 0, 0])
+        // The other branch's line comes in from the right at the commit both grew from.
+        #expect(rows[2].segments == [S(from: 0, to: nil, colour: 0), S(from: 1, to: nil, colour: 1), S(from: nil, to: 0, colour: 0)])
+        // A detached HEAD counts the same.
+        #expect(Git.layout([commit("f", "b"), commit("m", "b", refs: ["HEAD", "tag: v1"]), commit("b")]).map(\.lane) == [1, 0, 0])
+        // A merge of HEAD's commit into a newer branch goes straight to the first lane.
+        let merged = Git.layout([commit("t", "u", "m"), commit("m", "b", refs: ["HEAD -> main"]), commit("u", "b"), commit("b")])
+        #expect(merged.map(\.lane) == [1, 0, 1, 0])
+        #expect(merged[0].segments == [S(from: nil, to: 1, colour: 1), S(from: nil, to: 0, colour: 0)])
+        #expect(merged[3].segments == [S(from: 0, to: nil, colour: 0), S(from: 1, to: nil, colour: 1)])
+    }
+
+    @Test func mergesJoinTheNearestLineAndCrossingsAreKnown() {
+        // "m" (HEAD) merges "c"; "t" is a branch off "b" between them.
+        //   m ─┐      lane 0: m, b      lane 1: t      lane 2: c
+        let rows = Git.layout([commit("m", "a", "c", refs: ["HEAD -> main"]), commit("t", "b"), commit("a", "b"), commit("c", "b"), commit("b")])
+        #expect(rows.map(\.lane) == [0, 2, 0, 1, 0])
+        // The merge opened lane 1 for "c"; "t" came after and sits further right.
+        #expect(rows[0].segments == [S(from: nil, to: 0, colour: 0), S(from: nil, to: 1, colour: 1)])
+        #expect(rows[0].crossed.isEmpty)
+        // All three lines end at "b"; the one from lane 2 passes no straight line there.
+        #expect(rows[4].segments == [S(from: 0, to: nil, colour: 0), S(from: 1, to: nil, colour: 1), S(from: 2, to: nil, colour: 2)])
+        #expect(rows[4].crossed.isEmpty)
+        // A line that reaches the dot across a lane running straight through crosses it.
+        let cross = Git.layout([commit("m", "a", refs: ["HEAD -> main"]), commit("p", "z"), commit("q", "a"), commit("a", "z"), commit("z")])
+        #expect(cross.map(\.lane) == [0, 1, 2, 0, 0])
+        #expect(cross[3].segments.contains(S(from: 1, to: 1, colour: 1)) && cross[3].segments.contains(S(from: 2, to: nil, colour: 2)))
+        #expect(cross[3].crossed == [1] && cross[2].crossed.isEmpty)
+        // A second parent that a line already leads to: the nearest such line, no new lane.
+        let join = Git.layout([commit("x", "p"), commit("y", "p"), commit("m", "a", "p", refs: ["HEAD -> main"]), commit("p", "a"), commit("a")])
+        #expect(join[2].segments.contains(S(from: nil, to: 1, colour: 1)) && join.map(\.lane) == [1, 2, 0, 1, 0])
+        // A lane that ends in a row is not handed to a parent of the same row.
+        let same = Git.layout([commit("k", "m"), commit("m", "a", "s", refs: ["HEAD -> main"]), commit("s", "a"), commit("a")])
+        #expect(same[1].segments == [S(from: 1, to: nil, colour: 1), S(from: nil, to: 0, colour: 0), S(from: nil, to: 2, colour: 2)])
     }
 
     @Test func historyCutOffByThePageStillDraws() {
         // The parent is beyond what was fetched: the line just runs off the bottom.
         let rows = Git.layout([commit("a", "b"), commit("b", "zz")])
-        #expect(rows.map(\.lane) == [0, 0] && rows[1].segments.last == Git.Row.Segment(from: nil, to: 0, colour: 0))
+        #expect(rows.map(\.lane) == [0, 0] && rows[1].segments.last == S(from: nil, to: 0, colour: 1))
         #expect(Git.layout([]).isEmpty)
+        // HEAD's branch runs off the page as well: lane 0 stays its own to the end.
+        let head = Git.layout([commit("a", "b", refs: ["HEAD -> main"]), commit("f", "zz"), commit("b", "yy")])
+        #expect(head.map(\.lane) == [0, 1, 0])
     }
 
-    @Test func lanesBeyondTheLimitAreCounted() {
-        // Five heads of five branches, drawn at most three wide.
+    @Test func lanesBeyondTheLimitAreFolded() {
+        // Five heads of five branches, drawn at most three wide: the rest in the place after.
         let heads = (0..<5).map { commit("h\($0)", "p\($0)") }
         let rows = Git.layout(heads, maxLanes: 3)
-        #expect(rows.map(\.lane) == [0, 1, 2, 2, 2])
+        #expect(rows.map(\.lane) == [0, 1, 2, 3, 3])
         #expect(rows.map(\.hidden) == [0, 0, 0, 1, 2])
-        #expect(rows[4].segments.allSatisfy { ($0.from ?? 0) < 3 && ($0.to ?? 0) < 3 })
+        // The folded commits' own lines are the grey line; the three drawn ones pass through.
+        #expect(rows[4].segments == [S(from: 0, to: 0, colour: 1), S(from: 1, to: 1, colour: 2), S(from: 2, to: 2, colour: 3)])
+        // A merge from a drawn lane into a folded one reaches as far as the fold.
+        let merge = Git.layout(heads + [commit("p0", "q", "p4")], maxLanes: 3)
+        #expect(merge[5].lane == 0 && merge[5].segments.contains(S(from: nil, to: 3, colour: 5)))
     }
 
     @Test func commandsQuoteWhatTheyAreGiven() {

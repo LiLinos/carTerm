@@ -236,30 +236,67 @@ public enum Git {
             public var colour: Int
         }
         public var lane: Int
+        /// The colour of the commit's own line: its dot's, and its branch names'.
+        public var colour: Int
         public var segments: [Segment]
         /// Lanes beyond the last one drawn, folded into one grey line (0: none).
         public var hidden: Int
+
+        /// The lanes whose line runs straight through the row and is crossed, at the dot's
+        /// level, by a line reaching or leaving the dot sideways.
+        public var crossed: [Int] {
+            var out = Set<Int>()
+            for s in segments {
+                guard (s.from == nil) != (s.to == nil), let end = s.from ?? s.to, abs(end - lane) > 1 else { continue }
+                for k in (min(end, lane) + 1)..<max(end, lane) where segments.contains(where: { $0.from == k && $0.to == k }) { out.insert(k) }
+            }
+            return out.sorted()
+        }
     }
 
-    /// Lays the commits (newest first, as `git log --date-order` lists them) out in lanes: a
-    /// commit continues the lane that was waiting for it, its first parent stays on that lane
-    /// and every other parent gets a lane of its own. A lane keeps its colour from the commit
-    /// that opened it to where it joins another. Lanes past `maxLanes` are counted, not drawn.
-    public static func layout(_ commits: [Commit], maxLanes: Int = 8) -> [Row] {
+    /// The most lanes drawn; the rest are one grey line in the place after them.
+    public static let maxLanes = 8
+
+    /// Lays the commits (newest first, as `git log --date-order` lists them) out in lanes
+    /// (§19.4 排线规则). The branch checked out, HEAD and its first parents, has lane 0 and
+    /// colour 0 to itself. A commit continues the leftmost lane that was waiting for it and its
+    /// first parent stays on that lane, also when another line already leads to that parent:
+    /// the lines meet in the parent's row. Every other parent joins the nearest line leading to
+    /// it or gets a lane of its own. Lanes from `maxLanes` on are folded into the place
+    /// `maxLanes`.
+    public static func layout(_ commits: [Commit], maxLanes: Int = Git.maxLanes) -> [Row] {
+        // The branch checked out: from HEAD down its first parents.
+        var chain = Set<String>()
+        let head = commits.first { $0.refs.contains { $0 == "HEAD" || $0.hasPrefix("HEAD -> ") } }?.hash
+        if let head {
+            let parent = Dictionary(commits.map { ($0.hash, $0.parents.first) }, uniquingKeysWith: { a, _ in a })
+            var next: String? = head
+            while let h = next, parent[h] != nil, chain.insert(h).inserted { next = parent[h] ?? nil }
+        }
         /// Per lane: the hash it waits for and its colour.
         var lanes: [(hash: String, colour: Int)?] = []
-        var nextColour = 0
+        var nextColour = 1
         var rows: [Row] = []
-        func free() -> Int { lanes.firstIndex { $0 == nil } ?? lanes.count }
-        func put(_ i: Int, _ v: (String, Int)?) {
-            if i < lanes.count { lanes[i] = v.map { (hash: $0.0, colour: $0.1) } } else { lanes.append(v.map { (hash: $0.0, colour: $0.1) }) }
+        func put(_ i: Int, _ hash: String, _ colour: Int) {
+            while lanes.count <= i { lanes.append(nil) }
+            lanes[i] = (hash: hash, colour: colour)
         }
         for c in commits {
             let before = lanes
             // The lanes waiting for this commit: it sits on the first, the others end here.
             let waiting = lanes.indices.filter { lanes[$0]?.hash == c.hash }
+            /// A lane nothing uses: not the one kept for HEAD's branch, and not one that ends in
+            /// this row (coming in from above and leaving below would read as one line).
+            func free() -> Int {
+                var i = chain.isEmpty ? 0 : 1
+                while (i < lanes.count && lanes[i] != nil) || waiting.contains(i) { i += 1 }
+                return i
+            }
             let lane: Int, colour: Int
-            if let first = waiting.first {
+            if chain.contains(c.hash) {
+                lane = 0
+                colour = 0
+            } else if let first = waiting.first {
                 lane = first
                 colour = lanes[first]!.colour
             } else {
@@ -277,27 +314,37 @@ public enum Git {
             for w in waiting { segments.append(.init(from: w, to: nil, colour: before[w]!.colour)) }
             // Lines that leave it towards its parents.
             for (n, parent) in c.parents.enumerated() {
-                if let existing = lanes.firstIndex(where: { $0?.hash == parent }) {
-                    // Another line already leads to this parent: join it.
-                    segments.append(.init(from: nil, to: existing, colour: n == 0 ? colour : lanes[existing]!.colour))
-                } else if n == 0 {
-                    put(lane, (parent, colour))
+                if n == 0 {
+                    put(lane, parent, colour)
                     segments.append(.init(from: nil, to: lane, colour: colour))
-                } else {
+                } else if let existing = lanes.indices.filter({ lanes[$0]?.hash == parent && $0 != lane }).min(by: { abs($0 - lane) < abs($1 - lane) }) {
+                    segments.append(.init(from: nil, to: existing, colour: lanes[existing]!.colour))
+                } else if parent == head, lane != 0, lanes.first.map({ $0 == nil }) ?? true {
+                    // HEAD's own commit, further down: straight onto its lane.
+                    put(0, parent, 0)
+                    segments.append(.init(from: nil, to: 0, colour: 0))
+                } else if parent != c.parents[0] {
                     let l = free()
-                    put(l, (parent, nextColour))
+                    put(l, parent, nextColour)
                     segments.append(.init(from: nil, to: l, colour: nextColour))
                     nextColour += 1
                 }
             }
             while let last = lanes.last, last == nil { lanes.removeLast() }
-            // What does not fit is counted.
+            // What does not fit is folded into the place after the last lane.
             let width = max(before.count, lanes.count, lane + 1)
             let hidden = max(0, width - maxLanes)
             if hidden > 0 {
-                segments = segments.filter { ($0.from ?? 0) < maxLanes && ($0.to ?? 0) < maxLanes }
+                var folded: [Row.Segment] = []
+                for s in segments {
+                    // A line wholly in the folded part is the grey line.
+                    if (s.from ?? lane) >= maxLanes && (s.to ?? lane) >= maxLanes { continue }
+                    let f = Row.Segment(from: s.from.map { min($0, maxLanes) }, to: s.to.map { min($0, maxLanes) }, colour: s.colour)
+                    if !folded.contains(where: { $0.from == f.from && $0.to == f.to }) { folded.append(f) }
+                }
+                segments = folded
             }
-            rows.append(Row(lane: min(lane, maxLanes - 1), segments: segments, hidden: hidden))
+            rows.append(Row(lane: min(lane, maxLanes), colour: colour, segments: segments, hidden: hidden))
         }
         return rows
     }
