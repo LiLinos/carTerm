@@ -38,6 +38,30 @@ import Testing
             return data
         }
 
+        /// An operation of the Git view, as carTerm runs it; what git said when it failed.
+        @discardableResult
+        func perform(_ op: Git.Operation) throws -> (status: Int32, error: String) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", #""$@""#, "sh"] + Git.arguments(op.arguments, in: root.path, git: "/usr/bin/git",
+                environment: ["GIT_AUTHOR_NAME=demo", "GIT_AUTHOR_EMAIL=demo@example.com", "GIT_COMMITTER_NAME=demo", "GIT_COMMITTER_EMAIL=demo@example.com"],
+                options: Git.Operation.options)
+            p.environment = ["HOME": home.path, "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin"]
+            let err = Pipe()
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = err
+            try p.run()
+            let data = err.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+        }
+
+        func status() throws -> [String] {
+            Git.Status(porcelain: try safe(Git.statusArguments)).changes.map {
+                "\($0.staged?.letter ?? "-")\($0.unstaged?.letter ?? "-") \($0.path)"
+            }.sorted { $0.dropFirst(3) < $1.dropFirst(3) }
+        }
+
         /// As carTerm runs git: through a shell, with its safe options.
         func safe(_ args: [String]) throws -> Data {
             let p = Process()
@@ -280,6 +304,111 @@ import Testing
         // A merge from a drawn lane into a folded one reaches as far as the fold.
         let merge = Git.layout(heads + [commit("p0", "q", "p4")], maxLanes: 3)
         #expect(merge[5].lane == 0 && merge[5].segments.contains(S(from: nil, to: 3, colour: 5)))
+    }
+
+    @Test func operationsOnARealRepository() throws {
+        let r = try Repo()
+        defer { r.remove() }
+        // Before the first commit: staging, and taking back out of the index.
+        try r.write("a b.txt", "1"); try r.write("star*.txt", "1"); try r.write("starry.txt", "1"); try r.write("中文.txt", "1")
+        #expect(try r.perform(.stage(["star*.txt"])).status == 0)
+        // The name with a star in it is that one file, not a pattern.
+        #expect(try r.status() == ["-U a b.txt", "A- star*.txt", "-U starry.txt", "-U 中文.txt"])
+        #expect(try r.perform(.unstage(["star*.txt"])).status == 0)
+        #expect(try r.status().allSatisfy { $0.hasPrefix("-U") })
+        #expect(try r.perform(.stage([])).status == 0)
+        #expect(try r.status().allSatisfy { $0.hasPrefix("A-") })
+        #expect(try r.perform(.commit("First, with a \"quote\" and 中文")).status == 0)
+        #expect(try r.status().isEmpty)
+        #expect(Git.Commit.parse(log: try r.safe(Git.logArguments(count: 5, remotes: false, hasUpstream: false))).map(\.subject) == ["First, with a \"quote\" and 中文"])
+        // Nothing staged: git says so, and the status tells.
+        let nothing = try r.perform(.commit("Empty"))
+        #expect(nothing.status != 0)
+
+        // A change, a rename, a deletion, an untracked file and folder.
+        try r.write("a b.txt", "2"); try r.write("new.txt", "n"); try r.write("dir/inner.txt", "i")
+        try r.git("mv", "starry.txt", "moved.txt")
+        try FileManager.default.removeItem(at: r.root.appendingPathComponent("中文.txt"))
+        let before = Git.Status(porcelain: try r.safe(Git.statusArguments)).changes
+        #expect(try r.status() == ["-M a b.txt", "-U dir/", "R- moved.txt", "-U new.txt", "-D 中文.txt"])
+        // One file staged and unstaged again; the rename out of the index takes both its paths.
+        let change = try #require(before.first { $0.path == "a b.txt" })
+        #expect(try r.perform(.stage(change)).status == 0)
+        #expect(try r.status().contains("M- a b.txt"))
+        #expect(try r.perform(.unstage(change)).status == 0)
+        #expect(try r.status().contains("-M a b.txt"))
+        let rename = try #require(before.first { $0.path == "moved.txt" })
+        #expect(Git.Operation.unstage(rename) == .unstage(["starry.txt", "moved.txt"]))
+        #expect(try r.perform(.unstage(rename)).status == 0)
+        #expect(try r.status() == ["-M a b.txt", "-U dir/", "-U moved.txt", "-U new.txt", "-D starry.txt", "-D 中文.txt"])
+        // A deletion staged.
+        #expect(try r.perform(.stage(["中文.txt"])).status == 0)
+        #expect(try r.status().contains("D- 中文.txt"))
+        // Discarding: a tracked file back to the index, untracked ones deleted, folder and all.
+        #expect(Git.Operation.discard(change) == .discard(["a b.txt"]))
+        #expect(try r.perform(.discard(change)).status == 0)
+        #expect(try String(contentsOf: r.root.appendingPathComponent("a b.txt"), encoding: .utf8) == "1")
+        let folder = try #require(before.first { $0.path == "dir/" })
+        #expect(Git.Operation.discard(folder) == .clean(["dir/"]))
+        #expect(try r.perform(.discard(folder)).status == 0)
+        #expect(try r.perform(.clean(["new.txt"])).status == 0)
+        #expect(!FileManager.default.fileExists(atPath: r.root.appendingPathComponent("dir").path))
+        #expect(try r.status() == ["-U moved.txt", "-D starry.txt", "D- 中文.txt"])
+        #expect(Git.Operation.clean(["x"]).changesFiles && Git.Operation.checkout("x").changesFiles && !Git.Operation.stage([]).changesFiles)
+    }
+
+    @Test func branchesOfARealRepository() throws {
+        let r = try Repo()
+        defer { r.remove() }
+        try r.write("a", "1"); try r.commit("root", date: 1_800_000_000)
+        #expect(Git.Branches(refs: try r.safe(Git.Branches.arguments)) == Git.Branches(current: "main", local: ["main"], remote: []))
+        #expect(try r.perform(.createBranch("topic/one")).status == 0)
+        try r.write("a", "2"); try r.commit("on topic", date: 1_800_000_100)
+        // Remote branches: one that a local branch stands for, one that none does.
+        try r.git("remote", "add", "origin", "/nonexistent/remote.git")
+        try r.git("update-ref", "refs/remotes/origin/main", "main")
+        try r.git("update-ref", "refs/remotes/origin/far", "main")
+        try r.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        var b = Git.Branches(refs: try r.safe(Git.Branches.arguments))
+        #expect(b.current == "topic/one" && b.local == ["main", "topic/one"] && b.remote == ["origin/far"])
+        // Switching, and what git says when it will not.
+        #expect(try r.perform(.checkout("main")).status == 0)
+        #expect(try String(contentsOf: r.root.appendingPathComponent("a"), encoding: .utf8) == "1")
+        try r.write("a", "local edit")
+        let refused = try r.perform(.checkout("topic/one"))
+        #expect(refused.status != 0 && refused.error.contains("a"))
+        #expect(try r.perform(.discard(["a"])).status == 0)
+        // A remote branch becomes a local one that follows it.
+        #expect(try r.perform(.track("origin/far")).status == 0)
+        b = Git.Branches(refs: try r.safe(Git.Branches.arguments))
+        #expect(b.current == "far" && b.remote.isEmpty)
+        #expect(Git.Status(porcelain: try r.safe(Git.statusArguments)).upstream == "origin/far")
+        // A name git does not take.
+        #expect(try r.perform(.createBranch("bad..name")).status != 0)
+        #expect(try r.perform(.createBranch("main")).status != 0)
+        // Detached: no branch is the current one.
+        try r.git("checkout", "-q", "--detach")
+        #expect(Git.Branches(refs: try r.safe(Git.Branches.arguments)).current == nil)
+    }
+
+    @Test func whatRunsInATab() {
+        #expect(Git.syncCommand(.pull, root: "/srv/my repo", branch: "main", hasUpstream: true) == "git -C '/srv/my repo' pull")
+        #expect(Git.syncCommand(.fetch, root: "/r", branch: nil, hasUpstream: false) == "git -C '/r' fetch")
+        #expect(Git.syncCommand(.push, root: "/r", branch: "main", hasUpstream: true) == "git -C '/r' push")
+        // A first push says where to.
+        #expect(Git.syncCommand(.push, root: "/r", branch: "topic/it's", hasUpstream: false) == #"git -C '/r' push -u origin 'topic/it'\''s'"#)
+        // The tab shows the command, runs it, says how it went and waits for Return.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", Git.runner("(echo out; exit 3)", shown: "git push", done: "done", failed: "failed") + "; " + Git.runner("true", shown: "x", done: "all good", failed: "no")]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardInput = FileHandle.nullDevice
+        try? p.run()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(text.contains("$ git push") && text.contains("out\n") && text.contains("failed (3)") && text.contains("all good") && !text.contains("done"))
+        #expect(Git.arguments(["status"], in: "/r", environment: ["A=1"], options: Git.Operation.options)
+            == ["env", "GIT_TERMINAL_PROMPT=0", "A=1", "git"] + Git.safe + ["--literal-pathspecs", "-C", "/r", "status"])
     }
 
     @Test func commandsQuoteWhatTheyAreGiven() {

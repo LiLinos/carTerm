@@ -361,9 +361,120 @@ public enum Git {
             + args.map(SSHCommandLine.shellQuote)).joined(separator: " ")
     }
 
-    /// The same as an argument list, for `sh -c '"$@"'` (no quoting needed).
-    public static func arguments(_ args: [String], in dir: String, git: String = "git") -> [String] {
-        ["env", "GIT_TERMINAL_PROMPT=0", git] + safe + ["-C", dir] + args
+    /// The same as an argument list, for `sh -c '"$@"'` (no quoting needed). `environment`:
+    /// more `NAME=value` settings; `options`: more of git's own options, before the command.
+    public static func arguments(_ args: [String], in dir: String, git: String = "git", environment: [String] = [], options: [String] = []) -> [String] {
+        ["env", "GIT_TERMINAL_PROMPT=0"] + environment + [git] + safe + options + ["-C", dir] + args
+    }
+
+    // MARK: Operations (§19.8)
+
+    /// What the Git view can do to a repository. Paths are relative to its root.
+    public enum Operation: Equatable, Sendable {
+        /// Empty: everything.
+        case stage([String])
+        case unstage([String])
+        /// Tracked files back to what the index has.
+        case discard([String])
+        /// Untracked files and folders deleted.
+        case clean([String])
+        case commit(String)
+        case checkout(String)
+        /// A local branch for a remote one ("origin/topic"), following it.
+        case track(String)
+        case createBranch(String)
+
+        /// File names are taken as they are: no globbing, no pathspec magic.
+        public static let options = ["--literal-pathspecs"]
+
+        public var arguments: [String] {
+            switch self {
+            case .stage(let paths): ["add", "-A", "--"] + (paths.isEmpty ? ["."] : paths)
+            case .unstage(let paths): ["reset", "-q"] + (paths.isEmpty ? [] : ["--"] + paths)
+            case .discard(let paths): ["checkout", "--"] + paths
+            case .clean(let paths): ["clean", "-f", "-d", "-q", "--"] + paths
+            case .commit(let message): ["commit", "-q", "-m", message]
+            case .checkout(let branch): ["checkout", "-q", branch, "--"]
+            case .track(let remote): ["checkout", "-q", "--track", remote]
+            case .createBranch(let name): ["checkout", "-q", "-b", name]
+            }
+        }
+
+        /// The files of the work tree may differ afterwards: the panel lists them again.
+        public var changesFiles: Bool {
+            switch self {
+            case .discard, .clean, .checkout, .track: true
+            default: false
+            }
+        }
+
+        public static func stage(_ change: Change) -> Operation { .stage([change.path]) }
+        /// A staged rename is two paths in the index.
+        public static func unstage(_ change: Change) -> Operation { .unstage([change.from, change.path].compactMap { $0 }) }
+        public static func discard(_ change: Change) -> Operation {
+            change.unstaged == .untracked ? .clean([change.path]) : .discard([change.path])
+        }
+    }
+
+    /// The branches to switch to: the local ones, and the remote ones no local branch stands for.
+    public struct Branches: Equatable, Sendable {
+        public var current: String?
+        public var local: [String] = []
+        public var remote: [String] = []
+
+        public static let arguments = ["for-each-ref", "--format=%(HEAD)%00%(refname)", "refs/heads", "refs/remotes"]
+
+        public init(current: String? = nil, local: [String] = [], remote: [String] = []) {
+            self.current = current
+            self.local = local
+            self.remote = remote
+        }
+
+        public init(refs data: Data) {
+            var remotes: [String] = []
+            for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+                let f = line.split(separator: "\0", maxSplits: 1, omittingEmptySubsequences: false)
+                guard f.count == 2 else { continue }
+                if f[1].hasPrefix("refs/heads/") {
+                    let name = String(f[1].dropFirst(11))
+                    local.append(name)
+                    if f[0] == "*" { current = name }
+                } else if f[1].hasPrefix("refs/remotes/"), !f[1].hasSuffix("/HEAD") {
+                    remotes.append(String(f[1].dropFirst(13)))
+                }
+            }
+            // "origin/topic" is left out when "topic" exists here.
+            remote = remotes.filter { r in
+                guard let slash = r.firstIndex(of: "/") else { return true }
+                return !local.contains(String(r[r.index(after: slash)...]))
+            }
+        }
+    }
+
+    /// What goes over the network, and so runs in a terminal tab where git can ask.
+    public enum Sync: Sendable {
+        case pull, push, fetch
+    }
+
+    /// `branch`, `hasUpstream`: of what is checked out; a first push names where to.
+    public static func syncCommand(_ sync: Sync, root: String, branch: String?, hasUpstream: Bool, git: String = "git") -> String {
+        let q = SSHCommandLine.shellQuote
+        let what = switch sync {
+        case .pull: "pull"
+        case .fetch: "fetch"
+        case .push: hasUpstream || branch == nil ? "push" : "push -u origin \(q(branch!))"
+        }
+        return "\(git) -C \(q(root)) \(what)"
+    }
+
+    /// `command` for a tab of its own: `shown` (the command as the user would type it) first,
+    /// then its output, then whether it worked; Return closes the tab.
+    public static func runner(_ command: String, shown: String, done: String, failed: String) -> String {
+        let q = SSHCommandLine.shellQuote
+        let script = #"printf '\033[2m$ %s\033[0m\n' "# + q(shown) + "; " + command
+            + #"; s=$?; if [ "$s" -eq 0 ]; then printf '\n\033[2m%s\033[0m' "# + q(done)
+            + #"; else printf '\n\033[31m%s (%s)\033[0m' "# + q(failed) + #" "$s"; fi; read -r _"#
+        return "/bin/sh -c " + q(script)
     }
 
     /// Runs its arguments (after the first, a number of seconds) and ends them if they take
