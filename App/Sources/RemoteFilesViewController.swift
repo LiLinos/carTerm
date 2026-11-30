@@ -45,7 +45,8 @@ final class RemoteFilesViewController: NSViewController {
     /// Opens a new terminal tab on this host, started in the directory (§6.4).
     var onOpenTerminal: ((String) -> Void)?
     /// A command in a new tab on the panel's host, with this title (the Git view's diffs, §19.3).
-    var onRunInTab: ((_ command: String, _ title: String) -> Void)?
+    /// `whenClosed`: called once the tab is gone.
+    var onRunInTab: ((_ command: String, _ title: String, _ whenClosed: (() -> Void)?) -> Void)?
 
     // MARK: Git (§19)
 
@@ -896,13 +897,32 @@ final class RemoteFilesViewController: NSViewController {
             #endif
             return Git.viewer(c, hint: L("[回车关闭]"))
         }
+        // Pull, push and fetch: in a tab, where git and ssh can ask and the user can go on
+        // from whatever comes of it (§19.8).
+        gitPane.onSync = { [weak self] sync in
+            guard let self, let root = self.git.repo?.root, let s = self.git.status else { return }
+            let words = Git.syncWords(sync, branch: s.branch, hasUpstream: s.upstream != nil)
+            let command = GitWatcher.tabEnvironment + Git.syncCommand(sync, root: root, branch: s.branch, hasUpstream: s.upstream != nil)
+            let title = switch sync {
+            case .pull: "↓ pull"
+            case .push: "↑ push"
+            case .fetch: "↓ fetch"
+            }
+            // A push moves none of the files the panel watches: read again when the tab closes.
+            self.onRunInTab?(Git.runner(command, shown: "git " + words, done: L("完成。按回车关闭。"), failed: L("没有成功。按回车关闭。")), title) { [weak self] in
+                self?.git.reload()
+                if sync == .pull { self?.relist() }
+            }
+        }
+        // A checkout or a discard changed files under the tree.
+        gitPane.onFilesChanged = { [weak self] in self?.relist() }
         gitPane.onShowDiff = { [weak self] root, change, staged in
             let untracked = !staged && change.unstaged == .untracked
             self?.onRunInTab?(viewer(Git.diffCommand(root: root, path: change.path, staged: staged, untracked: untracked)),
-                              "± " + (change.path as NSString).lastPathComponent)
+                              "± " + (change.path as NSString).lastPathComponent, nil)
         }
         gitPane.onShowCommit = { [weak self] root, commit in
-            self?.onRunInTab?(viewer(Git.showCommand(root: root, hash: commit.hash)), "◆ " + commit.short)
+            self?.onRunInTab?(viewer(Git.showCommand(root: root, hash: commit.hash)), "◆ " + commit.short, nil)
         }
         gitChanged()
     }
@@ -1028,6 +1048,11 @@ final class RemoteFilesViewController: NSViewController {
     /// shape (§6.4). With nothing listed yet, a full navigate says what is wrong.
     @objc private func refresh() {
         git.reload()
+        relist()
+    }
+
+    /// The current directory and the expanded folders, listed again in place.
+    private func relist() {
         guard let d = currentDir else { return }
         guard !roots.isEmpty else { navigate(to: d); return }
         reload(dir: d, reportErrors: true)

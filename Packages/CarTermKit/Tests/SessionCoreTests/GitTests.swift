@@ -395,7 +395,9 @@ import Testing
         #expect(Git.syncCommand(.pull, root: "/srv/my repo", branch: "main", hasUpstream: true) == "git -C '/srv/my repo' pull")
         #expect(Git.syncCommand(.fetch, root: "/r", branch: nil, hasUpstream: false) == "git -C '/r' fetch")
         #expect(Git.syncCommand(.push, root: "/r", branch: "main", hasUpstream: true) == "git -C '/r' push")
-        // A first push says where to.
+        // A first push says where to; a plain name is shown as typed.
+        #expect(Git.syncWords(.push, branch: "topic/new-1.x", hasUpstream: false) == "push -u origin topic/new-1.x")
+        #expect(Git.syncWords(.push, branch: "分支", hasUpstream: false) == "push -u origin '分支'")
         #expect(Git.syncCommand(.push, root: "/r", branch: "topic/it's", hasUpstream: false) == #"git -C '/r' push -u origin 'topic/it'\''s'"#)
         // The tab shows the command, runs it, says how it went and waits for Return.
         let p = Process()

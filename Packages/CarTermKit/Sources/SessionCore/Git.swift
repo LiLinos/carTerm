@@ -456,15 +456,24 @@ public enum Git {
         case pull, push, fetch
     }
 
-    /// `branch`, `hasUpstream`: of what is checked out; a first push names where to.
-    public static func syncCommand(_ sync: Sync, root: String, branch: String?, hasUpstream: Bool, git: String = "git") -> String {
-        let q = SSHCommandLine.shellQuote
-        let what = switch sync {
+    /// git's arguments as the user would type them. `branch`, `hasUpstream`: of what is checked
+    /// out; a first push names where to.
+    public static func syncWords(_ sync: Sync, branch: String?, hasUpstream: Bool) -> String {
+        switch sync {
         case .pull: "pull"
         case .fetch: "fetch"
-        case .push: hasUpstream || branch == nil ? "push" : "push -u origin \(q(branch!))"
+        case .push: hasUpstream || branch == nil ? "push" : "push -u origin \(word(branch!))"
         }
-        return "\(git) -C \(q(root)) \(what)"
+    }
+
+    /// A word for a command line that is also shown: quoted only when it has to be.
+    static func word(_ s: String) -> String {
+        let plain = !s.isEmpty && s.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._/-+@".unicodeScalars.contains($0)) }
+        return plain && !s.hasPrefix("-") ? s : SSHCommandLine.shellQuote(s)
+    }
+
+    public static func syncCommand(_ sync: Sync, root: String, branch: String?, hasUpstream: Bool, git: String = "git") -> String {
+        "\(git) -C \(SSHCommandLine.shellQuote(root)) \(syncWords(sync, branch: branch, hasUpstream: hasUpstream))"
     }
 
     /// `command` for a tab of its own: `shown` (the command as the user would type it) first,

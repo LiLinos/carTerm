@@ -4809,16 +4809,20 @@ extension MainWindowController {
             for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
             return cond()
         }
-        /// git from outside the app, as someone in a terminal would run it.
-        func outside(_ args: String...) {
+        /// git from outside the app, as someone in a terminal would run it; what it printed.
+        @discardableResult
+        func outside(_ args: String...) -> String {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
             p.arguments = ["-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "commit.gpgsign=false", "-C", repo] + args
             p.environment = ["HOME": NSTemporaryDirectory(), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"]
-            p.standardOutput = FileHandle.nullDevice
+            let out = Pipe()
+            p.standardOutput = out
             p.standardError = FileHandle.nullDevice
             try? p.run()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
+            return String(decoding: data, as: UTF8.self).split(separator: "\n").joined(separator: " | ")
         }
         if filesForTests.view.isHidden { toggleFilesPanel(nil) }
         if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
@@ -4928,6 +4932,113 @@ extension MainWindowController {
         f.toggleGit(nil)
         _ = await wait(6) { !git.commits.isEmpty }
         log("git view opened with marks off: history \(git.commits.count), commands \(git.commandsRun - off)")
+
+        // The operations (§19.8). What git said goes to the log, not onto the window. The
+        // repository gets an identity of its own only after a commit was tried without one:
+        // nothing here may fall back to the author's name.
+        pane.quietForTests = true
+        outside("config", "user.useConfigOnly", "true")
+        func changes() -> [String] { pane.changeTextsForTests }
+        func row(_ text: String) -> Int { changes().firstIndex(of: text) ?? -1 }
+        func branch() -> String { git.status?.branch ?? "-" }
+        func said() -> String { (pane.lastErrorForTests ?? "nothing").replacingOccurrences(of: "\n", with: " ⏎ ").prefix(230).description }
+        try? await Task.sleep(for: .milliseconds(500))
+        log("ops, at first: changes \(changes()), buttons \(pane.changeButtonsForTests()), commit line: \(pane.commitStateForTests), arrows “\(pane.arrowsForTests)”")
+        pane.hoverForTests(change: row("M src/util.py"))
+        try? await Task.sleep(for: .milliseconds(200))
+        log("pointer over util.py: buttons \(pane.changeButtonsForTests())")
+        await pane.pressForTests(changeRow: row("M src/util.py"))
+        log("+ on util.py: changes \(changes()); git status: \(outside("status", "--porcelain"))")
+        pane.typeCommitForTests("Tune the util")
+        pane.hoverForTests(change: row("U notes.txt"))
+        try? await Task.sleep(for: .milliseconds(300))
+        log("with a message: \(pane.commitStateForTests)")
+        await scene("ops")
+        pane.hoverForTests(change: nil)
+        await pane.commitForTests()
+        log("commit without an identity: git said “\(said())”; \(pane.commitStateForTests)")
+        outside("config", "user.name", "demo")
+        outside("config", "user.email", "demo@example.com")
+        pane.lastErrorForTests = nil
+        await pane.commitForTests()
+        _ = await wait(4) { git.commits.first?.subject == "Tune the util" }
+        log("commit: top “\(git.commits.first?.subject ?? "-")” by \(outside("log", "-1", "--format=%an <%ae>")), git said “\(said())”; \(pane.commitStateForTests); changes \(changes())")
+        await pane.pressForTests(changeRow: changes().lastIndex { $0.hasPrefix("[") } ?? -1)
+        log("+ on the group: \(changes())")
+        await pane.pressForTests(changeRow: 0)
+        log("− on the group: \(changes())")
+
+        // Discarding asks first, every time.
+        try? "# shop\n\nEdited.\n".write(toFile: repo + "/README.md", atomically: true, encoding: .utf8)
+        git.reload()
+        _ = await wait(4) { row("M README.md") >= 0 }
+        log("menus: of a modified file \(pane.menuTitlesForTests(changeRow: row("M README.md"))), of an untracked one \(pane.menuTitlesForTests(changeRow: row("U notes.txt")))")
+        var asked: [String] = []
+        pane.confirmForTests = { asked.append($0); return false }
+        await pane.chooseLastForTests(changeRow: row("M README.md"))
+        log("discard, answered no: asked \(asked), still changed=\(row("M README.md") >= 0)")
+        pane.confirmForTests = { asked.append($0); return true }
+        await pane.chooseLastForTests(changeRow: row("M README.md"))
+        await pane.chooseLastForTests(changeRow: row("U notes.txt"))
+        log("discard, answered yes: asked \(asked.suffix(2)), README back=\((try? String(contentsOfFile: repo + "/README.md", encoding: .utf8))?.contains("Edited") == false), notes.txt there=\(FileManager.default.fileExists(atPath: repo + "/notes.txt")), changes \(changes())")
+        pane.confirmForTests = nil
+
+        // Branches.
+        log("branch menu: \(await pane.branchMenuForTests())")
+        await pane.chooseBranchForTests("feature/search")
+        _ = await wait(4) { branch() == "feature/search" }
+        _ = await wait(4) { git.commits.contains { $0.refs.contains { $0.hasPrefix("HEAD") } } }
+        try? await Task.sleep(for: .milliseconds(400))
+        let onSearch = git.commits.firstIndex { $0.refs.contains { $0.hasPrefix("HEAD") } }
+        log("switched: header “\(pane.headerForTests)”, src/search.py on disk=\(FileManager.default.fileExists(atPath: repo + "/src/search.py")), git said “\(said())”")
+        log("its commit is older than \(onSearch ?? -1) others: read \(git.commits.count) to reach it, on lane \(onSearch.map { git.rows[$0].lane } ?? -1), rows in view \(pane.visibleHistoryRowsForTests)")
+        await scene("switched")
+        try? "print(\"local\")\n".write(toFile: repo + "/app.py", atomically: true, encoding: .utf8)
+        await pane.chooseBranchForTests("main")
+        log("switch with a local change in the way: git said “\(said())”; still on \(branch())")
+        pane.lastErrorForTests = nil
+        await pane.performForTests(.discard(["app.py"]))
+        await pane.chooseBranchForTests("main")
+        log("after taking the change back: on \(branch())")
+        await pane.performForTests(.createBranch("topic/new"))
+        log("new branch: on \(branch()), menu \(await pane.branchMenuForTests()), git said “\(said())”")
+        await pane.performForTests(.createBranch("bad..name"))
+        log("a name git refuses: “\(said())”; still on \(branch())")
+        pane.lastErrorForTests = nil
+
+        // Push and pull, in a tab, against a bare repository beside this one.
+        outside("init", "-q", "--bare", "../remote.git")
+        outside("remote", "add", "origin", "../remote.git")
+        log("arrows without an upstream: “\(pane.arrowsForTests)”")
+        func sync(_ what: Git.Sync, until done: @escaping () -> Bool) async -> [String] {
+            let n = c.sessions.count
+            pane.syncForTests(what)
+            _ = await wait(6) { c.sessions.count == n + 1 }
+            guard let t = c.active, t !== a else { return ["no tab"] }
+            _ = await wait(12) { done() }
+            try? await Task.sleep(for: .seconds(1))
+            let shown = ["“\(t.tabTitle)”"] + screen(t).prefix(12)
+            if what == .push, branch() == "topic/new", pane.arrowsForTests.contains("(off)") { await scene("push") }
+            _ = t.typeInTerminal("", pressReturn: true, focus: true)
+            _ = await wait(5) { c.sessions.count == n }
+            if c.sessions.count != n { c.closeTab(t.id, quietly: true) }
+            return shown
+        }
+        let pushed = await sync(.push) { outside("ls-remote", "--heads", "origin").contains("topic/new") }
+        _ = await wait(5) { git.status?.upstream != nil }
+        log("first push: tab \(pushed); upstream now \(git.status?.upstream ?? "none"), arrows “\(pane.arrowsForTests)”")
+        outside("commit", "-q", "--allow-empty", "-m", "Ahead")
+        _ = await wait(6) { git.status?.ahead == 1 }
+        log("a commit ahead: arrows “\(pane.arrowsForTests)”, header “\(pane.headerForTests)”")
+        _ = await sync(.push) { outside("log", "-1", "--format=%s", "origin/topic/new") == "Ahead" }
+        _ = await wait(5) { git.status?.ahead == 0 }
+        log("pushed: arrows “\(pane.arrowsForTests)”")
+        outside("reset", "-q", "--hard", "HEAD~1")
+        _ = await wait(6) { git.status?.behind == 1 }
+        log("one behind: arrows “\(pane.arrowsForTests)”")
+        let pulled = await sync(.pull) { outside("log", "-1", "--format=%s") == "Ahead" }
+        _ = await wait(5) { git.status?.behind == 0 }
+        log("pulled: tab \(pulled.prefix(4)); arrows “\(pane.arrowsForTests)”, top “\(git.commits.first?.subject ?? "-")”")
         c.closeTab(a.id, quietly: true)
         try? await Task.sleep(for: .milliseconds(400))
         NSApp.terminate(nil)

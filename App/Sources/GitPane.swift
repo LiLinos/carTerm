@@ -29,7 +29,7 @@ enum GitColors {
 /// The Git view of the files panel (technical-design.md §19.3): the branch, what changed, and
 /// the history with its lanes. Shows what its `GitWatcher` knows; clicking opens a tab.
 @MainActor
-final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
+final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     private enum ChangeRow {
         case header(String)
         case change(Git.Change, staged: Bool)
@@ -44,9 +44,18 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// A file's changes (staged or not), or a commit, to show in a tab.
     var onShowDiff: ((_ root: String, _ change: Git.Change, _ staged: Bool) -> Void)?
     var onShowCommit: ((_ root: String, _ commit: Git.Commit) -> Void)?
+    /// Pull, push or fetch, in a tab (§19.8).
+    var onSync: ((Git.Sync) -> Void)?
+    /// An operation changed files of the work tree.
+    var onFilesChanged: (() -> Void)?
 
-    private let branch = NSTextField(labelWithString: "")
-    private let counts = NSTextField(labelWithString: "")
+    private let branch = NSButton(title: "", target: nil, action: nil)
+    private let pull = NSButton(title: "", target: nil, action: nil)
+    private let push = NSButton(title: "", target: nil, action: nil)
+    private let commitRow = NSView()
+    private let commitField = NSTextField()
+    private let commitButton = NSButton(title: "", target: nil, action: nil)
+    private var commitHeight: NSLayoutConstraint!
     private let message = NSTextField(wrappingLabelWithString: "")
     private let remotes = PanelHeader.iconButton("cloud", "", target: nil, action: nil)
     private let refresh = PanelHeader.iconButton("arrow.clockwise", "", target: nil, action: nil)
@@ -56,6 +65,8 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var popover: NSPopover?
     /// The history's width its row heights were worked out for.
     private var measuredWidth: CGFloat = 0
+    /// The commit checked out that the history was last scrolled to.
+    private var shownHead: String?
     private let changesScroll = NSScrollView()
     private let historyScroll = NSScrollView()
     private var changesHeight: NSLayoutConstraint!
@@ -65,11 +76,42 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     init(watcher: GitWatcher) {
         self.watcher = watcher
         super.init(frame: .zero)
-        branch.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize + 1)
+        // The branch's name opens the branches to switch to; the arrows pull and push.
+        for (b, action) in [(branch, #selector(showBranches)), (pull, #selector(pullClicked)), (push, #selector(pushClicked))] {
+            b.isBordered = false
+            b.bezelStyle = .regularSquare
+            b.target = self
+            b.action = action
+            b.setContentCompressionResistancePriority(b === branch ? .defaultLow : .required, for: .horizontal)
+        }
         branch.lineBreakMode = .byTruncatingMiddle
-        branch.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        counts.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        counts.setContentCompressionResistancePriority(.required, for: .horizontal)
+        branch.imagePosition = .imageTrailing
+        branch.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 8, weight: .semibold))
+        branch.toolTip = L("切换分支")
+        commitField.placeholderString = L("提交说明")
+        commitField.font = Fonts.ui
+        commitField.controlSize = .small
+        commitField.lineBreakMode = .byTruncatingTail
+        commitField.cell?.usesSingleLineMode = true
+        commitField.cell?.sendsActionOnEndEditing = false
+        commitField.delegate = self
+        commitField.target = self
+        commitField.action = #selector(commit)
+        commitButton.title = L("提交")
+        commitButton.controlSize = .small
+        commitButton.bezelStyle = .rounded
+        commitButton.target = self
+        commitButton.action = #selector(commit)
+        commitButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        for v in [commitField, commitButton] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            commitRow.addSubview(v)
+        }
+        commitRow.clipsToBounds = true
+        let menu = NSMenu()
+        menu.delegate = self
+        changesTable.menu = menu
         message.font = Fonts.ui
         message.alignment = .center
         for (b, action, tip) in [(remotes, #selector(toggleRemotes), L("把远端分支也画出来")), (refresh, #selector(reload), L("刷新"))] {
@@ -79,7 +121,7 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let bar = NSStackView(views: [branch, counts, spacer, remotes, refresh])
+        let bar = NSStackView(views: [branch, spacer, pull, push, remotes, refresh])
         bar.spacing = 6
         bar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 6)
 
@@ -105,17 +147,27 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         let line = SeparatorLine(vertical: false)
         caption.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize - 1)
-        for v in [bar, changesScroll, line, caption, historyScroll, message] as [NSView] {
+        for v in [bar, commitRow, changesScroll, line, caption, historyScroll, message] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         changesHeight = changesScroll.heightAnchor.constraint(equalToConstant: 0)
+        commitHeight = commitRow.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             bar.topAnchor.constraint(equalTo: topAnchor),
             bar.leadingAnchor.constraint(equalTo: leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: trailingAnchor).yielding(),
             bar.heightAnchor.constraint(equalToConstant: 24),
-            changesScroll.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            commitRow.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            commitRow.leadingAnchor.constraint(equalTo: leadingAnchor),
+            commitRow.trailingAnchor.constraint(equalTo: trailingAnchor).yielding(),
+            commitHeight,
+            commitField.leadingAnchor.constraint(equalTo: commitRow.leadingAnchor, constant: 8),
+            commitField.topAnchor.constraint(equalTo: commitRow.topAnchor, constant: 4),
+            commitButton.leadingAnchor.constraint(equalTo: commitField.trailingAnchor, constant: 6),
+            commitButton.trailingAnchor.constraint(equalTo: commitRow.trailingAnchor, constant: -8).yielding(),
+            commitButton.centerYAnchor.constraint(equalTo: commitField.centerYAnchor),
+            changesScroll.topAnchor.constraint(equalTo: commitRow.bottomAnchor),
             changesScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             changesScroll.trailingAnchor.constraint(equalTo: trailingAnchor).yielding(),
             changesHeight,
@@ -161,17 +213,29 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func update() {
         let p = Palette.current
         let s = watcher.status
-        branch.textColor = p.text
-        counts.textColor = p.secondaryText
         message.textColor = p.secondaryText
-        branch.stringValue = s.map { $0.branch ?? $0.head.map { String($0.prefix(7)) } ?? "" } ?? ""
-        var c: [String] = []
-        if let s {
-            if s.ahead > 0 { c.append("↑\(s.ahead)") }
-            if s.behind > 0 { c.append("↓\(s.behind)") }
+        let name = s.map { $0.branch ?? $0.head.map { String($0.prefix(7)) } ?? "" } ?? ""
+        branch.attributedTitle = NSAttributedString(string: name + " ", attributes: [
+            .font: NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize + 1), .foregroundColor: p.text,
+        ])
+        branch.contentTintColor = p.secondaryText
+        branch.isHidden = name.isEmpty
+        // ↓ and ↑ with how far behind and ahead of the upstream: pull and push.
+        func arrow(_ b: NSButton, _ symbol: String, _ n: Int, enabled: Bool, tip: String) {
+            b.attributedTitle = NSAttributedString(string: n > 0 ? "\(symbol)\(n)" : symbol, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize + 1, weight: n > 0 ? .semibold : .regular),
+                .foregroundColor: !enabled ? p.secondaryText.withAlphaComponent(0.4) : n > 0 ? p.text : p.secondaryText,
+            ])
+            b.isEnabled = enabled
+            b.toolTip = tip
+            b.isHidden = s == nil
         }
-        counts.stringValue = c.joined(separator: " ")
-        counts.toolTip = s?.upstream.map { L("相对 \($0)：领先 \(s?.ahead ?? 0)，落后 \(s?.behind ?? 0)") }
+        let onBranch = s?.branch != nil
+        arrow(pull, "↓", s?.behind ?? 0, enabled: s?.upstream != nil,
+              tip: s?.upstream.map { L("拉取（比 \($0) 落后 \(s?.behind ?? 0) 个提交）") } ?? L("这个分支没有上游，无从拉取"))
+        arrow(push, "↑", s?.ahead ?? 0, enabled: onBranch,
+              tip: !onBranch ? L("没有检出分支，无从推送") : s?.upstream.map { L("推送（比 \($0) 领先 \(s?.ahead ?? 0) 个提交）") }
+                  ?? L("推送，并把 origin/\(s?.branch ?? "") 设为上游"))
         remotes.contentTintColor = watcher.includeRemotes ? p.accent : p.secondaryText
         refresh.contentTintColor = p.secondaryText
         switch watcher.state {
@@ -202,13 +266,186 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
         }
         changeRows = rows
+        // A line to commit with, while there is something that changed.
+        let changed = ready && s?.changes.isEmpty == false
+        commitRow.isHidden = !changed
+        commitHeight.constant = changed ? 30 : 0
+        updateCommit()
         changesTable.reloadData()
         historyTable.reloadData()
         fitChanges()
+        // The history opens on the commit checked out, and goes to it again when that changes
+        // (a switch of branch, a commit): it may be far below other branches' newer commits.
+        if let head = s?.head, head != shownHead, let i = watcher.commits.firstIndex(where: { $0.hash == head }) {
+            shownHead = head
+            layoutSubtreeIfNeeded()
+            historyTable.scroll(NSPoint(x: 0, y: i == 0 ? 0 : historyTable.rect(ofRow: i - 1).minY))
+        }
     }
 
     @objc private func toggleRemotes() { watcher.includeRemotes.toggle(); update() }
     @objc private func reload() { watcher.reload() }
+
+    // MARK: Operations (§19.8)
+
+    /// Runs `op`; says what git said if it would not.
+    private func perform(_ op: Git.Operation) {
+        guard !watcher.operating else { return }
+        Task {
+            let error = await watcher.perform(op)
+            if op.changesFiles { onFilesChanged?() }
+            if let error {
+                show(error: error)
+            } else if case .commit = op {
+                commitField.stringValue = ""
+            }
+            updateCommit()
+        }
+        updateCommit()
+    }
+
+    /// git's own words, on the window.
+    private func show(error: String) {
+        let lines = error.split(separator: "\n", omittingEmptySubsequences: false)
+        let text = lines.count > 14 ? "…\n" + lines.suffix(14).joined(separator: "\n") : error
+        #if DEBUG
+        lastErrorForTests = text
+        if quietForTests { return }
+        #endif
+        guard let window else { return }
+        let a = NSAlert()
+        a.messageText = L("git 没有完成这个操作")
+        a.informativeText = text
+        a.beginSheetModal(for: window)
+    }
+
+    private var stagedCount: Int { watcher.status?.changes.filter { $0.staged != nil }.count ?? 0 }
+
+    private func updateCommit() {
+        let staged = stagedCount
+        commitButton.isEnabled = staged > 0 && !watcher.operating && !commitField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        commitButton.toolTip = staged > 0 ? L("提交已暂存的 \(staged) 个文件") : L("先暂存要提交的文件")
+    }
+
+    func controlTextDidChange(_ obj: Notification) { updateCommit() }
+
+    @objc private func commit() {
+        let text = commitField.stringValue.trimmingCharacters(in: .whitespaces)
+        guard stagedCount > 0, !text.isEmpty else { return }
+        perform(.commit(text))
+    }
+
+    @objc private func pullClicked() { onSync?(.pull) }
+    @objc private func pushClicked() { onSync?(.push) }
+    @objc private func fetchClicked() { onSync?(.fetch) }
+
+    /// The branches to switch to, under the branch's name.
+    @objc private func showBranches() {
+        Task {
+            guard let b = await watcher.branches() else { return }
+            branchMenu(b).popUp(positioning: nil, at: NSPoint(x: 0, y: branch.bounds.height + 4), in: branch)
+        }
+    }
+
+    static let remoteBranchLimit = 40
+
+    private func branchMenu(_ b: Git.Branches) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func add(_ title: String, _ action: Selector?, _ object: Any? = nil) -> NSMenuItem {
+            let i = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            i.target = self
+            i.representedObject = object
+            i.isEnabled = action != nil
+            return i
+        }
+        for name in b.local {
+            add(name, #selector(switchBranch(_:)), Git.Operation.checkout(name)).state = name == b.current ? .on : .off
+        }
+        if !b.remote.isEmpty {
+            menu.addItem(.separator())
+            _ = add(L("远端分支"), nil)
+            for name in b.remote.prefix(Self.remoteBranchLimit) { _ = add(name, #selector(switchBranch(_:)), Git.Operation.track(name)) }
+            if b.remote.count > Self.remoteBranchLimit { _ = add(L("还有 \(b.remote.count - Self.remoteBranchLimit) 个"), nil) }
+        }
+        menu.addItem(.separator())
+        _ = add(L("新建分支…"), #selector(newBranch))
+        _ = add(L("抓取"), #selector(fetchClicked))
+        return menu
+    }
+
+    @objc private func switchBranch(_ sender: NSMenuItem) {
+        guard sender.state != .on, let op = sender.representedObject as? Git.Operation else { return }
+        perform(op)
+    }
+
+    @objc private func newBranch() {
+        guard let window else { return }
+        let a = NSAlert()
+        a.messageText = L("新建分支")
+        a.informativeText = L("从当前提交新建并切换过去。")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 22))
+        field.placeholderString = L("分支名")
+        a.accessoryView = field
+        a.addButton(withTitle: L("新建"))
+        a.addButton(withTitle: L("取消"))
+        a.window.initialFirstResponder = field
+        a.beginSheetModal(for: window) { [weak self] r in
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            if r == .alertFirstButtonReturn, !name.isEmpty { self?.perform(.createBranch(name)) }
+        }
+    }
+
+    /// The one thing here that cannot be taken back: asked about every time.
+    private func discard(_ c: Git.Change) {
+        let untracked = c.unstaged == .untracked
+        let question = untracked ? L("删除“\(c.path)”？") : L("丢弃对“\(c.path)”的改动？")
+        #if DEBUG
+        if let answer = confirmForTests {
+            if answer(question) { perform(.discard(c)) }
+            return
+        }
+        #endif
+        guard let window else { return }
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = question
+        a.informativeText = untracked ? L("git 还没有跟踪它，删除后无法恢复。") : L("文件回到暂存区里的内容，没有暂存的改动无法恢复。")
+        a.addButton(withTitle: untracked ? L("删除") : L("丢弃")).hasDestructiveAction = true
+        a.addButton(withTitle: L("取消"))
+        a.beginSheetModal(for: window) { [weak self] r in
+            if r == .alertFirstButtonReturn { self?.perform(.discard(c)) }
+        }
+    }
+
+    /// The right-click menu of a changed file.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let row = changesTable.clickedRow
+        guard row >= 0, row < changeRows.count, case .change(let c, let staged) = changeRows[row] else { return }
+        fill(menu, for: c, staged: staged)
+    }
+
+    private func fill(_ menu: NSMenu, for c: Git.Change, staged: Bool) {
+        func add(_ title: String, _ run: @escaping () -> Void) {
+            let i = menu.addItem(withTitle: title, action: #selector(runMenuItem(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = run
+        }
+        add(L("查看差异")) { [weak self] in
+            guard let self, let root = self.watcher.repo?.root else { return }
+            self.onShowDiff?(root, c, staged)
+        }
+        if staged {
+            add(L("取消暂存")) { [weak self] in self?.perform(.unstage(c)) }
+        } else {
+            add(L("暂存")) { [weak self] in self?.perform(.stage(c)) }
+            menu.addItem(.separator())
+            add(c.unstaged == .untracked ? L("删除…") : L("丢弃改动…")) { [weak self] in self?.discard(c) }
+        }
+    }
+
+    @objc private func runMenuItem(_ sender: NSMenuItem) { (sender.representedObject as? () -> Void)?() }
 
     @objc private func rowClicked(_ sender: NSTableView) {
         let row = sender.clickedRow
@@ -269,13 +506,22 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let id = NSUserInterfaceItemIdentifier("change")
             let cell = tableView.makeView(withIdentifier: id, owner: nil) as? GitChangeCell ?? GitChangeCell(identifier: id)
             switch changeRows[row] {
-            case .header(let t): cell.show(letter: "", color: p.secondaryText, text: t, textColor: p.secondaryText, bold: true, tip: nil)
+            case .header(let t):
+                // The group's button does it to every file of the group.
+                let staged = row == 0 && watcher.status?.changes.contains { $0.staged != nil } == true
+                cell.show(letter: "", color: p.secondaryText, text: t, textColor: p.secondaryText, bold: true, tip: nil)
+                cell.setAction(staged ? "minus" : "plus", staged ? L("全部取消暂存") : L("全部暂存"), always: true) { [weak self] in
+                    self?.perform(staged ? .unstage([]) : .stage([]))
+                }
             case .more(let n): cell.show(letter: "", color: p.secondaryText, text: L("还有 \(n) 个"), textColor: p.secondaryText, bold: false, tip: nil)
             case .change(let c, let staged):
                 let m = (staged ? c.staged : c.unstaged) ?? c.mark
                 let name = (c.path as NSString).lastPathComponent, dir = (c.path as NSString).deletingLastPathComponent
                 cell.show(letter: m.letter, color: GitColors.mark(m), text: dir.isEmpty ? name : "\(name)  \(dir)", textColor: p.text, bold: false,
                           tip: c.from.map { "\($0) → \(c.path)" } ?? c.path, dimFrom: dir.isEmpty ? nil : name.count)
+                cell.setAction(staged ? "minus" : "plus", staged ? L("取消暂存") : L("暂存"), always: false) { [weak self] in
+                    self?.perform(staged ? .unstage(c) : .stage(c))
+                }
             }
             return cell
         }
@@ -309,7 +555,70 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
         }
     }
-    var headerForTests: String { "\(branch.stringValue) \(counts.stringValue)".trimmingCharacters(in: .whitespaces) }
+    var headerForTests: String {
+        ([branch.attributedTitle.string.trimmingCharacters(in: .whitespaces)] + [pull, push].map(\.attributedTitle.string).filter { $0.count > 1 }).joined(separator: " ")
+    }
+    /// What git said the last time it would not; self-tests read it instead of a sheet.
+    var lastErrorForTests: String?
+    var quietForTests = false
+    /// Answers the question before a discard in a self-test.
+    var confirmForTests: ((String) -> Bool)?
+    func performForTests(_ op: Git.Operation) async {
+        perform(op)
+        try? await Task.sleep(for: .milliseconds(50))
+        while watcher.operating { try? await Task.sleep(for: .milliseconds(30)) }
+        try? await Task.sleep(for: .milliseconds(150))
+    }
+    /// Presses the button at the end of a row of the changes (a file's, or a group's).
+    func pressForTests(changeRow row: Int) async {
+        guard row >= 0, row < changesTable.numberOfRows, let cell = changesTable.view(atColumn: 0, row: row, makeIfNecessary: true) as? GitChangeCell else { return }
+        cell.pressForTests()
+        try? await Task.sleep(for: .milliseconds(50))
+        while watcher.operating { try? await Task.sleep(for: .milliseconds(30)) }
+        try? await Task.sleep(for: .milliseconds(150))
+    }
+    func changeButtonsForTests() -> [String] {
+        (0..<changesTable.numberOfRows).map { ((changesTable.view(atColumn: 0, row: $0, makeIfNecessary: true) as? GitChangeCell)?.buttonForTests ?? "?") }
+    }
+    func hoverForTests(change row: Int?) { changesTable.setHoveredRowForTests(row) }
+    func menuTitlesForTests(changeRow row: Int) -> [String] {
+        guard row >= 0, row < changeRows.count, case .change(let c, let staged) = changeRows[row] else { return [] }
+        let m = NSMenu()
+        fill(m, for: c, staged: staged)
+        return m.items.map { $0.isSeparatorItem ? "-" : $0.title }
+    }
+    /// The last item of a row's menu: discarding, for a file that is not staged.
+    func chooseLastForTests(changeRow row: Int) async {
+        guard row >= 0, row < changeRows.count, case .change(let c, let staged) = changeRows[row] else { return }
+        let m = NSMenu()
+        fill(m, for: c, staged: staged)
+        guard let i = m.items.last else { return }
+        runMenuItem(i)
+        try? await Task.sleep(for: .milliseconds(50))
+        while watcher.operating { try? await Task.sleep(for: .milliseconds(30)) }
+        try? await Task.sleep(for: .milliseconds(150))
+    }
+    func typeCommitForTests(_ text: String) { commitField.stringValue = text; updateCommit() }
+    var commitStateForTests: String { "row \(commitRow.isHidden ? "hidden" : "shown"), button \(commitButton.isEnabled ? "on" : "off"), field “\(commitField.stringValue)”" }
+    func commitForTests() async {
+        commit()
+        try? await Task.sleep(for: .milliseconds(50))
+        while watcher.operating { try? await Task.sleep(for: .milliseconds(30)) }
+        try? await Task.sleep(for: .milliseconds(150))
+    }
+    func branchMenuForTests() async -> [String] {
+        guard let b = await watcher.branches() else { return ["none"] }
+        return branchMenu(b).items.map { $0.isSeparatorItem ? "-" : ($0.state == .on ? "✓" : "") + $0.title }
+    }
+    func chooseBranchForTests(_ title: String) async {
+        guard let b = await watcher.branches(), let i = branchMenu(b).items.first(where: { $0.title == title }) else { return }
+        switchBranch(i)
+        try? await Task.sleep(for: .milliseconds(50))
+        while watcher.operating { try? await Task.sleep(for: .milliseconds(30)) }
+        try? await Task.sleep(for: .milliseconds(150))
+    }
+    func syncForTests(_ sync: Git.Sync) { onSync?(sync) }
+    var arrowsForTests: String { [pull, push].map { "\($0.attributedTitle.string)\($0.isEnabled ? "" : "(off)")" }.joined(separator: " ") }
     var messageForTests: String { message.isHidden ? "" : message.stringValue }
     func clickForTests(change row: Int) {
         guard row < changeRows.count, case .change(let c, let staged) = changeRows[row], let root = watcher.repo?.root else { return }
@@ -323,14 +632,31 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     var historyRowHeightsForTests: [Int] { (0..<min(historyTable.numberOfRows, 12)).map { Int(historyTable.rect(ofRow: $0).height) } }
     func hoverForTests(history row: Int?) { historyTable.setHoveredRowForTests(row) }
     var hoveredForTests: Int? { historyTable.hoveredRow }
+    var visibleHistoryRowsForTests: Range<Int> {
+        let r = historyTable.rows(in: historyTable.visibleRect)
+        return r.location..<(r.location + r.length)
+    }
     #endif
 }
 
-/// A changed file: its letter, name, and folder (dimmed).
+/// Something in a row that shows only while the pointer is over the row.
 @MainActor
-private final class GitChangeCell: NSTableCellView {
+protocol RowHoverAware: AnyObject {
+    var rowHovered: Bool { get set }
+}
+
+/// A changed file: its letter, name, and folder (dimmed); at its end, while the pointer is over
+/// the row, the button that stages it or takes it back out (§19.8). A group's title has the
+/// same button for the whole group, always there.
+@MainActor
+private final class GitChangeCell: NSTableCellView, RowHoverAware {
     private let letter = NSTextField(labelWithString: "")
     private let label = NSTextField(labelWithString: "")
+    private let button = PanelHeader.iconButton("plus", "", target: nil, action: nil, size: NSSize(width: 20, height: 18))
+    private var action: (() -> Void)?
+    private var always = false
+    private var symbol = ""
+    var rowHovered = false { didSet { button.isHidden = action == nil || !(always || rowHovered) } }
 
     init(identifier id: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
@@ -339,20 +665,25 @@ private final class GitChangeCell: NSTableCellView {
         letter.alignment = .center
         label.lineBreakMode = .byTruncatingMiddle
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for v in [letter, label] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        button.target = self
+        button.action = #selector(pressed)
+        for v in [letter, label, button] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             letter.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             letter.widthAnchor.constraint(equalToConstant: 14),
             letter.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.leadingAnchor.constraint(equalTo: letter.trailingAnchor, constant: 4),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).yielding(),
+            label.trailingAnchor.constraint(equalTo: button.leadingAnchor, constant: -2),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6).yielding(),
+            button.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    /// `dimFrom`: where in `text` the folder part starts.
+    /// `dimFrom`: where in `text` the folder part starts. Takes the row's button away;
+    /// `setAction` gives one.
     func show(letter l: String, color: NSColor, text: String, textColor: NSColor, bold: Bool, tip: String?, dimFrom: Int? = nil) {
         letter.stringValue = l
         letter.textColor = color
@@ -364,7 +695,32 @@ private final class GitChangeCell: NSTableCellView {
         }
         label.attributedStringValue = s
         toolTip = tip
+        action = nil
+        symbol = ""
+        rowHovered = false
     }
+
+    /// `always`: there without the pointer (a group's title).
+    func setAction(_ symbol: String, _ tip: String, always: Bool, _ run: @escaping () -> Void) {
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?.withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+        button.toolTip = tip
+        button.contentTintColor = Palette.current.secondaryText
+        self.symbol = symbol
+        self.always = always
+        action = run
+        rowHovered = false
+    }
+
+    @objc private func pressed() { action?() }
+
+    #if DEBUG
+    func pressForTests() { action?() }
+    /// "+" or "−" where a button shows, "(+)" where it waits for the pointer, "" without one.
+    var buttonForTests: String {
+        let s = symbol == "plus" ? "+" : symbol == "minus" ? "−" : ""
+        return s.isEmpty || !button.isHidden ? s : "(\(s))"
+    }
+    #endif
 }
 
 /// A table whose row under the pointer is lit, with a hand for a cursor: its rows are things
@@ -390,9 +746,16 @@ final class HoverTableView: NSTableView {
         super.scrollWheel(with: event)
         if let w = window { hover(row(at: convert(w.mouseLocationOutsideOfEventStream, from: nil))) }
     }
+    /// The rows are new ones: the pointer, which has not moved, is over one of them again
+    /// (a click on a row's button reloads the list under it).
     override func reloadData() {
         super.reloadData()
         hoveredRow = nil
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.hoveredRow == nil, let w = self.window, w.isKeyWindow else { return }
+            let p = self.convert(w.mouseLocationOutsideOfEventStream, from: nil)
+            if self.visibleRect.contains(p) { self.hover(self.row(at: p)) }
+        }
     }
 
     private func hover(_ row: Int) {
@@ -416,7 +779,13 @@ final class HoverTableView: NSTableView {
 @MainActor
 final class HoverRowView: NSTableRowView {
     var hoverable = true
-    var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
+    var hovered = false {
+        didSet {
+            guard hovered != oldValue else { return }
+            needsDisplay = true
+            for case let v as RowHoverAware in subviews { v.rowHovered = hovered }
+        }
+    }
 
     override func drawBackground(in dirtyRect: NSRect) {
         guard hovered else { return }

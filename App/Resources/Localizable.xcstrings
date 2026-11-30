@@ -519,6 +519,22 @@
         }
       }
     },
+    "%lld 秒内没有完成，已停止。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not finished within %lld seconds; stopped."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 秒内没有完成，已停止。"
+          }
+        }
+      }
+    },
     "%lld+ 个结果" : {
       "localizations" : {
         "en" : {
@@ -803,6 +819,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "cp 失败（%d）"
+          }
+        }
+      }
+    },
+    "git 以 %d 退出，没有说明原因。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git exited with %d and gave no reason."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git 以 %d 退出，没有说明原因。"
+          }
+        }
+      }
+    },
+    "git 没有完成这个操作" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git Did Not Do This"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git 没有完成这个操作"
+          }
+        }
+      }
+    },
+    "git 还没有跟踪它，删除后无法恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git does not track it yet: once deleted, it cannot be brought back."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git 还没有跟踪它，删除后无法恢复。"
           }
         }
       }
@@ -1815,6 +1879,54 @@
         }
       }
     },
+    "丢弃" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢弃"
+          }
+        }
+      }
+    },
+    "丢弃对“%@”的改动？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the changes to “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢弃对“%@”的改动？"
+          }
+        }
+      }
+    },
+    "丢弃改动…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard Changes…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢弃改动…"
+          }
+        }
+      }
+    },
     "两侧 Option 都作 Alt" : {
       "localizations" : {
         "en" : {
@@ -1971,6 +2083,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从不"
+          }
+        }
+      }
+    },
+    "从当前提交新建并切换过去。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created from the current commit and switched to."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从当前提交新建并切换过去。"
           }
         }
       }
@@ -2669,6 +2797,22 @@
         }
       }
     },
+    "先暂存要提交的文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stage the files to commit first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先暂存要提交的文件"
+          }
+        }
+      }
+    },
     "先选一台主机" : {
       "localizations" : {
         "en" : {
@@ -2697,6 +2841,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全选"
+          }
+        }
+      }
+    },
+    "全部取消暂存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unstage All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部取消暂存"
           }
         }
       }
@@ -2745,6 +2905,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部显示"
+          }
+        }
+      }
+    },
+    "全部暂存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stage All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部暂存"
           }
         }
       }
@@ -3081,6 +3257,38 @@
         }
       }
     },
+    "分支名" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Branch name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分支名"
+          }
+        }
+      }
+    },
+    "切换分支" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch branch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换分支"
+          }
+        }
+      }
+    },
     "切换到最后一个标签页" : {
       "localizations" : {
         "en" : {
@@ -3125,6 +3333,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除"
+          }
+        }
+      }
+    },
+    "删除“%@”？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除“%@”？"
+          }
+        }
+      }
+    },
+    "删除…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除…"
           }
         }
       }
@@ -3637,6 +3877,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消收藏"
+          }
+        }
+      }
+    },
+    "取消暂存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unstage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消暂存"
           }
         }
       }
@@ -5023,6 +5279,22 @@
         }
       }
     },
+    "完成。按回车关闭。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done. Press Return to close."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成。按回车关闭。"
+          }
+        }
+      }
+    },
     "完成。新开的 shell 立即生效；已打开的 shell 执行 source ~/%@ 或重新连接。" : {
       "localizations" : {
         "en" : {
@@ -5915,6 +6187,38 @@
         }
       }
     },
+    "抓取" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fetch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "抓取"
+          }
+        }
+      }
+    },
+    "拉取（比 %@ 落后 %lld 个提交）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pull (%2$lld behind %1$@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拉取（比 %1$@ 落后 %2$lld 个提交）"
+          }
+        }
+      }
+    },
     "拒绝" : {
       "localizations" : {
         "en" : {
@@ -6235,6 +6539,54 @@
         }
       }
     },
+    "推送（比 %@ 领先 %lld 个提交）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push (%2$lld ahead of %1$@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推送（比 %1$@ 领先 %2$lld 个提交）"
+          }
+        }
+      }
+    },
+    "推送，并把 origin/%@ 设为上游" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push, and set origin/%@ as the upstream"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推送，并把 origin/%@ 设为上游"
+          }
+        }
+      }
+    },
+    "提交" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提交"
+          }
+        }
+      }
+    },
     "提交历史" : {
       "localizations" : {
         "en" : {
@@ -6247,6 +6599,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提交历史"
+          }
+        }
+      }
+    },
+    "提交已暂存的 %lld 个文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commit the %lld staged files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提交已暂存的 %lld 个文件"
+          }
+        }
+      }
+    },
+    "提交说明" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commit message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提交说明"
           }
         }
       }
@@ -6427,6 +6811,22 @@
         }
       }
     },
+    "文件回到暂存区里的内容，没有暂存的改动无法恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file goes back to what is staged; changes that are not staged cannot be brought back."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件回到暂存区里的内容，没有暂存的改动无法恢复。"
+          }
+        }
+      }
+    },
     "文件夹会连同其中所有内容一起删除，无法撤销。" : {
       "localizations" : {
         "en" : {
@@ -6507,6 +6907,22 @@
         }
       }
     },
+    "新建" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建"
+          }
+        }
+      }
+    },
     "新建会话" : {
       "localizations" : {
         "en" : {
@@ -6519,6 +6935,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建会话"
+          }
+        }
+      }
+    },
+    "新建分支" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Branch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建分支"
+          }
+        }
+      }
+    },
+    "新建分支…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Branch…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建分支…"
           }
         }
       }
@@ -7371,6 +7819,22 @@
         }
       }
     },
+    "暂存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂存"
+          }
+        }
+      }
+    },
     "更多" : {
       "localizations" : {
         "en" : {
@@ -8215,6 +8679,22 @@
         }
       }
     },
+    "查看差异" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Diff"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看差异"
+          }
+        }
+      }
+    },
     "标签不在眼前时" : {
       "localizations" : {
         "en" : {
@@ -8743,6 +9223,22 @@
         }
       }
     },
+    "没有成功。按回车关闭。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It did not work. Press Return to close."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有成功。按回车关闭。"
+          }
+        }
+      }
+    },
     "没有找到 claude 命令。安装 Claude Code 后，在终端执行上面的命令即可。" : {
       "localizations" : {
         "en" : {
@@ -8819,6 +9315,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有文件改动"
+          }
+        }
+      }
+    },
+    "没有检出分支，无从推送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No branch is checked out: nothing to push"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有检出分支，无从推送"
           }
         }
       }
@@ -9427,22 +9939,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目标端口："
-          }
-        }
-      }
-    },
-    "相对 %@：领先 %lld，落后 %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Against %1$@: %2$lld ahead, %3$lld behind"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "相对 %1$@：领先 %2$lld，落后 %3$lld"
           }
         }
       }
@@ -11427,6 +11923,22 @@
         }
       }
     },
+    "这个分支没有上游，无从拉取" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This branch has no upstream to pull from"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个分支没有上游，无从拉取"
+          }
+        }
+      }
+    },
     "这台主机上没有 git" : {
       "localizations" : {
         "en" : {
@@ -11599,6 +12111,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "远端 LANG："
+          }
+        }
+      }
+    },
+    "远端分支" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote Branches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远端分支"
           }
         }
       }

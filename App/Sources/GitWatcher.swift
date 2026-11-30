@@ -27,9 +27,14 @@ final class GitWatcher {
     }
 
     static let timeout = 5
+    /// For what changes the repository (§19.8): a commit runs hooks, a checkout may be large.
+    static let operationTimeout = 60
     /// Commits read at first, and with each "earlier commits".
     static let page = 60
     static let nextPage = 100
+    /// How far the first page is stretched to reach the commit checked out, when other
+    /// branches have that many newer commits.
+    static let headSearchLimit = 480
 
     private(set) var state = State.idle
     private(set) var repo: Repo?
@@ -59,6 +64,10 @@ final class GitWatcher {
     private var indexStamp: String?
     private var historyStamp: String?
     private var busy = false
+    /// A refresh was asked for while one ran (true: with the history).
+    private var again: Bool?
+    /// An operation of the Git view is running: one at a time.
+    private(set) var operating = false
     /// Hosts found to have no git, until the app quits.
     private var withoutGit = Set<String>()
     /// git commands run, for the self-test's account of the overhead.
@@ -165,10 +174,25 @@ final class GitWatcher {
         if repo == nil { Task { await locate() } } else { Task { await refresh(history: wantsHistory) } }
     }
 
+    /// Reads the status (and the history, if asked or if HEAD moved). Asked while a reading is
+    /// under way, it is done once more after that one: what changed meanwhile is not lost.
     private func refresh(history: Bool) async {
-        guard state == .ready, let repo, !busy else { return }
+        guard state == .ready, repo != nil else { return }
+        if busy { again = (again ?? false) || history; return }
         busy = true
-        defer { busy = false }
+        var history = history
+        while true {
+            await refreshOnce(history: history)
+            guard let more = again, state == .ready else { break }
+            again = nil
+            history = more
+        }
+        again = nil
+        busy = false
+    }
+
+    private func refreshOnce(history: Bool) async {
+        guard let repo else { return }
         let gen = generation
         guard let s = await run(Git.statusArguments, in: repo.root), gen == generation else { return }
         if s.status == Git.timedOut { state = .slow; onChange?(); return }
@@ -185,16 +209,26 @@ final class GitWatcher {
     }
 
     private func loadHistory(count: Int, gen: Int) async {
-        guard let repo, let status, status.head != nil else { commits = []; rows = []; hasMore = false; return }
-        let args = Git.logArguments(count: count + 1, remotes: includeRemotes, hasUpstream: status.upstream != nil)
-        guard let l = await run(args, in: repo.root), gen == generation else { return }
-        if l.status == Git.timedOut { state = .slow; return }
-        guard l.status == 0 else { return }
-        var list = Git.Commit.parse(log: l.out)
-        hasMore = list.count > count
-        if hasMore { list.removeLast() }
-        commits = list
-        rows = Git.layout(list)
+        guard let repo, let status, let head = status.head else { commits = []; rows = []; hasMore = false; return }
+        var count = count
+        while true {
+            let args = Git.logArguments(count: count + 1, remotes: includeRemotes, hasUpstream: status.upstream != nil)
+            guard let l = await run(args, in: repo.root), gen == generation else { return }
+            if l.status == Git.timedOut { state = .slow; return }
+            guard l.status == 0 else { return }
+            var list = Git.Commit.parse(log: l.out)
+            hasMore = list.count > count
+            if hasMore { list.removeLast() }
+            // On a branch that other branches have long passed, the commit checked out is
+            // older than this whole page: read on until it shows (the view opens on it).
+            if hasMore, count < Self.headSearchLimit, !list.contains(where: { $0.hash == head }) {
+                count = min(count * 2, Self.headSearchLimit)
+                continue
+            }
+            commits = list
+            rows = Git.layout(list)
+            return
+        }
     }
 
     /// The next page of history.
@@ -215,6 +249,44 @@ final class GitWatcher {
         // A git that does not know --diff-merges (before 2.31): without it.
         guard let r = await run(Git.Details.arguments(hash: hash, diffMerges: false), in: repo.root), r.status == 0 else { return nil }
         return Git.Details(show: r.out)
+    }
+
+    // MARK: Operations (§19.8)
+
+    /// Does `op` and reads the repository again. Nil when it worked, otherwise what git said.
+    func perform(_ op: Git.Operation) async -> String? {
+        guard let repo, state == .ready, !operating else { return nil }
+        operating = true
+        defer { operating = false }
+        let gen = generation
+        let r = await run(op.arguments, in: repo.root, timeout: Self.operationTimeout, options: Git.Operation.options)
+        guard gen == generation else { return nil }
+        while busy { try? await Task.sleep(for: .milliseconds(30)) }
+        // What the operation did to the git directory is read here, not found again by the
+        // next check.
+        indexStamp = nil
+        historyStamp = nil
+        await refresh(history: true)
+        guard let r, r.status != 0 else { return nil }
+        if r.status == Git.timedOut { return L("\(Self.operationTimeout) 秒内没有完成，已停止。") }
+        let said = (r.error.isEmpty ? String(decoding: r.out, as: UTF8.self) : r.error).trimmingCharacters(in: .whitespacesAndNewlines)
+        return said.isEmpty ? L("git 以 \(r.status) 退出，没有说明原因。") : said
+    }
+
+    /// The branches to switch to, read when the menu opens.
+    func branches() async -> Git.Branches? {
+        guard let repo, let r = await run(Git.Branches.arguments, in: repo.root), r.status == 0 else { return nil }
+        return Git.Branches(refs: r.out)
+    }
+
+    /// Before a command that a self-test's tab runs: nothing of the author's configuration.
+    static var tabEnvironment: String { testEnvironment.isEmpty ? "" : testEnvironment.joined(separator: " ") + " " }
+
+    private static var testEnvironment: [String] {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTestGit") != nil { return ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"] }
+        #endif
+        return []
     }
 
     // MARK: Paths
@@ -254,15 +326,16 @@ final class GitWatcher {
         return path
     }
 
-    private func run(_ args: [String], in dir: String) async -> (status: Int32, out: Data)? {
+    private func run(_ args: [String], in dir: String, timeout: Int = GitWatcher.timeout, options: [String] = []) async -> (status: Int32, out: Data, error: String)? {
         guard let backend else { return nil }
         var git = "git"
         if backend.isLocal {
-            guard let local = await Self.resolveLocalGit() else { return (Git.notFound, Data()) }
+            guard let local = await Self.resolveLocalGit() else { return (Git.notFound, Data(), "") }
             git = local
         }
         commandsRun += 1
-        let r = await backend.runScript(Git.watchdog, arguments: [String(Self.timeout)] + Git.arguments(args, in: dir, git: git))
-        return (r.status, Data(r.stdout.utf8))
+        let r = await backend.runScript(Git.watchdog, arguments: [String(timeout)]
+            + Git.arguments(args, in: dir, git: git, environment: Self.testEnvironment, options: options))
+        return (r.status, Data(r.stdout.utf8), r.stderr)
     }
 }
