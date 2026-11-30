@@ -163,6 +163,23 @@ import Testing
         // The feature commit's parent is the root, which main's line already leads to: it joins.
         #expect(rows[2].segments == [S(from: 0, to: 0, colour: 0), S(from: 1, to: nil, colour: 1), S(from: nil, to: 0, colour: 1)])
         #expect(rows[3].segments == [S(from: 0, to: nil, colour: 0)] && rows.allSatisfy { $0.hidden == 0 })
+        // What the popover shows of a commit: the whole message and the files against its parent.
+        try r.write("a", "3"); try r.write("new file.txt", "n")
+        try r.git("mv", "f", "f renamed")
+        try r.git("add", "-A")
+        try r.run(["commit", "-q", "-m", "A subject\n\nThe body, first line.\nSecond line with 中文."], date: 1_800_000_400)
+        let head = String(decoding: try r.git("rev-parse", "HEAD"), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let d = try #require(Git.Details(show: try r.safe(Git.Details.arguments(hash: head))))
+        #expect(d.author == "demo" && d.email == "demo@example.com" && d.date == Date(timeIntervalSince1970: 1_800_000_400))
+        #expect(d.message.hasPrefix("A subject\n\nThe body") && d.body == "The body, first line.\nSecond line with 中文.")
+        #expect(d.files.contains(Git.Change(path: "a", from: nil, staged: .modified, unstaged: nil)))
+        #expect(d.files.contains(Git.Change(path: "new file.txt", from: nil, staged: .added, unstaged: nil)))
+        #expect(d.files.contains(Git.Change(path: "f renamed", from: "f", staged: .renamed, unstaged: nil)))
+        // A merge is compared with its first parent: what the branch brought in.
+        let merge = try #require(Git.Details(show: try r.safe(Git.Details.arguments(hash: commits[0].hash))))
+        #expect(merge.message == "merge feature" && merge.body.isEmpty && merge.files == [Git.Change(path: "f", from: nil, staged: .added, unstaged: nil)])
+        #expect(Git.Details(show: Data("not git output".utf8)) == nil)
+        try r.git("reset", "-q", "--hard", commits[0].hash)
         // Paging.
         let second = Git.Commit.parse(log: try r.safe(Git.logArguments(count: 2, skip: 2, remotes: false, hasUpstream: false)))
         #expect(second.map(\.subject) == ["feature work", "root"])

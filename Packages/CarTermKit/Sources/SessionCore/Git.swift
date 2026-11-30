@@ -178,6 +178,53 @@ public enum Git {
         }
     }
 
+    /// What a commit's popover shows beyond the list (§19.3 详情).
+    public struct Details: Equatable, Sendable {
+        public var author: String
+        public var email: String
+        public var date: Date
+        /// The whole message: subject, a blank line, the body.
+        public var message: String
+        /// What it changed against its (first) parent.
+        public var files: [Change]
+
+        public var body: String {
+            guard let r = message.range(of: "\n") else { return "" }
+            return String(message[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        /// `diffMerges`: compare a merge with its first parent (git 2.31 and later).
+        public static func arguments(hash: String, diffMerges: Bool = true) -> [String] {
+            ["show", "--no-color", "--format=%an%x00%ae%x00%at%x00%B%x1e", "--name-status", "-M"]
+                + (diffMerges ? ["--diff-merges=first-parent"] : []) + [hash, "--"]
+        }
+
+        public init?(show data: Data) {
+            guard let end = data.firstIndex(of: 0x1e) else { return nil }
+            let head = data[data.startIndex..<end].split(separator: 0, maxSplits: 3, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+            guard head.count == 4 else { return nil }
+            author = head[0]
+            email = head[1]
+            date = Date(timeIntervalSince1970: TimeInterval(head[2]) ?? 0)
+            message = head[3].trimmingCharacters(in: .whitespacesAndNewlines)
+            // Then `M\tpath` lines; a rename is `R100\told\tnew`.
+            files = String(decoding: data[data.index(after: end)...], as: UTF8.self).split(separator: "\n").compactMap { line in
+                let p = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                guard p.count >= 2, let c = p[0].first else { return nil }
+                let mark: Mark? = switch c {
+                case "M", "T": .modified
+                case "A": .added
+                case "D": .deleted
+                case "R", "C": .renamed
+                case "U": .conflicted
+                default: nil
+                }
+                guard let mark else { return nil }
+                return p.count >= 3 ? Change(path: p[2], from: p[1], staged: mark, unstaged: nil) : Change(path: p[1], from: nil, staged: mark, unstaged: nil)
+            }
+        }
+    }
+
     /// A commit's place in the drawn history (§19.4): its lane, and the lines that cross its row.
     public struct Row: Equatable, Sendable {
         /// A line through the row: from a lane at the row's top to a lane at its bottom. Either

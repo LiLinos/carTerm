@@ -27,7 +27,9 @@ final class GitWatcher {
     }
 
     static let timeout = 5
-    static let page = 200
+    /// Commits read at first, and with each "earlier commits".
+    static let page = 60
+    static let nextPage = 100
 
     private(set) var state = State.idle
     private(set) var repo: Repo?
@@ -201,9 +203,18 @@ final class GitWatcher {
         Task {
             busy = true
             defer { busy = false }
-            await loadHistory(count: commits.count + Self.page, gen: generation)
+            await loadHistory(count: commits.count + Self.nextPage, gen: generation)
             onChange?()
         }
+    }
+
+    /// What a commit's popover shows: its whole message and the files it changed.
+    func details(of hash: String) async -> Git.Details? {
+        guard let repo else { return nil }
+        if let r = await run(Git.Details.arguments(hash: hash), in: repo.root), r.status == 0, let d = Git.Details(show: r.out) { return d }
+        // A git that does not know --diff-merges (before 2.31): without it.
+        guard let r = await run(Git.Details.arguments(hash: hash, diffMerges: false), in: repo.root), r.status == 0 else { return nil }
+        return Git.Details(show: r.out)
     }
 
     // MARK: Paths

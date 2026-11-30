@@ -45,6 +45,7 @@ M0–M4、M6 已完成并验收；M5 第二档功能已交付。宿主自管 IO�
 - `make release` / `make install`：ad-hoc 签名的 Release 构建 / 安装到 `/Applications`（`INSTALL_DIR=` 可改；install 在钥匙串有 Apple Development 证书时用它签名，权限可跨版本保留；须在 carTerm 之外的终端执行，技术方案 §9.5）。
 - `make dist`：打包 `build/dist/carTerm-<版本>.dmg` 与 `.sha256`（`VERSION=` 覆盖版本号）。推送 `v*` tag 时 `.github/workflows/release.yml` 在 GitHub 上做同样的事并发布 Release；推送由作者操作。发版前先在 `CHANGELOG.md` 写该版本的更新说明（面向使用者），Release 页面的说明取自这里，缺了发版流程会失败（技术方案 §9.6）。
 - `make l10n` / `make l10n-check`：从代码同步字符串目录 / 检查是否有不经 `L` 的中文和缺英文的键（技术方案 §9.8）。
+- `Scripts/dev/selftest.sh <名称> [启动参数…]`：在演示模式下后台运行开发版的 `-selfTest <名称>`（窗口浮在上层、不激活 app、用独立的设置），按测试的要求截真实屏幕，打印测试日志与布局约束冲突条数，结束后恢复被改动的默认项。先 `make build`。
 - `make logs`：实时查看 app 日志（subsystem `dev.carterm.CarTerm`）。zsh 里 `log` 可能被同名函数遮蔽，命令行请用 `/usr/bin/log`。
 - 启动参数 `-connect <别名>`：启动后直接连接该主机。
 - `CarTerm --mcp`：MCP 服务端（stdio），只在 carTerm 本地标签里启动的程序可用（技术方案 §14）。

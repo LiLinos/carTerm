@@ -4575,6 +4575,22 @@
         }
       }
     },
+    "在标签里查看完整差异" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the Full Diff in a Tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在标签里查看完整差异"
+          }
+        }
+      }
+    },
     "在此处打开新终端" : {
       "localizations" : {
         "en" : {
@@ -6219,6 +6235,22 @@
         }
       }
     },
+    "提交历史" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提交历史"
+          }
+        }
+      }
+    },
     "插入到终端" : {
       "localizations" : {
         "en" : {
@@ -6279,6 +6311,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "收藏当前目录"
+          }
+        }
+      }
+    },
+    "改动了 %lld 个文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld files changed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改动了 %lld 个文件"
           }
         }
       }
@@ -8487,6 +8535,22 @@
         }
       }
     },
+    "正在读取…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取…"
+          }
+        }
+      }
+    },
     "正在运行的端口转发：\n" : {
       "localizations" : {
         "en" : {
@@ -8739,6 +8803,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有改动已有的项目。"
+          }
+        }
+      }
+    },
+    "没有文件改动" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files changed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有文件改动"
           }
         }
       }
@@ -10863,6 +10943,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "读"
+          }
+        }
+      }
+    },
+    "读不到这次提交的详情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This commit’s details could not be read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读不到这次提交的详情"
           }
         }
       }

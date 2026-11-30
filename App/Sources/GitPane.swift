@@ -51,8 +51,12 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let message = NSTextField(wrappingLabelWithString: "")
     private let remotes = PanelHeader.iconButton("cloud", "", target: nil, action: nil)
     private let refresh = PanelHeader.iconButton("arrow.clockwise", "", target: nil, action: nil)
-    private let changesTable = NSTableView()
-    private let historyTable = NSTableView()
+    private let changesTable = HoverTableView()
+    private let historyTable = HoverTableView()
+    private let caption = NSTextField(labelWithString: "")
+    private var popover: NSPopover?
+    /// The history's width its row heights were worked out for.
+    private var measuredWidth: CGFloat = 0
     private let changesScroll = NSScrollView()
     private let historyScroll = NSScrollView()
     private var changesHeight: NSLayoutConstraint!
@@ -101,7 +105,8 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             scroll.drawsBackground = false
         }
         let line = SeparatorLine(vertical: false)
-        for v in [bar, changesScroll, line, historyScroll, message] as [NSView] {
+        caption.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize - 1)
+        for v in [bar, changesScroll, line, caption, historyScroll, message] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -118,7 +123,9 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             line.topAnchor.constraint(equalTo: changesScroll.bottomAnchor),
             line.leadingAnchor.constraint(equalTo: leadingAnchor),
             line.trailingAnchor.constraint(equalTo: trailingAnchor).yielding(),
-            historyScroll.topAnchor.constraint(equalTo: line.bottomAnchor),
+            caption.topAnchor.constraint(equalTo: line.bottomAnchor, constant: 6),
+            caption.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            historyScroll.topAnchor.constraint(equalTo: caption.bottomAnchor, constant: 4),
             historyScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             historyScroll.trailingAnchor.constraint(equalTo: trailingAnchor).yielding(),
             historyScroll.bottomAnchor.constraint(equalTo: bottomAnchor).yielding(),
@@ -137,6 +144,11 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     override func layout() {
         super.layout()
         fitChanges()
+        // A subject wraps differently at another width: the rows' heights follow.
+        if abs(historyTable.bounds.width - measuredWidth) > 0.5, historyTable.numberOfRows > 0 {
+            measuredWidth = historyTable.bounds.width
+            historyTable.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<historyTable.numberOfRows))
+        }
     }
 
     /// At most four tenths of the pane for what changed; the history gets the rest.
@@ -173,7 +185,9 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let ready = watcher.state == .ready
         message.isHidden = message.stringValue.isEmpty
         remotes.isHidden = !ready
-        for v in [changesScroll, historyScroll] { v.isHidden = !ready }
+        for v in [changesScroll, historyScroll, caption] as [NSView] { v.isHidden = !ready }
+        caption.stringValue = L("提交历史")
+        caption.textColor = p.secondaryText
 
         var rows: [ChangeRow] = []
         if let s {
@@ -204,9 +218,27 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             guard row < changeRows.count, case .change(let c, let staged) = changeRows[row] else { return }
             onShowDiff?(root, c, staged)
         } else if row < watcher.commits.count {
-            onShowCommit?(root, watcher.commits[row])
+            showDetails(of: watcher.commits[row], row: row, root: root)
         } else {
             watcher.loadMore()
+        }
+    }
+
+    /// The commit's details beside its row (§19.3 详情); the full diff is one button further.
+    private func showDetails(of commit: Git.Commit, row: Int, root: String) {
+        popover?.close()
+        let content = GitCommitDetails(commit: commit) { [weak self] in
+            self?.popover?.close()
+            self?.onShowCommit?(root, commit)
+        }
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.contentViewController = content
+        pop.show(relativeTo: historyTable.rect(ofRow: row), of: historyTable, preferredEdge: .maxX)
+        popover = pop
+        Task { [weak content, watcher] in
+            let details = await watcher.details(of: commit.hash)
+            content?.fill(details)
         }
     }
 
@@ -217,6 +249,20 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let v = HoverRowView()
+        // Group titles are not something to click.
+        if tableView === changesTable, row < changeRows.count, case .header = changeRows[row] { v.hoverable = false }
+        return v
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard tableView === historyTable else { return Self.rowHeight }
+        guard row < watcher.commits.count else { return 28 }
+        let width = tableView.bounds.width - GitCommitCell.textLeading(lanes: Self.width(of: watcher.rows)) - 10
+        return GitCommitCell.height(subject: watcher.commits[row].subject, width: width)
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let p = Palette.current
@@ -272,8 +318,12 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     func clickForTests(commit row: Int) {
         guard row < watcher.commits.count, let root = watcher.repo?.root else { return }
-        onShowCommit?(root, watcher.commits[row])
+        showDetails(of: watcher.commits[row], row: row, root: root)
     }
+    var detailsForTests: GitCommitDetails? { popover?.isShown == true ? popover?.contentViewController as? GitCommitDetails : nil }
+    var historyRowHeightsForTests: [Int] { (0..<min(historyTable.numberOfRows, 12)).map { Int(historyTable.rect(ofRow: $0).height) } }
+    func hoverForTests(history row: Int?) { historyTable.setHoveredRowForTests(row) }
+    var hoveredForTests: Int? { historyTable.hoveredRow }
     #endif
 }
 
@@ -318,43 +368,116 @@ private final class GitChangeCell: NSTableCellView {
     }
 }
 
-/// A commit: the lanes crossing its row with its dot, its branch and tag names, its subject
-/// and how long ago (§19.4).
+/// A table whose row under the pointer is lit, with a hand for a cursor: its rows are things
+/// to click (§19.3 悬停).
+@MainActor
+final class HoverTableView: NSTableView {
+    private(set) var hoveredRow: Int?
+    private var tracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+
+    override func mouseMoved(with event: NSEvent) { hover(row(at: convert(event.locationInWindow, from: nil))) }
+    override func mouseEntered(with event: NSEvent) { hover(row(at: convert(event.locationInWindow, from: nil))) }
+    override func mouseExited(with event: NSEvent) { hover(-1) }
+    /// The rows move under a pointer that stands still.
+    override func scrollWheel(with event: NSEvent) {
+        super.scrollWheel(with: event)
+        if let w = window { hover(row(at: convert(w.mouseLocationOutsideOfEventStream, from: nil))) }
+    }
+    override func reloadData() {
+        super.reloadData()
+        hoveredRow = nil
+    }
+
+    private func hover(_ row: Int) {
+        let new = row >= 0 && (rowView(atRow: row, makeIfNecessary: false) as? HoverRowView)?.hoverable != false ? row : nil
+        guard new != hoveredRow else { return }
+        if let old = hoveredRow { (rowView(atRow: old, makeIfNecessary: false) as? HoverRowView)?.hovered = false }
+        hoveredRow = new
+        if let new { (rowView(atRow: new, makeIfNecessary: false) as? HoverRowView)?.hovered = true }
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func resetCursorRects() {
+        if let r = hoveredRow { addCursorRect(rect(ofRow: r), cursor: .pointingHand) }
+    }
+
+    #if DEBUG
+    func setHoveredRowForTests(_ row: Int?) { hover(row ?? -1) }
+    #endif
+}
+
+@MainActor
+final class HoverRowView: NSTableRowView {
+    var hoverable = true
+    var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        guard hovered else { return }
+        Palette.current.text.withAlphaComponent(Palette.current.isDark ? 0.08 : 0.06).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 3, dy: 1), xRadius: 4, yRadius: 4).fill()
+    }
+}
+
+/// A commit: the lanes crossing its row with its dot; its subject, on up to two lines; under
+/// it, small, its branch and tag names, its author and how long ago (§19.3, §19.4).
 @MainActor
 private final class GitCommitCell: NSTableCellView {
-    private let label = NSTextField(labelWithString: "")
-    private let time = NSTextField(labelWithString: "")
+    private let subject = NSTextField(wrappingLabelWithString: "")
+    private let meta = NSTextField(labelWithString: "")
     private var row: Git.Row?
     private var leading: NSLayoutConstraint!
+
+    static let subjectFont = Fonts.ui
+    static let metaFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize - 1)
+    /// From the row's top to the middle of the subject's first line: where the dot sits.
+    static let dotOffset: CGFloat = 14
+
+    static func textLeading(lanes: Int) -> CGFloat { 8 + CGFloat(lanes) * GitPaneView.laneWidth + 6 }
+
+    /// A row's height for a subject at this width: one or two lines of it, the small line, and
+    /// air above and below.
+    static func height(subject: String, width: CGFloat) -> CGFloat {
+        let line = ceil(subjectFont.ascender - subjectFont.descender + subjectFont.leading)
+        let needed = (subject as NSString).boundingRect(with: NSSize(width: max(60, width), height: 1000),
+                                                         options: [.usesLineFragmentOrigin], attributes: [.font: subjectFont]).height
+        let lines: CGFloat = needed > line * 1.4 ? 2 : 1
+        return 7 + lines * line + 2 + ceil(metaFont.ascender - metaFont.descender) + 8
+    }
 
     private static let relative: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .abbreviated
         return f
     }()
-    private static let full: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return f
-    }()
 
     init(identifier id: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         identifier = id
-        label.lineBreakMode = .byTruncatingTail
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        time.font = .systemFont(ofSize: NSFont.smallSystemFontSize - 1)
-        time.setContentCompressionResistancePriority(.required, for: .horizontal)
-        time.alignment = .right
-        for v in [label, time] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-        leading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20)
+        subject.maximumNumberOfLines = 2
+        subject.lineBreakMode = .byTruncatingTail
+        subject.cell?.wraps = true
+        subject.cell?.truncatesLastVisibleLine = true
+        subject.font = Self.subjectFont
+        subject.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        meta.lineBreakMode = .byTruncatingTail
+        meta.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for v in [subject, meta] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        leading = subject.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20)
         NSLayoutConstraint.activate([
             leading,
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            time.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 6),
-            time.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).yielding(),
-            time.centerYAnchor.constraint(equalTo: centerYAnchor),
+            subject.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            subject.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(),
+            meta.leadingAnchor.constraint(equalTo: subject.leadingAnchor),
+            meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(),
+            meta.topAnchor.constraint(equalTo: subject.bottomAnchor, constant: 2),
         ])
     }
 
@@ -363,41 +486,44 @@ private final class GitCommitCell: NSTableCellView {
     func show(_ c: Git.Commit, _ r: Git.Row, width: Int) {
         row = r
         let p = Palette.current
-        leading.constant = 8 + CGFloat(width) * GitPaneView.laneWidth + 4
+        leading.constant = Self.textLeading(lanes: width)
+        subject.stringValue = c.subject
+        subject.textColor = p.text
         let s = NSMutableAttributedString()
         for ref in c.refs {
             // "HEAD -> main" is the branch checked out; "tag: v1" a tag.
             let current = ref.hasPrefix("HEAD -> ")
             let name = current ? String(ref.dropFirst(8)) : ref.hasPrefix("tag: ") ? String(ref.dropFirst(5)) : ref
-            let color = ref.hasPrefix("tag: ") ? p.secondaryText : ref.contains("/") ? GitColors.lane(1) : p.accent
-            s.append(NSAttributedString(string: name, attributes: [
-                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize - 1, weight: current ? .bold : .medium), .foregroundColor: color,
+            let color = ref.hasPrefix("tag: ") ? p.secondaryText : current ? p.accent : GitColors.lane(1)
+            s.append(NSAttributedString(string: (ref.hasPrefix("tag: ") ? "◇ " : "") + name, attributes: [
+                .font: NSFont.systemFont(ofSize: Self.metaFont.pointSize, weight: current ? .bold : .semibold), .foregroundColor: color,
             ]))
-            s.append(NSAttributedString(string: "  ", attributes: [.font: Fonts.ui]))
+            s.append(NSAttributedString(string: "   ", attributes: [.font: Self.metaFont]))
         }
-        s.append(NSAttributedString(string: c.subject, attributes: [.font: Fonts.ui, .foregroundColor: p.text]))
-        label.attributedStringValue = s
-        time.stringValue = Self.relative.localizedString(for: c.date, relativeTo: Date())
-        time.textColor = p.secondaryText
-        toolTip = "\(c.hash)\n\(c.author)  \(Self.full.string(from: c.date))\n\(c.subject)"
+        s.append(NSAttributedString(string: "\(c.author) · \(Self.relative.localizedString(for: c.date, relativeTo: Date()))",
+                                    attributes: [.font: Self.metaFont, .foregroundColor: p.secondaryText]))
+        meta.attributedStringValue = s
+        toolTip = nil
         needsDisplay = true
     }
 
     func showMore(_ text: String) {
         row = nil
-        leading.constant = 8
-        label.attributedStringValue = NSAttributedString(string: text, attributes: [.font: Fonts.ui, .foregroundColor: Palette.current.accent])
-        time.stringValue = ""
+        leading.constant = 10
+        subject.stringValue = text
+        subject.textColor = Palette.current.accent
+        meta.stringValue = ""
         toolTip = nil
         needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let row else { return }
-        let w = GitPaneView.laneWidth, h = bounds.height
+        let w = GitPaneView.laneWidth
         func x(_ lane: Int) -> CGFloat { 8 + CGFloat(lane) * w + w / 2 }
-        // The view is not flipped: the row's top is at maxY.
-        let top = bounds.maxY, mid = bounds.midY, bottom = bounds.minY
+        // The view is not flipped: the row's top is at maxY. The dot is level with the subject's
+        // first line, whatever the row's height.
+        let top = bounds.maxY, mid = bounds.maxY - Self.dotOffset, bottom = bounds.minY
         for s in row.segments {
             let path = NSBezierPath()
             path.lineWidth = 1.5
@@ -408,11 +534,16 @@ private final class GitCommitCell: NSTableCellView {
             case let (from?, nil):
                 path.move(to: NSPoint(x: x(from), y: top))
                 if from == row.lane { path.line(to: NSPoint(x: x(row.lane), y: mid)) }
-                else { path.curve(to: NSPoint(x: x(row.lane), y: mid), controlPoint1: NSPoint(x: x(from), y: mid + h * 0.1), controlPoint2: NSPoint(x: x(from), y: mid)) }
+                else { path.curve(to: NSPoint(x: x(row.lane), y: mid), controlPoint1: NSPoint(x: x(from), y: mid + 2), controlPoint2: NSPoint(x: x(from), y: mid)) }
             case let (nil, to?):
                 path.move(to: NSPoint(x: x(row.lane), y: mid))
                 if to == row.lane { path.line(to: NSPoint(x: x(to), y: bottom)) }
-                else { path.curve(to: NSPoint(x: x(to), y: bottom), controlPoint1: NSPoint(x: x(to), y: mid), controlPoint2: NSPoint(x: x(to), y: mid - h * 0.1)) }
+                else {
+                    // Out to the other lane within a line's height, then straight down it.
+                    let turn = mid - 14
+                    path.curve(to: NSPoint(x: x(to), y: turn), controlPoint1: NSPoint(x: x(to), y: mid), controlPoint2: NSPoint(x: x(to), y: mid - 2))
+                    path.line(to: NSPoint(x: x(to), y: bottom))
+                }
             default: continue
             }
             GitColors.lane(s.colour).setStroke()
@@ -431,10 +562,152 @@ private final class GitCommitCell: NSTableCellView {
         }
         // The commit's dot, in its line's colour, on the panel's background.
         let colour = row.segments.first { $0.from == nil || $0.to == nil }.map { GitColors.lane($0.colour) } ?? Palette.current.accent
-        let dot = NSRect(x: x(row.lane) - 3.5, y: mid - 3.5, width: 7, height: 7)
+        let dot = NSRect(x: x(row.lane) - 4, y: mid - 4, width: 8, height: 8)
         Palette.current.panel.setFill()
         NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
         colour.setFill()
         NSBezierPath(ovalIn: dot).fill()
     }
+}
+
+/// A commit's popover (§19.3 详情): its whole message, who and when, its hash to copy, the
+/// files it changed, and the way to its full diff.
+@MainActor
+final class GitCommitDetails: NSViewController {
+    static let fileLimit = 12
+
+    private let commit: Git.Commit
+    private let openDiff: () -> Void
+    private let body = NSTextField(wrappingLabelWithString: "")
+    private let who = NSTextField(labelWithString: "")
+    private let files = NSStackView()
+    private let filesTitle = NSTextField(labelWithString: "")
+    private(set) var filled = false
+
+    init(commit: Git.Commit, openDiff: @escaping () -> Void) {
+        self.commit = commit
+        self.openDiff = openDiff
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    private static let full: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return f
+    }()
+
+    override func loadView() {
+        let p = Palette.current
+        let width: CGFloat = 380
+        let subject = NSTextField(wrappingLabelWithString: commit.subject)
+        subject.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        subject.isSelectable = true
+        body.font = Fonts.ui
+        body.isSelectable = true
+        body.maximumNumberOfLines = 14
+        body.isHidden = true
+        who.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        who.textColor = p.secondaryText
+        who.lineBreakMode = .byTruncatingMiddle
+        who.stringValue = "\(commit.author) · \(Self.full.string(from: commit.date))"
+        let hash = NSTextField(labelWithString: commit.hash)
+        hash.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize - 1, weight: .regular)
+        hash.textColor = p.secondaryText
+        hash.isSelectable = true
+        hash.lineBreakMode = .byTruncatingMiddle
+        hash.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let copy = NSButton(title: L("拷贝"), target: self, action: #selector(copyHash))
+        copy.controlSize = .small
+        copy.bezelStyle = .rounded
+        let hashRow = NSStackView(views: [hash, copy])
+        hashRow.spacing = 6
+        let refs = NSTextField(labelWithString: commit.refs.map { $0.replacingOccurrences(of: "HEAD -> ", with: "").replacingOccurrences(of: "tag: ", with: "◇ ") }.joined(separator: "   "))
+        refs.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+        refs.textColor = p.accent
+        refs.lineBreakMode = .byTruncatingTail
+        refs.isHidden = commit.refs.isEmpty
+        filesTitle.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize - 1)
+        filesTitle.textColor = p.secondaryText
+        filesTitle.stringValue = L("正在读取…")
+        files.orientation = .vertical
+        files.alignment = .leading
+        files.spacing = 2
+        let open = NSButton(title: L("在标签里查看完整差异"), target: self, action: #selector(open))
+        open.bezelStyle = .rounded
+        open.keyEquivalent = "\r"
+        let stack = NSStackView(views: [subject, body, who, hashRow, refs, filesTitle, files, open])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 7
+        stack.setCustomSpacing(10, after: refs)
+        stack.setCustomSpacing(12, after: files)
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let v = NSView()
+        v.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: v.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            v.widthAnchor.constraint(equalToConstant: width),
+            subject.widthAnchor.constraint(equalToConstant: width - 32),
+            body.widthAnchor.constraint(equalToConstant: width - 32),
+            hashRow.widthAnchor.constraint(lessThanOrEqualToConstant: width - 32),
+            who.widthAnchor.constraint(lessThanOrEqualToConstant: width - 32),
+            refs.widthAnchor.constraint(lessThanOrEqualToConstant: width - 32),
+        ])
+        view = v
+    }
+
+    /// What was read of the commit (nil: it could not be).
+    func fill(_ d: Git.Details?) {
+        guard isViewLoaded else { return }
+        filled = true
+        let p = Palette.current
+        guard let d else { filesTitle.stringValue = L("读不到这次提交的详情"); return }
+        if !d.body.isEmpty { body.stringValue = d.body; body.isHidden = false }
+        who.stringValue = "\(d.author) <\(d.email)> · \(Self.full.string(from: d.date))"
+        filesTitle.stringValue = d.files.isEmpty ? L("没有文件改动") : L("改动了 \(d.files.count) 个文件")
+        for f in d.files.prefix(Self.fileLimit) {
+            let m = f.staged ?? f.mark
+            let s = NSMutableAttributedString(string: m.letter + "  ", attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold), .foregroundColor: GitColors.mark(m),
+            ])
+            s.append(NSAttributedString(string: f.from.map { "\($0) → \(f.path)" } ?? f.path, attributes: [.font: Fonts.ui, .foregroundColor: p.text]))
+            let l = NSTextField(labelWithAttributedString: s)
+            l.lineBreakMode = .byTruncatingMiddle
+            l.widthAnchor.constraint(lessThanOrEqualToConstant: 348).isActive = true
+            files.addArrangedSubview(l)
+        }
+        if d.files.count > Self.fileLimit {
+            let more = NSTextField(labelWithString: L("还有 \(d.files.count - Self.fileLimit) 个"))
+            more.font = Fonts.ui
+            more.textColor = p.secondaryText
+            files.addArrangedSubview(more)
+        }
+    }
+
+    @objc private func copyHash() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(commit.hash, forType: .string)
+    }
+
+    @objc private func open() { openDiff() }
+
+    #if DEBUG
+    var textsForTests: [String] {
+        var out: [String] = []
+        func walk(_ v: NSView) {
+            if let t = v as? NSTextField, !t.isHidden, !t.stringValue.isEmpty { out.append(t.stringValue) }
+            if !v.isHidden { v.subviews.forEach(walk) }
+        }
+        walk(view)
+        return out
+    }
+    func openForTests() { open() }
+    #endif
 }

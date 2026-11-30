@@ -4834,8 +4834,13 @@ extension MainWindowController {
         _ = await wait(8) { !git.commits.isEmpty }
         try? await Task.sleep(for: .milliseconds(600))
         log("git view: title \(f.headerTitleForTests), header “\(pane.headerForTests)”, changes \(pane.changeTextsForTests)")
-        log("history: \(zip(git.commits, git.rows).map { "\($0.1.lane):\($0.0.subject)\($0.0.refs.isEmpty ? "" : " \($0.0.refs)")" })")
+        log("history: \(zip(git.commits, git.rows).map { "\($0.1.lane):\($0.0.subject.prefix(28))\($0.0.refs.isEmpty ? "" : " \($0.0.refs)")" })")
+        log("row heights (a long subject takes two lines): \(pane.historyRowHeightsForTests)")
+        pane.hoverForTests(history: 2)
+        try? await Task.sleep(for: .milliseconds(300))
+        log("pointer over the third commit: lit row \(pane.hoveredForTests.map(String.init) ?? "none")")
         await scene("git")
+        pane.hoverForTests(history: nil)
 
         // A file's changes and a commit, each in a tab.
         let tabs = c.sessions.count
@@ -4851,9 +4856,16 @@ extension MainWindowController {
             log("after q: tabs back to \(c.sessions.count == tabs)")
             if c.sessions.count != tabs { c.closeTab(d.id, quietly: true) }
         }
+        // A click on a commit: its details beside it; the full diff from there.
         pane.clickForTests(commit: 0)
+        _ = await wait(6) { pane.detailsForTests?.filled == true }
+        try? await Task.sleep(for: .milliseconds(500))
+        log("popover: \(pane.detailsForTests?.textsForTests.map { $0.replacingOccurrences(of: "\n", with: " ⏎ ").prefix(70) } ?? ["none"]); tabs still \(c.sessions.count == tabs)")
+        await scene("popover")
+        pane.detailsForTests?.openForTests()
         _ = await wait(6) { c.sessions.count == tabs + 1 }
         try? await Task.sleep(for: .seconds(2))
+        log("after the popover's button: popover closed=\(pane.detailsForTests == nil)")
         if let d = c.active, d !== a {
             log("commit tab: “\(d.tabTitle)”, first lines \(screen(d).prefix(3))")
             _ = d.typeInTerminal("q", pressReturn: false, focus: true)
@@ -4870,6 +4882,13 @@ extension MainWindowController {
         outside("commit", "-q", "-m", "Made outside")
         let committed = await wait(6) { git.commits.first?.subject == "Made outside" }
         log("git commit outside: noticed=\(committed), history \(before.1) -> \(git.commits.count), top “\(git.commits.first?.subject ?? "-")”")
+        // More commits than a first page holds: the rest on request.
+        for i in 1...70 { outside("commit", "-q", "--allow-empty", "-m", "Filler \(i)") }
+        _ = await wait(8) { git.commits.first?.subject == "Filler 70" }
+        let page = git.commits.count
+        git.loadMore()
+        _ = await wait(6) { git.commits.count > page }
+        log("80 commits: first page \(page) with more to come=\(page == GitWatcher.page), after “earlier commits” \(git.commits.count), more left=\(git.hasMore)")
 
         // A folder inside the repository, and one outside it.
         f.toggleGit(nil)
