@@ -387,6 +387,18 @@ final class PanelHeader: SolidView {
     }
 }
 
+extension NSMutableAttributedString {
+    /// For coloured text on a one-line label. An attributed string that names no paragraph
+    /// style is laid out as running text, whatever the label's own line break mode says: too
+    /// long, it wraps, and the label shows a line cut in half or the wrong one. This keeps it
+    /// on one line, cut short with an ellipsis.
+    func keepOnOneLine(_ mode: NSLineBreakMode) {
+        let p = NSMutableParagraphStyle()
+        p.lineBreakMode = mode
+        addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: length))
+    }
+}
+
 extension NSLayoutConstraint {
     /// For the far edge of content inside a view that carTerm places by frames (a panel, a
     /// tab, a list cell). Such a view is at times narrower or lower than its content's fixed

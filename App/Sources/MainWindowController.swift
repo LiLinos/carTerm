@@ -647,6 +647,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func selfTestPanel() async { await files.selfTestPanel() }
     var activeSessionForTests: SessionViewController? { center.active }
     var filesForTests: RemoteFilesViewController { files }
+    /// The files panel at this width, as a drag would leave it; nothing is stored.
+    func setFilesPanelWidthForTests(_ width: CGFloat) {
+        filesWidth = min(max(width, Limits.files.lowerBound), Limits.files.upperBound)
+        layoutPanes()
+        split.layoutSubtreeIfNeeded()
+    }
     func showSessionsForTests() { showSessions() }
     var centerForTests: CenterViewController { center }
     var sessionsForTests: SessionsPanelViewController { sessions }

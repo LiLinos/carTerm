@@ -4856,7 +4856,18 @@ extension MainWindowController {
         log("history: \(zip(git.commits, git.rows).map { "\($0.1.lane):\($0.0.subject.prefix(28))\($0.0.refs.isEmpty ? "" : " \($0.0.refs)")\($0.1.crossed.isEmpty ? "" : " crossing \($0.1.crossed)")" })")
         let headRow = git.commits.firstIndex { $0.refs.contains { $0.hasPrefix("HEAD") } } ?? 0
         log("the branch checked out: row \(headRow) on lane \(git.rows[headRow].lane), colour \(git.rows[headRow].colour); lines over one another: \(Self.overlaps(git.rows))")
-        log("row heights (a long subject takes two lines): \(pane.historyRowHeightsForTests)")
+        log("row heights (a long subject takes two lines): \(pane.historyRowHeightsForTests); text reaching out of its row: \(pane.clippedRowsForTests)")
+        // A narrower and a wider panel: the rows follow the width.
+        let wide = f.view.frame.width
+        var report: [String] = []
+        for w in [200, 420, wide] {
+            setFilesPanelWidthForTests(CGFloat(w))
+            try? await Task.sleep(for: .milliseconds(500))
+            report.append("\(Int(f.view.frame.width)): heights \(pane.historyRowHeightsForTests.prefix(4)), out of row \(pane.clippedRowsForTests)")
+            if w == 200 { await scene("narrow") }
+            if w == 420 { await scene("wide") }
+        }
+        log("panel widths: \(report)")
         pane.hoverForTests(history: 2)
         try? await Task.sleep(for: .milliseconds(300))
         log("pointer over the third commit: lit row \(pane.hoveredForTests.map(String.init) ?? "none")")

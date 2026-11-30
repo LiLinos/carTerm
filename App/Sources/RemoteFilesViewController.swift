@@ -2334,6 +2334,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
                 s.append(NSAttributedString(string: "  " + (n.isDirectory ? "•" : m.letter), attributes: [
                     .foregroundColor: c, .font: NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold),
                 ]))
+                s.keepOnOneLine(.byTruncatingMiddle)
                 cell.textField?.attributedStringValue = s
             }
         case "size":

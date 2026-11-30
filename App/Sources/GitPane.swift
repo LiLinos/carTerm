@@ -72,6 +72,7 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
     private var changesHeight: NSLayoutConstraint!
     private var changeRows: [ChangeRow] = []
     private var paletteObserver: NSObjectProtocol?
+    private var resizeObserver: NSObjectProtocol?
 
     init(watcher: GitWatcher) {
         self.watcher = watcher
@@ -187,6 +188,10 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
         }
+        historyTable.postsFrameChangedNotifications = true
+        resizeObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: historyTable, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.historyResized() }
+        }
         update()
     }
 
@@ -195,10 +200,22 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
     override func layout() {
         super.layout()
         fitChanges()
-        // A subject wraps differently at another width: the rows' heights follow.
-        if abs(historyTable.bounds.width - measuredWidth) > 0.5, historyTable.numberOfRows > 0 {
-            measuredWidth = historyTable.bounds.width
+    }
+
+    /// The history got another width (the panel was dragged, a scroll bar came or went): a
+    /// subject wraps differently, so the rows' heights and the subjects in them follow. Heard
+    /// from the table itself: its width settles after this view's own layout.
+    private func historyResized() {
+        let w = historyTable.bounds.width
+        guard abs(w - measuredWidth) > 0.5 else { return }
+        measuredWidth = w
+        guard historyTable.numberOfRows > 0 else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
             historyTable.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<historyTable.numberOfRows))
+        }
+        historyTable.enumerateAvailableRowViews { rowView, _ in
+            for case let cell as GitCommitCell in rowView.subviews { cell.fit(table: w) }
         }
     }
 
@@ -215,9 +232,11 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         let s = watcher.status
         message.textColor = p.secondaryText
         let name = s.map { $0.branch ?? $0.head.map { String($0.prefix(7)) } ?? "" } ?? ""
-        branch.attributedTitle = NSAttributedString(string: name + " ", attributes: [
+        let title = NSMutableAttributedString(string: name + " ", attributes: [
             .font: NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize + 1), .foregroundColor: p.text,
         ])
+        title.keepOnOneLine(.byTruncatingMiddle)
+        branch.attributedTitle = title
         branch.contentTintColor = p.secondaryText
         branch.isHidden = name.isEmpty
         // ↓ and ↑ with how far behind and ahead of the upstream: pull and push.
@@ -272,6 +291,7 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         commitHeight.constant = changed ? 30 : 0
         updateCommit()
         changesTable.reloadData()
+        measuredWidth = historyTable.bounds.width
         historyTable.reloadData()
         fitChanges()
         // The history opens on the commit checked out, and goes to it again when that changes
@@ -279,7 +299,9 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         if let head = s?.head, head != shownHead, let i = watcher.commits.firstIndex(where: { $0.hash == head }) {
             shownHead = head
             layoutSubtreeIfNeeded()
-            historyTable.scroll(NSPoint(x: 0, y: i == 0 ? 0 : historyTable.rect(ofRow: i - 1).minY))
+            // From the top while it shows there; otherwise with one newer commit above it.
+            let inFirstScreen = historyTable.rect(ofRow: i).maxY <= max(historyScroll.contentSize.height, 1)
+            historyTable.scroll(NSPoint(x: 0, y: inFirstScreen ? 0 : historyTable.rect(ofRow: i - 1).minY))
         }
     }
 
@@ -496,8 +518,8 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         guard tableView === historyTable else { return Self.rowHeight }
         guard row < watcher.commits.count else { return 28 }
-        let width = tableView.bounds.width - GitCommitCell.textLeading(lanes: Self.width(of: watcher.rows)) - 10
-        return GitCommitCell.height(subject: watcher.commits[row].subject, width: width)
+        return GitCommitCell.height(subject: watcher.commits[row].subject,
+                                    width: GitCommitCell.textWidth(table: tableView.bounds.width, lanes: Self.width(of: watcher.rows)))
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -528,7 +550,7 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         let id = NSUserInterfaceItemIdentifier("commit")
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? GitCommitCell ?? GitCommitCell(identifier: id)
         if row < watcher.commits.count, row < watcher.rows.count {
-            cell.show(watcher.commits[row], watcher.rows[row], width: Self.width(of: watcher.rows))
+            cell.show(watcher.commits[row], watcher.rows[row], width: Self.width(of: watcher.rows), table: tableView.bounds.width)
         } else {
             cell.showMore(L("更早的提交…"))
         }
@@ -629,6 +651,29 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         showDetails(of: watcher.commits[row], row: row, root: root)
     }
     var detailsForTests: GitCommitDetails? { popover?.isShown == true ? popover?.contentViewController as? GitCommitDetails : nil }
+    /// Rows of either list whose text reaches below the row (it would show cut off): none.
+    var clippedRowsForTests: [String] {
+        var out: [String] = []
+        for (name, table) in [("changes", changesTable), ("history", historyTable)] {
+            table.layoutSubtreeIfNeeded()
+            table.enumerateAvailableRowViews { rowView, row in
+                func walk(_ v: NSView) {
+                    if let t = v as? NSTextField, !t.isHidden, !t.stringValue.isEmpty {
+                        let frame = t.convert(t.bounds, to: rowView)
+                        let needs = t.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: t.bounds.width, height: 10_000)).height ?? 0
+                        let lines = t.maximumNumberOfLines == 2 ? 2.0 : 1.0
+                        let one = t.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 100_000, height: 1000)).height ?? 0
+                        if frame.minY < -0.5 || frame.maxY > rowView.bounds.height + 0.5 || t.bounds.height + 0.5 < min(needs, one * lines) {
+                            out.append("\(name) \(row): “\(t.stringValue.prefix(24))” field \(Int(t.bounds.height)) needs \(Int(needs)) in row \(Int(rowView.bounds.height))")
+                        }
+                    }
+                    v.subviews.forEach(walk)
+                }
+                walk(rowView)
+            }
+        }
+        return out
+    }
     var historyRowHeightsForTests: [Int] { (0..<min(historyTable.numberOfRows, 12)).map { Int(historyTable.rect(ofRow: $0).height) } }
     func hoverForTests(history row: Int?) { historyTable.setHoveredRowForTests(row) }
     var hoveredForTests: Int? { historyTable.hoveredRow }
@@ -664,6 +709,7 @@ private final class GitChangeCell: NSTableCellView, RowHoverAware {
         letter.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
         letter.alignment = .center
         label.lineBreakMode = .byTruncatingMiddle
+        label.cell?.usesSingleLineMode = true
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.target = self
         button.action = #selector(pressed)
@@ -693,6 +739,7 @@ private final class GitChangeCell: NSTableCellView, RowHoverAware {
             s.addAttribute(.foregroundColor, value: Palette.current.secondaryText,
                            range: NSRange(location: dimFrom, length: (text as NSString).length - dimFrom))
         }
+        s.keepOnOneLine(.byTruncatingMiddle)
         label.attributedStringValue = s
         toolTip = tip
         action = nil
@@ -802,6 +849,7 @@ private final class GitCommitCell: NSTableCellView {
     private let meta = NSTextField(labelWithString: "")
     private var row: Git.Row?
     private var leading: NSLayoutConstraint!
+    private var subjectHeight: NSLayoutConstraint!
 
     static let subjectFont = Fonts.ui
     static let metaFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize - 1)
@@ -810,14 +858,39 @@ private final class GitCommitCell: NSTableCellView {
 
     static func textLeading(lanes: Int) -> CGFloat { 8 + CGFloat(lanes) * GitPaneView.laneWidth + 6 }
 
-    /// A row's height for a subject at this width: one or two lines of it, the small line, and
-    /// air above and below.
+    /// The text's width in a row of a table this wide, with this many lanes before it.
+    static func textWidth(table: CGFloat, lanes: Int) -> CGFloat { max(40, table - textLeading(lanes: lanes) - 10) }
+
+    /// Measures as the subject's own field lays out.
+    private static let sizing: NSTextFieldCell = {
+        let c = NSTextFieldCell(textCell: "")
+        c.wraps = true
+        c.isScrollable = false
+        c.lineBreakMode = .byWordWrapping
+        c.font = subjectFont
+        return c
+    }()
+
+    /// What a subject takes at this width: its own height, at most two lines of it. Measured
+    /// with the field's cell, not estimated: the row and the field are given this same number,
+    /// so a row is never lower than what is in it.
+    static func subjectHeight(_ subject: String, width: CGFloat) -> CGFloat {
+        sizing.stringValue = subject.isEmpty ? " " : subject
+        let one = sizing.cellSize(forBounds: NSRect(x: 0, y: 0, width: 100_000, height: 1000)).height
+        let all = sizing.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 100_000)).height
+        return ceil(min(all, one * 2))
+    }
+
+    /// The small line under the subject: one line, whatever is in it.
+    static let metaHeight: CGFloat = {
+        let c = NSTextFieldCell(textCell: "Ag 中")
+        c.font = metaFont
+        return ceil(c.cellSize(forBounds: NSRect(x: 0, y: 0, width: 1000, height: 1000)).height)
+    }()
+
+    /// A row's height for a subject at this width: air, the subject, the small line, air.
     static func height(subject: String, width: CGFloat) -> CGFloat {
-        let line = ceil(subjectFont.ascender - subjectFont.descender + subjectFont.leading)
-        let needed = (subject as NSString).boundingRect(with: NSSize(width: max(60, width), height: 1000),
-                                                         options: [.usesLineFragmentOrigin], attributes: [.font: subjectFont]).height
-        let lines: CGFloat = needed > line * 1.4 ? 2 : 1
-        return 7 + lines * line + 2 + ceil(metaFont.ascender - metaFont.descender) + 8
+        6 + subjectHeight(subject, width: width) + 2 + metaHeight + 7
     }
 
     private static let relative: RelativeDateTimeFormatter = {
@@ -830,17 +903,21 @@ private final class GitCommitCell: NSTableCellView {
         super.init(frame: .zero)
         identifier = id
         subject.maximumNumberOfLines = 2
-        subject.lineBreakMode = .byTruncatingTail
+        subject.lineBreakMode = .byWordWrapping
         subject.cell?.wraps = true
         subject.cell?.truncatesLastVisibleLine = true
+        meta.cell?.usesSingleLineMode = true
         subject.font = Self.subjectFont
         subject.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         meta.lineBreakMode = .byTruncatingTail
         meta.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         for v in [subject, meta] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         leading = subject.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20)
+        subjectHeight = subject.heightAnchor.constraint(equalToConstant: 16)
         NSLayoutConstraint.activate([
             leading,
+            subjectHeight,
+            meta.heightAnchor.constraint(equalToConstant: Self.metaHeight),
             subject.topAnchor.constraint(equalTo: topAnchor, constant: 6),
             subject.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(),
             meta.leadingAnchor.constraint(equalTo: subject.leadingAnchor),
@@ -851,11 +928,14 @@ private final class GitCommitCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    func show(_ c: Git.Commit, _ r: Git.Row, width: Int) {
+    /// `table`: the table's width, which the row's height was worked out for.
+    func show(_ c: Git.Commit, _ r: Git.Row, width: Int, table: CGFloat) {
         row = r
+        lanes = width
         let p = Palette.current
         leading.constant = Self.textLeading(lanes: width)
         subject.stringValue = c.subject
+        fit(table: table)
         subject.textColor = p.text
         let s = NSMutableAttributedString()
         for ref in c.refs {
@@ -871,14 +951,24 @@ private final class GitCommitCell: NSTableCellView {
         }
         s.append(NSAttributedString(string: "\(c.author) · \(Self.relative.localizedString(for: c.date, relativeTo: Date()))",
                                     attributes: [.font: Self.metaFont, .foregroundColor: p.secondaryText]))
+        s.keepOnOneLine(.byTruncatingTail)
         meta.attributedStringValue = s
         toolTip = nil
         needsDisplay = true
     }
 
+    private var lanes = 1
+
+    /// The table has this width now: the subject's height for it, as the row's was.
+    func fit(table: CGFloat) {
+        guard row != nil else { return }
+        subjectHeight.constant = Self.subjectHeight(subject.stringValue, width: Self.textWidth(table: table, lanes: lanes))
+    }
+
     func showMore(_ text: String) {
         row = nil
         leading.constant = 10
+        subjectHeight.constant = Self.subjectHeight(text, width: 1000)
         subject.stringValue = text
         subject.textColor = Palette.current.accent
         meta.stringValue = ""
@@ -1084,7 +1174,10 @@ final class GitCommitDetails: NSViewController {
                 .font: NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold), .foregroundColor: GitColors.mark(m),
             ])
             s.append(NSAttributedString(string: f.from.map { "\($0) → \(f.path)" } ?? f.path, attributes: [.font: Fonts.ui, .foregroundColor: p.text]))
+            s.keepOnOneLine(.byTruncatingMiddle)
             let l = NSTextField(labelWithAttributedString: s)
+            l.cell?.usesSingleLineMode = true
+            l.toolTip = f.from.map { "\($0) → \(f.path)" } ?? f.path
             l.lineBreakMode = .byTruncatingMiddle
             l.widthAnchor.constraint(lessThanOrEqualToConstant: 348).isActive = true
             files.addArrangedSubview(l)
