@@ -883,7 +883,8 @@ private final class GitCommitCell: NSTableCellView {
 
     /// The small line under the subject: one line, whatever is in it.
     static let metaHeight: CGFloat = {
-        let c = NSTextFieldCell(textCell: "Ag 中")
+        // A Latin and a Chinese glyph: the taller of the two fonts they are drawn with counts.
+        let c = NSTextFieldCell(textCell: "Ag \u{4E2D}")
         c.font = metaFont
         return ceil(c.cellSize(forBounds: NSRect(x: 0, y: 0, width: 1000, height: 1000)).height)
     }()
