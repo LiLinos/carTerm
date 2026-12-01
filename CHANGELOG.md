@@ -2,11 +2,12 @@
 
 每个版本的变化；还没发布的改动先记在“未发布”一节，发版时改成版本号。发版时，GitHub Release 页面上的“更新内容”就取自这里对应版本的一节（`Scripts/dist/release-notes.sh`）。
 
-## 未发布
+## 0.7.2（2026-12-01）
 
 ### 修复
 - 经跳板机（ProxyJump）连接的主机：终端能用，但文件面板打不开（只显示 “connection lost: EOF”），目录跟随、Git 面板等也不工作。原因是 carTerm 的后台命令去找的连接套接字和终端建立的不是同一个；现在按 ssh 自己的算法找到终端的那个。
 - `~/.ssh/config` 里给主机设了 `RemoteCommand`（比如登录即进 tmux）时，文件面板打不开（只显示 “connection lost: EOF”），Git 面板等后台命令也会失败；`RequestTTY`、`LocalCommand` 同样可能干扰。现在 carTerm 自己的后台命令不受这几项影响，终端标签照旧使用你配置的 `RemoteCommand`。
+- `~/.ssh/config` 里给主机配了端口转发（`RemoteForward` 等）时，carTerm 的后台命令不再每次重复请求这些转发，也就不再多出 “remote port forwarding failed” 这类警告。
 
 ### 改进
 - 文件面板打不开 SFTP 时，不再只说 “connection lost: EOF”，而是显示 ssh 和服务器的原话，能认出的原因再加一句说明，比如服务器限制了每个连接的会话数（sshd 的 MaxSessions）、账号的 SFTP 目录限制配置有误、登录 shell 的启动脚本干扰。提示文字可以选中拷贝。
