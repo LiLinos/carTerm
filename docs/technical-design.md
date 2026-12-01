@@ -37,6 +37,7 @@
 | 目录跟随 | 服务器 shell 发 OSC 7，tmux 原生转发，libghostty 的 PWD 回调接收 | 全链路使用现成机制 |
 | 分发 | 非沙盒、ad-hoc 签名、GitHub Releases | 需要启动 `/usr/bin/ssh` 并读取 `~/.ssh`；作者没有付费开发者账号（§9.5） |
 | 最低系统 | macOS 15，arm64 | 2026-11-24 作者定为 macOS 15 及以上（原为 14）。所用 libghostty 预编译包里已有按 macOS 15 编译的目标文件（`libcxx-verbose-abort-compat.o`，minos 15.0） |
+| 平台 | 只做 macOS，不跨平台 | 2026-12-01 评估后作者定：逻辑层（SFTP、ssh 命令行、git 解析等，约占三分之一）可以移植，但界面（AppKit）要按平台重写；Linux / Windows 上 libghostty 只有不含渲染的 `libghostty-vt`，渲染与输入法要自己写；Windows 自带的 OpenSSH 不支持 ControlMaster，§2 的 SSH 方式在那里不成立。作者结论：“没有必要跨平台” |
 | 开发方式 | 在 Mac 本地用 Claude Code 实现（§12） | 可以直接构建、跑测试、读编译错误 |
 | 许可证 | ~~MIT~~ → ~~Apache License 2.0~~ → **GNU GPL v3 或更高版本（GPL-3.0-or-later）**（2026-11-25 作者定：全部开源，但分发修改版必须同样以 GPL 开源，防止被闭源倒卖；此前曾考虑 WindTerm 式的部分开源，因仓库拆分、CI 与用户信任的代价放弃）。版权人 Africar Li <lafricar@gmail.com>，写在 `NOTICE` 与各处版权声明里；GPL 第 4、5 条要求再分发时保留版权声明 | 依赖都与 GPLv3 兼容：Ghostty、libghostty-spm、DisplayLink 为 MIT；libghostty 内含的 zlib、libpng、Oniguruma（BSD）、FreeType（FTL，与 GPLv3 兼容）、simdutf / Highway / Wuffs（可选 MIT 或 BSD，Apache 2.0 本身也与 GPLv3 兼容）；字体为 OFL，作为独立资源随附。移植自 Ghostty 的源文件保留其 MIT 版权声明 |
 
