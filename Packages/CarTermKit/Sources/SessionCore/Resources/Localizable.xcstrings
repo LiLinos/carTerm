@@ -189,6 +189,22 @@
         }
       }
     },
+    "SFTP 子系统：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP subsystem: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP 子系统：%@"
+          }
+        }
+      }
+    },
     "SFTP 未连接" : {
       "localizations" : {
         "en" : {
@@ -249,6 +265,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ssh -O forward 失败（%d）"
+          }
+        }
+      }
+    },
+    "ssh 的原话：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh said: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh 的原话：%@"
           }
         }
       }
@@ -653,6 +685,70 @@
         }
       }
     },
+    "服务器拒绝在已有的连接上再开会话。常见原因：sshd 的 MaxSessions 设得太小（终端已经占了一个）。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server refused another session on the existing connection. A usual cause: sshd’s MaxSessions is too low (the terminal already uses one)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器拒绝在已有的连接上再开会话。常见原因：sshd 的 MaxSessions 设得太小（终端已经占了一个）。"
+          }
+        }
+      }
+    },
+    "服务器没有说明原因就关闭了通道。常见原因：登录 shell 的启动脚本（如 ~/.bashrc）在非交互登录时启动了别的程序或输出了文字，或 sshd 用 ForceCommand 限定了命令。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server closed the channel without saying why. Usual causes: a login shell startup file (such as ~/.bashrc) starts another program or prints text in non-interactive logins, or sshd forces a command (ForceCommand)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器没有说明原因就关闭了通道。常见原因：登录 shell 的启动脚本（如 ~/.bashrc）在非交互登录时启动了别的程序或输出了文字，或 sshd 用 ForceCommand 限定了命令。"
+          }
+        }
+      }
+    },
+    "服务器给这个账号配置的 SFTP 目录限制（ChrootDirectory）有问题，需要服务器管理员检查。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SFTP directory restriction (ChrootDirectory) set up for this account has a problem; the server’s administrator needs to look at it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器给这个账号配置的 SFTP 目录限制（ChrootDirectory）有问题，需要服务器管理员检查。"
+          }
+        }
+      }
+    },
+    "服务器限定了这个账号能执行的命令。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server restricts which commands this account can run."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器限定了这个账号能执行的命令。"
+          }
+        }
+      }
+    },
     "未连接" : {
       "localizations" : {
         "en" : {
@@ -745,6 +841,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有 zip 命令（可改用 .tar.gz）"
+          }
+        }
+      }
+    },
+    "没有输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nothing said"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有输出"
+          }
+        }
+      }
+    },
+    "没有输出，退出码 %d" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nothing said, exit status %d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有输出，退出码 %d"
+          }
+        }
+      }
+    },
+    "直接运行 sftp-server：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sftp-server run directly: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接运行 sftp-server：%@"
           }
         }
       }

@@ -20,6 +20,81 @@ public enum SFTPChannel {
         public var description: String { L("服务器上没有 sftp-server") }
     }
 
+    /// One attempt that ended before the server's VERSION: what ssh and the server said on
+    /// stderr, and how ssh exited. "EOF from sftp process" alone tells the user nothing.
+    public struct Attempt: Sendable, Equatable {
+        public var said: String
+        public var status: Int32?
+
+        public init(said: String, status: Int32?) {
+            self.said = said
+            self.status = status
+        }
+
+        /// The last lines of what was said, short enough for the panel.
+        public var words: String {
+            // ssh ends its own lines with "\r\n".
+            let lines = said.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            let last = lines.suffix(2).joined(separator: " ")
+            if !last.isEmpty { return last.count > 160 ? "…" + last.suffix(160) : last }
+            return status.map { L("没有输出，退出码 \($0)") } ?? L("没有输出")
+        }
+    }
+
+    /// Neither the subsystem nor `sftp-server` run directly answered (§6.5): both attempts'
+    /// words, and what they most likely mean.
+    public struct Failed: Error, CustomStringConvertible, Sendable {
+        public var subsystem: Attempt?
+        public var direct: Attempt?
+
+        public init(subsystem: Attempt?, direct: Attempt?) {
+            self.subsystem = subsystem
+            self.direct = direct
+        }
+
+        /// A sentence for what the words point at, when carTerm recognises them.
+        public var hint: String? {
+            let all = [subsystem?.said, direct?.said].compactMap { $0 }.joined(separator: "\n").lowercased()
+            if all.contains("session open refused") || all.contains("administratively prohibited") || all.contains("open failed") {
+                return L("服务器拒绝在已有的连接上再开会话。常见原因：sshd 的 MaxSessions 设得太小（终端已经占了一个）。")
+            }
+            if all.contains("chroot") {
+                return L("服务器给这个账号配置的 SFTP 目录限制（ChrootDirectory）有问题，需要服务器管理员检查。")
+            }
+            if all.contains("this service allows sftp connections only") || all.contains("this account is currently not available") {
+                return L("服务器限定了这个账号能执行的命令。")
+            }
+            // Ended at once with nothing said: something on the server answered instead of
+            // sftp-server, or ended the session.
+            let silent = [subsystem, direct].compactMap { $0 }.allSatisfy { $0.said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            if silent {
+                return L("服务器没有说明原因就关闭了通道。常见原因：登录 shell 的启动脚本（如 ~/.bashrc）在非交互登录时启动了别的程序或输出了文字，或 sshd 用 ForceCommand 限定了命令。")
+            }
+            return nil
+        }
+
+        public var description: String {
+            var lines: [String] = []
+            if let hint { lines.append(hint) }
+            if let subsystem, let direct, subsystem.words == direct.words {
+                // Both attempts were turned away the same way: once is enough.
+                lines.append(L("ssh 的原话：\(direct.words)"))
+            } else {
+                if let subsystem { lines.append(L("SFTP 子系统：\(subsystem.words)")) }
+                if let direct { lines.append(L("直接运行 sftp-server：\(direct.words)")) }
+            }
+            return lines.joined(separator: "\n")
+        }
+    }
+
+    /// What a process transport's attempt left behind once ssh has ended.
+    static func attempt(_ transport: ProcessTransport) async -> Attempt {
+        let status = await exitStatus(of: transport.process)
+        // stderr is read on its own handler: give it a moment to catch up after the exit.
+        try? await Task.sleep(for: .milliseconds(60))
+        return Attempt(said: transport.stderrText, status: status)
+    }
+
     public static func connect(_ target: SSHTarget, controlPath: String, separate: Bool = false,
                                known: Route? = nil) async throws -> (SFTPClient, Route) {
         if let c = target.container {
@@ -34,25 +109,33 @@ public enum SFTPChannel {
         }
         if known != .direct {
             let inv = SSHCommandLine.sftp(target, controlPath: controlPath, separate: separate)
+            let transport = ProcessTransport(executable: inv.executable, arguments: inv.arguments)
             do {
-                return (try await SFTPClient.connect(ProcessTransport(executable: inv.executable, arguments: inv.arguments)), .subsystem)
+                return (try await SFTPClient.connect(transport), .subsystem)
             } catch {
-                if known == .subsystem { throw error }
+                let sub = await attempt(transport)
+                if known == .subsystem { throw Failed(subsystem: sub, direct: nil) }
                 // Refused, or its program missing: the channel ends before VERSION. Run the
-                // program directly; should that fail for another reason (no master, say), the
-                // subsystem's error is the one to show.
-                log("\(target.value): SFTP subsystem failed (\(error)); running sftp-server directly")
+                // program directly; should that fail too, both attempts' words are shown.
+                log("\(target.value): SFTP subsystem failed (\(error); exit \(sub.status.map(String.init) ?? "-"); said “\(sub.said.trimmingCharacters(in: .whitespacesAndNewlines))”); running sftp-server directly")
                 do {
                     return try await direct(target, controlPath: controlPath, separate: separate)
                 } catch let e as NoServer {
                     throw e
-                } catch let other {
-                    log("\(target.value): sftp-server directly failed too (\(other))")
-                    throw error
+                } catch let d as DirectFailed {
+                    throw Failed(subsystem: sub, direct: d.attempt)
                 }
             }
         }
-        return try await direct(target, controlPath: controlPath, separate: separate)
+        do {
+            return try await direct(target, controlPath: controlPath, separate: separate)
+        } catch let d as DirectFailed {
+            throw Failed(subsystem: nil, direct: d.attempt)
+        }
+    }
+
+    private struct DirectFailed: Error {
+        var attempt: Attempt
     }
 
     private static func direct(_ target: SSHTarget, controlPath: String, separate: Bool) async throws -> (SFTPClient, Route) {
@@ -62,12 +145,13 @@ public enum SFTPChannel {
             return (try await SFTPClient.connect(transport), .direct)
         } catch {
             // ssh passes the remote exit status on: 127 and the script's words mean "none".
-            let status = await exitStatus(of: transport.process)
-            if status == 127 || transport.stderrText.contains(SSHCommandLine.noSFTPServerMarker) {
+            let a = await attempt(transport)
+            if a.status == 127 || a.said.contains(SSHCommandLine.noSFTPServerMarker) {
                 log("\(target.value): no sftp-server on the server")
                 throw NoServer()
             }
-            throw error
+            log("\(target.value): sftp-server directly failed too (\(error); exit \(a.status.map(String.init) ?? "-"); said “\(a.said.trimmingCharacters(in: .whitespacesAndNewlines))”)")
+            throw DirectFailed(attempt: a)
         }
     }
 

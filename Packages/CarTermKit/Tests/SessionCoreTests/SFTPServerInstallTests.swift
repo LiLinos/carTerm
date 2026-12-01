@@ -88,6 +88,28 @@ import SFTPKit
         #expect(SFTPServerInstall.plan(P(os: "busybox", root: true, managers: [])) == nil)
     }
 
+    @Test func aFailedChannelSaysWhy() async throws {
+        // What ssh prints when the server refuses another session on the connection.
+        let t = sh("echo 'mux_client_request_session: session request failed: Session open refused by peer' >&2; exit 255")
+        await #expect(throws: (any Error).self) { try await SFTPClient.connect(t) }
+        let a = await SFTPChannel.attempt(t)
+        #expect(a.status == 255 && a.words == "mux_client_request_session: session request failed: Session open refused by peer")
+        let f = SFTPChannel.Failed(subsystem: a, direct: a)
+        #expect(f.hint?.contains("MaxSessions") == true)
+        // The same words from both attempts: said once.
+        #expect(f.description.split(separator: "\n").count == 2 && f.description.hasSuffix("ssh 的原话：mux_client_request_session: session request failed: Session open refused by peer"))
+        // Nothing said, ended at once: the shell or a forced command answered instead.
+        let quiet = SFTPChannel.Failed(subsystem: .init(said: "", status: 0), direct: .init(said: "\n", status: 0))
+        #expect(quiet.hint?.contains("~/.bashrc") == true && quiet.description.contains("退出码 0"))
+        // Words carTerm does not know: shown as they are, the last two lines, without a hint.
+        let other = SFTPChannel.Failed(subsystem: .init(said: "subsystem request failed on channel 0\n", status: 255),
+                                       direct: .init(said: "line 1\nline 2\nzsh: command not found: foo\n", status: 1))
+        #expect(other.hint == nil)
+        #expect(other.description == "SFTP 子系统：subsystem request failed on channel 0\n直接运行 sftp-server：line 2 zsh: command not found: foo")
+        #expect(SFTPChannel.Attempt(said: String(repeating: "x", count: 400), status: 1).words.count == 161)
+        #expect(SFTPChannel.Attempt(said: "refused by peer\r\n", status: 255).words == "refused by peer")
+    }
+
     @Test func aTabShowsTheCommandAndHowItWent() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")

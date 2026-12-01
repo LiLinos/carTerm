@@ -9,6 +9,7 @@
 #   direct        sftp-server installed, no Subsystem line in sshd_config
 #   missing       no sftp-server; sshd_config points at the missing program
 #   dropbear      dropbear instead of sshd, no sftp-server
+#   maxsessions   sshd with SFTP, but one session per connection (MaxSessions 1)
 set -e
 NAME=carterm-sftptest
 case "$1" in
@@ -48,12 +49,13 @@ scenario)
   docker exec -i $NAME sh -s "$2" <<'SCEN'
 set -e
 pkill sshd 2>/dev/null || true; pkill dropbear 2>/dev/null || true; sleep 0.3
-conf=/etc/ssh/sshd_config; sed -i '/^Subsystem/d' $conf
+conf=/etc/ssh/sshd_config; sed -i '/^Subsystem/d; /^MaxSessions/d' $conf
 case "$1" in
 subsystem) apk add -q openssh-sftp-server >/dev/null; echo 'Subsystem sftp /usr/lib/ssh/sftp-server' >> $conf; /usr/sbin/sshd ;;
 direct) apk add -q openssh-sftp-server >/dev/null; /usr/sbin/sshd ;;
 missing) apk del -q openssh-sftp-server >/dev/null 2>&1 || true; echo 'Subsystem sftp /usr/lib/ssh/sftp-server' >> $conf; /usr/sbin/sshd ;;
 dropbear) apk del -q openssh-sftp-server >/dev/null 2>&1 || true; dropbear -R -p 22 ;;
+maxsessions) apk add -q openssh-sftp-server >/dev/null; echo 'Subsystem sftp /usr/lib/ssh/sftp-server' >> $conf; echo 'MaxSessions 1' >> $conf; /usr/sbin/sshd ;;
 *) echo "unknown scenario $1" >&2; exit 2 ;;
 esac
 echo "scenario $1: sftp-server $( [ -x /usr/lib/ssh/sftp-server ] && echo present || echo absent ), $(grep -c '^Subsystem' $conf) Subsystem line(s), $(pgrep -x dropbear >/dev/null && echo dropbear || echo sshd)"

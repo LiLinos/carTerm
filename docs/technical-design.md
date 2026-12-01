@@ -743,6 +743,7 @@ public actor SFTPClient {
   - 包管理器找不到（把 `apk` 临时移走）：只显示提示，没有按钮。
   - 布局约束冲突 0 条。
 - **没有验证的**：Debian / Ubuntu 的 apt、OpenWrt 与 Entware 的 opkg、dnf、zypper、pacman 的实际安装（命令由单元测试核对，没有在这些系统上执行）；`su -c` 的路径；csh 登录 shell（fish 测过）；只读系统分区上安装失败时的样子。
+- **两条路都不通时说清原因**（2026-12-01 作者的同学试用：面板只显示 “SFTP is unavailable / connection lost: EOF from sftp process”，没有按钮）：这句话说明服务器不是缺 sftp-server（缺的话直接运行会以 127 退出，面板给出安装按钮），而是两种方式都在 VERSION 之前被关掉了，原因在 ssh 的标准错误里，原来没有显示。现在每次尝试结束后等 ssh 退出，取它的标准错误和退出码；面板显示两次尝试各自的原话（相同就只显示一次，取最后两行），文字可以选中拷贝，并按认得出的原话加一句说明：`Session open refused` / `administratively prohibited`（服务器不许在已有连接上再开会话，常见于 sshd 的 `MaxSessions` 太小，终端已经占了一个）、`chroot`（账号的 SFTP 目录限制配置有误）、只许 SFTP 或账号不可用的提示（账号的命令被限定），以及什么都没说就退出（登录 shell 的启动脚本启动了别的程序或输出了文字、或 ForceCommand）。日志（类别 SFTP）记下每次尝试的错误、退出码和原话。**[实测]** 测试容器设 `MaxSessions 1`：面板显示“服务器拒绝在已有的连接上再开会话……”和 ssh 的原话 `mux_client_request_session: session request failed: Session open refused by peer`；正常服务器与缺 sftp-server 的服务器表现不变。
 - 实测中发现的测试问题：自检截图按窗口所在的屏幕区域截取，测试窗口不在最前时（作者在别的桌面或全屏程序里）截到的是作者自己的屏幕。`Scripts/dev/selftest.sh` 现在先查这块区域最前面的窗口属于哪个进程（`Scripts/dev/top-window-pid.js`），只有是被测的 app 才截，否则记下“没有截图”。那几张截到别的程序的图已删除。
 
 

@@ -279,7 +279,9 @@ final class RemoteFilesViewController: NSViewController {
         status.font = Fonts.ui
         status.alignment = .center
         status.lineBreakMode = .byWordWrapping
-        status.maximumNumberOfLines = 6
+        status.maximumNumberOfLines = 10
+        // What went wrong can be copied, to look up or to send on.
+        status.isSelectable = true
         installButton.title = L("安装 SFTP…")
         installButton.bezelStyle = .rounded
         installButton.controlSize = .regular
