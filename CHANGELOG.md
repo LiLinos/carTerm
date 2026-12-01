@@ -4,6 +4,9 @@
 
 ## 未发布
 
+### 修复
+- `~/.ssh/config` 里给主机设了 `RemoteCommand`（比如登录即进 tmux）时，文件面板打不开（只显示 “connection lost: EOF”），Git 面板等后台命令也会失败；`RequestTTY`、`LocalCommand` 同样可能干扰。现在 carTerm 自己的后台命令不受这几项影响，终端标签照旧使用你配置的 `RemoteCommand`。
+
 ### 改进
 - 文件面板打不开 SFTP 时，不再只说 “connection lost: EOF”，而是显示 ssh 和服务器的原话，能认出的原因再加一句说明，比如服务器限制了每个连接的会话数（sshd 的 MaxSessions）、账号的 SFTP 目录限制配置有误、登录 shell 的启动脚本干扰。提示文字可以选中拷贝。
 

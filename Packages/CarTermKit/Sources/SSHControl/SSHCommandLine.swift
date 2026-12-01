@@ -88,10 +88,12 @@ public enum SSHCommandLine {
         // ssh process environment (TerminalLaunch.environment).
         if let lang = options.remoteLang, !lang.isEmpty { args += ["-o", "SetEnv=LANG=\(lang)"] }
         if let m = options.sessionMarker, !m.isEmpty { args += ["-o", "SendEnv=\(sessionMarkerVariable)"] }
+        let cmd = options.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // carTerm's own command wins over a RemoteCommand in the user's config, which ssh would
+        // refuse to combine with it (§5.1); without one, the user's RemoteCommand stays.
+        if !cmd.isEmpty { args += ["-o", "RemoteCommand=none"] }
         args += ["-t"] + target.destination
-        if let cmd = options.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines), !cmd.isEmpty {
-            args.append(cmd)
-        }
+        if !cmd.isEmpty { args.append(cmd) }
         return args
     }
 
@@ -104,6 +106,11 @@ public enum SSHCommandLine {
             .joined(separator: " ")
     }
 
+    /// What carTerm's own background commands must not take from the user's ssh config
+    /// (§5.1): a RemoteCommand (ssh refuses a command or subsystem next to it), a terminal
+    /// (it would mangle SFTP's bytes), a LocalCommand (its output would join SFTP's).
+    public static let backgroundOptions = ["-o", "RemoteCommand=none", "-o", "RequestTTY=no", "-o", "PermitLocalCommand=no"]
+
     /// `ssh -s … sftp` joining the master only. `ProxyCommand=/usr/bin/false` makes the
     /// no-master case fail fast instead of silently opening a second connection (S2 finding).
     /// `direct`: the server's `sftp-server` run as a command instead of sshd's subsystem
@@ -111,8 +118,8 @@ public enum SSHCommandLine {
     public static func sftpArguments(_ target: SSHTarget, controlPath: String, direct: Bool = false) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
             "-o", "BatchMode=yes", "-o", "ForwardX11=no", "-o", "ForwardAgent=no",
-            "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false", direct ? "-T" : "-s",
-        ] + target.destination + [direct ? sftpServerCommand : "sftp"]
+            "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false",
+        ] + backgroundOptions + [direct ? "-T" : "-s"] + target.destination + [direct ? sftpServerCommand : "sftp"]
     }
 
     /// Where `sftp-server` lives on the systems we know of (§6.5, §5.11 A).
@@ -153,8 +160,8 @@ public enum SSHCommandLine {
         ["-o", "ControlMaster=auto"] + controlPathOption(transferControlPath(from: controlPath)) + [
             "-o", "ControlPersist=120", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-            "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", direct ? "-T" : "-s",
-        ] + target.destination + [direct ? sftpServerCommand : "sftp"]
+            "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
+        ] + backgroundOptions + [direct ? "-T" : "-s"] + target.destination + [direct ? sftpServerCommand : "sftp"]
     }
 
     /// rsync's remote shell (§6.3 rsync): ssh up to and including the destination; rsync's
@@ -164,19 +171,19 @@ public enum SSHCommandLine {
             return ["-o", "ControlMaster=auto"] + controlPathOption(transferControlPath(from: controlPath)) + [
                 "-o", "ControlPersist=120", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
                 "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-                "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-T",
-            ] + target.destination
+                "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
+            ] + backgroundOptions + ["-T"] + target.destination
         }
         return ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
-            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false", "-T",
-        ] + target.destination
+            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false",
+        ] + backgroundOptions + ["-T"] + target.destination
     }
 
     /// Runs a non-interactive remote command through the master only (same guards as SFTP).
     public static func execArguments(_ target: SSHTarget, controlPath: String, command: String) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
-            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false", "-T",
-        ] + target.destination + [command]
+            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false",
+        ] + backgroundOptions + ["-T"] + target.destination + [command]
     }
 
     // MARK: Per-target invocations (SSH or container, §5.11)

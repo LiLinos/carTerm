@@ -413,6 +413,8 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 
 同一别名下 `%C` 展开结果一致，SFTP 进程自动找到 master 的 socket，app 无需自己计算哈希。**[S2 实测]** master 不存在时，`ControlMaster=no` 的 ssh 会回退为直连并自行认证，`BatchMode=yes` 只禁止交互式认证，公钥用户会悄悄建立第二条连接。`ProxyCommand=/usr/bin/false` 在 mux 路径上不被使用，却让回退立即失败（约 20 ms，rc=255）；命令行上的该选项也优先于 config 中的 `ProxyJump`。经 master 的 SFTP 握手 20–70 ms，`ssh -v` 只见 `mux_client_request_session`，无二次认证。
 
+**用户 ssh 配置里会干扰后台命令的几项**（2026-12-01，作者同学的机器上 SFTP 打不开时排查到）：`~/.ssh/config` 里给主机设了 `RemoteCommand`（例如登录即进 tmux）时，命令行上再给命令或 `-s` 子系统，ssh 会直接报 `Cannot execute command-line and remote command.` 并以 255 退出——终端标签照常（它就用这条命令），SFTP、直接运行的 sftp-server、探测、git 等后台命令却全部失败；`RequestTTY yes/force` 会给 SFTP 分配终端，二进制数据被换行转换搅乱；`LocalCommand` 的输出会混进 SFTP 的数据流。所以 SFTP（含独立传输连接）、`exec` 类命令和 rsync 的 ssh 一律加 `-o RemoteCommand=none -o RequestTTY=no -o PermitLocalCommand=no`（命令行选项优先于配置文件）；终端标签在 carTerm 自己给出远程命令时（tmux 接入、编辑器、git 拉取推送、安装 sftp-server 的标签）加 `-o RemoteCommand=none`，没有自己的命令时保留用户的 `RemoteCommand`。**[实测]** 本机用一份只含 `RemoteCommand` 的配置：原命令行报上面那句并退出 255，加了这几项后不再报（继续去连接）。端到端：测试容器、ssh 配置里给主机设 `RemoteCommand exec /bin/sh -l` 与 `RequestTTY yes`——系统自带的 `sftp` 报同一句话连不上；carTerm 的终端照常，文件面板 1.3 秒就绪、经子系统列出家目录。
+
 **控制命令**：`ssh -o ControlPath=<cm-dir>/%C -O check <alias>`（退出码 0 表示 master 存活）、`-O exit`（关闭连接）。
 
 ### 5.2 ControlPath

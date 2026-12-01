@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SSHControl
 
@@ -39,6 +40,9 @@ import Testing
             t, controlPath: cp, options: .init(remoteLang: nil, remoteCommand: "  tmux new -A -s main "))
         #expect(!args.contains { $0.hasPrefix("SetEnv") })
         #expect(args.suffix(3) == ["--", "debian_NAS", "tmux new -A -s main"])
+        // carTerm's own command: a RemoteCommand in the user's config must not clash with it.
+        #expect(args.contains("RemoteCommand=none"))
+        #expect(!SSHCommandLine.terminalArguments(t, controlPath: cp, options: .init()).contains("RemoteCommand=none"))
     }
 
     @Test func terminalCommandIsSingleQuotedCommandWithoutExec() {
@@ -54,8 +58,43 @@ import Testing
             "-o", "ControlMaster=no", "-o", "ControlPath=/Users/me/.carterm/cm/%C",
             "-o", "BatchMode=yes", "-o", "ForwardX11=no", "-o", "ForwardAgent=no",
             "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false",
+            "-o", "RemoteCommand=none", "-o", "RequestTTY=no", "-o", "PermitLocalCommand=no",
             "-s", "--", "debian_NAS", "sftp",
         ])
+    }
+
+    /// The user's config sets a RemoteCommand (log in straight into tmux, say): ssh refuses
+    /// any command or subsystem next to it, unless the command line says none (§5.1).
+    @Test func aRemoteCommandInTheConfigDoesNotStopBackgroundCommands() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-rc-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cfg = dir.appendingPathComponent("config")
+        try "Host rc\n  HostName 127.0.0.1\n  Port 1\n  RemoteCommand tmux new -A -s main\n  RequestTTY yes\n".write(to: cfg, atomically: true, encoding: .utf8)
+        let target = try SSHTarget("rc", options: ["-F", cfg.path])
+        func stderr(_ args: [String]) throws -> String {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: SSHCommandLine.sshPath)
+            p.arguments = args
+            let err = Pipe()
+            p.standardError = err
+            p.standardOutput = FileHandle.nullDevice
+            p.standardInput = FileHandle.nullDevice
+            try p.run()
+            let d = err.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return String(decoding: d, as: UTF8.self)
+        }
+        let clash = "Cannot execute command-line and remote command"
+        // Without the options: the clash (what made SFTP end with nothing but EOF).
+        #expect(try stderr(["-F", cfg.path, "-o", "ProxyCommand=/usr/bin/false", "-s", "rc", "sftp"]).contains(clash))
+        // With them, ssh goes on to connect (and fails there: no master, no server).
+        for args in [SSHCommandLine.sftpArguments(target, controlPath: "/tmp/ct-%C"),
+                     SSHCommandLine.sftpArguments(target, controlPath: "/tmp/ct-%C", direct: true),
+                     SSHCommandLine.execArguments(target, controlPath: "/tmp/ct-%C", command: "true"),
+                     SSHCommandLine.rsyncShellArguments(target, controlPath: "/tmp/ct-%C", separate: false) + ["true"]] {
+            #expect(try !stderr(args).contains(clash))
+        }
     }
 
     @Test func separateTransferConnection() {
