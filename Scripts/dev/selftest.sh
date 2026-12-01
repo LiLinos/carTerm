@@ -22,11 +22,22 @@ APP=$!
 while kill -0 $APP 2>/dev/null; do
   if [ -f $D/tmux-scene ]; then
     read name rect < $D/tmux-scene; rm -f $D/tmux-scene
-    screencapture -x -R "$rect" $S/$NAME-$name.png 2>/dev/null; touch $D/tmux-ack-$name
+    # Only when the test window is what is in front there: at its four corners' insides and
+    # its middle. Otherwise the picture would show the author's own screen.
+    ok=1; IFS=, read rx ry rw rh <<EOF2
+$rect
+EOF2
+    for pt in "$((rx+rw/2)) $((ry+rh/2))" "$((rx+40)) $((ry+40))" "$((rx+rw-40)) $((ry+40))" "$((rx+40)) $((ry+rh-40))" "$((rx+rw-40)) $((ry+rh-40))"; do
+      [ "$(osascript -l JavaScript Scripts/dev/top-window-pid.js $pt 2>/dev/null)" = "$APP" ] || ok=0
+    done
+    if [ $ok = 1 ]; then screencapture -x -R "$rect" $S/$NAME-$name.png 2>/dev/null
+    else echo "scene $name NOT captured: the test window is not in front there (the author's screen would be in the picture)" >> $S/$NAME-skipped.txt; fi
+    touch $D/tmux-ack-$name
   fi
   sleep 0.2
 done
 wait $APP 2>/dev/null; echo "app exit=$?"; kill $W 2>/dev/null
+[ -f $S/$NAME-skipped.txt ] && cat $S/$NAME-skipped.txt && rm -f $S/$NAME-skipped.txt
 sleep 1
 /usr/bin/log show --start "$T0" --info --style compact --predicate "processID == $APP AND (eventMessage CONTAINS \"SELFTEST $NAME\" OR eventMessage CONTAINS \"SELFTEST notification\")" 2>/dev/null | grep -v "^Timestamp" | sed -E "s/^[^]]*\] \[[^]]*\] //; s/^SELFTEST $NAME: //"
 echo "constraint complaints: $(/usr/bin/log show --start "$T0" --style compact --predicate "processID == $APP AND eventMessage CONTAINS \"Unable to simultaneously satisfy\"" 2>/dev/null | grep -c 'Unable to simultaneously')"
