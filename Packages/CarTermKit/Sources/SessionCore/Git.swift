@@ -479,11 +479,7 @@ public enum Git {
     /// `command` for a tab of its own: `shown` (the command as the user would type it) first,
     /// then its output, then whether it worked; Return closes the tab.
     public static func runner(_ command: String, shown: String, done: String, failed: String) -> String {
-        let q = SSHCommandLine.shellQuote
-        let script = #"printf '\033[2m$ %s\033[0m\n' "# + q(shown) + "; " + command
-            + #"; s=$?; if [ "$s" -eq 0 ]; then printf '\n\033[2m%s\033[0m' "# + q(done)
-            + #"; else printf '\n\033[31m%s (%s)\033[0m' "# + q(failed) + #" "$s"; fi; read -r _"#
-        return "/bin/sh -c " + q(script)
+        TabCommand.runner(command, shown: shown, done: done, failed: failed)
     }
 
     /// Runs its arguments (after the first, a number of seconds) and ends them if they take

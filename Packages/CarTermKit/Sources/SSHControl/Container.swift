@@ -112,13 +112,8 @@ public enum Docker {
         exec(c, command: sftpServerScript)
     }
 
-    static let sftpServerScript = """
-        for p in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server \
-        /usr/libexec/sftp-server /usr/lib/sftp-server /usr/lib/misc/sftp-server; do
-          [ -x "$p" ] && exec "$p" -e
-        done
-        exit 127
-        """
+    /// The same search as for an SSH host (§6.5).
+    static var sftpServerScript: String { SSHCommandLine.sftpServerScript() }
 
     /// The user's login shell from /etc/passwd, else bash, else sh, started as a login shell.
     public static let shellScript = """

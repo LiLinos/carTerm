@@ -730,6 +730,21 @@ public actor SFTPClient {
 
 **验证**：命令拼法、探测结果的解析与安装命令用单元测试；直接运行的脚本在本机用 `/bin/sh` 跑，对着本机的 `sftp-server` 完成 SFTP 握手，以及路径都不存在时以 127 和标记退出。端到端在本机 OrbStack 的一个 `alpine:3.20` 测试容器里（作者 2026-12-01 同意为此拉这个镜像）：容器里起 sshd，carTerm 经测试用的 ssh 配置（`-F`，不读作者的 `~/.ssh/config`、`known_hosts`）连接：① 删掉 `Subsystem` 行、装着 sftp-server → 第 1 层；② 不装 → 第 2 层，以 root 安装；③ 普通用户加 sudo → 带 `sudo` 的命令，在标签里输入密码；④ Dropbear 代替 sshd、不装 sftp-server → 装好后经子系统可用。
 
+**实现与实测（2026-12-01，待作者验收）**
+
+- 代码：`SSHCommandLine.sftpServerScript` / `sftpServerCommand` / `shCommand`（容器的查找脚本改用同一份）；`SFTPChannel.connect` 的路线（`Route`：子系统、直接运行、桥）与 `NoServer`、`probe`；`SFTPServerInstall`（探测结果的解析与安装命令）；`TabCommand.runner`（原 `Git.runner`，拉取推送与安装共用）；`SFTPService` 记住路线、`.noServer` 状态、`installPlan`、`reopen()`；文件面板的提示与“安装 SFTP…”；agent 的 SFTP 工具遇到这种主机时说明原因。测试服务器：`Scripts/dev/sftp-test-server.sh up|scenario|down`。
+- 单元测试 7 个：查找脚本在本机找到 `/usr/libexec/sftp-server` 并完成握手、路径都不在时从 `PATH` 找到；都找不到时以 127 退出并写出标记；脚本与探测脚本都是一行、不含 `!`；直接运行的命令行与子系统的只差 `-T` 和命令；探测输出的解析（含本机实跑探测脚本）；六种包管理器与 root / sudo / su 的安装命令、OpenWrt 优先 opkg、Entware、认不出时没有方案；标签里的命令显示与失败码。
+- 端到端（OrbStack，`alpine:3.20`，经 `-F` 的测试配置）：
+  - 没有 `Subsystem` 行、装着 sftp-server：1.3 秒就绪，路线“直接运行”，列出 `/root`。
+  - 没有 sftp-server，root：1.4 秒得出“没有 SFTP”，方案 `apk add openssh-sftp-server`；面板显示提示和按钮；确认后标签里执行、显示“完成”，回车关闭后面板自动重连，路线“子系统”，列出家目录，按钮消失。
+  - 同上，普通用户、登录 shell 是 fish、有 sudo：方案 `sudo apk add openssh-sftp-server`，标签里出现 `[sudo] password for demo:`，输入密码后安装成功并重连。（第一次因测试容器里 sudoers 文件权限不对而 sudo 拒绝：标签显示“没有成功 (1)”，面板回到提示和按钮，失败的路径也走通了。）
+  - Dropbear（`SSH-2.0-dropbear_2024.85`），没有 sftp-server：同样得出方案、安装后经子系统可用。
+  - 装着 sftp-server 的普通服务器：仍走子系统，没有多余的尝试。
+  - 包管理器找不到（把 `apk` 临时移走）：只显示提示，没有按钮。
+  - 布局约束冲突 0 条。
+- **没有验证的**：Debian / Ubuntu 的 apt、OpenWrt 与 Entware 的 opkg、dnf、zypper、pacman 的实际安装（命令由单元测试核对，没有在这些系统上执行）；`su -c` 的路径；csh 登录 shell（fish 测过）；只读系统分区上安装失败时的样子。
+- 实测中发现的测试问题：自检截图按窗口所在的屏幕区域截取，测试窗口不在最前时（作者在别的桌面或全屏程序里）截到的是作者自己的屏幕。`Scripts/dev/selftest.sh` 现在先查这块区域最前面的窗口属于哪个进程（`Scripts/dev/top-window-pid.js`），只有是被测的 app 才截，否则记下“没有截图”。那几张截到别的程序的图已删除。
+
 
 ## 7. 目录跟随
 

@@ -95,6 +95,8 @@ final class RemoteFilesViewController: NSViewController {
     private var filterExpanded: [RemoteNode] = []
     private var applyingFilter = false
     private let status = NSTextField(labelWithString: "")
+    /// Under `status` when the server has no `sftp-server` and carTerm knows how to install it.
+    private let installButton = NSButton(title: "", target: nil, action: nil)
     private var buttons: [NSButton] = []
     private var paletteObserver: NSObjectProtocol?
     private var changeObserver: NSObjectProtocol?
@@ -277,7 +279,14 @@ final class RemoteFilesViewController: NSViewController {
         status.font = Fonts.ui
         status.alignment = .center
         status.lineBreakMode = .byWordWrapping
-        status.maximumNumberOfLines = 4
+        status.maximumNumberOfLines = 6
+        installButton.title = L("安装 SFTP…")
+        installButton.bezelStyle = .rounded
+        installButton.controlSize = .regular
+        installButton.target = self
+        installButton.action = #selector(installSFTPServer)
+        installButton.isHidden = true
+        installButton.translatesAutoresizingMaskIntoConstraints = false
 
         let pathSep = SeparatorLine(vertical: false)
         searchLabel.font = Fonts.ui
@@ -298,7 +307,7 @@ final class RemoteFilesViewController: NSViewController {
         places.onOpenBookmark = { [weak self] p in self?.navigate(to: p) }
         places.onTerminalHere = { [weak self] p in self?.onOpenTerminal?(p) }
         places.onOpenRecent = { [weak self] r, newTab in self?.onOpenRecent?(r, newTab) }
-        for sub in [header, pathField, crumbs, filterField, pathSep, searchBanner, scroll, status, places] as [NSView] {
+        for sub in [header, pathField, crumbs, filterField, pathSep, searchBanner, scroll, status, installButton, places] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -332,6 +341,8 @@ final class RemoteFilesViewController: NSViewController {
             status.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             status.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 16),
             status.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16).yielding(),
+            installButton.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 10),
+            installButton.centerXAnchor.constraint(equalTo: status.centerXAnchor),
         ])
         view = v
         setUpGit()
@@ -504,13 +515,62 @@ final class RemoteFilesViewController: NSViewController {
         case .connecting: status.stringValue = L("正在打开 SFTP…")
         case .ready: status.stringValue = ""
         case .unavailable(let why): status.stringValue = L("SFTP 不可用\n\(why)")
+        case .noServer:
+            // No "sftp-server" here: the label would break it at its hyphen.
+            status.stringValue = service?.installPlan == nil
+                ? L("这台服务器没有 SFTP 服务，文件面板用不了；终端不受影响。\n需要在服务器上安装 OpenSSH 的 SFTP 组件，carTerm 认不出这台服务器的包管理器。")
+                : L("这台服务器没有 SFTP 服务，文件面板用不了；终端不受影响。")
         }
+        installButton.isHidden = !(state == .noServer && service?.installPlan != nil)
         status.isHidden = ready && !roots.isEmpty || (ready && currentDir != nil)
         if ready && currentDir == nil, let start = pendingFollow ?? backend?.home {
             pendingFollow = nil
             navigate(to: start)
         }
     }
+
+    // MARK: A server without sftp-server (§6.5)
+
+    /// Asks first, then installs `sftp-server` with the server's own package manager in a
+    /// terminal tab; when the tab closes, the channel is opened again.
+    @objc private func installSFTPServer() {
+        guard let service, let plan = service.installPlan else { return }
+        let host = service.target.value
+        #if DEBUG
+        if let answer = confirmInstallForTests {
+            if answer(plan.command) { runInstall(plan, on: service) }
+            return
+        }
+        #endif
+        guard let window = view.window else { return }
+        let a = NSAlert()
+        a.messageText = L("在 \(host) 上安装 SFTP？")
+        let password = switch plan.privilege {
+        case .root: ""
+        case .sudo: L("sudo 会在标签里问你的密码。")
+        case .su: L("su 会在标签里问 root 的密码。")
+        }
+        a.informativeText = L("将用服务器自己的包管理器执行：\n\n\(plan.command)\n\n在一个终端标签里执行，过程和结果都看得见。\(password)不会修改 sshd 的配置，也不会重启 sshd。")
+        a.addButton(withTitle: L("安装"))
+        a.addButton(withTitle: L("取消"))
+        a.beginSheetModal(for: window) { [weak self] r in
+            if r == .alertFirstButtonReturn { self?.runInstall(plan, on: service) }
+        }
+    }
+
+    private func runInstall(_ plan: SFTPServerInstall.Plan, on service: SFTPService) {
+        let script = TabCommand.runner(plan.command, shown: plan.command,
+                                       done: L("完成。按回车关闭，文件面板会重新连接。"), failed: L("没有成功。按回车关闭。"))
+        onRunInTab?(script, L("安装 SFTP")) { [weak service] in service?.reopen() }
+    }
+
+    #if DEBUG
+    /// Answers the confirmation in a self-test (the command is passed in).
+    var confirmInstallForTests: ((String) -> Bool)?
+    func installForTests() { installSFTPServer() }
+    var installButtonShownForTests: Bool { !installButton.isHidden }
+    var statusTextForTests: String { status.isHidden ? "" : status.stringValue }
+    #endif
 
     // MARK: Navigation and loading
 
@@ -967,6 +1027,7 @@ final class RemoteFilesViewController: NSViewController {
         outline.enclosingScrollView?.isHidden = on
         filterField.isHidden = on
         if on { status.isHidden = true } else { status.isHidden = !(roots.isEmpty && currentDir != nil && statusText != nil) }
+        installButton.isHidden = on || !(service?.state == .noServer && service?.installPlan != nil)
         git.wantsHistory = on
         if on { git.reload() }
         gitChanged()

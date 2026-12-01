@@ -5054,5 +5054,86 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(400))
         NSApp.terminate(nil)
     }
+
+    /// `-selfTest sftpInstall -selfTestSSHFile <ssh config> -selfTestHost <alias>
+    /// [-selfTestPassword <pw>]` (§6.5): a host of a test ssh config (`-F`, nothing of the
+    /// author's) whose server lacks the SFTP subsystem or `sftp-server`. The panel opens the
+    /// channel directly, or offers the install; the install runs in a tab (the password typed
+    /// there when asked) and the panel lists the home directory afterwards.
+    func selfTestSFTPInstall() async {
+        func log(_ s: String) { appLog.info("SELFTEST sftpInstall: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard DemoMode.isOn, let w = window, let cfg = d.string(forKey: "selfTestSSHFile"), let alias = d.string(forKey: "selfTestHost"),
+              let t = try? SSHTarget(alias, options: ["-F", cfg]) else { log("needs -demo, -selfTestSSHFile and -selfTestHost"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func scene(_ name: String) async {
+            guard let dir = d.string(forKey: "selfTestControlDir") else { return }
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        func screen(_ s: SessionViewController) -> [String] { (0..<40).compactMap { s.surfaceForTests?.visibleRow($0) }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
+        let c = centerForTests, f = filesForTests
+        let service = AppContext.shared.registry.sftp(for: t)
+        let started = Date()
+        let tab = c.openTab(t)
+        func settled() -> Bool {
+            switch service.state {
+            case .ready, .noServer, .unavailable: true
+            default: false
+            }
+        }
+        _ = await wait(40) { settled() }
+        try? await Task.sleep(for: .milliseconds(800))
+        func route() -> String { service.route.map { "\($0)" } ?? "none" }
+        log("\(alias): \(service.state) after \(String(format: "%.1f", Date().timeIntervalSince(started))) s, route \(route()), plan “\(service.installPlan?.command ?? "none")”, panel follows it=\(f.service === service)")
+        log("panel says “\(f.statusTextForTests.replacingOccurrences(of: "\n", with: " ⏎ "))”, install button shown=\(f.installButtonShownForTests)")
+        func listHome() async -> String {
+            guard let c = try? service.browser(), let home = service.home else { return "no browser" }
+            let names = ((try? await c.list(home)) ?? []).map(\.filename).filter { !$0.hasPrefix(".") }.sorted()
+            return "home \(home): \(names.prefix(8))"
+        }
+        await scene("before")
+        if service.state == .ready {
+            log("ready without installing: \(await listHome())")
+        } else if service.state == .noServer, service.installPlan != nil {
+            let tabs = c.sessions.count
+            var asked: String?
+            f.confirmInstallForTests = { asked = $0; return true }
+            f.installForTests()
+            _ = await wait(10) { c.sessions.count == tabs + 1 }
+            guard let install = c.active, install !== tab else { log("no install tab"); NSApp.terminate(nil); return }
+            log("confirmation showed “\(asked ?? "-")”; tab “\(install.tabTitle)”")
+            if let pw = d.string(forKey: "selfTestPassword") {
+                let prompted = await wait(60) { screen(install).contains { $0.lowercased().contains("password") } }
+                log("password asked=\(prompted): \(screen(install).last ?? "-")")
+                _ = install.typeInTerminal(pw, pressReturn: true, focus: true)
+            }
+            let ended = await wait(240) { screen(install).contains { $0.contains("完成。") || $0.contains("没有成功") } }
+            let shown = screen(install)
+            log("install ended=\(ended): first \(shown.prefix(2)), last \(shown.suffix(3))")
+            await scene("tab")
+            _ = install.typeInTerminal("", pressReturn: true, focus: true)
+            _ = await wait(6) { c.sessions.count == tabs }
+            if c.sessions.count != tabs { c.closeTab(install.id, quietly: true) }
+            c.select(tab.id)
+            _ = await wait(30) { service.state == .ready }
+            try? await Task.sleep(for: .milliseconds(800))
+            log("after the tab closed: \(service.state), route \(route()), \(await listHome()), install button shown=\(f.installButtonShownForTests)")
+            await scene("after")
+        } else {
+            log("nothing to install: \(service.state)")
+        }
+        c.closeTab(tab.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(600))
+        NSApp.terminate(nil)
+    }
 }
 #endif

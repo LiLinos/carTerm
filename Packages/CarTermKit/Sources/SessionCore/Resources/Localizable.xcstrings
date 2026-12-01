@@ -637,6 +637,22 @@
         }
       }
     },
+    "服务器上没有 sftp-server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has no sftp-server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上没有 sftp-server"
+          }
+        }
+      }
+    },
     "未连接" : {
       "localizations" : {
         "en" : {

@@ -106,12 +106,40 @@ public enum SSHCommandLine {
 
     /// `ssh -s … sftp` joining the master only. `ProxyCommand=/usr/bin/false` makes the
     /// no-master case fail fast instead of silently opening a second connection (S2 finding).
-    public static func sftpArguments(_ target: SSHTarget, controlPath: String) -> [String] {
+    /// `direct`: the server's `sftp-server` run as a command instead of sshd's subsystem
+    /// (§6.5 第 1 层).
+    public static func sftpArguments(_ target: SSHTarget, controlPath: String, direct: Bool = false) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
             "-o", "BatchMode=yes", "-o", "ForwardX11=no", "-o", "ForwardAgent=no",
-            "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false", "-s",
-        ] + target.destination + ["sftp"]
+            "-o", "ClearAllForwardings=yes", "-o", "ProxyCommand=/usr/bin/false", direct ? "-T" : "-s",
+        ] + target.destination + [direct ? sftpServerCommand : "sftp"]
     }
+
+    /// Where `sftp-server` lives on the systems we know of (§6.5, §5.11 A).
+    public static let sftpServerPaths = [
+        "/usr/lib/openssh/sftp-server", "/usr/libexec/openssh/sftp-server", "/usr/lib/ssh/sftp-server",
+        "/usr/libexec/ssh/sftp-server", "/usr/libexec/sftp-server", "/usr/lib/sftp-server",
+        "/usr/lib/misc/sftp-server", "/usr/sbin/sftp-server", "/opt/libexec/sftp-server",
+        "/usr/local/libexec/sftp-server",
+    ]
+
+    /// What the script says on stderr when it finds no `sftp-server` (it exits 127 as well).
+    public static let noSFTPServerMarker = "carterm: no sftp-server"
+
+    /// Runs the first `sftp-server` found, else says so and exits 127. One line: csh does not
+    /// allow a newline inside quotes.
+    public static func sftpServerScript(paths: [String] = sftpServerPaths) -> String {
+        "for p in \(paths.map(shellQuoteIfNeeded).joined(separator: " ")); do [ -x \"$p\" ] && exec \"$p\" -e; done; "
+            + "p=$(command -v sftp-server 2>/dev/null) && [ -x \"$p\" ] && exec \"$p\" -e; "
+            + "echo '\(noSFTPServerMarker)' >&2; exit 127"
+    }
+
+    /// The script as a remote command: through `/bin/sh` whatever the login shell is (fish
+    /// and csh read the command line too).
+    public static var sftpServerCommand: String { "exec /bin/sh -c " + shellQuote(sftpServerScript()) }
+
+    /// A one-line POSIX sh script as a remote command, whatever the login shell (§6.5).
+    public static func shCommand(_ script: String) -> String { "exec /bin/sh -c " + shellQuote(script) }
 
     /// The transfer connection's ControlPath: same directory, `x-` prefix.
     public static func transferControlPath(from controlPath: String) -> String {
@@ -121,12 +149,12 @@ public enum SSHCommandLine {
 
     /// SFTP over a connection of its own (opt-in): its own ControlMaster so later transfers
     /// reuse it, BatchMode because nobody can type a password for it (key/agent only).
-    public static func separateSFTPArguments(_ target: SSHTarget, controlPath: String) -> [String] {
+    public static func separateSFTPArguments(_ target: SSHTarget, controlPath: String, direct: Bool = false) -> [String] {
         ["-o", "ControlMaster=auto"] + controlPathOption(transferControlPath(from: controlPath)) + [
             "-o", "ControlPersist=120", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-            "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-s",
-        ] + target.destination + ["sftp"]
+            "-o", "ForwardX11=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", direct ? "-T" : "-s",
+        ] + target.destination + [direct ? sftpServerCommand : "sftp"]
     }
 
     /// rsync's remote shell (§6.3 rsync): ssh up to and including the destination; rsync's
@@ -176,10 +204,12 @@ public enum SSHCommandLine {
     }
 
     /// The SFTP channel.
-    public static func sftp(_ target: SSHTarget, controlPath: String, separate: Bool = false) -> Invocation {
+    /// `direct`: run `sftp-server` instead of asking for the subsystem (§6.5); a container
+    /// always runs it.
+    public static func sftp(_ target: SSHTarget, controlPath: String, separate: Bool = false, direct: Bool = false) -> Invocation {
         if let c = target.container { return Docker.sftp(c) }
-        return Invocation(sshPath, separate ? separateSFTPArguments(target, controlPath: controlPath)
-                                            : sftpArguments(target, controlPath: controlPath))
+        return Invocation(sshPath, separate ? separateSFTPArguments(target, controlPath: controlPath, direct: direct)
+                                            : sftpArguments(target, controlPath: controlPath, direct: direct))
     }
 
     public enum ControlOperation: String, Sendable {

@@ -935,6 +935,38 @@
         }
       }
     },
+    "su 会在标签里问 root 的密码。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su will ask for root’s password in the tab. "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su 会在标签里问 root 的密码。"
+          }
+        }
+      }
+    },
+    "sudo 会在标签里问你的密码。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sudo will ask for your password in the tab. "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sudo 会在标签里问你的密码。"
+          }
+        }
+      }
+    },
     "tmux 会话…" : {
       "localizations" : {
         "en" : {
@@ -4585,6 +4617,22 @@
         }
       }
     },
+    "在 %@ 上安装 SFTP？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install SFTP on %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %@ 上安装 SFTP？"
+          }
+        }
+      }
+    },
     "在 %@ 中" : {
       "localizations" : {
         "en" : {
@@ -5167,6 +5215,22 @@
         }
       }
     },
+    "安装" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装"
+          }
+        }
+      }
+    },
     "安装 / 更新" : {
       "localizations" : {
         "en" : {
@@ -5179,6 +5243,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "安装 / 更新"
+          }
+        }
+      }
+    },
+    "安装 SFTP" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install SFTP"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装 SFTP"
+          }
+        }
+      }
+    },
+    "安装 SFTP…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install SFTP…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装 SFTP…"
           }
         }
       }
@@ -5295,6 +5391,22 @@
         }
       }
     },
+    "完成。按回车关闭，文件面板会重新连接。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done. Press Return to close; the file panel connects again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成。按回车关闭，文件面板会重新连接。"
+          }
+        }
+      }
+    },
     "完成。新开的 shell 立即生效；已打开的 shell 执行 source ~/%@ 或重新连接。" : {
       "localizations" : {
         "en" : {
@@ -5371,6 +5483,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "容器："
+          }
+        }
+      }
+    },
+    "将用服务器自己的包管理器执行：\n\n%@\n\n在一个终端标签里执行，过程和结果都看得见。%@不会修改 sshd 的配置，也不会重启 sshd。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This runs with the server’s own package manager:\n\n%1$@\n\nIt runs in a terminal tab, where you can follow it. %2$@sshd’s configuration is not changed and sshd is not restarted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将用服务器自己的包管理器执行：\n\n%1$@\n\n在一个终端标签里执行，过程和结果都看得见。%2$@不会修改 sshd 的配置，也不会重启 sshd。"
           }
         }
       }
@@ -11983,6 +12111,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台主机标记为红色（生产机）。"
+          }
+        }
+      }
+    },
+    "这台服务器没有 SFTP 服务，文件面板用不了；终端不受影响。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server has no SFTP service, so the file panel cannot work here. The terminal is not affected."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台服务器没有 SFTP 服务，文件面板用不了；终端不受影响。"
+          }
+        }
+      }
+    },
+    "这台服务器没有 SFTP 服务，文件面板用不了；终端不受影响。\n需要在服务器上安装 OpenSSH 的 SFTP 组件，carTerm 认不出这台服务器的包管理器。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server has no SFTP service, so the file panel cannot work here. The terminal is not affected.\nOpenSSH’s SFTP component needs installing on the server; carTerm does not recognise its package manager."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台服务器没有 SFTP 服务，文件面板用不了；终端不受影响。\n需要在服务器上安装 OpenSSH 的 SFTP 组件，carTerm 认不出这台服务器的包管理器。"
           }
         }
       }

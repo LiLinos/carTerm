@@ -147,6 +147,9 @@ final class AgentService {
         for _ in 0..<150 {
             if s.state == .ready, let c = try? s.browser() { return (c, s.home) }
             if case .unavailable(let why) = s.state { throw ToolError("SFTP is unavailable on \(t.value): \(why)") }
+            if s.state == .noServer {
+                throw ToolError("SFTP is unavailable on \(t.value): the server has no sftp-server (the user can install it from carTerm's file panel; run_command still works)")
+            }
             try await Task.sleep(for: .milliseconds(100))
         }
         throw ToolError("SFTP did not become ready on \(t.value)")
