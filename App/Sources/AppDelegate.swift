@@ -135,6 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPanelState() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "backgroundLine" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestBackgroundLine() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "sftpInstall" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSFTPInstall() } }

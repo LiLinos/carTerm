@@ -1,4 +1,5 @@
 import AppKit
+import SessionCore
 import SSHControl
 
 /// Commands and file changes made through carTerm by programs in its local terminals
@@ -160,11 +161,16 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
         let e = rows[row]
         let f = NSTextField(labelWithString: "")
         f.lineBreakMode = .byTruncatingTail
+        f.cell?.usesSingleLineMode = true
         f.font = .systemFont(ofSize: 11)
         switch tableColumn?.identifier.rawValue {
         case "time": f.stringValue = Self.clock.string(from: e.started); f.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         case "host": f.stringValue = e.host
-        case "what": f.stringValue = "\(e.kind.title)  \(e.text)"; f.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        case "what":
+            // One line per row; the whole command is in the detail below (§14.3).
+            f.stringValue = "\(e.kind.title)  \(DisplayText.oneLine(e.text))"
+            f.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            f.toolTip = e.text
         default:
             if e.running { f.stringValue = L("执行中 · \(BackgroundCommands.duration(e.seconds))") }
             else if e.timedOut { f.stringValue = L("超时"); f.textColor = .systemRed }

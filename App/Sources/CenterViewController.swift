@@ -1083,12 +1083,15 @@ final class StatusBarView: SolidView {
 
     func updateBackground(_ e: BackgroundCommands.Entry?) {
         guard let e else { background.isHidden = true; return }
-        let what = e.text.count > 48 ? String(e.text.prefix(47)) + "…" : e.text
+        // One line: a multi-line command piled its lines on top of each other here (§14.3).
+        let what = DisplayText.oneLine(e.text, limit: 48)
         let state = e.running ? L("执行中…") : e.timedOut ? L("超时") : e.failed ? L("退出 \(e.status ?? -1)") : L("完成 \(BackgroundCommands.duration(e.seconds))")
         let text = L("后台 · \(e.kind == .command ? "" : e.kind.title + " ")\(what) · \(state)")
         let p = Palette.current
-        background.attributedTitle = NSAttributedString(string: text, attributes: [
+        let title = NSMutableAttributedString(string: text, attributes: [
             .font: Fonts.uiSmall, .foregroundColor: e.failed && !e.running ? NSColor.systemRed : (hostTag == nil ? p.secondaryText : p.text)])
+        title.keepOnOneLine(.byTruncatingTail)
+        background.attributedTitle = title
         background.toolTip = L("\(e.host)\(e.cwd.map { " · " + $0 } ?? "")\n\(e.text)\n点按查看最近的后台操作")
         background.isHidden = false
         #if DEBUG

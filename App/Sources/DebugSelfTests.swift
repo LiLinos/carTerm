@@ -5063,8 +5063,11 @@ extension MainWindowController {
     func selfTestSFTPInstall() async {
         func log(_ s: String) { appLog.info("SELFTEST sftpInstall: \(s, privacy: .public)") }
         let d = UserDefaults.standard
-        guard DemoMode.isOn, let w = window, let cfg = d.string(forKey: "selfTestSSHFile"), let alias = d.string(forKey: "selfTestHost"),
-              let t = try? SSHTarget(alias, options: ["-F", cfg]) else { log("needs -demo, -selfTestSSHFile and -selfTestHost"); NSApp.terminate(nil); return }
+        // Without -selfTestSSHFile: the host as the app names it (~/.ssh/config), read only.
+        guard DemoMode.isOn, let w = window, let alias = d.string(forKey: "selfTestHost"),
+              let t = try? SSHTarget(alias, options: d.string(forKey: "selfTestSSHFile").map { ["-F", $0] } ?? []) else {
+            log("needs -demo and -selfTestHost"); NSApp.terminate(nil); return
+        }
         w.level = .floating
         w.orderFrontRegardless()
         func scene(_ name: String) async {
@@ -5131,6 +5134,44 @@ extension MainWindowController {
         } else {
             log("nothing to install: \(service.state)")
         }
+        c.closeTab(tab.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(600))
+        NSApp.terminate(nil)
+    }
+
+    /// `-selfTest backgroundLine -selfTestHost <alias>` (§14.3 多行命令): a multi-line command
+    /// in the host's background work, as the status bar and the recent list show it. Nothing
+    /// runs on the host: the entry is only recorded.
+    func selfTestBackgroundLine() async {
+        func log(_ s: String) { appLog.info("SELFTEST backgroundLine: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard DemoMode.isOn, let w = window, let alias = d.string(forKey: "selfTestHost"), let t = try? SSHTarget(alias) else {
+            log("needs -demo and -selfTestHost"); NSApp.terminate(nil); return
+        }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func scene(_ name: String) async {
+            guard let dir = d.string(forKey: "selfTestControlDir") else { return }
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        let c = centerForTests
+        let tab = c.openTab(t)
+        for _ in 0..<150 where AppContext.shared.registry.connection(for: t).state != .ready { try? await Task.sleep(for: .milliseconds(100)) }
+        try? await Task.sleep(for: .seconds(1))
+        let command = "cat > /tmp/notes.txt <<'EOF'\nfirst line of the note\nsecond line of the note\nEOF\nwc -l /tmp/notes.txt"
+        let id = BackgroundCommands.shared.begin(host: t.value, kind: .command, text: command, cwd: "~")
+        try? await Task.sleep(for: .milliseconds(600))
+        let b = c.statusForTests.background
+        log("running: shown=\(!b.isHidden), title “\(b.attributedTitle.string)”, one line=\(!b.attributedTitle.string.contains("\n")), height \(Int(b.frame.height)) fits \(Int(b.intrinsicContentSize.height))")
+        await scene("running")
+        BackgroundCommands.shared.finish(id, status: 0, detail: "2 /tmp/notes.txt")
+        try? await Task.sleep(for: .milliseconds(400))
+        c.showBackgroundHistory(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        log("done: title “\(b.attributedTitle.string)”")
+        await scene("list")
         c.closeTab(tab.id, quietly: true)
         try? await Task.sleep(for: .milliseconds(600))
         NSApp.terminate(nil)

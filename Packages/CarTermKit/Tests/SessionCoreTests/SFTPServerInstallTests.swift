@@ -128,3 +128,18 @@ import SFTPKit
         #expect(text.contains("$ apk add x") && text.contains("out") && text.contains("failed (2)"))
     }
 }
+
+@Suite struct DisplayTextTests {
+    @Test func oneLineOfAMultiLineCommand() {
+        let heredoc = "cat > /tmp/a.txt <<'EOF'\nfirst\nsecond\nEOF"
+        #expect(DisplayText.oneLine(heredoc) == "cat > /tmp/a.txt <<'EOF' ⏎…")
+        #expect(DisplayText.oneLine("\n\n   make   test\t-j8  \n") == "make test -j8")
+        #expect(DisplayText.oneLine("npm test") == "npm test")
+        #expect(DisplayText.oneLine("") == "" && DisplayText.oneLine("\n \n") == "")
+        // Cut to the room there is, the mark of more lines included.
+        let long = String(repeating: "x", count: 60) + "\nmore"
+        let cut = DisplayText.oneLine(long, limit: 48)
+        #expect(cut.count == 48 && cut.hasSuffix("…") && !cut.contains("\n"))
+        #expect(DisplayText.oneLine("short\nmore", limit: 48) == "short ⏎…")
+    }
+}
