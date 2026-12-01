@@ -175,7 +175,7 @@ public enum SSHCommandLine {
             ] + backgroundOptions + ["-T"] + target.destination
         }
         return ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
-            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false",
+            "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false", "-o", "ClearAllForwardings=yes",
         ] + backgroundOptions + ["-T"] + target.destination
     }
 
@@ -183,6 +183,8 @@ public enum SSHCommandLine {
     public static func execArguments(_ target: SSHTarget, controlPath: String, command: String) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
             "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false",
+            // The config's RemoteForward is the master's already: asked again, it only warns.
+            "-o", "ClearAllForwardings=yes",
         ] + backgroundOptions + ["-T"] + target.destination + [command]
     }
 

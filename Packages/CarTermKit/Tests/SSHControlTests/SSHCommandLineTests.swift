@@ -86,6 +86,9 @@ import Testing
             return String(decoding: d, as: UTF8.self)
         }
         let clash = "Cannot execute command-line and remote command"
+        // Nothing of the config's forwardings is asked for again by background commands.
+        #expect(SSHCommandLine.execArguments(target, controlPath: "/tmp/ct-%C", command: "true").contains("ClearAllForwardings=yes"))
+        #expect(SSHCommandLine.rsyncShellArguments(target, controlPath: "/tmp/ct-%C", separate: false).contains("ClearAllForwardings=yes"))
         // Without the options: the clash (what made SFTP end with nothing but EOF).
         #expect(try stderr(["-F", cfg.path, "-o", "ProxyCommand=/usr/bin/false", "-s", "rc", "sftp"]).contains(clash))
         // With them, ssh goes on to connect (and fails there: no master, no server).
