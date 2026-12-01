@@ -45,7 +45,12 @@ public final class HostRegistry {
         connection(for: target).observe { [weak s] state in
             guard let s else { return }
             switch state {
-            case .ready: s.connect()
+            case .ready:
+                // The master is (re)made: name its socket the way ssh did (§5.1), then SFTP.
+                Task { [controlPath = self.controlPath] in
+                    await MasterSocket.refresh(target, pattern: controlPath)
+                    s.connect()
+                }
             case .disconnected: s.disconnect(reason: L("连接已断开"))
             case .failed(let why): s.disconnect(reason: why)
             case .idle, .authenticating: break

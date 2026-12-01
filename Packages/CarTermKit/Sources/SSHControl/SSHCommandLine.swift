@@ -191,7 +191,8 @@ public enum SSHCommandLine {
     /// A non-interactive command on the target.
     public static func exec(_ target: SSHTarget, controlPath: String, command: String) -> Invocation {
         if let c = target.container { return Docker.exec(c, command: command) }
-        return Invocation(sshPath, execArguments(target, controlPath: controlPath, command: command))
+        // The master's own socket, not one re-derived without its jump host (§5.1).
+        return Invocation(sshPath, execArguments(target, controlPath: MasterSocket.path(for: target, pattern: controlPath), command: command))
     }
 
     /// Is the connection up: `-O check`, or the container running (stdout `true`).
@@ -215,8 +216,10 @@ public enum SSHCommandLine {
     /// always runs it.
     public static func sftp(_ target: SSHTarget, controlPath: String, separate: Bool = false, direct: Bool = false) -> Invocation {
         if let c = target.container { return Docker.sftp(c) }
+        // The master's own socket, not one re-derived without its jump host (§5.1). The
+        // separate connection makes its own master, beside it.
         return Invocation(sshPath, separate ? separateSFTPArguments(target, controlPath: controlPath, direct: direct)
-                                            : sftpArguments(target, controlPath: controlPath, direct: direct))
+                                            : sftpArguments(target, controlPath: MasterSocket.path(for: target, pattern: controlPath), direct: direct))
     }
 
     public enum ControlOperation: String, Sendable {

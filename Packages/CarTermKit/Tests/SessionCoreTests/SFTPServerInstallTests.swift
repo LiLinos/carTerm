@@ -48,7 +48,9 @@ import SFTPKit
         #expect(direct.suffix(4) == ["-T", "--", "box", SSHCommandLine.sftpServerCommand])
         let separate = SSHCommandLine.separateSFTPArguments(t, controlPath: cp, direct: true)
         #expect(separate.contains("ControlMaster=auto") && separate.suffix(4) == ["-T", "--", "box", SSHCommandLine.sftpServerCommand])
-        #expect(SSHCommandLine.sftp(t, controlPath: cp, direct: true).arguments == direct)
+        // The invocation names the master's socket literally (§5.1 跳板机与 %C).
+        #expect(SSHCommandLine.sftp(t, controlPath: cp, direct: true).arguments
+            == SSHCommandLine.sftpArguments(t, controlPath: MasterSocket.path(for: t, pattern: cp), direct: true))
     }
 
     @Test func probeOutputIsRead() {
@@ -101,6 +103,9 @@ import SFTPKit
         // Nothing said, ended at once: the shell or a forced command answered instead.
         let quiet = SFTPChannel.Failed(subsystem: .init(said: "", status: 0), direct: .init(said: "\n", status: 0))
         #expect(quiet.hint?.contains("~/.bashrc") == true && quiet.description.contains("退出码 0"))
+        // No master to go through, said or not.
+        #expect(SFTPChannel.Failed(subsystem: .init(said: "Connection closed by UNKNOWN port 65535\r\n", status: 255), direct: nil).hint?.contains("ControlMaster") == true)
+        #expect(SFTPChannel.Failed(subsystem: .init(said: "", status: 255), direct: .init(said: "", status: 255)).hint?.contains("255") == true)
         // Words carTerm does not know: shown as they are, the last two lines, without a hint.
         let other = SFTPChannel.Failed(subsystem: .init(said: "subsystem request failed on channel 0\n", status: 255),
                                        direct: .init(said: "line 1\nline 2\nzsh: command not found: foo\n", status: 1))

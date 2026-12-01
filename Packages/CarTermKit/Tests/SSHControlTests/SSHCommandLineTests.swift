@@ -97,6 +97,47 @@ import Testing
         }
     }
 
+    /// A jump host is part of `%C`; background commands' ProxyCommand guard makes ssh drop
+    /// it, so they would look for another socket than the master's (§5.1 跳板机与 `%C`).
+    @Test func backgroundCommandsFindTheMasterOfAHostBehindAJump() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-pj-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cfg = dir.appendingPathComponent("config")
+        try "Host inner\n  HostName 10.0.0.5\n  User me\n  ProxyJump hop@jump.example:2222\n".write(to: cfg, atomically: true, encoding: .utf8)
+        let target = try SSHTarget("inner", options: ["-F", cfg.path])
+        let pattern = "/tmp/ct-test/%C"
+        func resolved(_ args: [String]) throws -> String? {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: SSHCommandLine.sshPath)
+            p.arguments = ["-G"] + args
+            let out = Pipe()
+            p.standardOutput = out
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            let d = out.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return MasterSocket.parse(String(decoding: d, as: UTF8.self))
+        }
+        // The master is the terminal's ssh: its socket.
+        let terminal = SSHCommandLine.terminalArguments(target, controlPath: pattern, options: .init()).filter { $0 != "-t" }
+        let master = try #require(try resolved(terminal))
+        // With the guard and %C, ssh names another socket: the bug.
+        let guarded = SSHCommandLine.execArguments(target, controlPath: pattern, command: "true").dropLast()
+        #expect(try resolved(Array(guarded)) != master)
+        // Resolved once, the literal path is the master's, and every background command uses it.
+        #expect(MasterSocket.path(for: target, pattern: pattern) == master)
+        #expect(SSHCommandLine.exec(target, controlPath: pattern, command: "true").arguments.contains("ControlPath=" + master))
+        #expect(SSHCommandLine.sftp(target, controlPath: pattern).arguments.contains("ControlPath=" + master))
+        #expect(SSHCommandLine.sftp(target, controlPath: pattern, direct: true).arguments.contains("ControlPath=" + master))
+        // A host without a jump: the same socket either way.
+        let plain = try SSHTarget("plain", options: ["-F", cfg.path])
+        #expect(MasterSocket.path(for: plain, pattern: pattern) == (try resolved(SSHCommandLine.terminalArguments(plain, controlPath: pattern, options: .init()).filter { $0 != "-t" })))
+        // Nothing to resolve: a literal path, a container.
+        #expect(MasterSocket.path(for: target, pattern: "/tmp/fixed") == "/tmp/fixed")
+        #expect(MasterSocket.parse("user me\ncontrolpath none\n") == nil && MasterSocket.parse("controlpath /a/b c\n") == "/a/b c")
+    }
+
     @Test func separateTransferConnection() {
         #expect(SSHCommandLine.transferControlPath(from: "/Users/me/.carterm/cm/%C") == "/Users/me/.carterm/cm/x-%C")
         let a = SSHCommandLine.separateSFTPArguments(t, controlPath: cp)

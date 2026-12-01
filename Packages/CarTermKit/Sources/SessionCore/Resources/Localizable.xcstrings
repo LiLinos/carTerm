@@ -285,6 +285,22 @@
         }
       }
     },
+    "ssh 自己出错退出（退出码 255），没有说明原因；可能是没能用上终端已经建立的连接。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh itself failed (exit status 255) without saying why; it may not have been able to use the connection the terminal set up."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh 自己出错退出（退出码 255），没有说明原因；可能是没能用上终端已经建立的连接。"
+          }
+        }
+      }
+    },
     "tmux 重新加载失败：%@" : {
       "localizations" : {
         "en" : {
@@ -873,6 +889,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有输出，退出码 %d"
+          }
+        }
+      }
+    },
+    "没能用上终端已经建立的连接（ControlMaster），carTerm 的后台命令不会自己另开连接。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not use the connection the terminal set up (ControlMaster); carTerm’s background commands never open one of their own."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能用上终端已经建立的连接（ControlMaster），carTerm 的后台命令不会自己另开连接。"
           }
         }
       }

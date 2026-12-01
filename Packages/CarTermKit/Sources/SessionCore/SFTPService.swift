@@ -80,7 +80,8 @@ public final class SFTPService {
         }
         guard rsyncAvailable == true else { return nil }
         let separate = separateTransferConnection && transferFallbackReason == nil
-        let ssh = [SSHCommandLine.sshPath] + SSHCommandLine.rsyncShellArguments(target, controlPath: controlPath, separate: separate)
+        let ssh = [SSHCommandLine.sshPath] + SSHCommandLine.rsyncShellArguments(
+            target, controlPath: separate ? controlPath : MasterSocket.path(for: target, pattern: controlPath), separate: separate)
         return RsyncRoute(ssh: ssh) { [weak self] in self?.rsyncAvailable = false }
     }
 

@@ -5,6 +5,7 @@
 ## 未发布
 
 ### 修复
+- 经跳板机（ProxyJump）连接的主机：终端能用，但文件面板打不开（只显示 “connection lost: EOF”），目录跟随、Git 面板等也不工作。原因是 carTerm 的后台命令去找的连接套接字和终端建立的不是同一个；现在按 ssh 自己的算法找到终端的那个。
 - `~/.ssh/config` 里给主机设了 `RemoteCommand`（比如登录即进 tmux）时，文件面板打不开（只显示 “connection lost: EOF”），Git 面板等后台命令也会失败；`RequestTTY`、`LocalCommand` 同样可能干扰。现在 carTerm 自己的后台命令不受这几项影响，终端标签照旧使用你配置的 `RemoteCommand`。
 
 ### 改进

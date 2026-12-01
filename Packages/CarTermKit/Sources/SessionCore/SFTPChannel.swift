@@ -64,9 +64,18 @@ public enum SFTPChannel {
             if all.contains("this service allows sftp connections only") || all.contains("this account is currently not available") {
                 return L("服务器限定了这个账号能执行的命令。")
             }
+            // No master to go through: background commands never connect on their own.
+            if all.contains("control socket connect") || all.contains("connection closed by unknown port 65535") {
+                return L("没能用上终端已经建立的连接（ControlMaster），carTerm 的后台命令不会自己另开连接。")
+            }
+            let attempts = [subsystem, direct].compactMap { $0 }
+            let silent = attempts.allSatisfy { $0.said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            // ssh's own failures exit 255; quiet when the config lowers its LogLevel.
+            if silent, attempts.allSatisfy({ $0.status == 255 }) {
+                return L("ssh 自己出错退出（退出码 255），没有说明原因；可能是没能用上终端已经建立的连接。")
+            }
             // Ended at once with nothing said: something on the server answered instead of
             // sftp-server, or ended the session.
-            let silent = [subsystem, direct].compactMap { $0 }.allSatisfy { $0.said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             if silent {
                 return L("服务器没有说明原因就关闭了通道。常见原因：登录 shell 的启动脚本（如 ~/.bashrc）在非交互登录时启动了别的程序或输出了文字，或 sshd 用 ForceCommand 限定了命令。")
             }

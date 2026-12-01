@@ -41,7 +41,7 @@ import Testing
         // SSH targets are unchanged.
         let s = try SSHTarget("h")
         #expect(SSHCommandLine.exec(s, controlPath: "/x/%C", command: "uptime")
-                == Invocation("/usr/bin/ssh", SSHCommandLine.execArguments(s, controlPath: "/x/%C", command: "uptime")))
+                == Invocation("/usr/bin/ssh", SSHCommandLine.execArguments(s, controlPath: MasterSocket.path(for: s, pattern: "/x/%C"), command: "uptime")))
     }
 
     @Test func checkNeedsTrueForContainers() throws {

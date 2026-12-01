@@ -58,3 +58,62 @@ public enum ChildEnvironment {
         return ["LANG": lang]
     }
 }
+
+/// The master's socket as ssh itself names it for a target (technical-design.md §5.1 跳板机与
+/// `%C`). Background commands carry `ProxyCommand=/usr/bin/false` so they never connect on
+/// their own; ssh then ignores the target's ProxyJump, and `%C` (which hashes the jump host
+/// too) names another socket than the terminal's master. They use this literal path instead.
+public enum MasterSocket {
+    /// `ssh -G` with the terminal's ControlPath and destination: resolves, never connects.
+    public static func resolveArguments(_ target: SSHTarget, pattern: String) -> [String] {
+        ["-G"] + SSHCommandLine.controlPathOption(pattern) + target.destination
+    }
+
+    /// The `controlpath` line of `ssh -G`.
+    public static func parse(_ output: String) -> String? {
+        for line in output.split(separator: "\n") where line.hasPrefix("controlpath ") {
+            let v = line.dropFirst("controlpath ".count).trimmingCharacters(in: .whitespaces)
+            return v.isEmpty || v == "none" ? nil : v
+        }
+        return nil
+    }
+
+    private struct Key: Hashable { let target: SSHTarget; let pattern: String }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [Key: String] = [:]
+
+    /// The literal socket path for background commands; `pattern` itself for a container,
+    /// a pattern without tokens, or when ssh cannot say (within 2 s).
+    public static func path(for target: SSHTarget, pattern: String) -> String {
+        guard target.container == nil, pattern.contains("%") else { return pattern }
+        let key = Key(target: target, pattern: pattern)
+        if let p = lock.withLock({ cache[key] }) { return p }
+        let p = resolve(target, pattern: pattern) ?? pattern
+        lock.withLock { cache[key] = p }
+        return p
+    }
+
+    /// Resolves again: the master was (re)started and may have been made with another config.
+    public static func refresh(_ target: SSHTarget, pattern: String) async {
+        guard target.container == nil, pattern.contains("%") else { return }
+        let p = await Task.detached { resolve(target, pattern: pattern) ?? pattern }.value
+        lock.withLock { cache[Key(target: target, pattern: pattern)] = p }
+    }
+
+    static func resolve(_ target: SSHTarget, pattern: String) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: SSHCommandLine.sshPath)
+        p.arguments = resolveArguments(target, pattern: pattern)
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
+        do { try p.run() } catch { return nil }
+        // `Match exec` in a config runs a program: do not wait for it forever.
+        if done.wait(timeout: .now() + 2) == .timedOut { p.terminate(); return nil }
+        guard p.terminationStatus == 0 else { return nil }
+        return parse(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+}
