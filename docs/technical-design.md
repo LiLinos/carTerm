@@ -697,6 +697,40 @@ public actor SFTPClient {
 
 ---
 
+### 6.5 服务器没有 SFTP（2026-12-01 作者：没有 sftp 时文件树显示不出来；要能一键在服务器上部署）
+
+原来经 SFTP 子系统（`ssh -s … sftp`）打开通道，服务器拒绝时文件面板只显示“SFTP 不可用”和一行内部错误，目录树、传输、Git 面板都用不了（终端、tmux、端口转发不受影响）。作者选了下面两层（第三层“shell 桥”留到真遇到装不了的设备再做）：
+
+**第 1 层：不经子系统，直接运行服务器上的 `sftp-server`**
+
+- SFTP 协议走的是标准输入输出，不一定要经过 sshd 的子系统。子系统不可用有两种表现：sshd 没配 `Subsystem sftp`，拒绝请求（客户端报 `subsystem request failed`）；配了但程序不存在，或 Dropbear 找不到它固定路径上的程序，通道在回复 VERSION 之前就关闭。两种都按“在 VERSION 之前结束”处理，接着试一次直接运行。
+- 直接运行是经同一个 master 执行一条远程命令（与 §5.1 的 SFTP 命令行相同的选项，`-T` 代替 `-s`）：`exec /bin/sh -c '<脚本>'`。外面的 `exec /bin/sh -c` 让 fish、csh 这类登录 shell 也能执行；脚本写成一行（csh 的引号里不能换行），依次试常见路径——`/usr/lib/openssh`、`/usr/libexec/openssh`、`/usr/lib/ssh`、`/usr/libexec/ssh`、`/usr/libexec`、`/usr/lib`、`/usr/lib/misc`、`/usr/sbin`、`/opt/libexec`（Entware）、`/usr/local/libexec` 下的 `sftp-server`，再试 `command -v sftp-server`——找到就 `exec` 它，找不到就向标准错误写一个标记并以 127 退出。
+- 成功后记住这台主机用直接运行，浏览、传输两个通道（含“传输用独立连接”）以后都不再先试子系统；记到 app 退出或作者点了“安装…”之后。代价只在第一次：多一次往返（经 master 约几十毫秒）。rsync 不受影响（它本来就是直接运行远程命令）。
+- 另一种失败（master 不在、连接断了）在直接运行时同样会失败，这时显示的仍是原来的错误。
+
+**第 2 层：一键用服务器自己的包管理器安装**
+
+- 脚本以 127 退出（找不到程序）时，经已有连接执行一次探测：`/etc/os-release` 的 `ID` 与 `ID_LIKE`、有没有 `/etc/openwrt_release`、`id -u`、有没有 `sudo`、有哪些包管理器（`apt-get`、`dnf`、`yum`、`apk`、`zypper`、`pacman`、`opkg`，以及 Entware 的 `/opt/bin/opkg`）。由它得出安装命令（纯逻辑，单元测试）：
+
+| 包管理器 | 命令 | 说明 |
+|---|---|---|
+| apt-get（Debian、Ubuntu） | `apt-get update && apt-get install -y openssh-sftp-server` | Debian 的 openssh-server 依赖它，一般只在被删掉时才缺 |
+| apk（Alpine） | `apk add openssh-sftp-server` | Alpine 的 openssh-server 不带它（默认配置用 `internal-sftp`） |
+| opkg（OpenWrt、Entware） | `opkg update && opkg install openssh-sftp-server` | OpenWrt 的 Dropbear 装上它即可，程序在 Dropbear 找的固定路径上；Entware 用 `/opt/bin/opkg`，程序在 `/opt/libexec` |
+| dnf / yum（Fedora、RHEL 系） | `dnf install -y openssh-server` | sftp-server 在 openssh-server 包里 |
+| zypper（openSUSE） | `zypper --non-interactive install openssh-server` | 同上 |
+| pacman（Arch） | `pacman -S --needed --noconfirm openssh` | 同上 |
+
+  选择顺序：OpenWrt 用 opkg；其余按上表从上到下取第一个存在的。权限：当前用户是 root 时原样执行；不是而有 `sudo` 时每条命令前加 `sudo`；都不是时整串交给 `su -c '…'`（问 root 的密码）。
+
+- 文件面板显示“这台服务器上没有 SFTP 服务（找不到 sftp-server），文件面板用不了；终端不受影响。”下面一个按钮“安装 SFTP…”。点了先弹确认框，写明在哪台主机上执行哪条命令，并说明：在终端标签里执行，需要密码时在标签里输入；不会修改 sshd 的配置，也不会重启 sshd。
+- 确认后在这台主机上开一个标签执行（与 §19.8 拉取推送同样的方式：先显示命令，结束后显示是否成功，按回车关闭）。标签关闭时文件面板忘掉“没有 SFTP”的结论，重新打开通道：装好的程序在子系统指的路径上就走子系统，否则第 1 层直接运行它。
+- 探测不出包管理器时没有按钮，提示需要手动安装 OpenSSH 的 `sftp-server`。
+- **不做的**：不改 `sshd_config`、不重启 sshd（改错了会把人锁在外面，而第 1 层已让这一步不必要）；不从 carTerm 上传任何程序到服务器；不在没有确认时执行任何安装。
+
+**验证**：命令拼法、探测结果的解析与安装命令用单元测试；直接运行的脚本在本机用 `/bin/sh` 跑，对着本机的 `sftp-server` 完成 SFTP 握手，以及路径都不存在时以 127 和标记退出。端到端在本机 OrbStack 的一个 `alpine:3.20` 测试容器里（作者 2026-12-01 同意为此拉这个镜像）：容器里起 sshd，carTerm 经测试用的 ssh 配置（`-F`，不读作者的 `~/.ssh/config`、`known_hosts`）连接：① 删掉 `Subsystem` 行、装着 sftp-server → 第 1 层；② 不装 → 第 2 层，以 root 安装；③ 普通用户加 sudo → 带 `sudo` 的命令，在标签里输入密码；④ Dropbear 代替 sshd、不装 sftp-server → 装好后经子系统可用。
+
+
 ## 7. 目录跟随
 
 ### 7.1 链路 **[各环节已对照源码核实；S3 端到端实测通过（裸 shell、tmux 3.3a、tmux 3.8）]**
