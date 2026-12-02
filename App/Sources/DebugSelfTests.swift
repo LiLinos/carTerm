@@ -5642,4 +5642,68 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest agentConnect -demo YES -demoHome <dir> -selfTestAgentSSHFile <ssh_config>`
+    /// (§14): an agent's run_command on a host without a usable tab — never connected; its
+    /// tab closed and the master gone since (ControlPersist ran out); its tab still open but
+    /// the connection dropped. Each call is given at most 15 s here.
+    func selfTestAgentConnect() async {
+        func log(_ s: String) { appLog.info("SELFTEST agentConnect: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window, let app = NSApp.delegate as? AppDelegate,
+              let t = AppContext.shared.target(for: "sftptest-root") else { log("needs -demo and the test hosts"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        var prefs = AppContext.shared.settings.preferences
+        prefs.agentEnabled = true
+        prefs.closeTabOnCleanExit = true
+        AppContext.shared.updatePreferences(prefs)
+        func tabs() -> [SessionViewController] { app.allSessions.filter { $0.target == t } }
+        func state() -> String { "\(AppContext.shared.registry.connection(for: t).state)" }
+        func ask(_ label: String) async {
+            let t0 = Date()
+            let call = Task { await AgentService.shared.call("run_command", .object(["host": .string("sftptest-root"), "command": .string("echo reached-$((6*7))")])) }
+            let answer = await withTaskGroup(of: AgentWire.Reply?.self) { g in
+                g.addTask { await call.value }
+                g.addTask { try? await Task.sleep(for: .seconds(15)); return nil }
+                let first = await g.next()!
+                g.cancelAll()
+                return first
+            }
+            let text = answer.map { $0.text.contains("reached-42") ? "reached the host" : "failed: " + $0.text.replacingOccurrences(of: "\n", with: " ⏎ ").prefix(160) } ?? "no answer within 15 s"
+            let took = Date().timeIntervalSince(t0)
+            // The file panel's SFTP follows the connection back.
+            let sftp = AppContext.shared.registry.sftp(for: t)
+            for _ in 0..<50 where sftp.state != .ready { try? await Task.sleep(for: .milliseconds(100)) }
+            log(String(format: "%@: %@ after %.1f s; tabs for the host %d (ended %d); state %@; SFTP %@", label, text, took,
+                       tabs().count, tabs().filter { $0.ended != nil }.count, state(), "\(sftp.state)"))
+        }
+        func dropMaster() async {
+            guard let inv = SSHCommandLine.closeMaster(t, controlPath: AppContext.shared.controlPath) else { return }
+            let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 5)
+            log("master closed from outside (as ControlPersist does): \(r.status == 0 ? "ok" : r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
+        log("before: tabs for the host \(tabs().count); state \(state())")
+        // 1. Never connected, no tab.
+        await ask("1 never connected")
+        // 2. The tab closed, then the master gone.
+        for s in tabs() { centerForTests.closeTab(s.id, quietly: true) }
+        try? await Task.sleep(for: .seconds(1.5))
+        log("tab closed: state \(state())")
+        await dropMaster()
+        try? await Task.sleep(for: .seconds(1))
+        await ask("2 tab closed, master gone")
+        // 3. The tab open, its connection dropped (the tab stays, showing it ended).
+        if tabs().filter({ $0.ended == nil }).isEmpty { centerForTests.openTab(t) }
+        // Until the master really answers (not the state: that may be stale).
+        let conn = AppContext.shared.registry.connection(for: t)
+        for _ in 0..<100 { if await conn.checkOnce() { break }; try? await Task.sleep(for: .milliseconds(100)) }
+        log("tab open and connected: tabs \(tabs().count); state \(state())")
+        await dropMaster()
+        for _ in 0..<50 where !tabs().contains(where: { $0.ended != nil }) { try? await Task.sleep(for: .milliseconds(100)) }
+        log("connection dropped: tabs \(tabs().count), ended \(tabs().filter { $0.ended != nil }.count); state \(state())")
+        await ask("3 tab open, connection dropped")
+        NSApp.terminate(nil)
+    }
+}
 #endif
