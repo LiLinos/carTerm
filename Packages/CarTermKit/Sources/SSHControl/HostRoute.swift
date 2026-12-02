@@ -44,9 +44,10 @@ public struct HostAddress: Hashable, Sendable, CustomStringConvertible {
     }
 
     /// What the user typed into the settings: the addresses, and the words that are not.
+    /// Spaces, commas (also the full-width one) and new lines separate them.
     public static func parseList(_ text: String) -> (addresses: [HostAddress], invalid: [String]) {
         var ok: [HostAddress] = [], bad: [String] = []
-        for word in text.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "，" || $0.isNewline }) {
+        for word in text.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\u{FF0C}" || $0.isNewline }) {
             if let a = HostAddress(String(word)) { if !ok.contains(a) { ok.append(a) } } else { bad.append(String(word)) }
         }
         return (ok, bad)
