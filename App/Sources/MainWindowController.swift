@@ -162,6 +162,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let s = self?.center.active, s.typeInTerminal(cmd, pressReturn: run) else { NSSound.beep(); return }
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
+        files.onEditFileWithSudo = { [weak self] path in self?.edit(path, sudo: true) }
         // What the Git view shows of a file or a commit: git's own output, in a tab on the
         // panel's host that closes with the pager (§19.3).
         files.onRunInTab = { [weak self] command, title, whenClosed in
@@ -504,8 +505,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         Task { await files.reveal(path, isDirectory: isDirectory) }
     }
 
-    private func edit(_ path: String, line: Int? = nil) {
+    private func edit(_ path: String, line: Int? = nil, sudo: Bool = false) {
         guard let active = center.followed else { return }
+        if sudo, let t = active.target {
+            // Always a tab of its own: sudo asks for the password there (§6.4 用 sudo 编辑).
+            center.openTab(t, remoteCommand: RemoteEditor.command(for: path,
+                           conveniences: AppContext.shared.settings.preferences.editorConveniences, sudo: true),
+                           title: "✎ sudo " + (path as NSString).lastPathComponent, editing: path)
+            if files.followTerminal { Task { await files.reveal(path, isDirectory: false) } }
+            return
+        }
         // Already open for editing on this host: go there rather than open it twice (§6.4).
         if let open = center.sessions.first(where: {
             $0.editingFile == path && !$0.editingReadOnly && $0.target == active.target && $0.isRunning
@@ -647,6 +656,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func selfTestPanel() async { await files.selfTestPanel() }
     var activeSessionForTests: SessionViewController? { center.active }
     var filesForTests: RemoteFilesViewController { files }
+    func editForTests(_ path: String, sudo: Bool) { edit(path, sudo: sudo) }
     /// The files panel at this width, as a drag would leave it; nothing is stored.
     func setFilesPanelWidthForTests(_ width: CGFloat) {
         filesWidth = min(max(width, Limits.files.lowerBound), Limits.files.upperBound)

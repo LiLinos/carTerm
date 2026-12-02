@@ -5176,5 +5176,55 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(600))
         NSApp.terminate(nil)
     }
+
+    /// `-selfTest sudoEdit -selfTestSSHFile <ssh config> -selfTestHost <alias> -selfTestFile <path>
+    /// -selfTestPassword <pw>` (§6.4 用 sudo 编辑): the file panel's "用 sudo 编辑" on a
+    /// root-owned file of a test server; the password typed in the tab, a line added in the
+    /// server's vi and saved. The runner checks the file on the server afterwards.
+    func selfTestSudoEdit() async {
+        func log(_ s: String) { appLog.info("SELFTEST sudoEdit: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard DemoMode.isOn, let w = window, let cfg = d.string(forKey: "selfTestSSHFile"), let alias = d.string(forKey: "selfTestHost"),
+              let path = d.string(forKey: "selfTestFile"), let pw = d.string(forKey: "selfTestPassword"),
+              let t = try? SSHTarget(alias, options: ["-F", cfg]) else { log("missing arguments"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func scene(_ name: String) async {
+            guard let dir = d.string(forKey: "selfTestControlDir") else { return }
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        func screen(_ s: SessionViewController) -> [String] { (0..<40).compactMap { s.surfaceForTests?.visibleRow($0) }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        let c = centerForTests
+        let tab = c.openTab(t)
+        _ = await wait(30) { AppContext.shared.registry.connection(for: t).state == .ready }
+        try? await Task.sleep(for: .seconds(1))
+        let tabs = c.sessions.count
+        editForTests(path, sudo: true)
+        _ = await wait(6) { c.sessions.count == tabs + 1 }
+        guard let ed = c.active, ed !== tab else { log("no editor tab"); NSApp.terminate(nil); return }
+        let asked = await wait(20) { screen(ed).contains { $0.lowercased().contains("password") } }
+        log("tab “\(ed.tabTitle)”, password asked=\(asked): \(screen(ed).suffix(2))")
+        await scene("password")
+        _ = ed.typeInTerminal(pw, pressReturn: true, focus: true)
+        // The editor on sudoedit's copy: its name is a temp file, not the path.
+        try? await Task.sleep(for: .seconds(2))
+        log("editor shows \(screen(ed).suffix(3))")
+        await scene("editor")
+        _ = ed.typeInTerminal("Goadded with sudoedit by carTerm\u{1B}", pressReturn: false, focus: true)
+        try? await Task.sleep(for: .milliseconds(500))
+        _ = ed.typeInTerminal(":wq", pressReturn: true, focus: true)
+        let closed = await wait(10) { !c.sessions.contains { $0 === ed } }
+        log("after :wq: editor tab closed=\(closed)\(closed ? "" : ", shows \(screen(ed).suffix(3))")")
+        c.closeTab(tab.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(600))
+        NSApp.terminate(nil)
+    }
 }
 #endif

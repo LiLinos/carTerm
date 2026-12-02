@@ -143,3 +143,105 @@ import SFTPKit
         #expect(DisplayText.oneLine("short\nmore", limit: 48) == "short ⏎…")
     }
 }
+
+/// Editing with sudo (technical-design.md §6.4 用 sudo 编辑): the editor script hands the
+/// editor it worked out to sudoedit. Run here with a stand-in sudoedit that does what the
+/// real one does: copy, run SUDO_EDITOR on the copy, copy back.
+@Suite struct SudoEditTests {
+    struct Bench {
+        let dir: URL
+        init() throws {
+            dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-sudoedit-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir.appendingPathComponent("bin"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: dir.appendingPathComponent("tmp"), withIntermediateDirectories: true)
+            // sudoedit: SUDO_EDITOR split at spaces, the copy's path appended.
+            try tool("sudoedit", """
+                #!/bin/sh
+                [ "$1" = -- ] && shift
+                c="$TMPDIR/copy.$$"; cp "$1" "$c"
+                echo "SUDO_EDITOR=$SUDO_EDITOR" >> "\(dir.path)/log"
+                $SUDO_EDITOR "$c" || exit $?
+                cp "$c" "$1"; rm -f "$c"
+                """)
+            // An editor that records its words and appends a line to the file it gets.
+            try tool("fake-editor", """
+                #!/bin/sh
+                for a in "$@"; do printf '[%s]' "$a" >> "\(dir.path)/log"; done; echo >> "\(dir.path)/log"
+                for a in "$@"; do f=$a; done
+                echo "edited" >> "$f"
+                """)
+        }
+        func tool(_ name: String, _ text: String) throws {
+            let u = dir.appendingPathComponent("bin/\(name)")
+            try text.write(to: u, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: u.path)
+        }
+        func run(editor: String, mode: String, extras: String = "extras", file: String) throws -> Int32 {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", RemoteEditor.editorScript, "carterm", file, mode, extras, "0"]
+            p.environment = ["PATH": dir.path + "/bin:/usr/bin:/bin", "EDITOR": editor, "TMPDIR": dir.path + "/tmp", "HOME": dir.path]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            p.waitUntilExit()
+            return p.terminationStatus
+        }
+        var log: String { (try? String(contentsOf: dir.appendingPathComponent("log"), encoding: .utf8)) ?? "" }
+        var leftovers: [String] { (try? FileManager.default.contentsOfDirectory(atPath: dir.path + "/tmp")) ?? [] }
+    }
+
+    @Test func theUsersEditorRunsOnSudoeditsCopy() throws {
+        let b = try Bench()
+        defer { try? FileManager.default.removeItem(at: b.dir) }
+        let file = b.dir.appendingPathComponent("nginx.conf")
+        try "server {}\n".write(to: file, atomically: true, encoding: .utf8)
+        // An editor with words of its own, one with a space and a quote in it.
+        let editor = b.dir.path + "/bin/fake-editor --flag \"it's a b\""
+        #expect(try b.run(editor: editor, mode: "sudo", file: file.path) == 0)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "server {}\nedited\n")
+        // sudoedit got a wrapper; the wrapper gave the editor its words and the copy.
+        #expect(b.log.contains("SUDO_EDITOR=" + b.dir.path + "/tmp/carterm-edit."))
+        #expect(b.log.contains("[--flag][it's a b][" + b.dir.path + "/tmp/copy."))
+        // The wrapper's temp dir is gone.
+        #expect(b.leftovers.isEmpty)
+        // Without sudo the same editor edits the file itself, as before.
+        #expect(try b.run(editor: editor, mode: "rw", file: file.path) == 0)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "server {}\nedited\nedited\n")
+        #expect(b.log.contains("[--flag][it's a b][" + file.path + "]"))
+        // sudoedit failing (no sudo, wrong password): its status, and nothing left behind.
+        try b.tool("sudoedit", "#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n")
+        #expect(try b.run(editor: editor, mode: "sudo", file: file.path) == 1)
+        #expect(b.leftovers.isEmpty)
+    }
+
+    @Test func nanosTemporarySettingsReachSudoeditsCopy() throws {
+        let b = try Bench()
+        defer { try? FileManager.default.removeItem(at: b.dir) }
+        // A nano that knows --rcfile and --linenumbers, and records its words and its rcfile.
+        try b.tool("nano", """
+            #!/bin/sh
+            case "$1" in --help) echo "--rcfile --linenumbers"; exit 0 ;; esac
+            for a in "$@"; do printf '[%s]' "$a" >> "\(b.dir.path)/log"; case $a in --rcfile=*) cat "${a#--rcfile=}" >> "\(b.dir.path)/log" ;; esac; done
+            echo >> "\(b.dir.path)/log"
+            for a in "$@"; do f=$a; done
+            echo "edited" >> "$f"
+            """)
+        let file = b.dir.appendingPathComponent("sshd_config")
+        try "Port 22\n".write(to: file, atomically: true, encoding: .utf8)
+        #expect(try b.run(editor: "nano", mode: "sudo", file: file.path) == 0)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "Port 22\nedited\n")
+        // The rcfile still existed when nano ran on the copy, after `--`; then all was removed.
+        #expect(b.log.contains("set linenumbers"))
+        #expect(b.log.contains("[--][" + b.dir.path + "/tmp/copy."))
+        #expect(b.leftovers.isEmpty)
+    }
+
+    @Test func theCommandSaysSudo() {
+        let c = RemoteEditor.command(for: "/etc/hosts", sudo: true)
+        #expect(c.hasSuffix(" carterm '/etc/hosts' sudo extras 0"))
+        // Without the conveniences too: sudo still goes through the script.
+        #expect(RemoteEditor.command(for: "/etc/hosts", conveniences: false, sudo: true).hasSuffix("'/etc/hosts' sudo plain 0"))
+        #expect(RemoteEditor.command(for: "/etc/hosts").hasSuffix("'/etc/hosts' rw extras 0"))
+    }
+}

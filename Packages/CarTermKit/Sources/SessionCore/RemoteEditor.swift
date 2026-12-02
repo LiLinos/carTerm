@@ -8,13 +8,15 @@ public enum RemoteEditor {
     /// is passed as an argument, never spliced into shell code.
     /// `readOnly`: vim/neovim get `-R`, nano `-v` (showing a file, technical-design.md §14.2).
     /// `line`: editors that take `+N` start there (⌘-click on `file:42`, §13 ⌘ 点击路径).
-    public static func command(for path: String, conveniences: Bool = true, readOnly: Bool = false, line: Int? = nil) -> String {
-        guard conveniences || readOnly else { return "exec " + localCommand(for: path, line: line) }
+    /// `sudo`: through `sudoedit`, the user's editor on a copy root writes back (§6.4 用 sudo 编辑).
+    public static func command(for path: String, conveniences: Bool = true, readOnly: Bool = false, line: Int? = nil,
+                               sudo: Bool = false) -> String {
+        guard conveniences || readOnly || sudo else { return "exec " + localCommand(for: path, line: line) }
         // The login shell (zsh or bash) supplies $VISUAL/$EDITOR; /bin/sh then runs a POSIX
         // script, so editor commands with arguments split the same everywhere.
         let inner = "exec /bin/sh -c " + SSHCommandLine.shellQuote(editorScript) + #" carterm "$1" "$2" "$3" "$4""#
         return #"exec "${SHELL:-/bin/sh}" -lic "# + SSHCommandLine.shellQuote(inner) + " carterm "
-            + SSHCommandLine.shellQuote(path) + (readOnly ? " ro" : " rw") + (conveniences ? " extras" : " plain")
+            + SSHCommandLine.shellQuote(path) + (sudo ? " sudo" : readOnly ? " ro" : " rw") + (conveniences ? " extras" : " plain")
             + " \(max(0, line ?? 0))"
     }
 
@@ -57,28 +59,52 @@ public enum RemoteEditor {
         if [ -x "$ed" ]; then set -- "$ed"; else eval "set -- $ed"; fi
         [ $# -gt 0 ] || set -- vi
         bin=$1; shift
+        d=
+        # The editor's words, then the file. With sudo, sudoedit runs them on its own copy:
+        # they go into a small script for SUDO_EDITOR (which sudo splits at spaces), removed
+        # with the temp dir when this ends. Without, they run here.
+        go() {
+          if [ "$ro" = sudo ]; then
+            if [ -z "$d" ]; then
+              t=${TMPDIR:-/tmp}; case $t in *' '*) t=/tmp ;; esac
+              d=$(mktemp -d "$t/carterm-edit.XXXXXX") || exit 1
+              trap 'rm -rf "$d"' EXIT; trap 'exit 129' HUP; trap 'exit 143' TERM
+            fi
+            {
+              printf '#!/bin/sh\nexec'
+              for a in "$@"; do printf " '%s'" "$(printf '%s' "$a" | sed "s/'/'\\\\\\\\''/g")"; done
+              printf ' "$@"\n'
+            } > "$d/edit"
+            chmod 700 "$d/edit"
+            SUDO_EDITOR="$d/edit" sudoedit -- "$f"
+            exit $?
+          fi
+          # A temp dir is removed by the trap: the editor must not replace this shell.
+          if [ -n "$d" ]; then "$@" "$f"; exit $?; fi
+          exec "$@" "$f"
+        }
         case $line in ''|*[!0-9]*) line=0 ;; esac
         if [ "$line" -gt 0 ]; then
           case ${bin##*/} in
             \(lineEditors)) set -- "$@" "+$line" ;;
-            code|code-insiders|codium|cursor|windsurf) exec "$bin" "$@" -g "$f:$line" ;;
-            subl|zed|zeditor) exec "$bin" "$@" "$f:$line" ;;
-            mate) exec "$bin" "$@" -l "$line" "$f" ;;
+            code|code-insiders|codium|cursor|windsurf) [ "$ro" = sudo ] || exec "$bin" "$@" -g "$f:$line" ;;
+            subl|zed|zeditor) [ "$ro" = sudo ] || exec "$bin" "$@" "$f:$line" ;;
+            mate) [ "$ro" = sudo ] || exec "$bin" "$@" -l "$line" "$f" ;;
           esac
         fi
         # Plain and writable: nothing below changes how the editor starts, and asking a
         # graphical editor's command for --version is slow.
-        [ "$extras" = extras ] || [ "$ro" = ro ] || exec "$bin" "$@" "$f"
+        [ "$extras" = extras ] || [ "$ro" = ro ] || go "$bin" "$@"
         case ${bin##*/} in
           nano|rnano)
             [ "$ro" = ro ] && set -- -v "$@"
-            [ "$extras" = extras ] || exec "$bin" "$@" -- "$f"
+            [ "$extras" = extras ] || go "$bin" "$@" --
             h=$("$bin" --help 2>&1)
             case $h in
               *--rcfile*)
                 tmp=${TMPDIR:-/tmp}
                 find "$tmp" -maxdepth 1 -name 'carterm-edit.*' -user "$(id -u)" -mmin +1440 -exec rm -rf {} + 2>/dev/null
-                d=$(mktemp -d "$tmp/carterm-edit.XXXXXX") || exec "$bin" "$@" -- "$f"
+                d=$(mktemp -d "$tmp/carterm-edit.XXXXXX") || { d=; go "$bin" "$@" --; }
                 trap 'rm -rf "$d"' EXIT
                 trap 'exit 129' HUP
                 trap 'exit 143' TERM
@@ -94,8 +120,7 @@ public enum RemoteEditor {
                 if ! grep -q '^[[:space:]]*include' "$d/nanorc" && ls /usr/share/nano/*.nanorc >/dev/null 2>&1; then
                   echo 'include "/usr/share/nano/*.nanorc"' >> "$d/nanorc"
                 fi
-                "$bin" --rcfile="$d/nanorc" "$@" -- "$f"
-                exit $?
+                go "$bin" --rcfile="$d/nanorc" "$@" --
                 ;;
             esac
             ;;
@@ -103,12 +128,12 @@ public enum RemoteEditor {
             case $("$bin" --version 2>/dev/null | head -n 1) in
               "VIM - Vi IMproved"*|NVIM*)
                 [ "$ro" = ro ] && set -- -R "$@"
-                [ "$extras" = extras ] || exec "$bin" "$@" -- "$f"
-                exec "$bin" --cmd \(SSHCommandLine.shellQuote(vimSettings)) "$@" -- "$f" ;;
+                [ "$extras" = extras ] || go "$bin" "$@" --
+                go "$bin" --cmd \(SSHCommandLine.shellQuote(vimSettings)) "$@" -- ;;
             esac
             ;;
         esac
-        exec "$bin" "$@" "$f"
+        go "$bin" "$@"
         """
     }
 

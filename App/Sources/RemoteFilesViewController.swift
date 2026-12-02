@@ -42,6 +42,8 @@ final class RemoteFilesViewController: NSViewController {
     var typeInTerminal: ((String) -> String?)?
     /// Opens a remote file in `$EDITOR` in a new tab.
     var onEditFile: ((String) -> Void)?
+    /// A root-owned file on the server: the user's editor through sudoedit (§6.4 用 sudo 编辑).
+    var onEditFileWithSudo: ((String) -> Void)?
     /// Opens a new terminal tab on this host, started in the directory (§6.4).
     var onOpenTerminal: ((String) -> Void)?
     /// A command in a new tab on the panel's host, with this title (the Git view's diffs, §19.3).
@@ -1486,6 +1488,10 @@ final class RemoteFilesViewController: NSViewController {
         }
     }
 
+    @objc private func editSelectedWithSudo() {
+        for n in selectedNodes where !n.isDirectory { onEditFileWithSudo?(n.path) }
+    }
+
     @objc private func editSelected() {
         for n in selectedNodes where !n.isDirectory { onEditFile?(n.path) }
     }
@@ -2583,6 +2589,8 @@ extension RemoteFilesViewController: NSMenuDelegate {
         }
         if sel.contains(where: { !$0.isDirectory }) {
             add(L("用编辑器打开（新标签页）"), #selector(editSelected))
+            // An SSH host's files only: in a container the user is usually root already.
+            if !isLocal, service?.target.isContainer == false { add(L("用 sudo 编辑（新标签页）"), #selector(editSelectedWithSudo)) }
             add(isLocal ? L("用本机默认应用打开") : L("下载并用本机默认应用打开"), #selector(openSelectedInDefaultApp))
             add(L("用其他应用打开…"), #selector(openSelectedWithOtherApp))
             if !isLocal { add(L("用本机应用编辑（保存后上传）"), #selector(editSelectedLocally)) }
