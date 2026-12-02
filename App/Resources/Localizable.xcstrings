@@ -2557,6 +2557,22 @@
         }
       }
     },
+    "例如 192.168.1.20 100.64.0.5 nas.example.com:2222" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "e.g. 192.168.1.20 100.64.0.5 nas.example.com:2222"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如 192.168.1.20 100.64.0.5 nas.example.com:2222"
+          }
+        }
+      }
+    },
     "例如 3000" : {
       "localizations" : {
         "en" : {
@@ -5035,6 +5051,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "均分分屏"
+          }
+        }
+      }
+    },
+    "备用地址：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alternate addresses:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备用地址："
+          }
+        }
+      }
+    },
+    "备用地址：同一台机器的其他地址，空格分隔，可带端口。连接时先试主地址，连不上再依次用能连上的备用地址；主机指纹按主地址核对。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alternate addresses: other addresses of the same machine, separated by spaces, with a port if needed. Connecting tries the host’s own address first, then the alternates in order; the host key is checked as the main address’s."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备用地址：同一台机器的其他地址，空格分隔，可带端口。连接时先试主地址，连不上再依次用能连上的备用地址；主机指纹按主地址核对。"
           }
         }
       }
@@ -12079,6 +12127,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这个分支没有上游，无从拉取"
+          }
+        }
+      }
+    },
+    "这些备用地址无效，没有保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These alternate addresses are not valid and were not saved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些备用地址无效，没有保存"
           }
         }
       }

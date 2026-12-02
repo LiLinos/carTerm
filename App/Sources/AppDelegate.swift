@@ -135,6 +135,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPanelState() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "hostSheet" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestHostSheet() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "altAddress" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestAltAddress() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "treeColumns" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTreeColumns() } }

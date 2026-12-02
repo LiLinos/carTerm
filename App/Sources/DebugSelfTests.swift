@@ -5310,5 +5310,78 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(500))
         NSApp.terminate(nil)
     }
+
+    /// `-selfTest altAddress -selfTestSSHFile <ssh config> -selfTestHost <alias>
+    /// -selfTestAlternates "<addresses>"` (§5.12): the host's own address cannot be reached;
+    /// the connection takes an alternate, and the file panel works over it.
+    func selfTestAltAddress() async {
+        func log(_ s: String) { appLog.info("SELFTEST altAddress: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard DemoMode.isOn, let w = window, let cfg = d.string(forKey: "selfTestSSHFile"), let alias = d.string(forKey: "selfTestHost"),
+              let alts = d.string(forKey: "selfTestAlternates"), let t = try? SSHTarget(alias, options: ["-F", cfg]) else {
+            log("missing arguments"); NSApp.terminate(nil); return
+        }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        let store = AppContext.shared.settings
+        let saved = store.hostSettings(for: alias)
+        var s = saved
+        s.alternates = HostAddress.parseList(alts).addresses.map(\.description)
+        store.setHostSettings(s, for: alias)
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        let c = centerForTests
+        let started = ContinuousClock.now
+        let tab = c.openTab(t)
+        let ready = await wait(40) { AppContext.shared.registry.connection(for: t).state == .ready }
+        let secs = Double((ContinuousClock.now - started).components.seconds) + Double((ContinuousClock.now - started).components.attoseconds) / 1e18
+        try? await Task.sleep(for: .milliseconds(800))
+        log("connected=\(ready) after \(String(format: "%.1f", secs)) s, candidate \(tab.routeIndexForTests), route \(HostRoutes.route(for: t)?.options ?? []), status bar “\(tab.summary ?? "-")”")
+        if !ready {
+            let rows = (0..<30).compactMap { tab.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty }
+            log("screen of the failed tab: \(rows.suffix(6))")
+        }
+        let service = AppContext.shared.registry.sftp(for: t)
+        _ = await wait(15) { service.state == .ready }
+        var listing = "no SFTP: \(service.state)"
+        if let b = try? service.browser(), let home = service.home {
+            listing = "home \(home): \(((try? await b.list(home)) ?? []).map(\.filename).filter { !$0.hasPrefix(".") }.sorted())"
+        }
+        log("SFTP over it: \(listing)")
+        c.closeTab(tab.id, quietly: true)
+        store.setHostSettings(saved, for: alias)
+        HostRoutes.set(nil, for: t)
+        try? await Task.sleep(for: .milliseconds(600))
+        NSApp.terminate(nil)
+    }
+
+    /// `-selfTest hostSheet`: the session settings sheet with the alternate addresses field.
+    func selfTestHostSheet() async {
+        func log(_ s: String) { appLog.info("SELFTEST hostSheet: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard DemoMode.isOn, let w = window else { NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        let store = AppContext.shared.settings
+        let saved = store.hostSettings(for: "nas")
+        var s = saved
+        s.alternates = ["192.168.1.20", "100.64.0.5", "nas.example.com:2222"]
+        store.setHostSettings(s, for: "nas")
+        SessionSettingsSheet.present(alias: "nas", in: w) {}
+        try? await Task.sleep(for: .milliseconds(800))
+        if let dir = d.string(forKey: "selfTestControlDir") {
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "sheet \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-sheet") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        log("sheet shown=\(w.attachedSheet != nil)")
+        if let sheet = w.attachedSheet { w.endSheet(sheet) }
+        store.setHostSettings(saved, for: "nas")
+        try? await Task.sleep(for: .milliseconds(400))
+        NSApp.terminate(nil)
+    }
 }
 #endif

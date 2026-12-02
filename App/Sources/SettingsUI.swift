@@ -1,5 +1,6 @@
 import AppKit
 import SessionCore
+import SSHControl
 import TerminalEngine
 import UserNotifications
 
@@ -14,7 +15,10 @@ enum SessionSettingsSheet {
         command.placeholderString = L("留空为普通登录 shell，例如 tmux new -A -s main")
         let lang = NSTextField(string: s.remoteLang ?? "")
         lang.placeholderString = L("留空则不发送")
-        for f in [command, lang] { f.widthAnchor.constraint(equalToConstant: 320).isActive = true }
+        // §5.12: other addresses of the same machine, tried when connecting.
+        let alternates = NSTextField(string: s.alternates.joined(separator: " "))
+        alternates.placeholderString = L("例如 192.168.1.20 100.64.0.5 nas.example.com:2222")
+        for f in [command, lang, alternates] { f.widthAnchor.constraint(equalToConstant: 320).isActive = true }
         // tmux integration (§15): the session's windows become tabs; replaces the command.
         let tmux = NSButton(checkboxWithTitle: L("用 tmux 集成接入，会话名："), target: nil, action: nil)
         tmux.state = s.tmuxSession == nil ? .off : .on
@@ -28,7 +32,8 @@ enum SessionSettingsSheet {
         tmuxRow.spacing = 4
 
         let note = NSTextField(wrappingLabelWithString:
-            L("设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。"))
+            L("设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。")
+            + "\n" + L("备用地址：同一台机器的其他地址，空格分隔，可带端口。连接时先试主地址，连不上再依次用能连上的备用地址；主机指纹按主地址核对。"))
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.preferredMaxLayoutWidth = 420
@@ -37,13 +42,14 @@ enum SessionSettingsSheet {
             [NSTextField(labelWithString: L("自动执行命令：")), command],
             [NSGridCell.emptyContentView, tmuxRow],
             [NSTextField(labelWithString: L("远端 LANG：")), lang],
+            [NSTextField(labelWithString: L("备用地址：")), alternates],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 8
         let stack = NSStackView(views: [grid, note])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.frame = NSRect(x: 0, y: 0, width: 440, height: 140)
+        stack.frame = NSRect(x: 0, y: 0, width: 440, height: 190)
 
         let alert = NSAlert()
         alert.messageText = L("会话设置：\(alias)")
@@ -59,8 +65,17 @@ enum SessionSettingsSheet {
             s.tmuxSession = tmux.state == .on && TmuxCommand.isValidSessionName(session) ? session : nil
             s.remoteCommand = cmd.isEmpty ? nil : cmd
             s.remoteLang = l.isEmpty ? nil : l
+            let parsed = HostAddress.parseList(alternates.stringValue)
+            s.alternates = parsed.addresses.map(\.description)
             store.setHostSettings(s, for: alias)
             onSave()
+            // What could not be read as an address is not kept: say which.
+            if !parsed.invalid.isEmpty {
+                let a = NSAlert()
+                a.messageText = L("这些备用地址无效，没有保存")
+                a.informativeText = parsed.invalid.joined(separator: "  ")
+                a.beginSheetModal(for: window)
+            }
         }
     }
 }

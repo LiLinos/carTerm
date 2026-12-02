@@ -148,6 +148,9 @@ public struct HostSettings: Codable, Equatable, Sendable {
     public var tmuxSession: String?
     /// The profile this host's terminals use (§18); nil, or one that is gone: the default.
     public var profile: UUID?
+    /// Other addresses the same machine answers at, tried when connecting (§5.12), as typed:
+    /// `192.168.1.20`, `nas.example.com:2222`, `[fd00::5]:22`.
+    public var alternates: [String] = []
 
     public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil,
                 forwards: [SavedForward] = [], tmuxSession: String? = nil, profile: UUID? = nil) {
@@ -165,7 +168,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         return remoteCommand
     }
 
-    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile }
+    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates }
 
     // Settings stored by earlier versions lack the newer keys.
     public init(from decoder: Decoder) throws {
@@ -176,6 +179,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         forwards = try c.decodeIfPresent([SavedForward].self, forKey: .forwards) ?? []
         tmuxSession = try c.decodeIfPresent(String.self, forKey: .tmuxSession)
         profile = try c.decodeIfPresent(UUID.self, forKey: .profile)
+        alternates = try c.decodeIfPresent([String].self, forKey: .alternates) ?? []
     }
 }
 

@@ -51,7 +51,19 @@ final class SessionViewController: NSViewController {
     var onOpenPath: ((String, Bool, Bool, Int?) -> Void)?
 
     private(set) var terminalTitle: String?
-    private(set) var connectionState: ConnectionState = .idle
+    private(set) var connectionState: ConnectionState = .idle {
+        didSet { if connectionState == .ready { routeSettled = true } }
+    }
+    /// The host's addresses in order and which one this connection tries (§5.12); tried one
+    /// after another (through a jump host) until the connection is made.
+    private var routeList: [HostAddress] = []
+    private var routeHost: AddressChooser.Host?
+    private var routeIndex = 0
+    private var routeInOrder = false
+    private var routeSettled = false
+    var routeIndexForTests: Int { routeIndex }
+    /// The last lines the terminal printed: what ssh said when it gave up (§5.12).
+    private let recentOutput = RecentLines()
     private(set) var ended: SessionEnd?
     private(set) var summary: String?
     private(set) var pwd: String?
@@ -342,15 +354,74 @@ final class SessionViewController: NSViewController {
             }
             return
         }
-        Task { [weak self, target] in
-            let s = await registry.effectiveConfig(for: target)?.summary
-            self?.summary = s
-            self?.onChange?()
+        chooseRoute { [weak self, target] in
+            // After the route: the status bar shows the address actually used (§5.12).
+            Task { [weak self, target] in
+                let s = await registry.effectiveConfig(for: target)?.summary
+                self?.summary = s
+                self?.onChange?()
+            }
+            self?.startTerminal()
         }
-        startTerminal()
+    }
+
+    /// Which of the host's addresses this connection takes (§5.12), then `go`. Only when the
+    /// host has alternates and no master is up yet (another tab already chose one).
+    private func chooseRoute(then go: @escaping () -> Void) {
+        guard let target, !target.isContainer else { go(); return }
+        let alternates = HostAddress.parseList(AppContext.shared.settings.hostSettings(for: target.value).alternates.joined(separator: " ")).addresses
+        guard !alternates.isEmpty, connection?.state != .ready else { go(); return }
+        HostRoutes.set(nil, for: target)
+        routeSettled = false
+        Task { [weak self] in
+            guard let c = await AppContext.shared.registry.effectiveConfig(for: target), let host = AddressChooser.Host(c) else { go(); return }
+            let list = AddressChooser.candidates(host, alternates: alternates)
+            guard let self else { return }
+            self.routeList = list
+            self.routeHost = host
+            if host.indirect {
+                // Through a jump host: tried in order, the next when one cannot be reached.
+                self.routeInOrder = true
+                self.routeIndex = 0
+            } else {
+                self.routeInOrder = false
+                self.routeIndex = await AddressChooser.firstReachable(list) ?? 0
+            }
+            HostRoutes.set(AddressChooser.route(self.routeIndex, of: list, host: host, timeout: self.routeInOrder ? 5 : nil), for: target)
+            appLog.info("route \(target.value, privacy: .public): \(list[self.routeIndex].description, privacy: .public) (\(self.routeInOrder ? "in order" : "probed", privacy: .public); candidates \(list.map(\.description).joined(separator: " "), privacy: .public))")
+            go()
+        }
+    }
+
+    /// Through a jump host, the address could not be reached: the next one (§5.12). ssh's
+    /// last words reach the screen just after it ends, so they are read a moment later.
+    private func tryNextRoute(_ status: Int32?) {
+        guard routeInOrder, !routeSettled, status == 255, routeIndex + 1 < routeList.count, let host = routeHost, let target else { return }
+        let attempt = routeIndex
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.routeIndex == attempt, !self.routeSettled, self.ended != nil else { return }
+                let screen = self.recentOutput.text
+                guard AddressChooser.worthNextAddress(screen) else {
+                    appLog.info("route \(target.value, privacy: .public): ended, not a network failure; staying (“\(screen.trimmingCharacters(in: .whitespacesAndNewlines).suffix(160), privacy: .public)”)")
+                    return
+                }
+                appLog.info("route \(target.value, privacy: .public): \(self.routeList[attempt].description, privacy: .public) unreachable, trying \(self.routeList[attempt + 1].description, privacy: .public)")
+                self.routeIndex = attempt + 1
+                HostRoutes.set(AddressChooser.route(self.routeIndex, of: self.routeList, host: host, timeout: 5), for: target)
+                self.tearDownSurface()
+                self.startTerminal()
+                Task { [weak self, target] in
+                    let s = await AppContext.shared.registry.effectiveConfig(for: target)?.summary
+                    self?.summary = s
+                    self?.onChange?()
+                }
+            }
+        }
     }
 
     private func startTerminal() {
+        recentOutput.clear()
         guard let target else { startLocalTerminal(); return }
         guard let connection else { return }
         var settings = AppContext.shared.settings.hostSettings(for: target.value)
@@ -430,7 +501,8 @@ final class SessionViewController: NSViewController {
     func reconnect() {
         if let t = tmuxWindow { t.controller.reconnect(); return }
         tearDownSurface()
-        startTerminal()
+        // A new connection may take another of the host's addresses (§5.12).
+        chooseRoute { [weak self] in self?.startTerminal() }
     }
 
     /// Ends the session for good (tab closing).
@@ -477,7 +549,11 @@ final class SessionViewController: NSViewController {
             DispatchQueue.main.async { MainActor.assumeIsolated { TriggerLog.shared.slow(t.id, highlight: false) } }
         })
         triggerRunner = runner
-        s.onOutputLines = { lines, unfinished in runner.submit(lines: lines, unfinished: unfinished) }
+        let recent = recentOutput
+        s.onOutputLines = { lines, unfinished in
+            runner.submit(lines: lines, unfinished: unfinished)
+            recent.add(lines)
+        }
         if styleObservers.isEmpty {
             for name in [AppContext.triggersDidChange, AppContext.profilesDidChange, AppContext.preferencesDidChange, Palette.didChange] {
                 styleObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -839,6 +915,7 @@ final class SessionViewController: NSViewController {
             appLog.info("session ended \(self.displayName, privacy: .public) status=\(status.map(String.init) ?? "unknown", privacy: .public)")
             ended = end
             connection?.send(.terminalExited(code: status ?? 255))
+            tryNextRoute(status)
             // Off the tab strip as a tmux session's gateway: the session decides what happens
             // to its tabs and to this one.
             let buried = tmuxSession?.isBuried == true
@@ -1324,4 +1401,19 @@ final class PassThroughView: NSView {
 private struct WeakSession: @unchecked Sendable {
     weak var value: SessionViewController?
     init(_ v: SessionViewController) { value = v }
+}
+
+/// The last few lines a terminal printed, as plain text; filled on its reader thread.
+final class RecentLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func add(_ new: [[UInt8]]) {
+        guard !new.isEmpty else { return }
+        lock.withLock {
+            lines += new.suffix(12).map { String(decoding: $0, as: UTF8.self) }
+            if lines.count > 12 { lines.removeFirst(lines.count - 12) }
+        }
+    }
+    var text: String { lock.withLock { lines.joined(separator: "\n") } }
+    func clear() { lock.withLock { lines = [] } }
 }

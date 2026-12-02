@@ -93,6 +93,11 @@ public enum MasterSocket {
         return p
     }
 
+    /// The host's route changed (§5.12): its socket is named again on next use.
+    public static func forget(_ target: SSHTarget) {
+        lock.withLock { cache = cache.filter { $0.key.target != target } }
+    }
+
     /// Resolves again: the master was (re)started and may have been made with another config.
     public static func refresh(_ target: SSHTarget, pattern: String) async {
         guard target.container == nil, pattern.contains("%") else { return }
