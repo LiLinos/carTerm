@@ -126,15 +126,28 @@ final class AgentService {
     private func ensureConnected(_ t: SSHTarget) async throws {
         let registry = AppContext.shared.registry!
         let conn = registry.connection(for: t)
-        if conn.state == .ready { return }
-        let hasTab = (NSApp.delegate as? AppDelegate)?.allSessions.contains { $0.target == t } ?? false
-        if !hasTab {
-            guard let w = front else { throw ToolError("carTerm has no window open") }
-            w.connect(to: t)
+        // Ready as last seen is not enough once the host's tabs are closed: the master may
+        // have expired since (§5.3).
+        if await conn.verify() { return }
+        // A failure from an earlier attempt is not this one's answer: only after a change.
+        var moved = false
+        let watch = conn.observe { _ in moved = true }
+        moved = false
+        defer { conn.removeObserver(watch) }
+        let tabs = (NSApp.delegate as? AppDelegate)?.allSessions.filter { $0.target == t } ?? []
+        if !tabs.contains(where: { $0.ended == nil }) {
+            if let dropped = tabs.first {
+                // Its tabs are there, their connection dropped (sleep, network): reconnect
+                // one rather than add another (§14).
+                dropped.reconnect()
+            } else {
+                guard let w = front else { throw ToolError("carTerm has no window open") }
+                w.connect(to: t)
+            }
         }
         for _ in 0..<900 {
             if conn.state == .ready { return }
-            if case .failed(let why) = conn.state { throw ToolError("Connecting to \(t.value) failed: \(why)") }
+            if moved, case .failed(let why) = conn.state { throw ToolError("Connecting to \(t.value) failed: \(why)") }
             try await Task.sleep(for: .milliseconds(100))
         }
         throw ToolError("Not connected to \(t.value) (waited 90 s; the user may need to log in in its tab)")
@@ -204,7 +217,8 @@ final class AgentService {
         var lines: [String] = []
         for alias in AppContext.shared.hostAliases() {
             guard let t = AppContext.shared.target(for: alias) else { continue }
-            let connected = registry.isReady(t)
+            // Confirmed for a host whose tabs are closed (§5.3); a local check, milliseconds.
+            let connected = registry.isReady(t) ? await registry.connection(for: t).verify() : false
             var line = "\(alias)\t\(connected ? "connected" : "not connected")"
             if connected, let s = await registry.effectiveConfig(for: t)?.summary { line += "\t\(s)" }
             if isProduction(t) { line += "\tproduction (writes need the user's approval)" }

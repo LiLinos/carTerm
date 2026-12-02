@@ -41,6 +41,8 @@ final class FakeRunner: SSHRunner, @unchecked Sendable {
     }
 
     var callCount: Int { lock.withLock { calls.count } }
+    /// The next checks' results, replacing what is left.
+    func answer(_ r: [Int32]) { lock.withLock { results = r } }
 }
 
 @MainActor @Suite struct HostConnectionTests {
@@ -90,6 +92,63 @@ final class FakeRunner: SSHRunner, @unchecked Sendable {
         c.send(.terminalStarted)
         c.send(.terminalExited(code: 255))
         #expect(c.state == .failed("ssh exited with status 255"))
+    }
+
+    /// Ready, then the host's last tab closed (polling stops, as `HostRegistry.tabClosed`).
+    func readyThenUnwatched(_ runner: FakeRunner) async throws -> HostConnection {
+        let c = HostConnection(target: try SSHTarget("h"), controlPath: "/x/%C", runner: runner, timing: fastTiming())
+        c.send(.terminalStarted)
+        #expect(await wait(c, for: .ready))
+        c.stopPolling()
+        try? await Task.sleep(for: .milliseconds(30))
+        return c
+    }
+
+    @Test func staleReadyIsVerified() async throws {
+        let runner = FakeRunner([0])
+        let c = try await readyThenUnwatched(runner)
+        #expect(!c.isWatched)
+        // The master still there: confirmed, and nothing starts polling for it.
+        runner.answer([0])
+        #expect(await c.verify())
+        #expect(c.state == .ready && !c.isWatched)
+        // Expired since (ControlPersist): disconnected.
+        runner.answer([255])
+        #expect(await c.verify() == false)
+        #expect(c.state == .disconnected)
+        // While a tab keeps it watched, no extra check.
+        let watched = HostConnection(target: try SSHTarget("h"), controlPath: "/x/%C", runner: FakeRunner([0]), timing: fastTiming())
+        watched.send(.terminalStarted)
+        #expect(await wait(watched, for: .ready))
+        #expect(watched.isWatched)
+        let before = runner.callCount
+        #expect(await watched.verify())
+        #expect(runner.callCount == before)
+    }
+
+    @Test func newTabAfterTheMasterExpired() async throws {
+        let runner = FakeRunner([0])
+        let c = try await readyThenUnwatched(runner)
+        var seen: [ConnectionState] = []
+        c.observe { seen.append($0) }
+        // Checked at once: gone; then this terminal's login is waited for as a new one.
+        runner.answer([255, 255, 0])
+        c.send(.terminalStarted)
+        #expect(await wait(c, for: .authenticating))
+        #expect(await wait(c, for: .ready))
+        #expect(seen.prefix(4) == [.ready, .disconnected, .authenticating, .ready])
+        #expect(c.isWatched)
+    }
+
+    @Test func newTabWhileTheMasterLives() async throws {
+        let runner = FakeRunner([0])
+        let c = try await readyThenUnwatched(runner)
+        var seen: [ConnectionState] = []
+        c.observe { seen.append($0) }
+        runner.answer([0])
+        c.send(.terminalStarted)
+        for _ in 0..<200 where !c.isWatched { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(c.isWatched && c.state == .ready && seen == [.ready])
     }
 
     @Test func closeMasterSendsExit() async throws {

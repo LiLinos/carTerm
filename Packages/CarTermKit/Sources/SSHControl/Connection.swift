@@ -143,6 +143,16 @@ public final class HostConnection {
     public func send(_ event: ConnectionEvent) {
         state = ConnectionReducer.reduce(state, event)
         switch event {
+        case .terminalStarted where state == .ready && pollTask == nil:
+            // Ready as last seen, unchecked since the host's last tab closed (§5.3): if the
+            // master expired meanwhile, this terminal is making a new one.
+            Task {
+                if await self.checkOnce() {
+                    if self.pollTask == nil { self.startPolling() }
+                } else {
+                    self.send(.terminalStarted)
+                }
+            }
         case .terminalStarted where state == .authenticating:
             startPolling()
         case .terminalExited:
@@ -153,6 +163,17 @@ public final class HostConnection {
         default:
             break
         }
+    }
+
+    /// Whether something keeps checking the master (the host has a tab open).
+    public var isWatched: Bool { pollTask != nil }
+
+    /// `ready` confirmed (§5.3): with nothing polling since the host's last tab closed, the
+    /// master may have expired (ControlPersist); then one check, and gone means disconnected.
+    @discardableResult
+    public func verify() async -> Bool {
+        guard state == .ready else { return false }
+        return pollTask != nil ? true : await checkOnce()
     }
 
     /// One `-O check`; feeds the result into the state machine.
