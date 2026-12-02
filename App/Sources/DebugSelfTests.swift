@@ -5493,4 +5493,153 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest perf -demo YES -demoHome <dir>`: how quick and how light the app is on this
+    /// Mac — a new local tab until its prompt, a key until its echo, floods of output (time,
+    /// the longest the main thread was held, memory), a busy redraw like an agent's spinner,
+    /// and idle CPU. Logs whether Swift code was optimised (a plain Debug build is not).
+    func selfTestPerf() async {
+        func log(_ s: String) { appLog.info("SELFTEST perf: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func footprint() -> Double {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+        }
+        func cpu() -> Double {
+            var u = rusage(); getrusage(RUSAGE_SELF, &u)
+            return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+        }
+        func screen(_ s: SessionViewController) -> [String] { (0..<80).compactMap { s.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty } }
+        func wait(_ seconds: Double, step: Double = 0.002, _ cond: () -> Bool) async -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { if cond() { return true }; try? await Task.sleep(for: .seconds(step)) }
+            return cond()
+        }
+        /// The longest gap between main-thread turns while `body` runs (a 4 ms heartbeat).
+        func stalls(_ body: () async -> Void) async -> (max: Double, over50: Int) {
+            var last = Date(), worst = 0.0, over = 0, on = true
+            let beat = Task { @MainActor in
+                while on {
+                    try? await Task.sleep(for: .milliseconds(4))
+                    let now = Date(), gap = now.timeIntervalSince(last) * 1000
+                    worst = max(worst, gap); if gap > 50 { over += 1 }
+                    last = now
+                }
+            }
+            await body()
+            on = false; _ = await beat.value
+            return (worst, over)
+        }
+        func ms(_ x: Double) -> String { String(format: "%.0f ms", x * 1000) }
+        log("optimised Swift=\(!_isDebugAssertConfiguration()); footprint at start \(String(format: "%.0f", footprint())) MB")
+
+        let c = centerForTests
+        let ctx = AppContext.shared
+        // 1. New tabs until the prompt.
+        var opens: [Double] = []
+        var tabs: [SessionViewController] = []
+        for _ in 0..<3 {
+            let t0 = Date()
+            let t = c.openTab(nil)
+            tabs.append(t)
+            _ = await wait(10) { screen(t).contains { $0.contains("demo@macbook") } }
+            opens.append(Date().timeIntervalSince(t0))
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        log("new local tab until its prompt: \(opens.map(ms).joined(separator: ", ")) (demo zshrc: a prompt line only)")
+        let a = tabs[0]
+        c.select(a.id)
+        try? await Task.sleep(for: .milliseconds(500))
+
+        // 2. A key until its echo is in the terminal (not until it is on the glass).
+        _ = a.typeInTerminal("clear", pressReturn: true, focus: false)
+        try? await Task.sleep(for: .milliseconds(500))
+        _ = a.typeInTerminal(": ", pressReturn: false, focus: false)
+        try? await Task.sleep(for: .milliseconds(300))
+        var echoes: [Double] = []
+        var typed = ""
+        for ch in "abcdefghijklmnopqrstuvwxy" {
+            typed.append(ch)
+            let want = ": " + typed
+            let t0 = Date()
+            _ = a.typeInTerminal(String(ch), pressReturn: false, focus: false)
+            _ = await wait(2, step: 0.0005) { screen(a).contains { $0.hasSuffix(want) } }
+            echoes.append(Date().timeIntervalSince(t0))
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        _ = a.typeInTerminal("", pressReturn: true, focus: false)
+        let sorted = echoes.sorted()
+        log(String(format: "key to echo in the terminal (local zsh, 25 keys): median %.1f ms, worst %.1f ms", sorted[sorted.count / 2] * 1000, sorted.last! * 1000))
+
+        // 3. Floods: until the shell is back, the main thread meanwhile, memory after.
+        var n = 0
+        func flood(_ label: String, _ command: String) async {
+            n += 1
+            let marker = "flood\(n)-"
+            let before = footprint()
+            var took = 0.0
+            let st = await stalls {
+                let t0 = Date()
+                _ = a.typeInTerminal("clear; \(command); echo \(marker)$((6*7))", pressReturn: true, focus: false)
+                _ = await wait(180, step: 0.01) { screen(a).contains { $0.hasPrefix("\(marker)42") } }
+                took = Date().timeIntervalSince(t0)
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            log(String(format: "%@: %.2f s; main thread held at most %.0f ms (%d gaps over 50 ms); footprint %.0f → %.0f MB",
+                       label, took, st.max, st.over50, before, footprint()))
+        }
+        func prefs(_ change: (inout AppPreferences) -> Void) async {
+            var p = ctx.settings.preferences; change(&p); ctx.updatePreferences(p)
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        await prefs { $0.outputHighlighting = true; $0.showLineGutter = false }
+        // Small enough to keep the test window up well under a minute (the author's screen).
+        await flood("seq 1 200000 (1.3 MB), colouring on (default)", "seq 1 200000")
+        await prefs { $0.outputHighlighting = false }
+        await flood("seq 1 200000, colouring off", "seq 1 200000")
+        await prefs { $0.outputHighlighting = true; $0.showLineGutter = true }
+        await flood("seq 1 200000, colouring and the timestamp column on", "seq 1 200000")
+        await prefs { $0.showLineGutter = false }
+        await flood("find /usr/share -ls | head -30000 (paths, dates, sizes; colouring on)", "find /usr/share -ls 2>/dev/null | head -30000")
+        await flood("3 MB of base64 (76-column lines; colouring on)", "head -c 2250000 /dev/zero | base64 -b 76")
+        await flood("seq 1 200000 again (memory should not climb)", "seq 1 200000")
+
+        // 4. A redraw like an agent's: 15 coloured lines rewritten ten times a second, 10 s.
+        _ = a.typeInTerminal("clear", pressReturn: true, focus: false)
+        try? await Task.sleep(for: .milliseconds(500))
+        let redraw = #"printf '\n%.0s' {1..15}; for i in {1..50}; do printf '\033[15A'; for j in {1..15}; do printf '\033[2K\033[3%dm  line %d  frame %d  ✻ Thinking… (esc to interrupt)\033[0m\n' $((j%7+1)) $j $i; done; sleep 0.1; done; echo spin-$((6*7))"#
+        let c0 = cpu()
+        var spinTook = 0.0
+        let st = await stalls {
+            let t0 = Date()
+            _ = a.typeInTerminal(redraw, pressReturn: true, focus: false)
+            _ = await wait(15, step: 0.05) { screen(a).contains { $0.hasPrefix("spin-42") } }
+            spinTook = Date().timeIntervalSince(t0)
+        }
+        log(String(format: "agent-like redraw (15 lines at 10 Hz) for %.1f s: app CPU %.1f%%, main thread held at most %.0f ms", spinTook, (cpu() - c0) / spinTook * 100, st.max))
+
+        // 5. Idle: three tabs at their prompts, the window on screen.
+        _ = a.typeInTerminal("clear", pressReturn: true, focus: false)
+        try? await Task.sleep(for: .seconds(2))
+        let i0 = cpu()
+        try? await Task.sleep(for: .seconds(8))
+        log(String(format: "idle 8 s, 3 local tabs, window shown: app CPU %.2f%%; footprint %.0f MB", (cpu() - i0) / 8 * 100, footprint()))
+
+        // 6. Tabs closed: how much comes back.
+        for t in tabs.dropFirst() { c.closeTab(t.id, quietly: true) }
+        try? await Task.sleep(for: .seconds(2))
+        log(String(format: "after closing 2 of the tabs: footprint %.0f MB", footprint()))
+        c.closeTab(a.id, quietly: true)
+        try? await Task.sleep(for: .seconds(2))
+        log(String(format: "after closing the flooded one too: footprint %.0f MB", footprint()))
+        NSApp.terminate(nil)
+    }
+}
 #endif

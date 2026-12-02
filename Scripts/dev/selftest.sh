@@ -16,7 +16,8 @@ printf "PROMPT='%%F{green}demo@macbook%%f %%F{blue}%%~%%f %%# '\n" > $S/demohome
 defaults export dev.carterm.CarTerm $S/defaults-before.plist
 CONF="$HOME/Library/Application Support/carTerm/ghostty.conf"; cp "$CONF" $S/ghostty.conf.before 2>/dev/null
 T0=$(date '+%Y-%m-%d %H:%M:%S')
-build/DerivedData/Build/Products/Debug/CarTerm.app/Contents/MacOS/CarTerm -selfTest $NAME -demo YES -demoHome $S/demohome -selfTestNoActivate YES -selfTestControlDir $D "$@" >/dev/null 2>&1 &
+# SELFTEST_APP: another Debug-configuration build, e.g. one with Swift optimisation on.
+${SELFTEST_APP:-build/DerivedData/Build/Products/Debug/CarTerm.app}/Contents/MacOS/CarTerm -selfTest $NAME -demo YES -demoHome $S/demohome -selfTestNoActivate YES -selfTestControlDir $D "$@" >/dev/null 2>&1 &
 APP=$!
 ( sleep ${SELFTEST_TIMEOUT:-240}; kill $APP 2>/dev/null ) >/dev/null 2>&1 & W=$!
 while kill -0 $APP 2>/dev/null; do
