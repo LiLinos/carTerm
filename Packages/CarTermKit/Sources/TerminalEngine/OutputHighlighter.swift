@@ -118,6 +118,16 @@ public enum TriggerTap {
 public final class OutputHighlighter: @unchecked Sendable {
     /// Larger reads are bulk output: passed through (state still tracked).
     public static let maxChunk = 16 * 1024
+    /// Bulk output by rate (§4.8): this many bytes within one window pause colouring at once;
+    /// a later window whose average rate, pauses included, is below it resumes it. A pty
+    /// hands over a few bytes per read (a median of 8 during `seq`), so size alone never tells.
+    static let bulkWindow: UInt64 = 100_000_000          // ns
+    static let bulkBytes = 25_600                         // per window: 256 KB/s
+    private var windowStart: UInt64 = 0
+    private var windowBytes = 0
+    private var bulk = false
+    /// Uptime in nanoseconds; tests set their own.
+    var clock: @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }
 
     private enum State { case ground, esc, escIntermediate, csi, osc, oscEsc, string, stringEsc }
     private var state = State.ground
@@ -153,13 +163,30 @@ public final class OutputHighlighter: @unchecked Sendable {
 
     public init() {}
 
+    /// Counts `n` bytes in; true while output comes faster than `bulkBytes` per `bulkWindow`.
+    private func isBulk(_ n: Int) -> Bool {
+        let now = clock()
+        let elapsed = now &- windowStart
+        if elapsed >= Self.bulkWindow {
+            // The span that just ended, a pause after it included.
+            bulk = Double(windowBytes) * Double(Self.bulkWindow) >= Double(Self.bulkBytes) * Double(elapsed)
+            windowStart = now
+            windowBytes = 0
+        }
+        windowBytes += n
+        if windowBytes >= Self.bulkBytes { bulk = true }
+        return bulk
+    }
+
     /// `triggers`: what triggers ask for (tests pass their own; the app's is process-wide).
     public func process(_ input: UnsafeRawBufferPointer, palette: HighlightPalette?,
                         fullScreen: Bool = HighlightSettings.fullScreen,
                         triggers: (highlights: [UserHighlight], lines: Bool, partial: Bool)? = nil) -> Data? {
-        let colour = palette != nil && input.count <= Self.maxChunk
+        let fast = isBulk(input.count)
+        let bulk = fast || input.count > Self.maxChunk
+        let colour = palette != nil && !bulk
         let tap = triggers ?? TriggerTap.current
-        let user = input.count <= Self.maxChunk ? tap.highlights : []
+        let user = bulk ? [] : tap.highlights
         let lineSink = tap.lines ? onLines : nil
         var ended: [[UInt8]] = []
         var out = Data()

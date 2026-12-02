@@ -236,4 +236,42 @@ import Testing
         _ = run(h, "one\n", tap: ([], false, false), palette: nil)
         #expect(sink.all.isEmpty)
     }
+
+    @Test func bulkByRate() {
+        final class Clock: @unchecked Sendable { var now: UInt64 = 5_000_000_000_000 }
+        let t = Clock()
+        let h = OutputHighlighter()
+        h.clock = { t.now }
+        let line = "error: build 42 failed at /src/main.c\n"          // 38 bytes, coloured
+        let ms: UInt64 = 1_000_000
+        // A flood, all within one window: coloured until 25.6 KB, then passed through.
+        var outs: [String] = []
+        for _ in 0..<1000 { outs.append(run(h, line)); t.now += 10_000 }     // 38 KB in 10 ms
+        #expect(outs[0] != line && outs[100] != line)
+        #expect(outs[700] == line && outs[999] == line)
+        // Still fast in the next window: stays plain from its first read on.
+        t.now += 100 * ms
+        #expect(run(h, line) == line)
+        // A pause: the next output is coloured again.
+        t.now += 500 * ms
+        #expect(run(h, line) != line)
+        // Steady but readable output (1 KB every 50 ms, 20 KB/s) is never held back.
+        var plain = 0
+        for _ in 0..<80 {
+            for _ in 0..<27 { if run(h, line) == line { plain += 1 } }
+            t.now += 50 * ms
+        }
+        #expect(plain == 0)
+        // The trigger highlights pause with it.
+        let tap = (highlights: [UserHighlight(id: UUID(), regex: try! NSRegularExpression(pattern: "failed"), foreground: p.error, background: nil)],
+                   lines: false, partial: false)
+        func runTap(_ s: String) -> String {
+            let out = Array(s.utf8).withUnsafeBytes { h.process($0, palette: nil, triggers: tap) }
+            return out.map { String(decoding: $0, as: UTF8.self) } ?? s
+        }
+        t.now += 500 * ms
+        #expect(runTap(line) != line)
+        for _ in 0..<800 { _ = runTap(line) }
+        #expect(runTap(line) == line)
+    }
 }
