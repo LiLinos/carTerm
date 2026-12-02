@@ -223,7 +223,8 @@ public final class TmuxProcess: @unchecked Sendable {
             while true {
                 let n = read(fd, buf, cap)
                 if n > 0 {
-                    channel.receive(UnsafeRawBufferPointer(start: buf, count: n))
+                    // Panes' output is coloured here too: a pool per read (see HostPTY).
+                    autoreleasepool { channel.receive(UnsafeRawBufferPointer(start: buf, count: n)) }
                 } else if n < 0 && errno == EINTR {
                     continue
                 } else {

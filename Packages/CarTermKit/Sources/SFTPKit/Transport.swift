@@ -50,7 +50,8 @@ public final class ProcessTransport: SFTPTransport, @unchecked Sendable {
             while true {
                 let n = read(outFD, buf, cap)
                 if n > 0 {
-                    onData(Data(bytes: buf, count: n))
+                    // A long-lived bare thread: a pool per read so nothing autoreleased piles up.
+                    autoreleasepool { onData(Data(bytes: buf, count: n)) }
                 } else if n < 0 && errno == EINTR {
                     continue
                 } else {

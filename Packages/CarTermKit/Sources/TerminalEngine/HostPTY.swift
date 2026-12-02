@@ -101,7 +101,12 @@ final class HostPTY: @unchecked Sendable {
             while true {
                 let n = buf.withUnsafeMutableBytes { read(master, $0.baseAddress, $0.count) }
                 if n > 0 {
-                    buf.withUnsafeBytes { output(UnsafeRawBufferPointer(rebasing: $0[0..<n])) }
+                    // A pool per read: colouring and triggers use NSRegularExpression and
+                    // NSString, whose autoreleased objects a bare thread keeps until it ends —
+                    // 2 GB for two million lines of output (§4.8).
+                    autoreleasepool {
+                        buf.withUnsafeBytes { output(UnsafeRawBufferPointer(rebasing: $0[0..<n])) }
+                    }
                 } else if n < 0 && errno == EINTR {
                     continue
                 } else {
