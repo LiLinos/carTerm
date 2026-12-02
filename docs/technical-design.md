@@ -943,7 +943,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 
 - 构建脚本用 `codesign --force --deep --sign -` 完成 ad-hoc 签名（Apple Silicon 要求所有可执行文件至少带 ad-hoc 签名）。
 - **本机安装用固定身份签名**（2026-11-27 作者同意）：ad-hoc 签名只有内容指纹，每个版本都不同，macOS 的隐私权限（屏幕录制、辅助功能等）按签名记录，装了新版本就对不上（实测：授权给旧版本的“屏幕与系统录音”对 0.2.1 无效，系统日志 `Failed to match existing code requirement`）。`make install` 因此在钥匙串里有“Apple Development”证书时用它签名（取证书的 SHA-1，不写名字；`SIGN_ID=` 可另指定），签名要求变为“该身份签名的 dev.carterm.CarTerm”，以后重新编译、升级都保留权限。没有该证书时仍为 ad-hoc。`make release` / `make dist` 与 GitHub 上的发布构建不变（ad-hoc）：开发证书不用于对外分发，也不上传。第一次用证书签名时，钥匙串可能询问是否允许 `codesign` 使用私钥，选“始终允许”。作者本机建议用 `make install` 安装，而不是 GitHub 的 dmg，否则又回到 ad-hoc 签名。`make install` 与 `make run` 会先退出所有 carTerm，所以在 carTerm 的标签里执行时直接拒绝（沿父进程链查到 carTerm 即停）：否则它会连同自己所在的终端一起被结束，`install` 可能删掉旧版却来不及拷入新版。
-- **去掉符号表**（2026-12-02 作者同意）：Release 构建去掉可执行文件里的本地符号（`DEPLOYMENT_POSTPROCESSING` + `STRIP_INSTALLED_PRODUCT`，`STRIP_STYLE = non-global`，在签名之前完成）。实测 15.5 MB → 12.5 MB，整个 app 约 18 MB → 15 MB；dmg 是压缩的，下载只小约 0.3 MB。代价是崩溃报告里没有函数名——本项目不收集崩溃报告；需要时用同一 tag 重新构建 Debug 版排查。
+- **去掉符号表**（2026-12-02 作者同意）：Release 构建去掉可执行文件里的本地符号（`DEPLOYMENT_POSTPROCESSING` + `STRIP_INSTALLED_PRODUCT`，`STRIP_STYLE = non-global`，在签名之前完成）。实测可执行文件 15.5 MB → 12.1 MB，整个 app 18 MB → 14 MB，签名校验通过，去掉符号后的程序照常启动（以 `--mcp` 模式应答初始化请求）；dmg 是压缩的，下载只小约 0.3 MB。代价是崩溃报告里没有函数名——本项目不收集崩溃报告；需要时用同一 tag 重新构建 Debug 版排查。
 - 自己从源码构建的 app 不带隔离属性，直接运行。
 - 从 GitHub Releases 下载的 app 会被 Gatekeeper 拦截。README 给出两种放行方式：在"系统设置 → 隐私与安全性"里点"仍要打开"，或执行 `xattr -dr com.apple.quarantine /Applications/CarTerm.app`。
 - 发布物是 dmg：打开后把 carTerm 拖进“应用程序”。macOS 15 起，右键“打开”不再能放行未公证的 app，README 以“系统设置 → 隐私与安全性 → 仍要打开”为主，`xattr` 命令为备选。
