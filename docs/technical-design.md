@@ -444,7 +444,10 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 - `authenticating` 期间每 300 ms 执行一次 `-O check`，上限 120 s；用户在终端里输入密码的时间计入其中。**[S2 实测]** 公钥认证经 Tailscale 时，从启动终端 ssh 到 `-O check` 成功为 325–385 ms；之前发起的 SFTP 约 20 ms 即失败，不挂起。
 - **[S2 实测]** master 被强杀后 socket 文件残留：`-O check` 报 `Connection refused`（rc=255），SFTP 立即失败；新启动的终端 ssh（`ControlMaster=auto`）自动清理残留 socket 并成为新 master，app 无需自行删除。终端 ssh 退出后 master 按 ControlPersist 保留。
 - `ready` 后每 10 s 执行一次 `-O check` 作为保活探测，SFTP 管道 EOF 也立即触发检查。
-- 最后一个标签关闭时，按偏好设置选择保留 master（`ControlPersist` 到期自动退出）或立即 `-O exit`。app 退出时对自己启动的 master 统一 `-O exit`：在 `applicationShouldTerminate` 里同步、并行地执行，最多等 1.5 秒，然后直接退出。不使用 `terminateLater` 加异步任务：退出请求如果来自主队列上的代码（libghostty 的动作就是），主线程 Task 永远得不到执行，退出会一直卡住。**[M4 实测]**
+- 最后一个标签关闭时，按偏好设置选择保留 master（`ControlPersist` 到期自动退出）或立即 `-O exit`。
+  - **保留后的状态**（2026-12-02 作者问：不先开标签，MCP 连不上主机）：最后一个标签关闭后不再轮询 `-O check`（不增加后台工作），状态停在关闭时的“已连接”；master 到期退出后这个状态就过时了。实测（测试容器，关掉标签后手动 `-O exit` 模拟到期）：MCP 的 `run_command` 看到“已连接”，不开标签，直接以 255 失败。现在：
+    - 没有轮询时，“已连接”只当作上次看到的样子：MCP 调用前（以及 `list_hosts`）先做一次 `-O check`，失败就当作未连接；
+    - 没有轮询时新开这台主机的标签，同样先 check：master 还在就恢复轮询；不在了就按新连接处理（进入认证、开始轮询，连上后文件面板随之重连）。原来这时状态停在“已连接”、不轮询，过期后重开的标签不会触发文件面板重连。app 退出时对自己启动的 master 统一 `-O exit`：在 `applicationShouldTerminate` 里同步、并行地执行，最多等 1.5 秒，然后直接退出。不使用 `terminateLater` 加异步任务：退出请求如果来自主队列上的代码（libghostty 的动作就是），主线程 Task 永远得不到执行，退出会一直卡住。**[M4 实测]**
 
 ### 5.4 认证
 
@@ -1124,7 +1127,7 @@ agent（本地标签里的 Claude Code 等）
 | 工具 | 作用 |
 |---|---|
 | `list_hosts` | `~/.ssh/config` 中的主机：别名、user@host、是否已连接、颜色标记（红色视为生产机） |
-| `run_command` | 在主机上执行一条非交互命令：`ssh -S <ControlPath> -o ControlMaster=no … 'cd -- <dir> && <命令>'`，stdin 为 /dev/null；超时默认 120 秒、最多 600 秒；返回退出码、stdout、stderr（各最多 64 KB，超出时保留开头和结尾并注明）。主机未连接时，在前台窗口为它打开标签页并等待最多 90 秒（作者可能需要在该标签里输入密码） |
+| `run_command` | 在主机上执行一条非交互命令：`ssh -S <ControlPath> -o ControlMaster=no … 'cd -- <dir> && <命令>'`，stdin 为 /dev/null；超时默认 120 秒、最多 600 秒；返回退出码、stdout、stderr（各最多 64 KB，超出时保留开头和结尾并注明）。主机未连接时，在前台窗口为它打开标签页并等待最多 90 秒（作者可能需要在该标签里输入密码）；这台主机已有标签、但连接都已断开（睡眠、断网后标签留着，显示已结束）时，重连其中一个，不另开标签（2026-12-02；原来会白等 90 秒）。“已连接”是否过时见 §5.3 |
 | `read_file` | 经 SFTP 读文本文件（≤ 4 MB，非 UTF-8 视为二进制拒绝），可按行范围读取；返回带行号的内容 |
 | `edit_file` | 精确替换：`old_string` 必须在文件中唯一出现（或 `replace_all`）；本次运行中 agent 必须先读过该文件，且文件此后未被改动（比较修改时间与大小），否则拒绝并要求重读 |
 | `write_file` | 新建或整体覆盖；覆盖已有文件同样要求先读过且未被改动 |
