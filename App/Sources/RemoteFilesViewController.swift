@@ -97,6 +97,7 @@ final class RemoteFilesViewController: NSViewController {
     private var filterExpanded: [RemoteNode] = []
     private var applyingFilter = false
     private let status = NSTextField(labelWithString: "")
+    private var clipObserver: NSObjectProtocol?
     /// Under `status` when the server has no `sftp-server` and carTerm knows how to install it.
     private let installButton = NSButton(title: "", target: nil, action: nil)
     private var buttons: [NSButton] = []
@@ -273,6 +274,11 @@ final class RemoteFilesViewController: NSViewController {
 
         let scroll = NSScrollView()
         scroll.documentView = outline
+        scroll.contentView.postsFrameChangedNotifications = true
+        clipObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll.contentView,
+                                                              queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fitColumns() }
+        }
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
@@ -389,10 +395,16 @@ final class RemoteFilesViewController: NSViewController {
         outline.reloadData()
     }
 
-    /// The name column takes whatever the fixed columns leave.
     override func viewDidLayout() {
         super.viewDidLayout()
         updateCrumbs()
+        fitColumns()
+    }
+
+    /// The name column takes whatever the fixed columns leave of the visible width. Also when
+    /// only that width changes: a scroller that takes room (a mouse connected) comes and goes
+    /// with the listing, and the panel itself is not laid out again for it (§6.4 列宽).
+    private func fitColumns() {
         guard let clip = outline.enclosingScrollView?.contentView, outline.tableColumns.count > 1 else { return }
         // Narrow panel: drop the date column so names stay readable (needs ~150 pt).
         let mtime = outline.tableColumns.first { $0.identifier.rawValue == "mtime" }
@@ -1359,6 +1371,17 @@ final class RemoteFilesViewController: NSViewController {
     var filterTextForTests: String { filterField.stringValue }
     func refreshForTests() { refresh() }
     var currentDirForTests: String? { currentDir }
+    /// The columns against the visible width: how far the last shown column ends past the
+    /// visible width (> 0: cut off), and the gap it leaves before the edge.
+    var columnFitForTests: (overflow: Int, shown: [String], clip: Int) {
+        guard let clip = outline.enclosingScrollView?.contentView else { return (0, [], 0) }
+        outline.layoutSubtreeIfNeeded()
+        let shown = outline.tableColumns.filter { !$0.isHidden }
+        let last = outline.tableColumns.lastIndex { !$0.isHidden } ?? 0
+        return (Int((outline.rect(ofColumn: last).maxX - clip.bounds.width).rounded()), shown.map { "\($0.identifier.rawValue) \(Int($0.width))" }, Int(clip.bounds.width))
+    }
+    /// As with a mouse connected: scrollers shown and taking room.
+    func useLegacyScrollerForTests() { outline.enclosingScrollView?.scrollerStyle = .legacy }
     var backendForTests: FileBackend? { backend }
     func toggleBookmarkForTests(_ dir: String) {
         let item = NSMenuItem()

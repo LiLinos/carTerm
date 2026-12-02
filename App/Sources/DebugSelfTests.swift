@@ -5269,5 +5269,46 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(600))
         NSApp.terminate(nil)
     }
+
+    /// `-selfTest treeColumns` (§6.4 列宽): the tree's columns against the panel's width when
+    /// a listing grows a scroller (a mouse connected: scrollers take room), and when the
+    /// panel is shown again. Local folders only.
+    func selfTestTreeColumns() async {
+        func log(_ s: String) { appLog.info("SELFTEST treeColumns: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        let c = centerForTests, f = filesForTests
+        let tab = c.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        f.setFollowForTests(false)
+        f.useLegacyScrollerForTests()
+        if let width = UserDefaults.standard.object(forKey: "selfTestPanelWidth") as? Double ?? Double(UserDefaults.standard.string(forKey: "selfTestPanelWidth") ?? "") {
+            setFilesPanelWidthForTests(CGFloat(width))
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        for dir in ["/", "/usr/bin", "/", "/usr/lib"] {
+            f.navigate(to: dir)
+            _ = await wait(5) { f.currentDirForTests == dir }
+            try? await Task.sleep(for: .milliseconds(700))
+            let fit = f.columnFitForTests
+            log("\(dir): visible width \(fit.clip), columns \(fit.shown), last column ends \(fit.overflow) pt \(fit.overflow > 0 ? "PAST the edge" : "inside")")
+        }
+        // Hidden and shown again.
+        toggleFilesPanel(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        toggleFilesPanel(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        let fit = f.columnFitForTests
+        log("panel shown again: visible width \(fit.clip), last column ends \(fit.overflow) pt \(fit.overflow > 0 ? "PAST the edge" : "inside")")
+        c.closeTab(tab.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
 }
 #endif
