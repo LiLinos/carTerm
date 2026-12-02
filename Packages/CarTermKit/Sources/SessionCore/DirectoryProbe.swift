@@ -58,8 +58,40 @@ public enum DirectoryProbe {
     /// The probed directory and foreground program, or nil (not found, not Linux, no connection).
     public static func probe(target: SSHTarget, controlPath: String, marker: String,
                              runner: any SSHRunner = ProcessSSHRunner()) async -> Result? {
-        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: script(marker: marker)))
-        guard r.status == 0 else { return nil }
-        return parse(r.stdout)
+        await probe(target: target, controlPath: controlPath, marker: marker, sampleDir: nil, runner: runner).result
+    }
+
+    /// What the server load query said when it rode along (§5.8 与目录查询合并): its exit
+    /// status (3: no /proc/stat) and output, as `ServerSample.command` would have given them.
+    public struct Sample: Equatable, Sendable {
+        public var status: Int32
+        public var output: String
+    }
+
+    static let sampleMark = "@@carterm-sample"
+
+    /// The probe, and with `sampleDir` (shell-quoted) the server load sample in the same
+    /// command: one ssh process instead of two (§7.1 按需查询). Each part in a subshell, so
+    /// neither's `exit` cuts the other short; the probe's status stays the command's.
+    public static func script(marker: String, sampleDir: String?) -> String {
+        guard let sampleDir else { return script(marker: marker) }
+        return "(\n" + script(marker: marker) + "\n); s=$?\necho '\(sampleMark)'\n("
+            + ServerSample.command(dir: sampleDir) + "); echo \"\(sampleMark)-end $?\"\nexit $s"
+    }
+
+    /// Splits a combined run: the probe's result, and the sample if one was asked for.
+    public static func split(status: Int32, stdout: String) -> (result: Result?, sample: Sample?) {
+        guard let start = stdout.range(of: sampleMark + "\n") else { return (status == 0 ? parse(stdout) : nil, nil) }
+        let probeOut = String(stdout[..<start.lowerBound])
+        let rest = stdout[start.upperBound...]
+        guard let end = rest.range(of: sampleMark + "-end ", options: .backwards) else { return (status == 0 ? parse(probeOut) : nil, nil) }
+        let code = Int32(rest[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 1
+        return (status == 0 ? parse(probeOut) : nil, Sample(status: code, output: String(rest[..<end.lowerBound])))
+    }
+
+    public static func probe(target: SSHTarget, controlPath: String, marker: String, sampleDir: String?,
+                             runner: any SSHRunner = ProcessSSHRunner()) async -> (result: Result?, sample: Sample?) {
+        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: script(marker: marker, sampleDir: sampleDir)))
+        return split(status: r.status, stdout: r.stdout)
     }
 }

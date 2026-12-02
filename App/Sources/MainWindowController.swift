@@ -220,6 +220,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         RunLoop.main.add(lt, forMode: .common)
         loadTimer = lt
+        returnObserver = NotificationCenter.default.addObserver(forName: SessionViewController.returnPressed, object: nil, queue: .main) { [weak self] n in
+            let id = (n.object as? SessionViewController).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                guard let self, let id, let s = self.center.sessions.first(where: { ObjectIdentifier($0) == id }) else { return }
+                self.returnPressed(in: s)
+            }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -256,6 +263,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private var probeTicks = 0
+    private var returnObserver: NSObjectProtocol?
 
     // MARK: Swipe between tabs (§13 双指左右滑动切换标签)
 
@@ -342,10 +350,32 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Every second while following (§7); otherwise every 3 s, only for 最近 (§6.4).
     private func probeTick() {
-        guard NSApp.isActive, window?.isVisible == true, let s = center.followed else { return }
+        guard probesWanted, let s = center.followed else { return }
         probeTicks += 1
-        if !files.view.isHidden && files.followTerminal { s.probeDirectory() }
+        if !files.view.isHidden && files.followTerminal { if s.probeDue(tick: probeTicks) { s.probeDirectory() } }
         else if probeTicks % 3 == 0 { s.probeActivity() }
+    }
+
+    /// The app in front with this window shown: probing is worth its cost.
+    private var probesWanted: Bool {
+        var active = NSApp.isActive
+        #if DEBUG
+        // Self-tests launched from a shell are never the active app.
+        if UserDefaults.standard.bool(forKey: "selfTestIgnoreActive") { active = true }
+        #endif
+        return active && window?.isVisible == true
+    }
+
+    /// Return in the followed tab: a command ran, the directory may have changed. Probed a
+    /// moment later rather than at the next tick (§7.1 按需查询).
+    private func returnPressed(in s: SessionViewController) {
+        guard s === center.followed, !files.view.isHidden, files.followTerminal else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak s] in
+            MainActor.assumeIsolated {
+                guard let self, let s, s === self.center.followed, self.probesWanted else { return }
+                s.probeDirectory()
+            }
+        }
     }
 
     // MARK: Server load (§5.8)
@@ -364,26 +394,44 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard foreground, !loadInFlight else {
             return
         }
-        loadInFlight = true
         let dir = s.pwd.map(SSHCommandLine.shellQuote) ?? "\"$HOME\""
+        // The tab's directory probe runs anyway: the load query rides along (§5.8).
+        if s === center.followed, s.probesRemotely {
+            s.onServerSample = { [weak self] t, sample in self?.received(sample.status, sample.output, for: t) }
+            s.pendingSampleDir = dir
+            return
+        }
+        loadInFlight = true
+        #if DEBUG
+        loadQueriesForTests += 1
+        #endif
         let args = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: ServerSample.command(dir: dir))
         Task { [weak self] in
             let r = await ProcessSSHRunner().run(args)
             guard let self else { return }
             self.loadInFlight = false
-            if r.status == 3 { self.loadUnsupported.insert(t); self.center.setServerLoad(nil); return }
-            guard r.status == 0, let sample = ServerSample.parse(r.stdout) else {
-                appLog.debug("load: probe failed status=\(r.status) \(r.stderr.prefix(200), privacy: .public)")
-                return
-            }
-            let now = ContinuousClock.now
-            let prev = self.loadSamples[t]
-            let secs = prev.map { Double((now - $0.at).components.seconds) + Double((now - $0.at).components.attoseconds) / 1e18 } ?? 0
-            self.loadSamples[t] = (sample, now)
-            // Only for the tab still showing that host.
-            guard self.center.active?.target == t else { return }
-            self.center.setServerLoad(ServerLoad(sample, previous: prev?.sample, seconds: secs))
+            self.received(r.status, r.stdout, for: t)
         }
+    }
+
+    #if DEBUG
+    var loadQueriesForTests = 0
+    #endif
+
+    /// A server load sample, from its own query or from a directory probe that carried it.
+    private func received(_ status: Int32, _ stdout: String, for t: SSHTarget) {
+        if status == 3 { loadUnsupported.insert(t); center.setServerLoad(nil); return }
+        guard status == 0, let sample = ServerSample.parse(stdout) else {
+            appLog.debug("load: sample failed status=\(status)")
+            return
+        }
+        let now = ContinuousClock.now
+        let prev = loadSamples[t]
+        let secs = prev.map { Double((now - $0.at).components.seconds) + Double((now - $0.at).components.attoseconds) / 1e18 } ?? 0
+        loadSamples[t] = (sample, now)
+        // Only for the tab still showing that host.
+        guard center.active?.target == t else { return }
+        center.setServerLoad(ServerLoad(sample, previous: prev?.sample, seconds: secs))
     }
 
     // MARK: Port forwarding (§5.7)

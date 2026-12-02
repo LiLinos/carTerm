@@ -245,3 +245,44 @@ import SFTPKit
         #expect(RemoteEditor.command(for: "/etc/hosts").hasSuffix("'/etc/hosts' rw extras 0"))
     }
 }
+
+/// The directory probe with the server load sample riding along (technical-design.md §7.1
+/// 按需查询, §5.8): one command; run here with /bin/sh where /proc is faked by what is not there.
+@Suite struct ProbeWithSampleTests {
+    func sh(_ script: String) -> (Int32, String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        let d = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, String(decoding: d, as: UTF8.self))
+    }
+
+    @Test func bothPartsKeepTheirOwnExitStatus() {
+        let marker = "0f1e2d3c-4b5a-6978-8a9b-acbdcedf0011"
+        // Without a sample: the probe as before.
+        #expect(DirectoryProbe.script(marker: marker, sampleDir: nil) == DirectoryProbe.script(marker: marker))
+        // On this Mac there is no /proc: the probe exits 2 and the sample 3, each its own.
+        let (status, out) = sh(DirectoryProbe.script(marker: marker, sampleDir: "\"$HOME\""))
+        #expect(status == 2)
+        let split = DirectoryProbe.split(status: status, stdout: out)
+        #expect(split.result == nil && split.sample == DirectoryProbe.Sample(status: 3, output: ""))
+    }
+
+    @Test func aCombinedOutputIsSplit() {
+        let sample = "@load\n0.10 0.20 0.30 1/100 42\n@cpu\ncpu  10 0 10 80 0 0 0 0 0 0\n"
+        let out = "/srv/app\tvim\t4242\tvim\u{1F}a.txt\n@@carterm-sample\n" + sample + "@@carterm-sample-end 0\n"
+        let s = DirectoryProbe.split(status: 0, stdout: out)
+        #expect(s.result?.path == "/srv/app" && s.result?.command == "vim" && s.result?.pid == 4242)
+        #expect(s.sample?.status == 0 && ServerSample.parse(s.sample?.output ?? "")?.load.0 == 0.10)
+        // The probe found nothing (status 3) but the sample is there.
+        let none = DirectoryProbe.split(status: 3, stdout: "@@carterm-sample\n" + sample + "@@carterm-sample-end 0\n")
+        #expect(none.result == nil && none.sample?.status == 0)
+        // No sample asked for: the probe alone, as before.
+        #expect(DirectoryProbe.split(status: 0, stdout: "/home/me\tbash\t1\t\n").result?.path == "/home/me")
+    }
+}

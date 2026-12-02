@@ -266,6 +266,13 @@ public final class TerminalSurface {
         set { highlighter?.onLines = newValue }
     }
 
+    /// Return was pressed (or a paste held one) in this terminal: called on libghostty's IO
+    /// thread. For probing the directory just after a command (technical-design.md §7.1).
+    public var onReturnKey: (@Sendable () -> Void)? {
+        get { surfaceView.hostIO.onReturn }
+        set { surfaceView.hostIO.onReturn = newValue }
+    }
+
     /// Text of visible row `y` (0 = top), trailing blanks removed.
     public func visibleRow(_ y: Int) -> String { surfaceView.viewportRow(y) ?? "" }
 

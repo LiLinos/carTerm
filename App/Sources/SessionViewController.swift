@@ -66,9 +66,40 @@ final class SessionViewController: NSViewController {
     private var lastOSC7: ContinuousClock.Instant?
     /// The probe's own previous answer: it reports when that changes.
     private var lastProbe: String?
+    /// Directory and foreground program last probed, to tell when something changed.
+    private var lastProbeAnswer: (path: String?, command: String?) = (nil, nil)
     /// Marks this tab's remote processes for the zero-install directory probe.
     var sessionMarker: String { id.uuidString.lowercased() }
     private var probing = false
+    /// Return pressed in this tab, and the probe's answer changing: while either is recent the
+    /// probe runs every second, otherwise every third (§7.1 按需查询).
+    private(set) var lastReturn: ContinuousClock.Instant?
+    private var lastProbeChange: ContinuousClock.Instant?
+    /// The server load query to carry in the next probe (its directory, shell-quoted), and
+    /// where its answer goes (§5.8 与目录查询合并).
+    var pendingSampleDir: String?
+    var onServerSample: ((SSHTarget, DirectoryProbe.Sample) -> Void)?
+    static let returnPressed = Notification.Name("CarTermReturnPressed")
+    #if DEBUG
+    static var remoteProbesForTests = 0
+    #endif
+
+    /// Whether a probe of this tab goes to the server (and can carry the load query).
+    var probesRemotely: Bool { !isLocal && editingFile == nil && !isTmux && isConnected == true && target != nil }
+
+    /// Due this tick (`tick` counts seconds)? Every second while something happened in the
+    /// last 10 s — unless the shell reports its directory itself (OSC 7) — else every third.
+    func probeDue(tick: Int) -> Bool {
+        let now = ContinuousClock.now
+        func recent(_ t: ContinuousClock.Instant?, _ s: Int) -> Bool { t.map { now - $0 < .seconds(s) } ?? false }
+        let busy = recent(lastReturn, 10) || recent(lastProbeChange, 10)
+        return (busy && !recent(lastOSC7, 30)) || tick % 3 == 0
+    }
+
+    private func returnPressed() {
+        lastReturn = .now
+        NotificationCenter.default.post(name: Self.returnPressed, object: self)
+    }
 
     private var surface: TerminalSurface?
     private var eventsTask: Task<Void, Never>?
@@ -381,6 +412,9 @@ final class SessionViewController: NSViewController {
         view.addSubview(followMark, positioned: .above, relativeTo: dim)
         search.attach(s)
         attachTriggers(s)
+        // Return pressed: the window probes the directory shortly after (§7.1 按需查询).
+        let me = WeakSession(self)
+        s.onReturnKey = { DispatchQueue.main.async { MainActor.assumeIsolated { me.value?.returnPressed() } } }
         // A tmux pane does not take the keyboard just by appearing: its tab decides (a pane
         // created in a tab in the background, or while the user types elsewhere, would
         // otherwise pull the view to itself).
@@ -615,10 +649,21 @@ final class SessionViewController: NSViewController {
         guard !probing, isConnected == true, let target else { return }
         probing = true
         let marker = sessionMarker, cp = AppContext.shared.controlPath
+        let sampleDir = pendingSampleDir
+        pendingSampleDir = nil
+        #if DEBUG
+        Self.remoteProbesForTests += 1
+        #endif
         Task { [weak self] in
-            let r = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
+            let both = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker, sampleDir: sampleDir)
+            let r = both.result
             guard let self else { return }
             self.probing = false
+            if let sample = both.sample { self.onServerSample?(target, sample) }
+            if r?.path != self.lastProbeAnswer.path || r?.command != self.lastProbeAnswer.command {
+                self.lastProbeAnswer = (r?.path, r?.command)
+                self.lastProbeChange = .now
+            }
             if let r {
                 for w in self.work.sample(command: r.command, args: r.args, pid: r.pid, directory: r.path) { self.onWork?(w) }
                 self.consider(self.watch.sample(command: r.command, args: r.args, pid: r.pid))
@@ -1273,4 +1318,10 @@ final class ReconnectBar: SolidView {
 /// A view that never takes mouse events (overlays above the terminal).
 final class PassThroughView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// A weak reference to a session, to carry into a callback from another thread.
+private struct WeakSession: @unchecked Sendable {
+    weak var value: SessionViewController?
+    init(_ v: SessionViewController) { value = v }
 }

@@ -36,6 +36,7 @@ CFG
 set -e
 apk add -q openssh-server openssh-sftp-server sudo fish dropbear >/dev/null
 ssh-keygen -A >/dev/null; sed -i "s/^AllowTcpForwarding no/AllowTcpForwarding yes/" /etc/ssh/sshd_config  # a jump host forwards
+echo "AcceptEnv LANG LC_*" >> /etc/ssh/sshd_config  # carTerm marks its sessions with LC_CARTERM_SESSION
 mkdir -p /root/.ssh /etc/dropbear; echo "$1" > /root/.ssh/authorized_keys; chmod 700 /root/.ssh; chmod 600 /root/.ssh/authorized_keys
 adduser -D -s /usr/bin/fish demo; echo 'demo:demo-pw' | chpasswd >/dev/null 2>&1
 addgroup demo wheel; echo '%wheel ALL=(ALL) ALL' > /etc/sudoers.d/wheel; chmod 440 /etc/sudoers.d/wheel

@@ -228,9 +228,18 @@ final class HostIOBridge: @unchecked Sendable {
 
     var foregroundPID: pid_t? { stateLock.withLock { pty }?.foregroundPID }
 
+    /// A carriage return went to the child (Return pressed, or pasted): a command may have
+    /// run. libghostty's IO thread.
+    private var _onReturn: (@Sendable () -> Void)?
+    var onReturn: (@Sendable () -> Void)? {
+        get { stateLock.withLock { _onReturn } }
+        set { stateLock.withLock { _onReturn = newValue } }
+    }
+
     /// libghostty → child (keys, paste, replies). On libghostty's IO thread.
     func received(_ bytes: UnsafeRawBufferPointer) {
         guard bytes.count > 0 else { return }
+        if bytes.contains(0x0D), let r = onReturn { r() }
         if let p = stateLock.withLock({ pty }) { p.write(Data(bytes)) } else { sink?(Data(bytes)) }
     }
 

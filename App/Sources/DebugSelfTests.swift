@@ -5226,5 +5226,48 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(600))
         NSApp.terminate(nil)
     }
+
+    /// `-selfTest probeCost -selfTestSSHFile <ssh config> -selfTestHost <alias> [-selfTestIdle <s>]`
+    /// (§7.1 按需查询): how many remote probes and load queries an idle minute costs, that the
+    /// load still shows, and how soon the panel follows a `cd`.
+    func selfTestProbeCost() async {
+        func log(_ s: String) { appLog.info("SELFTEST probeCost: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard DemoMode.isOn, let w = window, let cfg = d.string(forKey: "selfTestSSHFile"), let alias = d.string(forKey: "selfTestHost"),
+              let t = try? SSHTarget(alias, options: ["-F", cfg]) else { log("missing arguments"); NSApp.terminate(nil); return }
+        let idle = max(10, d.integer(forKey: "selfTestIdle"))
+        w.level = .floating
+        w.orderFrontRegardless()
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        let c = centerForTests, f = filesForTests
+        f.setFollowForTests(true)
+        let tab = c.openTab(t)
+        _ = await wait(30) { AppContext.shared.registry.connection(for: t).state == .ready }
+        _ = await wait(10) { f.currentDirForTests != nil }
+        try? await Task.sleep(for: .seconds(4))
+        let p0 = SessionViewController.remoteProbesForTests, l0 = loadQueriesForTests
+        try? await Task.sleep(for: .seconds(Double(idle)))
+        let probes = SessionViewController.remoteProbesForTests - p0, loads = loadQueriesForTests - l0
+        log("idle \(idle) s: \(probes) probes, \(loads) separate load queries; per hour ≈ \((probes + loads) * 3600 / idle) ssh processes; load shown “\(c.statusForTests.loadTextForTests)”")
+        // A command: the panel follows shortly after Return, not at the next idle tick.
+        let before = f.currentDirForTests ?? "-"
+        let typed = ContinuousClock.now
+        _ = tab.typeInTerminal("cd /tmp", pressReturn: true, focus: true)
+        let followed = await wait(5) { f.currentDirForTests == "/tmp" }
+        let ms = (ContinuousClock.now - typed).components
+        log("cd /tmp from \(before): followed=\(followed) after \(ms.seconds * 1000 + ms.attoseconds / 1_000_000_000_000_000) ms")
+        _ = tab.typeInTerminal("cd", pressReturn: true, focus: true)
+        _ = await wait(5) { f.currentDirForTests != "/tmp" }
+        let p1 = SessionViewController.remoteProbesForTests
+        try? await Task.sleep(for: .seconds(9))
+        log("the 9 s after a command: \(SessionViewController.remoteProbesForTests - p1) probes (busy: one a second)")
+        c.closeTab(tab.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(600))
+        NSApp.terminate(nil)
+    }
 }
 #endif
