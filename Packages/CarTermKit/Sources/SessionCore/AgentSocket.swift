@@ -31,6 +31,51 @@ public enum AgentSocket {
         return a
     }
 
+    /// One request to carTerm that can be called off from another thread (§14.5a): closing
+    /// the connection is how carTerm learns the program no longer waits for the answer.
+    public final class Call: @unchecked Sendable {
+        private let lock = NSLock()
+        private var fd: Int32 = -1
+        private var cancelled = false
+        public init() {}
+
+        public var isCancelled: Bool { lock.withLock { cancelled } }
+
+        /// Connect, write `line` + "\n", read one line back (blocking).
+        public func exchange(path: String, line: String, timeout: TimeInterval) throws -> String {
+            let s = socket(AF_UNIX, SOCK_STREAM, 0)
+            guard s >= 0 else { throw Failure.io("socket() failed") }
+            let go = lock.withLock { () -> Bool in
+                if cancelled { return false }
+                fd = s
+                return true
+            }
+            defer { lock.withLock { fd = -1 }; close(s) }
+            guard go else { throw Failure.io("cancelled") }
+            var addr = try address(path)
+            let r = withUnsafePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            }
+            guard r == 0 else { throw Failure.connect(errno) }
+            var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
+            setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            var nosig: Int32 = 1
+            setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
+            try writeAll(s, Data((line + "\n").utf8))
+            guard let reply = try readLine(s, limit: 64 << 20) else { throw Failure.io(isCancelled ? "cancelled" : "no reply") }
+            return reply
+        }
+
+        /// Ends the exchange: a blocked read returns, carTerm sees the connection close.
+        public func cancel() {
+            lock.withLock {
+                cancelled = true
+                // Only while the exchange holds the descriptor: never one reused since.
+                if fd >= 0 { shutdown(fd, SHUT_RDWR) }
+            }
+        }
+    }
+
     /// Blocking: connect, write `line` + "\n", read one line back.
     public static func send(path: String, line: String, timeout: TimeInterval) throws -> String {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -151,10 +196,35 @@ public final class AgentSocketServer: @unchecked Sendable {
         }
         guard let tool = req["tool"]?.string else { Self.reply(c, .error("missing tool")); return }
         let args = req["args"] ?? [:]
+        // The answer comes back to this thread, which also watches the connection: closed by
+        // the program before then means it no longer wants the answer — the work is cancelled
+        // (a command on a host stopped, §14.5a).
+        let box = ReplyBox()
+        let work = Task.detached { await handler(tool, args) }
         Task.detached {
-            let r = await handler(tool, args)
-            Self.reply(c, r)
+            box.set(await work.value)
         }
+        while !box.wait(0.2) {
+            var p = pollfd(fd: c, events: Int16(POLLIN), revents: 0)
+            guard poll(&p, 1, 0) > 0 else { continue }
+            var b: UInt8 = 0
+            if recv(c, &b, 1, MSG_PEEK | MSG_DONTWAIT) <= 0 {
+                work.cancel()
+                close(c)
+                return
+            }
+        }
+        Self.reply(c, box.value ?? .error("no answer"))
+    }
+
+    /// The handler's answer, handed from its task to the request's thread.
+    final class ReplyBox: @unchecked Sendable {
+        private let done = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var reply: AgentWire.Reply?
+        func set(_ r: AgentWire.Reply) { lock.withLock { reply = r }; done.signal() }
+        func wait(_ seconds: Double) -> Bool { done.wait(timeout: .now() + seconds) == .success }
+        var value: AgentWire.Reply? { lock.withLock { reply } }
     }
 
     private static func reply(_ c: Int32, _ r: AgentWire.Reply) {

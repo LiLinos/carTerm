@@ -106,3 +106,57 @@ import Testing
         #expect(!AddressChooser.worthNextAddress("Host key verification failed."))
     }
 }
+
+/// run_command's remote command (technical-design.md §14.5a).
+@Suite struct AgentCommandTests {
+    func run(_ remote: String, home: URL, shell: String = "/bin/sh") throws -> String {
+        // As sshd does: the user's login shell gets the command line with -c; its input stays
+        // open (closed once it is done) as carTerm keeps it.
+        let input = Pipe()
+        defer { try? input.fileHandleForWriting.close() }
+        let p = Process()
+        p.standardInput = input
+        p.executableURL = URL(fileURLWithPath: shell)
+        p.arguments = ["-c", remote]
+        p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "SHELL": shell]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        let d = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    @Test func aLoginShellsProfileApplies() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-login-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("my dir"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        // What a login shell reads (bash reads ~/.bash_profile first when there is one).
+        for f in [".profile", ".bash_profile"] {
+            try "export PATH=\"$PATH:/opt/carterm-marker\"\n".write(to: home.appendingPathComponent(f), atomically: true, encoding: .utf8)
+        }
+        // As carTerm runs it: the input a pipe held open until the command is done.
+        let out = try run(AgentFiles.remoteCommand(#"echo "$PATH"; pwd; echo "it's"; printf '%s\n' "$0""#, cwd: "~/my dir"), home: home)
+        #expect(out.contains("/opt/carterm-marker"))
+        #expect(out.contains("/my dir\n") && out.contains("it's\n") && out.contains("bash"))
+        // An absolute directory, quoted.
+        #expect(AgentFiles.remoteCommand("ls", cwd: "/srv/it's").hasSuffix(#" sh 'cd -- '\''/srv/it'\''\'\'''\''s'\'' && ls'"#))
+        #expect(AgentFiles.remoteCommand("ls", cwd: nil).hasSuffix(" sh 'ls'"))
+    }
+
+    @Test func closingItsInputStopsTheCommand() async throws {
+        let home = FileManager.default.temporaryDirectory
+        // A long command, its input closed after a moment: stopped then, not at its end.
+        let started = Date()
+        let r = await TimedProcess.run("/bin/sh", ["-c", AgentFiles.remoteCommand("sleep 20; echo late", cwd: nil)], timeout: 1,
+                                       environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"], holdInput: true)
+        #expect(Date().timeIntervalSince(started) < 4, "\(Date().timeIntervalSince(started))")
+        #expect(!r.stdout.contains("late"), "\(r.stdout)")
+        #expect(r.timedOut, "status \(r.status) out \(r.stdout) err \(r.stderr)")
+        // A short one keeps its output, error output and status.
+        let ok = await TimedProcess.run("/bin/sh", ["-c", AgentFiles.remoteCommand("echo out; echo err >&2; exit 7", cwd: nil)], timeout: 10,
+                                        environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"], holdInput: true)
+        #expect(ok.status == 7 && ok.stdout == "out\n" && ok.stderr.contains("err") && !ok.timedOut)
+    }
+}

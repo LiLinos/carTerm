@@ -21,15 +21,69 @@ public enum TimedProcess {
     /// running tests in parallel) a deadline on the shared global queue never fired.
     static let deadlines = DispatchQueue(label: "dev.carterm.TimedProcess.deadlines")
 
+    /// The running process's pid for a cancellation that comes from another thread.
+    final class Running: @unchecked Sendable {
+        private let lock = NSLock()
+        private var pid: pid_t = 0
+        private var cancelled = false
+        /// The program's input when it is a pipe kept open (`holdInput`).
+        var input: FileHandle?
+        var inputPipe: Pipe?
+        /// Records the pid; true when it was cancelled before it got one (stop it now).
+        func started(_ p: pid_t) -> Bool { lock.withLock { pid = p; return cancelled } }
+        func finished() { lock.withLock { pid = 0; try? input?.close(); input = nil } }
+        func cancel() {
+            let p = lock.withLock { () -> pid_t in cancelled = true; return pid }
+            if p > 0 { stop() }
+        }
+
+        /// With a held input the program is asked to end by closing it (its remote side stops
+        /// the command, §14.5a); SIGTERM follows if it has not after 3 s. Without, SIGTERM.
+        func stop() {
+            let (p, held) = lock.withLock { () -> (pid_t, Bool) in
+                let held = input != nil
+                try? input?.close()
+                input = nil
+                return (pid, held)
+            }
+            guard p > 0 else { return }
+            guard held else { kill(p, SIGTERM); return }
+            deadlines.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, self.lock.withLock({ self.pid == p }) else { return }
+                kill(p, SIGTERM)
+            }
+        }
+    }
+
+    /// Runs the program to its end or `timeout`; cancelling the calling task stops it too
+    /// (SIGTERM, as a timeout does).
+    /// `holdInput`: the program's input is a pipe held open until it ends; a cancel or the
+    /// timeout closes it first (see `Running.stop`). Otherwise /dev/null.
     public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                           environment: [String: String]? = nil, currentDirectory: String? = nil) async -> Result {
+                           environment: [String: String]? = nil, currentDirectory: String? = nil,
+                           holdInput: Bool = false) async -> Result {
+        let running = Running()
+        if holdInput {
+            let pipe = Pipe()
+            running.input = pipe.fileHandleForWriting
+            running.inputPipe = pipe
+        }
+        return await withTaskCancellationHandler {
+            await run(executable, arguments, timeout: timeout, environment: environment, currentDirectory: currentDirectory, running: running)
+        } onCancel: {
+            running.cancel()
+        }
+    }
+
+    private static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
+                            environment: [String: String]?, currentDirectory: String?, running: Running) async -> Result {
         await withCheckedContinuation { cont in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: executable)
             p.arguments = arguments
             if let environment { p.environment = environment }
             if let currentDirectory { p.currentDirectoryURL = URL(fileURLWithPath: currentDirectory) }
-            p.standardInput = FileHandle.nullDevice
+            p.standardInput = running.inputPipe ?? FileHandle.nullDevice
             let out = Pipe(), err = Pipe()
             p.standardOutput = out
             p.standardError = err
@@ -38,6 +92,7 @@ public enum TimedProcess {
             err.fileHandleForReading.readabilityHandler = { h in eb.append(h.availableData) }
             let timedOut = Buffer(), finished = Buffer()
             p.terminationHandler = { proc in
+                running.finished()
                 finished.append(Data("1".utf8))
                 out.fileHandleForReading.readabilityHandler = nil
                 err.fileHandleForReading.readabilityHandler = nil
@@ -51,11 +106,14 @@ public enum TimedProcess {
                 return
             }
             let pid = p.processIdentifier
+            // Only the program holds the read end now.
+            try? running.inputPipe?.fileHandleForReading.close()
+            if running.started(pid) { running.stop() }
             deadlines.asyncAfter(deadline: .now() + timeout) {
-                // Our own flag rather than `isRunning`; SIGTERM to the pid as `terminate()` does.
+                // Our own flag rather than `isRunning`.
                 guard finished.string.isEmpty else { return }
                 timedOut.append(Data("1".utf8))
-                kill(pid, SIGTERM)
+                running.stop()
             }
         }
     }

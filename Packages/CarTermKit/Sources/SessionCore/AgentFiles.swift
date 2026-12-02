@@ -1,4 +1,5 @@
 import Foundation
+import SSHControl
 
 /// Text handling for the remote file tools (technical-design.md §14.2).
 public enum AgentFiles {
@@ -45,6 +46,28 @@ public enum AgentFiles {
         if data.prefix(8192).contains(0) { return nil }
         return String(data: data, encoding: .utf8)
     }
+
+    /// `run_command`'s remote command (§14.5a): in `cwd` when given, through a login bash (sh
+    /// without bash) so ~/.profile and /etc/profile set PATH as in the user's terminal; the
+    /// outer `/bin/sh -c` makes any login shell (fish, csh) run it with sh's syntax.
+    public static func remoteCommand(_ command: String, cwd: String?) -> String {
+        var inner = command
+        if let cwd, !cwd.isEmpty {
+            let dir = cwd == "~" ? "~" : cwd.hasPrefix("~/") ? "~/" + SSHCommandLine.shellQuote(String(cwd.dropFirst(2))) : SSHCommandLine.shellQuote(cwd)
+            inner = "cd -- \(dir) && \(command)"
+        }
+        return "exec /bin/sh -c " + SSHCommandLine.shellQuote(loginScript) + " sh " + SSHCommandLine.shellQuote(inner)
+    }
+
+    /// Runs `$1` in a login bash (or sh), in a process group of its own where `setsid` exists,
+    /// its input /dev/null; meanwhile reads this script's own input — the pipe carTerm holds —
+    /// and stops the group when that ends: closing it is how a cancelled or timed-out command
+    /// is stopped on the host. Killing the local ssh does not do that: with a ControlMaster the
+    /// master holds the session's descriptors and the command runs on (seen on the test server).
+    /// Without setsid (macOS) the shell is stopped, then the children it had (stopping them
+    /// first would let it run its next command).
+    /// fd 3 because a background list's input is /dev/null in a non-interactive shell.
+    static let loginScript = #"exec 3<&0; if command -v bash >/dev/null 2>&1; then b=bash; else b=sh; fi; if command -v setsid >/dev/null 2>&1; then setsid "$b" -l -c "$1" </dev/null 3<&- & else "$b" -l -c "$1" </dev/null 3<&- & fi; p=$!; { cat <&3 >/dev/null 2>&1; kill -TERM -"$p" 2>/dev/null || { c=$(pgrep -P "$p" 2>/dev/null); kill -TERM "$p" 2>/dev/null; [ -n "$c" ] && kill -TERM $c 2>/dev/null; }; } & w=$!; exec 3<&-; wait "$p"; s=$?; kill "$w" 2>/dev/null; exit $s"#
 
     /// At most `limit` bytes: the head and the tail, with the middle elided.
     public static func capped(_ s: String, limit: Int = 64 * 1024) -> String {

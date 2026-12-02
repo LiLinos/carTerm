@@ -41,8 +41,12 @@ public enum ChildEnvironment {
     /// Variables to remove from the app's own environment at startup: libghostty passes the
     /// process environment to children and ssh forwards `LC_*` (SendEnv), which the server
     /// does not override (S1/M1 findings: `LC_TERMINAL=iTerm2`, `LC_CTYPE=UTF-8`).
+    /// Also the agent variables (§14.1) of a carTerm whose terminal started this one: its
+    /// socket and token are that carTerm's, and this one's own tabs must not hand them on
+    /// (a self-test once reached the author's running carTerm this way). `--mcp` keeps them:
+    /// it exits before the app scrubs anything.
     public static func variablesToRemove(from env: [String: String]) -> [String] {
-        env.keys.filter { $0.hasPrefix("LC_") }.sorted()
+        env.keys.filter { $0.hasPrefix("LC_") || ["CARTERM_AGENT_SOCKET", "CARTERM_AGENT_TOKEN", "CARTERM_TAB_ID"].contains($0) }.sorted()
     }
 
     public static func scrubProcessEnvironment() {

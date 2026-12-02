@@ -10,14 +10,14 @@ public enum AgentTools {
     static func int(_ d: String) -> JSONValue { ["type": "integer", "description": .string(d)] }
     static func bool(_ d: String) -> JSONValue { ["type": "boolean", "description": .string(d)] }
 
-    static let hostArg = str("Host alias from list_hosts (as in ~/.ssh/config).")
+    static let hostArg = str("Host name as list_hosts gives it (an ~/.ssh/config alias, or a connection made in carTerm).")
     static let pathArg = str("Absolute path on the host; ~/ means the remote home directory.")
 
     public static let catalog: [JSONValue] = [
         tool("list_hosts", "List SSH hosts known to carTerm: alias, user@host, whether carTerm is connected, and a production flag (hosts the user tagged red; writes there need the user's approval).",
              schema([:], required: [])),
-        tool("run_command", "Run a non-interactive shell command on a remote host over carTerm's existing SSH connection (no new login). stdin is empty; use open_terminal for anything interactive. Returns exit code, stdout and stderr (each capped at 64 KB; the middle is elided). If the host is not connected yet, carTerm opens a tab for it and waits for the user to log in.",
-             schema(["host": hostArg, "command": str("Shell command line, run by the user's login shell."),
+        tool("run_command", "Run a non-interactive shell command on a remote host over carTerm's existing SSH connection (no new login). stdin is empty; use open_terminal for anything interactive. Returns exit code, stdout and stderr (each capped at 64 KB; the middle is elided). If the host is not connected yet, carTerm opens a tab for it and waits for the user to log in. Calls run at the same time and can be cancelled; a cancelled or timed-out command is stopped on the host.",
+             schema(["host": hostArg, "command": str("Shell command line, run by bash (sh where there is no bash) as a login shell: PATH and the like from /etc/profile and ~/.profile, as in the user's terminal. Not an interactive shell: what ~/.bashrc sets only for interactive shells (often conda or nvm) is not there; source it yourself if needed."),
                      "cwd": str("Working directory (absolute or ~/...). Defaults to the remote home."),
                      "timeout_seconds": int("Default 120, at most 600.")], required: ["host", "command"])),
         tool("read_file", "Read a UTF-8 text file on a remote host (up to 4 MB). Returns numbered lines. Read a file before editing or overwriting it.",
@@ -135,27 +135,91 @@ public final class MCPServer {
 /// through the socket named in the environment of a carTerm local terminal (§14.1).
 public enum MCPStdio {
     public static func run(version: String, environment: [String: String] = ProcessInfo.processInfo.environment) {
-        let inside = environment[AgentWire.socketVariable] != nil && environment[AgentWire.tokenVariable] != nil
-        let server = MCPServer(version: version, instructions: inside ? AgentTools.instructions : AgentTools.outsideInstructions) { tool, args in
-            forward(tool, args, environment: environment)
+        let out = Output()
+        let loop = Loop(version: version, environment: environment) { out.write($0) }
+        while let line = readLine(strippingNewline: true) { loop.feed(line) }
+    }
+
+    /// What `run` does with each line read, apart from reading it (tests feed it directly).
+    public final class Loop: @unchecked Sendable {
+        let server: MCPServer
+        let calls = InFlight()
+        let write: @Sendable (String) -> Void
+
+        public init(version: String, environment: [String: String], write: @escaping @Sendable (String) -> Void) {
+            let inside = environment[AgentWire.socketVariable] != nil && environment[AgentWire.tokenVariable] != nil
+            let calls = self.calls
+            server = MCPServer(version: version, instructions: inside ? AgentTools.instructions : AgentTools.outsideInstructions) { tool, args in
+                MCPStdio.forward(tool, args, environment: environment, call: calls.current)
+            }
+            self.write = write
         }
-        while let line = readLine(strippingNewline: true) {
-            guard !line.isEmpty, let out = server.handle(line) else { continue }
-            FileHandle.standardOutput.write(Data((out + "\n").utf8))
+
+        public func feed(_ line: String) {
+            guard !line.isEmpty else { return }
+            let msg = JSONValue.parse(line)
+            switch msg?["method"]?.string {
+            case "notifications/cancelled":
+                // The program gave up on a call: its exchange with carTerm is closed, carTerm
+                // stops the work, and no answer is sent (§14.5a).
+                if let id = msg?["params"]?["requestId"] { calls.cancel(id.line) }
+            case "tools/call":
+                // Each on its own thread: a long command does not hold up the next call.
+                guard let id = msg?["id"] else { if let o = server.handle(line) { write(o) }; return }
+                let key = id.line
+                let call = calls.begin(key)
+                let (server, calls, write) = (self.server, self.calls, self.write)
+                let t = Thread {
+                    calls.bind(call)
+                    let reply = server.handle(line)
+                    if calls.finish(key), let reply { write(reply) }
+                }
+                t.name = "carterm mcp call"
+                t.start()
+            default:
+                if let o = server.handle(line) { write(o) }
+            }
         }
     }
 
-    static func forward(_ tool: String, _ args: JSONValue, environment: [String: String]) -> AgentWire.Reply {
+    /// Lines to stdout, one whole line at a time from any thread.
+    final class Output: @unchecked Sendable {
+        private let lock = NSLock()
+        func write(_ line: String) { lock.withLock { FileHandle.standardOutput.write(Data((line + "\n").utf8)) } }
+    }
+
+    /// The calls under way, by request id; each thread knows its own.
+    final class InFlight: @unchecked Sendable {
+        private let lock = NSLock()
+        private var calls: [String: AgentSocket.Call] = [:]
+        private static let key = "carterm.mcp.call"
+
+        func begin(_ id: String) -> AgentSocket.Call {
+            let c = AgentSocket.Call()
+            lock.withLock { calls[id] = c }
+            return c
+        }
+        func bind(_ c: AgentSocket.Call) { Thread.current.threadDictionary[Self.key] = c }
+        var current: AgentSocket.Call? { Thread.current.threadDictionary[Self.key] as? AgentSocket.Call }
+        func cancel(_ id: String) { lock.withLock { calls[id] }?.cancel() }
+        /// Done: whether the answer is still wanted.
+        func finish(_ id: String) -> Bool {
+            lock.withLock { calls.removeValue(forKey: id) }.map { !$0.isCancelled } ?? false
+        }
+    }
+
+    static func forward(_ tool: String, _ args: JSONValue, environment: [String: String], call: AgentSocket.Call? = nil) -> AgentWire.Reply {
         if tool == "where_am_i" { return whereAmI(environment: environment) }
         guard let path = environment[AgentWire.socketVariable], let token = environment[AgentWire.tokenVariable] else {
             return .error("carTerm's tools work only for programs started in a carTerm local terminal tab "
                 + "(\(AgentWire.socketVariable) is not set). Start the agent from a local tab in carTerm.")
         }
         do {
-            let reply = try AgentSocket.send(path: path, line: AgentWire.request(token: token, tool: tool, args: args).line,
-                                             timeout: 900)
+            let line = AgentWire.request(token: token, tool: tool, args: args).line
+            let reply = try (call ?? AgentSocket.Call()).exchange(path: path, line: line, timeout: 900)
             return JSONValue.parse(reply).flatMap(AgentWire.Reply.init) ?? .error("carTerm sent an unreadable reply")
         } catch {
+            if call?.isCancelled == true { return .error("cancelled") }
             return .error("Cannot reach carTerm (\(error)). Is it still running?")
         }
     }

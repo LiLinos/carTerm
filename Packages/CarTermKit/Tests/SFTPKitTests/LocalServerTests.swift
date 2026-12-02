@@ -107,3 +107,34 @@ import Testing
         await #expect(throws: SFTPError.self) { try await c.realpath(".") }
     }
 }
+
+/// Replacing a file the directory does not let us replace (technical-design.md §14.5a).
+@Suite struct WriteInPlaceTests {
+    @Test func aWritableFileInAReadOnlyDirectoryIsWrittenInPlace() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctwip-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("conf.txt")
+        try "old\n".write(to: file, atomically: true, encoding: .utf8)
+        // A hard link: replacing by rename would leave it pointing at the old content.
+        let link = dir.appendingPathComponent("link.txt")
+        try FileManager.default.linkItem(at: file, to: link)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: file.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let before = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? Int
+        let c = try await SFTPClient.connect(ProcessTransport.localServer())
+        defer { c.close() }
+        // No temp file can be made next to it: the file itself is written.
+        try await c.writeFileAtomically(file.path, data: Data("new content\n".utf8))
+        #expect(try String(contentsOf: file, encoding: .utf8) == "new content\n")
+        #expect(try String(contentsOf: link, encoding: .utf8) == "new content\n")
+        let after = try FileManager.default.attributesOfItem(atPath: file.path)
+        #expect(after[.systemFileNumber] as? Int == before && (after[.posixPermissions] as? Int) == 0o640)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["conf.txt", "link.txt"])
+        // A new file in that directory still fails, as it must.
+        await #expect(throws: (any Error).self) { try await c.writeFileAtomically(dir.appendingPathComponent("new.txt").path, data: Data("x".utf8)) }
+    }
+}

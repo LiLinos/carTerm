@@ -222,16 +222,19 @@ final class AgentService {
             return .error("The user declined to run this command on \(t.value).")
         }
         try await ensureConnected(t)
-        var remote = command
-        if let cwd {
-            let dir = cwd == "~" ? "~" : cwd.hasPrefix("~/") ? "~/" + SSHCommandLine.shellQuote(String(cwd.dropFirst(2))) : SSHCommandLine.shellQuote(cwd)
-            remote = "cd -- \(dir) && \(command)"
-        }
+        // A login bash, as in the user's terminal, whatever their login shell (§14.5a).
+        let remote = AgentFiles.remoteCommand(command, cwd: cwd)
         let id = BackgroundCommands.shared.begin(host: t.value, kind: .command, text: command, cwd: cwd)
         let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: remote)
         let started = Date()
-        let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: timeout)
+        // The input held open: closing it is what stops the command on the host (§14.5a).
+        let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: timeout, holdInput: true)
         let secs = Date().timeIntervalSince(started)
+        // The program called it off (§14.5a): stopped on the host, and nobody waits for this.
+        if Task.isCancelled {
+            BackgroundCommands.shared.finish(id, status: r.status, cancelled: true, detail: AgentFiles.capped(r.stdout + r.stderr, limit: 16_384))
+            return .error("cancelled")
+        }
         var text = r.timedOut ? "Timed out after \(Int(timeout)) s (stopped).\n" : "exit code: \(r.status) (took \(String(format: "%.1f", secs)) s)\n"
         if !r.stdout.isEmpty { text += "--- stdout ---\n" + AgentFiles.capped(r.stdout) + (r.stdout.hasSuffix("\n") ? "" : "\n") }
         if !r.stderr.isEmpty { text += "--- stderr ---\n" + AgentFiles.capped(r.stderr) }

@@ -34,11 +34,13 @@ final class BackgroundCommands {
         /// nil while running; 0 = success.
         var status: Int32?
         var timedOut = false
+        /// Called off by the program that asked for it (§14.5a).
+        var cancelled = false
         /// Output (commands) or the changed lines (edits), capped.
         var detail = ""
 
         var running: Bool { finished == nil }
-        var failed: Bool { (status ?? 0) != 0 || timedOut }
+        var failed: Bool { !cancelled && ((status ?? 0) != 0 || timedOut) }
         var seconds: Double { (finished ?? Date()).timeIntervalSince(started) }
     }
 
@@ -54,11 +56,12 @@ final class BackgroundCommands {
         return e.id
     }
 
-    func finish(_ id: UUID, status: Int32, timedOut: Bool = false, detail: String) {
+    func finish(_ id: UUID, status: Int32, timedOut: Bool = false, cancelled: Bool = false, detail: String) {
         guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[i].finished = Date()
         entries[i].status = status
         entries[i].timedOut = timedOut
+        entries[i].cancelled = cancelled
         entries[i].detail = String(detail.prefix(16_384))
         appLog.info("background done on \(self.entries[i].host, privacy: .public): status \(status)\(timedOut ? " (timed out)" : "")")
         notify()
@@ -173,6 +176,7 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
             f.toolTip = e.text
         default:
             if e.running { f.stringValue = L("执行中 · \(BackgroundCommands.duration(e.seconds))") }
+            else if e.cancelled { f.stringValue = L("已取消 · \(BackgroundCommands.duration(e.seconds))"); f.textColor = .secondaryLabelColor }
             else if e.timedOut { f.stringValue = L("超时"); f.textColor = .systemRed }
             else if e.failed { f.stringValue = L("退出 \(e.status ?? -1) · \(BackgroundCommands.duration(e.seconds))"); f.textColor = .systemRed }
             else { f.stringValue = L("完成 · \(BackgroundCommands.duration(e.seconds))"); f.textColor = .secondaryLabelColor }

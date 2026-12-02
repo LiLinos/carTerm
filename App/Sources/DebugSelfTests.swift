@@ -5383,5 +5383,114 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(400))
         NSApp.terminate(nil)
     }
+
+    /// `-selfTest mcpFixes -selfTestAgentSSHFile <ssh config>` (§14.5a): `CarTerm --mcp` started
+    /// from here with a local tab's environment, driven over stdio against the test server:
+    /// login PATH, calls side by side, a call cancelled, a file of another user edited.
+    func selfTestMCPFixes() async {
+        func log(_ s: String) { appLog.info("SELFTEST mcpFixes: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window, let exe = Bundle.main.executablePath else { NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        final class Replies: @unchecked Sendable {
+            let lock = NSLock(); var got: [Int: (Date, String)] = [:]
+            func add(_ line: String) {
+                guard let v = JSONValue.parse(line), let id = v["id"]?.int else { return }
+                let text = v["result"]?["content"].flatMap { if case .array(let a) = $0 { return a.first?["text"]?.string } else { return nil } } ?? v.line
+                lock.withLock { got[id] = (Date(), text) }
+            }
+            func reply(_ id: Int) -> (Date, String)? { lock.withLock { got[id] } }
+        }
+        let replies = Replies()
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = ["--mcp"]
+        // This app's own socket, never one inherited from a carTerm that launched it. Demo
+        // mode keeps the agent socket off; this test turns it on for its run.
+        var prefs = AppContext.shared.settings.preferences
+        prefs.agentEnabled = true
+        AppContext.shared.updatePreferences(prefs)
+        AgentService.shared.start()
+        let own = AgentService.shared.environment(tab: "selftest")
+        guard let sock = own[AgentWire.socketVariable], sock.contains("agent-\(getpid())") else {
+            log("no agent socket of this app (\(own)); stopping"); NSApp.terminate(nil); return
+        }
+        var env = ProcessInfo.processInfo.environment
+        for k in [AgentWire.socketVariable, AgentWire.tokenVariable, AgentWire.tabVariable] { env[k] = nil }
+        for (k, v) in own { env[k] = v }
+        p.environment = env
+        let input = Pipe(), output = Pipe()
+        p.standardInput = input
+        p.standardOutput = output
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        let reader = Thread {
+            let h = output.fileHandleForReading
+            var buf = Data()
+            while true {
+                let d = h.availableData
+                if d.isEmpty { break }
+                buf.append(d)
+                while let nl = buf.firstIndex(of: 10) {
+                    replies.add(String(decoding: buf[buf.startIndex..<nl], as: UTF8.self))
+                    buf = Data(buf[buf.index(after: nl)...])
+                }
+            }
+        }
+        reader.start()
+        func send(_ obj: JSONValue) { input.fileHandleForWriting.write(Data((obj.line + "\n").utf8)) }
+        func call(_ id: Int, _ tool: String, _ args: [String: JSONValue]) {
+            send(["jsonrpc": "2.0", "id": .number(Double(id)), "method": "tools/call",
+                  "params": ["name": .string(tool), "arguments": .object(args)]])
+        }
+        func wait(_ id: Int, _ seconds: Double) async -> (Date, String)? {
+            for _ in 0..<Int(seconds * 10) { if let r = replies.reply(id) { return r }; try? await Task.sleep(for: .milliseconds(100)) }
+            return replies.reply(id)
+        }
+        send(["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "selftest", "version": "1"]]])
+        _ = await wait(1, 5)
+        send(["jsonrpc": "2.0", "method": "notifications/initialized"])
+        send(["jsonrpc": "2.0", "id": 2, "method": "tools/list"])
+        let list = await wait(2, 5)?.1 ?? ""
+        log("hosts the tools know: \(AppContext.shared.hostAliases().prefix(6)); key=\(UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") ?? "nil")")
+        log("tools/list: host argument says “list_hosts gives it”=\(list.contains("list_hosts gives it")), run_command mentions login shell=\(list.contains("as a login shell"))")
+        // 1. A login shell, whatever the user's (demo's is fish).
+        for (i, host) in ["sftptest-root", "sftptest-demo"].enumerated() {
+            call(10 + i, "run_command", ["host": .string(host), "command": #"echo "PATH=$PATH"; echo "shell=$0"; [ -n "$BASH_VERSION" ] && echo bash"#])
+            log("\(host): \((await wait(10 + i, 40))?.1.replacingOccurrences(of: "\n", with: " ⏎ ") ?? "no reply")")
+        }
+        // 2. Side by side.
+        let t0 = Date()
+        call(20, "run_command", ["host": "sftptest-root", "command": "date +%s; sleep 3; date +%s"])
+        call(21, "run_command", ["host": "sftptest-root", "command": "date +%s; sleep 3; date +%s"])
+        let a = await wait(20, 15), b = await wait(21, 15)
+        log("two 3 s calls sent together: answered after \(String(format: "%.1f", (a?.0 ?? t0).timeIntervalSince(t0))) s and \(String(format: "%.1f", (b?.0 ?? t0).timeIntervalSince(t0))) s")
+        // 3. Cancelled: no answer, stopped on the host, the next call not held up.
+        call(30, "run_command", ["host": "sftptest-root", "command": "sleep 30; echo late"])
+        try? await Task.sleep(for: .seconds(1.5))
+        send(["jsonrpc": "2.0", "method": "notifications/cancelled", "params": ["requestId": 30, "reason": "selftest"]])
+        let t1 = Date()
+        call(31, "run_command", ["host": "sftptest-root", "command": #"sleep 1; echo "left: $(ps -o args | grep -c '[s]leep 30')""#])
+        let after = await wait(31, 15)
+        log("after cancelling: next call answered in \(String(format: "%.1f", (after?.0 ?? t1).timeIntervalSince(t1))) s: \(after?.1.replacingOccurrences(of: "\n", with: " ⏎ ") ?? "-"); answer for the cancelled one: \(replies.reply(30) == nil ? "none" : "SENT")")
+        let last = BackgroundCommands.shared.entries.first { $0.text.hasPrefix("sleep 30") }
+        log("background list: “sleep 30” cancelled=\(last?.cancelled ?? false), running=\(last?.running ?? true)")
+        // 3b. A timeout stops it on the host as well.
+        call(32, "run_command", ["host": "sftptest-root", "command": "sleep 40; echo late", "timeout_seconds": 2])
+        let to = await wait(32, 15)
+        call(33, "run_command", ["host": "sftptest-root", "command": #"sleep 1; echo "left: $(ps -o args | grep -c '[s]leep 40')""#])
+        log("timeout: \(to?.1.replacingOccurrences(of: "\n", with: " ⏎ ").prefix(80) ?? "no reply"); then on the host \((await wait(33, 15))?.1.replacingOccurrences(of: "\n", with: " ⏎ ") ?? "-")")
+        // 4. Another user's file, writable through the group, in a directory that is not.
+        call(40, "read_file", ["host": "sftptest-demo", "path": "/srv/site/conf.txt"])
+        _ = await wait(40, 15)
+        call(41, "edit_file", ["host": "sftptest-demo", "path": "/srv/site/conf.txt", "old_string": "listen 80", "new_string": "listen 8080"])
+        log("edit_file: \((await wait(41, 15))?.1 ?? "no reply")")
+        call(42, "run_command", ["host": "sftptest-demo", "command": "stat -c '%U:%G %a %h' /srv/site/conf.txt; cat /srv/site/conf.txt; ls -A /srv/site | tr '\\n' ' '"])
+        log("after the edit: \((await wait(42, 15))?.1.replacingOccurrences(of: "\n", with: " ⏎ ") ?? "no reply")")
+        input.fileHandleForWriting.closeFile()
+        try? await Task.sleep(for: .milliseconds(500))
+        if p.isRunning { p.terminate() }
+        NSApp.terminate(nil)
+    }
 }
 #endif

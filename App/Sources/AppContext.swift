@@ -272,6 +272,9 @@ final class AppContext {
     /// ~/.ssh/config aliases, then connections saved in carTerm (§5.10).
     /// Session-list names: ~/.ssh/config aliases, saved connections, then containers.
     func hostAliases() -> [String] {
+        #if DEBUG
+        if let f = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") { return SSHConfigHostLister().hosts(configPath: f) }
+        #endif
         let config = configAliases()
         return config + settings.savedHosts.map(\.name).filter { !config.contains($0) }
             + containers.map(\.ref.sessionName)
@@ -434,6 +437,10 @@ final class AppContext {
             return (try? ContainerRef(name: String(name.dropFirst(ContainerRef.namePrefix.count)))).map(SSHTarget.init(container:))
         }
         if let h = savedHost(named: name) { return try? h.target(savedHosts: settings.savedHosts) }
+        #if DEBUG
+        // Self-tests driving the MCP tools against a test server's own ssh config.
+        if let f = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") { return try? SSHTarget(name, options: ["-F", f]) }
+        #endif
         return try? SSHTarget(name)
     }
 }
