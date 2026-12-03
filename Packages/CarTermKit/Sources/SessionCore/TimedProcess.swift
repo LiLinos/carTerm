@@ -75,8 +75,8 @@ public enum TimedProcess {
         }
     }
 
-    private static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                            environment: [String: String]?, currentDirectory: String?, running: Running) async -> Result {
+    static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
+                    environment: [String: String]?, currentDirectory: String?, running: Running) async -> Result {
         await withCheckedContinuation { cont in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: executable)
@@ -109,9 +109,12 @@ public enum TimedProcess {
             // Only the program holds the read end now.
             try? running.inputPipe?.fileHandleForReading.close()
             if running.started(pid) { running.stop() }
-            deadlines.asyncAfter(deadline: .now() + timeout) {
+            // Weak: the deadline may be a day off (the local Git panel's commands), and a run
+            // that has ended must not stay in memory until then. While it runs, the process's
+            // termination handler holds these.
+            deadlines.asyncAfter(deadline: .now() + timeout) { [weak finished, weak timedOut, weak running] in
                 // Our own flag rather than `isRunning`.
-                guard finished.string.isEmpty else { return }
+                guard let finished, let timedOut, let running, finished.string.isEmpty else { return }
                 timedOut.append(Data("1".utf8))
                 running.stop()
             }

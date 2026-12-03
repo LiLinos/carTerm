@@ -84,4 +84,21 @@ import Testing
         _ = await early.value
         #expect(Date().timeIntervalSince(t1) < 2)
     }
+
+    /// The deadline outlives a quick command; it must not keep the run's state until then (the
+    /// local Git panel's commands have a day: 161 of them were held in a 16-hour-old app).
+    @Test func aFinishedRunIsNotHeldUntilItsDeadline() async throws {
+        weak var held: TimedProcess.Running?
+        do {
+            let running = TimedProcess.Running()
+            held = running
+            let r = await TimedProcess.run("/bin/echo", ["hi"], timeout: 3600, environment: nil, currentDirectory: nil, running: running)
+            #expect(r.stdout == "hi\n" && r.status == 0 && !r.timedOut)
+        }
+        for _ in 0..<50 where held != nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(held == nil)
+        // A deadline still stops a command that runs past it.
+        let slow = await TimedProcess.run("/bin/sleep", ["30"], timeout: 0.5)
+        #expect(slow.timedOut && slow.status == 15)
+    }
 }
