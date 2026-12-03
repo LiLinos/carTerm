@@ -134,23 +134,44 @@ final class AgentService {
         let watch = conn.observe { _ in moved = true }
         moved = false
         defer { conn.removeObserver(watch) }
-        let tabs = (NSApp.delegate as? AppDelegate)?.allSessions.filter { $0.target == t } ?? []
-        if !tabs.contains(where: { $0.ended == nil }) {
+        let delegate = NSApp.delegate as? AppDelegate
+        let tabs = delegate?.allSessions.filter { $0.target == t } ?? []
+        // The tab the connection is made in stays in the background, so the user keeps what
+        // they are looking at; it comes forward when it waits for them (§14).
+        var tab = tabs.first { $0.ended == nil }
+        if tab == nil {
             if let dropped = tabs.first {
                 // Its tabs are there, their connection dropped (sleep, network): reconnect
-                // one rather than add another (§14).
+                // one rather than add another.
                 dropped.reconnect()
+                tab = dropped
             } else {
                 guard let w = front else { throw ToolError("carTerm has no window open") }
-                w.connect(to: t)
+                tab = w.connectInBackground(to: t)
             }
         }
-        for _ in 0..<900 {
+        /// What ssh said there, for the agent to pass on ("Operation timed out", a refused key).
+        func said() -> String {
+            let lines = tab?.lastScreenLines(6) ?? []
+            return lines.isEmpty ? "" : "\nIts tab in carTerm shows:\n" + lines.joined(separator: "\n")
+        }
+        var shown = false
+        for i in 0..<900 {
             if conn.state == .ready { return }
-            if moved, case .failed(let why) = conn.state { throw ToolError("Connecting to \(t.value) failed: \(why)") }
+            if moved, case .failed(let why) = conn.state {
+                // ssh's last words reach the screen just after it ends; and through a jump host
+                // the tab may go on to the host's next address (§5.12).
+                try await Task.sleep(for: .seconds(1))
+                if case .failed = conn.state { throw ToolError("Connecting to \(t.value) failed: \(why)" + said()) }
+                continue
+            }
+            if !shown, i % 5 == 4, let tab, let last = tab.lastScreenLines(1).last, AgentFiles.waitsForInput(last) {
+                shown = true
+                delegate?.windowControllers.first { $0.sessionControllers.contains { $0 === tab } }?.select(tab)
+            }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw ToolError("Not connected to \(t.value) (waited 90 s; the user may need to log in in its tab)")
+        throw ToolError("Not connected to \(t.value) (waited 90 s; the user may need to log in in its tab)" + said())
     }
 
     /// The host's SFTP browser once it is ready.
@@ -357,7 +378,8 @@ final class AgentService {
             return .init(ok: true, text: "Opened a local terminal tab\(command.map { " running \($0)" } ?? "").")
         }
         let t = try target(a)
-        w.openTab(t, command: command.map { $0 + #"; exec "${SHELL:-/bin/sh}" -l"# }, title: title)
+        // Through /bin/sh: the host's login shell may be fish or csh (§5.1).
+        w.openTab(t, command: command.map { SSHCommandLine.shCommand($0 + #"; exec "${SHELL:-/bin/sh}" -l"#) }, title: title)
         return .init(ok: true, text: "Opened a terminal tab on \(t.value)\(command.map { " running \($0)" } ?? "").")
     }
 

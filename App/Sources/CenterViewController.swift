@@ -292,7 +292,7 @@ final class CenterViewController: NSViewController {
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
-                 in group: TabGroup? = nil, atEnd: Bool = false) -> SessionViewController {
+                 in group: TabGroup? = nil, atEnd: Bool = false, select selecting: Bool = true) -> SessionViewController {
         // A host that connects through tmux and is attached already: a new window of that
         // session, not a second client showing the same windows (§15).
         if remoteCommand == nil, editing == nil, startDirectory == nil, let c = tmuxSession(for: target),
@@ -305,7 +305,7 @@ final class CenterViewController: NSViewController {
         let g = group ?? focusedGroup ?? groups[0]
         let i = atEnd ? nil : g.sessions.firstIndex { $0.id == g.activeID }.map { $0 + 1 }
         g.insert(s, at: i)
-        select(s.id)
+        if selecting { select(s.id) } else { refresh() }
         s.start()
         return s
     }

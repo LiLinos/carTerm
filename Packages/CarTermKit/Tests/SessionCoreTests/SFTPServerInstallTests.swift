@@ -239,10 +239,10 @@ import SFTPKit
 
     @Test func theCommandSaysSudo() {
         let c = RemoteEditor.command(for: "/etc/hosts", sudo: true)
-        #expect(c.hasSuffix(" carterm '/etc/hosts' sudo extras 0"))
+        #expect(c.contains("CARTERM_EDIT_2=sudo CARTERM_EDIT_3=extras CARTERM_EDIT_4=0"))
         // Without the conveniences too: sudo still goes through the script.
-        #expect(RemoteEditor.command(for: "/etc/hosts", conveniences: false, sudo: true).hasSuffix("'/etc/hosts' sudo plain 0"))
-        #expect(RemoteEditor.command(for: "/etc/hosts").hasSuffix("'/etc/hosts' rw extras 0"))
+        #expect(RemoteEditor.command(for: "/etc/hosts", conveniences: false, sudo: true).contains("CARTERM_EDIT_2=sudo CARTERM_EDIT_3=plain"))
+        #expect(RemoteEditor.command(for: "/etc/hosts").contains("CARTERM_EDIT_2=rw CARTERM_EDIT_3=extras"))
     }
 }
 

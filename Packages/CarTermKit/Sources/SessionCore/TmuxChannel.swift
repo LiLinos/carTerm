@@ -26,12 +26,16 @@ public enum TmuxLaunch {
         return "\(binary)\(option(socket)) -u -CC new-session -A -s \(SSHCommandLine.shellQuote(session)); \(shellAfter)"
     }
 
-    static let shellAfter = #"exec "${SHELL:-/bin/sh}" -l"#
+    static let loginShell = #"exec "${SHELL:-/bin/sh}" -l"#
+    /// Through /bin/sh: the login shell may be fish or csh, which `${SHELL:-…}` stops (§5.1).
+    static let shellAfter = "exec /bin/sh -c '" + loginShell + "'"
 
-    /// Whether a tab's command goes on to a shell when tmux is done (`command(session:)` does;
-    /// a bare `tmux -CC …` someone set as a host's command does not).
+    /// Whether a tab's command goes on to a shell when tmux is done (`command(session:)` does,
+    /// and did before 0.7.7 without the /bin/sh; a bare `tmux -CC …` someone set as a host's
+    /// command does not).
     public static func returnsToShell(_ command: String?) -> Bool {
-        command?.contains("; " + shellAfter) ?? false
+        guard let command else { return false }
+        return command.contains("; ") && command.contains(loginShell)
     }
 
     /// Whether a tab's command starts tmux in control mode again when it is run again

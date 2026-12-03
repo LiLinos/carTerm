@@ -251,6 +251,6 @@ import Testing
     }
 
     @Test func conveniencesOffIsThePlainCommand() {
-        #expect(RemoteEditor.command(for: "/x", conveniences: false) == "exec " + RemoteEditor.localCommand(for: "/x"))
+        #expect(RemoteEditor.command(for: "/x", conveniences: false).contains("CARTERM_EDIT_2=rw CARTERM_EDIT_3=plain"))
     }
 }

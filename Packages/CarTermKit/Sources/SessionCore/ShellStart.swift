@@ -9,6 +9,7 @@ public enum ShellStart {
     public static func command(in dir: String, container: Bool) -> String {
         let q = SSHCommandLine.shellQuote(dir)
         let cd = "cd -- \(q) || printf '%s\\n' \(SSHCommandLine.shellQuote(L("carTerm: 无法进入 \(dir)"))) >&2; "
-        return cd + (container ? Docker.shellScript : #"exec "${SHELL:-/bin/sh}" -l"#)
+        // Through /bin/sh: the login shell may be fish or csh (§5.1).
+        return container ? cd + Docker.shellScript : SSHCommandLine.shCommand(cd + #"exec "${SHELL:-/bin/sh}" -l"#)
     }
 }

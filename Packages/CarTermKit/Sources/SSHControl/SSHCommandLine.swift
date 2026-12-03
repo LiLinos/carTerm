@@ -144,10 +144,29 @@ public enum SSHCommandLine {
 
     /// The script as a remote command: through `/bin/sh` whatever the login shell is (fish
     /// and csh read the command line too).
-    public static var sftpServerCommand: String { "exec /bin/sh -c " + shellQuote(sftpServerScript()) }
+    public static var sftpServerCommand: String { shCommand(sftpServerScript()) }
 
-    /// A one-line POSIX sh script as a remote command, whatever the login shell (§6.5).
-    public static func shCommand(_ script: String) -> String { "exec /bin/sh -c " + shellQuote(script) }
+    /// A POSIX sh script as a remote command, whatever the login shell (§5.1, §6.5).
+    public static func shCommand(_ script: String) -> String { "exec /bin/sh -c " + portableQuote(script) }
+
+    /// Quoted so that every login shell reads it back the same: sh, bash, zsh, fish and csh.
+    /// sshd hands a remote command to the user's login shell, and inside single quotes fish
+    /// still takes `\\` and `\'` as escapes; so quotes and backslashes go outside them,
+    /// escaped, which all of these read as the plain character (§5.1).
+    public static func portableQuote(_ s: String) -> String {
+        if s.isEmpty { return "''" }
+        var out = "", run = ""
+        for ch in s {
+            if ch == "'" || ch == "\\" {
+                if !run.isEmpty { out += "'" + run + "'"; run = "" }
+                out += "\\" + String(ch)
+            } else {
+                run.append(ch)
+            }
+        }
+        if !run.isEmpty { out += "'" + run + "'" }
+        return out
+    }
 
     /// The transfer connection's ControlPath: same directory, `x-` prefix.
     public static func transferControlPath(from controlPath: String) -> String {

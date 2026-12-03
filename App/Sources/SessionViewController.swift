@@ -682,6 +682,13 @@ final class SessionViewController: NSViewController {
 
     func runBinding(_ action: String) { (tmuxActive ?? self).surface?.runBindingAction(action) }
 
+    /// The last non-empty lines on screen (what ssh said when it could not connect, a prompt).
+    func lastScreenLines(_ n: Int) -> [String] {
+        guard let surface else { return [] }
+        let rows = surface.rowMetrics.rows
+        return Array((0..<rows).map { surface.visibleRow($0) }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(n))
+    }
+
     #if DEBUG
     var scrollTotalForTests: Int { scroll?.total ?? 0 }
     var tmuxPaneSizeForTests: String { (tmuxActive ?? self).tmuxPaneSize.map { "\($0.cols)x\($0.rows)" } ?? "-" }

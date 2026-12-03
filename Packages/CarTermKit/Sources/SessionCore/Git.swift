@@ -522,6 +522,6 @@ public enum Git {
     public static func viewer(_ command: String, hint: String) -> String {
         let script = #"s=$(date +%s); LESS="${LESS-R}" "# + command
             + #"; if [ $(( $(date +%s) - s )) -lt 1 ]; then printf '\n\033[2m%s\033[0m' "# + SSHCommandLine.shellQuote(hint) + "; read -r _; fi"
-        return "/bin/sh -c " + SSHCommandLine.shellQuote(script)
+        return "/bin/sh -c " + SSHCommandLine.portableQuote(script)
     }
 }

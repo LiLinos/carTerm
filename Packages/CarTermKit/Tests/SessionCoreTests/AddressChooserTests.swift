@@ -141,7 +141,7 @@ import Testing
         #expect(out.contains("/opt/carterm-marker"))
         #expect(out.contains("/my dir\n") && out.contains("it's\n") && out.contains("bash"))
         // An absolute directory, quoted.
-        #expect(AgentFiles.remoteCommand("ls", cwd: "/srv/it's").hasSuffix(#" sh 'cd -- '\''/srv/it'\''\'\'''\''s'\'' && ls'"#))
+        #expect(AgentFiles.remoteCommand("ls", cwd: "/srv/it's").hasSuffix(" sh " + SSHCommandLine.portableQuote("cd -- " + SSHCommandLine.shellQuote("/srv/it's") + " && ls")))
         #expect(AgentFiles.remoteCommand("ls", cwd: nil).hasSuffix(" sh 'ls'"))
     }
 
@@ -158,5 +158,51 @@ import Testing
         let ok = await TimedProcess.run("/bin/sh", ["-c", AgentFiles.remoteCommand("echo out; echo err >&2; exit 7", cwd: nil)], timeout: 10,
                                         environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"], holdInput: true)
         #expect(ok.status == 7 && ok.stdout == "out\n" && ok.stderr.contains("err") && !ok.timedOut)
+    }
+}
+
+/// Remote commands go through the user's login shell (§5.1): whichever it is, it must read
+/// carTerm's quoting back unchanged. fish is not on this Mac (checked on the test server).
+@Suite struct PortableQuoteTests {
+    func echo(_ shell: String, _ s: String) throws -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: shell)
+        p.arguments = ["-c", "printf '%s' " + SSHCommandLine.portableQuote(s)]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    }
+
+    @Test func everyShellReadsItBack() throws {
+        let samples = ["plain", "it's", #"a\b"#, #"a\\b"#, #"\'"#, "'", "\\", "''", #"x"y $HOME `id` $(id) *"#,
+                       #"${SHELL:-/bin/sh} -l"#, "tab\tend", "中文 路径", ""]
+        for sh in ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash", "/bin/csh", "/bin/tcsh"] where FileManager.default.isExecutableFile(atPath: sh) {
+            for s in samples { #expect(try echo(sh, s) == s, "\(sh): \(s)") }
+        }
+        for sh in ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash"] {
+            #expect(try echo(sh, "two\nlines\\") == "two\nlines\\", "\(sh)")
+        }
+        #expect(SSHCommandLine.portableQuote("plain words") == "'plain words'")
+    }
+
+    @Test func promptsThatWaitForTheUser() {
+        for l in ["africar@192.168.8.234's password: ", "Enter passphrase for key '/Users/me/.ssh/id_ed25519': ",
+                  "Are you sure you want to continue connecting (yes/no/[fingerprint])? ", "(me@host) Verification code:",
+                  "Passcode or option (1-3): ", "Password:"] {
+            #expect(AgentFiles.waitsForInput(l), "\(l)")
+        }
+        for l in ["ssh: connect to host 192.168.8.234 port 2222: Operation timed out", "Last login: Tue Dec  2 18:23:56 2026 from 100.1.2.3",
+                  "africar@LinosPC:~$", "Permission denied (publickey).", "Warning: Permanently added 'x' (ED25519) to the list of known hosts.",
+                  "Shopping list: ping"] {
+            #expect(!AgentFiles.waitsForInput(l), "\(l)")
+        }
+    }
+
+    @Test func theProbeNeedsNoGNUGrep() {
+        let s = DirectoryProbe.script(marker: "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0")
+        #expect(s.contains(#"grep -lsF -- "$m""#) && !s.contains("-z"))
     }
 }

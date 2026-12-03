@@ -11,13 +11,17 @@ public enum RemoteEditor {
     /// `sudo`: through `sudoedit`, the user's editor on a copy root writes back (§6.4 用 sudo 编辑).
     public static func command(for path: String, conveniences: Bool = true, readOnly: Bool = false, line: Int? = nil,
                                sudo: Bool = false) -> String {
-        guard conveniences || readOnly || sudo else { return "exec " + localCommand(for: path, line: line) }
-        // The login shell (zsh or bash) supplies $VISUAL/$EDITOR; /bin/sh then runs a POSIX
-        // script, so editor commands with arguments split the same everywhere.
-        let inner = "exec /bin/sh -c " + SSHCommandLine.shellQuote(editorScript) + #" carterm "$1" "$2" "$3" "$4""#
-        return #"exec "${SHELL:-/bin/sh}" -lic "# + SSHCommandLine.shellQuote(inner) + " carterm "
-            + SSHCommandLine.shellQuote(path) + (sudo ? " sudo" : readOnly ? " ro" : " rw") + (conveniences ? " extras" : " plain")
-            + " \(max(0, line ?? 0))"
+        // The login shell (interactive, so its rc files run) supplies $VISUAL/$EDITOR; /bin/sh
+        // then runs a POSIX script, so editor commands with arguments split the same
+        // everywhere. The login shell may be fish or csh (§5.1): it gets the arguments as
+        // environment variables (fish has no "$1") and sees only portable quoting.
+        let q = SSHCommandLine.shellQuote
+        let inner = "exec /bin/sh -c " + SSHCommandLine.portableQuote(editorScript)
+            + #" carterm "$CARTERM_EDIT_1" "$CARTERM_EDIT_2" "$CARTERM_EDIT_3" "$CARTERM_EDIT_4""#
+        let outer = "exec env CARTERM_EDIT_1=" + q(path) + " CARTERM_EDIT_2=" + (sudo ? "sudo" : readOnly ? "ro" : "rw")
+            + " CARTERM_EDIT_3=" + (conveniences ? "extras" : "plain") + " CARTERM_EDIT_4=\(max(0, line ?? 0))"
+            + #" "${SHELL:-/bin/sh}" -lic "# + q(inner)
+        return SSHCommandLine.shCommand(outer)
     }
 
     /// Editors known to take `+LINE` before the file.

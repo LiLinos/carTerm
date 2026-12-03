@@ -33,7 +33,7 @@ public enum DirectoryProbe {
         return """
         m='\(SSHCommandLine.sessionMarkerVariable)=\(marker)'
         [ -d /proc/self ] || exit 2
-        pids=$(grep -lzx "$m" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3)
+        pids=$(grep -lsF -- "$m" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3)
         [ -n "$pids" ] || exit 3
         for p in $pids; do
           case "$(cat /proc/$p/comm 2>/dev/null)" in

@@ -108,6 +108,6 @@ public enum TabCommand {
         let script = #"printf '\033[2m$ %s\033[0m\n' "# + q(shown) + "; " + command
             + #"; s=$?; if [ "$s" -eq 0 ]; then printf '\n\033[2m%s\033[0m' "# + q(done)
             + #"; else printf '\n\033[31m%s (%s)\033[0m' "# + q(failed) + #" "$s"; fi; read -r _"#
-        return "/bin/sh -c " + q(script)
+        return "/bin/sh -c " + SSHCommandLine.portableQuote(script)
     }
 }

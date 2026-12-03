@@ -459,6 +459,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func connect(to target: SSHTarget) { center.openTab(target) }
 
+    /// A tab for `target` that does not take the place of the one the user is looking at (an
+    /// agent's connection, §14).
+    func connectInBackground(to target: SSHTarget) -> SessionViewController { center.openTab(target, select: false) }
+
     // MARK: Command palette (§13 命令面板)
 
     @objc func showCommandPalette(_ sender: Any?) { CommandPalette.shared.toggle(in: self) }

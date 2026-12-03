@@ -426,6 +426,8 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 **用户 ssh 配置里会干扰后台命令的几项**（2026-12-01，作者同学的机器上 SFTP 打不开时排查到）：`~/.ssh/config` 里给主机设了 `RemoteCommand`（例如登录即进 tmux）时，命令行上再给命令或 `-s` 子系统，ssh 会直接报 `Cannot execute command-line and remote command.` 并以 255 退出——终端标签照常（它就用这条命令），SFTP、直接运行的 sftp-server、探测、git 等后台命令却全部失败；`RequestTTY yes/force` 会给 SFTP 分配终端，二进制数据被换行转换搅乱；`LocalCommand` 的输出会混进 SFTP 的数据流。配置里的 `RemoteForward` / `LocalForward` 会被每条经 master 的命令再请求一遍（master 上已有，于是每条都报 `remote port forwarding failed`）。所以 SFTP（含独立传输连接）、`exec` 类命令和 rsync 的 ssh 一律加 `-o RemoteCommand=none -o RequestTTY=no -o PermitLocalCommand=no`，`exec` 与 rsync 另加 `-o ClearAllForwardings=yes`（SFTP 原本就有）（命令行选项优先于配置文件）；终端标签在 carTerm 自己给出远程命令时（tmux 接入、编辑器、git 拉取推送、安装 sftp-server 的标签）加 `-o RemoteCommand=none`，没有自己的命令时保留用户的 `RemoteCommand`。**[实测]** 本机用一份只含 `RemoteCommand` 的配置：原命令行报上面那句并退出 255，加了这几项后不再报（继续去连接）。端到端：测试容器、ssh 配置里给主机设 `RemoteCommand exec /bin/sh -l` 与 `RequestTTY yes`——系统自带的 `sftp` 报同一句话连不上；carTerm 的终端照常，文件面板 1.3 秒就绪、经子系统列出家目录。
 
 **终端标签里 carTerm 自己的远程命令**（2026-12-03 修复，作者同意）：sshd 把命令行上的远程命令交给用户的登录 shell 以 `-c` 执行。carTerm 的这些命令都是 sh 语法（“在此处打开新终端”的 `cd … ; exec "${SHELL:-/bin/sh}" -l`、编辑器标签、tmux 结束后接回的 shell、agent 的 `open_terminal` 带命令），登录 shell 是 fish 或 csh 时直接报语法错误，标签打不开。现在终端 ssh 的远程命令一律套一层 `exec /bin/sh -c '<命令>'`（`SSHCommandLine.terminalArguments`，与后台命令 §6.5、§14.5a 相同的做法）。编辑器标签要先进用户的登录交互 shell 拿 `$VISUAL`/`$EDITOR`，再回到 `/bin/sh` 跑编辑脚本；fish 不认 `"$1"`，所以文件路径等四个参数改用环境变量（`env CARTERM_EDIT_1=… "${SHELL}" -lic …`）带过去，登录 shell 里只出现 `"$CARTERM_EDIT_1"` 这样各家 shell 都认的写法。
+- **引号**：fish 在单引号里仍把 `\\` 和 `\'` 当转义（实测：原来的引号下 `a\\b` 读回成 `a\b`，`\'` 直接报引号不配对），所以交给登录 shell 的一层改用各家读法相同的引号（`SSHCommandLine.portableQuote`：单引号和反斜杠放到引号外面转义），后台命令的 `/bin/sh` 包装（§6.5、§14.5a、面板里在标签中执行的命令）也一并换用。用户自己设的“登录后执行”命令不包，仍由登录 shell 按它自己的语法执行。
+- **[实测 2026-12-03]** 本机 sh、bash、zsh、dash、csh、tcsh 读回一致（单元测试）。测试容器的 fish 3.7.1 用户（`LoginShellE2ETests`，设 `CARTERM_E2E_SSH` 时运行）：引号读回一致；“在此处打开新终端”原来报 `${ is not a valid variable in fish`，现在进入目录；编辑器标签（带与不带便利设置）、tmux 结束后接回的 shell、`run_command` 带反斜杠的命令都正常。csh 用户的编辑器标签按 csh 的规则仍不行（脚本有多行；`-l` 不能与 `-c` 同用），未处理、未实测。
 
 **控制命令**：`ssh -o ControlPath=<cm-dir>/%C -O check <alias>`（退出码 0 表示 master 存活）、`-O exit`（关闭连接）。
 
@@ -860,7 +862,7 @@ zsh 版本用 `chpwd` + `precmd` 钩子实现同一逻辑，M3 交付并测试�
   - §5.8 的负载查询并入这一次查询：负载该取时，下一次目录查询的脚本顺带输出负载各项（各自在子 shell 里，互不影响退出码），不再单独起进程。当前标签不做目录查询时（tmux 窗口标签、编辑器标签），负载仍单独查询。
   - 空闲时（不敲命令）每小时约 1,200 次，比原来的约 4,800 次少四分之三。
   - **[实测 2026-12-02]** `-selfTest probeCost`（Alpine 测试容器，文件面板跟随）：空闲 60 秒 20–25 次查询、0 次单独的负载查询（折合每小时 1,200–1,500 个进程，原来按定时器是 4,800），状态栏负载照常显示；`cd /tmp` 回车后 0.4 秒文件面板跟到 `/tmp`；命令后的 9 秒内每秒一次。单元测试：合并脚本在没有 `/proc` 的本机上目录部分退出 2、负载部分退出 3，各自保留；合并输出的拆分；不带负载时脚本与原来相同。
-  - **发现的原有限制**：查询脚本用 `grep -z` 在 `/proc/*/environ` 里找标记，busybox 的 grep 没有 `-z`，所以 Alpine 这类只有 busybox 的系统上目录跟随原本就不工作（测试时在容器里装了 GNU grep）。**2026-12-03 修复**：改用 `grep -lsF`（不按行、按固定字符串找 `LC_CARTERM_SESSION=<UUID>`）。不带 `-z -x` 时是子串匹配，标记值是每个标签各自的 UUID，不会误中；GNU 与 busybox 的 grep 都支持。
+  - **发现的原有限制**：查询脚本用 `grep -z` 在 `/proc/*/environ` 里找标记，busybox 的 grep 没有 `-z`，所以 Alpine 这类只有 busybox 的系统上目录跟随原本就不工作（测试时在容器里装了 GNU grep）。**2026-12-03 修复**：改用 `grep -lsF`（不按行、按固定字符串找 `LC_CARTERM_SESSION=<UUID>`）。不带 `-z -x` 时是子串匹配，标记值是每个标签各自的 UUID，不会误中；GNU 与 busybox 的 grep 都支持。**[实测 2026-12-03]** 测试容器（只有 busybox 的 grep）：查询找到了标签所在的 `/tmp`。
 - 实测（作者服务器，测试用 tmux 会话）：`cd`、tmux 分屏、切换 pane、中文目录，以及不带 tmux 的普通 shell，均在 1 秒内跟随正确。
 
 ### 7.5 跟随策略
@@ -1129,7 +1131,7 @@ agent（本地标签里的 Claude Code 等）
 | 工具 | 作用 |
 |---|---|
 | `list_hosts` | `~/.ssh/config` 中的主机：别名、user@host、是否已连接、颜色标记（红色视为生产机） |
-| `run_command` | 在主机上执行一条非交互命令：`ssh -S <ControlPath> -o ControlMaster=no … 'cd -- <dir> && <命令>'`，stdin 为 /dev/null；超时默认 120 秒、最多 600 秒；返回退出码、stdout、stderr（各最多 64 KB，超出时保留开头和结尾并注明）。主机未连接时，在前台窗口为它打开标签页并等待最多 90 秒（作者可能需要在该标签里输入密码）；这台主机已有标签、但连接都已断开（睡眠、断网后标签留着，显示已结束）时，重连其中一个，不另开标签（2026-12-02；原来会白等 90 秒）。“已连接”是否过时见 §5.3。**2026-12-03 作者**：为 agent 打开或重连的标签放在后台，不切走作者正在看的标签；标签里出现等待输入的提示（密码、口令、验证码、确认主机密钥的 yes/no）时才切到前台。连接失败时，报错里附上标签里 ssh 最后几行输出（如“Operation timed out”“Permission denied”），原来只有“ssh exited with status 255” |
+| `run_command` | 在主机上执行一条非交互命令：`ssh -S <ControlPath> -o ControlMaster=no … 'cd -- <dir> && <命令>'`，stdin 为 /dev/null；超时默认 120 秒、最多 600 秒；返回退出码、stdout、stderr（各最多 64 KB，超出时保留开头和结尾并注明）。主机未连接时，在前台窗口为它打开标签页并等待最多 90 秒（作者可能需要在该标签里输入密码）；这台主机已有标签、但连接都已断开（睡眠、断网后标签留着，显示已结束）时，重连其中一个，不另开标签（2026-12-02；原来会白等 90 秒）。“已连接”是否过时见 §5.3。**2026-12-03 作者**：为 agent 打开或重连的标签放在后台，不切走作者正在看的标签；标签里出现等待输入的提示（密码、口令、验证码、确认主机密钥的 yes/no）时才切到前台。连接失败时，报错里附上标签里 ssh 最后几行输出（如“Operation timed out”“Permission denied”），原来只有“ssh exited with status 255”。**[实测 2026-12-03]** `-selfTest agentConnect`：从没连过、关了标签且 master 过期、标签在但连接断开三种情况都在 0.5 秒左右连上，前台仍是原来的本地标签；端口不通的主机 1.2 秒报错，附 `ssh: connect to host 127.0.0.1 port 2298: Connection refused`；只能密码登录的主机，提示出现后标签切到前台 |
 | `read_file` | 经 SFTP 读文本文件（≤ 4 MB，非 UTF-8 视为二进制拒绝），可按行范围读取；返回带行号的内容 |
 | `edit_file` | 精确替换：`old_string` 必须在文件中唯一出现（或 `replace_all`）；本次运行中 agent 必须先读过该文件，且文件此后未被改动（比较修改时间与大小），否则拒绝并要求重读 |
 | `write_file` | 新建或整体覆盖；覆盖已有文件同样要求先读过且未被改动 |

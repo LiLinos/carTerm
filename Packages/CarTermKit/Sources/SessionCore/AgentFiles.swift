@@ -47,6 +47,16 @@ public enum AgentFiles {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Whether a terminal's last line is a prompt waiting for the user: a password, a
+    /// passphrase, a one-time code, or ssh asking whether to trust a host key (§14: the tab
+    /// an agent's connection is made in then comes forward).
+    public static func waitsForInput(_ line: String) -> Bool {
+        let l = line.trimmingCharacters(in: .whitespaces).lowercased()
+        guard let end = l.last, ":?)]".contains(end) else { return false }
+        return l.range(of: #"\b(password|passphrase|passcode|verification code|one-time|otp|pin|token|yes/no)\b"#,
+                       options: .regularExpression) != nil
+    }
+
     /// `run_command`'s remote command (§14.5a): in `cwd` when given, through a login bash (sh
     /// without bash) so ~/.profile and /etc/profile set PATH as in the user's terminal; the
     /// outer `/bin/sh -c` makes any login shell (fish, csh) run it with sh's syntax.
@@ -56,7 +66,7 @@ public enum AgentFiles {
             let dir = cwd == "~" ? "~" : cwd.hasPrefix("~/") ? "~/" + SSHCommandLine.shellQuote(String(cwd.dropFirst(2))) : SSHCommandLine.shellQuote(cwd)
             inner = "cd -- \(dir) && \(command)"
         }
-        return "exec /bin/sh -c " + SSHCommandLine.shellQuote(loginScript) + " sh " + SSHCommandLine.shellQuote(inner)
+        return "exec /bin/sh -c " + SSHCommandLine.portableQuote(loginScript) + " sh " + SSHCommandLine.portableQuote(inner)
     }
 
     /// Runs `$1` in a login bash (or sh), in a process group of its own where `setsid` exists,
