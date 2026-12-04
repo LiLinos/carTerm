@@ -5715,5 +5715,45 @@ extension MainWindowController {
         await ask("5 asks for a password", host: "sftptest-pw")
         NSApp.terminate(nil)
     }
+
+    /// Light/dark reports (§4.10): a program left mode 2031 on and the shell is back at its
+    /// prompt, then the theme changes; then a program in front asks and subscribes.
+    func selfTestSchemeReports() async {
+        func log(_ s: String) { appLog.info("SELFTEST schemeReports: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        if centerForTests.sessions.isEmpty { centerForTests.openTab(nil) }
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let tab = centerForTests.active, tab.target == nil, let term = tab.surfaceForTests else {
+            log("no local tab"); NSApp.terminate(nil); return
+        }
+        let base = AppContext.shared.terminalConfig(AppContext.shared.settings.preferences)
+        var dark = base, light = base
+        dark.theme = TerminalTheme.resolved("solarized-dark", dark: true)
+        light.theme = TerminalTheme.resolved("solarized-light", dark: false)
+        func screen() -> String { tab.lastScreenLines(12).joined(separator: " ⏎ ") }
+        func count(_ needle: String) -> Int { screen().components(separatedBy: needle).count - 1 }
+        func pause() async { try? await Task.sleep(for: .milliseconds(700)) }
+
+        term.typeText("clear; printf '\\033[?2031h'", pressReturn: true)
+        try? await Task.sleep(for: .seconds(1))
+        TerminalEngine.shared.apply(config: dark); await pause()
+        TerminalEngine.shared.apply(config: light); await pause()
+        TerminalEngine.shared.apply(config: light); await pause()
+        log("1 shell at its prompt, subscription left on, theme dark then light then unchanged: \(count("997")) report(s) on screen: \(screen().suffix(160))")
+
+        // Past carTerm's 2-second window: printf is the shell's own, so the shell is in front.
+        try? await Task.sleep(for: .seconds(2))
+        term.typeText("clear; stty -echo -icanon; printf '\\033[?996n'; cat -uv", pressReturn: true)
+        try? await Task.sleep(for: .seconds(1))
+        log("2 a program asks while light: answers \(count("^[[?997;2n")) light, \(count("^[[?997;1n")) dark")
+        TerminalEngine.shared.apply(config: dark); await pause()
+        let afterDark = (count("^[[?997;1n"), count("^[[?997;2n"))
+        TerminalEngine.shared.apply(config: dark); await pause()
+        log("3 subscribed program, theme to dark: \(afterDark.0) dark, \(afterDark.1) light in all; same config again: \(count("^[[?997;1n") - afterDark.0) more")
+        TerminalEngine.shared.apply(config: base)
+        NSApp.terminate(nil)
+    }
 }
 #endif
