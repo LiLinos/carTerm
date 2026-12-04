@@ -765,6 +765,12 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         ghostty_surface_update_config(surface, cfg)
     }
 
+    /// carTerm is about to give the terminal a config whose colours are `dark` (or light): the
+    /// light/dark reports say so, and those the update causes are not for a shell at its
+    /// prompt (§4.10).
+    func schemeChanging(dark: Bool) { hostIO.schemeChanging(dark: dark) }
+    func setScheme(dark: Bool) { hostIO.setScheme(dark: dark) }
+
     // MARK: Helpers (ported)
 
     static func mods(_ flags: NSEvent.ModifierFlags) -> ghostty_input_mods_e {

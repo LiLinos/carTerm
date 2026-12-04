@@ -17,6 +17,8 @@ public final class TerminalEngine {
     private var app: ghostty_app_t?
     /// Kept alive for the app's lifetime, as upstream does; replaced on `apply`.
     private var config: ghostty_config_t?
+    /// What `config` was made from.
+    private var applied: TerminalConfig?
     private var surfaces: [ObjectIdentifier: Weak] = [:]
     private var secureInputEnabled = false
 
@@ -51,6 +53,7 @@ public final class TerminalEngine {
 
         guard let cfg = makeConfig(initial) else { fatalError("ghostty_config_new failed") }
         config = cfg
+        applied = initial
 
         var runtime = ghostty_runtime_config_s(
             userdata: Unmanaged.passUnretained(self).toOpaque(),
@@ -87,16 +90,24 @@ public final class TerminalEngine {
     /// Regenerates the config file and applies it to the app and every live surface that has
     /// no configuration of its own.
     public func apply(config new: TerminalConfig) {
-        guard let app, let cfg = makeConfig(new) else { return }
-        ghostty_app_update_config(app, cfg)
+        // Each update makes libghostty tell programs that subscribed (mode 2031) light or dark
+        // again, changed or not (§4.10): only a real change is applied.
+        guard new != applied, let app, let cfg = makeConfig(new) else { return }
+        let live = surfaces.values.compactMap(\.surface)
+        // Light or dark first, so that the reports the update causes say it.
+        for s in live {
+            let dark = own[ObjectIdentifier(s)]?.config.theme.isDark ?? new.theme.isDark
+            s.applyConfig { $0.schemeChanging(dark: dark) }
+        }
         // libghostty hands the app's configuration to every surface, also those with one of
-        // their own (§18.2): they get theirs again.
-        for case let s? in surfaces.values.map(\.surface) {
-            let mine = own[ObjectIdentifier(s)]?.handle ?? cfg
-            s.applyConfig { $0.updateConfig(mine) }
+        // their own (§18.2): only they get theirs again.
+        ghostty_app_update_config(app, cfg)
+        for s in live {
+            if let mine = own[ObjectIdentifier(s)]?.handle { s.applyConfig { $0.updateConfig(mine) } }
         }
         if let old = config { ghostty_config_free(old) }
         config = cfg
+        applied = new
     }
 
     /// Configurations that single terminals have instead of the app's (profiles, §18).
@@ -109,11 +120,13 @@ public final class TerminalEngine {
         if let new {
             if own[key]?.config == new { return }
             guard let cfg = makeConfig(new, file: "ghostty-profile.conf") else { return }
-            surface.applyConfig { $0.updateConfig(cfg) }
+            surface.applyConfig { $0.schemeChanging(dark: new.theme.isDark); $0.updateConfig(cfg) }
             if let old = own[key] { ghostty_config_free(old.handle) }
             own[key] = (new, cfg)
         } else if let old = own.removeValue(forKey: key) {
-            if let config { surface.applyConfig { $0.updateConfig(config) } }
+            if let config, let applied {
+                surface.applyConfig { $0.schemeChanging(dark: applied.theme.isDark); $0.updateConfig(config) }
+            }
             ghostty_config_free(old.handle)
         }
     }
@@ -205,6 +218,8 @@ public final class TerminalEngine {
             }
         }
         surfaces[ObjectIdentifier(surface)] = Weak(surface: surface)
+        // Light/dark reports say the terminal's colours (§4.10).
+        if let applied { view.setScheme(dark: applied.theme.isDark) }
         return surface
     }
 

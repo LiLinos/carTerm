@@ -163,6 +163,9 @@ final class HostPTY: @unchecked Sendable {
         }
     }
 
+    /// At a shell prompt: the foreground process group is the shell alone (§4.10).
+    var atShellPrompt: Bool { foregroundPID.map(SchemeReport.isLoneShell) ?? false }
+
     /// Hangs up on the child's session like closing a terminal window; kills it if it is
     /// still there a second later. The reader thread then finishes on its own.
     func terminate() {
@@ -233,6 +236,21 @@ final class HostIOBridge: @unchecked Sendable {
 
     var foregroundPID: pid_t? { stateLock.withLock { pty }?.foregroundPID }
 
+    /// Light/dark reports (technical-design.md §4.10) say what the terminal's colours are.
+    private var dark = true
+    /// Until then (uptime ns), reports were caused by carTerm's own config change: they do not
+    /// go to a shell at its prompt, nor to a tmux pane, whose theme notices tmux sends itself.
+    private var quietUntil: UInt64 = 0
+    /// The terminal's colours are about to change to `dark` (or light) by carTerm.
+    func schemeChanging(dark: Bool, quietFor seconds: Double = 2) {
+        stateLock.withLock {
+            self.dark = dark
+            quietUntil = DispatchTime.now().uptimeNanoseconds + UInt64(seconds * 1e9)
+        }
+    }
+    /// A new terminal's colours (nothing to quiet: no program has asked yet).
+    func setScheme(dark: Bool) { stateLock.withLock { self.dark = dark } }
+
     /// A carriage return went to the child (Return pressed, or pasted): a command may have
     /// run. libghostty's IO thread.
     private var _onReturn: (@Sendable () -> Void)?
@@ -245,7 +263,13 @@ final class HostIOBridge: @unchecked Sendable {
     func received(_ bytes: UnsafeRawBufferPointer) {
         guard bytes.count > 0 else { return }
         if bytes.contains(0x0D), let r = onReturn { r() }
-        if let p = stateLock.withLock({ pty }) { p.write(Data(bytes)) } else { sink?(Data(bytes)) }
+        let (p, quiet, dark) = stateLock.withLock { (pty, DispatchTime.now().uptimeNanoseconds < quietUntil, self.dark) }
+        var data = Data(bytes)
+        if SchemeReport.contains(data) {
+            data = quiet && p?.atShellPrompt ?? true ? SchemeReport.strip(data) : SchemeReport.setting(data, dark: dark)
+            if data.isEmpty { return }
+        }
+        if let p { p.write(data) } else { sink?(data) }
     }
 
     /// On libghostty's IO thread.
