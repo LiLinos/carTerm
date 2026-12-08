@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Tabs live inside the window (custom tab strip), not in macOS window tabs.
         NSWindow.allowsAutomaticWindowTabbing = false
+        AutoReconnect.shared.start()
         let menu = MainMenu.build()
         NSApp.mainMenu = menu
         // The menu as built holds the default shortcuts (§16.2); the terminal's configuration,
@@ -308,6 +309,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.string(forKey: "selfTest") == "filesBatchB" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchB() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "autoReconnect" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestAutoReconnect() } }
             }
         }
         if UserDefaults.standard.string(forKey: "selfTest") == "loopbackLink" {

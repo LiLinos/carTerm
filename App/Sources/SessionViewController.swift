@@ -25,6 +25,14 @@ final class SessionViewController: NSViewController {
     /// Closing because the shell ended cleanly, not because the user closed it (not kept
     /// for reopening, §13 重新打开关闭的标签).
     private(set) var closingItself = false
+    /// The host was connected while this tab ran: its drops can reconnect by themselves (§5.3).
+    private(set) var everConnected = false
+    private func nowConnected() {
+        everConnected = true
+        AutoReconnect.shared.connected(self)
+    }
+    /// Closed for good (tab gone).
+    private(set) var isClosed = false
     var onNewTab: (() -> Void)?
     var onNewWindow: (() -> Void)?
     var onGotoTab: ((TabTarget) -> Void)?
@@ -346,6 +354,7 @@ final class SessionViewController: NSViewController {
             // The session list shows whether a container runs (§5.11).
             if target.isContainer, s == .ready || s == .disconnected { AppContext.shared.refreshContainers() }
             self?.connectionState = s
+            if s == .ready, let me = self, me.surface != nil, me.ended == nil { me.nowConnected() }
             self?.onChange?()
         }
         if target.isContainer {
@@ -466,6 +475,8 @@ final class SessionViewController: NSViewController {
     private func attach(_ s: TerminalSurface) {
         surface = s
         ended = nil
+        // The host's master is up already: this one joins it at once.
+        if target != nil, connectionState == .ready { nowConnected() }
         bar.isHidden = true
 
         let tv = s.view
@@ -510,6 +521,7 @@ final class SessionViewController: NSViewController {
 
     /// Ends the session for good (tab closing).
     func closeSession() {
+        isClosed = true
         styleObservers.forEach(NotificationCenter.default.removeObserver)
         styleObservers = []
         for c in tmuxPanes.values {
@@ -971,6 +983,8 @@ final class SessionViewController: NSViewController {
             case .unknown: showBar(message: L("会话已结束（状态未知）"))
             }
             if buried { tmuxSession?.gatewayExited(end) }
+            // A drop after the Mac slept or the network changed reconnects by itself (§5.3).
+            if end == .connectionLost, everConnected { AutoReconnect.shared.connectionDropped(self) }
             onChange?()
         case .bell:
             NSSound.beep()

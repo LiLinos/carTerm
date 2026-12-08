@@ -2153,6 +2153,86 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest autoReconnect -selfTestAgentSSHFile <ssh_config> -selfTestRemote <alias>
+    /// -selfTestDrop <sh> -selfTestStopServer <sh> -selfTestStartServer <sh>`: tabs that drop
+    /// around a network event reconnect by themselves, one per host first (§5.3). Two shells
+    /// and a tmux session on the test server; quits after.
+    func selfTestAutoReconnect() async {
+        func log(_ s: String) { appLog.info("SELFTEST autoReconnect: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let name = d.string(forKey: "selfTestRemote"), let t = AppContext.shared.target(for: name),
+              let dropCmd = d.string(forKey: "selfTestDrop"), let stopCmd = d.string(forKey: "selfTestStopServer"),
+              let startCmd = d.string(forKey: "selfTestStartServer") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 600, width: 900, height: 600), display: true)
+        w.level = .floating
+        func sh(_ cmd: String) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "PATH=/usr/local/bin:/opt/homebrew/bin:$PATH; " + cmd]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+        }
+        let c = centerForTests
+        let a = c.openTab(t)
+        for _ in 0..<100 where a.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
+        let b = c.openTab(t)
+        let g = c.openTab(t, remoteCommand: TmuxSessionController.launchCommand(session: "autore", target: t))
+        for _ in 0..<100 where g.tmuxSession?.allTabs.isEmpty != false || b.isConnected != true {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        let tmux = g.tmuxSession
+        func state() -> String {
+            func one(_ s: SessionViewController) -> String { s.ended == nil ? "up" : "\(s.ended!)" }
+            return "a=\(one(a)) b=\(one(b)) tmux=\((tmux?.isLost ?? true) ? "lost" : "up")/\(tmux?.allTabs.count ?? 0)w dropped=\(AutoReconnect.shared.droppedCountForTests)"
+        }
+        func waitUp(_ limit: Int) async -> Double {
+            let t0 = Date()
+            for _ in 0..<(limit * 5) {
+                if a.ended == nil && b.ended == nil && tmux?.isLost == false && a.isConnected == true { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            return (Date().timeIntervalSince(t0) * 10).rounded() / 10
+        }
+        log("1 start: \(state())")
+
+        sh(dropCmd)
+        try? await Task.sleep(for: .seconds(4))
+        log("2 dropped, no network event: \(state())")
+        try? await Task.sleep(for: .seconds(4))
+        log("3 four seconds on: \(state())")
+
+        AutoReconnect.shared.networkEvent("self-test")
+        let up1 = await waitUp(20)
+        log("4 network event: \(state()) after \(up1)s")
+
+        try? await Task.sleep(for: .seconds(2))
+        sh(dropCmd)
+        try? await Task.sleep(for: .seconds(1))
+        log("5 dropped again soon after: \(state())")
+        let up2 = await waitUp(20)
+        log("6 \(state()) after \(up2)s more")
+
+        // Retries: the server is down for a while after the event.
+        sh(stopCmd)
+        AutoReconnect.shared.networkEvent("self-test 2")
+        try? await Task.sleep(for: .seconds(6))
+        log("7 server down: \(state())")
+        sh(startCmd)
+        let up3 = await waitUp(30)
+        log("8 server back: \(state()) after \(up3)s more")
+
+        g.tmuxSession?.detach()
+        try? await Task.sleep(for: .seconds(1))
+        for s in c.sessions where s.target == t { c.closeTab(s.id) }
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest loopbackLink -selfTestAgentSSHFile <ssh_config> -selfTestRemote <alias>`:
     /// ⌘-clicking a URL on the server's loopback opens it through a forward (§5.7). The
     /// server must listen on 127.0.0.1:5173. The forward it adds is removed; quits after.

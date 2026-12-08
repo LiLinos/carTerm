@@ -509,6 +509,8 @@ final class TmuxSessionController {
         if let window { a.beginSheetModal(for: window, completionHandler: done) } else { done(a.runModal()) }
     }
 
+    var isLost: Bool { state == .lost }
+
     func reconnect() {
         guard state == .lost else { return }
         log("reconnect")
