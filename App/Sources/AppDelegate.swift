@@ -311,6 +311,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchB() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "terminalUpload" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTerminalUpload() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "autoReconnect" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestAutoReconnect() } }

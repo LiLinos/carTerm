@@ -174,6 +174,14 @@ public final class TerminalSurface {
         return args
     }
 
+    /// A server's terminal (§6.4): Finder files and images dropped on it, or pasted when the
+    /// clipboard holds no text, go here instead of becoming local paths. Return false to
+    /// let the terminal do what it does without it.
+    public var onUpload: ((TerminalUpload) -> Bool)? {
+        get { surfaceView.onUpload }
+        set { surfaceView.onUpload = newValue }
+    }
+
     /// Bracketed paste (not typing).
     public func paste(_ text: String) {
         surfaceView.pasteText(text)

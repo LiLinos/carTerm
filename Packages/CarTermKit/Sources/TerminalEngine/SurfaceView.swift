@@ -494,10 +494,10 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         if let text = Self.keyEventText(text) {
             return text.withCString { ptr in
                 kev.text = ptr
-                return ghostty_surface_key(surface, kev)
+                return userAction { ghostty_surface_key(surface, kev) }
             }
         }
-        return ghostty_surface_key(surface, kev)
+        return userAction { ghostty_surface_key(surface, kev) }
     }
 
     private func shouldReplayCommittedPreeditKey(_ event: NSEvent) -> Bool {
@@ -637,7 +637,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     // MARK: Menu actions
 
     @objc func copy(_ sender: Any?) { bindingAction("copy_to_clipboard") }
-    @objc func paste(_ sender: Any?) { bindingAction("paste_from_clipboard") }
+    @objc func paste(_ sender: Any?) { userAction { bindingAction("paste_from_clipboard") } }
     @objc override func selectAll(_ sender: Any?) { bindingAction("select_all") }
 
     /// One visible row as text (a rectangle selection: soft-wrapped rows stay apart).
@@ -723,16 +723,35 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private func dropOperation(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard !DroppedPaths.paths(on: sender.draggingPasteboard).isEmpty else { return [] }
+        let pb = sender.draggingPasteboard
+        guard !DroppedPaths.paths(on: pb).isEmpty || (onUpload != nil && TerminalUpload.from(pb) != nil) else { return [] }
         return sender.draggingSourceOperationMask.contains(.copy) ? .copy : .generic
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        let text = DroppedPaths.text(for: DroppedPaths.paths(on: sender.draggingPasteboard))
+        let pb = sender.draggingPasteboard
+        // A server's terminal: Finder files and images go up first (§6.4).
+        if let onUpload, let u = TerminalUpload.from(pb), onUpload(u) {
+            window?.makeFirstResponder(self)
+            return true
+        }
+        let text = DroppedPaths.text(for: DroppedPaths.paths(on: pb))
         guard !text.isEmpty else { return false }
         window?.makeFirstResponder(self)
         typeText(text, pressReturn: false)
         return true
+    }
+
+    /// Set for a server's terminal: takes files and images dropped or pasted (§6.4).
+    var onUpload: ((TerminalUpload) -> Bool)?
+    /// Inside the user's own key press or menu command: a clipboard read then is a paste,
+    /// not a program asking through OSC 52.
+    private(set) var inUserAction = 0
+
+    func userAction<T>(_ body: () -> T) -> T {
+        inUserAction += 1
+        defer { inUserAction -= 1 }
+        return body()
     }
 
     func typeText(_ text: String, pressReturn: Bool) {

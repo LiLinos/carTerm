@@ -30,3 +30,26 @@ public enum DroppedPaths {
         }
     }
 }
+
+/// What a server's terminal takes instead of text (technical-design.md §6.4 本机文件、截图进
+/// 服务器的终端): local files, or an image as PNG. The app uploads them and types the paths.
+public enum TerminalUpload: Equatable, Sendable {
+    case files([URL])
+    case image(png: Data)
+
+    /// From a drag or the clipboard: Finder files first, then an image. Paths from carTerm's
+    /// own files panel are not here: they are on the host already. `pasting`: an image only
+    /// when there is no text (text is pasted as text).
+    static func from(_ pb: NSPasteboard, pasting: Bool = false) -> TerminalUpload? {
+        if pb.types?.contains(DroppedPaths.pasteboardType) == true { return nil }
+        let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        if !urls.isEmpty { return .files(urls) }
+        if pasting, pb.string(forType: .string) != nil { return nil }
+        if let png = pb.data(forType: .png) { return .image(png: png) }
+        if let tiff = pb.data(forType: .tiff), let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            return .image(png: png)
+        }
+        return nil
+    }
+}
+

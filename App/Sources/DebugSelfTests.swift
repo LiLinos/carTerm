@@ -2153,6 +2153,139 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest terminalUpload -selfTestAgentSSHFile <ssh_config> -selfTestRemote <alias>`:
+    /// a Finder file dropped on a server's terminal, an image pasted with ⌘V (from a
+    /// pasteboard of the test's own), text with an image, and a local tab (§6.4). The shell
+    /// writes what it got to /tmp on the server, read back over SFTP. Quits after.
+    func selfTestTerminalUpload() async {
+        func log(_ s: String) { appLog.info("SELFTEST terminalUpload: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let name = UserDefaults.standard.string(forKey: "selfTestRemote"),
+              let t = AppContext.shared.target(for: name) else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 600, width: 900, height: 600), display: true)
+        w.level = .floating
+        let fm = FileManager.default
+        let local = fm.temporaryDirectory.appendingPathComponent("carterm-upload-\(UUID().uuidString)")
+        try? fm.createDirectory(at: local, withIntermediateDirectories: true)
+        let file = local.appendingPathComponent("drop me.txt")
+        try? Data(repeating: 65, count: 1234).write(to: file)
+        let img = NSImage(size: NSSize(width: 8, height: 8))
+        img.lockFocus(); NSColor.systemPink.setFill(); NSRect(x: 0, y: 0, width: 8, height: 8).fill(); img.unlockFocus()
+        let tiff = img.tiffRepresentation ?? Data()
+
+        let c = centerForTests
+        let r = c.openTab(t)
+        for _ in 0..<100 where r.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .seconds(1))
+        let service = AppContext.shared.registry.sftp(for: t)
+        if service.state != .ready { service.connect() }
+        for _ in 0..<50 where service.state != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+        func view(in v: NSView) -> NSView? {
+            if v.registeredDraggedTypes.contains(DroppedPaths.pasteboardType) { return v }
+            for s in v.subviews { if let f = view(in: s) { return f } }
+            return nil
+        }
+        /// What the shell received as one word list, via printf into a file on the host.
+        func received(_ tab: SessionViewController, _ out: String, remote: Bool, _ act: () -> Void) async -> String {
+            _ = tab.typeInTerminal("printf '[%s]\\n' ", pressReturn: false, focus: false)
+            try? await Task.sleep(for: .milliseconds(300))
+            act()
+            for _ in 0..<60 {
+                if (tab.surfaceForTests?.visibleTextForTests ?? "").contains(remote ? "carterm/paste/" : local.lastPathComponent) || !remote { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            _ = tab.typeInTerminal("> \(out)", pressReturn: true, focus: false)
+            try? await Task.sleep(for: .seconds(1))
+            if remote, let cl = try? service.browser(), let d = try? await cl.readFile(out, maxBytes: 4096) {
+                return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return (try? String(contentsOfFile: out, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "-"
+        }
+        func words(_ s: String) -> [String] {
+            s.split(separator: "\n").map { String($0.dropFirst().dropLast()) }
+        }
+        func size(_ p: String) async -> String {
+            guard let cl = try? service.browser(), let a = try? await cl.stat(p) else { return "missing" }
+            return "\(a.size ?? 0) bytes"
+        }
+        func short(_ p: String) -> String { p.replacingOccurrences(of: #"paste/\d{8}-\d{6}(-\d+)?"#, with: "paste/<stamp>", options: .regularExpression) }
+
+        guard let v = view(in: r.view) else { log("no terminal view"); NSApp.terminate(nil); return }
+        // 1. A Finder file dropped.
+        let pb1 = NSPasteboard(name: .init("carterm-selftest-\(UUID().uuidString)"))
+        pb1.clearContents(); pb1.writeObjects([file as NSURL])
+        let got1 = words(await received(r, "/tmp/carterm-upload-1", remote: true) {
+            let drag = DebugSelfTests.StubDrag(source: v, pasteboard: pb1)
+            log("1 drop validates: \(v.draggingEntered(drag) == .copy)")
+            log("1 drop taken: \(v.performDragOperation(drag))")
+        })
+        log("1 dropped file -> \(got1.map(short)) on server: \(await got1.asyncMap(size))")
+
+        // 2. ⌘V with only an image.
+        let pb2 = NSPasteboard(name: .init("carterm-selftest-\(UUID().uuidString)"))
+        pb2.clearContents(); pb2.setData(tiff, forType: .tiff)
+        TerminalEngine.clipboardForTests = pb2
+        let cmdV = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: ProcessInfo.processInfo.systemUptime,
+                                    windowNumber: w.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9)!
+        let got2 = words(await received(r, "/tmp/carterm-upload-2", remote: true) { v.keyDown(with: cmdV) })
+        var head = "-"
+        if let p = got2.first, let cl = try? service.browser(), let d = try? await cl.readFile(p) { head = d.prefix(8).map { String(format: "%02x", $0) }.joined() }
+        log("2 pasted image -> \(got2.map(short)) on server: \(await got2.asyncMap(size)) head=\(head)")
+
+        // 3. ⌘V with text and an image: the text.
+        let pb3 = NSPasteboard(name: .init("carterm-selftest-\(UUID().uuidString)"))
+        pb3.clearContents(); pb3.setString("just-text", forType: .string); pb3.setData(tiff, forType: .tiff)
+        TerminalEngine.clipboardForTests = pb3
+        let got3 = words(await received(r, "/tmp/carterm-upload-3", remote: true) { v.keyDown(with: cmdV) })
+        log("3 pasted text with an image -> \(got3)")
+        TerminalEngine.clipboardForTests = nil
+
+        // 4. A local tab: the Mac path, as before.
+        let l = c.openTab(nil)
+        try? await Task.sleep(for: .seconds(1.5))
+        if let lv = view(in: l.view) {
+            let out = local.appendingPathComponent("out4").path
+            let got4 = words(await received(l, out, remote: false) {
+                _ = lv.performDragOperation(DebugSelfTests.StubDrag(source: lv, pasteboard: pb1))
+            })
+            log("4 local tab drop -> \(got4.map { $0.replacingOccurrences(of: local.path, with: "<local>") })")
+        }
+        // 5. A pane of a tmux session on the server: the file goes up, the path into the pane.
+        let g = c.openTab(t, remoteCommand: TmuxSessionController.launchCommand(session: "uptest", target: t))
+        for _ in 0..<75 where g.tmuxSession?.allTabs.first?.surfaceForTests == nil { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .seconds(1))
+        if let tab = g.tmuxSession?.allTabs.first, let pv = view(in: tab.view) {
+            let got5 = words(await received(tab, "/tmp/carterm-upload-5", remote: true) {
+                _ = pv.performDragOperation(DebugSelfTests.StubDrag(source: pv, pasteboard: pb1))
+            })
+            log("5 tmux pane drop -> \(got5.map(short)) on server: \(await got5.asyncMap(size))")
+        } else {
+            log("5 no tmux pane")
+        }
+        g.tmuxSession?.detach()
+        try? await Task.sleep(for: .seconds(1))
+        for s in c.sessions where s.tmuxWindow != nil || s === g { c.closeTab(s.id) }
+        for pb in [pb1, pb2, pb3] { pb.releaseGlobally() }
+        let cl = try? service.browser()
+        for i in 1...5 { try? await cl?.remove("/tmp/carterm-upload-\(i)") }
+        c.closeTab(l.id)
+        c.closeTab(r.id)
+        try? fm.removeItem(at: local)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
+extension Array {
+    func asyncMap<T>(_ f: (Element) async -> T) async -> [T] {
+        var out: [T] = []
+        for e in self { out.append(await f(e)) }
+        return out
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest autoReconnect -selfTestAgentSSHFile <ssh_config> -selfTestRemote <alias>
     /// -selfTestDrop <sh> -selfTestStopServer <sh> -selfTestStartServer <sh>`: tabs that drop
     /// around a network event reconnect by themselves, one per host first (§5.3). Two shells

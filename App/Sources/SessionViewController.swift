@@ -27,6 +27,24 @@ final class SessionViewController: NSViewController {
     private(set) var closingItself = false
     /// The host was connected while this tab ran: its drops can reconnect by themselves (§5.3).
     private(set) var everConnected = false
+    /// Uploads, then types the server paths as a drop would (§6.4 本机文件、截图进服务器的终端).
+    private func uploadIntoTerminal(_ u: TerminalUpload, _ s: TerminalSurface?) -> Bool {
+        guard let t = target else { return false }
+        Task { [weak self, weak s] in
+            do {
+                let paths = try await TerminalUploads.upload(u, to: t)
+                s?.typeText(DroppedPaths.text(for: paths))
+            } catch {
+                appLog.info("upload into terminal \(t.value, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                let a = NSAlert()
+                a.messageText = L("没能上传到 \(t.value)")
+                a.informativeText = error.localizedDescription
+                if let w = self?.view.window { a.beginSheetModal(for: w, completionHandler: nil) } else { a.runModal() }
+            }
+        }
+        return true
+    }
+
     private func nowConnected() {
         everConnected = true
         AutoReconnect.shared.connected(self)
@@ -475,6 +493,8 @@ final class SessionViewController: NSViewController {
     private func attach(_ s: TerminalSurface) {
         surface = s
         ended = nil
+        // A server's terminal: Finder files and images go up first (§6.4).
+        if target != nil { s.onUpload = { [weak self, weak s] u in self?.uploadIntoTerminal(u, s) ?? false } }
         // The host's master is up already: this one joins it at once.
         if target != nil, connectionState == .ready { nowConnected() }
         bar.isHidden = true

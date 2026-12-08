@@ -487,8 +487,16 @@ public final class TerminalEngine {
     // MARK: Clipboard
 
     private static func pasteboard(_ loc: ghostty_clipboard_e) -> NSPasteboard? {
-        loc == GHOSTTY_CLIPBOARD_STANDARD ? .general : nil
+        #if DEBUG
+        if loc == GHOSTTY_CLIPBOARD_STANDARD, let pb = clipboardForTests { return pb }
+        #endif
+        return loc == GHOSTTY_CLIPBOARD_STANDARD ? .general : nil
     }
+
+    #if DEBUG
+    /// Self-tests paste from a pasteboard of their own: the author's clipboard is untouched.
+    nonisolated(unsafe) public static var clipboardForTests: NSPasteboard?
+    #endif
 
     private static func pasteboardType(forMime mime: String) -> NSPasteboard.PasteboardType? {
         let base = mime.split(separator: ";").first.map(String.init) ?? mime
@@ -515,6 +523,12 @@ public final class TerminalEngine {
         return MainActor.assumeIsolated {
             guard let view = surfaceView(userdata: userdata), let surface = view.surface,
                   let pb = pasteboard(location) else { return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED }
+            // The user pasting Finder files, or an image with no text, into a server's
+            // terminal: uploaded and the paths typed (§6.4). Not for a program's OSC 52 read.
+            if !list, view.inUserAction > 0, location == GHOSTTY_CLIPBOARD_STANDARD, let onUpload = view.onUpload,
+               let u = TerminalUpload.from(pb, pasting: true), onUpload(u) {
+                return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
+            }
             var contents: [(String, Data)] = []
             for i in 0..<mimesLen {
                 let mime = String(cString: mimes[i])

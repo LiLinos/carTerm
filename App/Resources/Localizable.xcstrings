@@ -695,6 +695,22 @@
         }
       }
     },
+    "SFTP 连接超时" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP connection timed out"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP 连接超时"
+          }
+        }
+      }
+    },
     "SOCKS4 代理" : {
       "localizations" : {
         "en" : {
@@ -1443,6 +1459,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上传前发现冲突"
+          }
+        }
+      }
+    },
+    "上传已取消" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload cancelled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上传已取消"
           }
         }
       }
@@ -9559,6 +9591,22 @@
         }
       }
     },
+    "没能上传到 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't upload to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能上传到 %@"
+          }
+        }
+      }
+    },
     "洋红" : {
       "localizations" : {
         "en" : {
@@ -12223,6 +12271,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台主机标记为红色（生产机）。"
+          }
+        }
+      }
+    },
+    "这台服务器上没有 SFTP 服务，无法上传" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server has no SFTP service, so nothing can be uploaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台服务器上没有 SFTP 服务，无法上传"
           }
         }
       }
