@@ -22,6 +22,9 @@ final class SessionViewController: NSViewController {
     /// Title, connection or exit state changed.
     var onChange: (() -> Void)?
     var onCloseTab: (() -> Void)?
+    /// Closing because the shell ended cleanly, not because the user closed it (not kept
+    /// for reopening, §13 重新打开关闭的标签).
+    private(set) var closingItself = false
     var onNewTab: (() -> Void)?
     var onNewWindow: (() -> Void)?
     var onGotoTab: ((TabTarget) -> Void)?
@@ -927,6 +930,7 @@ final class SessionViewController: NSViewController {
             // to its tabs and to this one.
             let buried = tmuxSession?.isBuried == true
             if end == .clean && AppContext.shared.settings.preferences.closeTabOnCleanExit && !buried {
+                closingItself = true
                 onCloseTab?()
                 return
             }

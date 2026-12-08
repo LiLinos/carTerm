@@ -841,6 +841,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if center.sessions.isEmpty { window?.performClose(nil) } else { center.requestClosePane() }
     }
 
+    /// ⇧⌘T (§13 重新打开关闭的标签).
+    @objc func reopenClosedTab(_ sender: Any?) {
+        if !center.reopenClosedTab() { NSSound.beep() }
+    }
+
     // MARK: Splits (§13 标签页分屏)
 
     @objc func splitRight(_ sender: Any?) { center.split(nil, .right) }
@@ -988,6 +993,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             let n = center.active?.tmuxWindow?.controller.hiddenCount ?? 0
             item.title = n > 0 ? L("显示收起的 tmux 窗口（\(n)）") : L("显示收起的 tmux 窗口")
             return n > 0
+        case #selector(reopenClosedTab(_:)): return CenterViewController.canReopenClosedTab
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return (center.focusedGroup?.sessions.count ?? 0) > 1
         case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
         case #selector(previousPane(_:)), #selector(nextPane(_:)): return center.isSplit

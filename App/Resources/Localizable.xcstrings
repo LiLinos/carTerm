@@ -12963,6 +12963,22 @@
         }
       }
     },
+    "重新打开关闭的标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen Closed Tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新打开关闭的标签页"
+          }
+        }
+      }
+    },
     "重新搜索…" : {
       "localizations" : {
         "en" : {

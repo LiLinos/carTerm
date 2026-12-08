@@ -2153,6 +2153,54 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest reopenTab -selfTestRoot <dir>`: ⇧⌘T brings back the tab the user closed,
+    /// in the directory it had then and at its place; a shell that exits is not kept
+    /// (§13 重新打开关闭的标签). Local tabs in a temp folder; quits after.
+    func selfTestReopenTab() async {
+        func log(_ s: String) { appLog.info("SELFTEST reopenTab: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let root = UserDefaults.standard.string(forKey: "selfTestRoot") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 600, width: 900, height: 600), display: true)
+        w.level = .floating
+        let fm = FileManager.default
+        for d in ["a", "b/inner", "c"] { try? fm.createDirectory(atPath: root + "/" + d, withIntermediateDirectories: true) }
+        let before = AppContext.shared.settings.preferences
+        var p = before
+        p.confirmCloseRunning = false
+        p.closeTabOnCleanExit = true
+        AppContext.shared.updatePreferences(p)
+        let c = centerForTests
+        let first = c.sessions.map(\.id)
+        let a = c.openTab(nil, startDirectory: root + "/a")
+        let b = c.openTab(nil, startDirectory: root + "/b")
+        let cc = c.openTab(nil, startDirectory: root + "/c")
+        try? await Task.sleep(for: .seconds(2))
+        _ = b.typeInTerminal("cd inner", focus: false)
+        try? await Task.sleep(for: .seconds(1))
+        func short(_ s: String?) -> String { (s ?? "-").replacingOccurrences(of: root, with: "<root>") }
+        func order() -> [String] {
+            (c.focusedGroup?.sessions ?? []).filter { !first.contains($0.id) }.map { short($0.currentDirectory) }
+        }
+        log("1 before: \(order()) canReopen=\(CenterViewController.canReopenClosedTab)")
+        c.requestCloseTab(b.id)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("2 closed b: \(order()) canReopen=\(CenterViewController.canReopenClosedTab)")
+        let ok = c.reopenClosedTab()
+        try? await Task.sleep(for: .seconds(2))
+        log("3 reopened=\(ok): \(order()) active=\(short(c.active?.currentDirectory))")
+        _ = cc.typeInTerminal("exit", focus: false)
+        try? await Task.sleep(for: .seconds(2))
+        log("4 c exited by itself: \(order()) canReopen=\(CenterViewController.canReopenClosedTab) reopen=\(c.reopenClosedTab())")
+        for s in c.sessions where !first.contains(s.id) { c.closeTab(s.id) }
+        _ = a
+        AppContext.shared.updatePreferences(before)
+        try? fm.removeItem(atPath: root)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest pathPaste -selfTestRoot <dir>`: paste into the path bar and press Return
     /// through the field editor, as the keyboard does (§6.4). Local tab, temp folder; quits after.
     func selfTestPathPaste() async {

@@ -136,11 +136,13 @@ public enum ShortcutConfig {
     }
 
     /// libghostty's own bindings on keys the menu also uses, for actions carTerm does not take
-    /// from it (§16.2): ⌘, opens its config file, ⌃⌘F and ⌥⇧⌘W act on its windows. Bound,
-    /// they would swallow the key while a terminal has the keyboard and nothing would happen;
-    /// unbound, the key reaches 设置…, 进入全屏幕 and 全部关闭.
+    /// from it (§16.2): ⌘, opens its config file, ⌃⌘F and ⌥⇧⌘W act on its windows, and it
+    /// has ⇧⌘T as well. Bound, they would swallow the key while a terminal has the keyboard
+    /// and nothing would happen; unbound, the key reaches 设置…, 进入全屏幕, 全部关闭 and
+    /// 重新打开关闭的标签页.
     public static let leftToMenu = [KeyCombo(",", command: true), KeyCombo("f", command: true, control: true),
-                                    KeyCombo("w", command: true, option: true, shift: true)]
+                                    KeyCombo("w", command: true, option: true, shift: true),
+                                    KeyCombo("t", command: true, shift: true)]
 
     /// Commands (other than `id`) that use `combo` now.
     public static func users(of combo: KeyCombo, except id: String, _ bindings: [ShortcutBinding], _ map: ShortcutMap) -> [String] {

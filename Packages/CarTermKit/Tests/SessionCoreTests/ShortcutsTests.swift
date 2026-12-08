@@ -54,12 +54,13 @@ import Testing
 
     @Test func defaultsConfigureOnlyTheTerminalActions() {
         #expect(ShortcutConfig.keybindLines(bindings, ShortcutMap()) == [
-            // libghostty's keys for actions carTerm leaves to the menu (⌘, ⌃⌘F ⌥⇧⌘W); its own
-            // binding for ⌘, is on the character.
+            // libghostty's keys for actions carTerm leaves to the menu (⌘, ⌃⌘F ⌥⇧⌘W ⇧⌘T); its
+            // own binding for ⌘, is on the character.
             "keybind = super+comma=unbind",
             "keybind = super+,=unbind",
             "keybind = super+ctrl+f=unbind",
             "keybind = super+alt+shift+w=unbind",
+            "keybind = super+shift+t=unbind",
             "keybind = super+alt+left=unbind",
             // libghostty's own resize key is where "move" goes: not unbound again.
             "keybind = super+ctrl+left=goto_split:left",

@@ -740,11 +740,47 @@ final class CenterViewController: NSViewController {
         // A tmux window's tab: the window is put away, or with the last one the session is
         // detached from; either way everything keeps running on the server (§15.1).
         if let t = s.tmuxWindow { t.controller.close(s); return }
-        guard s.isRunning else { closeTab(tid); return }
+        guard s.isRunning else { closeRemembering(s); return }
         CloseConfirmation.ask(L("关闭“\(s.tabTitle)”？"), detail: L("该会话仍在运行，关闭后连接中的程序会被中断。"),
                               in: view.window) { [weak self] ok in
-            if ok { self?.closeTab(tid) }
+            if ok { self?.closeRemembering(s) }
         }
+    }
+
+    // MARK: Reopen a closed tab (§13 重新打开关闭的标签)
+
+    private struct ClosedTab {
+        let tab: SavedTab
+        weak var group: TabGroup?
+        let index: Int
+    }
+    /// The whole app's, newest last; gone at quit.
+    private static var closedTabs: [ClosedTab] = []
+    static var canReopenClosedTab: Bool { !closedTabs.isEmpty }
+
+    /// Kept for ⇧⌘T unless the shell ended by itself (closed on a clean exit) or there is
+    /// nothing to reopen (a file only shown).
+    private func closeRemembering(_ s: SessionViewController) {
+        if !s.closingItself, s.tmuxSession == nil, let t = s.savedTab, let g = group(containing: s.id) {
+            Self.closedTabs.append(ClosedTab(tab: t, group: g, index: g.sessions.firstIndex { $0 === s } ?? g.sessions.count))
+            if Self.closedTabs.count > 20 { Self.closedTabs.removeFirst() }
+        }
+        closeTab(s.id)
+    }
+
+    /// The last closed tab, back where it was when that group is here, else in the focused
+    /// one. Records of hosts no longer in the list are skipped. False when none is left.
+    @discardableResult
+    func reopenClosedTab() -> Bool {
+        while let c = Self.closedTabs.popLast() {
+            guard let s = session(for: c.tab) else { continue }
+            let g = c.group.flatMap { g in groups.contains { $0 === g } ? g : nil } ?? focusedGroup ?? groups[0]
+            g.insert(s, at: min(c.index, g.sessions.count))
+            select(s.id)
+            s.start()
+            return true
+        }
+        return false
     }
 
     /// ⌘W: the focused tab.

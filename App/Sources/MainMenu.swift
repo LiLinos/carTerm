@@ -64,6 +64,8 @@ enum MainMenu {
         shell.addItem(withTitle: L("关闭标签页"), action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
         shell.addItem(withTitle: L("关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
             .keyEquivalentModifierMask = [.command, .shift]
+        shell.addItem(withTitle: L("重新打开关闭的标签页"), action: #selector(MainWindowController.reopenClosedTab(_:)), keyEquivalent: "t")
+            .keyEquivalentModifierMask = [.command, .shift]
 
         let edit = submenu(main, L("编辑"))
         edit.addItem(withTitle: L("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
