@@ -1137,11 +1137,14 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     /// A directory opens; a file opens its directory with the file selected (§6.4).
-    @objc private func pathEntered() {
-        var p = pathField.stringValue.trimmingCharacters(in: .whitespaces)
-        guard !p.isEmpty else { return }
-        if p == "~" || p.hasPrefix("~/"), let home = backend?.home { p = home + p.dropFirst(1) }
-        if p.count > 1, p.hasSuffix("/") { p.removeLast() }
+    @objc private func pathEntered() { enterPath(pathField.stringValue) }
+
+    /// What was typed or pasted (quotes, escapes, a file URL or an scp address are taken off),
+    /// with `~` from this host's home and relative paths from the current directory.
+    private func enterPath(_ text: String) {
+        let typed = PathInput.clean(text)
+        guard !typed.isEmpty else { endPathEditing(restore: true); return }
+        let p = TerminalLink.resolve(typed, base: currentDir, home: backend?.home) ?? typed
         endPathEditing(restore: false)
         Task {
             if let a = try? await backend?.stat(p), !a.isDirectory {
@@ -1460,6 +1463,23 @@ final class RemoteFilesViewController: NSViewController {
     }
     var rootNamesForTests: [String] { roots.filter { !$0.isParentLink }.map(\.name) }
     func enterPathForTests(_ p: String) { pathField.stringValue = p; pathEntered() }
+    /// A paste and Return the way the keyboard does them: the text goes into the field
+    /// editor from a private pasteboard (the author's clipboard is untouched), then
+    /// Return goes through `doCommand(by:)`, as from the keyboard. Returns what the field held.
+    func pastePathAndReturnForTests(_ text: String, clickAway: Bool = false) -> String {
+        beginPathEditing()
+        guard let ed = pathField.currentEditor() as? NSTextView else { return "<no editor>" }
+        let pb = NSPasteboard(name: .init("dev.carterm.selftest.\(UUID().uuidString)"))
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        ed.selectAll(nil)
+        _ = ed.readSelection(from: pb)
+        pb.releaseGlobally()
+        let held = ed.string
+        if clickAway { view.window?.makeFirstResponder(outline) }
+        else { ed.doCommand(by: #selector(NSResponder.insertNewline(_:))) }   // what the Return key sends
+        return held
+    }
     func cdHereForTests() { cdHere() }
     var pathFieldForTests: String { pathField.stringValue }
     var selectedPathsForTests: [String] {
@@ -2801,6 +2821,7 @@ extension RemoteFilesViewController: NSSearchFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
+        // Clicked elsewhere: the typing is given up. Return never gets here (see below).
         if (obj.object as? NSTextField) === pathField { endPathEditing(restore: true); return }
         guard let r = renaming, (obj.object as? NSTextField) === r.field else { return }
         finishRename(cancelled: false)
@@ -2808,9 +2829,18 @@ extension RemoteFilesViewController: NSSearchFieldDelegate {
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if control === pathField {
-            guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-            endPathEditing(restore: true)
-            return true
+            switch selector {
+            case #selector(NSResponder.insertNewline(_:)):
+                // AppKit ends the editing before it sends the action, and ending puts the
+                // current directory back: the action would only ever see that (§6.4).
+                enterPath(textView.string)
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                endPathEditing(restore: true)
+                return true
+            default:
+                return false
+            }
         }
         if let r = renaming, control === r.field {
             guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }

@@ -310,6 +310,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchB() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "pathPaste" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPathPaste() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "filesBatchA" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchA() } }

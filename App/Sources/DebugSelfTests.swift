@@ -2153,6 +2153,56 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest pathPaste -selfTestRoot <dir>`: paste into the path bar and press Return
+    /// through the field editor, as the keyboard does (§6.4). Local tab, temp folder; quits after.
+    func selfTestPathPaste() async {
+        func log(_ s: String) { appLog.info("SELFTEST pathPaste: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let root = UserDefaults.standard.string(forKey: "selfTestRoot") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 600, width: 900, height: 600), display: true)
+        w.level = .floating
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: root + "/deep/er", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: root + "/sp ace", withIntermediateDirectories: true)
+        fm.createFile(atPath: root + "/deep/a.txt", contents: Data())
+        let f = filesForTests
+        if f.view.isHidden { toggleFilesPanel(nil) }
+        f.setFollowForTests(false)
+        let tab = centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        func short(_ s: String?) -> String { (s ?? "-").replacingOccurrences(of: root, with: "<root>") }
+        let cases: [(String, String)] = [
+            ("plain", root + "/deep/er"),
+            ("trailing newline", root + "/deep/er\n"),
+            ("trailing spaces", "  " + root + "/deep/er  "),
+            ("single-quoted", "'" + root + "/sp ace'"),
+            ("double-quoted", "\"" + root + "/sp ace\""),
+            ("backslash-escaped", root + "/sp\\ ace"),
+            ("file URL", "file://" + (root + "/sp ace").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!),
+            ("scp address", "someone@somehost:" + root + "/deep/er"),
+            ("relative", "deep/er"),
+            ("a file", root + "/deep/a.txt"),
+        ]
+        for (i, c) in cases.enumerated() {
+            f.navigate(to: root)
+            try? await Task.sleep(for: .milliseconds(600))
+            let held = f.pastePathAndReturnForTests(c.1)
+            try? await Task.sleep(for: .milliseconds(800))
+            log("\(i + 1) \(c.0): field=\(short(held).debugDescription) -> dir=\(short(f.currentDirForTests)) selected=\(f.selectedPathsForTests.map(short)) editing=\(f.pathEditingForTests)")
+        }
+        f.navigate(to: root)
+        try? await Task.sleep(for: .milliseconds(600))
+        let held = f.pastePathAndReturnForTests(root + "/deep/er", clickAway: true)
+        try? await Task.sleep(for: .milliseconds(800))
+        log("11 clicked away: field=\(short(held).debugDescription) -> dir=\(short(f.currentDirForTests)) bar=\(short(f.pathFieldForTests)) editing=\(f.pathEditingForTests)")
+        centerForTests.closeTab(tab.id)
+        try? fm.removeItem(atPath: root)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest filesBatchB -selfTestRoot <dir> [-selfTestRemote <alias>] [-selfTestContainer <docker:name>]`:
     /// size, compress, extract and Quick Look (§6.4). Container work stays in a /tmp folder
     /// that is removed; the host is only read. Quits after.
