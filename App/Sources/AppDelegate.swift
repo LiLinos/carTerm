@@ -311,6 +311,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchB() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "quickTerminal" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestQuickTerminal() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "keyLogin" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestKeyLogin() } }
@@ -652,6 +657,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.append(wc)
         return wc
     }
+
+    /// 窗口 ▸ 快速终端 (§13): also the global hot key, when the item has a shortcut.
+    @objc func toggleQuickTerminal(_ sender: Any?) { QuickTerminal.shared.toggle() }
 
     @objc func newWindow(_ sender: Any?) {
         openWindow(withLocalTab: true)

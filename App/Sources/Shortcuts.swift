@@ -104,6 +104,7 @@ final class ShortcutCenter {
     /// Puts the shortcuts in effect on the menu items. Items never changed keep exactly what
     /// they were built with.
     func applyToMenu() {
+        defer { QuickTerminal.shared.updateHotKey() }
         let map = AppContext.shared.settings.shortcuts
         for e in entries {
             guard let item = e.item else { continue }
@@ -162,7 +163,7 @@ final class ShortcutCenter {
         return m
     }
 
-    private static let keyCodes: [UInt16: String] = [
+    static let keyCodes: [UInt16: String] = [
         123: "left", 124: "right", 125: "down", 126: "up", 36: "return", 76: "return", 48: "tab", 49: "space", 53: "escape",
         51: "delete", 117: "forwarddelete", 115: "home", 119: "end", 116: "pageup", 121: "pagedown",
         122: "f1", 120: "f2", 99: "f3", 118: "f4", 96: "f5", 97: "f6", 98: "f7", 100: "f8", 101: "f9", 109: "f10", 103: "f11", 111: "f12",

@@ -122,6 +122,8 @@ enum MainMenu {
         window.addItem(withTitle: L("显示上一个标签页"), action: #selector(MainWindowController.selectPreviousTab(_:)), keyEquivalent: "{")
         window.addItem(withTitle: L("显示下一个标签页"), action: #selector(MainWindowController.selectNextTab(_:)), keyEquivalent: "}")
         window.addItem(.separator())
+        window.addItem(withTitle: L("快速终端"), action: #selector(AppDelegate.toggleQuickTerminal(_:)), keyEquivalent: "")
+        window.addItem(.separator())
         window.addItem(withTitle: L("前置全部窗口"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
 

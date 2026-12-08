@@ -2153,6 +2153,77 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest quickTerminal` (§13 快速终端): down, a command in it, up, down again with the
+    /// same shell, `exit` takes it up and the next one is new; the menu item's shortcut becomes
+    /// a hot key. carTerm is not brought to the front (the author's app stays there).
+    func selfTestQuickTerminal() async {
+        func log(_ s: String) { appLog.info("SELFTEST quickTerminal: \(s, privacy: .public)") }
+        let q = QuickTerminal.shared
+        QuickTerminal.activateForTests = false
+        let before = AppContext.shared.settings.preferences
+        let shortcutsBefore = AppContext.shared.settings.shortcuts
+        let heightBefore = UserDefaults.standard.object(forKey: "quickTerminal.height")
+        UserDefaults.standard.removeObject(forKey: "quickTerminal.height")
+        var p = before
+        p.closeTabOnCleanExit = true
+        AppContext.shared.updatePreferences(p)
+        func state() -> String {
+            guard let panel = q.panelForTests, let screen = panel.screen else { return "no panel" }
+            let v = screen.visibleFrame, f = panel.frame
+            return "visible=\(panel.isVisible) top=\(f.maxY == v.maxY) width=\(f.width == v.width) height=\(String(format: "%.2f", f.height / v.height)) level=\(panel.level == .floating)"
+        }
+        func text() -> String { q.sessionForTests?.surfaceForTests?.visibleTextForTests ?? "" }
+
+        q.toggle()
+        try? await Task.sleep(for: .milliseconds(80))
+        let mid = q.panelForTests.map { p in Int((p.screen?.visibleFrame.maxY ?? 0) - p.frame.maxY) } ?? 0
+        try? await Task.sleep(for: .seconds(1.2))
+        log("1 down: \(state()) (mid-slide: top \(mid) pt above its place)")
+        let first = q.sessionForTests
+        _ = first?.typeInTerminal("echo quick-$((6*7))", pressReturn: true, focus: false)
+        try? await Task.sleep(for: .milliseconds(700))
+        log("1 shell answers: \(text().contains("quick-42"))")
+
+        q.toggle()
+        try? await Task.sleep(for: .milliseconds(80))
+        let midUp = q.panelForTests.map { p in Int((p.screen?.visibleFrame.maxY ?? 0) - p.frame.maxY) } ?? 0
+        try? await Task.sleep(for: .milliseconds(500))
+        log("2 up: \(state()) (mid-slide: top \(midUp) pt from its place)")
+        log("2 up: \(state()) shell kept=\(q.sessionForTests === first && first?.isClosed == false)")
+        q.toggle()
+        try? await Task.sleep(for: .milliseconds(500))
+        log("3 down again: \(state()) same shell=\(q.sessionForTests === first) output still there=\(text().contains("quick-42"))")
+
+        _ = first?.typeInTerminal("exit", pressReturn: true, focus: false)
+        try? await Task.sleep(for: .seconds(1.5))
+        log("4 exit: \(state()) session gone=\(q.sessionForTests == nil)")
+        q.toggle()
+        try? await Task.sleep(for: .seconds(1))
+        log("5 down after exit: \(state()) new shell=\(q.sessionForTests != nil && q.sessionForTests !== first) old output=\(text().contains("quick-42"))")
+        q.toggle()
+        try? await Task.sleep(for: .milliseconds(500))
+
+        // The hot key follows the menu item's shortcut.
+        log("6 no shortcut: hot key \(q.hotKeyForTests?.display ?? "none")")
+        var m = shortcutsBefore
+        for combo in [KeyCombo("f12", command: true, control: true, option: true), KeyCombo("`", control: true, option: true),
+                      KeyCombo("k", command: true, control: true, option: true, shift: true)] {
+            m.set(combo, for: QuickTerminal.menuID, default: nil)
+            AppContext.shared.updateShortcuts(m)
+            log("6 shortcut \(combo.display): hot key \(q.hotKeyForTests?.display ?? "none"), key code \(QuickTerminal.keyCode(combo.key).map(String.init) ?? "-")")
+        }
+        AppContext.shared.updateShortcuts(shortcutsBefore)
+        log("6 shortcut removed: hot key \(q.hotKeyForTests?.display ?? "none")")
+
+        AppContext.shared.updatePreferences(before)
+        if let heightBefore { UserDefaults.standard.set(heightBefore, forKey: "quickTerminal.height") }
+        QuickTerminal.activateForTests = true
+        try? await Task.sleep(for: .milliseconds(300))
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest keyLogin -selfTestAgentSSHFile <ssh_config>` (§5.4 以后免密登录): host
     /// `sftptest-pw` logs in with a password and has a fresh test key not yet on the server;
     /// `sftptest-nokey` names a key that does not exist. The dialogs are answered by the test.
