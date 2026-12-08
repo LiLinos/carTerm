@@ -55,10 +55,11 @@ import Testing
                 return ok
             }
         }
-        // The host's own address answers: chosen, without waiting for the others.
+        // The host's own address answers: chosen, without waiting for the others. (c takes
+        // 20 s; the bound is loose so a busy machine running the whole suite cannot fail it.)
         let start = ContinuousClock.now
-        #expect(await AddressChooser.firstReachable(list, probe: fake(["a": (true, 10), "b": (true, 5), "c": (false, 900)])) == 0)
-        #expect(ContinuousClock.now - start < .milliseconds(500))
+        #expect(await AddressChooser.firstReachable(list, probe: fake(["a": (true, 10), "b": (true, 5), "c": (false, 20_000)])) == 0)
+        #expect(ContinuousClock.now - start < .seconds(10))
         // It does not: the next in order that does, even if a later one answered first.
         #expect(await AddressChooser.firstReachable(list, probe: fake(["a": (false, 50), "b": (true, 100), "c": (true, 1)])) == 1)
         // None answers.
