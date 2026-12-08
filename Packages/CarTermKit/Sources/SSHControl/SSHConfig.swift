@@ -132,6 +132,8 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
     public var port: Int?
     public var proxyJump: String?
     public var proxyCommand: String?
+    /// The keys ssh tries, in order (`identityfile`), as ssh prints them (`~` unexpanded).
+    public var identityFiles: [String] = []
 
     public init(hostname: String? = nil, user: String? = nil, port: Int? = nil, proxyJump: String? = nil,
                 proxyCommand: String? = nil) {
@@ -149,6 +151,7 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
             case "port": port = Int(parts[1])
             case "proxyjump": proxyJump = parts[1] == "none" ? nil : parts[1]
             case "proxycommand": proxyCommand = parts[1] == "none" ? nil : parts[1]
+            case "identityfile": identityFiles.append(parts[1])
             default: break
             }
         }

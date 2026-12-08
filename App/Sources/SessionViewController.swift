@@ -47,6 +47,7 @@ final class SessionViewController: NSViewController {
 
     private func nowConnected() {
         everConnected = true
+        offerKeyLogin()
         AutoReconnect.shared.connected(self)
     }
     /// Closed for good (tab gone).
@@ -154,6 +155,9 @@ final class SessionViewController: NSViewController {
     private var scroll: (total: Int, offset: Int, length: Int)?
     private var wasAlternate = false
     private var terminalLeading: NSLayoutConstraint?
+    /// Moved up while the 以后免密登录 hint shows, so it covers nothing (§5.4).
+    private var terminalBottom: NSLayoutConstraint?
+    private let keyHint = KeyLoginHintBar()
     private var gutterWidth: NSLayoutConstraint?
     private var gutterObserver: NSObjectProtocol?
     private var gutterOn: Bool {
@@ -298,6 +302,24 @@ final class SessionViewController: NSViewController {
             bar.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
+        keyHint.translatesAutoresizingMaskIntoConstraints = false
+        keyHint.isHidden = true
+        v.addSubview(keyHint)
+        NSLayoutConstraint.activate([
+            keyHint.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            keyHint.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            keyHint.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
+        keyHint.onClose = { [weak self] in self?.hideKeyHint() }
+        keyHint.onGo = { [weak self] in
+            guard let self, let wc = self.view.window?.windowController as? MainWindowController else { return }
+            wc.keyLogin(for: self)
+        }
+        keyHint.onNeverAgain = { [weak self] in
+            guard let self, let t = self.target else { return }
+            KeyLoginFlow.neverHint(t)
+            self.hideKeyHint()
+        }
         search.install(in: v)
         gutter.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(gutter)
@@ -508,8 +530,10 @@ final class SessionViewController: NSViewController {
             lead,
             tv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
-            tv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        let bottom = tv.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: keyHint.isHidden ? 0 : -keyHint.fittingSize.height)
+        bottom.isActive = true
+        terminalBottom = bottom
         if !isTmux, editingFile == nil { watchForTmux(s) }
         s.isHidden = view.isHidden
         // Overlays stay above the terminal.
@@ -730,6 +754,8 @@ final class SessionViewController: NSViewController {
     var tmuxDividersForTests: [NSRect] { tmuxArea.dividerFramesForTests }
     var tmuxDividerViewsForTests: [TmuxDividerView] { tmuxArea.dividersForTests }
     var barMessageForTests: String? { bar.isHidden ? nil : bar.message }
+    var keyHintShownForTests: Bool { !keyHint.isHidden }
+    var terminalHeightForTests: CGFloat { surface?.view.frame.height ?? 0 }
     var surfaceForTests: TerminalSurface? { (tmuxActive ?? self).surface }
     var lastProbeForTests: String? { lastProbe }
     var sessionMarkerForTests: String { sessionMarker }
@@ -1393,7 +1419,26 @@ final class SessionViewController: NSViewController {
         return dir.appendingPathComponent(UUID().uuidString).path
     }
 
+    /// After a login that asked for a password (§5.4 以后免密登录): once per host per run.
+    private func offerKeyLogin() {
+        guard let t = target, tmuxSession == nil, tmuxWindow == nil, tmuxPaneOf == nil, editingFile == nil,
+              KeyLoginFlow.shouldHint(t) else { return }
+        let screen = recentOutput.text + "\n" + lastScreenLines(40).joined(separator: "\n")
+        guard KeyLogin.askedForPassword(screen) else { return }
+        KeyLoginFlow.hinted(t)
+        keyHint.isHidden = false
+        terminalBottom?.constant = -keyHint.fittingSize.height
+        appLog.info("key login hint for \(t.value, privacy: .public)")
+    }
+
+    func hideKeyHint() {
+        guard !keyHint.isHidden else { return }
+        keyHint.isHidden = true
+        terminalBottom?.constant = 0
+    }
+
     private func showBar(message: String) {
+        hideKeyHint()
         bar.message = message
         bar.isHidden = false
         if !view.isHidden { view.window?.makeFirstResponder(bar.reconnectButton) }

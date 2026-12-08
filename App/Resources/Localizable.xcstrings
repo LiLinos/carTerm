@@ -935,6 +935,22 @@
         }
       }
     },
+    "ssh -G 没有成功。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh -G did not succeed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh -G 没有成功。"
+          }
+        }
+      }
+    },
     "ssh 正常退出（exit）时自动关闭标签页" : {
       "localizations" : {
         "en" : {
@@ -1831,6 +1847,22 @@
         }
       }
     },
+    "不再提示" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't Show Again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再提示"
+          }
+        }
+      }
+    },
     "不再询问" : {
       "localizations" : {
         "en" : {
@@ -2291,6 +2323,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以 stdio 方式运行下面的命令，并把环境变量 %1$@、%2$@ 传给它："
+          }
+        }
+      }
+    },
+    "以后免密登录 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log In to %@ Without a Password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后免密登录 %@"
+          }
+        }
+      }
+    },
+    "以后免密登录…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log In Without a Password…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后免密登录…"
+          }
+        }
+      }
+    },
+    "以后连接 %@ 用 %@ 登录，不再问密码。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From now on, connecting to %1$@ logs in with %2$@ and asks for no password."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后连接 %1$@ 用 %2$@ 登录，不再问密码。"
           }
         }
       }
@@ -2893,6 +2973,22 @@
         }
       }
     },
+    "先生成一把：在新的本机标签里运行 ssh-keygen -t ed25519，按提示回车即可（口令可以留空）。生成后再选一次“以后免密登录…”。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make one first: ssh-keygen -t ed25519 runs in a new local tab; press Return at each prompt (the passphrase may be left empty). Then choose “Log In Without a Password…” again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先生成一把：在新的本机标签里运行 ssh-keygen -t ed25519，按提示回车即可（口令可以留空）。生成后再选一次“以后免密登录…”。"
+          }
+        }
+      }
+    },
     "先选一台主机" : {
       "localizations" : {
         "en" : {
@@ -3017,6 +3113,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "八进制："
+          }
+        }
+      }
+    },
+    "公钥已经加到 %@，但用它登录没有成功" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The public key is on %@, but logging in with it did not work"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公钥已经加到 %@，但用它登录没有成功"
+          }
+        }
+      }
+    },
+    "公钥：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public key: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公钥：%@"
+          }
+        }
+      }
+    },
+    "公钥：%@（%@）" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公钥：%1$@（%2$@）"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public key: %1$@ (%2$@)"
           }
         }
       }
@@ -5947,6 +6091,22 @@
         }
       }
     },
+    "常见原因：服务器不允许公钥登录、AuthorizedKeysFile 设在别处、~/.ssh 的权限过宽、钥匙有口令而没有存进钥匙串，或者经跳板机而跳板机还要密码。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Common causes: the server does not allow public-key login, AuthorizedKeysFile is somewhere else, ~/.ssh is writable by others, the key has a passphrase that is not in the keychain, or a jump host still asks for a password."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "常见原因：服务器不允许公钥登录、AuthorizedKeysFile 设在别处、~/.ssh 的权限过宽、钥匙有口令而没有存进钥匙串，或者经跳板机而跳板机还要密码。"
+          }
+        }
+      }
+    },
     "应用" : {
       "localizations" : {
         "en" : {
@@ -6363,6 +6523,22 @@
         }
       }
     },
+    "找不到 %@ 要用的密钥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't Find the Key %@ Uses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到 %@ 要用的密钥"
+          }
+        }
+      }
+    },
     "找不到命令“%@”，请写完整路径。" : {
       "localizations" : {
         "en" : {
@@ -6391,6 +6567,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把 carTerm 添加到 Claude Code、Codex 等 agent"
+          }
+        }
+      }
+    },
+    "把这台 Mac 的公钥加到 %@ 上，以后连接用密钥登录，不再问密码。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adds this Mac's public key to %@, so that connecting logs in with the key and asks for no password."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把这台 Mac 的公钥加到 %@ 上，以后连接用密钥登录，不再问密码。"
           }
         }
       }
@@ -7723,6 +7915,22 @@
         }
       }
     },
+    "无法读取 %@ 的 SSH 配置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't Read the SSH Configuration of %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 %@ 的 SSH 配置"
+          }
+        }
+      }
+    },
     "无法读取：%@" : {
       "localizations" : {
         "en" : {
@@ -8403,6 +8611,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器上监听的端口"
+          }
+        }
+      }
+    },
+    "服务器上：在 ~/.ssh/authorized_keys 末尾加一行，已有这把钥匙时不加；~/.ssh 不存在时创建（权限 700），新建的文件权限为 600，已有文件的权限不变。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the server: one line at the end of ~/.ssh/authorized_keys, unless the key is there already; ~/.ssh is created if missing (mode 700), a new file gets mode 600, an existing file keeps its mode."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上：在 ~/.ssh/authorized_keys 末尾加一行，已有这把钥匙时不加；~/.ssh 不存在时创建（权限 700），新建的文件权限为 600，已有文件的权限不变。"
           }
         }
       }
@@ -9591,6 +9815,22 @@
         }
       }
     },
+    "没有连接到 %@。先连上这台主机再试。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected to %@. Connect to the host first, then try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有连接到 %@。先连上这台主机再试。"
+          }
+        }
+      }
+    },
     "没能上传到 %@" : {
       "localizations" : {
         "en" : {
@@ -9607,6 +9847,22 @@
         }
       }
     },
+    "没能把公钥加到 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't Add the Public Key to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能把公钥加到 %@"
+          }
+        }
+      }
+    },
     "洋红" : {
       "localizations" : {
         "en" : {
@@ -9619,6 +9875,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "洋红"
+          }
+        }
+      }
+    },
+    "添加" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加"
           }
         }
       }
@@ -9859,6 +10131,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "现在重启"
+          }
+        }
+      }
+    },
+    "生成密钥…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generate Key…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "生成密钥…"
           }
         }
       }
@@ -12227,6 +12515,22 @@
         }
       }
     },
+    "这台 Mac 还没有 SSH 密钥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac Has No SSH Key Yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 还没有 SSH 密钥"
+          }
+        }
+      }
+    },
     "这台主机上没有 git" : {
       "localizations" : {
         "en" : {
@@ -12271,6 +12575,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台主机标记为红色（生产机）。"
+          }
+        }
+      }
+    },
+    "这台主机的 SSH 配置指定的密钥没有对应的公钥文件：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key named in this host's SSH configuration has no public key file:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台主机的 SSH 配置指定的密钥没有对应的公钥文件："
           }
         }
       }
@@ -12323,6 +12643,22 @@
         }
       }
     },
+    "这把钥匙原来就在 %@ 上。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key was on %@ already."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这把钥匙原来就在 %@ 上。"
+          }
+        }
+      }
+    },
     "这次不上传" : {
       "localizations" : {
         "en" : {
@@ -12335,6 +12671,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这次不上传"
+          }
+        }
+      }
+    },
+    "这次登录输入了密码。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This login asked for a password."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这次登录输入了密码。"
           }
         }
       }
@@ -12671,6 +13023,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "退出 carTerm？"
+          }
+        }
+      }
+    },
+    "退出状态 %d" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exit status %d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出状态 %d"
           }
         }
       }

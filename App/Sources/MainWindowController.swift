@@ -972,6 +972,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let window, let t = center.active?.target else { NSSound.beep(); return }
         ServerIntegrationWindow.present(for: t, in: window)
     }
+    /// 会话 ▸ 以后免密登录… (§5.4), also the button of the hint under a tab.
+    @objc func keyLogin(_ sender: Any?) {
+        guard let s = center.active else { NSSound.beep(); return }
+        keyLogin(for: s)
+    }
+
+    func keyLogin(for s: SessionViewController) {
+        guard let window, let t = s.target, !t.isContainer else { NSSound.beep(); return }
+        s.hideKeyHint()
+        Task {
+            await KeyLoginFlow.run(for: t, in: window) { [weak self] in
+                self?.center.openTab(nil, remoteCommand: "/usr/bin/ssh-keygen -t ed25519", title: "ssh-keygen")
+            }
+        }
+    }
     @objc func showTransfers(_ sender: Any?) { center.showDock(.transfers) }
     @objc func showLocalShell(_ sender: Any?) { center.showDock(.localShell) }
     @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
@@ -988,6 +1003,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil
+        case #selector(keyLogin(_:)): return center.active?.target.map { !$0.isContainer } ?? false
         case #selector(tmuxDetach(_:)), #selector(tmuxKillWindow(_:)), #selector(tmuxKillPane(_:)): return center.active?.tmuxWindow != nil
         case #selector(tmuxShowHidden(_:)):
             let n = center.active?.tmuxWindow?.controller.hiddenCount ?? 0

@@ -2153,6 +2153,86 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest keyLogin -selfTestAgentSSHFile <ssh_config>` (§5.4 以后免密登录): host
+    /// `sftptest-pw` logs in with a password and has a fresh test key not yet on the server;
+    /// `sftptest-nokey` names a key that does not exist. The dialogs are answered by the test.
+    func selfTestKeyLogin() async {
+        func log(_ s: String) { appLog.info("SELFTEST keyLogin: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let t = AppContext.shared.target(for: "sftptest-pw"),
+              let none = AppContext.shared.target(for: "sftptest-nokey") else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 560, width: 900, height: 560), display: true)
+        w.level = .floating
+        var alerts: [String] = []
+        KeyLoginFlow.answerForTests = { a in
+            let text = a.messageText + " | " + a.informativeText.replacingOccurrences(of: "\n", with: " ⏎ ")
+            alerts.append(text)
+            log("dialog: \(text) [\(a.buttons.map(\.title).joined(separator: ", "))]")
+            return a.buttons.contains { $0.title == L("生成密钥…") } ? 1 : 0
+        }
+        defer { KeyLoginFlow.answerForTests = nil }
+        func waitAlerts(_ n: Int) async { for _ in 0..<100 where alerts.count < n { try? await Task.sleep(for: .milliseconds(100)) } }
+        func button(_ title: String, in v: NSView) -> NSButton? {
+            if let b = v as? NSButton, b.title == title, !b.isHiddenOrHasHiddenAncestor { return b }
+            for s in v.subviews { if let b = button(title, in: s) { return b } }
+            return nil
+        }
+        let c = centerForTests
+
+        // 1. A password login: the hint comes, the terminal gives it room.
+        let a = c.openTab(t)
+        var prompted = false
+        for _ in 0..<50 {
+            if a.lastScreenLines(2).contains(where: { KeyLogin.isPasswordPrompt($0) }) { prompted = true; break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        let before = a.terminalHeightForTests
+        _ = a.typeInTerminal("demo-pw", pressReturn: true, focus: false)
+        for _ in 0..<50 where a.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .milliseconds(500))
+        log("1 password prompt=\(prompted) connected=\(a.isConnected == true) hint=\(a.keyHintShownForTests) terminal \(Int(before)) -> \(Int(a.terminalHeightForTests)) pt")
+
+        // 2. The hint's button: confirm, added, verified.
+        if let b = button(L("以后免密登录…"), in: a.view) { b.performClick(nil) } else { log("2 no button") }
+        await waitAlerts(2)
+        try? await Task.sleep(for: .milliseconds(300))
+        log("2 hint after click=\(a.keyHintShownForTests) terminal \(Int(a.terminalHeightForTests)) pt")
+
+        // 3. Again from the menu: present already.
+        keyLogin(nil)
+        await waitAlerts(4)
+
+        // 4. The master gone, a new tab: in with the key, no password, no hint.
+        c.closeTab(a.id)
+        if let inv = SSHCommandLine.closeMaster(t, controlPath: AppContext.shared.controlPath) { _ = await ProcessSSHRunner().run(inv) }
+        try? await Task.sleep(for: .milliseconds(500))
+        let b = c.openTab(t)
+        let start = Date()
+        for _ in 0..<50 where b.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .milliseconds(500))
+        log("4 new login: connected=\(b.isConnected == true) in \(String(format: "%.1f", Date().timeIntervalSince(start))) s, asked password=\(KeyLogin.askedForPassword(b.lastScreenLines(20).joined(separator: "\n"))) hint=\(b.keyHintShownForTests)")
+        c.closeTab(b.id)
+
+        // 5. The host's own key is missing: said so, nothing offered.
+        await KeyLoginFlow.run(for: none, in: w) { log("5 generate asked") }
+        // 6. No key at all (ssh's default files only, none there): offered to make one;
+        // cancelled. ssh -G here lists the defaults under a home with no keys.
+        if let empty = AppContext.shared.target(for: "sftptest-defaults") {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-nokeys-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            KeyLoginFlow.homeForTests = dir.path
+            await KeyLoginFlow.run(for: empty, in: w) { log("6 generate asked") }
+            KeyLoginFlow.homeForTests = nil
+            try? FileManager.default.removeItem(at: dir)
+        }
+        log("5 done, dialogs \(alerts.count)")
+        if let inv = SSHCommandLine.closeMaster(t, controlPath: AppContext.shared.controlPath) { _ = await ProcessSSHRunner().run(inv) }
+        try? await Task.sleep(for: .milliseconds(300))
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest terminalUpload -selfTestAgentSSHFile <ssh_config> -selfTestRemote <alias>`:
     /// a Finder file dropped on a server's terminal, an image pasted with ⌘V (from a
     /// pasteboard of the test's own), text with an image, and a local tab (§6.4). The shell
