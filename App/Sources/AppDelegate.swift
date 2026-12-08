@@ -310,6 +310,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchB() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "loopbackLink" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestLoopbackLink() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "reopenTab" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestReopenTab() } }

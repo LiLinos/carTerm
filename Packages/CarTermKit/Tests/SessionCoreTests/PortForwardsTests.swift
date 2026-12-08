@@ -137,4 +137,51 @@ final class ForwardRunner: SSHRunner, @unchecked Sendable {
         let port = Int(UInt16(bigEndian: addr.sin_port))
         #expect(!PortForwards.localPortFree(port))
     }
+
+    /// ⌘ 点击服务器上的本机网址 (§5.7).
+    @Test func aLoopbackURLGetsAForward() async throws {
+        let r = ForwardRunner()
+        let (pf, conn, store) = try make(r, saved: [SavedForward(.local(9999, 8888)), SavedForward(.local(7000, to: "10.0.0.5", 7000))])
+        #expect(await pf.localPort(reaching: 3000) == .failure(.init(message: "未连接到 nas")))
+        conn.send(.checkSucceeded)
+        await settle()
+        // New: same port; saved like one added by hand, not auto-started.
+        #expect(await pf.localPort(reaching: 3000) == .success(3000))
+        #expect(store.hostSettings(for: "nas").forwards.last == SavedForward(.local(3000, 3000)))
+        // Running already: reused, nothing more sent.
+        let sent = r.forwardOps.count
+        #expect(await pf.localPort(reaching: 3000) == .success(3000))
+        #expect(r.forwardOps.count == sent)
+        // Stopped: started again.
+        await pf.stop(.local(3000, 3000))
+        #expect(await pf.localPort(reaching: 3000) == .success(3000))
+        #expect(pf.items.first { $0.forward == .local(3000, 3000) }?.state == .running)
+        // A saved one whose local port is taken here: a new one beside it. One to another
+        // host on the same port is not the server's own.
+        #expect(await pf.localPort(reaching: 8888) == .success(8888))
+        #expect(await pf.localPort(reaching: 7000) == .success(7001))
+        #expect(await pf.localPort(reaching: 80) == .success(8080))
+    }
+}
+
+@Suite struct LoopbackURLTests {
+    @Test func theServersOwnAddresses() {
+        #expect(LoopbackURL.remotePort("http://localhost:5173/") == 5173)
+        #expect(LoopbackURL.remotePort("http://127.0.0.1:8888/lab?token=abc") == 8888)
+        #expect(LoopbackURL.remotePort("http://0.0.0.0:6006") == 6006)
+        #expect(LoopbackURL.remotePort("http://[::1]:3000/x") == 3000)
+        #expect(LoopbackURL.remotePort("https://LOCALHOST/") == 443)
+        #expect(LoopbackURL.remotePort("ws://localhost/socket") == 80)
+        #expect(LoopbackURL.remotePort("http://example.com:3000/") == nil)
+        #expect(LoopbackURL.remotePort("http://10.0.0.5:3000/") == nil)
+        #expect(LoopbackURL.remotePort("ftp://localhost:21/") == nil)
+        #expect(LoopbackURL.remotePort("file:///tmp/x") == nil)
+    }
+
+    @Test func openedThroughThisMac() {
+        #expect(LoopbackURL.throughLocal("http://127.0.0.1:8888/lab?token=abc#cell", port: 8889)?.absoluteString
+                == "http://localhost:8889/lab?token=abc#cell")
+        #expect(LoopbackURL.throughLocal("http://[::1]:3000/x", port: 3000)?.absoluteString == "http://localhost:3000/x")
+        #expect(LoopbackURL.throughLocal("https://localhost/", port: 8443)?.absoluteString == "https://localhost:8443/")
+    }
 }

@@ -177,6 +177,29 @@ public final class PortForwards {
         return .local(min(port, 65535), to: l.forwardHost, l.port)
     }
 
+    /// A failure to forward, said as ssh or carTerm put it.
+    public struct Failure: Error, Equatable, Sendable {
+        public let message: String
+    }
+
+    /// The port on this Mac that reaches the server's own `port` (§5.7 ⌘ 点击服务器上的本机
+    /// 网址): a running forward of it; else a saved one started again; else a new one, chosen
+    /// like `suggestedForward` and saved with the host's list as if added by hand.
+    public func localPort(reaching port: Int) async -> Result<Int, Failure> {
+        let loopback: Set<String> = ["localhost", "127.0.0.1", "::1"]
+        let mine = saved.map(\.forward).filter { $0.kind == .local && $0.hostPort == port && loopback.contains($0.host) }
+        if let f = mine.first(where: { states[$0] == .running }) { return .success(f.listenPort) }
+        var why: String?
+        for f in mine {
+            why = await start(f)
+            if why == nil { return .success(f.listenPort) }
+            if !connectionReady { return .failure(Failure(message: why ?? "")) }
+        }
+        let f = suggestedForward(for: RemoteListener(address: "127.0.0.1", port: port))
+        why = await add(f)
+        return why.map { .failure(Failure(message: $0)) } ?? .success(f.listenPort)
+    }
+
     // MARK: Local ports
 
     /// Whether 127.0.0.1:`port` can be bound right now.

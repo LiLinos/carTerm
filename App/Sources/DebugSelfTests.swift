@@ -2153,6 +2153,57 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest loopbackLink -selfTestAgentSSHFile <ssh_config> -selfTestRemote <alias>`:
+    /// ⌘-clicking a URL on the server's loopback opens it through a forward (§5.7). The
+    /// server must listen on 127.0.0.1:5173. The forward it adds is removed; quits after.
+    func selfTestLoopbackLink() async {
+        func log(_ s: String) { appLog.info("SELFTEST loopbackLink: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main,
+              let name = UserDefaults.standard.string(forKey: "selfTestRemote"),
+              let t = AppContext.shared.target(for: name) else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 600, width: 900, height: 600), display: true)
+        w.level = .floating
+        let c = centerForTests
+        let r = c.openTab(t)
+        for _ in 0..<100 where r.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
+        let pf = AppContext.shared.registry.forwards(for: t)
+        let before = pf.items.map(\.forward)
+        func opened(after n: Int) async -> URL? {
+            for _ in 0..<50 where SessionViewController.openedForTests.count <= n { try? await Task.sleep(for: .milliseconds(100)) }
+            return SessionViewController.openedForTests.count > n ? SessionViewController.openedForTests.last : nil
+        }
+        func fetch(_ u: URL?) async -> String {
+            guard let u else { return "-" }
+            guard let (d, _) = try? await URLSession.shared.data(from: u) else { return "<failed>" }
+            return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        log("1 connected=\(r.isConnected == true) forwards before=\(before.map { "\($0.listenPort)->\($0.host):\($0.hostPort)" })")
+        var n = SessionViewController.openedForTests.count
+        r.openURLForTests("http://127.0.0.1:5173/index.html?q=1#top")
+        let u1 = await opened(after: n)
+        log("2 opened \(u1?.absoluteString ?? "-") body=\(await fetch(u1)) forwards=\(pf.items.map { "\($0.forward.listenPort)->\($0.forward.host):\($0.forward.hostPort) \($0.state)" })")
+        n = SessionViewController.openedForTests.count
+        r.openURLForTests("http://0.0.0.0:5173/")
+        let u2 = await opened(after: n)
+        log("3 again \(u2?.absoluteString ?? "-") forwards=\(pf.items.count - before.count) new")
+        n = SessionViewController.openedForTests.count
+        r.openURLForTests("https://example.com:5173/")
+        log("4 not loopback: \(await opened(after: n)?.absoluteString ?? "-")")
+        let local = c.openTab(nil)
+        try? await Task.sleep(for: .seconds(1))
+        n = SessionViewController.openedForTests.count
+        local.openURLForTests("http://localhost:5173/")
+        log("5 local tab: \(await opened(after: n)?.absoluteString ?? "-")")
+        for f in pf.items.map(\.forward) where !before.contains(f) { await pf.remove(f) }
+        log("6 cleaned: forwards=\(pf.items.count) running=\(pf.runningCount)")
+        c.closeTab(local.id)
+        c.closeTab(r.id)
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest reopenTab -selfTestRoot <dir>`: ⇧⌘T brings back the tab the user closed,
     /// in the directory it had then and at its place; a shell that exits is not kept
     /// (§13 重新打开关闭的标签). Local tabs in a temp folder; quits after.

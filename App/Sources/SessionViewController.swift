@@ -849,19 +849,49 @@ final class SessionViewController: NSViewController {
     // MARK: ⌘-click (§13 ⌘ 点击路径)
 
     private func open(_ link: TerminalLink?, raw: String? = nil) {
-        #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest") != nil, case .url(let s)? = link {
-            appLog.info("SELFTEST open url (not opened): \(s, privacy: .public)"); return
-        }
-        #endif
         switch link {
         case .url(let s)?:
-            if let u = URL(string: s) { NSWorkspace.shared.open(u) }
+            openURL(s)
         case .path(let candidates, let line, _)?:
             Task { await openPath(candidates, line: line) }
         case nil:
-            if let raw, let u = URL(string: raw), u.scheme != nil { NSWorkspace.shared.open(u) }
+            if let raw, let u = URL(string: raw), u.scheme != nil { openURL(raw) }
         }
+    }
+
+    /// In a server's tab, a URL on the server's own loopback goes through a forward to this
+    /// Mac first (§5.7 ⌘ 点击服务器上的本机网址).
+    private func openURL(_ s: String) {
+        if let t = target, !t.isContainer, let port = LoopbackURL.remotePort(s) {
+            Task {
+                switch await AppContext.shared.registry.forwards(for: t).localPort(reaching: port) {
+                case .success(let local):
+                    if let u = LoopbackURL.throughLocal(s, port: local) { showInBrowser(u) }
+                case .failure(let f):
+                    let a = NSAlert()
+                    a.messageText = L("无法把服务器的端口 \(port) 转发到本机")
+                    a.informativeText = f.message
+                    if let w = view.window { a.beginSheetModal(for: w, completionHandler: nil) } else { a.runModal() }
+                }
+            }
+            return
+        }
+        if let u = URL(string: s) { showInBrowser(u) }
+    }
+
+    #if DEBUG
+    static var openedForTests: [URL] = []
+    func openURLForTests(_ s: String) { openURL(s) }
+    #endif
+
+    private func showInBrowser(_ u: URL) {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTest") != nil {
+            Self.openedForTests.append(u)
+            appLog.info("SELFTEST open url (not opened): \(u.absoluteString, privacy: .public)"); return
+        }
+        #endif
+        NSWorkspace.shared.open(u)
     }
 
     /// The first reading of the path that exists on this tab's host, relative to the shell's

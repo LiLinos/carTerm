@@ -7611,6 +7611,22 @@
         }
       }
     },
+    "无法把服务器的端口 %lld 转发到本机" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't forward the server's port %lld to this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法把服务器的端口 %lld 转发到本机"
+          }
+        }
+      }
+    },
     "无法替换 %@" : {
       "localizations" : {
         "en" : {
