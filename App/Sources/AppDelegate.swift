@@ -311,6 +311,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchB() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "memoryCase" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestMemoryCase() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "quickTerminal" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestQuickTerminal() } }

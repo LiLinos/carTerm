@@ -2153,6 +2153,59 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest memoryCase -selfTestCase tab|dock|quick`: what one more terminal costs, one
+    /// kind per launch (measured in one run, each left something behind for the next).
+    func selfTestMemoryCase() async {
+        func log(_ s: String) { appLog.info("SELFTEST memoryCase: \(s, privacy: .public)") }
+        func footprint() -> Double {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+        }
+        func settled() async -> Double {
+            var xs: [Double] = []
+            for _ in 0..<5 { try? await Task.sleep(for: .milliseconds(400)); xs.append(footprint()) }
+            return xs.sorted()[2]
+        }
+        let kind = UserDefaults.standard.string(forKey: "selfTestCase") ?? "tab"
+        QuickTerminal.activateForTests = false
+        if let w = window, let sc = w.screen ?? NSScreen.main {
+            w.setFrame(NSRect(x: 80, y: sc.frame.height - 80 - 700, width: 1100, height: 700), display: true)
+            w.level = .floating
+        }
+        try? await Task.sleep(for: .seconds(2))
+        let base = await settled()
+        var size = ""
+        switch kind {
+        case "dock":
+            centerForTests.showDock(.localShell)
+            size = "\(Int(centerForTests.dock.view.frame.width))x\(Int(centerForTests.dock.view.frame.height))"
+        case "quick":
+            QuickTerminal.shared.toggle()
+            try? await Task.sleep(for: .seconds(1))
+            size = QuickTerminal.shared.panelForTests.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "-"
+        default:
+            let t = centerForTests.openTab(nil)
+            try? await Task.sleep(for: .seconds(1))
+            size = "\(Int(t.view.frame.width))x\(Int(t.view.frame.height))"
+        }
+        try? await Task.sleep(for: .seconds(2))
+        let shown = await settled()
+        log("\(kind) \(size) pt: base \(String(format: "%.1f", base)) MB, shown +\(String(format: "%.1f", shown - base)) MB")
+        if kind == "quick" {
+            QuickTerminal.shared.toggle()
+            try? await Task.sleep(for: .seconds(2))
+            log("\(kind) put away, shell kept: +\(String(format: "%.1f", await settled() - base)) MB")
+        }
+        QuickTerminal.activateForTests = true
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest quickTerminal` (§13 快速终端): down, a command in it, up, down again with the
     /// same shell, `exit` takes it up and the next one is new; the menu item's shortcut becomes
     /// a hot key. carTerm is not brought to the front (the author's app stays there).
@@ -2173,6 +2226,37 @@ extension MainWindowController {
             return "visible=\(panel.isVisible) top=\(f.maxY == v.maxY) width=\(f.width == v.width) height=\(String(format: "%.2f", f.height / v.height)) level=\(panel.level == .floating)"
         }
         func text() -> String { q.sessionForTests?.surfaceForTests?.visibleTextForTests ?? "" }
+        func footprint() -> Double {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+        }
+        /// The processes under this app (login, the shells): pid, RSS in KB, name.
+        func children() -> String {
+            let p = Process(), out = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/bin/ps")
+            p.arguments = ["-A", "-o", "pid=,ppid=,rss=,comm="]
+            p.standardOutput = out
+            try? p.run()
+            // Read before waiting: the list is bigger than the pipe holds.
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            let rows = String(decoding: data, as: UTF8.self).split(separator: "\n")
+                .map { $0.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true).map(String.init) }.filter { $0.count == 4 }
+            var mine: Set<String> = [String(getpid())], found: [[String]] = []
+            var grew = true
+            while grew {
+                grew = false
+                for r in rows where mine.contains(r[1]) && !mine.contains(r[0]) { mine.insert(r[0]); found.append(r); grew = true }
+            }
+            return found.map { "\(($0[3] as NSString).lastPathComponent) \(Int($0[2])! / 1024) MB" }.joined(separator: ", ")
+        }
+        try? await Task.sleep(for: .seconds(1))
+        log("memory before first use: app \(String(format: "%.1f", footprint())) MB; children: \(children())")
+        let m1 = footprint()
 
         q.toggle()
         try? await Task.sleep(for: .milliseconds(80))
@@ -2183,6 +2267,8 @@ extension MainWindowController {
         _ = first?.typeInTerminal("echo quick-$((6*7))", pressReturn: true, focus: false)
         try? await Task.sleep(for: .milliseconds(700))
         log("1 shell answers: \(text().contains("quick-42"))")
+        try? await Task.sleep(for: .seconds(2))
+        log("memory with it down: +\(String(format: "%.1f", footprint() - m1)) MB; children: \(children())")
 
         q.toggle()
         try? await Task.sleep(for: .milliseconds(80))
@@ -2190,6 +2276,8 @@ extension MainWindowController {
         try? await Task.sleep(for: .milliseconds(500))
         log("2 up: \(state()) (mid-slide: top \(midUp) pt from its place)")
         log("2 up: \(state()) shell kept=\(q.sessionForTests === first && first?.isClosed == false)")
+        try? await Task.sleep(for: .seconds(1.5))
+        log("memory with it up (shell kept): +\(String(format: "%.1f", footprint() - m1)) MB")
         q.toggle()
         try? await Task.sleep(for: .milliseconds(500))
         log("3 down again: \(state()) same shell=\(q.sessionForTests === first) output still there=\(text().contains("quick-42"))")
@@ -2197,6 +2285,7 @@ extension MainWindowController {
         _ = first?.typeInTerminal("exit", pressReturn: true, focus: false)
         try? await Task.sleep(for: .seconds(1.5))
         log("4 exit: \(state()) session gone=\(q.sessionForTests == nil)")
+        log("memory after exit: +\(String(format: "%.1f", footprint() - m1)) MB; children: \(children())")
         q.toggle()
         try? await Task.sleep(for: .seconds(1))
         log("5 down after exit: \(state()) new shell=\(q.sessionForTests != nil && q.sessionForTests !== first) old output=\(text().contains("quick-42"))")
