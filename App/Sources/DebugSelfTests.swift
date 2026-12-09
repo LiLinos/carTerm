@@ -2202,6 +2202,80 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest keyboardStays` (§13 键盘焦点): what happens in a pane by itself (its shell
+    /// ends, its tab closes, it connects again) leaves the keyboard in the pane being typed
+    /// in; the same things under the keyboard keep it in that tab.
+    func selfTestKeyboardStays() async {
+        func log(_ s: String) { appLog.info("SELFTEST keyboardStays: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 460, width: 1000, height: 460), display: true)
+        w.level = .floating
+        w.orderFrontRegardless()
+        let before = AppContext.shared.settings.preferences
+        var p = before
+        p.closeTabOnCleanExit = true
+        AppContext.shared.updatePreferences(p)
+        defer { AppContext.shared.updatePreferences(before) }
+        let c = centerForTests
+        if !c.dock.view.isHidden { c.toggleDock() }
+        let a = c.active ?? c.openTab(nil)
+        guard let left = c.focusedGroup else { log("no group"); NSApp.terminate(nil); return }
+        try? await Task.sleep(for: .seconds(1))
+        c.split(a.id, .right)
+        try? await Task.sleep(for: .seconds(1))
+        guard let b = c.active, b !== a else { log("no split"); NSApp.terminate(nil); return }
+        let a2 = c.openTab(nil, in: left, select: false)
+        try? await Task.sleep(for: .seconds(1))
+        func keyboard() -> String {
+            guard let r = w.firstResponder as? NSView else { return "nobody" }
+            let kind = r is NSButton ? " (button)" : ""
+            if r.isDescendant(of: b.view) { return "right" + kind }
+            if r.isDescendant(of: a.view) || r.isDescendant(of: a2.view) { return "left" + kind }
+            if r.isDescendant(of: c.dock.view) { return "panel" }
+            return "elsewhere"
+        }
+        log("0 start: keyboard \(keyboard())")
+        // 1. A shell in the other group ends; its tab closes and the next one shows.
+        a.typeInTerminal("exit", focus: false)
+        try? await Task.sleep(for: .seconds(1.5))
+        log("1 a tab of the other group closed itself: next shown \(c.isShown(a2)), keyboard \(keyboard()), tab in front is the right one \(c.active === b)")
+        // 2. The next one ends with the bar.
+        p.closeTabOnCleanExit = false
+        AppContext.shared.updatePreferences(p)
+        a2.typeInTerminal("exit", focus: false)
+        try? await Task.sleep(for: .seconds(1.5))
+        log("2 the other group shows the bar “\(a2.barMessageForTests ?? "-")”: keyboard \(keyboard())")
+        // 3. It connects again by itself (as after a sleep).
+        a2.reconnect()
+        try? await Task.sleep(for: .seconds(1.5))
+        log("3 it started again by itself: bar gone \(a2.barMessageForTests == nil), keyboard \(keyboard())")
+        // 4. The same under the keyboard: the bar's button takes it, the new terminal after.
+        c.select(a2.id)
+        try? await Task.sleep(for: .milliseconds(500))
+        let onTerminal = (w.firstResponder as? NSView).map { $0 === a2.surfaceForTests?.view } ?? false
+        a2.typeInTerminal("exit", focus: false)
+        try? await Task.sleep(for: .seconds(1.5))
+        log("4 selected: keyboard on its terminal \(onTerminal); its shell ended: keyboard \(keyboard())")
+        a2.reconnect()
+        try? await Task.sleep(for: .seconds(1.5))
+        log("5 reconnected from the bar: keyboard on the new terminal \((w.firstResponder as? NSView).map { $0 === a2.surfaceForTests?.view } ?? false)")
+        // 6. The window becomes key again: the keyboard stays in the panel's shell.
+        if c.dock.view.isHidden { c.toggleDock() }
+        c.dock.show(.localShell)
+        try? await Task.sleep(for: .seconds(1.5))
+        c.dock.shellForTests.surfaceForTests?.focus()
+        try? await Task.sleep(for: .milliseconds(300))
+        let inPanel = keyboard()
+        windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+        log("6 keyboard \(inPanel); the window became key: keyboard \(keyboard())")
+        // 7. The window closes: the panel's shell goes with the tabs.
+        c.closeAll()
+        log("7 window closed: the panel's shell is gone \(c.dock.shellForTests.surfaceForTests == nil)")
+        log("done")
+        AppContext.shared.updatePreferences(before)
+        NSApp.terminate(nil)
+    }
+
     /// `-selfTest memoryCase -selfTestCase tab|dock|quick`: what one more terminal costs, one
     /// kind per launch (measured in one run, each left something behind for the next).
     func selfTestMemoryCase() async {
@@ -2232,6 +2306,13 @@ extension MainWindowController {
         case "dock":
             centerForTests.showDock(.localShell)
             size = "\(Int(centerForTests.dock.view.frame.width))x\(Int(centerForTests.dock.view.frame.height))"
+        case "tabs":
+            // Four more tabs, only the last one shown: what a hidden tab keeps.
+            var last: SessionViewController?
+            for _ in 0..<4 { last = centerForTests.openTab(nil); try? await Task.sleep(for: .seconds(1.5)) }
+            size = "4 tabs, shown \(Int(last?.view.frame.width ?? 0))x\(Int(last?.view.frame.height ?? 0))"
+        case "idle":
+            size = "nothing opened"
         case "quick":
             QuickTerminal.shared.toggle()
             try? await Task.sleep(for: .seconds(1))
@@ -2244,6 +2325,11 @@ extension MainWindowController {
         try? await Task.sleep(for: .seconds(2))
         let shown = await settled()
         log("\(kind) \(size) pt: base \(String(format: "%.1f", base)) MB, shown +\(String(format: "%.1f", shown - base)) MB")
+        // Time for the caller to look at this process from outside (vmmap, top).
+        if let dir = UserDefaults.standard.string(forKey: "selfTestControlDir"), UserDefaults.standard.bool(forKey: "selfTestHold") {
+            try? "\(getpid())".write(toFile: dir + "/memory-hold", atomically: true, encoding: .utf8)
+            for _ in 0..<200 where !FileManager.default.fileExists(atPath: dir + "/memory-go") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
         if kind == "quick" {
             QuickTerminal.shared.toggle()
             try? await Task.sleep(for: .seconds(2))

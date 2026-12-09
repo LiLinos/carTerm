@@ -138,6 +138,25 @@ final class ForwardRunner: SSHRunner, @unchecked Sendable {
         #expect(!PortForwards.localPortFree(port))
     }
 
+    /// A port taken on ::1 only (Node's `localhost`) is not free either: the browser opening
+    /// `localhost:port` would reach that, not a forward on 127.0.0.1.
+    @Test func aPortTakenOnIPv6LoopbackIsNotFree() throws {
+        let fd = socket(AF_INET6, SOCK_STREAM, 0)
+        try #require(fd >= 0)
+        defer { close(fd) }
+        var addr = sockaddr_in6()
+        addr.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        addr.sin6_family = sa_family_t(AF_INET6)
+        addr.sin6_port = 0
+        addr.sin6_addr = in6addr_loopback
+        var len = socklen_t(MemoryLayout<sockaddr_in6>.size)
+        let ok = withUnsafeMutablePointer(to: &addr) { p in
+            p.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) == 0 && listen(fd, 1) == 0 && getsockname(fd, $0, &len) == 0 }
+        }
+        try #require(ok)
+        #expect(!PortForwards.localPortFree(Int(UInt16(bigEndian: addr.sin6_port))))
+    }
+
     /// ⌘ 点击服务器上的本机网址 (§5.7).
     @Test func aLoopbackURLGetsAForward() async throws {
         let r = ForwardRunner()

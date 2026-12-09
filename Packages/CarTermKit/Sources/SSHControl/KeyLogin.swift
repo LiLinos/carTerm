@@ -60,8 +60,11 @@ public enum KeyLogin {
 
     /// Run by `/bin/sh` on the server with `$1` the line, `$2` the key's base64. Appends the
     /// line unless that key is there already; new `~/.ssh` 700, new file 600; existing modes
-    /// untouched. Prints `added` or `present`.
-    public static let installScript = """
+    /// untouched. Prints `added` or `present` as its last line. One line, statements joined
+    /// by `;`: csh does not allow a newline inside quotes.
+    public static let installScript = installLines.split(separator: "\n").joined(separator: "; ")
+
+    private static let installLines = """
         umask 077
         cd || exit 1
         [ -d .ssh ] || mkdir .ssh || exit 1
@@ -76,6 +79,13 @@ public enum KeyLogin {
     /// The remote command (any login shell, §5.1): the key as arguments, not in the script.
     public static func installCommand(_ key: PublicKey) -> String {
         SSHCommandLine.shCommand(installScript) + " sh " + SSHCommandLine.portableQuote(key.line) + " " + SSHCommandLine.portableQuote(key.blob)
+    }
+
+    /// What the script said: its last line. An account whose startup files print something
+    /// for every command (a banner in `.zshenv`, a `.bashrc` without an interactive guard)
+    /// puts that before it.
+    public static func installAnswer(_ stdout: String) -> String {
+        stdout.split(whereSeparator: \.isNewline).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
     }
 
     /// A login of its own, keys only, asking nothing: does the key work now?

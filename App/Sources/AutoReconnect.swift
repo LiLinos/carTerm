@@ -54,7 +54,10 @@ final class AutoReconnect {
         appLog.info("auto reconnect: \(why, privacy: .public)")
         lastEvent = Date()
         for k in dropped.keys { dropped[k]?.attempts = 0 }
-        stopWaiting()
+        // A host whose first tab is in the middle of logging in keeps waiting for it: a
+        // second event (the VPN coming up a few seconds after Wi-Fi) must not start another
+        // login, with a second password prompt, in another tab.
+        for (t, w) in waiting where !(w.lead.tab.map { !$0.isClosed && $0.ended == nil } ?? false) { stopWaiting(t) }
         pass?.cancel()
         let w = DispatchWorkItem {
             MainActor.assumeIsolated {
@@ -81,9 +84,23 @@ final class AutoReconnect {
         appLog.info("auto reconnect: \(t.value, privacy: .public) “\(s.tabTitle, privacy: .public)” dropped after \(e.attempts) tries: \(String(describing: d), privacy: .public)")
         switch d {
         case .reconnect(let after):
-            let w = WeakTab(s)
-            DispatchQueue.main.asyncAfter(deadline: .now() + after) {
-                MainActor.assumeIsolated { if let s = w.tab { AutoReconnect.shared.reconnect([s]) } }
+            let w = WeakTab(s), retry = e.attempts > 0
+            // A host's tabs drop together (its master died): a moment for all of them to be
+            // in, so the first to reconnect is chosen among them and not by whose exit was
+            // handled first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(after, policy.gather)) {
+                MainActor.assumeIsolated {
+                    let me = AutoReconnect.shared
+                    guard let s = w.tab, me.stillDropped(s) else { return }
+                    // A try that ended at the login (a password not given, refused, a locked
+                    // key) is not the network: asking again and again would not help.
+                    if retry, s.lastTryEndedAtLogin {
+                        appLog.info("auto reconnect: \(t.value, privacy: .public) “\(s.tabTitle, privacy: .public)” ended at the login; leaving it")
+                        if me.waiting[t]?.lead.tab === s { me.stopWaiting(t) }
+                        return
+                    }
+                    me.reconnect(me.dropped.values.compactMap(\.tab.tab).filter { $0.target == t })
+                }
             }
         case .whenNetworkReturns:
             break
@@ -125,13 +142,29 @@ final class AutoReconnect {
             if let lead = w.lead.tab, group.contains(where: { $0 === lead }) { fire(lead) }
             return
         }
-        let lead = group.first { !$0.view.isHiddenOrHasHiddenAncestor && $0.view.window?.isKeyWindow == true } ?? group[0]
-        let id = AppContext.shared.registry.connection(for: target).observe { state in
+        // Somebody is logging in to this host already (the user pressed the bar's button in
+        // one tab): the others wait for that, like for a first tab of our own choosing.
+        let conn = AppContext.shared.registry.connection(for: target)
+        let lead = conn.state == .authenticating ? nil : Self.lead(of: group)
+        let id = conn.observe { state in
             guard state == .ready else { return }
             MainActor.assumeIsolated { AutoReconnect.shared.hostConnected(target) }
         }
-        waiting[target] = (id, WeakTab(lead))
-        fire(lead)
+        waiting[target] = (id, lead.map(WeakTab.init) ?? WeakTab(nil))
+        if let lead { fire(lead) }
+    }
+
+    /// The tab that logs in first, where a password prompt will be seen: the one with the
+    /// keyboard, else one shown in the key window, else one shown at all; a tab in the
+    /// background (or a tmux session's gateway, which is on no screen) only when there is
+    /// no other.
+    static func lead(of group: [SessionViewController]) -> SessionViewController {
+        func rank(_ s: SessionViewController) -> Int {
+            guard let w = s.view.window, !s.view.isHiddenOrHasHiddenAncestor else { return 3 }
+            guard w.isKeyWindow else { return 2 }
+            return (w.firstResponder as? NSView)?.isDescendant(of: s.view) == true ? 0 : 1
+        }
+        return group.enumerated().min { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }!.element
     }
 
     /// The first tab got through: the host's other dropped tabs follow.

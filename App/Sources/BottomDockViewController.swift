@@ -180,6 +180,12 @@ final class BottomDockViewController: NSViewController {
     #if DEBUG
     var shellForTests: LocalShellView { shell }
     #endif
+
+    /// The window is closing.
+    func close() { shell.close() }
+
+    #if DEBUG
+    #endif
 }
 
 /// Flat text tab in the dock header.
@@ -306,6 +312,10 @@ final class LocalShellView: SolidView {
         surface = nil
         exited.isHidden = false
     }
+
+    /// The window is closing: the shell goes with it (it would otherwise run on, with its
+    /// terminal, until the app quits; the app stays open without windows).
+    func close() { if surface != nil { stop() } }
 
     @objc func terminalFind(_ sender: Any?) { search.find() }
     @objc func terminalFindSelection(_ sender: Any?) { search.findSelection() }

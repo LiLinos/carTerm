@@ -186,6 +186,9 @@ public final class PortForwards {
     /// 网址): a running forward of it; else a saved one started again; else a new one, chosen
     /// like `suggestedForward` and saved with the host's list as if added by hand.
     public func localPort(reaching port: Int) async -> Result<Int, Failure> {
+        // Not connected: nothing is saved or left waiting to start by itself at the next
+        // connection, after the user was told it failed.
+        guard connectionReady else { return .failure(Failure(message: L("未连接到 \(target.value)"))) }
         let loopback: Set<String> = ["localhost", "127.0.0.1", "::1"]
         let mine = saved.map(\.forward).filter { $0.kind == .local && $0.hostPort == port && loopback.contains($0.host) }
         if let f = mine.first(where: { states[$0] == .running }) { return .success(f.listenPort) }
@@ -202,8 +205,33 @@ public final class PortForwards {
 
     // MARK: Local ports
 
-    /// Whether 127.0.0.1:`port` can be bound right now.
+    /// Whether `port` is free on this Mac's loopback right now, on both 127.0.0.1 and ::1.
+    /// A forward listens on 127.0.0.1, but what uses it says `localhost`, and a browser
+    /// tries ::1 first: with this Mac's own dev server on [::1]:port only (Node's default)
+    /// the page shown would be the Mac's, not the server's.
     public nonisolated static func localPortFree(_ port: Int) -> Bool {
+        localPortFree4(port) && localPortFree6(port)
+    }
+
+    private nonisolated static func localPortFree6(_ port: Int) -> Bool {
+        let fd = socket(AF_INET6, SOCK_STREAM, 0)
+        // No IPv6 at all: nothing can be listening there.
+        guard fd >= 0 else { return true }
+        defer { close(fd) }
+        var addr = sockaddr_in6()
+        addr.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        addr.sin6_family = sa_family_t(AF_INET6)
+        addr.sin6_port = in_port_t(UInt16(truncatingIfNeeded: port)).bigEndian
+        addr.sin6_addr = in6addr_loopback
+        let ok = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size)) == 0
+            }
+        }
+        return ok || errno != EADDRINUSE
+    }
+
+    private nonisolated static func localPortFree4(_ port: Int) -> Bool {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { close(fd) }

@@ -314,6 +314,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchB() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "keyboardStays" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestKeyboardStays() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "paneFocus" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPaneFocus() } }

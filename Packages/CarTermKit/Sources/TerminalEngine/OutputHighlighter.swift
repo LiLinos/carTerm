@@ -161,6 +161,15 @@ public final class OutputHighlighter: @unchecked Sendable {
         set { flagLock.withLock { sink = newValue } }
     }
 
+    /// Lines go to `onLines` whether or not a trigger asks for them (the app reads what a
+    /// login printed, §5.4, §5.12): on for that stretch only, since putting lines together
+    /// is work on every byte of output.
+    public var linesAlways: Bool {
+        get { flagLock.withLock { sinkAlways } }
+        set { flagLock.withLock { sinkAlways = newValue } }
+    }
+    private var sinkAlways = false
+
     public init() {}
 
     /// Counts `n` bytes in; true while output comes faster than `bulkBytes` per `bulkWindow`.
@@ -187,7 +196,7 @@ public final class OutputHighlighter: @unchecked Sendable {
         let colour = palette != nil && !bulk
         let tap = triggers ?? TriggerTap.current
         let user = bulk ? [] : tap.highlights
-        let lineSink = tap.lines ? onLines : nil
+        let lineSink = flagLock.withLock { tap.lines || sinkAlways ? sink : nil }
         var ended: [[UInt8]] = []
         var out = Data()
         var changed = false

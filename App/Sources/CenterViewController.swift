@@ -765,7 +765,8 @@ final class CenterViewController: NSViewController {
             Self.closedTabs.append(ClosedTab(tab: t, group: g, index: g.sessions.firstIndex { $0 === s } ?? g.sessions.count))
             if Self.closedTabs.count > 20 { Self.closedTabs.removeFirst() }
         }
-        closeTab(s.id)
+        // A shell that ended by itself in another group does not take the keyboard there.
+        closeTab(s.id, quietly: s.closingItself)
     }
 
     /// The last closed tab, back where it was when that group is here, else in the focused
@@ -789,12 +790,17 @@ final class CenterViewController: NSViewController {
     /// Tabs whose programs closing would interrupt (a tmux session's keep running on the server).
     var runningCount: Int { sessions.filter { $0.isRunning && $0.tmuxWindow == nil }.count }
 
-    /// `quietly`: not the user closing it (a tmux window that went away): a tab in a group
-    /// the keyboard is not in goes without moving the keyboard there.
+    /// `quietly`: not the user closing it (a tmux window that went away, a shell that
+    /// ended): when the keyboard is somewhere else (another group, the panel's shell, a
+    /// text field) the tab goes without moving it.
     func closeTab(_ id: UUID? = nil, quietly: Bool = false) {
         guard let tid = id ?? active?.id, let g = group(containing: tid),
               let s = g.sessions.first(where: { $0.id == tid }) else { return }
-        let elsewhere = quietly && g.id != focusedGroupID
+        var keyboardOutside = false
+        if let w = view.window, let r = w.firstResponder as? NSView, r.window === w, !r.isHiddenOrHasHiddenAncestor {
+            keyboardOutside = !r.isDescendant(of: s.view)
+        }
+        let elsewhere = quietly && (g.id != focusedGroupID || keyboardOutside)
         g.remove(s)
         s.closeSession()
         s.removeFromParent()
@@ -812,6 +818,7 @@ final class CenterViewController: NSViewController {
 
     func closeAll() {
         for s in sessions + buried { s.closeSession() }
+        dock.close()
     }
 
     /// ⇧⌘[ / ⇧⌘] / ⌘1…9: within the focused group.

@@ -8,6 +8,8 @@ public struct AutoReconnectPolicy: Sendable {
     /// A drop this long after a network event counts as caused by it (ssh notices a dead
     /// connection only after its keepalives, 15 s × 3).
     public var window: TimeInterval = 120
+    /// Before a dropped tab reconnects: time for the host's other tabs to be found dropped too.
+    public var gather: TimeInterval = 0.4
     /// Further tries after an automatic reconnect drops again before it got connected.
     public var retries: [TimeInterval] = [5, 15, 30]
 

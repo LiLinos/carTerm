@@ -110,17 +110,23 @@ public enum AddressChooser {
     /// jump host's) go nowhere. No once anything about logging in was shown: a password
     /// asked for, refused, a host key — another address would not help.
     public static func worthNextAddress(_ output: String) -> Bool {
-        let t = output.lowercased()
-        let login = ["password", "passphrase", "permission denied", "host key", "authentication", "verification code", "denied"]
-        if login.contains(where: { t.contains($0) }) { return false }
+        if showsLogin(output) { return false }
         return isNetworkFailure(output) || output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The server was reached and it came to logging in: a password or passphrase asked
+    /// for, a login refused, a host key in question.
+    public static func showsLogin(_ output: String) -> Bool {
+        let t = output.lowercased()
+        return ["password", "passphrase", "permission denied", "host key", "authentication", "verification code", "denied"]
+            .contains { t.contains($0) }
     }
 
     /// Words ssh prints when it never reached the server, as opposed to being refused by it
     /// (a password, a key): the next address is worth trying (§5.12, through a jump host).
     public static func isNetworkFailure(_ text: String) -> Bool {
         let t = text.lowercased()
-        return ["connection refused", "timed out", "no route to host", "network is unreachable",
+        return ["connection refused", "timed out", "no route to host", "host is down", "network is unreachable", "network is down",
                 "could not resolve hostname", "open failed", "stdio forwarding failed", "connection closed by", "connection reset",
                 "kex_exchange_identification"].contains { t.contains($0) }
             && !t.contains("permission denied") && !t.contains("host key verification failed")

@@ -1146,8 +1146,13 @@ final class RemoteFilesViewController: NSViewController {
         guard !typed.isEmpty else { endPathEditing(restore: true); return }
         let p = TerminalLink.resolve(typed, base: currentDir, home: backend?.home) ?? typed
         endPathEditing(restore: false)
+        // The panel may show another host by the time the answer is back (a tab switched
+        // meanwhile): the path was typed for this one.
+        let asked = backend
         Task {
-            if let a = try? await backend?.stat(p), !a.isDirectory {
+            let a = try? await asked?.stat(p)
+            guard backend === asked else { return }
+            if let a, !a.isDirectory {
                 navigate(to: RemotePath.parent(p), select: p)
             } else {
                 navigate(to: p)

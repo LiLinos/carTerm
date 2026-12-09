@@ -85,6 +85,16 @@ import Testing
         #expect(try install(key, home: home) == "present")
     }
 
+    /// The script goes inside quotes on one line (csh allows no newline there), and what it
+    /// said is read past whatever the account's startup files printed first.
+    @Test func oneLineAndAnsweredOnTheLastLine() {
+        #expect(!KeyLogin.installScript.contains("\n"))
+        #expect(KeyLogin.installAnswer("added\n") == "added")
+        #expect(KeyLogin.installAnswer("Welcome to nas\r\nLast login: today\npresent\n") == "present")
+        #expect(KeyLogin.installAnswer("") == "")
+        #expect(KeyLogin.installAnswer("Welcome\n") == "Welcome")
+    }
+
     @Test func verifyAsksNothingAndSkipsTheMaster() throws {
         let t = try SSHTarget("build-01")
         let a = KeyLogin.verifyArguments(t)

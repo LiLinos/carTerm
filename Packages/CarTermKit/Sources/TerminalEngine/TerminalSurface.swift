@@ -269,6 +269,12 @@ public final class TerminalSurface {
     /// The terminal's plain output by line, for triggers (technical-design.md §17.3): called
     /// on the reader thread once per read, with the lines that ended and what stands
     /// unfinished at its end (when some rule asks for that), as bytes.
+    /// `onOutputLines` gets the lines even when no trigger asks for them (while logging in).
+    public var alwaysOutputLines: Bool {
+        get { highlighter?.linesAlways ?? false }
+        set { highlighter?.linesAlways = newValue }
+    }
+
     public var onOutputLines: (@Sendable (_ lines: [[UInt8]], _ unfinished: [UInt8]?) -> Void)? {
         get { highlighter?.onLines }
         set { highlighter?.onLines = newValue }

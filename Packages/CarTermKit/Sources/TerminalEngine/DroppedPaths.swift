@@ -8,7 +8,9 @@ public enum DroppedPaths {
     public static let pasteboardType = NSPasteboard.PasteboardType("dev.carterm.path")
 
     /// Types a terminal accepts in a drop.
-    static let acceptedTypes: [NSPasteboard.PasteboardType] = [pasteboardType, .fileURL]
+    /// Images too (a screenshot's thumbnail, a picture dragged out of a browser carry no
+    /// file): a server's terminal uploads them (`TerminalUpload`); others refuse them.
+    static let acceptedTypes: [NSPasteboard.PasteboardType] = [pasteboardType, .fileURL, .png, .tiff]
 
     public static func text(for paths: [String]) -> String {
         let words = paths.filter { !$0.isEmpty }.map(quote)
@@ -40,6 +42,13 @@ public enum TerminalUpload: Equatable, Sendable {
     /// From a drag or the clipboard: Finder files first, then an image. Paths from carTerm's
     /// own files panel are not here: they are on the host already. `pasting`: an image only
     /// when there is no text (text is pasted as text).
+    /// Whether a drag carries something to upload, by its types alone: asked on every move
+    /// of a drag, where reading (and converting) the image itself would be far too much.
+    static func isOffered(on pb: NSPasteboard) -> Bool {
+        guard let types = pb.types, !types.contains(DroppedPaths.pasteboardType) else { return false }
+        return types.contains(.fileURL) || types.contains(.png) || types.contains(.tiff)
+    }
+
     static func from(_ pb: NSPasteboard, pasting: Bool = false) -> TerminalUpload? {
         if pb.types?.contains(DroppedPaths.pasteboardType) == true { return nil }
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []

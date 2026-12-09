@@ -204,6 +204,20 @@ import Testing
         return sink.all
     }
 
+    /// Lines come only when a trigger asks, or while the terminal itself asks (a login).
+    @Test func linesComeWithoutATriggerOnlyWhenAskedFor() {
+        let h = OutputHighlighter(), sink = Lines()
+        h.onLines = sink.add
+        _ = run(h, "nobody asked\n", tap: ([], false, false), palette: nil)
+        #expect(sink.all.isEmpty)
+        h.linesAlways = true
+        _ = run(h, "me@nas's password: \nWelcome\n", tap: ([], false, false), palette: nil)
+        #expect(sink.all == ["me@nas's password: ", "Welcome"])
+        h.linesAlways = false
+        _ = run(h, "later\n", tap: ([], false, false), palette: nil)
+        #expect(sink.all.count == 2)
+    }
+
     @Test func linesAreAssembledWithoutEscapeSequences() {
         #expect(lines(["one\ntwo\r\nthree"]) == ["one", "two"])
         // Split across reads, with colours in between, and a UTF-8 character cut in two.

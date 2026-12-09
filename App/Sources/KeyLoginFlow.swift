@@ -90,7 +90,7 @@ enum KeyLoginFlow {
         guard await ask(a, in: window) == 0 else { return }
 
         let r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: KeyLogin.installCommand(key)))
-        let said = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = KeyLogin.installAnswer(r.stdout)
         appLog.info("key login \(host, privacy: .public): install status \(r.status) “\(said, privacy: .public)” \(r.stderr.suffix(200), privacy: .public)")
         guard r.status == 0, said == "added" || said == "present" else {
             let why = r.status == 255 ? L("没有连接到 \(host)。先连上这台主机再试。") : Self.lastLine(r.stderr) ?? L("退出状态 \(r.status)")

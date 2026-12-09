@@ -30,16 +30,24 @@ enum TerminalUploads {
     static func upload(_ u: TerminalUpload, to target: SSHTarget) async throws -> [String] {
         let service = AppContext.shared.registry.sftp(for: target)
         try await ready(service)
-        guard let home = service.home else { throw Failure(message: L("SFTP 未连接")) }
+        guard var home = service.home else { throw Failure(message: L("SFTP 未连接")) }
+        // A container's SFTP starts in its working directory (often /, or the project
+        // itself): the folder belongs in the user's own home there too.
+        if target.isContainer {
+            let r = await ProcessSSHRunner().run(SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath,
+                                                                     command: #"printf %s "$HOME""#))
+            if r.status == 0, r.stdout.hasPrefix("/") { home = r.stdout }
+        }
         let c = try service.browser()
         // A second drop in the same second gets a folder of its own.
-        var dir = RemotePath.join(home, folder + "/" + stamp())
+        var name = stamp()
         var n = 1
-        while (try? await c.lstat(dir)) != nil { n += 1; dir = RemotePath.join(home, folder + "/" + stamp() + "-\(n)") }
-        var path = home
-        for part in (String(dir.dropFirst(home.count + 1))).split(separator: "/") {
-            path = RemotePath.join(path, String(part))
-            if (try? await c.lstat(path)) == nil { try await c.mkdir(path, permissions: 0o700) }
+        while (try? await c.lstat(RemotePath.join(home, folder + "/" + name))) != nil { n += 1; name = stamp() + "-\(n)" }
+        // Made one level at a time from the home (which may be "/").
+        var dir = home
+        for part in (folder + "/" + name).split(separator: "/") {
+            dir = RemotePath.join(dir, String(part))
+            if (try? await c.lstat(dir)) == nil { try await c.mkdir(dir, permissions: 0o700) }
         }
         var locals: [URL] = []
         var temp: URL?
@@ -65,7 +73,9 @@ enum TerminalUploads {
             default: throw Failure(message: L("上传已取消"))
             }
         }
-        await prune(service)
+        // Old entries go afterwards: the paths are not kept waiting for it.
+        let old = RemotePath.join(home, folder)
+        Task { await prune(service, old) }
         return out
     }
 
@@ -84,8 +94,8 @@ enum TerminalUploads {
     }
 
     /// Only that folder, only entries carTerm put there more than `keepDays` ago.
-    private static func prune(_ s: SFTPService) async {
-        let script = "d=\"$HOME/$1\"; [ -d \"$d\" ] && find \"$d\" -mindepth 1 -maxdepth 1 -mtime +$2 -exec rm -rf -- {} + 2>/dev/null; exit 0"
-        _ = await RemoteBackend(service: s, controlPath: AppContext.shared.controlPath).runScript(script, arguments: [folder, String(keepDays)])
+    private static func prune(_ s: SFTPService, _ dir: String) async {
+        let script = "d=\"$1\"; [ -d \"$d\" ] && find \"$d\" -mindepth 1 -maxdepth 1 -mtime +$2 -exec rm -rf -- {} + 2>/dev/null; exit 0"
+        _ = await RemoteBackend(service: s, controlPath: AppContext.shared.controlPath).runScript(script, arguments: [dir, String(keepDays)])
     }
 }

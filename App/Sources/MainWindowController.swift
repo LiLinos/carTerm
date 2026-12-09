@@ -1026,7 +1026,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: NSWindowDelegate
 
-    func windowDidBecomeKey(_ notification: Notification) { center.focusActive() }
+    /// The keyboard stays where it was when the window was left (the panel's shell, a search
+    /// field, another pane); only a window nothing holds it in gives it to the tab in front.
+    func windowDidBecomeKey(_ notification: Notification) {
+        if let w = window, let r = w.firstResponder as? NSView, r.window === w, !r.isHiddenOrHasHiddenAncestor { return }
+        center.focusActive()
+    }
 
     /// Closing a window with running sessions asks first (preference).
     func windowShouldClose(_ sender: NSWindow) -> Bool {

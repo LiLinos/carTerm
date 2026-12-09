@@ -33,7 +33,13 @@ final class SessionViewController: NSViewController {
         Task { [weak self, weak s] in
             do {
                 let paths = try await TerminalUploads.upload(u, to: t)
-                s?.typeText(DroppedPaths.text(for: paths))
+                // The upload may have waited behind other transfers: the paths go only into
+                // the terminal they were meant for, while its session still runs.
+                guard let self, let s, self.surface === s, self.ended == nil else {
+                    appLog.info("upload into terminal \(t.value, privacy: .public): the session ended meanwhile; paths not typed")
+                    return
+                }
+                s.typeText(DroppedPaths.text(for: paths))
             } catch {
                 appLog.info("upload into terminal \(t.value, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 let a = NSAlert()
@@ -45,9 +51,15 @@ final class SessionViewController: NSViewController {
         return true
     }
 
+    /// The connection attempt that just ended showed something about logging in (a password
+    /// asked for, refused): not a network failure, so not one to retry by itself (§5.3).
+    var lastTryEndedAtLogin: Bool { AddressChooser.showsLogin(recentOutput.text) }
+
     private func nowConnected() {
         everConnected = true
         offerKeyLogin()
+        recentOutput.loginOver()
+        surface?.alwaysOutputLines = false
         AutoReconnect.shared.connected(self)
     }
     /// Closed for good (tab gone).
@@ -400,20 +412,24 @@ final class SessionViewController: NSViewController {
         if target.isContainer {
             // Container (§5.11): the image in the status bar; note whether carTerm starts it.
             summary = AppContext.shared.container(named: target.value)?.summary ?? L("容器")
+            let n = newStart()
             Task { [weak self, target] in
                 await AppContext.shared.noteContainerStart(target)
-                self?.startTerminal()
+                guard let self, self.isCurrent(n) else { return }
+                self.startTerminal()
             }
             return
         }
+        let n = newStart()
         chooseRoute { [weak self, target] in
+            guard let self, self.isCurrent(n) else { return }
             // After the route: the status bar shows the address actually used (§5.12).
             Task { [weak self, target] in
                 let s = await registry.effectiveConfig(for: target)?.summary
                 self?.summary = s
                 self?.onChange?()
             }
-            self?.startTerminal()
+            self.startTerminal()
         }
     }
 
@@ -449,10 +465,10 @@ final class SessionViewController: NSViewController {
     /// last words reach the screen just after it ends, so they are read a moment later.
     private func tryNextRoute(_ status: Int32?) {
         guard routeInOrder, !routeSettled, status == 255, routeIndex + 1 < routeList.count, let host = routeHost, let target else { return }
-        let attempt = routeIndex
+        let attempt = routeIndex, n = starts
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.routeIndex == attempt, !self.routeSettled, self.ended != nil else { return }
+                guard let self, self.isCurrent(n), self.routeIndex == attempt, !self.routeSettled, self.ended != nil else { return }
                 let screen = self.recentOutput.text
                 guard AddressChooser.worthNextAddress(screen) else {
                     appLog.info("route \(target.value, privacy: .public): ended, not a network failure; staying (“\(screen.trimmingCharacters(in: .whitespacesAndNewlines).suffix(160), privacy: .public)”)")
@@ -461,6 +477,7 @@ final class SessionViewController: NSViewController {
                 appLog.info("route \(target.value, privacy: .public): \(self.routeList[attempt].description, privacy: .public) unreachable, trying \(self.routeList[attempt + 1].description, privacy: .public)")
                 self.routeIndex = attempt + 1
                 HostRoutes.set(AddressChooser.route(self.routeIndex, of: self.routeList, host: host, timeout: 5), for: target)
+                if self.holdsKeyboard { self.wantKeyboard() }
                 self.tearDownSurface()
                 self.startTerminal()
                 Task { [weak self, target] in
@@ -473,6 +490,7 @@ final class SessionViewController: NSViewController {
     }
 
     private func startTerminal() {
+        if surface != nil { tearDownSurface() }
         recentOutput.clear()
         guard let target else { startLocalTerminal(); return }
         guard let connection else { return }
@@ -513,6 +531,9 @@ final class SessionViewController: NSViewController {
     }
 
     private func attach(_ s: TerminalSurface) {
+        // Read before the bar goes: its button may be what holds the keyboard.
+        let keyboard = takesKeyboard
+        keyboardPending = false
         surface = s
         ended = nil
         // A server's terminal: Finder files and images go up first (§6.4).
@@ -547,7 +568,7 @@ final class SessionViewController: NSViewController {
         // A tmux pane does not take the keyboard just by appearing: its tab decides (a pane
         // created in a tab in the background, or while the user types elsewhere, would
         // otherwise pull the view to itself).
-        if !view.isHidden, tmuxPaneOf == nil { s.focus() }
+        if keyboard, tmuxPaneOf == nil { s.focus() }
 
         eventsTask = Task { [weak self] in
             for await event in s.events {
@@ -558,10 +579,22 @@ final class SessionViewController: NSViewController {
 
     func reconnect() {
         if let t = tmuxWindow { t.controller.reconnect(); return }
+        if holdsKeyboard { wantKeyboard() }
+        let n = newStart()
         tearDownSurface()
         // A new connection may take another of the host's addresses (§5.12).
-        chooseRoute { [weak self] in self?.startTerminal() }
+        chooseRoute { [weak self] in
+            guard let self, self.isCurrent(n) else { return }
+            self.startTerminal()
+        }
     }
+
+    /// Counts starts: choosing a route takes a moment, the bar is still there meanwhile, and
+    /// a second reconnect (Return twice, or the automatic one beside the user's) must not
+    /// end as two terminals in one tab, the first left running underneath.
+    private var starts = 0
+    private func newStart() -> Int { starts += 1; return starts }
+    private func isCurrent(_ n: Int) -> Bool { n == starts && !isClosed }
 
     /// Ends the session for good (tab closing).
     func closeSession() {
@@ -613,6 +646,11 @@ final class SessionViewController: NSViewController {
             runner.submit(lines: lines, unfinished: unfinished)
             recent.add(lines)
         }
+        // Until the host is connected the lines come whether or not a trigger wants them:
+        // what a login printed decides the hint (§5.4), the next address (§5.12) and whether
+        // a reconnect is tried again (§5.3). Without this they came only to users with a
+        // notifying trigger, and for everyone else those three read nothing.
+        s.alwaysOutputLines = target != nil && tmuxPaneOf == nil && connectionState != .ready
         if styleObservers.isEmpty {
             for name in [AppContext.triggersDidChange, AppContext.profilesDidChange, AppContext.preferencesDidChange, Palette.didChange] {
                 styleObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -678,10 +716,13 @@ final class SessionViewController: NSViewController {
     func setActive(_ active: Bool, focus wantsFocus: Bool = true) {
         if active && needsAttention { needsAttention = false; onChange?() }
         view.isHidden = !active
+        if !active { keyboardPending = false }
         surface?.isHidden = !active
         for c in tmuxPanes.values { c.setActive(active, focus: false) }
         if active && wantsFocus { focus() }
         if tmuxWindow != nil { tmuxPlacePanes() }
+        // What was printed while it was away shows its times at once.
+        if active { refreshGutter() }
     }
 
     /// The program in this tab asked for the mouse (it takes horizontal swipes, §13).
@@ -723,9 +764,41 @@ final class SessionViewController: NSViewController {
             view.window?.makeFirstResponder(bar.reconnectButton)
         } else if let a = tmuxActive {
             a.focus()
+        } else if let surface {
+            surface.focus()
         } else {
-            surface?.focus()
+            wantKeyboard()
         }
+    }
+
+    /// The keyboard is in this tab: its terminal, one of its panes, or its bar.
+    private var holdsKeyboard: Bool {
+        guard let r = view.window?.firstResponder as? NSView else { return false }
+        return r.isDescendant(of: view)
+    }
+    /// Asked for the keyboard while there was no terminal to give it to (a tab just opened,
+    /// one connecting again): its next terminal takes it, unless the user has moved the
+    /// keyboard since (`keyboardWas`: what held it when asked).
+    private var keyboardPending = false
+    private weak var keyboardWas: NSResponder?
+    private func wantKeyboard() {
+        keyboardPending = true
+        keyboardWas = view.window?.firstResponder
+    }
+    /// Nothing in the window holds the keyboard.
+    private var keyboardFree: Bool {
+        guard let w = view.window else { return false }
+        guard let r = w.firstResponder as? NSView else { return true }
+        return r.window !== w || r.isHiddenOrHasHiddenAncestor
+    }
+    /// Whether what this tab is about to show takes the keyboard. Being visible is not
+    /// enough: every group shows a tab, and one that reconnects by itself, or whose program
+    /// ends, must not pull the keyboard out of the pane the user types in (§13 键盘焦点).
+    private var takesKeyboard: Bool {
+        guard !view.isHidden else { return false }
+        if holdsKeyboard { return true }
+        guard keyboardPending, let w = view.window else { return false }
+        return keyboardFree || w.firstResponder === keyboardWas
     }
 
     /// Types text into the live terminal, optionally pressing Return. Returns false if the
@@ -1172,6 +1245,8 @@ final class SessionViewController: NSViewController {
         tmuxLayout = layout
         let now = layout.panes
         var removed: [Int] = []
+        // A pane that goes may be the one with the keyboard: it stays in this tab.
+        let keyboard = holdsKeyboard
         for (id, c) in tmuxPanes where !now.contains(where: { $0.id == id }) {
             c.closeSession()
             c.view.removeFromSuperview()
@@ -1200,6 +1275,7 @@ final class SessionViewController: NSViewController {
         }
         if let active { tmuxSetActive(active) }
         if tmuxPane.flatMap({ tmuxPanes[$0] }) == nil, let first = now.first?.id { tmuxSetActive(first) }
+        if keyboard, !holdsKeyboard, !view.isHidden, bar.isHidden { tmuxActive?.focus() }
         tmuxArea.needsLayout = true
         tmuxPlacePanes()
         for c in tmuxPanes.values { c.tmuxGridChanged() }
@@ -1356,8 +1432,9 @@ final class SessionViewController: NSViewController {
 
     func tmuxResumed() {
         bar.reconnectButton.isEnabled = true
+        let keyboard = !view.isHidden && (holdsKeyboard || keyboardFree)
         bar.isHidden = true
-        if !view.isHidden { tmuxActive?.focus() }
+        if keyboard { tmuxActive?.focus() }
         onChange?()
     }
 
@@ -1379,9 +1456,31 @@ final class SessionViewController: NSViewController {
         if on { refreshGutter() }
     }
 
+    private var lastHiddenStamp = ContinuousClock.now - .seconds(1)
+    private var hiddenStampPending = false
+
     /// Reads the visible rows and updates the times (after output, on scroll).
     private func refreshGutter() {
-        guard gutterOn, let s = surface, !view.isHidden else { return }
+        guard gutterOn, let s = surface else { return }
+        // A tab in the background is read once a second, not ten times: its lines still get
+        // the time they were printed at (not the time the tab is next looked at, which is
+        // what a build left running in another tab used to show), for a tenth of the work.
+        if view.isHidden {
+            let wait = Duration.seconds(1) - (ContinuousClock.now - lastHiddenStamp)
+            if wait > .zero {
+                if !hiddenStampPending {
+                    hiddenStampPending = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(wait / .milliseconds(1)) + 1)) { [weak self] in
+                        MainActor.assumeIsolated {
+                            self?.hiddenStampPending = false
+                            self?.refreshGutter()
+                        }
+                    }
+                }
+                return
+            }
+            lastHiddenStamp = .now
+        }
         let m = s.rowMetrics
         guard m.rows > 0 else { return }
         let rows = (0..<m.rows).map { s.visibleRow($0) }
@@ -1424,7 +1523,9 @@ final class SessionViewController: NSViewController {
         guard let t = target, tmuxSession == nil, tmuxWindow == nil, tmuxPaneOf == nil, editingFile == nil,
               KeyLoginFlow.shouldHint(t) else { return }
         let screen = recentOutput.text + "\n" + lastScreenLines(40).joined(separator: "\n")
-        guard KeyLogin.askedForPassword(screen) else { return }
+        // The prompt itself may be off the screen by now (a long greeting, a short terminal):
+        // what was printed while logging in was watched for it too.
+        guard recentOutput.askedForPassword || KeyLogin.askedForPassword(screen) else { return }
         KeyLoginFlow.hinted(t)
         keyHint.isHidden = false
         terminalBottom?.constant = -keyHint.fittingSize.height
@@ -1440,8 +1541,10 @@ final class SessionViewController: NSViewController {
     private func showBar(message: String) {
         hideKeyHint()
         bar.message = message
+        // The bar takes the keyboard from its own dead terminal, not from another pane.
+        let keyboard = takesKeyboard
         bar.isHidden = false
-        if !view.isHidden { view.window?.makeFirstResponder(bar.reconnectButton) }
+        if keyboard { view.window?.makeFirstResponder(bar.reconnectButton) }
     }
 }
 
@@ -1449,7 +1552,18 @@ final class SessionViewController: NSViewController {
 final class WeakTab: @unchecked Sendable {
     /// Main thread only.
     nonisolated(unsafe) weak var tab: SessionViewController?
-    @MainActor init(_ tab: SessionViewController) { self.tab = tab }
+    @MainActor init(_ tab: SessionViewController?) { self.tab = tab }
+}
+
+/// Return presses it only while it has the keyboard (or nothing has). A default button
+/// answers Return from anywhere in the window that does not use the key itself: with two
+/// panes disconnected the first bar in the window would reconnect, whichever was meant, and
+/// so would Return in the file list.
+private final class ReturnWhenFocusedButton: NSButton {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let r = window?.firstResponder as? NSView, r !== self { return false }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// Bottom bar after the ssh exits. Takes first responder so keys never reach the dead
@@ -1458,7 +1572,7 @@ final class WeakTab: @unchecked Sendable {
 final class ReconnectBar: SolidView {
     var onReconnect: (() -> Void)?
     var onClose: (() -> Void)?
-    let reconnectButton = NSButton(title: L("重新连接 ⏎"), target: nil, action: nil)
+    let reconnectButton: NSButton = ReturnWhenFocusedButton(title: L("重新连接 ⏎"), target: nil, action: nil)
     private let label = NSTextField(labelWithString: "")
 
     var message: String {
@@ -1527,13 +1641,24 @@ private struct WeakSession: @unchecked Sendable {
 final class RecentLines: @unchecked Sendable {
     private let lock = NSLock()
     private var lines: [String] = []
+    /// From a start until the host is connected, every line is looked at for ssh's password
+    /// prompt (§5.4 以后免密登录): by the time the connection is made a long greeting may
+    /// have pushed it out of these few lines and off the screen. Not after that: the lines
+    /// of a whole session are not worth a pattern match each.
+    private var loggingIn = true
+    private var asked = false
     func add(_ new: [[UInt8]]) {
         guard !new.isEmpty else { return }
         lock.withLock {
+            if loggingIn, !asked, new.contains(where: { $0.count < 200 && KeyLogin.isPasswordPrompt(String(decoding: $0, as: UTF8.self)) }) {
+                asked = true
+            }
             lines += new.suffix(12).map { String(decoding: $0, as: UTF8.self) }
             if lines.count > 12 { lines.removeFirst(lines.count - 12) }
         }
     }
     var text: String { lock.withLock { lines.joined(separator: "\n") } }
-    func clear() { lock.withLock { lines = [] } }
+    var askedForPassword: Bool { lock.withLock { asked } }
+    func loginOver() { lock.withLock { loggingIn = false } }
+    func clear() { lock.withLock { lines = []; loggingIn = true; asked = false } }
 }

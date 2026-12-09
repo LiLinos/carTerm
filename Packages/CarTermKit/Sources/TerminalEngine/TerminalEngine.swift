@@ -590,7 +590,11 @@ public final class TerminalEngine {
                     a.addButton(withTitle: L("拒绝"))
                     return a
                 }()
-            let finish: (NSApplication.ModalResponse) -> Void = { resp in
+            // The sheet stops the user, not the app: by the time it is answered the terminal
+            // may be gone (its connection dropped and it reconnected, its shell ended), and
+            // `surface` and `state` with it.
+            let finish: (NSApplication.ModalResponse) -> Void = { [weak view] resp in
+                guard view?.surface == surface else { return }
                 if resp == .alertFirstButtonReturn {
                     complete(surface, contents: reps, available: avail, state: state, confirmed: true)
                 } else {

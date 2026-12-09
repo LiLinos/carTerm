@@ -40,10 +40,15 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         registerForDraggedTypes(DroppedPaths.acceptedTypes)
 
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyUp]) { [weak self] event in
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyUp, .leftMouseDown]) { [weak self] event in
             guard let self else { return event }
-            // Command+key never delivers keyUp to the responder chain.
-            if event.modifierFlags.contains(.command), self.focused {
+            if event.type == .leftMouseDown {
+                self.takeFocusOnActivatingClick(event)
+                return event
+            }
+            // Command+key never delivers keyUp to the responder chain. Every window has a
+            // first-responder terminal of its own: only the key window's gets the release.
+            if event.modifierFlags.contains(.command), self.focused, event.window === self.window {
                 self.keyUp(with: event)
                 return nil
             }
@@ -101,19 +106,43 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         cellSize = convertFromBacking(backing)
     }
 
+    /// The pointer this terminal asks for. `NSCursor.set()` is for the whole app, so it is
+    /// applied only while the pointer is over this view: a program in a tab in the
+    /// background must not change the pointer over another pane or the file list.
+    private var pointer = NSCursor.iBeam
+
     func setCursorShape(_ shape: ghostty_action_mouse_shape_e) {
         switch shape {
-        case GHOSTTY_MOUSE_SHAPE_DEFAULT: NSCursor.arrow.set()
-        case GHOSTTY_MOUSE_SHAPE_TEXT: NSCursor.iBeam.set()
-        case GHOSTTY_MOUSE_SHAPE_POINTER: NSCursor.pointingHand.set()
-        case GHOSTTY_MOUSE_SHAPE_CROSSHAIR: NSCursor.crosshair.set()
-        case GHOSTTY_MOUSE_SHAPE_GRAB: NSCursor.openHand.set()
-        case GHOSTTY_MOUSE_SHAPE_GRABBING: NSCursor.closedHand.set()
-        case GHOSTTY_MOUSE_SHAPE_NOT_ALLOWED, GHOSTTY_MOUSE_SHAPE_NO_DROP: NSCursor.operationNotAllowed.set()
-        case GHOSTTY_MOUSE_SHAPE_EW_RESIZE, GHOSTTY_MOUSE_SHAPE_COL_RESIZE: NSCursor.resizeLeftRight.set()
-        case GHOSTTY_MOUSE_SHAPE_NS_RESIZE, GHOSTTY_MOUSE_SHAPE_ROW_RESIZE: NSCursor.resizeUpDown.set()
-        default: break
+        case GHOSTTY_MOUSE_SHAPE_DEFAULT: pointer = .arrow
+        case GHOSTTY_MOUSE_SHAPE_TEXT: pointer = .iBeam
+        case GHOSTTY_MOUSE_SHAPE_POINTER: pointer = .pointingHand
+        case GHOSTTY_MOUSE_SHAPE_CROSSHAIR: pointer = .crosshair
+        case GHOSTTY_MOUSE_SHAPE_GRAB: pointer = .openHand
+        case GHOSTTY_MOUSE_SHAPE_GRABBING: pointer = .closedHand
+        case GHOSTTY_MOUSE_SHAPE_NOT_ALLOWED, GHOSTTY_MOUSE_SHAPE_NO_DROP: pointer = .operationNotAllowed
+        case GHOSTTY_MOUSE_SHAPE_EW_RESIZE, GHOSTTY_MOUSE_SHAPE_COL_RESIZE: pointer = .resizeLeftRight
+        case GHOSTTY_MOUSE_SHAPE_NS_RESIZE, GHOSTTY_MOUSE_SHAPE_ROW_RESIZE: pointer = .resizeUpDown
+        default: return
         }
+        if pointerIsOver { pointer.set() }
+    }
+
+    private var pointerIsOver: Bool {
+        guard let window, !isHiddenOrHasHiddenAncestor else { return false }
+        return visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    /// A click that brings the window (or the app) to the front lands on this terminal: it
+    /// takes the keyboard, as it would have had the window been in front already. The click
+    /// itself is not passed on (no `acceptsFirstMouse`), so it selects nothing and reaches no
+    /// program. After Ghostty's `localEventLeftMouseDown` (macos/Sources/Ghostty/Surface
+    /// View/SurfaceView_AppKit.swift, MIT, Copyright (c) 2024 Mitchell Hashimoto, Ghostty
+    /// contributors).
+    private func takeFocusOnActivatingClick(_ event: NSEvent) {
+        guard let window, event.window === window, !NSApp.isActive || !window.isKeyWindow,
+              window.firstResponder !== self, !isHiddenOrHasHiddenAncestor,
+              window.contentView?.hitTest(event.locationInWindow) === self else { return }
+        window.makeFirstResponder(self)
     }
 
     // MARK: Size, scale, screen, focus
@@ -304,6 +333,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
+        pointer.set()
         sendMousePos(event)
     }
 
@@ -748,7 +778,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     private func dropOperation(_ sender: any NSDraggingInfo) -> NSDragOperation {
         let pb = sender.draggingPasteboard
-        guard !DroppedPaths.paths(on: pb).isEmpty || (onUpload != nil && TerminalUpload.from(pb) != nil) else { return [] }
+        guard !DroppedPaths.paths(on: pb).isEmpty || (onUpload != nil && TerminalUpload.isOffered(on: pb)) else { return [] }
         return sender.draggingSourceOperationMask.contains(.copy) ? .copy : .generic
     }
 

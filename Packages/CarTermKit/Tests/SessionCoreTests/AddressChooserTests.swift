@@ -105,6 +105,14 @@ import Testing
         #expect(!AddressChooser.worthNextAddress("me@nas's password: \nPermission denied, please try again."))
         #expect(!AddressChooser.worthNextAddress("Enter passphrase for key '/Users/me/.ssh/id_ed25519':"))
         #expect(!AddressChooser.worthNextAddress("Host key verification failed."))
+        // Right after a wake the local network may say this (§5.3: such a try is repeated).
+        #expect(AddressChooser.isNetworkFailure("ssh: connect to host 192.168.1.20 port 22: Host is down"))
+        #expect(AddressChooser.isNetworkFailure("ssh: connect to host nas port 22: Network is down"))
+        // A try that got as far as the login is not repeated by itself.
+        #expect(AddressChooser.showsLogin("me@nas's password: \nConnection closed by 10.0.0.9 port 22"))
+        #expect(AddressChooser.showsLogin("me@nas: Permission denied (publickey,password)."))
+        #expect(!AddressChooser.showsLogin("ssh: connect to host nas port 22: Host is down"))
+        #expect(!AddressChooser.showsLogin(""))
     }
 }
 
