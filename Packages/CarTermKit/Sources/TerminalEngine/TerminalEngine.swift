@@ -494,6 +494,12 @@ public final class TerminalEngine {
     }
 
     #if DEBUG
+    /// Self-tests do not bring the app forward, so no window of theirs is the key one: the
+    /// terminal with the keyboard counts as focused all the same.
+    public static var keyWindowNotRequiredForTests: Bool {
+        get { SurfaceView.keyWindowNotRequiredForTests }
+        set { SurfaceView.keyWindowNotRequiredForTests = newValue }
+    }
     /// Self-tests paste from a pasteboard of their own: the author's clipboard is untouched.
     nonisolated(unsafe) public static var clipboardForTests: NSPasteboard?
     #endif

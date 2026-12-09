@@ -13,6 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Tabs live inside the window (custom tab strip), not in macOS window tabs.
         NSWindow.allowsAutomaticWindowTabbing = false
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "selfTestNoActivate") { TerminalEngine.keyWindowNotRequiredForTests = true }
+        #endif
         AutoReconnect.shared.start()
         let menu = MainMenu.build()
         NSApp.mainMenu = menu
@@ -309,6 +312,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.string(forKey: "selfTest") == "filesBatchB" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesBatchB() } }
+            }
+        }
+        if UserDefaults.standard.string(forKey: "selfTest") == "paneFocus" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestPaneFocus() } }
             }
         }
         if UserDefaults.standard.string(forKey: "selfTest") == "memoryCase" {

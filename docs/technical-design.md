@@ -210,6 +210,7 @@ ghostty_app_new(&runtime_config, config)
 - `viewDidChangeBackingProperties` 和 `setFrameSize` 时用 `convertToBacking` 后的像素尺寸调用 `set_size`，同时更新 `set_content_scale`。
 - 窗口换屏时更新 `set_display_id`，供 libghostty 的显示同步使用。
 - `becomeFirstResponder` / `resignFirstResponder` 对应 `set_focus`；窗口被遮挡时 `set_occlusion(false)` 以停止渲染。
+  - **焦点要主动报清楚（2026-12-09 作者报告：同一页有多个终端时，没有焦点的终端光标也在闪）**：libghostty 新建的 surface 默认“有焦点”（实心、闪烁的光标），而 carTerm 原来只在第一响应者变化时报告，且与上次相同就不报——从没拿过键盘的终端（tmux 窗格、在后台建好后来才显示的标签）永远收不到“没有焦点”，光标一直是实心的；窗口不是键盘窗口时（另一个 carTerm 窗口、设置窗口、别的应用在前），原窗口里的终端也仍按有焦点显示。现在：surface 建好后立即报一次“没有焦点”；报给 libghostty 的焦点 = 是第一响应者 **且** 所在窗口是键盘窗口（监听窗口的 `didBecomeKey` / `didResignKey`）。打开了 `?1004` 的程序因此在窗口得失焦点时也收到焦点事件。标签的“当前区域”判断仍只看第一响应者，不受影响。**[实测 2026-12-09]** `-selfTest paneFocus`（截真实屏幕）：左右两个终端，左边是后台建好、后来显示、从没拿过键盘的标签——修改前它的光标是实心块，修改后是空心框，右边有键盘的仍是实心并闪烁；窗口不是键盘窗口时两边都是空心框。自检不把 app 带到前面，窗口从不是键盘窗口，所以自检里按“第一响应者即有焦点”处理（`keyWindowNotRequiredForTests`）。
 - 包一层 `NSScrollView` 风格的滚动条视图是可选项，MVP 先用 libghostty 自身的滚动处理。
 
 ### 4.3 键盘与中文 IME

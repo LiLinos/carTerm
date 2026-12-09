@@ -2153,6 +2153,55 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// `-selfTest paneFocus` (§4.2 焦点要主动报清楚): two terminals side by side, the left one shown
+    /// without ever having had the keyboard. Only the one with the keyboard may show a solid,
+    /// blinking cursor; captured twice, half a blink apart.
+    func selfTestPaneFocus() async {
+        func log(_ s: String) { appLog.info("SELFTEST paneFocus: \(s, privacy: .public)") }
+        guard let w = window, let screen = w.screen ?? NSScreen.main else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 420, width: 1000, height: 420), display: true)
+        w.level = .floating
+        w.orderFrontRegardless()
+        func scene(_ name: String) async {
+            guard let dir = UserDefaults.standard.string(forKey: "selfTestControlDir") else { return }
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        let c = centerForTests
+        if !c.dock.view.isHidden { c.toggleDock() }
+        let a = c.active ?? c.openTab(nil)
+        guard let left = c.focusedGroup else { log("no group"); NSApp.terminate(nil); return }
+        try? await Task.sleep(for: .seconds(1))
+        c.split(a.id, .right)
+        try? await Task.sleep(for: .seconds(1))
+        // A tab made in the background of the left group, then shown there: never focused.
+        let never = c.openTab(nil, in: left, select: false)
+        try? await Task.sleep(for: .seconds(1))
+        c.show(never.id)
+        try? await Task.sleep(for: .seconds(1.5))
+        let fr = w.firstResponder as? NSView
+        log("left shows the never-focused tab: \(c.isShown(never)); keyboard in the right pane: \(fr.map { !$0.isDescendant(of: never.view) } ?? false)")
+        for i in 1...3 {
+            await scene("blink\(i)")
+            try? await Task.sleep(for: .milliseconds(370))
+        }
+        // As for the user: a window that is not the key one (this one never is, the app is
+        // not in front) has no focused terminal, whichever has the keyboard.
+        TerminalEngine.keyWindowNotRequiredForTests = false
+        never.focus()
+        try? await Task.sleep(for: .milliseconds(300))
+        c.active?.focus()
+        try? await Task.sleep(for: .milliseconds(700))
+        log("window is key: \(w.isKeyWindow)")
+        await scene("notkey")
+        TerminalEngine.keyWindowNotRequiredForTests = true
+        log("done")
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
     /// `-selfTest memoryCase -selfTestCase tab|dock|quick`: what one more terminal costs, one
     /// kind per launch (measured in one run, each left something behind for the next).
     func selfTestMemoryCase() async {

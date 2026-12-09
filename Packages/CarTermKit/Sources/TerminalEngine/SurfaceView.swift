@@ -75,6 +75,9 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         // No command or environment: libghostty starts no process in this mode.
         surface = ghostty_surface_new(app, &cfg)
         if surface == nil { engineLog.error("ghostty_surface_new failed") }
+        // libghostty takes a new surface as focused; this one is not until it has the
+        // keyboard (a pane made in the background showed a solid, blinking cursor for good).
+        if let surface { ghostty_surface_set_focus(surface, false) }
         updateTrackingAreas()
     }
 
@@ -139,6 +142,13 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         observers.append(nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateOcclusion() }
         })
+        // The keyboard is here only while the window is the key one.
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            observers.append(nc.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reportFocus() }
+            })
+        }
+        reportFocus()
         windowDidChangeScreen()
     }
 
@@ -174,10 +184,24 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private func focusDidChange(_ f: Bool) {
-        guard focused != f, let surface else { return }
+        guard focused != f, surface != nil else { return }
         focused = f
-        ghostty_surface_set_focus(surface, f)
+        reportFocus()
         emit?(.focusChanged(f))
+    }
+
+    /// What libghostty was last told: the cursor is solid and blinks, and programs that asked
+    /// get focus reports, only for the first responder of the key window.
+    private var reportedFocus = false
+    /// Self-tests run without bringing the app forward: their window is never the key one.
+    nonisolated(unsafe) static var keyWindowNotRequiredForTests = false
+
+    private func reportFocus() {
+        guard let surface else { return }
+        let f = focused && (window?.isKeyWindow == true || Self.keyWindowNotRequiredForTests)
+        guard f != reportedFocus else { return }
+        reportedFocus = f
+        ghostty_surface_set_focus(surface, f)
     }
 
     override func becomeFirstResponder() -> Bool {
