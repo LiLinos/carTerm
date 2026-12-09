@@ -301,6 +301,22 @@
         }
       }
     },
+    "sz 没有发来文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sz sent no files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sz 没有发来文件"
+          }
+        }
+      }
+    },
     "tmux 重新加载失败：%@" : {
       "localizations" : {
         "en" : {
@@ -637,6 +653,118 @@
         }
       }
     },
+    "对方 30 秒没有回应" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No response from the other side for 30 seconds"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对方 30 秒没有回应"
+          }
+        }
+      }
+    },
+    "对方中止了传输" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other side aborted the transfer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对方中止了传输"
+          }
+        }
+      }
+    },
+    "对方取消了传输" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other side cancelled the transfer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对方取消了传输"
+          }
+        }
+      }
+    },
+    "对方没有回应" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No response from the other side"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对方没有回应"
+          }
+        }
+      }
+    },
+    "对方没有接受文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other side did not accept the file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对方没有接受文件"
+          }
+        }
+      }
+    },
+    "对方没有确认文件结束" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other side did not confirm the end of the file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对方没有确认文件结束"
+          }
+        }
+      }
+    },
+    "已取消" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消"
+          }
+        }
+      }
+    },
     "已让运行中的 tmux 重新加载 ~/.tmux.conf" : {
       "localizations" : {
         "en" : {
@@ -649,6 +777,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已让运行中的 tmux 重新加载 ~/.tmux.conf"
+          }
+        }
+      }
+    },
+    "数据错误太多" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many data errors"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据错误太多"
           }
         }
       }
@@ -669,6 +813,70 @@
         }
       }
     },
+    "无法写入：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot write: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法写入：%@"
+          }
+        }
+      }
+    },
+    "无法创建 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot create %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法创建 %@"
+          }
+        }
+      }
+    },
+    "无法在 shell 当前目录里写入这个文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot write this file in the shell's current directory"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在 shell 当前目录里写入这个文件"
+          }
+        }
+      }
+    },
+    "无法在下载文件夹里创建文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot create the file in the downloads folder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在下载文件夹里创建文件"
+          }
+        }
+      }
+    },
     "无法解析 stat 输出" : {
       "localizations" : {
         "en" : {
@@ -681,6 +889,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法解析 stat 输出"
+          }
+        }
+      }
+    },
+    "无法读取 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot read %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 %@"
+          }
+        }
+      }
+    },
+    "服务器 30 秒没有回应" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No response from the server for 30 seconds"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器 30 秒没有回应"
+          }
+        }
+      }
+    },
+    "服务器 30 秒没有输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No output from the server for 30 seconds"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器 30 秒没有输出"
+          }
+        }
+      }
+    },
+    "服务器上找不到这个文件，或没有读取权限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file is not on the server, or cannot be read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上找不到这个文件，或没有读取权限"
           }
         }
       }
@@ -701,6 +973,38 @@
         }
       }
     },
+    "服务器上没有可用的编码工具（base64、openssl、perl、python、od）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has none of the encoding tools needed (base64, openssl, perl, python, od)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上没有可用的编码工具（base64、openssl、perl、python、od）"
+          }
+        }
+      }
+    },
+    "服务器上还原文件失败" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server could not rebuild the file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上还原文件失败"
+          }
+        }
+      }
+    },
     "服务器拒绝在已有的连接上再开会话。常见原因：sshd 的 MaxSessions 设得太小（终端已经占了一个）。" : {
       "localizations" : {
         "en" : {
@@ -713,6 +1017,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器拒绝在已有的连接上再开会话。常见原因：sshd 的 MaxSessions 设得太小（终端已经占了一个）。"
+          }
+        }
+      }
+    },
+    "服务器没有响应传输命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server did not respond to the transfer command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器没有响应传输命令"
           }
         }
       }
@@ -809,6 +1129,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本机端口 %lld 已被占用"
+          }
+        }
+      }
+    },
+    "校验不一致，文件不完整" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checksum mismatch: the file is incomplete"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "校验不一致，文件不完整"
+          }
+        }
+      }
+    },
+    "校验不一致，服务器上的文件已删除" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checksum mismatch: the file on the server was deleted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "校验不一致，服务器上的文件已删除"
           }
         }
       }

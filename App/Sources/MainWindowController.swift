@@ -987,6 +987,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             }
         }
     }
+    /// 会话 ▸ 经终端上传文件… / 经终端下载文件… (§6.6): in the pane with the keyboard.
+    @objc func uploadThroughTerminal(_ sender: Any?) {
+        guard let s = center.active else { NSSound.beep(); return }
+        (s.tmuxActive ?? s).uploadThroughTerminal()
+    }
+    @objc func downloadThroughTerminal(_ sender: Any?) {
+        guard let s = center.active else { NSSound.beep(); return }
+        (s.tmuxActive ?? s).downloadThroughTerminal()
+    }
     @objc func showTransfers(_ sender: Any?) { center.showDock(.transfers) }
     @objc func showLocalShell(_ sender: Any?) { center.showDock(.localShell) }
     @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
@@ -1004,6 +1013,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil
         case #selector(keyLogin(_:)): return center.active?.target.map { !$0.isContainer } ?? false
+        case #selector(uploadThroughTerminal(_:)), #selector(downloadThroughTerminal(_:)):
+            return center.active.map { ($0.tmuxActive ?? $0).canTransferThroughTerminal } ?? false
         case #selector(tmuxDetach(_:)), #selector(tmuxKillWindow(_:)), #selector(tmuxKillPane(_:)): return center.active?.tmuxWindow != nil
         case #selector(tmuxShowHidden(_:)):
             let n = center.active?.tmuxWindow?.controller.hiddenCount ?? 0

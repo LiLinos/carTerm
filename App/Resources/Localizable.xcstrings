@@ -1623,6 +1623,22 @@
         }
       }
     },
+    "下载" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载"
+          }
+        }
+      }
+    },
     "下载 %@：%@" : {
       "localizations" : {
         "en" : {
@@ -2713,6 +2729,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "例如 \\b(error|failed)\\b"
+          }
+        }
+      }
+    },
+    "例如 logs/app.log" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "e.g. logs/app.log"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如 logs/app.log"
           }
         }
       }
@@ -5743,6 +5775,38 @@
         }
       }
     },
+    "已上传" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "uploaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已上传"
+          }
+        }
+      }
+    },
+    "已下载" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "downloaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载"
+          }
+        }
+      }
+    },
     "已从本机副本上传" : {
       "localizations" : {
         "en" : {
@@ -6071,6 +6135,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已结束"
+          }
+        }
+      }
+    },
+    "已跳过：服务器上已有同名文件（要覆盖可以用 rz -y）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skipped: the server already has a file with this name (rz -y replaces it)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已跳过：服务器上已有同名文件（要覆盖可以用 rz -y）"
           }
         }
       }
@@ -8567,6 +8647,54 @@
         }
       }
     },
+    "服务器上已有“%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server already has “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上已有“%@”"
+          }
+        }
+      }
+    },
+    "服务器上没有 rz。可以改用 carTerm 经终端上传，服务器上不用装任何东西。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has no rz. carTerm can upload through the terminal instead, with nothing to install on the server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上没有 rz。可以改用 carTerm 经终端上传，服务器上不用装任何东西。"
+          }
+        }
+      }
+    },
+    "服务器上没有 sz。可以改用 carTerm 经终端下载，服务器上不用装任何东西。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has no sz. carTerm can download through the terminal instead, with nothing to install on the server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上没有 sz。可以改用 carTerm 经终端下载，服务器上不用装任何东西。"
+          }
+        }
+      }
+    },
     "服务器上的“%@”在你编辑期间被修改过。" : {
       "localizations" : {
         "en" : {
@@ -8595,6 +8723,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器上的“%@”已不存在。"
+          }
+        }
+      }
+    },
+    "服务器上的文件路径，相对 shell 当前所在的目录（~/ 开头表示家目录）。文件存到下载文件夹。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file's path on the server, relative to the shell's current directory (start with ~/ for the home directory). The file goes to the downloads folder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上的文件路径，相对 shell 当前所在的目录（~/ 开头表示家目录）。文件存到下载文件夹。"
           }
         }
       }
@@ -11251,6 +11395,54 @@
         }
       }
     },
+    "经终端上传文件…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload Through the Terminal…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "经终端上传文件…"
+          }
+        }
+      }
+    },
+    "经终端下载文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Through the Terminal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "经终端下载文件"
+          }
+        }
+      }
+    },
+    "经终端下载文件…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Through the Terminal…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "经终端下载文件…"
+          }
+        }
+      }
+    },
     "结束" : {
       "localizations" : {
         "en" : {
@@ -11679,6 +11871,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要用你的版本覆盖吗？"
+          }
+        }
+      }
+    },
+    "要用这次上传的文件覆盖它吗？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace it with the file being uploaded?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要用这次上传的文件覆盖它吗？"
           }
         }
       }
@@ -12143,6 +12351,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板机："
+          }
+        }
+      }
+    },
+    "跳过" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过"
           }
         }
       }
@@ -13199,6 +13423,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择私钥文件（carTerm 只记录路径，交给 ssh 使用）"
+          }
+        }
+      }
+    },
+    "选择要传到服务器的文件（rz）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose files to send to the server (rz)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择要传到服务器的文件（rz）"
+          }
+        }
+      }
+    },
+    "选择要经终端传到 shell 当前目录的文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose files to send through the terminal to the shell's current directory"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择要经终端传到 shell 当前目录的文件"
           }
         }
       }

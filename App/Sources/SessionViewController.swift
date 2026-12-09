@@ -169,7 +169,10 @@ final class SessionViewController: NSViewController {
     private var terminalLeading: NSLayoutConstraint?
     /// Moved up while the 以后免密登录 hint shows, so it covers nothing (§5.4).
     private var terminalBottom: NSLayoutConstraint?
-    private let keyHint = KeyLoginHintBar()
+    private let keyHint = HintBar.keyLogin()
+    /// After `rz` / `sz` was not found (§6.6); closed, it does not come back in this tab.
+    private let transferHint = HintBar()
+    private var transferHintClosed = false
     private var gutterWidth: NSLayoutConstraint?
     private var gutterObserver: NSObjectProtocol?
     private var gutterOn: Bool {
@@ -323,6 +326,18 @@ final class SessionViewController: NSViewController {
             keyHint.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
         keyHint.onClose = { [weak self] in self?.hideKeyHint() }
+        transferHint.translatesAutoresizingMaskIntoConstraints = false
+        transferHint.isHidden = true
+        v.addSubview(transferHint)
+        NSLayoutConstraint.activate([
+            transferHint.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            transferHint.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            transferHint.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
+        transferHint.onClose = { [weak self] in
+            self?.transferHintClosed = true
+            self?.hideTransferHint()
+        }
         keyHint.onGo = { [weak self] in
             guard let self, let wc = self.view.window?.windowController as? MainWindowController else { return }
             wc.keyLogin(for: self)
@@ -556,6 +571,8 @@ final class SessionViewController: NSViewController {
         bottom.isActive = true
         terminalBottom = bottom
         if !isTmux, editingFile == nil { watchForTmux(s) }
+        // ZMODEM, and a shell without rz / sz (§6.6).
+        s.watchOutput(TerminalTransfers.watch(for: WeakTab(self), remote: target != nil))
         s.isHidden = view.isHidden
         // Overlays stay above the terminal.
         view.addSubview(dim, positioned: .above, relativeTo: tv)
@@ -1527,6 +1544,7 @@ final class SessionViewController: NSViewController {
         // what was printed while logging in was watched for it too.
         guard recentOutput.askedForPassword || KeyLogin.askedForPassword(screen) else { return }
         KeyLoginFlow.hinted(t)
+        hideTransferHint()
         keyHint.isHidden = false
         terminalBottom?.constant = -keyHint.fittingSize.height
         appLog.info("key login hint for \(t.value, privacy: .public)")
@@ -1538,8 +1556,62 @@ final class SessionViewController: NSViewController {
         terminalBottom?.constant = 0
     }
 
+    // MARK: Files through the terminal (§6.6)
+
+    /// The shell said it has no rz (upload) or sz (download).
+    func offerTerminalTransfer(_ d: Zmodem.Direction) {
+        guard !transferHintClosed, surface != nil, bar.isHidden else { return }
+        hideKeyHint()
+        switch d {
+        case .upload:
+            transferHint.set(symbol: "arrow.up.doc", text: L("服务器上没有 rz。可以改用 carTerm 经终端上传，服务器上不用装任何东西。"),
+                             go: L("经终端上传文件…"), never: false)
+            transferHint.onGo = { [weak self] in self?.hideTransferHint(); self?.uploadThroughTerminal() }
+        case .download:
+            transferHint.set(symbol: "arrow.down.doc", text: L("服务器上没有 sz。可以改用 carTerm 经终端下载，服务器上不用装任何东西。"),
+                             go: L("经终端下载文件…"), never: false)
+            transferHint.onGo = { [weak self] in self?.hideTransferHint(); self?.downloadThroughTerminal() }
+        }
+        transferHint.isHidden = false
+        terminalBottom?.constant = -transferHint.fittingSize.height
+    }
+
+    private func hideTransferHint() {
+        guard !transferHint.isHidden else { return }
+        transferHint.isHidden = true
+        terminalBottom?.constant = 0
+    }
+
+    var transferHintShownForTests: Bool { !transferHint.isHidden }
+
+    /// A server's shell can take a transfer: not a full-screen program, none running already.
+    var canTransferThroughTerminal: Bool {
+        guard target != nil, let s = surface, bar.isHidden else { return false }
+        return !s.isAlternateScreen && !s.port.isTakenOver
+    }
+
+    func uploadThroughTerminal() {
+        guard canTransferThroughTerminal, let port = surface?.port else { NSSound.beep(); return }
+        let window = view.window
+        TerminalTransfers.chooseFiles(in: window, message: L("选择要经终端传到 shell 当前目录的文件")) { [weak self] urls in
+            guard !urls.isEmpty, let self, self.canTransferThroughTerminal else { return }
+            self.surface?.focus()
+            TerminalTransfers.upload(urls, port: port, window: window)
+        }
+    }
+
+    func downloadThroughTerminal() {
+        guard canTransferThroughTerminal, let port = surface?.port else { NSSound.beep(); return }
+        TerminalTransfers.askPath(in: view.window) { [weak self] path in
+            guard let self, self.canTransferThroughTerminal else { return }
+            self.surface?.focus()
+            TerminalTransfers.download(path, port: port)
+        }
+    }
+
     private func showBar(message: String) {
         hideKeyHint()
+        hideTransferHint()
         bar.message = message
         // The bar takes the keyboard from its own dead terminal, not from another pane.
         let keyboard = takesKeyboard

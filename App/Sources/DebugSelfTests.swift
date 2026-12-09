@@ -6055,6 +6055,102 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 
+    /// `-selfTest terminalTransfer -selfTestSSHFile <ssh config> -selfTestHost <alias> -selfTestFile <local file>
+    /// [-selfTestZmodem 1]` (§6.6): in a server's terminal, in /tmp/ct: `rz` twice (the second
+    /// skipped) and `sz` when the server has lrzsz, else `rz` brings the hint; then the
+    /// Session menu's upload twice (the second overwrites) and download. The runner compares
+    /// the files on the server and in the download folder.
+    func selfTestTerminalTransfer() async {
+        func log(_ s: String) { appLog.info("SELFTEST terminalTransfer: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard DemoMode.isOn, let w = window, let cfg = d.string(forKey: "selfTestSSHFile"), let alias = d.string(forKey: "selfTestHost"),
+              let file = d.string(forKey: "selfTestFile"),
+              let t = try? SSHTarget(alias, options: ["-F", cfg]) else { log("missing arguments"); NSApp.terminate(nil); return }
+        let zmodem = d.bool(forKey: "selfTestZmodem")
+        w.level = .floating
+        w.orderFrontRegardless()
+        func scene(_ name: String) async {
+            guard let dir = d.string(forKey: "selfTestControlDir") else { return }
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "\(name) \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        let up = URL(fileURLWithPath: file)
+        // Downloads into a folder of the test's own, never the user's Downloads.
+        let dl = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-tt-\(UUID().uuidString.prefix(8))")
+        try? FileManager.default.createDirectory(at: dl, withIntermediateDirectories: true)
+        let before = AppContext.shared.settings.preferences
+        var p = before
+        p.downloadDirectory = dl.path
+        AppContext.shared.updatePreferences(p)
+        TerminalTransfers.refreshDownloads()
+        TerminalTransfers.filesForTests = [up]
+        TerminalTransfers.overwriteForTests = true
+        TerminalTransfers.pathForTests = up.lastPathComponent
+        defer {
+            TerminalTransfers.filesForTests = nil
+            TerminalTransfers.overwriteForTests = nil
+            TerminalTransfers.pathForTests = nil
+            AppContext.shared.updatePreferences(before)
+        }
+        let c = centerForTests
+        let tab = c.openTab(t)
+        _ = await wait(30) { AppContext.shared.registry.connection(for: t).state == .ready }
+        try? await Task.sleep(for: .seconds(1.5))
+        func screen() -> [String] {
+            (0..<60).compactMap { tab.surfaceForTests?.visibleRow($0) }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        }
+        func busy() -> Bool { tab.surfaceForTests?.port.isTakenOver ?? false }
+        /// Until no transfer has run for a second (an overwrite starts a second one).
+        func run(_ label: String, _ timeout: Double = 60, _ start: () -> Void) async {
+            let began = Date()
+            start()
+            let took = await wait(10) { busy() }
+            var quiet = 0
+            while quiet < 10, Date().timeIntervalSince(began) < timeout {
+                quiet = busy() ? 0 : quiet + 1
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            log("\(label): took over=\(took), \(String(format: "%.1f", Date().timeIntervalSince(began)))s; screen: \(screen().suffix(4))")
+            await scene(label)
+        }
+        _ = tab.typeInTerminal("mkdir -p /tmp/ct-$USER && cd /tmp/ct-$USER && rm -f ./* && clear", pressReturn: true, focus: true)
+        try? await Task.sleep(for: .seconds(1))
+        log("downloads go to \(AppContext.shared.downloadsDirectory.path)")
+        if zmodem {
+            await run("rz") { _ = tab.typeInTerminal("rz", pressReturn: true, focus: true) }
+            await run("rz-again") { _ = tab.typeInTerminal("rz", pressReturn: true, focus: true) }
+            await run("sz") { _ = tab.typeInTerminal("sz '" + up.lastPathComponent + "'", pressReturn: true, focus: true) }
+            await run("sz-missing", 20) { _ = tab.typeInTerminal("sz no-such-file", pressReturn: true, focus: true) }
+            _ = tab.typeInTerminal("rm -f ./*", pressReturn: true, focus: true)
+            try? await Task.sleep(for: .milliseconds(500))
+        } else {
+            _ = tab.typeInTerminal("rz", pressReturn: true, focus: true)
+            let hint = await wait(5) { tab.transferHintShownForTests }
+            log("rz not found: hint shown=\(hint)")
+            await scene("hint")
+        }
+        log("menu enabled=\(tab.canTransferThroughTerminal)")
+        await run("up") { tab.uploadThroughTerminal() }
+        await run("up-again") { tab.uploadThroughTerminal() }
+        await run("down") { tab.downloadThroughTerminal() }
+        // A full-screen program: no transfer.
+        _ = tab.typeInTerminal("vi /tmp/ct/x", pressReturn: true, focus: true)
+        _ = await wait(5) { tab.surfaceForTests?.isAlternateScreen ?? false }
+        log("in vi: menu enabled=\(tab.canTransferThroughTerminal)")
+        _ = tab.typeInTerminal("\u{1B}:q!", pressReturn: true, focus: true)
+        try? await Task.sleep(for: .milliseconds(500))
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dl.path)) ?? []
+        log("downloaded into \(dl.path): \(names.sorted())")
+        c.closeTab(tab.id, quietly: true)
+        try? await Task.sleep(for: .milliseconds(600))
+        NSApp.terminate(nil)
+    }
+
     /// `-selfTest probeCost -selfTestSSHFile <ssh config> -selfTestHost <alias> [-selfTestIdle <s>]`
     /// (§7.1 按需查询): how many remote probes and load queries an idle minute costs, that the
     /// load still shows, and how soon the panel follows a `cd`.

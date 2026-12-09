@@ -38,6 +38,9 @@ enum MainMenu {
         shell.addItem(withTitle: L("会话设置…"), action: #selector(MainWindowController.editSessionSettings(_:)), keyEquivalent: "")
         shell.addItem(withTitle: L("服务器集成…"), action: #selector(MainWindowController.serverIntegration(_:)), keyEquivalent: "")
         shell.addItem(withTitle: L("以后免密登录…"), action: #selector(MainWindowController.keyLogin(_:)), keyEquivalent: "")
+        // Files through the terminal itself, for servers with nothing installed (§6.6).
+        shell.addItem(withTitle: L("经终端上传文件…"), action: #selector(MainWindowController.uploadThroughTerminal(_:)), keyEquivalent: "")
+        shell.addItem(withTitle: L("经终端下载文件…"), action: #selector(MainWindowController.downloadThroughTerminal(_:)), keyEquivalent: "")
         shell.addItem(.separator())
         // tmux integration (§15): a session's windows as tabs.
         shell.addItem(withTitle: L("tmux 会话…"), action: #selector(MainWindowController.tmuxSessions(_:)), keyEquivalent: "")

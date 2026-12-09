@@ -115,24 +115,44 @@ enum KeyLoginFlow {
     }
 }
 
-/// Under a tab whose login asked for a password (§5.4).
-final class KeyLoginHintBar: SolidView {
+/// A line under a tab's terminal offering one thing to do: after a login that asked for a
+/// password (§5.4), after `rz` / `sz` was not found (§6.6).
+final class HintBar: SolidView {
     var onGo: (() -> Void)?
     var onClose: (() -> Void)?
     var onNeverAgain: (() -> Void)?
 
-    private let label = NSTextField(labelWithString: L("这次登录输入了密码。"))
+    private let icon = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+    private let go = NSButton(title: "", target: nil, action: nil)
+    private let never = NSButton(title: L("不再提示"), target: nil, action: nil)
+
+    /// The login hint.
+    static func keyLogin() -> HintBar {
+        let b = HintBar(frame: .zero)
+        b.set(symbol: "key", text: L("这次登录输入了密码。"), go: L("以后免密登录…"), never: true)
+        return b
+    }
+
+    func set(symbol: String, text: String, go title: String, never: Bool) {
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        label.stringValue = text
+        label.toolTip = text
+        go.title = title
+        self.never.isHidden = !never
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.chrome }
-        let icon = NSImageView(image: NSImage(systemSymbolName: "key", accessibilityDescription: nil) ?? NSImage())
         icon.contentTintColor = .secondaryLabelColor
         label.font = Fonts.ui
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let go = NSButton(title: L("以后免密登录…"), target: self, action: #selector(goAhead))
-        let never = NSButton(title: L("不再提示"), target: self, action: #selector(neverAgain))
+        go.target = self
+        go.action = #selector(goAhead)
+        never.target = self
+        never.action = #selector(neverAgain)
         for b in [go, never] { b.controlSize = .small; b.bezelStyle = .rounded }
         let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L("关闭")) ?? NSImage(),
                              target: self, action: #selector(closeHint))
