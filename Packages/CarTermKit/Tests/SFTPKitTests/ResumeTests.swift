@@ -56,13 +56,20 @@ import Testing
         let src = dir.appendingPathComponent("src.bin"), dst = dir.appendingPathComponent("dst.bin")
         try bytes(size, seed: 1).write(to: src)
         let c1 = try await connect()
-        await #expect(throws: (any Error).self) {
+        // What ended the first download, for the message if the record is not as expected
+        // (on a CI runner it once had done == 0, and nothing said why).
+        var ended = "it finished"
+        do {
             _ = try await c1.download(src.path, to: dst, options: .init(chunk: 64 << 10, window: 8),
                                       progress: Cutter(c1, at: 5 << 20).progress)
+            Issue.record("the download was not cut")
+        } catch {
+            ended = String(describing: error)
         }
         let part = dst.appendingPathExtension("part")
-        let rec = try #require(SFTPClient.readPartial(part))
-        #expect(rec.size == UInt64(size) && rec.done > 0 && rec.done <= UInt64(size))
+        let rec = try #require(SFTPClient.readPartial(part), "no record; the first download ended with: \(ended)")
+        #expect(rec.size == UInt64(size) && rec.done > 0 && rec.done <= UInt64(size),
+                "record \(rec); the first download ended with: \(ended)")
 
         let c2 = try await connect()
         defer { c2.close() }
