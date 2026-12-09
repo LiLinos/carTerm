@@ -6098,9 +6098,20 @@ extension MainWindowController {
             AppContext.shared.updatePreferences(before)
         }
         let c = centerForTests
-        let tab = c.openTab(t)
+        var tab = c.openTab(t)
         _ = await wait(30) { AppContext.shared.registry.connection(for: t).state == .ready }
         try? await Task.sleep(for: .seconds(1.5))
+        // -selfTestTmuxSocket <name>: in a pane of tmux integration (session cartermtest on
+        // that socket, made by the caller).
+        if Self.tmuxSocket != nil {
+            attachTmux(session: "cartermtest", on: t)
+            guard await wait(25, { c.tmuxSessions.first?.state == .attached }), let pane = c.tmuxSessions.first?.allTabs.first else {
+                log("tmux not attached"); NSApp.terminate(nil); return
+            }
+            tab = pane
+            try? await Task.sleep(for: .seconds(1.5))
+            log("in a tmux pane: \(tab.tabTitle)")
+        }
         func screen() -> [String] {
             (0..<60).compactMap { tab.surfaceForTests?.visibleRow($0) }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         }
@@ -6129,21 +6140,24 @@ extension MainWindowController {
             _ = tab.typeInTerminal("rm -f ./*", pressReturn: true, focus: true)
             try? await Task.sleep(for: .milliseconds(500))
         } else {
-            _ = tab.typeInTerminal("rz", pressReturn: true, focus: true)
-            let hint = await wait(5) { tab.transferHintShownForTests }
+            // Not found whether or not the host has lrzsz.
+            _ = tab.typeInTerminal("PATH=/nowhere rz", pressReturn: true, focus: true)
+            let hint = await wait(5) { (tab.tmuxActive ?? tab).transferHintShownForTests }
             log("rz not found: hint shown=\(hint)")
             await scene("hint")
         }
-        log("menu enabled=\(tab.canTransferThroughTerminal)")
-        await run("up") { tab.uploadThroughTerminal() }
-        await run("up-again") { tab.uploadThroughTerminal() }
-        await run("down") { tab.downloadThroughTerminal() }
-        // A full-screen program: no transfer.
-        _ = tab.typeInTerminal("vi /tmp/ct/x", pressReturn: true, focus: true)
-        _ = await wait(5) { tab.surfaceForTests?.isAlternateScreen ?? false }
-        log("in vi: menu enabled=\(tab.canTransferThroughTerminal)")
-        _ = tab.typeInTerminal("\u{1B}:q!", pressReturn: true, focus: true)
-        try? await Task.sleep(for: .milliseconds(500))
+        // As the menu does: a tmux window's tab acts in its active pane.
+        let pane = tab.tmuxActive ?? tab
+        log("menu enabled=\(pane.canTransferThroughTerminal)")
+        await run("up") { pane.uploadThroughTerminal() }
+        await run("up-again") { pane.uploadThroughTerminal() }
+        await run("down") { pane.downloadThroughTerminal() }
+        // A full-screen program (the alternate screen for three seconds): no transfer.
+        _ = tab.typeInTerminal(#"/bin/sh -c 'printf "\033[?1049h"; sleep 3; printf "\033[?1049l"'"#, pressReturn: true, focus: true)
+        let alt = await wait(5) { tab.surfaceForTests?.isAlternateScreen ?? false }
+        log("on the alternate screen=\(alt): menu enabled=\(pane.canTransferThroughTerminal)")
+        _ = await wait(5) { !(tab.surfaceForTests?.isAlternateScreen ?? true) }
+        log("back: menu enabled=\(pane.canTransferThroughTerminal)")
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dl.path)) ?? []
         log("downloaded into \(dl.path): \(names.sorted())")
         c.closeTab(tab.id, quietly: true)
