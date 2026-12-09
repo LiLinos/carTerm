@@ -187,7 +187,22 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     func updateOcclusion() {
         guard let surface else { return }
         let windowVisible = window?.occlusionState.contains(.visible) ?? false
-        ghostty_surface_set_occlusion(surface, windowVisible && !hiddenByHost)
+        // Hidden through something above it too (the tabs while the bottom panel is
+        // zoomed over them): a program printing there was still drawn, frame after frame.
+        rendering = windowVisible && !hiddenByHost && !isHiddenOrHasHiddenAncestor
+        ghostty_surface_set_occlusion(surface, rendering)
+    }
+    /// What libghostty was last told: whether this terminal is on screen.
+    private(set) var rendering = false
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        updateOcclusion()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        updateOcclusion()
     }
 
     private func windowDidChangeScreen() {
@@ -705,8 +720,11 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         guard ghostty_surface_read_text(surface, ghostty_selection_s(top_left: tl, bottom_right: br, rectangle: true), &text) else { return nil }
         defer { ghostty_surface_free_text(surface, &text) }
         guard let p = text.text else { return "" }
-        let s = String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self)
-        return s.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        // Trailing blanks off (every visible row is read ten times a second for the
+        // timestamp column: no regular expression here).
+        var s = Substring(String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self))
+        while let last = s.last, last.isWhitespace { s.removeLast() }
+        return String(s)
     }
 
     /// Rows, row height (points) and the first row's top (libghostty's default top padding).

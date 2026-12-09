@@ -34,12 +34,33 @@ final class LineGutterView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
+    /// What a row shows: the time to the second, and the number.
+    private struct Shown: Equatable {
+        var second: Int?
+        var number: Int?
+    }
+    private var shown: [Shown] = []
+
+    /// Redraws only rows whose text changes. The times carry fractions of a second and the
+    /// column shows whole seconds: comparing the times themselves, a program rewriting its
+    /// status lines ten times a second (an agent at work) had the whole column drawn again
+    /// each time, which cost more than the terminal's own redraw.
     func set(marks: [LineStamps.Mark], cellHeight: CGFloat, top: CGFloat) {
-        guard marks != self.marks || cellHeight != self.cellHeight || top != self.top else { return }
+        let new = marks.map { Shown(second: $0.time.map { Int($0.timeIntervalSince1970.rounded(.down)) }, number: $0.number) }
         self.marks = marks
-        self.cellHeight = cellHeight
-        self.top = top
-        needsDisplay = true
+        if cellHeight != self.cellHeight || top != self.top {
+            self.cellHeight = cellHeight
+            self.top = top
+            shown = new
+            needsDisplay = true
+            return
+        }
+        guard new != shown else { return }
+        for i in 0..<max(new.count, shown.count) where i >= new.count || i >= shown.count || new[i] != shown[i] {
+            // A little more than the row: the text is centred on it and may be taller.
+            setNeedsDisplay(NSRect(x: 0, y: top + CGFloat(i) * cellHeight - 2, width: bounds.width, height: cellHeight + 4))
+        }
+        shown = new
     }
 
     /// The colours of the terminal beside it when its profile has its own (§18.2); nil: the app's.

@@ -2311,6 +2311,96 @@ extension MainWindowController {
             var last: SessionViewController?
             for _ in 0..<4 { last = centerForTests.openTab(nil); try? await Task.sleep(for: .seconds(1.5)) }
             size = "4 tabs, shown \(Int(last?.view.frame.width ?? 0))x\(Int(last?.view.frame.height ?? 0))"
+        case "churn":
+            // Tabs opened and closed again: what stays behind after each.
+            let n = max(1, UserDefaults.standard.integer(forKey: "selfTestChurn"))
+            for _ in 0..<n {
+                let s = centerForTests.openTab(nil)
+                try? await Task.sleep(for: .milliseconds(700))
+                centerForTests.closeTab(s.id)
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            size = "\(n) tabs opened and closed"
+        case "split":
+            let a = centerForTests.openTab(nil)
+            try? await Task.sleep(for: .seconds(1.5))
+            centerForTests.split(a.id, .right)
+            size = "two panes side by side, each \(Int(a.view.frame.width))x\(Int(a.view.frame.height))"
+        case "spin":
+            // An agent's status lines rewritten ten times a second: what the app spends on
+            // it, with and without the timestamp column, shown and in a tab in the background.
+            func cpu() -> Double {
+                var u = rusage(); getrusage(RUSAGE_SELF, &u)
+                return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+            }
+            let before = AppContext.shared.settings.preferences
+            let a = centerForTests.openTab(nil)
+            try? await Task.sleep(for: .seconds(1.5))
+            let redraw = #"clear; printf '\n%.0s' {1..15}; for i in {1..75}; do printf '\033[15A'; for j in {1..15}; do printf '\033[2K\033[3%dm  line %d  frame %d  ✻ Thinking… (esc to interrupt)\033[0m\n' $((j%7+1)) $j $i; done; sleep 0.1; done"#
+            var out: [String] = []
+            for (name, gutter, hidden) in [("shown, column on", true, false), ("shown, column off", false, false),
+                                           ("background, column on", true, true), ("background, column off", false, true)] {
+                var p = before
+                p.showLineGutter = gutter
+                AppContext.shared.updatePreferences(p)
+                var other: SessionViewController?
+                if hidden { other = centerForTests.openTab(nil); try? await Task.sleep(for: .seconds(1.5)) }
+                _ = a.typeInTerminal(redraw, pressReturn: true, focus: false)
+                try? await Task.sleep(for: .seconds(1))
+                let c0 = cpu(), t0 = Date()
+                try? await Task.sleep(for: .seconds(6))
+                out.append(String(format: "%@ %.1f%%", name, (cpu() - c0) / Date().timeIntervalSince(t0) * 100))
+                try? await Task.sleep(for: .seconds(2.5))
+                if let other { centerForTests.closeTab(other.id); try? await Task.sleep(for: .milliseconds(500)) }
+            }
+            AppContext.shared.updatePreferences(before)
+            var optimised = true
+            assert({ optimised = false; return true }())
+            size = "redraw 15 lines at 10 Hz, app CPU: " + out.joined(separator: "; ") + " (asserts on: \(!optimised))"
+        case "gutter":
+            // The timestamp column beside lines written a second apart and a block being
+            // rewritten: a real screen capture shows whether rows redrawn one by one line up.
+            let before = AppContext.shared.settings.preferences
+            var p = before
+            p.showLineGutter = true
+            AppContext.shared.updatePreferences(p)
+            if let w = window { w.setFrame(NSRect(x: 80, y: (w.screen?.frame.height ?? 900) - 80 - 420, width: 900, height: 420), display: true); w.level = .floating; w.orderFrontRegardless() }
+            let a = centerForTests.openTab(nil)
+            try? await Task.sleep(for: .seconds(1.5))
+            _ = a.typeInTerminal(#"clear; for i in 1 2 3; do echo "written $i"; sleep 1; done; printf '\n%.0s' {1..4}; for i in {1..25}; do printf '\033[4A'; for j in {1..4}; do printf '\033[2K  status %d  frame %d\n' $j $i; done; sleep 0.1; done; echo after"#, pressReturn: true, focus: false)
+            try? await Task.sleep(for: .seconds(7.5))
+            if let w = window, let dir = UserDefaults.standard.string(forKey: "selfTestControlDir") {
+                let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+                try? "gutter \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+                for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-gutter") { try? await Task.sleep(for: .milliseconds(100)) }
+            }
+            AppContext.shared.updatePreferences(before)
+            size = "column captured"
+        case "occlusion":
+            // Whether a terminal is drawn: not while a zoomed panel covers the tabs.
+            let a = centerForTests.openTab(nil)
+            try? await Task.sleep(for: .seconds(1.5))
+            func drawn() -> String { a.surfaceForTests?.isRenderingForTests == true ? "drawn" : "not drawn" }
+            var out = ["shown: " + drawn()]
+            centerForTests.setZoom(.dock)
+            try? await Task.sleep(for: .milliseconds(300))
+            out.append("bottom panel zoomed: " + drawn())
+            centerForTests.setZoom(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            out.append("back: " + drawn())
+            zoomFilesPanel(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            out.append("files panel zoomed: " + drawn())
+            zoomFilesPanel(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            out.append("back: " + drawn())
+            let b = centerForTests.openTab(nil)
+            try? await Task.sleep(for: .seconds(1))
+            out.append("behind another tab: " + drawn())
+            centerForTests.closeTab(b.id)
+            try? await Task.sleep(for: .milliseconds(300))
+            out.append("in front again: " + drawn())
+            size = out.joined(separator: "; ")
         case "idle":
             size = "nothing opened"
         case "quick":
@@ -2328,7 +2418,8 @@ extension MainWindowController {
         // Time for the caller to look at this process from outside (vmmap, top).
         if let dir = UserDefaults.standard.string(forKey: "selfTestControlDir"), UserDefaults.standard.bool(forKey: "selfTestHold") {
             try? "\(getpid())".write(toFile: dir + "/memory-hold", atomically: true, encoding: .utf8)
-            for _ in 0..<200 where !FileManager.default.fileExists(atPath: dir + "/memory-go") { try? await Task.sleep(for: .milliseconds(100)) }
+            // One long sleep, not a poll: the caller measures this process at rest.
+            try? await Task.sleep(for: .seconds(min(60, max(1, UserDefaults.standard.double(forKey: "selfTestHoldSeconds")))))
         }
         if kind == "quick" {
             QuickTerminal.shared.toggle()

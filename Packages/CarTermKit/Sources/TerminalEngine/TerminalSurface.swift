@@ -290,6 +290,11 @@ public final class TerminalSurface {
     /// Text of visible row `y` (0 = top), trailing blanks removed.
     public func visibleRow(_ y: Int) -> String { surfaceView.viewportRow(y) ?? "" }
 
+    #if DEBUG
+    /// Whether libghostty was told this terminal is on screen (it draws only then).
+    public var isRenderingForTests: Bool { surfaceView.rendering }
+    #endif
+
     /// Rows on screen, row height in points, and the first row's top inside the view.
     public var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }
 

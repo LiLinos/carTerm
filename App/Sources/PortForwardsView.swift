@@ -169,7 +169,7 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         listenerTimer = nil
         guard v else { return }
         refreshListeners()
-        let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refreshListeners() } }
+        let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.listenerTick() } }
         RunLoop.main.add(t, forMode: .common)
         listenerTimer = t
     }
@@ -189,7 +189,36 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         toggleButton.title = s == .running || s == .starting ? L("停止") : L("启动")
     }
 
+    /// The list is read from the server (an ssh and a command there each time): only while
+    /// somebody can see it. Left open on this page with carTerm in the background, it asked
+    /// every five seconds for as long as the app ran.
+    private func listenerTick() {
+        var seen = NSApp.isActive && window?.occlusionState.contains(.visible) == true
+        #if DEBUG
+        // Self-tests launched from a shell are never the active app.
+        if UserDefaults.standard.bool(forKey: "selfTestIgnoreActive") { seen = true }
+        #endif
+        if seen { refreshListeners() } else { stale = true }
+    }
+    /// A refresh was skipped while out of sight: the next look gets a fresh list.
+    private var stale = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
+        activeObserver = nil
+        guard window != nil else { return }
+        activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.visible, self.stale else { return }
+                self.refreshListeners()
+            }
+        }
+    }
+    private var activeObserver: NSObjectProtocol?
+
     @objc func refreshListeners() {
+        stale = false
         guard let m = manager else { return }
         Task { [weak self] in
             let r = await m.listeners()
