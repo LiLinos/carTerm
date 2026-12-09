@@ -55,6 +55,26 @@ import Testing
         #expect(find(Array("ls -l\r\n".utf8)) == nil)
     }
 
+    /// lrzsz on a terminal: ZRQINIT, its complaint, then CANs and backspaces, then the prompt.
+    @Test func aCancellingSzStillSaysWhy() {
+        let d = ZmodemDownload(send: { _ in Issue.record("answered") }, place: { _ in nil }, note: { _ in })
+        let sz = Array("rz\r**\u{18}B00000000000000\r".utf8) + [0x8A, 0x11] + Array("sz: cannot open nofile\n".utf8)
+            + [UInt8](repeating: 0x18, count: 10) + [UInt8](repeating: 0x08, count: 10) + Array("\r\n$ ".utf8)
+        let out = sz.withUnsafeBytes { d.received($0) }
+        #expect(!out.ended)
+        Thread.sleep(forTimeInterval: 0.5)
+        let end = d.tick()
+        #expect(end.ended)
+        #expect(String(decoding: end.show, as: UTF8.self) == "\r\nsz: cannot open nofile\r\n\r\n$ ", "\(Array(end.show))")
+    }
+
+    @Test func whatIsLeftAfterGivingUpIsTheReadableEnd() {
+        let garbage = Data([0x01, 0x92, 0x18, 0x41, 0xFF, 0x00, 0x33, 0x0A, 0x05])
+        let d = garbage + Data("Can't open any requested files.\nroot@c:/tmp# ".utf8)
+        #expect(String(decoding: ZmodemDownload.lastLine(d), as: UTF8.self) == "\r\nCan't open any requested files.\r\nroot@c:/tmp# ")
+        #expect(ZmodemDownload.lastLine(garbage).isEmpty)
+    }
+
     @Test func receivedNamesStayInTheFolder() {
         #expect(ZmodemDownload.safeName("../../etc/passwd") == "passwd")
         #expect(ZmodemDownload.safeName("/abs/x.tar.gz") == "x.tar.gz")
@@ -65,7 +85,7 @@ import Testing
     /// Our sender and our receiver, over a wire that may spoil a byte.
     private final class Wire: @unchecked Sendable {
         let q1 = DispatchQueue(label: "to-receiver"), q2 = DispatchQueue(label: "to-sender")
-        var spoilAt: Int?
+        var spoilAt: [Int] = []
         var sent = 0
         var upload: ZmodemUpload!
         var download: ZmodemDownload!
@@ -75,7 +95,7 @@ import Testing
         var shownAfter = Data()
     }
 
-    private func roundTrip(sizes: [Int], spoil: Int? = nil, existing: Set<String> = []) throws -> (Wire, [URL], URL) {
+    private func roundTrip(sizes: [Int], spoil: [Int] = [], existing: Set<String> = []) throws -> (Wire, [URL], URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zm-\(UUID().uuidString)")
         let into = dir.appendingPathComponent("in")
         try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
@@ -99,9 +119,9 @@ import Testing
         w.upload = ZmodemUpload(send: { [w] d in
             var d = d
             w.lock.withLock {
-                if let at = w.spoilAt, at >= w.sent, at < w.sent + d.count {
+                for at in w.spoilAt where at >= w.sent && at < w.sent + d.count {
                     d[d.startIndex + at - w.sent] ^= 0x01
-                    w.spoilAt = nil
+                    w.spoilAt.removeAll { $0 == at }
                 }
                 w.sent += d.count
             }
@@ -118,6 +138,8 @@ import Testing
         })
         // sz's opening, as the receiver sees it after the watch.
         w.q1.async { Data("rz\r".utf8 + Zmodem.hexHeader(Zmodem.Header(Zmodem.rqinit))).withUnsafeBytes { _ = w.download.received($0) } }
+        // The answer comes with a tick at least 0.3 s later.
+        w.q1.asyncAfter(deadline: .now() + 0.35) { _ = w.download.tick() }
         #expect(w.done.wait(timeout: .now() + 20) == .success)
         // Our sender's "OO" came before; what follows is the terminal's.
         w.q1.sync {}
@@ -137,8 +159,9 @@ import Testing
     }
 
     @Test func aSpoiledByteIsSentAgain() throws {
-        let (w, files, into) = try roundTrip(sizes: [100_000], spoil: 40_000)
-        #expect(w.spoilAt == nil)
+        let (w, files, into) = try roundTrip(sizes: [300_000], spoil: [40_000, 41_000, 150_000, 290_000])
+        #expect(w.spoilAt.isEmpty)
+        #expect(w.lock.withLock { w.notes.last } == .finished(error: nil), "\(w.lock.withLock { w.notes })")
         let got = try Data(contentsOf: into.appendingPathComponent(files[0].lastPathComponent))
         #expect(got == (try Data(contentsOf: files[0])))
     }

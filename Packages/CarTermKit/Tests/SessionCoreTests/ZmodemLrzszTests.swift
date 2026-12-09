@@ -101,6 +101,35 @@ struct ZmodemLrzszTests {
         #expect(again.lock.withLock { again.notes.contains(.skipped) })
     }
 
+    @Test func szWithoutItsFilesEndsAtOnce() throws {
+        let into = FileManager.default.temporaryDirectory.appendingPathComponent("zd-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+        let began = Date()
+        let r = try start("cd /tmp && exec sz no-such-file other-missing") { r in
+            ZmodemDownload(send: { [r] d in r.input.fileHandleForWriting.write(d) }, place: { into.appendingPathComponent($0) }, note: { [r] n in
+                r.lock.withLock { r.notes.append(n) }
+                if case .finished = n { r.done.signal() }
+            })
+        }
+        #expect(r.done.wait(timeout: .now() + 40) == .success)
+        #expect(Date().timeIntervalSince(began) < 10, "\(r.lock.withLock { r.notes })")
+        r.process.waitUntilExit()
+    }
+
+    /// On a terminal sz quits without a word after its ZRQINIT when it can open nothing; the
+    /// shell's prompt follows.
+    @Test func aSzThatQuitHandsTheTerminalBack() throws {
+        let r = Run()
+        r.session = ZmodemDownload(send: { _ in Issue.record("answered") }, place: { _ in nil }, note: { [r] n in r.lock.withLock { r.notes.append(n) } })
+        let sz = Array("rz\r**\u{18}B00000000000000\r".utf8) + [0x8A, 0x11] + Array("sz: cannot open nofile\n$ ".utf8)
+        let out = sz.withUnsafeBytes { r.session!.received($0) }
+        #expect(!out.ended)
+        // Not answered: the shell would have taken the ZRINIT as a command line.
+        let end = r.session!.tick()
+        #expect(end.ended)
+        #expect(String(decoding: end.show, as: UTF8.self) == "\rsz: cannot open nofile\r\n$ ")
+    }
+
     @Test func szSendsUsFiles() throws {
         _ = try docker(["exec", container, "sh", "-c",
                         "rm -rf /tmp/zs && mkdir -p /tmp/zs && cd /tmp/zs && head -c 0 /dev/urandom > empty && head -c 3000000 /dev/urandom > 'big one.bin' && printf 'hi\\n' > small.txt"])

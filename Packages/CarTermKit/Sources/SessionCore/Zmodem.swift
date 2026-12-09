@@ -178,6 +178,9 @@ public enum Zmodem {
         private var nibble: UInt8?
         /// Longest subpacket accepted (lrzsz sends up to 8 KB).
         static let maxData = 8192
+        /// What came since the last good frame outside any frame (the last 4 KB): a program
+        /// that quit early leaves its messages and the shell's prompt here.
+        private(set) var noise = Data()
 
         /// Drops the rest of a frame: after asking for a resend, only a new header counts.
         func skipFrame() {
@@ -196,6 +199,13 @@ public enum Zmodem {
                 if !go { break }
             }
             return n
+        }
+
+        private func keep(_ b: UInt8) {
+            // The end of a hex header (CR, LF with the high bit) and CANs are not anyone's text.
+            if b == 0x8A || b == 0x8D || b == 0x18 { return }
+            noise.append(b)
+            if noise.count > 4096 { noise.removeFirst(noise.count - 4096) }
         }
 
         private enum Unescaped { case byte(UInt8), end(End), more, bad }
@@ -231,9 +241,9 @@ public enum Zmodem {
             if b == 0x11 || b == 0x13 || b == 0x91 || b == 0x93 { return }
             switch state {
             case .seek:
-                if b == Zmodem.pad { state = .pad }
+                if b == Zmodem.pad { state = .pad } else { keep(b) }
             case .pad:
-                if b == Zmodem.dle { state = .padDle } else if b != Zmodem.pad { state = .seek }
+                if b == Zmodem.dle { state = .padDle } else if b != Zmodem.pad { state = .seek; keep(Zmodem.pad); keep(b) }
             case .padDle:
                 buf.removeAll(keepingCapacity: true)
                 escaped = false
@@ -261,6 +271,7 @@ public enum Zmodem {
                     state = .seek
                     let crc = UInt16(buf[5]) << 8 | UInt16(buf[6])
                     if Zmodem.crc16(buf[0..<5]) == crc {
+                        noise.removeAll()
                         emit(.header(Header(buf[0], Array(buf[1..<5]))))
                     } else {
                         emit(.bad)
@@ -284,6 +295,7 @@ public enum Zmodem {
                     guard good else { emit(.bad); return }
                     var h = Header(buf[0], Array(buf[1..<5]))
                     h.crc32 = crc32
+                    noise.removeAll()
                     if [Zmodem.sinit, Zmodem.file, Zmodem.data, Zmodem.command].contains(h.type) {
                         state = .data
                         buf.removeAll(keepingCapacity: true)
@@ -421,6 +433,14 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
     private let place: Place
     private let note: @Sendable (TransferNote) -> Void
     private var lastHeard = Date()
+    /// The last header from sz: a sz that could open none of its files sends ZRQINIT and
+    /// quits, and what follows is the shell's (§6.6).
+    private var lastFrame = Date()
+    /// sz's ZRQINIT came then: the answer waits for a tick at least 0.3 s later, and is not
+    /// given when the shell's text follows meanwhile (a ZRINIT typed into a shell is a line
+    /// of garbage).
+    private var asked: Date?
+    private var answered = false
     private var file: FileHandle?
     private var url: URL?
     private var name = ""
@@ -430,6 +450,8 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
     private var pos: UInt32 = 0
     private var wantInfo = false
     private var errors = 0
+    /// A resend was asked for: what is still on its way from before it is no error.
+    private var resyncing = false
     /// `draining`: given up; what sz still had on its way is not shown (only a last line
     /// that reads like a prompt).
     private enum Phase { case running, closing(Date), draining(Date), over }
@@ -475,7 +497,8 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
             return TransferOutput()
         case .draining:
             phase = .draining(Date())
-            drained.append(contentsOf: bytes)
+            // Not the rest of the CANs and the backspaces lrzsz erases them with.
+            drained.append(contentsOf: bytes.lazy.filter { $0 != 0x18 && $0 != 0x08 })
             if drained.count > 4096 { drained = drained.suffix(4096) }
             return TransferOutput()
         case .running:
@@ -494,11 +517,15 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
         switch e {
         case .cancelled:
             fail(L("对方取消了传输"))
+            // What sz said before giving up ("cannot open …") is shown with what follows.
+            drained = reader.noise
         case .bad:
+            if resyncing { return }
             errors += 1
             if errors > 20 { abort(L("数据错误太多")); return }
             if file != nil {
                 reader.skipFrame()
+                resyncing = true
                 reply(Zmodem.Header(Zmodem.rpos, position: pos))
             } else if wantInfo {
                 reply(Zmodem.Header(Zmodem.nak))
@@ -529,9 +556,10 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
     }
 
     private func header(_ h: Zmodem.Header) {
+        lastFrame = Date()
         switch h.type {
         case Zmodem.rqinit:
-            reply(Self.rinit)
+            if answered { reply(Self.rinit) } else if asked == nil { asked = Date() }
         case Zmodem.sinit:
             // Its attention string follows; nothing to keep.
             wantInfo = false
@@ -543,10 +571,18 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
             guard file != nil else { reply(Zmodem.Header(Zmodem.rpos, position: 0)); reader.skipFrame(); return }
             if h.position != pos {
                 reader.skipFrame()
+                resyncing = true
                 reply(Zmodem.Header(Zmodem.rpos, position: pos))
+            } else {
+                resyncing = false
             }
         case Zmodem.eof:
-            guard file != nil, h.position == pos else { return }
+            guard file != nil else { return }
+            guard h.position == pos else {
+                // Sent before our ZRPOS arrived, or that ZRPOS was lost: ask again.
+                if resyncing { reply(Zmodem.Header(Zmodem.rpos, position: pos)) }
+                return
+            }
             note(.progress(done: Int64(pos)))
             let saved = url
             closeFile(keep: true)
@@ -606,6 +642,26 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
         url = nil
     }
 
+    /// sz quit (it could open none of its files): what it and the shell said is the terminal's.
+    private func gone() -> TransferOutput {
+        phase = .over
+        note(.finished(error: L("sz 没有发来文件")))
+        // sz's messages end in a bare LF (its terminal was raw).
+        var text = Data()
+        var last: UInt8 = 0
+        for b in reader.noise {
+            if b == 0x0A, last != 0x0D { text.append(0x0D) }
+            text.append(b)
+            last = b
+        }
+        return TransferOutput(show: text, ended: true)
+    }
+
+    /// Printable text other than the line ends and XONs around hex headers.
+    static func saysSomething(_ d: Data) -> Bool {
+        d.contains { $0 >= 0x20 && $0 != 0x7F }
+    }
+
     /// The last part of what the other side calls the file, without anything that would
     /// reach outside the folder.
     static func safeName(_ raw: String) -> String {
@@ -632,12 +688,33 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
         fail(message)
     }
 
-    /// The end of what was drained when it reads as text (the shell's prompt after sz quit).
+    /// The end of what was drained when it reads as text: sz's last words and the shell's
+    /// prompt, without the data that was still on its way. Bare LFs (sz's terminal was raw)
+    /// get their CR.
     static func lastLine(_ d: Data) -> Data {
-        let tail = d.lastIndex(of: 0x0A).map { d[(d.index(after: $0))...] } ?? d[...]
-        guard !tail.isEmpty, tail.count < 512, String(data: Data(tail), encoding: .utf8) != nil,
-              !tail.contains(where: { $0 < 0x20 && $0 != 0x1B && $0 != 0x0D && $0 != 0x07 }) else { return Data() }
-        return Data("\r\n".utf8) + Data(tail)
+        var i = d.endIndex
+        while i > d.startIndex, d.endIndex - i < 1024 {
+            let b = d[d.index(before: i)]
+            guard b >= 0x20 && b != 0x7F || b == 0x0D || b == 0x0A || b == 0x09 || b == 0x1B || b == 0x07 else { break }
+            i = d.index(before: i)
+        }
+        var t = Data(d[i...])
+        // Binary before it may run into the first line: drop that line unless it reads as text.
+        if i > d.startIndex {
+            let nl = t.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) ?? t.endIndex
+            if String(data: Data(t[..<nl]), encoding: .utf8) == nil { t = Data(t[nl...]) }
+        }
+        while !t.isEmpty, String(data: t, encoding: .utf8) == nil { t = Data(t.dropFirst()) }
+        while let f = t.first, f == 0x0D || f == 0x0A { t = Data(t.dropFirst()) }
+        guard !t.isEmpty else { return Data() }
+        var out = Data("\r\n".utf8)
+        var last: UInt8 = 0
+        for b in t {
+            if b == 0x0A, last != 0x0D { out.append(0x0D) }
+            out.append(b)
+            last = b
+        }
+        return out
     }
 
     private func finish(rest: Data) -> TransferOutput {
@@ -657,6 +734,15 @@ public final class ZmodemDownload: TerminalTransferSession, @unchecked Sendable 
                 phase = .over
                 return TransferOutput(show: Self.lastLine(drained), ended: true)
             case .running:
+                if !answered, let a = asked {
+                    if Self.saysSomething(reader.noise) { return gone() }
+                    guard Date().timeIntervalSince(a) >= 0.3 else { return TransferOutput() }
+                    answered = true
+                    reply(Self.rinit)
+                    lastFrame = Date()
+                    return TransferOutput()
+                }
+                if file == nil, !wantInfo, Date().timeIntervalSince(lastFrame) > 5 { return gone() }
                 if Date().timeIntervalSince(lastHeard) > 30 {
                     abort(L("对方 30 秒没有回应"))
                     return TransferOutput(ended: true)

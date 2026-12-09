@@ -38,4 +38,7 @@ public final class TerminalPort: @unchecked Sendable {
     public func release(_ t: TerminalTakeover) { bridge?.release(t) }
 
     public var isTakenOver: Bool { bridge?.isTakenOver ?? false }
+
+    /// The terminal's width in cells, from any thread.
+    public var columns: Int { bridge.map { Int($0.size.cols) } ?? 80 }
 }
