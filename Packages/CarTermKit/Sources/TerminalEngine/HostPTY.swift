@@ -132,16 +132,24 @@ final class HostPTY: @unchecked Sendable {
 
     /// Bytes the terminal produced (keys, paste, replies to queries).
     func write(_ data: Data) {
-        writes.async { [self] in
-            lock.withLock {
-                guard masterOpen else { return }
-                data.withUnsafeBytes { raw in
-                    var off = 0
-                    while off < raw.count {
-                        let n = Darwin.write(master, raw.baseAddress! + off, raw.count - off)
-                        if n < 0 { if errno == EINTR { continue }; return }
-                        off += n
-                    }
+        writes.async { [self] in put(data) }
+    }
+
+    /// Returns once the bytes are in the kernel: a transfer in the terminal sends no faster
+    /// than the other side reads (technical-design.md §6.6). Never on libghostty's IO thread.
+    func writeAndWait(_ data: Data) {
+        writes.sync { put(data) }
+    }
+
+    private func put(_ data: Data) {
+        lock.withLock {
+            guard masterOpen else { return }
+            data.withUnsafeBytes { raw in
+                var off = 0
+                while off < raw.count {
+                    let n = Darwin.write(master, raw.baseAddress! + off, raw.count - off)
+                    if n < 0 { if errno == EINTR { continue }; return }
+                    off += n
                 }
             }
         }
@@ -229,7 +237,7 @@ final class HostIOBridge: @unchecked Sendable {
     func detach() -> HostPTY? {
         writeLock.withLock { surface = nil }
         return stateLock.withLock {
-            defer { pty = nil }
+            defer { pty = nil; takeover = nil; watch = nil }
             return pty
         }
     }
@@ -259,9 +267,61 @@ final class HostIOBridge: @unchecked Sendable {
         set { stateLock.withLock { _onReturn = newValue } }
     }
 
+    // MARK: A transfer in the terminal (technical-design.md §6.6)
+
+    /// Sees each chunk of output (after the tap, before colouring) for the start of a
+    /// transfer. Reader thread.
+    private var watch: TerminalWatch?
+    func setWatch(_ w: TerminalWatch?) { stateLock.withLock { watch = w } }
+    /// While set, it gets the output instead of the terminal and the input instead of the child.
+    private var takeover: TerminalTakeover?
+    /// For the takeover: show, send, release.
+    let port = TerminalPort()
+    init() { port.bridge = self }
+
+    var isTakenOver: Bool { stateLock.withLock { takeover != nil } }
+
+    func take(_ t: TerminalTakeover) -> Bool {
+        stateLock.withLock {
+            guard takeover == nil else { return false }
+            takeover = t
+            return true
+        }
+    }
+
+    func release(_ t: TerminalTakeover?) {
+        stateLock.withLock { if t == nil || takeover === t { takeover = nil } }
+    }
+
+    /// Text for the terminal from the takeover, on any thread but libghostty's IO thread
+    /// (which calls `received` while holding the terminal's lock this write waits for).
+    func show(_ data: Data) {
+        guard !data.isEmpty else { return }
+        writeLock.withLock {
+            guard let s = surface else { return }
+            data.withUnsafeBytes { TerminalEngine.write(s, $0) }
+        }
+        afterOutput?()
+    }
+
+    /// Bytes for the child from the takeover. `wait`: until they are in the kernel (a pty);
+    /// a tmux pane's input is queued either way.
+    func send(_ data: Data, wait: Bool) {
+        guard !data.isEmpty else { return }
+        if let p = stateLock.withLock({ pty }) {
+            if wait { p.writeAndWait(data) } else { p.write(data) }
+        } else {
+            sink?(data)
+        }
+    }
+
     /// libghostty → child (keys, paste, replies). On libghostty's IO thread.
     func received(_ bytes: UnsafeRawBufferPointer) {
         guard bytes.count > 0 else { return }
+        if let t = stateLock.withLock({ takeover }) {
+            t.input(bytes)
+            return
+        }
         if bytes.contains(0x0D), let r = onReturn { r() }
         let (p, quiet, dark) = stateLock.withLock { (pty, DispatchTime.now().uptimeNanoseconds < quietUntil, self.dark) }
         var data = Data(bytes)
@@ -292,6 +352,21 @@ final class HostIOBridge: @unchecked Sendable {
     }
 
     private func deliver(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
+        let (w, current) = stateLock.withLock { (watch, takeover) }
+        if let current {
+            current.output(bytes)
+            return
+        }
+        if let w, let (shown, t) = w(bytes, port), take(t) {
+            let n = max(0, min(shown, bytes.count))
+            if n > 0 { plain(UnsafeRawBufferPointer(rebasing: bytes[..<n]), write: write) }
+            if n < bytes.count { t.output(UnsafeRawBufferPointer(rebasing: bytes[n...])) }
+            return
+        }
+        plain(bytes, write: write)
+    }
+
+    private func plain(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
         let coloured = transform?(bytes)
         writeLock.withLock {
             guard let s = surface else { return }

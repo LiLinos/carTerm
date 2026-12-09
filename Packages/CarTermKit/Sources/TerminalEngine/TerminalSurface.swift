@@ -217,6 +217,12 @@ public final class TerminalSurface {
     /// thread) and returns the part that is the terminal's; nil leaves the chunk as it is.
     public func tapOutput(_ tap: (@Sendable (UnsafeRawBufferPointer) -> Data?)?) { surfaceView.hostIO.setTap(tap) }
 
+    /// A transfer in the terminal (technical-design.md §6.6): what looks at the output for one
+    /// starting (after the tap, on the same thread).
+    public func watchOutput(_ watch: TerminalWatch?) { surfaceView.hostIO.setWatch(watch) }
+    /// The way in for a transfer carTerm starts itself, and for the watch's takeovers.
+    public var port: TerminalPort { surfaceView.hostIO.port }
+
     /// Writes to the terminal's process as if typed, from any thread.
     public var processWriter: @Sendable (Data) -> Void {
         let io = surfaceView.hostIO
