@@ -6322,6 +6322,172 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 
+    /// `-selfTest agentTabs [-selfTestAgentSSHFile <ssh config> -selfTestProductionHost sftptest-root
+    /// [-selfTestTmuxSocket <name>]] -selfTestAgentApproval deny` (§14.7): `CarTerm --mcp` reads and types in the tabs
+    /// of this (demo) carTerm: a local shell, with the ssh config also a server's tab, a red
+    /// host's, and a tmux pane.
+    func selfTestAgentTabs() async {
+        func log(_ s: String) { appLog.info("SELFTEST agentTabs: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let w = window, let exe = Bundle.main.executablePath else { NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        final class Replies: @unchecked Sendable {
+            let lock = NSLock(); var got: [Int: String] = [:]
+            func add(_ line: String) {
+                guard let v = JSONValue.parse(line), let id = v["id"]?.int else { return }
+                let text = v["result"]?["content"].flatMap { if case .array(let a) = $0 { return a.first?["text"]?.string } else { return nil } } ?? v.line
+                lock.withLock { got[id] = text }
+            }
+            func reply(_ id: Int) -> String? { lock.withLock { got[id] } }
+        }
+        let replies = Replies()
+        // This app's own socket, never one inherited from a carTerm that launched it.
+        var prefs = AppContext.shared.settings.preferences
+        prefs.agentEnabled = true
+        AppContext.shared.updatePreferences(prefs)
+        AgentService.shared.start()
+        let c = centerForTests
+        let own = c.openTab(nil)
+        let vars = AgentService.shared.environment(tab: own.id.uuidString.lowercased())
+        guard let sock = vars[AgentWire.socketVariable], sock.contains("agent-\(getpid())") else {
+            log("no agent socket of this app; stopping"); NSApp.terminate(nil); return
+        }
+        var env = ProcessInfo.processInfo.environment
+        for k in [AgentWire.socketVariable, AgentWire.tokenVariable, AgentWire.tabVariable] { env[k] = nil }
+        for (k, v) in vars { env[k] = v }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = ["--mcp"]
+        p.environment = env
+        let input = Pipe(), output = Pipe()
+        p.standardInput = input; p.standardOutput = output; p.standardError = FileHandle.nullDevice
+        try? p.run()
+        let reader = Thread {
+            let h = output.fileHandleForReading
+            var buf = Data()
+            while true {
+                let d = h.availableData
+                if d.isEmpty { break }
+                buf.append(d)
+                while let nl = buf.firstIndex(of: 10) {
+                    replies.add(String(decoding: buf[buf.startIndex..<nl], as: UTF8.self))
+                    buf = Data(buf[buf.index(after: nl)...])
+                }
+            }
+        }
+        reader.start()
+        var last = 0
+        func ask(_ method: String, _ params: JSONValue, _ seconds: Double = 30) async -> String {
+            last += 1
+            let id = last
+            let line: JSONValue = ["jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": params]
+            input.fileHandleForWriting.write(Data((line.line + "\n").utf8))
+            for _ in 0..<Int(seconds * 20) { if let r = replies.reply(id) { return r }; try? await Task.sleep(for: .milliseconds(50)) }
+            return "NO REPLY"
+        }
+        func call(_ tool: String, _ args: [String: JSONValue]) async -> String {
+            await ask("tools/call", ["name": .string(tool), "arguments": .object(args)])
+        }
+        func client(_ name: String) async { _ = await ask("initialize", ["protocolVersion": "2025-06-18", "clientInfo": ["name": .string(name), "version": "2.1.341"]]) }
+        func flat(_ s: String, _ n: Int = 400) -> String { String(s.replacingOccurrences(of: "\n", with: " ⏎ ").replacingOccurrences(of: "\t", with: " | ").suffix(n)) }
+        func short(_ t: SessionViewController) -> JSONValue { .string(String(t.id.uuidString.prefix(8))) }
+        /// The name list_tabs gives a tab.
+        func named(_ t: SessionViewController) async -> JSONValue {
+            let row = (await call("list_tabs", [:])).split(separator: "\n").first { $0.hasPrefix(t.id.uuidString.prefix(8)) }
+            return .string(row.map { String($0.split(separator: "\t", omittingEmptySubsequences: false)[2]) } ?? "?")
+        }
+        func send(_ t: SessionViewController, _ text: String, _ keys: [String] = ["enter"], _ more: [String: JSONValue] = [:]) async -> String {
+            let tab: [String: JSONValue] = ["id": short(t), "tab_name": await named(t), "text": .string(text), "keys": .array(keys.map { .string($0) })]
+            return await call("send_to_tab", tab.merging(more) { $1 })
+        }
+        func tail(_ r: String) -> String { flat(r.components(separatedBy: "--- what it shows ---\n").last ?? r, 200) }
+        await client("claude-code")
+
+        let t = c.openTab(nil)
+        c.select(own.id)      // what is read and typed in is a tab in the background
+        try? await Task.sleep(for: .seconds(1.5))
+        log("list_tabs: \(flat(await call("list_tabs", [:]), 900))")
+        // Two short runs: the local tabs, or (given a server) the remote ones.
+        if UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") == nil {
+            var began = Date()
+            log("typing before reading: \(flat(await send(t, "echo no")))")
+            log("read: \(flat(await call("read_tab", ["id": short(t)])))")
+            log("wrong name: \(flat(await call("send_to_tab", ["id": short(t), "tab_name": "生产机", "text": "echo no"])))")
+            log("two lines: \(flat(await send(t, "echo a\necho b")))")
+            log("own tab: \(flat(await send(own, "echo no")))")
+            log("typed: \(tail(await send(t, "echo hi-$((6*7)) 中文")))")
+            began = Date()
+            let finished = await send(t, "sleep 3; echo fini''shed", ["enter"], ["wait_seconds": 20, "wait_for": "prompt"])
+            log("waited for the prompt \(String(format: "%.1f", Date().timeIntervalSince(began))) s: \(tail(finished)); says \(finished.contains("the shell prompt is back"))")
+            log("cat: \(tail(await send(t, "cat -v")))")
+            log("keys: \(tail(await send(t, "abc", ["up", "escape", "shift+tab", "ctrl+b", "enter"])))")
+            log("⌃C: \(tail(await send(t, "", ["ctrl+c"])))")
+            _ = t.typeInTerminal("cat", focus: false)
+            try? await Task.sleep(for: .seconds(0.7))
+            log("another program since: \(flat(await send(t, "echo no")))")
+            _ = await call("read_tab", ["id": short(t)])
+            log("after reading again: \(tail(await send(t, "", ["ctrl+d"])))")
+            _ = await send(t, "seq 1 200000", ["enter"], ["wait_seconds": 20, "wait_for": "prompt"])
+            began = Date()
+            let long = await call("read_tab", ["id": short(t), "lines": 500])
+            let body = (long.components(separatedBy: "--- what it shows ---\n").last ?? "").split(separator: "\n")
+            let took = Date().timeIntervalSince(began)
+            let hold = Date(); _ = t.recentText(lines: 500); let main = Date().timeIntervalSince(hold)
+            log("500 lines of history: \(body.count) lines, \(body.first ?? "") … \(body.suffix(2).joined(separator: " ⏎ ")), answered in \(Int(took * 1000)) ms, main thread held \(Int(main * 1000)) ms")
+            t.runBinding("scroll_to_top")
+            try? await Task.sleep(for: .seconds(0.3))
+            log("scrolled to the top, it reads the end: \(tail(await call("read_tab", ["id": short(t), "lines": 3])))")
+            t.runBinding("scroll_to_bottom")
+            log("full screen: \(tail(await send(t, #"printf '\033[?1049h\033[Hfull'; sleep 2; printf '\033[?1049l'"#, ["enter"], ["wait_seconds": 1]))))")
+            try? await Task.sleep(for: .seconds(2))
+            _ = await call("read_tab", ["id": short(t)])
+            await client("codex")
+            log("another client, refused in the window: \(flat(await send(t, "echo no")))")
+            await client("claude-code")
+            // Waiting when read, something else on the screen since.
+            _ = await call("read_tab", ["id": short(t), "wait_seconds": 8])
+            _ = t.typeInTerminal("echo meanwhile", focus: false)
+            try? await Task.sleep(for: .seconds(0.7))
+            log("another screen since: \(flat(await send(t, "echo no")))")
+            _ = await call("read_tab", ["id": short(t)])
+        }
+        log("the user still sees the first tab=\(c.active === own)")
+
+        if let cfg = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile"),
+           let demo = AppContext.shared.target(for: "sftptest-demo"), let root = AppContext.shared.target(for: "sftptest-root") {
+            var began = Date()
+            // `ssh` typed in the local tab, to the red host.
+            _ = await call("read_tab", ["id": short(t)])
+            log("ssh to the red host: \(tail(await send(t, "ssh -F \(cfg) -tt sftptest-root", ["enter"], ["wait_seconds": 3])))")
+            log("typing there: \(flat(await send(t, "echo no")))")
+            _ = t.typeInTerminal("exit", focus: false)
+            let r = c.openTab(root), d = c.openTab(demo)
+            c.select(own.id)
+            for _ in 0..<150 where r.isConnected != true || d.isConnected != true { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(1.5))
+            log("list_tabs: \(flat(await call("list_tabs", [:]), 1200))")
+            log("red: \(tail(await call("read_tab", ["id": short(r)]))) / \(flat(await send(r, "echo no")))")
+            _ = await call("read_tab", ["id": short(d)])
+            began = Date()
+            let e = await send(d, "sleep 4; echo fini''shed", ["enter"], ["wait_seconds": 20, "wait_for": "prompt"])
+            log("server, waited for the prompt \(String(format: "%.1f", Date().timeIntervalSince(began))) s: \(tail(e)); says \(e.contains("the shell prompt is back"))")
+            if Self.tmuxSocket != nil {
+                attachTmux(session: "cartermtest", on: demo)
+                for _ in 0..<200 where c.tmuxSessions.first?.state != .attached { try? await Task.sleep(for: .milliseconds(100)) }
+                try? await Task.sleep(for: .seconds(1.5))
+                if let x = c.tmuxSessions.first?.allTabs.first {
+                    log("tmux: \(flat(await call("read_tab", ["id": short(x)])))")
+                    began = Date()
+                    let e = await send(x, "sleep 3; echo tm''ux", ["enter"], ["wait_seconds": 20, "wait_for": "prompt"])
+                    log("tmux, waited \(String(format: "%.1f", Date().timeIntervalSince(began))) s: \(tail(e)); says \(e.contains("the shell prompt is back"))")
+                } else { log("tmux not attached") }
+            }
+        }
+        p.terminate()
+        try? await Task.sleep(for: .milliseconds(300))
+        NSApp.terminate(nil)
+    }
+
     /// `-selfTest mcpFixes -selfTestAgentSSHFile <ssh config>` (§14.5a): `CarTerm --mcp` started
     /// from here with a local tab's environment, driven over stdio against the test server:
     /// login PATH, calls side by side, a call cancelled, a file of another user edited.

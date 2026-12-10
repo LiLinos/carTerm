@@ -72,6 +72,10 @@ public enum AgentWire {
     public static let tokenVariable = "CARTERM_AGENT_TOKEN"
     /// Which carTerm terminal the program runs in: a tab's UUID, or `dock` (§14.2 where_am_i).
     public static let tabVariable = "CARTERM_TAB_ID"
+    /// Added to every call's arguments by `--mcp` (§14.7): the program ("name/version") and the
+    /// terminal it runs in.
+    public static let clientArgument = "_client"
+    public static let ownTabArgument = "_own_tab"
 
     public static func request(token: String, tool: String, args: JSONValue) -> JSONValue {
         ["token": .string(token), "tool": .string(tool), "args": args]

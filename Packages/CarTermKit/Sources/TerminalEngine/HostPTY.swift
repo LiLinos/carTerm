@@ -243,6 +243,7 @@ final class HostIOBridge: @unchecked Sendable {
     }
 
     var foregroundPID: pid_t? { stateLock.withLock { pty }?.foregroundPID }
+    var atShellPrompt: Bool { stateLock.withLock { pty }?.atShellPrompt ?? false }
 
     /// Light/dark reports (technical-design.md §4.10) say what the terminal's colours are.
     private var dark = true

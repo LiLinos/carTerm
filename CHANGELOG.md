@@ -2,6 +2,17 @@
 
 每个版本的变化；还没发布的改动先记在“未发布”一节，发版时改成版本号。发版时，GitHub Release 页面上的“更新内容”就取自这里对应版本的一节（`Scripts/dist/release-notes.sh`）。
 
+## 未发布
+
+### 新功能
+- 让 AI 看、操作其他标签：carTerm 本地标签里的 AI（比如 Claude Code）现在能看到每个标签在跑什么、多久没有输出，能读标签的屏幕和历史，也能往标签里打字。出门在外时，用手机上的 Claude App 经 Remote Control 连着家里的 Claude Code，就能问“训练跑到哪了”、让它替你回一句话。
+  - 读标签不用确认；打字每一次都要你点头，Claude Code 的“自动”“跳过权限”模式和允许规则都绕不过去。用手机连着时，确认出现在手机上；Codex、Gemini 等其他程序，确认弹在 Mac 上。
+  - 标记为红色的主机（生产机）只能看，不能打字。
+  - 在 Claude Code 里重新连接 carTerm 的 MCP（或重启 Claude Code）后可用。
+
+### 修复
+- 登录 shell 是 fish 的服务器上，carTerm 查不出标签里在跑什么程序。
+
 ## 0.7.10（2026-12-10）
 
 ### 新功能

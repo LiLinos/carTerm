@@ -9031,6 +9031,22 @@
         }
       }
     },
+    "本地程序请求在标签“%@”里打字" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A local program wants to type in the tab “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地程序请求在标签“%@”里打字"
+          }
+        }
+      }
+    },
     "本地程序：" : {
       "localizations" : {
         "en" : {

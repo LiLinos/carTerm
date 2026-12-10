@@ -62,7 +62,7 @@ public struct CommandWatch: Sendable {
     /// Something other than a shell is in the foreground.
     public var isBusy: Bool { current.map { !$0.isShell } ?? false }
 
-    static func isShell(_ command: String) -> Bool {
+    public static func isShell(_ command: String) -> Bool {
         let n = WorkActivity.normalize(command)
         return WorkActivity.shells.contains(n) || ["tcsh", "csh", "nu", "xonsh", "login", "tmux"].contains(n)
     }

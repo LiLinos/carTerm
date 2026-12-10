@@ -727,6 +727,19 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         return String(s)
     }
 
+    /// The live screen, wherever the view is scrolled to, and the history above it, as text:
+    /// soft-wrapped rows are one line.
+    func text(history: Bool) -> String? {
+        guard let surface else { return nil }
+        let tl = ghostty_point_s(tag: history ? GHOSTTY_POINT_SCREEN : GHOSTTY_POINT_ACTIVE, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0)
+        let br = ghostty_point_s(tag: GHOSTTY_POINT_ACTIVE, coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT, x: 0, y: 0)
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, ghostty_selection_s(top_left: tl, bottom_right: br, rectangle: false), &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        guard let p = text.text else { return "" }
+        return String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self)
+    }
+
     /// Rows, row height (points) and the first row's top (libghostty's default top padding).
     var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) {
         guard let surface else { return (0, 0, 0) }
@@ -824,6 +837,29 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         inUserAction += 1
         defer { inUserAction -= 1 }
         return body()
+    }
+
+    /// Presses a key for a program (§14.7), encoded as the terminal's program asked for.
+    func press(_ key: TerminalKey) {
+        guard let surface else { return }
+        for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
+            var k = ghostty_input_key_s()
+            k.action = action
+            k.keycode = key.code
+            var m = GHOSTTY_MODS_NONE.rawValue
+            if key.control { m |= GHOSTTY_MODS_CTRL.rawValue }
+            if key.shift { m |= GHOSTTY_MODS_SHIFT.rawValue }
+            k.mods = ghostty_input_mods_e(m)
+            k.consumed_mods = GHOSTTY_MODS_NONE
+            k.composing = false
+            k.unshifted_codepoint = key.character?.unicodeScalars.first?.value ?? 0
+            if action == GHOSTTY_ACTION_PRESS, let c = key.character {
+                String(c).withCString { k.text = $0; _ = ghostty_surface_key(surface, k) }
+            } else {
+                k.text = nil
+                _ = ghostty_surface_key(surface, k)
+            }
+        }
     }
 
     func typeText(_ text: String, pressReturn: Bool) {

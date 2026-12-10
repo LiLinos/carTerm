@@ -193,6 +193,16 @@ public final class TerminalSurface {
         surfaceView.typeText(text, pressReturn: pressReturn)
     }
 
+    /// Presses a key for a program (technical-design.md §14.7).
+    public func press(_ key: TerminalKey) { surfaceView.press(key) }
+
+    /// The live screen, wherever the view is scrolled to, with all of the history above it or
+    /// without: soft-wrapped rows are one line.
+    public func text(history: Bool) -> String? { surfaceView.text(history: history) }
+
+    /// A local terminal's shell is at its prompt: it alone is in the foreground.
+    public var atShellPrompt: Bool { surfaceView.hostIO.atShellPrompt }
+
     /// A ghostty binding action, e.g. `copy_to_clipboard`, `increase_font_size:1`.
     public func runBindingAction(_ name: String) {
         surfaceView.bindingAction(name)

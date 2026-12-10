@@ -112,6 +112,8 @@ final class SessionViewController: NSViewController {
     private(set) var lastCommand: (exitCode: Int?, seconds: Double)?
     /// A bell or notification arrived while this tab was in the background (§5.9).
     private(set) var needsAttention = false
+    /// When the program here last printed something (nil: not yet).
+    private(set) var lastOutput: Date?
     /// OSC 9;4 progress reported by the program, until it removes it.
     private(set) var progress: TerminalProgress?
     /// When the shell last reported its directory itself (OSC 7). Probing goes on regardless
@@ -831,6 +833,41 @@ final class SessionViewController: NSViewController {
 
     func runBinding(_ action: String) { (tmuxActive ?? self).surface?.runBindingAction(action) }
 
+    // MARK: For programs in local terminals (technical-design.md §14.7)
+
+    /// The terminal's text: the last `lines` lines, its history included when the screen alone
+    /// has fewer. A tmux window's tab reads its active pane.
+    func recentText(lines: Int) -> String {
+        guard let s = (tmuxActive ?? self).surface else { return "" }
+        let screenOnly = s.isAlternateScreen || lines <= s.gridSize.rows
+        return AgentTabs.tail(s.text(history: !screenOnly) ?? "", lines: lines)
+    }
+
+    /// What runs in a tab: the program, its command line where that is known, and whether it is
+    /// the shell at its prompt. nil when it cannot be told.
+    struct Program { var name: String; var args: [String] = []; var atPrompt: Bool; var directory: String? }
+
+    func foregroundProgram() async -> Program? {
+        if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.foregroundProgram() }
+        guard isRunning else { return nil }
+        // tmux says which program a pane runs as it changes.
+        if isTmux { return watch.current.map { Program(name: $0.command, atPrompt: $0.isShell) } }
+        if isLocal {
+            guard let s = surface, let p = s.foregroundProcess else { return nil }
+            return Program(name: p.name, args: p.args, atPrompt: s.atShellPrompt)
+        }
+        guard isConnected == true, let target else { return nil }
+        let inv = SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: DirectoryProbe.command(marker: sessionMarker))
+        let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 3)
+        guard let found = DirectoryProbe.parse(r.stdout), let command = found.command else { return nil }
+        // A script's shell is not a shell at its prompt.
+        return Program(name: command, args: found.args, atPrompt: CommandWatch.isShell(WorkActivity.effective(command: command, args: found.args)),
+                       directory: found.path)
+    }
+
+    /// The terminal itself (a tmux window's tab: its active pane's).
+    var liveSurface: TerminalSurface? { (tmuxActive ?? self).surface }
+
     /// The last non-empty lines on screen (what ssh said when it could not connect, a prompt).
     func lastScreenLines(_ n: Int) -> [String] {
         guard let surface else { return [] }
@@ -1169,6 +1206,7 @@ final class SessionViewController: NSViewController {
             // keyboard again must not make its tab the selected one (§15.10 焦点不能来回弹).
             if f, let v = surface?.view, let r = v.window?.firstResponder as? NSView, r.isDescendant(of: v) { onFocused?() }
         case .output:
+            lastOutput = Date()
             refreshGutter()
         case .scrollbar(let total, let offset, let length):
             scroll = (total, offset, length)

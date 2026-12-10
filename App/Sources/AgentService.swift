@@ -2,6 +2,7 @@ import AppKit
 import SessionCore
 import SFTPKit
 import SSHControl
+import TerminalEngine
 
 /// Lets programs started in carTerm's local terminals (e.g. Claude Code via `CarTerm --mcp`)
 /// work on remote hosts through carTerm's connections and show results in carTerm
@@ -16,6 +17,13 @@ final class AgentService {
     private var known: [String: (mtime: UInt32?, size: UInt64?)] = [:]
     /// Hosts approved for this run ("本次运行期间对此主机都允许").
     private var approvedHosts = Set<String>()
+    /// What each tab was called to the program: what it may call the tab when it asks to type
+    /// there (§14.7).
+    private var tabNames: [UUID: [String]] = [:]
+    /// What was in front in a tab when the program last read it.
+    private var tabReads: [UUID: Situation] = [:]
+    /// `waiting`: the screen, when nothing had been printed for a while (a question, a prompt).
+    private struct Situation { var program: String?; var fullScreen: Bool; var pane: Int?; var waiting: String? }
 
     /// Variables for a local terminal; empty when disabled or not running. `tab`: which
     /// terminal (a tab's UUID, or "dock") for where_am_i (§14.2).
@@ -76,7 +84,9 @@ final class AgentService {
             case "open_terminal": return try openTerminal(a)
             case "open_file": return try await openFile(a)
             case "show_in_files": return try await showInFiles(a)
-            case "list_tabs": return .init(ok: true, text: listTabs())
+            case "list_tabs": return .init(ok: true, text: await listTabs(own: a[AgentWire.ownTabArgument]?.string))
+            case "read_tab": return try await readTab(a)
+            case "send_to_tab": return try await sendToTab(a)
             case "where_am_i": return .init(ok: true, text: whereAmI(a["tab"]?.string))
             case "select_tab": return try selectTab(a)
             default: return .error("Unknown tool \(tool)")
@@ -195,15 +205,27 @@ final class AgentService {
         let policy = AppContext.shared.settings.preferences.agentConfirm
         let needed = policy == "all" || (policy == "production" && isProduction(t))
         guard needed, !approvedHosts.contains(t.value) else { return true }
+        switch await ask(L("本地程序请求在 \(t.value) 上\(action)"), info: isProduction(t) ? L("这台主机标记为红色（生产机）。") : "",
+                         detail: detail, always: L("本次运行期间对此主机都允许")) {
+        case .yes: return true
+        case .always: approvedHosts.insert(t.value); return true
+        case .no: return false
+        }
+    }
+
+    private enum Answer { case yes, always, no }
+
+    /// Asks in carTerm's window. `always`: the button that stops asking (nil: none).
+    private func ask(_ message: String, info: String, detail: String, always: String?) async -> Answer {
         #if DEBUG
         if let answer = UserDefaults.standard.string(forKey: "selfTestAgentApproval") {
-            appLog.info("agent approval asked: \(action, privacy: .public) on \(t.value, privacy: .public) -> \(answer, privacy: .public)")
-            return answer == "allow"
+            appLog.info("agent approval asked: \(message, privacy: .public) -> \(answer, privacy: .public)")
+            return answer == "allow" ? .yes : .no
         }
         #endif
         let a = NSAlert()
-        a.messageText = L("本地程序请求在 \(t.value) 上\(action)")
-        a.informativeText = isProduction(t) ? L("这台主机标记为红色（生产机）。") : ""
+        a.messageText = message
+        a.informativeText = info
         let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 10))
         text.string = String(detail.prefix(4000))
         text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -215,7 +237,7 @@ final class AgentService {
         text.autoresizingMask = [.width]
         a.accessoryView = scroll
         a.addButton(withTitle: L("允许"))
-        a.addButton(withTitle: L("本次运行期间对此主机都允许"))
+        if let always { a.addButton(withTitle: always) }
         a.addButton(withTitle: L("拒绝")).keyEquivalent = "\u{1b}"
         let resp: NSApplication.ModalResponse
         if let w = front?.window {
@@ -225,9 +247,9 @@ final class AgentService {
             resp = a.runModal()
         }
         switch resp {
-        case .alertFirstButtonReturn: return true
-        case .alertSecondButtonReturn: approvedHosts.insert(t.value); return true
-        default: return false
+        case .alertFirstButtonReturn: return .yes
+        case .alertSecondButtonReturn where always != nil: return .always
+        default: return .no
         }
     }
 
@@ -413,16 +435,199 @@ final class AgentService {
         return .init(ok: true, text: "Showing \(path) in carTerm's file panel.")
     }
 
-    private func listTabs() -> String {
+    private func listTabs(own: String?) async -> String {
         guard let d = NSApp.delegate as? AppDelegate else { return "" }
-        var out: [String] = []
-        for (wi, w) in d.windowControllers.enumerated() {
-            for s in w.sessionControllers {
-                let active = w.activeSession === s ? "\tactive" : ""
-                out.append("\(s.id.uuidString.prefix(8))\twindow \(wi + 1)\t\(s.displayName)\t\(s.tabTitle)\(active)")
+        let rows = d.windowControllers.enumerated().flatMap { wi, w in w.sessionControllers.map { (wi, w, $0) } }
+        guard !rows.isEmpty else { return "No tabs open." }
+        // Side by side: each remote one asks its host.
+        let asked = rows.map { r in
+            Task {
+                let p = await r.2.foregroundProgram()
+                return (self.running(r.2, p), r.2.currentDirectory ?? p?.directory ?? "", await self.isReadOnly(r.2, p))
             }
         }
-        return out.isEmpty ? "No tabs open." : "id\twindow\thost\ttitle\n" + out.joined(separator: "\n")
+        var out = ["id\twindow\tname\trunning\tdirectory\tlast output\tnotes"]
+        for (i, (wi, w, s)) in rows.enumerated() {
+            let (running, directory, readOnly) = await asked[i].value
+            var notes: [String] = []
+            if w.activeSession === s { notes.append("active") }
+            if own?.lowercased() == s.id.uuidString.lowercased() { notes.append("the tab you run in") }
+            if s.needsAttention { notes.append("has a notification the user has not seen") }
+            if readOnly { notes.append("production: read-only for you") }
+            out.append([shortID(s), "\(wi + 1)", name(s), running, directory, lastOutput(s), notes.joined(separator: ", ")].joined(separator: "\t"))
+        }
+        return out.joined(separator: "\n")
+    }
+
+    // MARK: Reading and typing in tabs (§14.7)
+
+    private func shortID(_ s: SessionViewController) -> String { String(s.id.uuidString.prefix(8)) }
+
+    private var allTabs: [SessionViewController] {
+        ((NSApp.delegate as? AppDelegate)?.windowControllers ?? []).flatMap(\.sessionControllers)
+    }
+
+    /// What the tab is called here, remembered as one of its names. Tabs that would share one
+    /// are numbered.
+    private func name(_ s: SessionViewController) -> String {
+        func plain(_ s: SessionViewController) -> String {
+            var title = s.tabTitle
+            if title == s.displayName, let p = s.currentDirectory { title = s.isLocal ? (p as NSString).abbreviatingWithTildeInPath : p }
+            return AgentTabs.name(host: s.tmuxLabel.map { "\(s.displayName) \($0)" } ?? s.displayName, title: title)
+        }
+        var n = plain(s)
+        let same = allTabs.filter { plain($0) == n }
+        if same.count > 1, let i = same.firstIndex(where: { $0 === s }) { n += " #\(i + 1)" }
+        if tabNames[s.id]?.contains(n) != true { tabNames[s.id] = (tabNames[s.id] ?? []).suffix(19) + [n] }
+        return n
+    }
+
+    private func silence(_ s: SessionViewController) -> TimeInterval? {
+        (s.tmuxActive ?? s).lastOutput.map { Date().timeIntervalSince($0) }
+    }
+
+    private func lastOutput(_ s: SessionViewController) -> String { silence(s).map { AgentTabs.span($0) + " ago" } ?? "none" }
+
+    private func running(_ s: SessionViewController, _ p: SessionViewController.Program?) -> String {
+        guard s.isRunning else { return "ended" }
+        guard let p else { return s.isConnected == true ? "unknown" : "not connected" }
+        if p.atPrompt { return "shell at its prompt (\(p.name))" }
+        let line = String((p.args.isEmpty ? p.name : p.args.joined(separator: " ")).map { $0.isNewline || $0 == "\t" ? " " : $0 })
+        return line.count > 120 ? line.prefix(119) + "…" : line
+    }
+
+    private func tab(_ a: JSONValue) throws -> SessionViewController {
+        let id = try string(a, "id").lowercased()
+        let found = allTabs.filter { id.count >= 4 && $0.id.uuidString.lowercased().hasPrefix(id) }
+        guard found.count == 1, let s = found.first else { throw ToolError("No tab with id \(id); use list_tabs.") }
+        return s
+    }
+
+    /// The tab of a host the user tagged red (§14.4), or one with `ssh` to such a host in front.
+    private func isReadOnly(_ s: SessionViewController, _ p: SessionViewController.Program?) async -> Bool {
+        if let t = s.target, isProduction(t) { return true }
+        guard p?.name == "ssh" else { return false }
+        let ctx = AppContext.shared
+        let red = ctx.hostAliases().compactMap { ctx.target(for: $0) }.filter { isProduction($0) }
+        // Which host it goes to is not known (a tmux pane): it may be a red one.
+        guard let to = AgentTabs.sshDestination(p?.args ?? []) else { return !red.isEmpty }
+        if let t = ctx.target(for: to), isProduction(t) { return true }
+        // Typed by address, or under another name of the same host.
+        guard !red.isEmpty, let t = try? SSHTarget(to), let here = await ctx.registry.effectiveConfig(for: t)?.hostname else { return false }
+        for r in red where await ctx.registry.effectiveConfig(for: r)?.hostname == here { return true }
+        return false
+    }
+
+    private func screen(_ s: SessionViewController) -> String { AgentTabs.tail(s.liveSurface?.text(history: false) ?? "", lines: 1000) }
+
+    private static let waitLimit = 600.0
+    /// Nothing printed for this long: the tab waits for something.
+    private static let quiet = 3.0
+
+    /// Waits as the call asks (wait_seconds, wait_for); what ended the wait, or nil for none.
+    /// `since`: quiet counts from then at the earliest (just after typing).
+    private func settle(_ s: SessionViewController, _ a: JSONValue, seconds: Int, since: Date = .distantPast) async throws -> String? {
+        let limit = min(Self.waitLimit, Double(max(0, a["wait_seconds"]?.int ?? seconds)))
+        guard limit > 0 else { return nil }
+        let forPrompt = a["wait_for"]?.string == "prompt"
+        let began = Date()
+        var asked = began, misses = 0
+        while true {
+            guard s.isRunning else { return "the session ended" }
+            if forPrompt {
+                // A local tab's is in the process table; a remote one's costs a question.
+                if Date().timeIntervalSince(asked) >= (s.isLocal ? 0.5 : 2) {
+                    let p = await s.foregroundProgram()
+                    asked = Date()
+                    if p?.atPrompt == true { return "the shell prompt is back" }
+                    misses = p == nil ? misses + 1 : 0
+                    if misses == 3 { return "ended: carTerm cannot tell what runs in this tab; use wait_for quiet" }
+                }
+            } else if Date().timeIntervalSince(max(since, (s.tmuxActive ?? s).lastOutput ?? .distantPast)) >= Self.quiet {
+                return "no output for 3 s"
+            }
+            if Date().timeIntervalSince(began) >= limit {
+                return "waited \(Int(limit)) s"
+            }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// The tab's state and text, as it is now, which is then what the program has read.
+    private func report(_ s: SessionViewController, lines: Int, waited: String?) async -> String {
+        let p = await s.foregroundProgram(), readOnly = await isReadOnly(s, p)
+        let text = s.recentText(lines: lines)
+        tabReads[s.id] = Situation(program: p?.name, fullScreen: s.liveSurface?.isAlternateScreen ?? false, pane: s.tmuxActive?.tmuxPaneOf?.pane,
+                                   waiting: silence(s) ?? .infinity >= Self.quiet ? screen(s) : nil)
+        var head = ["\(shortID(s))\t\(name(s))", "running: \(running(s, p))", "last output: \(lastOutput(s))"]
+        if let d = s.currentDirectory ?? p?.directory { head.append("directory: \(d)") }
+        if s.tmuxPanes.count > 1 { head.append("the active one of the tmux window's \(s.tmuxPanes.count) panes") }
+        if readOnly { head.append("production host: read-only for you") }
+        if let waited { head.append("wait: \(waited)") }
+        return head.joined(separator: "\n") + "\n--- what it shows ---\n" + (text.isEmpty ? "(nothing)" : text)
+    }
+
+    private func readTab(_ a: JSONValue) async throws -> AgentWire.Reply {
+        let s = try tab(a)
+        let waited = try await settle(s, a, seconds: 0)
+        return .init(ok: true, text: await report(s, lines: min(2000, max(1, a["lines"]?.int ?? 100)), waited: waited))
+    }
+
+    /// Refuses (by throwing) to type in `s`.
+    private func checkMayType(_ s: SessionViewController, _ a: JSONValue) async throws {
+        if a[AgentWire.ownTabArgument]?.string?.lowercased() == s.id.uuidString.lowercased() { throw ToolError("That is the tab you run in.") }
+        guard s.isRunning, let surface = s.liveSurface, s.tmuxWindow?.controller.state != .lost else {
+            throw ToolError("This tab's session has ended; the user can reconnect it.")
+        }
+        // Not where a login may be asking for a password.
+        if !s.isLocal, !s.isTmux, s.isConnected != true { throw ToolError("This tab is not connected yet.") }
+        if surface.port.isTakenOver { throw ToolError("A file transfer is running in this tab.") }
+        let p = await s.foregroundProgram()
+        if await isReadOnly(s, p) { throw ToolError("This tab is on a host the user tagged red (production): you may read it, not type in it.") }
+        guard let was = tabReads[s.id] else { throw ToolError("Read this tab with read_tab first.") }
+        guard p?.name == was.program, surface.isAlternateScreen == was.fullScreen, s.tmuxActive?.tmuxPaneOf?.pane == was.pane else {
+            throw ToolError("Another program has come to the front in this tab since you read it (\(was.program ?? "unknown") → \(p?.name ?? "unknown")); read it again.")
+        }
+        // It waited for an answer then: what is typed must not answer something else.
+        if let waiting = was.waiting, waiting != screen(s) { throw ToolError("This tab shows something else than when you read it; read it again.") }
+    }
+
+    private func sendToTab(_ a: JSONValue) async throws -> AgentWire.Reply {
+        let s = try tab(a)
+        let called = try string(a, "tab_name")
+        guard tabNames[s.id]?.contains(called) == true else {
+            throw ToolError("tab_name is not the name of tab \(shortID(s)); give it exactly as list_tabs does.")
+        }
+        let text = a["text"]?.string ?? ""
+        if let why = AgentTabs.problem(text: text) { throw ToolError("Not typed: \(why).") }
+        var names: [String] = []
+        if case .array(let list)? = a["keys"] { names = list.map { $0.string ?? "" } }
+        let keys = try names.map { n in
+            guard let k = TerminalKey(n) else { throw ToolError("Unknown key \"\(n)\".") }
+            return k
+        }
+        guard !text.isEmpty || !keys.isEmpty else { throw ToolError("Nothing to type: give text, keys or both.") }
+        guard keys.count <= 50 else { throw ToolError("At most 50 keys.") }
+        try await checkMayType(s, a)
+        // Claude Code has asked the user already, on every call (§14.7); others are asked about here.
+        if !AgentTabs.asksUser(client: a[AgentWire.clientArgument]?.string) {
+            let detail = ([text] + names.map { "[\($0)]" }).filter { !$0.isEmpty }.joined(separator: "\n")
+            guard await ask(L("本地程序请求在标签“\(called)”里打字"), info: "", detail: detail, always: nil) == .yes else {
+                return .error("The user declined to type this.")
+            }
+            try Task.checkCancellation()
+            try await checkMayType(s, a)
+        }
+        guard let surface = s.liveSurface else { throw ToolError("This tab's session has ended.") }
+        appLog.info("typing in a tab for a local program: \(called, privacy: .public)")
+        if !text.isEmpty { surface.typeText(text) }
+        for (i, k) in keys.enumerated() {
+            // A program that gets the text and Return at once may take both for a paste.
+            try? await Task.sleep(for: .milliseconds(i == 0 ? (text.isEmpty ? 0 : 200) : 40))
+            surface.press(k)
+        }
+        let waited = try await settle(s, a, seconds: 2, since: Date())
+        return .init(ok: true, text: "Typed.\n" + (await report(s, lines: 60, waited: waited)))
     }
 
     /// The terminal the asking program runs in, by its CARTERM_TAB_ID (§14.2).
@@ -457,15 +662,9 @@ final class AgentService {
     }
 
     private func selectTab(_ a: JSONValue) throws -> AgentWire.Reply {
-        let id = try string(a, "id").lowercased()
-        guard let d = NSApp.delegate as? AppDelegate else { throw ToolError("No windows") }
-        for w in d.windowControllers {
-            if let s = w.sessionControllers.first(where: { $0.id.uuidString.lowercased().hasPrefix(id) }) {
-                w.select(s)
-                return .init(ok: true, text: "Selected \(s.tabTitle).")
-            }
-        }
-        throw ToolError("No tab with id \(id)")
+        let s = try tab(a)
+        (NSApp.delegate as? AppDelegate)?.windowControllers.first { $0.sessionControllers.contains { $0 === s } }?.select(s)
+        return .init(ok: true, text: "Selected \(s.tabTitle).")
     }
 }
 
