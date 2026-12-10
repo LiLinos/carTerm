@@ -55,6 +55,11 @@ public enum DirectoryProbe {
         """
     }
 
+    /// What to run on the server: whatever the login shell there (§5.1).
+    public static func command(marker: String, sampleDir: String? = nil) -> String {
+        SSHCommandLine.shCommand(script(marker: marker, sampleDir: sampleDir))
+    }
+
     /// The probed directory and foreground program, or nil (not found, not Linux, no connection).
     public static func probe(target: SSHTarget, controlPath: String, marker: String,
                              runner: any SSHRunner = ProcessSSHRunner()) async -> Result? {
@@ -91,7 +96,7 @@ public enum DirectoryProbe {
 
     public static func probe(target: SSHTarget, controlPath: String, marker: String, sampleDir: String?,
                              runner: any SSHRunner = ProcessSSHRunner()) async -> (result: Result?, sample: Sample?) {
-        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: script(marker: marker, sampleDir: sampleDir)))
+        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: command(marker: marker, sampleDir: sampleDir)))
         return split(status: r.status, stdout: r.stdout)
     }
 }

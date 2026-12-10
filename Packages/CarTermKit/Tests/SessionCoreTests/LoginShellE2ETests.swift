@@ -66,7 +66,7 @@ import SSHControl
         try held.run()
         defer { held.terminate() }
         try await Task.sleep(for: .seconds(2))
-        let out = try ssh("sftptest-root", SSHCommandLine.shCommand(DirectoryProbe.script(marker: marker)))
+        let out = try ssh("sftptest-root", DirectoryProbe.command(marker: marker))
         print("E2E probe on busybox: \(out.debugDescription)")
         #expect(DirectoryProbe.parse(out)?.path == "/tmp")
     }
