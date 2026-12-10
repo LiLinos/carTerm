@@ -138,8 +138,13 @@ import Testing
         })
         // sz's opening, as the receiver sees it after the watch.
         w.q1.async { Data("rz\r".utf8 + Zmodem.hexHeader(Zmodem.Header(Zmodem.rqinit))).withUnsafeBytes { _ = w.download.received($0) } }
-        // The answer comes with a tick at least 0.3 s later.
-        w.q1.asyncAfter(deadline: .now() + 0.35) { _ = w.download.tick() }
+        // The answer comes with a tick at least 0.3 s later. Ticks keep coming, as in the app:
+        // on a busy machine the bytes above may reach the receiver late.
+        let ticks = DispatchSource.makeTimerSource(queue: w.q1)
+        ticks.schedule(deadline: .now() + 0.1, repeating: 0.1)
+        ticks.setEventHandler { [w] in _ = w.download.tick() }
+        ticks.resume()
+        defer { ticks.cancel() }
         #expect(w.done.wait(timeout: .now() + 20) == .success)
         // Our sender's "OO" came before; what follows is the terminal's.
         w.q1.sync {}
