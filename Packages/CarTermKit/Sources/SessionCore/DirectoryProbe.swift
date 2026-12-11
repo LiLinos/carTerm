@@ -5,8 +5,9 @@ import SSHControl
 /// Finds this tab's remote processes by the `LC_CARTERM_SESSION` marker and reports
 ///   - inside tmux: the client's active pane path (tmux tracks it itself);
 ///   - otherwise: the cwd of the terminal's foreground process.
-/// Linux only (/proc). Runs read-only through the ControlMaster. Also names the foreground
-/// program (and its pid outside tmux), for 最近 (§6.4 收藏与最近).
+/// Runs read-only through the ControlMaster. On a Mac the marker cannot be read: there the
+/// tab's terminal device stands for it (§7.7). Also names the foreground program (and its
+/// pid outside tmux), for 最近 (§6.4 收藏与最近).
 public enum DirectoryProbe {
     public struct Result: Equatable, Sendable {
         public var path: String
@@ -27,12 +28,17 @@ public enum DirectoryProbe {
         return Result(path: path, command: command, pid: pid, args: args)
     }
 
-    public static func script(marker: String) -> String {
+    /// `tty`: the tab's terminal on a Mac server, once known (§7.7).
+    public static func script(marker: String, tty: String? = nil) -> String {
         // The marker is a UUID; validated so it can be embedded literally.
         precondition(marker.allSatisfy { $0.isHexDigit || $0 == "-" })
         return """
         m='\(SSHCommandLine.sessionMarkerVariable)=\(marker)'
-        [ -d /proc/self ] || exit 2
+        \(SSHCommandLine.findTmux)
+        if [ ! -d /proc/self ]; then
+        [ "$(uname)" = Darwin ] || exit 2
+        \(macScript(tty: tty))
+        fi
         pids=$(grep -lsF -- "$m" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3)
         [ -n "$pids" ] || exit 3
         for p in $pids; do
@@ -55,15 +61,56 @@ public enum DirectoryProbe {
         """
     }
 
-    /// What to run on the server: whatever the login shell there (§5.1).
-    public static func command(marker: String, sampleDir: String? = nil) -> String {
-        SSHCommandLine.shCommand(script(marker: marker, sampleDir: sampleDir))
+    /// The probe's exit status when it asked the host's terminals to say which tab they are.
+    static let askedStatus: Int32 = 5
+    /// … and when this connection has no terminal, or `tty` is not one of them (any more).
+    static let wrongTerminalStatus: Int32 = 4
+
+    /// The part for a Mac (§7.7). This shell and the host's tabs are children of the same
+    /// sshd: its children on a terminal are the tabs. Not knowing which is ours, it sends
+    /// each a mark the tab hears (`TerminalMark`).
+    private static func macScript(tty: String?) -> String {
+        precondition(tty.map(TerminalMark.isValid) ?? true)
+        return """
+        t='\(tty ?? "")'
+        r=$(ps -axo pid=,ppid=,pgid=,tpgid=,tty=,comm= | awk -v me=$$ -v want="$t" '
+          { p=$1; pp[p]=$2; pg[p]=$3; tp[p]=$4; tt[p]=$5; $1=$2=$3=$4=$5=""; sub(/^ +/,""); c[p]=$0 }
+          END {
+            p=me; while (p>1 && c[p] !~ /^([^ ]*\\/)?sshd/) p=pp[p]
+            if (p<=1) exit
+            for (q in pp) {
+              if (pp[q]!=p || tt[q] !~ /^ttys/) continue
+              if (want=="") { print tt[q]; continue }
+              if (tt[q]!=want) continue
+              f=tp[q]
+              if (!(f in pp)) { f=q; for (o in pp) if (tt[o]==want && pg[o]==tp[q]) f=o }
+              print f, q, c[f]
+            }
+          }')
+        [ -n "$r" ] || exit \(wrongTerminalStatus)
+        if [ -z "$t" ]; then
+          for x in $r; do (printf '\(TerminalMark.prefixForPrintf)%s\\007' "$x" >"/dev/$x") </dev/null >/dev/null 2>&1 & done
+          exit \(askedStatus)
+        fi
+        set -- $r
+        fg=$1; sh=$2; shift 2; c="$*"; c=${c##*/}; c=${c#-}
+        case $c in
+          tmux*) tmux display-message -p -c "/dev/$t" '#{pane_current_path}	#{pane_current_command}	' 2>/dev/null && exit 0 ;;
+        esac
+        d=
+        for p in $fg $sh; do
+          d=$(lsof -w -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+          [ -n "$d" ] && break
+        done
+        [ -n "$d" ] || exit 6
+        a=$(ps -ww -o args= -p "$fg" 2>/dev/null | head -c 512 | tr -d '\\n' | tr ' \\t' '\\037\\037')
+        printf '%s\t%s\t%s\t%s\n' "$d" "$c" "$fg" "$a"; exit 0
+        """
     }
 
-    /// The probed directory and foreground program, or nil (not found, not Linux, no connection).
-    public static func probe(target: SSHTarget, controlPath: String, marker: String,
-                             runner: any SSHRunner = ProcessSSHRunner()) async -> Result? {
-        await probe(target: target, controlPath: controlPath, marker: marker, sampleDir: nil, runner: runner).result
+    /// What to run on the server: whatever the login shell there (§5.1).
+    public static func command(marker: String, tty: String? = nil, sampleDir: String? = nil) -> String {
+        SSHCommandLine.shCommand(script(marker: marker, tty: tty, sampleDir: sampleDir))
     }
 
     /// What the server load query said when it rode along (§5.8 与目录查询合并): its exit
@@ -78,10 +125,10 @@ public enum DirectoryProbe {
     /// The probe, and with `sampleDir` (shell-quoted) the server load sample in the same
     /// command: one ssh process instead of two (§7.1 按需查询). Each part in a subshell, so
     /// neither's `exit` cuts the other short; the probe's status stays the command's.
-    public static func script(marker: String, sampleDir: String?) -> String {
-        guard let sampleDir else { return script(marker: marker) }
-        return "(\n" + script(marker: marker) + "\n); s=$?\necho '\(sampleMark)'\n("
-            + ServerSample.command(dir: sampleDir) + "); echo \"\(sampleMark)-end $?\"\nexit $s"
+    public static func script(marker: String, tty: String? = nil, sampleDir: String?) -> String {
+        guard let sampleDir else { return script(marker: marker, tty: tty) }
+        return "(\n" + script(marker: marker, tty: tty) + "\n); s=$?\necho '\(sampleMark)'\n("
+            + ServerSample.script(dir: sampleDir) + "); echo \"\(sampleMark)-end $?\"\nexit $s"
     }
 
     /// Splits a combined run: the probe's result, and the sample if one was asked for.
@@ -94,9 +141,53 @@ public enum DirectoryProbe {
         return (status == 0 ? parse(probeOut) : nil, Sample(status: code, output: String(rest[..<end.lowerBound])))
     }
 
-    public static func probe(target: SSHTarget, controlPath: String, marker: String, sampleDir: String?,
-                             runner: any SSHRunner = ProcessSSHRunner()) async -> (result: Result?, sample: Sample?) {
-        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: command(marker: marker, sampleDir: sampleDir)))
-        return split(status: r.status, stdout: r.stdout)
+    /// What one run of the probe brought back.
+    public struct Answer: Sendable {
+        /// The directory and foreground program, or nil (not found, no connection, a system
+        /// that is neither Linux nor macOS).
+        public var result: Result?
+        public var sample: Sample?
+        /// A Mac that did not know this tab's terminal yet: it was asked, and `TerminalMark`
+        /// arrives in the tab's output.
+        public var asked = false
+        /// `tty` was not one of the connection's terminals.
+        public var wrongTerminal = false
+    }
+
+    public static func probe(target: SSHTarget, controlPath: String, marker: String, tty: String? = nil, sampleDir: String? = nil,
+                             runner: any SSHRunner = ProcessSSHRunner()) async -> Answer {
+        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: command(marker: marker, tty: tty, sampleDir: sampleDir)))
+        let parts = split(status: r.status, stdout: r.stdout)
+        return Answer(result: parts.result, sample: parts.sample, asked: r.status == askedStatus,
+                      wrongTerminal: tty != nil && r.status == wrongTerminalStatus)
+    }
+}
+
+/// How a tab on a Mac server learns its terminal's name (§7.7): the probe writes this to the
+/// terminal, and it comes back in the output of the tab that shows it.
+public enum TerminalMark {
+    static let prefix = Data("\u{1B}]6973;carterm-tty=".utf8)
+    static let prefixForPrintf = #"\033]6973;carterm-tty="#
+    private static let longestName = 16
+
+    /// It ends up in a shell script: nothing but letters and digits.
+    public static func isValid(_ name: String) -> Bool {
+        name.hasPrefix("tty") && name.count <= longestName && name.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x7A).contains($0) }
+    }
+
+    /// The name in a chunk of output, and the chunk without the mark; nil when there is none
+    /// (the usual case: nothing is copied). One cut in two by a read is missed; the probe
+    /// asks again.
+    public static func take(_ bytes: UnsafeRawBufferPointer) -> (name: String, rest: Data)? {
+        guard let base = bytes.baseAddress, bytes.count > prefix.count,
+              let hit = prefix.withUnsafeBytes({ memmem(base, bytes.count, $0.baseAddress!, $0.count) }) else { return nil }
+        let start = UnsafeRawPointer(hit) - base
+        let nameAt = start + prefix.count
+        guard let end = bytes[nameAt..<min(nameAt + longestName + 1, bytes.count)].firstIndex(of: 0x07) else { return nil }
+        let name = String(decoding: bytes[nameAt..<end], as: UTF8.self)
+        guard isValid(name) else { return nil }
+        var rest = Data(bytes[..<start])
+        rest.append(contentsOf: bytes[(end + 1)...])
+        return (name, rest)
     }
 }

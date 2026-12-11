@@ -126,6 +126,10 @@ final class SessionViewController: NSViewController {
     private var lastProbeAnswer: (path: String?, command: String?) = (nil, nil)
     /// Marks this tab's remote processes for the zero-install directory probe.
     var sessionMarker: String { id.uuidString.lowercased() }
+    /// On a Mac server, the tab's terminal there (`ttys003`): the marker cannot be read on
+    /// macOS (§7.7). Learnt once per connection, from a mark the probe sends it.
+    private var remoteTTY: String?
+    private var remoteTTYAsked = 0
     private var probing = false
     /// Return pressed in this tab, and the probe's answer changing: while either is recent the
     /// probe runs every second, otherwise every third (§7.1 按需查询).
@@ -516,6 +520,8 @@ final class SessionViewController: NSViewController {
         settings.remoteCommand = claimTmux(settings.remoteCommand)
         launchCommand = settings.remoteCommand
         tmuxFailure = nil
+        remoteTTY = nil
+        remoteTTYAsked = 0
         let statusFile = Self.newExitStatusPath()
         exitStatusFile = statusFile
         let launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
@@ -857,12 +863,40 @@ final class SessionViewController: NSViewController {
             return Program(name: p.name, args: p.args, atPrompt: s.atShellPrompt)
         }
         guard isConnected == true, let target else { return nil }
-        let inv = SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: DirectoryProbe.command(marker: sessionMarker))
-        let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 3)
-        guard let found = DirectoryProbe.parse(r.stdout), let command = found.command else { return nil }
+        guard let found = await remoteProbe(target, runner: ImpatientRunner()).result, let command = found.command else { return nil }
         // A script's shell is not a shell at its prompt.
         return Program(name: command, args: found.args, atPrompt: CommandWatch.isShell(WorkActivity.effective(command: command, args: found.args)),
                        directory: found.path)
+    }
+
+    /// One run of the directory probe over the host's connection. On a Mac server the first
+    /// one only finds out which terminal is this tab's (§7.7), and it is run again.
+    private func remoteProbe(_ target: SSHTarget, sampleDir: String? = nil,
+                             runner: any SSHRunner = ProcessSSHRunner()) async -> DirectoryProbe.Answer {
+        func run() async -> DirectoryProbe.Answer {
+            await DirectoryProbe.probe(target: target, controlPath: AppContext.shared.controlPath, marker: sessionMarker,
+                                       tty: remoteTTY, sampleDir: sampleDir, runner: runner)
+        }
+        var a = await run()
+        if a.wrongTerminal { remoteTTY = nil }
+        guard a.asked, remoteTTYAsked < 3 else { return a }
+        remoteTTYAsked += 1
+        // The mark comes back through this tab's own output.
+        for _ in 0..<10 where remoteTTY == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        guard remoteTTY != nil else { return a }
+        let sample = a.sample
+        a = await run()
+        if a.sample == nil { a.sample = sample }
+        return a
+    }
+
+    /// For a probe somebody waits for.
+    private struct ImpatientRunner: SSHRunner {
+        func run(_ arguments: [String]) async -> SSHRunResult { await run(Invocation(SSHCommandLine.sshPath, arguments)) }
+        func run(_ inv: Invocation) async -> SSHRunResult {
+            let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 3)
+            return SSHRunResult(status: r.status, stdout: r.stdout, stderr: r.stderr)
+        }
     }
 
     /// The terminal itself (a tmux window's tab: its active pane's).
@@ -886,6 +920,7 @@ final class SessionViewController: NSViewController {
     var surfaceForTests: TerminalSurface? { (tmuxActive ?? self).surface }
     var lastProbeForTests: String? { lastProbe }
     var sessionMarkerForTests: String { sessionMarker }
+    var remoteTTYForTests: String? { remoteTTY }
     #endif
 
     // MARK: Search menu items (responder chain: the terminal or this tab's search field)
@@ -919,16 +954,14 @@ final class SessionViewController: NSViewController {
         }
         guard !probing, isConnected == true, let target else { return }
         probing = true
-        let marker = sessionMarker, cp = AppContext.shared.controlPath
         let sampleDir = pendingSampleDir
         pendingSampleDir = nil
         #if DEBUG
         Self.remoteProbesForTests += 1
         #endif
         Task { [weak self] in
-            let both = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker, sampleDir: sampleDir)
+            guard let both = await self?.remoteProbe(target, sampleDir: sampleDir), let self else { return }
             let r = both.result
-            guard let self else { return }
             self.probing = false
             if let sample = both.sample { self.onServerSample?(target, sample) }
             if r?.path != self.lastProbeAnswer.path || r?.command != self.lastProbeAnswer.command {
@@ -1002,12 +1035,10 @@ final class SessionViewController: NSViewController {
         }
         guard !awayProbing, isConnected == true, let target else { return }
         awayProbing = true
-        let marker = sessionMarker, cp = AppContext.shared.controlPath
         Task { [weak self] in
-            let r = await DirectoryProbe.probe(target: target, controlPath: cp, marker: marker)
-            guard let self else { return }
+            guard let answer = await self?.remoteProbe(target), let self else { return }
             self.awayProbing = false
-            guard let r else { return }
+            guard let r = answer.result else { return }
             let o = self.watch.sample(command: r.command, args: r.args, pid: r.pid)
             if !first { self.consider(o) }
         }
@@ -1091,7 +1122,7 @@ final class SessionViewController: NSViewController {
         var base = editingFile.map(RemotePath.parent) ?? currentDirectory
         // A remote shell may have moved since the last report: ask (one command over the master).
         if !isLocal, editingFile == nil, candidates.contains(where: { !$0.hasPrefix("/") && !$0.hasPrefix("~") }),
-           let t = target, let r = await DirectoryProbe.probe(target: t, controlPath: AppContext.shared.controlPath, marker: sessionMarker) {
+           let t = target, let r = await remoteProbe(t).result {
             base = r.path
         }
         for c in candidates {
@@ -1239,7 +1270,13 @@ final class SessionViewController: NSViewController {
             DispatchQueue.main.async { MainActor.assumeIsolated { me.tab?.tmuxSession?.ended(channel) } }
         }
         tmuxGateway = gw
-        s.tapOutput { gw.tap($0) }
+        guard target != nil else { s.tapOutput { gw.tap($0) }; return }
+        // A Mac server's probe tells this tab which terminal it is on (§7.7).
+        s.tapOutput { bytes in
+            guard let (name, rest) = TerminalMark.take(bytes) else { return gw.tap(bytes) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { me.tab?.remoteTTY = name } }
+            return rest.withUnsafeBytes { gw.tap($0) } ?? rest
+        }
     }
 
     private func tmuxStarted(_ link: TmuxLink) {

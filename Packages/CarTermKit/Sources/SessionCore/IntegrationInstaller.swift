@@ -58,7 +58,7 @@ public struct IntegrationInstaller: Sendable {
         self.sftp = sftp; self.home = home; self.run = run; self.now = now
     }
 
-    public static let inspectCommand = #"printf 'SHELL=%s\n' "$SHELL"; command -v tmux >/dev/null 2>&1 && tmux -V; tmux ls >/dev/null 2>&1 && echo TMUX_RUNNING=1; printf 'LOCALES=%s\n' "$(locale -a 2>/dev/null | tr '\n' ' ')""#
+    public static let inspectCommand = SSHCommandLine.shCommand(SSHCommandLine.findTmux + "; " + #"printf 'SHELL=%s\n' "$SHELL"; command -v tmux >/dev/null 2>&1 && tmux -V; tmux ls >/dev/null 2>&1 && echo TMUX_RUNNING=1; printf 'LOCALES=%s\n' "$(locale -a 2>/dev/null | tr '\n' ' ')""#)
 
     private func path(_ rel: String) -> String { RemotePath.join(home, rel) }
 
@@ -135,7 +135,7 @@ public struct IntegrationInstaller: Sendable {
     }
 
     private func reload(_ log: inout [String]) async {
-        let r = await run("tmux ls >/dev/null 2>&1 || exit 0; tmux source-file ~/.tmux.conf")
+        let r = await run(SSHCommandLine.shCommand(SSHCommandLine.findTmux + "; tmux ls >/dev/null 2>&1 || exit 0; tmux source-file ~/.tmux.conf"))
         log.append(r.status == 0 ? L("已让运行中的 tmux 重新加载 ~/.tmux.conf") : L("tmux 重新加载失败：\(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))"))
     }
 }

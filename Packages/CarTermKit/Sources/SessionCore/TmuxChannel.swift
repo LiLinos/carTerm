@@ -23,7 +23,9 @@ public enum TmuxLaunch {
     /// connection gone because the remote command was over.
     public static func command(session: String, socket: String? = nil, binary: String = "tmux") -> String {
         precondition(TmuxCommand.isValidSessionName(session))
-        return "\(binary)\(option(socket)) -u -CC new-session -A -s \(SSHCommandLine.shellQuote(session)); \(shellAfter)"
+        // Not `exec /bin/sh`: the shell after it is still to come. Words no shell reads anything
+        // into, so one pair of quotes holds for every login shell.
+        return "/bin/sh -c '\(SSHCommandLine.findTmux); exec \(binary)\(option(socket)) -u -CC new-session -A -s \(session)'; \(shellAfter)"
     }
 
     static let loginShell = #"exec "${SHELL:-/bin/sh}" -l"#
@@ -50,7 +52,7 @@ public enum TmuxLaunch {
 
     /// The sessions on the host, one per line in `TmuxSessionInfo.format`; no server is no sessions.
     public static func listCommand(socket: String? = nil, binary: String = "tmux") -> String {
-        "\(binary)\(option(socket)) list-sessions -F \(SSHCommandLine.shellQuote(TmuxSessionInfo.format)) 2>/dev/null; true"
+        SSHCommandLine.shCommand("\(SSHCommandLine.findTmux); \(binary)\(option(socket)) list-sessions -F \(SSHCommandLine.shellQuote(TmuxSessionInfo.format)) 2>/dev/null; true")
     }
 
     private static func option(_ socket: String?) -> String {

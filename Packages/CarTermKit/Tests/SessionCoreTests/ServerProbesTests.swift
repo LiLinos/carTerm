@@ -40,6 +40,47 @@ import Testing
                       RemoteListener(address: "127.0.0.1", port: 8384)])
     }
 
+    /// As macOS 27 prints it (§7.7).
+    @Test func parsesMacNetstat() {
+        let l = RemoteListeners.parse("""
+        #netstat
+        tcp4       0      0  *.22                   *.*                    LISTEN                 0            0  131072  131072          launchd:1      00180 00000006 000000000000b0ea 00000000 00000800      1      0 000000
+        tcp6       0      0  *.22                   *.*                    LISTEN                 0            0  131072  131072          launchd:1      00180 00000006 000000000000b0e9 00000000 00000800      1      0 000000
+        tcp4       0      0  127.0.0.1.8384         *.*                    LISTEN                 0            0  131072  131072    Google Chrome H:583    00180 00000006 000000000000843c 00000001 00000800      1      0 000000
+        tcp6       0      0  ::1.631                *.*                    LISTEN                 0            0  131072  131072    583      0 00180 00000006
+        tcp6       0      0  fe80::1%lo0.5000       *.*                    LISTEN                 0            0  131072  131072    node:9   00180 00000006
+        """)
+        #expect(l == [RemoteListener(address: "0.0.0.0", port: 22, process: "launchd"), RemoteListener(address: "::", port: 22, process: "launchd"),
+                      RemoteListener(address: "::1", port: 631), RemoteListener(address: "fe80::1", port: 5000, process: "node"),
+                      RemoteListener(address: "127.0.0.1", port: 8384, process: "Google Chrome H")])
+    }
+
+    @Test func parsesMacLsof() {
+        let l = RemoteListeners.parse("#lsof\np767\ncControlCenter\nf9\nn*:7000\nf10\nn*:7000\np9\ncnode\nf20\nn127.0.0.1:3000\nf21\nn[::1]:3000\n")
+        #expect(l == [RemoteListener(address: "127.0.0.1", port: 3000, process: "node"), RemoteListener(address: "::1", port: 3000, process: "node"),
+                      RemoteListener(address: "0.0.0.0", port: 7000, process: "ControlCenter")])
+    }
+
+    /// The script as it runs on a Mac: this one.
+    @Test func samplesAMac() throws {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", ServerSample.script(dir: "/")]
+        p.standardOutput = out
+        try p.run()
+        let d = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        #expect(p.terminationStatus == 0)
+        let s = try #require(ServerSample.parse(String(decoding: d, as: UTF8.self)))
+        #expect(s.memTotal == ProcessInfo.processInfo.physicalMemory)
+        #expect(s.memAvailable > 0 && s.memAvailable < s.memTotal)
+        let cpu = try #require(ServerLoad(s, previous: nil, seconds: 3).cpuPercent)
+        #expect(cpu >= 0 && cpu <= 100)
+        let disk = try FileManager.default.attributesOfFileSystem(forPath: "/")[.systemSize] as? UInt64
+        #expect(s.diskSize == disk && (0...100).contains(s.diskUsedPercent ?? -1))
+        #expect(s.load.0 > 0)
+    }
+
     static func sample(cpu: String, rx: UInt64, tx: UInt64) -> String {
         """
         @load

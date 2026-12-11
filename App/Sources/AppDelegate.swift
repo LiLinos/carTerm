@@ -144,6 +144,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestAgentTabs() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "macServer" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestMacServer() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "mcpFixes" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestMCPFixes() } }

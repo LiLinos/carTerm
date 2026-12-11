@@ -212,6 +212,6 @@ import Testing
 
     @Test func theProbeNeedsNoGNUGrep() {
         let s = DirectoryProbe.script(marker: "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0")
-        #expect(s.contains(#"grep -lsF -- "$m""#) && !s.contains("-z"))
+        #expect(s.contains(#"grep -lsF -- "$m""#) && !s.contains("grep -z") && !s.contains("grep -lz"))
     }
 }

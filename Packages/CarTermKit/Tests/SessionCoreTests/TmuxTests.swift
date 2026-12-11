@@ -348,9 +348,14 @@ import Testing
     }
 
     @Test func launchCommands() {
-        #expect(TmuxLaunch.command(session: "main") == #"tmux -u -CC new-session -A -s 'main'; exec /bin/sh -c 'exec "${SHELL:-/bin/sh}" -l'"#)
+        let find = "command -v tmux >/dev/null 2>&1 || PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin; "
+        let shell = #"; exec /bin/sh -c 'exec "${SHELL:-/bin/sh}" -l'"#
+        #expect(TmuxLaunch.command(session: "main") == "/bin/sh -c '\(find)exec tmux -u -CC new-session -A -s main'" + shell)
         #expect(TmuxLaunch.command(session: "main", socket: "carterm-test", binary: "/opt/tmux")
-                == #"/opt/tmux -L carterm-test -u -CC new-session -A -s 'main'; exec /bin/sh -c 'exec "${SHELL:-/bin/sh}" -l'"#)
+                == "/bin/sh -c '\(find)exec /opt/tmux -L carterm-test -u -CC new-session -A -s main'" + shell)
+        // As carTerm wrote it up to 0.7.11.
+        let older = #"tmux -u -CC new-session -A -s 'main'"# + shell
+        #expect(TmuxLaunch.returnsToShell(older) && TmuxLaunch.entersControlMode(older))
         // As saved before 0.7.7.
         #expect(TmuxLaunch.returnsToShell(#"tmux -u -CC new-session -A -s 'main'; exec "${SHELL:-/bin/sh}" -l"#))
         // carTerm's own command goes on to a shell and still attaches again when run again.
@@ -364,7 +369,8 @@ import Testing
         #expect(!TmuxLaunch.entersControlMode("tmux new -A -s main"))
         #expect(!TmuxLaunch.entersControlMode("vim -CC"))
         #expect(!TmuxLaunch.entersControlMode(nil))
-        #expect(TmuxLaunch.listCommand().hasPrefix("tmux list-sessions -F '#{session_name}\t"))
+        #expect(TmuxLaunch.listCommand() == SSHCommandLine.shCommand(
+            find + "tmux list-sessions -F '\(TmuxSessionInfo.format)' 2>/dev/null; true"))
         let local = TmuxLaunch.invocation(nil, controlPath: "/x", command: "exec tmux", localShell: "/bin/zsh")
         #expect(local == Invocation("/bin/zsh", ["-l", "-c", "exec tmux"]))
     }

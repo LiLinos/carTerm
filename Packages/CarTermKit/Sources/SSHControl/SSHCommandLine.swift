@@ -149,6 +149,10 @@ public enum SSHCommandLine {
     /// A POSIX sh script as a remote command, whatever the login shell (§5.1, §6.5).
     public static func shCommand(_ script: String) -> String { "exec /bin/sh -c " + portableQuote(script) }
 
+    /// Before a script's own tmux: where it may be when it is not on the PATH. sshd runs
+    /// commands without a login shell, and on a Mac that PATH has no Homebrew (§7.7).
+    public static let findTmux = "command -v tmux >/dev/null 2>&1 || PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
+
     /// Quoted so that every login shell reads it back the same: sh, bash, zsh, fish and csh.
     /// sshd hands a remote command to the user's login shell, and inside single quotes fish
     /// still takes `\\` and `\'` as escapes; so quotes and backslashes go outside them,

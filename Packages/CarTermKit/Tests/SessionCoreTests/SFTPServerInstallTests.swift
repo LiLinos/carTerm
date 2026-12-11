@@ -266,11 +266,11 @@ import SFTPKit
         let marker = "0f1e2d3c-4b5a-6978-8a9b-acbdcedf0011"
         // Without a sample: the probe as before.
         #expect(DirectoryProbe.script(marker: marker, sampleDir: nil) == DirectoryProbe.script(marker: marker))
-        // On this Mac there is no /proc: the probe exits 2 and the sample 3, each its own.
-        let (status, out) = sh(DirectoryProbe.script(marker: marker, sampleDir: "\"$HOME\""))
-        #expect(status == 2)
+        // On this Mac: the probe does not know the terminal (none here), the sample works.
+        let (status, out) = sh(DirectoryProbe.script(marker: marker, tty: "ttys999", sampleDir: "\"$HOME\""))
+        #expect(status == 4)
         let split = DirectoryProbe.split(status: status, stdout: out)
-        #expect(split.result == nil && split.sample == DirectoryProbe.Sample(status: 3, output: ""))
+        #expect(split.result == nil && split.sample?.status == 0)
     }
 
     @Test func aCombinedOutputIsSplit() {

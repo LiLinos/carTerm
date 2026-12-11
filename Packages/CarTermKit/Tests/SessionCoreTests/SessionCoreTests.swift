@@ -206,13 +206,33 @@ import Testing
         #expect(p.terminationStatus == 0)
     }
 
-    @Test func nonLinuxReportsNothing() async throws {
-        // macOS has no /proc: the script exits 2 and the probe yields nil.
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", DirectoryProbe.script(marker: "abc")]
-        try p.run(); p.waitUntilExit()
-        #expect(p.terminationStatus == 2)
+    /// On a Mac with no sshd above it there is no terminal to find, and none is marked.
+    @Test func aMacWithoutSshdFindsNoTerminal() throws {
+        func status(_ tty: String?) throws -> Int32 {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", DirectoryProbe.script(marker: "abc", tty: tty)]
+            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            try p.run(); p.waitUntilExit()
+            return p.terminationStatus
+        }
+        // Running these tests over ssh, the first would mark that session's terminals.
+        guard ProcessInfo.processInfo.environment["SSH_CONNECTION"] == nil else { return }
+        #expect(try status(nil) == 4)
+        #expect(try status("ttys999") == 4)
+    }
+
+    @Test func theTerminalMarkIsTakenOutOfTheOutput() {
+        func take(_ s: String) -> (name: String, rest: Data)? { Data(s.utf8).withUnsafeBytes { TerminalMark.take($0) } }
+        let mark = "\u{1B}]6973;carterm-tty=ttys012\u{07}"
+        let alone = take(mark)
+        #expect(alone?.name == "ttys012" && alone?.rest.isEmpty == true)
+        let amid = take("% ls\r\n" + mark + "a  b\u{1B}[0m")
+        #expect(amid?.name == "ttys012" && amid.map { String(decoding: $0.rest, as: UTF8.self) } == "% ls\r\na  b\u{1B}[0m")
+        #expect(take("no mark \u{1B}]0;title\u{07}") == nil)
+        #expect(take("\u{1B}]6973;carterm-tty=ttys0") == nil)                          // cut off
+        #expect(take("\u{1B}]6973;carterm-tty=ttys0'; rm -rf x\u{07}") == nil)         // not a name
+        #expect(take("") == nil)
     }
 }
 

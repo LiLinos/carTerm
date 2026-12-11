@@ -6208,6 +6208,71 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 
+    /// `-selfTest macServer -selfTestSSHFile <ssh config> -selfTestHost <alias> -selfTestDir <folder there>`
+    /// (§7.7): a host that is a Mac. Two tabs' directories, what runs, the load, the ports,
+    /// tmux in a tab and carTerm's tmux integration with tmux off the PATH.
+    func selfTestMacServer() async {
+        func log(_ s: String) { appLog.info("SELFTEST macServer: \(s, privacy: .public)") }
+        let d = UserDefaults.standard
+        guard DemoMode.isOn, let w = window, let cfg = d.string(forKey: "selfTestSSHFile"), let alias = d.string(forKey: "selfTestHost"),
+              let dir = d.string(forKey: "selfTestDir"),
+              let t = try? SSHTarget(alias, options: ["-F", cfg]) else { log("missing arguments"); NSApp.terminate(nil); return }
+        w.level = .floating
+        w.orderFrontRegardless()
+        func wait(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) { if cond() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+            return cond()
+        }
+        func program(_ s: SessionViewController) async -> String {
+            guard let p = await s.foregroundProgram() else { return "nil" }
+            return "\(p.name) args=\(p.args) atPrompt=\(p.atPrompt) dir=\(p.directory ?? "-")"
+        }
+        if filesForTests.view.isHidden { toggleFilesPanel(nil) }
+        let c = centerForTests, f = filesForTests
+        f.setFollowForTests(true)
+        let a = c.openTab(t)
+        log("1 connected=\(await wait(20) { a.isConnected == true })")
+        let started = ContinuousClock.now
+        let home = await wait(10) { a.lastProbeForTests != nil }
+        log("2 first probe: \(home) \(a.lastProbeForTests ?? "-") terminal=\(a.remoteTTYForTests ?? "-") after \(ContinuousClock.now - started)")
+        _ = a.typeInTerminal("cd '\(dir)'", pressReturn: true, focus: true)
+        let t0 = ContinuousClock.now
+        log("3 cd: panel followed=\(await wait(5) { f.currentDirForTests == dir }) after \(ContinuousClock.now - t0) at \(f.currentDirForTests ?? "-")")
+        log("4 load: “\(c.statusForTests.loadTextForTests)” shown=\(await wait(8) { !c.statusForTests.loadTextForTests.isEmpty }) “\(c.statusForTests.loadTextForTests)”")
+        let b = c.openTab(t)
+        _ = await wait(10) { b.lastProbeForTests != nil }
+        _ = b.typeInTerminal("cd /usr/share", pressReturn: true, focus: true)
+        _ = await wait(5) { b.lastProbeForTests == "/usr/share" }
+        log("5 second tab: \(b.lastProbeForTests ?? "-") terminal=\(b.remoteTTYForTests ?? "-"); first: \(await program(a))")
+        _ = b.typeInTerminal("sleep 30", pressReturn: true, focus: true)
+        try? await Task.sleep(for: .milliseconds(700))
+        log("6 running: \(await program(b))")
+        _ = b.typeInTerminal("\u{3}", pressReturn: false, focus: true)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("7 stopped: \(await program(b))")
+        let rows = (0..<8).compactMap { b.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty }
+        log("8 screen of the second tab: \(rows)")
+        switch await AppContext.shared.registry.forwards(for: t).listeners() {
+        case .success(let l): log("9 ports: \(l.count), test sshd listed=\(l.contains { $0.port == 22322 })")
+        case .failure(let e): log("9 ports failed: \(e)")
+        }
+        _ = b.typeInTerminal("tmux -f /dev/null new-session -s plain", pressReturn: true, focus: true)
+        try? await Task.sleep(for: .seconds(1.5))
+        _ = b.typeInTerminal("cd /usr/lib", pressReturn: true, focus: true)
+        _ = await wait(6) { b.lastProbeForTests == "/usr/lib" }
+        log("10 in tmux: probe=\(b.lastProbeForTests ?? "-") \(await program(b))")
+        attachTmux(session: "carterm", on: t)
+        let attached = await wait(10) { c.active?.tmuxWindow != nil }
+        _ = await wait(4) { c.active?.lastScreenLines(3).isEmpty == false }
+        log("11 integration: attached=\(attached) “\(c.active?.tmuxLabel ?? "-")” screen=\(c.active?.lastScreenLines(3) ?? [])")
+        let found = await TmuxLaunch.sessions(on: t, controlPath: AppContext.shared.controlPath)
+        log("12 sessions: \(found.map(\.name))")
+        _ = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath,
+                                                             command: SSHCommandLine.shCommand(SSHCommandLine.findTmux + "; tmux kill-server")))
+        try? await Task.sleep(for: .seconds(1))
+        NSApp.terminate(nil)
+    }
+
     /// `-selfTest treeColumns` (§6.4 列宽): the tree's columns against the panel's width when
     /// a listing grows a scroller (a mouse connected: scrollers take room), and when the
     /// panel is shown again. Local folders only.

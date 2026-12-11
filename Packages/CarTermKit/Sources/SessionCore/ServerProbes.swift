@@ -1,4 +1,5 @@
 import Foundation
+import SSHControl
 
 /// A TCP port listening on the server (technical-design.md §5.7).
 public struct RemoteListener: Equatable, Hashable, Sendable {
@@ -20,13 +21,28 @@ public struct RemoteListener: Equatable, Hashable, Sendable {
 }
 
 public enum RemoteListeners {
-    /// Read-only; `ss` when present, else the kernel tables.
-    public static let command = "ss -Hltnp 2>/dev/null || { echo '#proc'; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; }"
+    /// Read-only; `ss` when present, else the kernel tables; on a Mac netstat, or lsof where
+    /// that shows nothing (§7.7).
+    public static let command = SSHCommandLine.shCommand(#"""
+    ss -Hltnp 2>/dev/null && exit 0
+    if [ "$(uname)" = Darwin ]; then
+      n=$(netstat -anv -p tcp 2>/dev/null | grep LISTEN)
+      if [ -n "$n" ]; then echo '#netstat'; printf '%s\n' "$n"
+      else echo '#lsof'; lsof -w -nP -iTCP -sTCP:LISTEN -Fpcn 2>/dev/null; fi
+      exit 0
+    fi
+    echo '#proc'; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null
+    """#)
 
     /// Output of `command`, deduplicated by (address, port), sorted by port.
     public static func parse(_ output: String) -> [RemoteListener] {
         let lines = output.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-        let all = lines.first == "#proc" ? parseProc(lines.dropFirst()) : parseSS(lines)
+        let all = switch lines.first {
+        case "#proc": parseProc(lines.dropFirst())
+        case "#netstat": parseNetstat(lines.dropFirst())
+        case "#lsof": parseLsof(lines.dropFirst())
+        default: parseSS(lines)
+        }
         var seen = Set<String>()
         return all.filter { seen.insert("\($0.address) \($0.port)").inserted }
             .sorted { ($0.port, $0.address) < ($1.port, $1.address) }
@@ -48,6 +64,46 @@ public enum RemoteListeners {
             }
             return RemoteListener(address: addr, port: port, process: process)
         }
+    }
+
+    /// macOS: `tcp4 0 0 127.0.0.1.8384 *.* LISTEN 0 0 131072 131072 syncthing:583 00180 …`.
+    /// Older systems have the pid alone.
+    static func parseNetstat<S: Sequence>(_ lines: S) -> [RemoteListener] where S.Element == String {
+        lines.compactMap { line in
+            let f = line.split(separator: " ").map(String.init)
+            guard f.count >= 6, f[0].hasPrefix("tcp"), let state = f.firstIndex(of: "LISTEN"),
+                  let dot = f[3].lastIndex(of: "."), let port = Int(f[3][f[3].index(after: dot)...]) else { return nil }
+            var addr = String(f[3][..<dot])
+            if let pct = addr.firstIndex(of: "%") { addr = String(addr[..<pct]) }   // fe80::1%lo0
+            if addr == "*" { addr = f[0].hasPrefix("tcp4") ? "0.0.0.0" : "::" }
+            // name:pid; a name with spaces comes in several words.
+            var process: String?
+            let after = f[(state + 1)...].drop { Int($0) != nil }
+            if let last = after.firstIndex(where: { w in w.lastIndex(of: ":").map { Int(w[w.index(after: $0)...]) != nil } ?? false }) {
+                let whole = after[...last].joined(separator: " ")
+                process = String(whole[..<whole.lastIndex(of: ":")!])
+            }
+            return RemoteListener(address: addr, port: port, process: process)
+        }
+    }
+
+    /// `lsof -Fpcn`: `p583`, `csyncthing`, then `f17` and `n127.0.0.1:8384` per socket.
+    static func parseLsof<S: Sequence>(_ lines: S) -> [RemoteListener] where S.Element == String {
+        var process: String?
+        var out: [RemoteListener] = []
+        for line in lines {
+            let v = String(line.dropFirst())
+            switch line.first {
+            case "c": process = v
+            case "n":
+                guard let colon = v.lastIndex(of: ":"), let port = Int(v[v.index(after: colon)...]) else { continue }
+                var addr = String(v[..<colon])
+                if addr.hasPrefix("[") && addr.hasSuffix("]") { addr = String(addr.dropFirst().dropLast()) }
+                out.append(RemoteListener(address: addr == "*" ? "0.0.0.0" : addr, port: port, process: process))
+            default: break
+            }
+        }
+        return out
     }
 
     /// `/proc/net/tcp{,6}`: `0: 0100007F:20C0 00000000:0000 0A …` — state 0A is LISTEN.
@@ -95,6 +151,8 @@ public struct ServerSample: Equatable, Sendable {
     /// /proc/stat "cpu" line: total and idle (+iowait) jiffies.
     public var cpuTotal: UInt64 = 0
     public var cpuIdle: UInt64 = 0
+    /// 0…100 as the server gave it (a Mac has no such counters, §7.7).
+    public var cpuPercent: Double?
     /// Default-route interface and its byte counters.
     public var interface: String?
     public var rxBytes: UInt64 = 0
@@ -109,16 +167,32 @@ public struct ServerSample: Equatable, Sendable {
     public static func == (a: Self, b: Self) -> Bool {
         a.load == b.load && a.memTotal == b.memTotal && a.memAvailable == b.memAvailable
             && a.swapTotal == b.swapTotal && a.swapFree == b.swapFree && a.cpuTotal == b.cpuTotal
-            && a.cpuIdle == b.cpuIdle && a.interface == b.interface && a.rxBytes == b.rxBytes
+            && a.cpuIdle == b.cpuIdle && a.cpuPercent == b.cpuPercent && a.interface == b.interface && a.rxBytes == b.rxBytes
             && a.txBytes == b.txBytes && a.diskUsedPercent == b.diskUsedPercent && a.diskMount == b.diskMount
     }
 
     /// Read-only; prints sections between markers. `dir` is shell-quoted by the caller.
-    public static func command(dir: String) -> String {
-        "[ -r /proc/stat ] || exit 3; LC_ALL=C; export LC_ALL; "
+    public static func command(dir: String) -> String { SSHCommandLine.shCommand(script(dir: dir)) }
+
+    static func script(dir: String) -> String {
+        "LC_ALL=C; export LC_ALL; if [ ! -r /proc/stat ]; then [ \"$(uname)\" = Darwin ] || exit 3\n\(macScript(dir: dir))\nexit 0; fi; "
             + "echo @load; cat /proc/loadavg; echo @mem; grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo; "
             + "echo @cpu; head -1 /proc/stat; echo @route; cat /proc/net/route; echo @net; cat /proc/net/dev; "
             + "echo @df; df -P \(dir) 2>/dev/null | tail -1"
+    }
+
+    /// The same on a Mac (§7.7), in the same sections where the numbers are the same.
+    private static func macScript(dir: String) -> String {
+        #"""
+        echo @load; sysctl -n vm.loadavg | tr -d '{}'
+        echo @cpupercent; ps -A -o %cpu= | awk -v n="$(sysctl -n hw.logicalcpu)" '{s+=$1} END {if (n>0) print s/n}'
+        echo @mem; vm_stat | awk -v t="$(sysctl -n hw.memsize)" '
+          NR==1 {page=$8} /^Anonymous pages/ {a=$3} /^Pages purgeable/ {g=$3} /^Pages wired down/ {w=$4} /^Pages occupied by/ {c=$5}
+          END {printf "MemTotal: %.0f\nMemAvailable: %.0f\n", t/1024, (t-(a-g+w+c)*page)/1024}'
+        sysctl -n vm.swapusage | awk '{printf "SwapTotal: %.0f\nSwapFree: %.0f\n", $3*1024, $9*1024}'
+        i=$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}')
+        echo @if; [ -n "$i" ] && netstat -ibn -I "$i" | awk -v i="$i" '/<Link#/ {print i, $(NF-4), $(NF-1); exit}'
+        """# + "\necho @df; df -Pk \(dir) 2>/dev/null | tail -1"
     }
 
     public static func parse(_ output: String) -> ServerSample? {
@@ -151,6 +225,10 @@ public struct ServerSample: Equatable, Sendable {
                 s.cpuTotal = n.prefix(8).reduce(0, +)
                 s.cpuIdle = n[3] + n[4]
                 sawCPU = true
+            case "@cpupercent":
+                if let v = f.first.flatMap(Double.init) { s.cpuPercent = min(100, v); sawCPU = true }
+            case "@if":
+                if f.count == 3, let rx = UInt64(f[1]), let tx = UInt64(f[2]) { s.interface = f[0]; s.rxBytes = rx; s.txBytes = tx }
             case "@route": route.append(line)
             case "@net": net.append(line)
             case "@df":
@@ -171,7 +249,7 @@ public struct ServerSample: Equatable, Sendable {
             guard f.count >= 7, f[1] == "00000000" else { return nil }
             return (f[0], Int(f[6]) ?? 0)
         }
-        s.interface = defaults.min { $0.1 < $1.1 }?.0
+        if let d = defaults.min(by: { $0.1 < $1.1 }) { s.interface = d.0 }
         if let iface = s.interface {
             for l in net {
                 guard let colon = l.firstIndex(of: ":") else { continue }
@@ -195,6 +273,7 @@ public struct ServerLoad: Equatable, Sendable {
 
     public init(_ s: ServerSample, previous p: ServerSample?, seconds: Double) {
         sample = s
+        cpuPercent = s.cpuPercent
         if let p, s.cpuTotal > p.cpuTotal {
             let dt = Double(s.cpuTotal - p.cpuTotal)
             let di = Double(s.cpuIdle >= p.cpuIdle ? s.cpuIdle - p.cpuIdle : 0)

@@ -16,7 +16,7 @@ final class ForwardRunner: SSHRunner, @unchecked Sendable {
             if let i = a.firstIndex(of: "-O"), a[i + 1] == "forward", failing.contains(a[i + 3]) {
                 return SSHRunResult(status: 255, stderr: "mux_client_forward: forwarding request failed: Port forwarding failed")
             }
-            if a.contains(where: { $0.hasPrefix("ss -Hltnp") }) { return SSHRunResult(status: 0, stdout: listenOutput) }
+            if a.contains(where: { $0.contains("ss -Hltnp") }) { return SSHRunResult(status: 0, stdout: listenOutput) }
             return SSHRunResult(status: 0)
         }
     }
