@@ -3,6 +3,21 @@ import os
 
 let engineLog = Logger(subsystem: "dev.carterm.CarTerm", category: "TerminalEngine")
 
+/// A ⌘-click on terminal text: the clicked row with a few around it, as a program may have
+/// wrapped a path over them.
+public struct CommandClick: Sendable, Equatable {
+    public var rows: [String]
+    /// The clicked one of `rows`.
+    public var index: Int
+    /// The cell clicked: its row on the screen, and its column (wide characters take two).
+    public var screenRow: Int
+    public var column: Int
+    /// Width of the terminal in cells.
+    public var columns: Int
+    /// The path libghostty itself saw there, if any.
+    public var reported: String?
+}
+
 /// Events a surface reports to its owner (technical-design.md §3.3, §4.5).
 public enum TerminalEvent: Sendable, Equatable {
     case pwdChanged(String)
@@ -24,9 +39,8 @@ public enum TerminalEvent: Sendable, Equatable {
     case commandPaletteRequested
     /// ⌘-click on a link libghostty found itself (a URL, or a path it recognises).
     case openLink(String)
-    /// ⌘-click elsewhere (technical-design.md §13 ⌘ 点击路径): the clicked row's text and
-    /// the cell clicked in it (wide characters take two cells).
-    case commandClicked(row: String, column: Int)
+    /// ⌘-click on anything else (technical-design.md §13 ⌘ 点击路径).
+    case commandClicked(CommandClick)
     /// A binding asked to show this terminal's search (⌘F, or ⌘E with the selection as
     /// `needle`). technical-design.md §4.6.
     case searchStarted(needle: String?)
@@ -150,6 +164,30 @@ public final class TerminalSurface {
         var buf = [CChar](repeating: 0, count: 256)
         guard proc_name(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
         return (pid, String(cString: buf), Self.arguments(of: pid))
+    }
+
+    /// The tmux client drawing in this terminal: the foreground process, or one below it that
+    /// runs tmux in a terminal of its own and passes it through (agent-deck). Control-mode
+    /// clients draw nothing.
+    public var tmuxClient: (pid: Int32, executable: String, args: [String])? {
+        guard let first = surfaceView.foregroundPID else { return nil }
+        var queue = [first], seen = 0
+        while !queue.isEmpty, seen < 200 {
+            let pid = queue.removeFirst()
+            seen += 1
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+            if proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
+                let executable = String(cString: path)
+                if (executable as NSString).lastPathComponent == "tmux" {
+                    let args = Self.arguments(of: pid)
+                    if !args.contains(where: { $0.hasPrefix("-C") }) { return (pid, executable, args) }
+                }
+            }
+            var children = [pid_t](repeating: 0, count: 256)
+            let n = proc_listchildpids(pid, &children, Int32(children.count * MemoryLayout<pid_t>.size))
+            queue += children.prefix(max(0, min(Int(n), children.count))).filter { $0 > 0 }
+        }
+        return nil
     }
 
     /// A process's argv (`KERN_PROCARGS2`: argc, the executable path, padding, then argv),

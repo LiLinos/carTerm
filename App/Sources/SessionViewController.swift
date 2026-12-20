@@ -178,6 +178,7 @@ final class SessionViewController: NSViewController {
     private let keyHint = HintBar.keyLogin()
     /// After `rz` / `sz` was not found (§6.6); closed, it does not come back in this tab.
     private let transferHint = HintBar()
+    private var notFoundBar: HintBar?
     private var transferHintClosed = false
     private var gutterWidth: NSLayoutConstraint?
     private var gutterObserver: NSObjectProtocol?
@@ -1068,8 +1069,8 @@ final class SessionViewController: NSViewController {
         switch link {
         case .url(let s)?:
             openURL(s)
-        case .path(let candidates, let line, _)?:
-            Task { await openPath(candidates, line: line) }
+        case .path?:
+            Task { await openPath([link!]) }
         case nil:
             if let raw, let u = URL(string: raw), u.scheme != nil { openURL(raw) }
         }
@@ -1110,9 +1111,19 @@ final class SessionViewController: NSViewController {
         NSWorkspace.shared.open(u)
     }
 
+    private func open(_ click: CommandClick) {
+        let readings = TerminalLink.readings(rows: click.rows, index: click.index, column: click.column,
+                                             columns: click.columns, reported: click.reported)
+        if case .url? = readings.first { open(readings.first) }
+        else if !readings.isEmpty { Task { await openPath(readings, at: (click.screenRow, click.column)) } }
+    }
+
     /// The first reading of the path that exists on this tab's host, relative to the shell's
-    /// directory now.
-    private func openPath(_ candidates: [String], line: Int?) async {
+    /// directory now (in tmux on this Mac: the directory of the pane at `cell`).
+    private func openPath(_ links: [TerminalLink], at cell: (row: Int, column: Int)? = nil) async {
+        var readings: [(path: String, line: Int?)] = []
+        for case .path(let candidates, let line, _) in links { readings += candidates.map { ($0, line) } }
+        let relative = readings.contains { !$0.path.hasPrefix("/") && !$0.path.hasPrefix("~") }
         let backend: FileBackend
         if isLocal { backend = LocalBackend() }
         else {
@@ -1121,22 +1132,59 @@ final class SessionViewController: NSViewController {
         }
         var base = editingFile.map(RemotePath.parent) ?? currentDirectory
         // A remote shell may have moved since the last report: ask (one command over the master).
-        if !isLocal, editingFile == nil, candidates.contains(where: { !$0.hasPrefix("/") && !$0.hasPrefix("~") }),
-           let t = target, let r = await remoteProbe(t).result {
+        if !isLocal, editingFile == nil, relative, let t = target, let r = await remoteProbe(t).result {
             base = r.path
         }
-        for c in candidates {
-            guard let p = TerminalLink.resolve(c, base: base, home: backend.home), let a = try? await backend.stat(p) else { continue }
+        var bases = [base]
+        if isLocal, relative, let cell, let client = surface?.tmuxClient {
+            let r = await TimedProcess.run(client.executable, TmuxClientPanes.arguments(client: client.args), timeout: 2)
+            if let d = TmuxClientPanes.directory(in: r.stdout, client: client.pid, row: cell.row, column: cell.column) { bases.insert(d, at: 0) }
+        }
+        var tried: Set<String> = []
+        for (c, line, base) in readings.flatMap({ r in bases.map { (r.path, r.line, $0) } }) {
+            guard let p = TerminalLink.resolve(c, base: base, home: backend.home), tried.insert(p).inserted,
+                  let a = try? await backend.stat(p) else { continue }
             var binary = false
             if !a.isDirectory, line == nil, let head = try? await backend.readPrefix(p, length: FileSniff.prefixLength) {
                 binary = FileSniff.isBinary(head)
             }
             appLog.info("cmd-click \(self.displayName, privacy: .public): \(p, privacy: .public)\(line.map { ":\($0)" } ?? "", privacy: .public)")
+            hideNotFound()
             onOpenPath?(p, a.isDirectory, binary, line)
             return
         }
-        appLog.info("cmd-click \(self.displayName, privacy: .public): nothing at \(candidates.joined(separator: " | "), privacy: .public) (from \(base ?? "?", privacy: .public))")
+        appLog.info("cmd-click \(self.displayName, privacy: .public): nothing at \(readings.map(\.path).joined(separator: " | "), privacy: .public) (from \(bases.map { $0 ?? "?" }.joined(separator: " | "), privacy: .public))")
+        if let r = readings.first(where: { $0.path.contains("/") || $0.line != nil || $0.path.range(of: #"\w\.[A-Za-z]\w{0,7}$"#, options: .regularExpression) != nil }) {
+            showNotFound(r.path)
+        }
     }
+
+    /// Says for a moment that a clicked path is not there. Over the terminal's last rows: a
+    /// terminal made smaller would have the program in it draw everything again.
+    private func showNotFound(_ path: String) {
+        hideNotFound()
+        let b = HintBar(frame: .zero)
+        b.set(symbol: "questionmark.folder", text: L("找不到 \(path)"), go: "", never: false)
+        b.onClose = { [weak self] in self?.hideNotFound() }
+        b.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(b)
+        NSLayoutConstraint.activate([
+            b.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            b.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            b.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        notFoundBar = b
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak b] in
+            MainActor.assumeIsolated { if let b, self?.notFoundBar === b { self?.hideNotFound() } }
+        }
+    }
+
+    private func hideNotFound() {
+        notFoundBar?.removeFromSuperview()
+        notFoundBar = nil
+    }
+
+    var notFoundShownForTests: Bool { notFoundBar != nil }
 
     // MARK: Terminal events
 
@@ -1206,8 +1254,8 @@ final class SessionViewController: NSViewController {
             NSApp.sendAction(#selector(MainWindowController.showCommandPalette(_:)), to: nil, from: self)
         case .openLink(let s):
             open(TerminalLink.parse(s), raw: s)
-        case .commandClicked(let row, let column):
-            open(TerminalLink.at(column: column, in: row))
+        case .commandClicked(let click):
+            open(click)
         case .closeRequested, .closeTabRequested:
             onCloseTab?()
         case .closeWindowRequested:

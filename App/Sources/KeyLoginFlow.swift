@@ -139,6 +139,7 @@ final class HintBar: SolidView {
         label.stringValue = text
         label.toolTip = text
         go.title = title
+        go.isHidden = title.isEmpty
         self.never.isHidden = !never
     }
 

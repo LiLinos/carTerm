@@ -6619,6 +6619,22 @@
         }
       }
     },
+    "找不到 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ not found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到 %@"
+          }
+        }
+      }
+    },
     "找不到 %@ 要用的密钥" : {
       "localizations" : {
         "en" : {

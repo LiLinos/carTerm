@@ -32,6 +32,74 @@ public enum TerminalLink: Equatable, Sendable {
         return parse(word, after: after)
     }
 
+    /// What a click may mean, best first; which of them exists is for the caller to find out.
+    /// Besides the word clicked: the word joined with the rows it was wrapped from or onto
+    /// (programs like Claude Code wrap lines themselves), the part of it without Chinese text
+    /// stuck to it, and `reported`, what libghostty saw. A URL stands alone.
+    public static func readings(rows: [String], index: Int, column: Int, columns: Int, reported: String? = nil) -> [TerminalLink] {
+        guard rows.indices.contains(index) else { return [] }
+        let first = at(column: column, in: rows[index])
+        if case .url? = first { return [first!] }
+        var out: [TerminalLink] = []
+        func add(_ l: TerminalLink?) { if let l, !out.contains(l) { out.append(l) } }
+
+        let chars = Array(rows[index])
+        if let i = TerminalLink.index(ofCell: column, in: chars), !isSeparator(chars[i]) {
+            var lo = i, hi = i
+            while lo > 0, !isSeparator(chars[lo - 1]) { lo -= 1 }
+            while hi < chars.count - 1, !isSeparator(chars[hi + 1]) { hi += 1 }
+            let word = String(chars[lo...hi])
+
+            // A row that reaches the right edge was most likely cut there.
+            func isFull(_ row: String) -> Bool { row.reduce(0) { $0 + cellWidth($1) } >= columns - 4 }
+            var next = "", nextFull = false, after = String(chars[(hi + 1)...])
+            if chars[(hi + 1)...].allSatisfy(isFrame) {
+                nextFull = isFull(rows[index])
+                for r in rows[(index + 1)...] {
+                    let body = Array(r.drop(while: isFrame))
+                    let w = body.prefix { !isSeparator($0) }
+                    next += String(w)
+                    after = String(body[w.endIndex...])
+                    if w.isEmpty || !body[w.endIndex...].allSatisfy(isFrame) || !isFull(r) { break }
+                }
+            }
+            var before = "", beforeFull = false
+            if chars[..<lo].allSatisfy(isFrame) {
+                beforeFull = index > 0 && isFull(rows[index - 1])
+                for k in stride(from: index - 1, through: 0, by: -1) {
+                    // Further up, only over rows that were cut.
+                    if k < index - 1, !isFull(rows[k]) { break }
+                    var body = Array(rows[k])
+                    while let l = body.last, isFrame(l) { body.removeLast() }
+                    let w = body.reversed().prefix { !isSeparator($0) }
+                    before = String(w.reversed()) + before
+                    if w.isEmpty || !body.dropLast(w.count).allSatisfy(isFrame) { break }
+                }
+            }
+            func addJoined(_ b: String, _ n: String) {
+                let s = b + word + n
+                add(parse(s, after: n.isEmpty ? String(chars[(hi + 1)...]) : after))
+                // `docs/x.md里`: the run of narrow characters around the click.
+                let cs = Array(s)
+                var a = b.count + i - lo, z = a
+                guard cs.indices.contains(a), cellWidth(cs[a]) == 1 else { return }
+                while a > 0, cellWidth(cs[a - 1]) == 1 { a -= 1 }
+                while z < cs.count - 1, cellWidth(cs[z + 1]) == 1 { z += 1 }
+                if z - a + 1 < cs.count { add(parse(String(cs[a...z]))) }
+            }
+            addJoined(beforeFull ? before : "", nextFull ? next : "")
+            addJoined("", "")
+            addJoined(before, next)
+            addJoined("", next)
+            addJoined(before, "")
+        }
+        if let reported { add(parse(reported)) }
+        return out
+    }
+
+    /// Blank or a box's side (a bordered table or panel), between a row's edge and its text.
+    private static func isFrame(_ c: Character) -> Bool { c.isWhitespace || "│┃║|".contains(c) }
+
     /// A path as libghostty's own link detection hands it over (`/x/y`, `./z`, `file://…`),
     /// or a word: with `:line:column` and the like taken apart.
     public static func parse(_ word: String, after: String = "") -> TerminalLink? {

@@ -344,6 +344,8 @@ public final class TerminalEngine {
             let u = a.open_url
             let str = String(decoding: UnsafeRawBufferPointer(start: u.url, count: Int(u.len)), as: UTF8.self)
             view?.linkOpenedAt = ProcessInfo.processInfo.systemUptime
+            // A path is read again with the rows around it, once this click is over.
+            if view?.deferLinkToClick(str) == true { return true }
             // The owner knows the host: a path means a file there, not on this Mac.
             if emit(.openLink(str)) { return true }
             if let url = URL(string: str), url.scheme != nil { NSWorkspace.shared.open(url) }

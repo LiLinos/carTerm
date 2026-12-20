@@ -282,18 +282,41 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     override func mouseDown(with event: NSEvent) {
         commandDown = event.modifierFlags.contains(.command) && event.clickCount == 1
             ? (convert(event.locationInWindow, from: nil), event.timestamp) : nil
+        reportedPath = nil
         guard let surface else { return }
-        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, Self.mods(event.modifierFlags))
+        // ⌘ may have gone down with the pointer at rest: libghostty looks for a link now.
+        if commandDown != nil { sendMousePos(event) }
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mouseMods(event.modifierFlags))
+    }
+
+    /// The path libghostty found under the ⌘-click going on.
+    private var reportedPath: String?
+
+    /// Modifiers for a mouse event. With ⌘ held the mouse is carTerm's even when the program
+    /// asked for it: ⇧ is libghostty's way to say so, and makes it underline and open links
+    /// (technical-design.md §13 ⌘ 点击路径). To the end of the click, should ⌘ go up first.
+    private func mouseMods(_ flags: NSEvent.ModifierFlags) -> ghostty_input_mods_e {
+        guard isMouseCaptured, flags.contains(.command) || commandDown != nil else { return Self.mods(flags) }
+        return Self.mods(flags.union([.command, .shift]))
+    }
+
+    /// During a ⌘-click: keeps a path (not a URL) for `commandClicked`.
+    func deferLinkToClick(_ s: String) -> Bool {
+        guard commandDown != nil, !s.contains("://"),
+              s.hasPrefix("/") || s.hasPrefix("~") || s.hasPrefix(".") || s.prefix(while: { $0 != ":" }).contains("/")
+        else { return false }
+        reportedPath = s
+        return true
     }
 
     override func mouseUp(with event: NSEvent) {
         prevPressureStage = 0
         guard let surface else { return }
-        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, Self.mods(event.modifierFlags))
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mouseMods(event.modifierFlags))
         ghostty_surface_mouse_pressure(surface, 0, 0)
-        // A ⌘-click (not a drag) that the program does not take: after libghostty had its
-        // chance to open a link of its own, look at the text under it.
-        if let down = commandDown, event.modifierFlags.contains(.command), !ghostty_surface_mouse_captured(surface) {
+        // A ⌘-click (not a drag): after libghostty had its chance to open a URL, look at the
+        // text under it.
+        if let down = commandDown, event.modifierFlags.contains(.command) {
             let p = convert(event.locationInWindow, from: nil)
             if hypot(p.x - down.point.x, p.y - down.point.y) < 4 {
                 DispatchQueue.main.async { [weak self] in
@@ -305,8 +328,12 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     func commandClicked(at p: NSPoint, since time: TimeInterval) {
-        guard linkOpenedAt < time, let (row, column) = cell(at: p), let text = viewportRow(row) else { return }
-        emit?(.commandClicked(row: text, column: column))
+        guard linkOpenedAt < time || reportedPath != nil, let surface, let (row, column) = cell(at: p) else { return }
+        let size = ghostty_surface_size(surface)
+        let first = max(0, row - 3), last = min(Int(size.rows) - 1, row + 3)
+        emit?(.commandClicked(CommandClick(rows: (first...last).map { viewportRow($0) ?? "" }, index: row - first, screenRow: row,
+                                           column: column, columns: Int(size.columns), reported: reportedPath)))
+        reportedPath = nil
     }
 
     /// Row and column (cells, 0-based) under a point in this view; libghostty's default
@@ -365,7 +392,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     private func sendMousePos(_ event: NSEvent) {
         guard let surface else { return }
         let pos = convert(event.locationInWindow, from: nil)
-        ghostty_surface_mouse_pos(surface, pos.x, frame.height - pos.y, Self.mods(event.modifierFlags))
+        ghostty_surface_mouse_pos(surface, pos.x, frame.height - pos.y, mouseMods(event.modifierFlags))
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -548,6 +575,8 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             if sidePressed { action = GHOSTTY_ACTION_PRESS }
         }
         _ = keyAction(action, event: event)
+        // ⌘ went down over a program that has the mouse: underline the link under the pointer.
+        if mod == GHOSTTY_MODS_SUPER.rawValue, event.modifierFlags.contains(.command), isMouseCaptured, pointerIsOver { sendMousePos(event) }
     }
 
     private func keyAction(

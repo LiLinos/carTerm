@@ -4179,6 +4179,64 @@ extension MainWindowController {
         await click("example")
         await click("error")                                   // not a path: nothing
         log("tabs at the end: \(centerForTests.sessions.count)")
+
+        // A program that has the mouse, as Claude Code and tmux do: the click is carTerm's.
+        let long = proj + "/" + String(repeating: "long", count: 30)
+        try? fm.createDirectory(atPath: long, withIntermediateDirectories: true)
+        let cut = surface.gridSizeForTests.split(separator: "x").first.flatMap { Int($0) } ?? 80
+        let one = String(long.prefix(cut - 2)), two = String(long.dropFirst(cut - 2))
+        let script = "#!/bin/sh\nprintf '\\033[?1049h\\033[?1002h\\033[?1006h\\033[H写在docs/里了\\r\\nno/such.txt\\r\\n\(one)\\r\\n  \(two)x\\r\\n'\nhead -1 > seen1\nhead -1 > seen2\n"
+        try? script.replacingOccurrences(of: two + "x", with: two).write(toFile: proj + "/grab.sh", atomically: true, encoding: .utf8)
+        _ = a.typeInTerminal("clear; sh grab.sh", pressReturn: true)
+        try? await Task.sleep(for: .seconds(1))
+        log("captured: \(a.isMouseCaptured)")
+        await click("docs")
+        log("captured docs -> dir=\(filesForTests.currentDirForTests ?? "-")")
+        await click("such")
+        log("captured missing -> not found shown=\(a.notFoundShownForTests)")
+        // ⌘ held over a path: underlined, with the notice below still up.
+        if let (row, col) = find("such"), let dir = UserDefaults.standard.string(forKey: "selfTestControlDir") {
+            let p = surface.view.convert(surface.pointForTests(row: row, column: col), to: nil)
+            if let e = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { surface.view.mouseMoved(with: e) }
+            try? await Task.sleep(for: .milliseconds(200))
+            let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
+            try? "hover \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<60 where !fm.fileExists(atPath: dir + "/tmux-ack-hover") { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        if !two.isEmpty { await click(String(two.prefix(8))); log("wrapped -> \(filesForTests.currentDirForTests == long)") }
+        func reported(_ f: String) -> String { ((try? String(contentsOfFile: proj + "/" + f, encoding: .utf8)) ?? "no file").debugDescription }
+        surface.typeText("", pressReturn: true)
+        try? await Task.sleep(for: .seconds(0.5))
+        log("program got from the ⌘-clicks: \(reported("seen1"))")
+        if let (row, col) = find("such") {
+            let p = surface.view.convert(surface.pointForTests(row: row, column: col), to: nil)
+            for type in [NSEvent.EventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    // To the view: a window that is not key keeps a plain click to itself.
+                    switch type {
+                    case .mouseMoved: surface.view.mouseMoved(with: e)
+                    case .leftMouseDown: surface.view.mouseDown(with: e)
+                    default: surface.view.mouseUp(with: e)
+                    }
+                }
+            }
+            try? await Task.sleep(for: .seconds(0.5))
+            surface.typeText("", pressReturn: true)           // ends grab.sh
+            try? await Task.sleep(for: .seconds(0.5))
+            log("program got from a plain click: \(reported("seen2"))")
+        }
+
+        // tmux in the tab (its own server, gone at the end), the pane in another directory.
+        if let tmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux"].first(where: fm.isExecutableFile) {
+            _ = a.typeInTerminal("printf '\\033[?1002l\\033[?1049l'; cd /; env -u TMUX \(tmux) -L carterm-cmdclick -f /dev/null new -c '\(proj)' 'printf \"src/main.c here\"; exec cat' \\; set mouse on", pressReturn: true)
+            try? await Task.sleep(for: .seconds(1.5))
+            log("tmux captured: \(a.isMouseCaptured), tab directory \(a.currentDirectory ?? "-")")
+            await click("main.c")
+            log("tmux main.c -> editing=\(centerForTests.sessions.last?.editingFile ?? "-")")
+            _ = await TimedProcess.run(tmux, ["-L", "carterm-cmdclick", "kill-server"], timeout: 3)
+        }
         NSApp.terminate(nil)
     }
 }

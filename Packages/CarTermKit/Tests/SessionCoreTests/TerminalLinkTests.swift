@@ -31,6 +31,54 @@ import Testing
         #expect(link("cp=/etc/ssh/sshd_config", at: "/etc") == path("/etc/ssh/sshd_config"))
     }
 
+    /// The paths tried for a click on `needle` in row `index`, in order.
+    func tried(_ rows: [String], _ index: Int, at needle: String, columns: Int = 40, reported: String? = nil) -> [String] {
+        let prefix = rows[index].range(of: needle).map { String(rows[index][..<$0.lowerBound]) } ?? ""
+        let cells = prefix.reduce(0) { $0 + TerminalLink.cellWidth($1) }
+        return TerminalLink.readings(rows: rows, index: index, column: cells, columns: columns, reported: reported).flatMap { l -> [String] in
+            if case .path(let c, let line, _) = l { return c.map { p in line.map { "\(p):\($0)" } ?? p } }
+            return ["url"]
+        }
+    }
+
+    @Test func wrappedPaths() {
+        // Cut at the right edge (40 columns), as Claude Code wraps: joined first, from either row.
+        let cut = ["  /Users/me/proj/app/docs/technical-des", "  ign.md:12 has it"]
+        #expect(tried(cut, 0, at: "proj").first == "/Users/me/proj/app/docs/technical-design.md:12")
+        #expect(tried(cut, 1, at: "ign").first == "/Users/me/proj/app/docs/technical-design.md:12")
+        // An unrelated short row above the cut one is left out.
+        #expect(tried(["no/such.txt", "/Users/me/proj/app/docs/technical-design", ".md"], 2, at: "md").first
+                == "/Users/me/proj/app/docs/technical-design.md")
+        // Over three rows, and in a box.
+        let three = ["│ /Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaa │", "│ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb │", "│ /c.txt                               │"]
+        let whole = "/Users/me/" + String(repeating: "a", count: 26) + String(repeating: "b", count: 36) + "/c.txt"
+        for (i, n) in ["Users", "bbb", "c.txt"].enumerated() { #expect(tried(three, i, at: n).first == whole) }
+        // A listing, one short name a row: the name itself first.
+        #expect(tried(["foo", "bar"], 0, at: "foo").first == "foo")
+        // Words in the middle of a row are joined with nothing.
+        #expect(tried(["see docs/a.md for it", "x"], 0, at: "docs") == ["docs/a.md"])
+    }
+
+    @Test func chineseAroundPaths() {
+        #expect(tried(["写在docs/x.md里了"], 0, at: "docs") == ["写在docs/x.md里了", "docs/x.md"])
+        #expect(tried(["见 src/中文.c:3 处"], 0, at: "src").first == "src/中文.c:3")
+        #expect(tried(["plain"], 0, at: "plain", reported: "./my dir/plain") == ["plain", "./my dir/plain"])
+        #expect(tried(["go to https://a.com/b"], 0, at: "a.com") == ["url"])
+        #expect(tried(["a  b"], 0, at: "  ") == [])
+    }
+
+    @Test func tmuxPaneDirectory() {
+        let out = "7\t0\ton\tbottom\t1 0 0 9 9 /other\n"
+            + "42\t0\ton\ttop\t0 0 0 49 20 /srv/left\t1 51 0 99 20 /srv/my right\n"
+            + "43\t1\ton\tbottom\t0 0 0 49 20 /a\t1 0 0 99 20 /zoomed\n"
+        #expect(TmuxClientPanes.directory(in: out, client: 42, row: 1, column: 3) == "/srv/left")
+        #expect(TmuxClientPanes.directory(in: out, client: 42, row: 21, column: 60) == "/srv/my right")
+        #expect(TmuxClientPanes.directory(in: out, client: 42, row: 0, column: 3) == "/srv/my right")   // the status line
+        #expect(TmuxClientPanes.directory(in: out, client: 43, row: 1, column: 3) == "/zoomed")
+        #expect(TmuxClientPanes.directory(in: out, client: 1, row: 1, column: 3) == nil)
+        #expect(TmuxClientPanes.arguments(client: ["tmux", "-u", "-L", "x", "-f", "/c", "attach", "-t", "-S"]).prefix(4) == ["-u", "-L", "x", "list-clients"])
+    }
+
     @Test func notLinks() {
         #expect(link("took 12:30 total", at: "12") == nil)
         #expect(link("ls --color=auto", at: "--color") == nil)
