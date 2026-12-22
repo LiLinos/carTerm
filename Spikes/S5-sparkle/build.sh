@@ -12,7 +12,7 @@ build() { # version sign dest; also uses $name $id $port $log $out and $extra (m
 <key>CFBundleVersion</key><string>$1</string><key>CFBundleShortVersionString</key><string>$1</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>$extra
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-<key>SUFeedURL</key><string>http://localhost:$port/${feed:-}appcast.xml</string><key>SUPublicEDKey</key><string>$(cat "$out/ed.pub")</string>
+<key>SUFeedURL</key><string>http://localhost:$port/${feed:-}appcast.xml</string><key>SUPublicEDKey</key><string>$(cat "$out/${edpub:-ed.pub}")</string>${verifyfirst:+<key>SUVerifyUpdateBeforeExtraction</key><true/>}
 <key>SUEnableAutomaticChecks</key><true/><key>SUAutomaticallyUpdate</key><true/><key>SpikeLog</key><string>$log</string>
 </dict></plist>
 P
