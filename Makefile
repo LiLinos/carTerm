@@ -15,12 +15,6 @@ FEED_URL ?=
 # Accessibility) survive rebuilds and updates (technical-design.md §9.5). Override: SIGN_ID=…
 SIGN_ID ?= -
 SIGN_KEYCHAIN ?=
-# `make run` / `make install` quit every running carTerm first: run inside one, they would end
-# their own terminal half way (install could remove the app without copying the new one).
-NOT_IN_CARTERM = @p=$$PPID; while [ "$${p:-1}" -gt 1 ]; do \
-	case "$$(ps -o comm= -p $$p)" in */CarTerm.app/*) \
-	echo "请在 carTerm 之外的终端里运行（它会先退出 carTerm，连同正在运行它的这个终端）。" >&2; exit 1 ;; esac; \
-	p=$$(ps -o ppid= -p $$p | tr -d ' '); done
 LOCAL_SIGN_ID := $(or $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development/ {print $$2; exit}'),-)
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
@@ -51,10 +45,9 @@ l10n-check:
 test:
 	cd Packages/CarTermKit && ../../Scripts/dev/no-tty.pl xcrun swift test $(TEST_FLAGS)
 
+# Next to the installed one, which stays; an earlier Debug run gives way (its tabs come back).
 run: build
-	$(NOT_IN_CARTERM)
-	@pkill -x CarTerm || true
-	@sleep 0.5
+	@Scripts/dev/end-app.sh "$(DEBUG_APP)" >/dev/null
 	open -n "$(DEBUG_APP)"
 
 release: project
@@ -70,11 +63,7 @@ dist: release
 
 install: SIGN_ID = $(LOCAL_SIGN_ID)
 install: release
-	$(NOT_IN_CARTERM)
-	@pkill -x CarTerm || true
-	rm -rf "$(INSTALL_DIR)/CarTerm.app"
-	cp -R "$(REL_APP)" "$(INSTALL_DIR)/"
-	@echo "installed to $(INSTALL_DIR)/CarTerm.app"
+	@Scripts/dev/install.sh "$(REL_APP)" "$(INSTALL_DIR)"
 
 # The app icon is an Icon Composer document, App/Resources/AppIcon.icon (technical-design.md
 # §13 图标); Xcode compiles it. This draws it in each of the system's icon styles into
