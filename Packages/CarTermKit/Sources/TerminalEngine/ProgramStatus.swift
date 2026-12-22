@@ -5,9 +5,9 @@ import Foundation
 /// (technical-design.md §5.9; https://www.superlogical.com/rex/docs/build/program-status).
 /// The embedded libghostty neither answers the query nor hands reports on, so carTerm reads
 /// them from the output.
-public struct ProgramReport: Sendable, Equatable {
-    public enum State: String, Sendable { case idle, working, done, blocked, error }
-    public enum Kind: String, Sendable { case permission, question, auth }
+public struct ProgramReport: Codable, Sendable, Equatable {
+    public enum State: String, Codable, Sendable { case idle, working, done, blocked, error }
+    public enum Kind: String, Codable, Sendable { case permission, question, auth }
 
     /// nil: `clear`.
     public var state: State?
@@ -167,6 +167,9 @@ public struct ProgramStatusBoard: Sendable {
     public mutating func programEnded() { records = records.filter { $0.value.report.state == .done || $0.value.report.state == .error } }
     /// The user looked: what was finished is no longer news.
     public mutating func seen() { records = records.filter { $0.value.report.state != .done && $0.value.report.state != .error } }
+
+    /// All records, the oldest first.
+    public var all: [ProgramReport] { records.values.sorted { $0.order < $1.order }.map(\.report) }
 
     /// The most urgent record, the latest of equals.
     public var top: ProgramReport? {

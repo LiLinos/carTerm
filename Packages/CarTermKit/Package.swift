@@ -12,6 +12,8 @@ let package = Package(
         .library(name: "SFTPKit", targets: ["SFTPKit"]),
         .library(name: "SessionCore", targets: ["SessionCore"]),
         .library(name: "Updates", targets: ["Updates"]),
+        // For the tool that keeps programs while carTerm is away (technical-design.md §20.2).
+        .library(name: "CarTermPTY", targets: ["CarTermPTY"]),
     ],
     dependencies: [
         // Pinned exactly (CLAUDE.md). 2.2.2026112201 == commit 897b6df, upstream ghostty 5ebe501a.
@@ -37,7 +39,7 @@ let package = Package(
         .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
         // Development tool: the app's transfer path from the command line (M2 acceptance).
         .executableTarget(name: "carterm-transfer", dependencies: ["SessionCore", "SFTPKit", "SSHControl"]),
-        .testTarget(name: "TerminalEngineTests", dependencies: ["TerminalEngine"]),
+        .testTarget(name: "TerminalEngineTests", dependencies: ["TerminalEngine", "CarTermPTY"]),
         .testTarget(name: "SSHControlTests", dependencies: ["SSHControl"]),
         .testTarget(name: "SFTPKitTests", dependencies: ["SFTPKit"]),
         .testTarget(name: "SessionCoreTests", dependencies: ["SessionCore", "SFTPKit"]),

@@ -1,0 +1,5 @@
+module CarTermPTY {
+    header "carterm_pty.h"
+    header "carterm_keeper.h"
+    export *
+}

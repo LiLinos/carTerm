@@ -315,6 +315,8 @@ public final class TerminalSurface {
         let cw = surfaceView.cellWidthPixelsForTests / scale
         return NSPoint(x: 2 + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - 2 - (CGFloat(row) + 0.5) * m.cellHeight)
     }
+    /// What the next run would get.
+    public func screenForTests() async -> TerminalScreen? { await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) }
     public var marksForTests: CommandMarks { surfaceView.commandMarks() }
     /// Whether the terminal itself would act on this key press (a libghostty binding).
     public func isBindingForTests(_ event: NSEvent) -> Bool { surfaceView.isBinding(event) }
@@ -380,6 +382,31 @@ public final class TerminalSurface {
     /// Whether libghostty was told this terminal is on screen (it draws only then).
     public var isRenderingForTests: Bool { surfaceView.rendering }
     #endif
+
+    // MARK: Programs that outlive carTerm (technical-design.md §20.3)
+
+    /// Hands what the terminal shows to the keeper, which holds its program: carTerm is about
+    /// to go. After `TerminalEngine.stopReading()`. `reports`: what the program said of itself
+    /// (§5.9). false: the program goes on without its picture (or has just ended).
+    public func handOver(reports: [ProgramReport]) async -> Bool {
+        let io = surfaceView.hostIO
+        // A picker (§13 快速选取) may hold the output back.
+        io.resume()
+        guard let pty = io.terminal else { return false }
+        for _ in 0..<500 where pty.atRest == nil && !pty.isOver { try? await Task.sleep(for: .milliseconds(2)) }
+        guard let rest = pty.atRest, var s = await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) else { return false }
+        s.unfinished = rest
+        s.reports = reports
+        guard let m = TerminalMemory.holding(s) else { return false }
+        pty.keep(m)
+        return true
+    }
+
+    /// The keeper forgets this program: it ends with carTerm.
+    public func endsWithApp() { surfaceView.hostIO.terminal?.dropFromKeeper() }
+
+    /// To a new keeper.
+    func keepAgain() { surfaceView.hostIO.keepAgain() }
 
     /// Rows on screen, row height in points, and the first row's top inside the view.
     public var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }

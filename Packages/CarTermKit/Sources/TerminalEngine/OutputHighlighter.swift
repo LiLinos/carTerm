@@ -226,6 +226,50 @@ public final class OutputHighlighter: @unchecked Sendable {
     private let flagLock = NSLock()
     private var altFlag = false
 
+    /// The last chunk ended inside a sequence. Reader thread.
+    var isMidway: Bool { state != .ground }
+
+    /// The modes in force, for a carTerm that has to go on after a crash (§20.5). Reader thread.
+    private(set) var outputState = TerminalOutput.State()
+
+    /// A private mode, or the keyboard protocol, as the program asks for it.
+    private func noteMode(_ text: String, _ final: UInt8) {
+        switch final {
+        case UInt8(ascii: "h"), UInt8(ascii: "l"):
+            let on = final == UInt8(ascii: "h")
+            if text.hasPrefix("?") {
+                for m in text.dropFirst().split(separator: ";").compactMap({ Int($0) }) where TerminalModes.known.contains(m) { outputState.modes.set(m, on) }
+            } else {
+                for m in text.split(separator: ";").compactMap({ Int($0) }) where TerminalModes.knownANSI.contains(m) {
+                    outputState.modes.ansi.removeAll { $0 == m }
+                    if on { outputState.modes.ansi.append(m) }
+                }
+            }
+        case UInt8(ascii: "u"):
+            let n = Int(text.dropFirst().split(separator: ";", omittingEmptySubsequences: false).first ?? "") ?? 0
+            switch text.first {
+            case ">"?: outputState.keys = (outputState.keys + [n]).suffix(8)
+            case "<"?: outputState.keys = outputState.keys.dropLast(max(1, n))
+            case "="?:
+                let how = Int(text.split(separator: ";").dropFirst().first ?? "") ?? 1
+                let was = outputState.keys.last ?? 0
+                outputState.keys = outputState.keys.dropLast() + [how == 2 ? was | n : how == 3 ? was & ~n : n]
+            default: break
+            }
+        default: break
+        }
+    }
+
+    /// Goes on where another run stopped: what the terminal shows was put there without
+    /// passing through here.
+    func resume(_ state: TerminalOutput.State, pen: String = "", marks: CommandMarks = CommandMarks()) {
+        outputState = state
+        altScreen = state.full
+        if !pen.isEmpty { applySGR(pen) }
+        self.marks = marks
+        flagLock.withLock { shownMarks = marks }
+    }
+
     /// For other threads (the timestamp column, §4.9).
     public var isAlternateScreen: Bool { flagLock.withLock { altFlag } }
 
@@ -414,6 +458,8 @@ public final class OutputHighlighter: @unchecked Sendable {
                 case UInt8(ascii: "P"), UInt8(ascii: "X"), UInt8(ascii: "^"), UInt8(ascii: "_"): state = .string
                 // ESC ( 0, ESC # 8, ESC SP F …: intermediates, then a final byte.
                 case 0x20...0x2F: state = .escIntermediate
+                // The terminal is as new.
+                case UInt8(ascii: "c"): state = .ground; outputState = .init(); altScreen = false
                 default: state = .ground
                 }
             case .escIntermediate:
@@ -507,10 +553,13 @@ public final class OutputHighlighter: @unchecked Sendable {
             guard csiParams.first.map({ $0 < 0x3C }) ?? true else { return nil }
             applySGR(text)
             return Self.inFull(text)
-        } else if (final == UInt8(ascii: "h") || final == UInt8(ascii: "l")), text.hasPrefix("?") {
+        }
+        if final == UInt8(ascii: "h") || final == UInt8(ascii: "l") || final == UInt8(ascii: "u") { noteMode(text, final) }
+        if (final == UInt8(ascii: "h") || final == UInt8(ascii: "l")), text.hasPrefix("?") {
             let modes = text.dropFirst().split(separator: ";")
             if modes.contains(where: { $0 == "1049" || $0 == "1047" || $0 == "47" }) {
                 altScreen = final == UInt8(ascii: "h")
+                outputState.full = altScreen
                 line.removeAll(keepingCapacity: true)
                 pendingCR = false
                 forgetWord()

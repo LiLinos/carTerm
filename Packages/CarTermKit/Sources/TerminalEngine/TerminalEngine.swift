@@ -136,8 +136,9 @@ public final class TerminalEngine {
     /// A terminal running `command` (nil: the user's login shell) on a pseudo-terminal of
     /// carTerm's own (technical-design.md §4.7).
     /// `workingDirectory`: where the process starts (default: home). login(1) with `-l` keeps it.
+    /// `id`: what the program is known by if it outlives this run (technical-design.md §20).
     public func makeSurface(command: String?, environment: [String: String] = [:], initialInput: String? = nil,
-                            workingDirectory: String? = nil) -> TerminalSurface? {
+                            workingDirectory: String? = nil, id: UUID = UUID()) -> TerminalSurface? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
@@ -152,24 +153,130 @@ public final class TerminalEngine {
                                          version: Self.version, integrationDir: Self.shellIntegrationDir, extra: environment)
         let size = bridge.size
         guard let pty = HostPTY.spawn(argv: argv, environment: env, cwd: workingDirectory ?? user.home, cols: size.cols, rows: size.rows,
-                                      pxWidth: size.pxWidth, pxHeight: size.pxHeight) else {
+                                      pxWidth: size.pxWidth, pxHeight: size.pxHeight, id: id, keeper: keeper) else {
             engineLog.error("pty spawn failed: \(String(cString: strerror(errno)), privacy: .public)")
             view.free()
             return nil
         }
         bridge.attach(pty: pty)
         let surface = finish(view, bridge)
+        remember(pty, bridge)
+        start(pty, view, bridge)
+        if let initialInput { pty.write(Data(initialInput.utf8)) }
+        return surface
+    }
+
+    private func start(_ pty: HostPTY, _ view: SurfaceView, _ bridge: HostIOBridge, first: (@Sendable () -> Data)? = nil) {
         // Touched only on the main queue (below); the box just carries it across threads.
         let viewRef = MainThreadRef(view)
-        pty.start(output: { bytes in
+        pty.start(first: first, midway: bridge.isMidway, output: { bytes in
             bridge.output(bytes, write: Self.write)
         }, exit: { code, _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { viewRef.value?.emit?(.childExited(code: UInt32(bitPattern: code))) }
             }
         })
-        if let initialInput { pty.write(Data(initialInput.utf8)) }
+    }
+
+    // MARK: Programs that outlive carTerm (technical-design.md §20)
+
+    /// Holds every terminal made from now on; nil: programs end with carTerm.
+    public var keeper: ProgramKeeper? {
+        didSet {
+            keeper?.onRestart = {
+                DispatchQueue.main.async { MainActor.assumeIsolated { TerminalEngine.shared.keepAgain() } }
+            }
+        }
+    }
+
+    /// The keeper gets the terminal, and memory for its last output.
+    private func remember(_ pty: HostPTY, _ bridge: HostIOBridge) {
+        guard keeper != nil else { return }
+        let m = TerminalMemory.forOutput()
+        bridge.remember(in: m)
+        pty.keep(m)
+    }
+
+    private func keepAgain() {
+        for s in surfaces.values.compactMap(\.surface) { s.keepAgain() }
+    }
+
+    /// The terminal of a program an earlier run left; `showing`: with what it showed. Its view
+    /// is to get its place in a window right after: the program goes on once it has its size.
+    public func adoptSurface(_ held: ProgramKeeper.Held, showing: Bool = true) -> TerminalSurface? {
+        guard let app else { return nil }
+        let bridge = HostIOBridge()
+        let view = SurfaceView(app: app, hostIO: bridge)
+        guard let raw = view.surface else { view.free(); return nil }
+        bridge.attach(surface: raw)
+        let surface = finish(view, bridge)
+        let content = held.memory.flatMap { TerminalMemory.content(of: $0) }
+        held.memory.map { _ = Darwin.close($0) }
+        var size = (columns: 0, rows: 0), unfinished = Data()
+        // Without its picture, a program is made to draw again.
+        var redraws = !showing || content == nil
+        switch content {
+        case .screen(let s)?:
+            size = (s.columns, s.rows)
+            unfinished = s.unfinished
+            surface.highlighter?.resume(s.state, pen: (s.full ?? s.main).pen, marks: s.marks)
+            view.resume(typed: s.typed)
+            for r in s.reports { view.emit?(.programStatus(r)) }
+        case .output(let o)?:
+            size = (o.columns, o.rows)
+            redraws = redraws || o.state.full
+            surface.highlighter?.resume(o.state)
+        case nil: break
+        }
+        // What it showed is no news: it rings no bell, sends no notification, copies nothing.
+        view.isReplaying = true
+        let viewRef = MainThreadRef(view), pty = HostPTY.adopt(held, keeper: keeper)
+        remember(pty, bridge)
+        start(pty, view, bridge) { [size, unfinished, redraws] in
+            bridge.waitForGrid(columns: size.columns, rows: size.rows, limit: 0.6)
+            var now = bridge.size
+            if showing {
+                switch content {
+                case .screen(let s)?: bridge.replay(s.sequences(columns: Int(now.cols), rows: Int(now.rows)))
+                case .output(let o)?: bridge.replay(o.sequences)
+                case nil: break
+                }
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    TerminalEngine.shared.tick()
+                    viewRef.value?.isReplaying = false
+                }
+            }
+            // From here on what is typed reaches the program, and it learns of a new size.
+            bridge.attach(pty: pty)
+            if redraws {
+                pty.resize(cols: now.cols, rows: max(1, now.rows - 1), pxWidth: now.pxWidth, pxHeight: now.pxHeight)
+                usleep(60_000)
+            }
+            now = bridge.size
+            pty.resize(cols: now.cols, rows: now.rows, pxWidth: now.pxWidth, pxHeight: now.pxHeight)
+            return unfinished
+        }
         return surface
+    }
+
+    /// Every reader stops between two reads: what programs print from now on stays for the
+    /// next run (§20.3).
+    public func stopReading() { HostPTY.stop.ask() }
+    /// Not going after all.
+    public func readOn() { HostPTY.stop.takeBack() }
+
+    /// The colours of a terminal's table, for putting an export back on the theme.
+    func palette(of surface: TerminalSurface) -> [UInt32: Int] {
+        guard let theme = (own[ObjectIdentifier(surface)]?.config ?? applied)?.theme else { return [:] }
+        var table: [UInt32: Int] = [:]
+        for line in theme.configLines where line.hasPrefix("palette = ") {
+            let f = line.dropFirst(10).split(separator: "=")
+            guard f.count == 2, let i = Int(f[0]), let c = UInt32(f[1].drop { $0 == "#" }, radix: 16), table[c] == nil else { continue }
+            table[c] = i
+        }
+        return table
     }
 
     /// A terminal with no process of its own: a tmux pane (technical-design.md §15.3). Its
@@ -192,6 +299,10 @@ public final class TerminalEngine {
         if let base = b.baseAddress { ghostty_surface_write_buffer(s, base.assumingMemoryBound(to: UInt8.self), UInt(b.count)) }
     }
 
+    nonisolated static func replay(_ s: UnsafeMutableRawPointer, _ b: UnsafeRawBufferPointer) {
+        if let base = b.baseAddress { ghostty_surface_write_buffer_replay(s, base.assumingMemoryBound(to: UInt8.self), UInt(b.count)) }
+    }
+
     /// What every terminal gets, whoever supplies its bytes: output colouring and the
     /// coalesced "output" event.
     private func finish(_ view: SurfaceView, _ bridge: HostIOBridge) -> TerminalSurface {
@@ -204,6 +315,8 @@ public final class TerminalEngine {
             return highlighter.process(bytes, colours: HighlightSettings.isEnabled,
                                        triggers: (s.highlights.filter { !TriggerTap.isSlow($0.id) }, s.lines, s.partial))
         }
+        bridge.modesNow = { highlighter.outputState }
+        bridge.isMidway = { highlighter.isMidway }
         let surface = TerminalSurface(surfaceView: view)
         surface.highlighter = highlighter
         view.commandMarks = { highlighter.commandMarks }
@@ -305,6 +418,13 @@ public final class TerminalEngine {
 
     private static func handle(_ action: ghostty_action_s, view: SurfaceView?) -> Bool {
         let a = action.action
+        if view?.isReplaying == true {
+            switch action.tag {
+            case GHOSTTY_ACTION_RING_BELL, GHOSTTY_ACTION_DESKTOP_NOTIFICATION, GHOSTTY_ACTION_COMMAND_FINISHED,
+                 GHOSTTY_ACTION_OPEN_URL, GHOSTTY_ACTION_PROGRESS_REPORT: return true
+            default: break
+            }
+        }
         let emit: (TerminalEvent) -> Bool = { e in
             guard let view, let f = view.emit else { return false }
             f(e)
@@ -514,6 +634,10 @@ public final class TerminalEngine {
         get { SurfaceView.keyWindowNotRequiredForTests }
         set { SurfaceView.keyWindowNotRequiredForTests = newValue }
     }
+    /// Set for the length of one binding action: what it copies comes here instead of the
+    /// pasteboard. Main thread.
+    nonisolated(unsafe) static var copied: ((String) -> Void)?
+
     /// Self-tests paste from a pasteboard of their own: the author's clipboard is untouched.
     nonisolated(unsafe) public static var clipboardForTests: NSPasteboard?
     #endif
@@ -692,7 +816,13 @@ public final class TerminalEngine {
     ) {
         // C pointers are only touched on the main thread (callbacks run inside tick / surface calls).
         nonisolated(unsafe) let content = content
+        nonisolated(unsafe) let userdata = userdata
         MainActor.assumeIsolated {
+            if let copied {
+                if len > 0 { copied(String(decoding: Data(bytes: content[0].data, count: content[0].len), as: UTF8.self)) }
+                return
+            }
+            if surfaceView(userdata: userdata)?.isReplaying == true { return }
             guard let pb = pasteboard(location), len > 0 else { return }
             var items: [(NSPasteboard.PasteboardType, Data, String)] = []
             for i in 0..<len {

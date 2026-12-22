@@ -57,6 +57,11 @@ public enum HostLaunch {
 /// own; input is written on a serial queue. Thread-safe.
 final class HostPTY: @unchecked Sendable {
     let pid: pid_t
+    /// What the keeper knows it by (technical-design.md §20.2): the tab's id.
+    private let id: UUID
+    private let keeper: ProgramKeeper?
+    /// Started by this run; otherwise by one before it, and not our child.
+    private let isChild: Bool
     private let master: Int32
     private let lock = NSLock()
     private var masterOpen = true
@@ -65,14 +70,32 @@ final class HostPTY: @unchecked Sendable {
     private let writes = DispatchQueue(label: "dev.carterm.pty-write")
     private let started = ContinuousClock.now
 
-    private init(pid: pid_t, master: Int32) {
+    private init(pid: pid_t, isChild: Bool, master: Int32, id: UUID, keeper: ProgramKeeper?) {
         self.pid = pid
+        self.isChild = isChild
         self.master = master
+        self.id = id
+        self.keeper = keeper
     }
+
+    /// The terminal of a program that went on without the carTerm that started it. Its exit
+    /// status is not ours to have (login's is always 0 anyway, §4.7).
+    static func adopt(_ held: ProgramKeeper.Held, keeper: ProgramKeeper?) -> HostPTY {
+        // -1 once the program has ended; what it printed last can still be read.
+        HostPTY(pid: carterm_pty_session(held.master), isChild: false, master: held.master, id: held.id, keeper: keeper)
+    }
+
+    /// The keeper holds this terminal too, with what it shows.
+    func keep(_ memory: TerminalMemory?) {
+        lock.withLock { if masterOpen { keeper?.keep(id, master: master, memory: memory?.fd) } }
+    }
+    /// Its program is not to outlive carTerm (tmux in control mode, §15).
+    func dropFromKeeper() { keeper?.drop(id) }
 
     /// Starts `argv[0]` on a new terminal of `cols` x `rows`.
     static func spawn(argv: [String], environment: [String: String], cwd: String,
-                      cols: UInt16, rows: UInt16, pxWidth: UInt32 = 0, pxHeight: UInt32 = 0) -> HostPTY? {
+                      cols: UInt16, rows: UInt16, pxWidth: UInt32 = 0, pxHeight: UInt32 = 0,
+                      id: UUID = UUID(), keeper: ProgramKeeper? = nil) -> HostPTY? {
         guard let path = argv.first else { return nil }
         // C strings, built before fork (the child may not allocate).
         let cArgs = argv.map { strdup($0) } + [nil]
@@ -89,24 +112,49 @@ final class HostPTY: @unchecked Sendable {
         guard r == 0 else { return nil }
         // Our end must not leak into later children.
         _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
-        return HostPTY(pid: pid, master: fd)
+        return HostPTY(pid: pid, isChild: true, master: fd, id: id, keeper: keeper)
     }
 
     /// Reads until the child is gone: `output` for every chunk (on the reader thread), then
     /// `exit` with the exit code (128 + signal when killed), also on the reader thread.
-    func start(output: @escaping @Sendable (UnsafeRawBufferPointer) -> Void,
+    /// `first` runs there before anything is read and returns what the output begins with: the
+    /// start of a sequence another run read (§20.3). `midway`: what was handed on so far ends
+    /// inside a sequence.
+    func start(first begin: (@Sendable () -> Data)? = nil,
+               midway: (@Sendable () -> Bool)? = nil, stop: Stop = HostPTY.stop,
+               output: @escaping @Sendable (UnsafeRawBufferPointer) -> Void,
                exit: @escaping @Sendable (_ code: Int32, _ runtimeMs: UInt64) -> Void) {
         let t = Thread { [self] in
             var buf = [UInt8](repeating: 0, count: 64 * 1024)
             // The beginning of a line at the start of `buf`, read but not handed on yet.
             var kept = 0
+            // What the last read ended with stands in `buf` until the next one.
+            var last = 0
+            if let d = begin?(), !d.isEmpty, d.count < Self.gatherLimit {
+                buf.replaceSubrange(0..<d.count, with: d)
+                kept = d.count
+            }
+            var patience = Self.patience
             while true {
+                if kept == 0, stop.comesBefore(master) {
+                    let rest = buf.withUnsafeBytes { TerminalScreen.unfinished(UnsafeRawBufferPointer(rebasing: $0[0..<last])) }
+                    // A sequence that began before the last read (an image, a long copy): its
+                    // end comes first, if it comes soon.
+                    if rest == 0, patience > 0, midway?() == true {
+                        patience -= 1
+                        guard hasMore(within: 10) else { continue }
+                    } else {
+                        park(Data(buf[(last - rest)..<last]), stop)
+                        patience = Self.patience
+                        continue
+                    }
+                }
                 let first = kept > 0 ? kept : buf.withUnsafeMutableBytes { read(master, $0.baseAddress, $0.count) }
                 if first > 0 {
                     let n = buf.withUnsafeMutableBytes { gather(first, into: $0) }
                     // Full: the line cut there goes with what follows.
                     var whole = n
-                    if n >= Self.gatherLimit, let end = buf[..<n].lastIndex(of: 0x0A) { whole = end + 1 }
+                    if n >= Self.gatherLimit, !stop.isSet, let end = buf[..<n].lastIndex(of: 0x0A) { whole = end + 1 }
                     // A pool per read: colouring and triggers use NSRegularExpression and
                     // NSString, whose autoreleased objects a bare thread keeps until it ends —
                     // 2 GB for two million lines of output (§4.8).
@@ -114,6 +162,7 @@ final class HostPTY: @unchecked Sendable {
                         buf.withUnsafeBytes { output(UnsafeRawBufferPointer(rebasing: $0[0..<whole])) }
                     }
                     kept = n - whole
+                    last = whole
                     if kept > 0 { buf.withUnsafeMutableBytes { $0.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0[whole..<n])) } }
                 } else if first < 0 && errno == EINTR {
                     continue
@@ -122,12 +171,14 @@ final class HostPTY: @unchecked Sendable {
                 }
             }
             var status: Int32 = 0
-            while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+            while isChild, waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+            keeper?.drop(id)
             lock.withLock {
                 reaped = true
                 masterOpen = false
                 close(master)
             }
+            gate.withLock { hasEnded = true; gate.broadcast() }
             let code: Int32
             let sig = status & 0x7f
             if sig == 0 { code = (status >> 8) & 0xff } else { code = 128 + sig }
@@ -137,6 +188,78 @@ final class HostPTY: @unchecked Sendable {
         t.name = "carterm pty \(pid)"
         t.start()
     }
+
+    // MARK: Between two reads (technical-design.md §20.3)
+
+    /// Wakes every reader thread out of its wait: carTerm is about to go, and what is not read
+    /// stays for the next one.
+    final class Stop: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ends: (read: Int32, write: Int32)?
+        private var set = false
+        var isSet: Bool { lock.withLock { set } }
+
+        private func descriptors() -> (read: Int32, write: Int32)? {
+            lock.withLock {
+                if ends == nil {
+                    var p: [Int32] = [-1, -1]
+                    guard pipe(&p) == 0 else { return nil }
+                    p.forEach { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
+                    ends = (p[0], p[1])
+                }
+                return ends
+            }
+        }
+
+        func ask() {
+            guard let e = descriptors() else { return }
+            lock.withLock { set = true }
+            var b: UInt8 = 1
+            _ = Darwin.write(e.write, &b, 1)
+        }
+
+        /// Not going after all.
+        func takeBack() {
+            guard let e = descriptors() else { return }
+            lock.withLock { set = false }
+            var b: UInt8 = 0
+            var p = pollfd(fd: e.read, events: Int16(POLLIN), revents: 0)
+            while poll(&p, 1, 0) > 0, Darwin.read(e.read, &b, 1) > 0 {}
+        }
+
+        /// Waits until there is something to read from `fd`, or the word to stop: true then.
+        func comesBefore(_ fd: Int32) -> Bool {
+            guard let e = descriptors() else { return false }
+            var p = [pollfd(fd: fd, events: Int16(POLLIN), revents: 0), pollfd(fd: e.read, events: Int16(POLLIN), revents: 0)]
+            while poll(&p, 2, -1) < 0 && errno == EINTR {}
+            return p[1].revents != 0 && isSet
+        }
+    }
+    static let stop = Stop()
+
+    private static let patience = 20
+    private func hasMore(within ms: Int32) -> Bool {
+        var p = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
+        return poll(&p, 1, ms) > 0
+    }
+
+    private let gate = NSCondition()
+    private var parked: Data?
+    private var hasEnded = false
+
+    private func park(_ rest: Data, _ stop: Stop) {
+        gate.withLock {
+            parked = rest
+            gate.broadcast()
+            while stop.isSet { gate.wait(until: Date(timeIntervalSinceNow: 0.2)) }
+            parked = nil
+        }
+    }
+
+    /// The reader thread stands between two reads: the end of what it read last, if that is the
+    /// beginning of something. nil: not yet, or the program has ended.
+    var atRest: Data? { gate.withLock { parked } }
+    var isOver: Bool { gate.withLock { hasEnded } }
 
     /// The kernel hands output on in pieces of a few bytes (a median of 8 during `seq`), cut
     /// anywhere. What is there already, or follows within a millisecond while the line is
@@ -218,6 +341,7 @@ final class HostPTY: @unchecked Sendable {
     /// Hangs up on the child's session like closing a terminal window; kills it if it is
     /// still there a second later. The reader thread then finishes on its own.
     func terminate() {
+        keeper?.drop(id)
         signal(SIGHUP)
         Self.timers.asyncAfter(deadline: .now() + 1) { [self] in signal(SIGKILL) }
     }
@@ -229,7 +353,8 @@ final class HostPTY: @unchecked Sendable {
     /// been reaped already.
     private func signal(_ sig: Int32) {
         lock.withLock {
-            guard !reaped else { return }
+            // One that is not our child may have ended, and its number be another's by now.
+            guard !reaped, pid > 1, isChild || carterm_pty_session(master) == pid else { return }
             kill(-pid, sig)
             kill(pid, sig)
         }
@@ -272,6 +397,59 @@ final class HostIOBridge: @unchecked Sendable {
 
     func attach(surface: UnsafeMutableRawPointer) { writeLock.withLock { self.surface = surface } }
     func attach(pty: HostPTY) { stateLock.withLock { self.pty = pty } }
+
+    // MARK: For the next run (technical-design.md §20)
+
+    /// The last output, in memory the keeper holds as well. What feeds the terminal writes it.
+    private var memory: TerminalMemory?
+    private var noted = TerminalOutput.State()
+    /// The modes after the last chunk (from the highlighter; reader thread).
+    var modesNow: (@Sendable () -> TerminalOutput.State)?
+    var isMidway: (@Sendable () -> Bool)?
+
+    /// Only between two reads (or before the first).
+    func remember(in m: TerminalMemory?) {
+        stateLock.withLock { memory = m }
+        let z = size
+        m?.set(columns: Int(z.cols), rows: Int(z.rows))
+        noted = modesNow?() ?? .init()
+        m?.set(noted)
+    }
+
+    private func remember(_ bytes: UnsafeRawBufferPointer) {
+        guard let memory = stateLock.withLock({ memory }) else { return }
+        memory.append(bytes)
+        if let now = modesNow?(), now != noted { noted = now; memory.set(now) }
+    }
+
+    var terminal: HostPTY? { stateLock.withLock { pty } }
+    func keepAgain() {
+        let (p, m) = stateLock.withLock { (pty, memory) }
+        p?.keep(m)
+    }
+
+    /// Waits for the grid a program was left with (the view gets its place in the window just
+    /// after it is made), at most `limit` seconds. Reader thread.
+    func waitForGrid(columns: Int, rows: Int, limit: Double) {
+        let end = Date(timeIntervalSinceNow: limit)
+        while Date() < end {
+            let z = size
+            if Int(z.cols) == columns, Int(z.rows) == rows { return }
+            usleep(4000)
+        }
+    }
+
+    /// Bytes that the terminal, or one like it, has shown before: queries in them are not
+    /// answered again. Never on the main thread: libghostty may wait for it here.
+    func replay(_ data: Data) {
+        guard !data.isEmpty else { return }
+        writeLock.withLock {
+            guard let s = surface else { return }
+            data.withUnsafeBytes { TerminalEngine.replay(s, $0) }
+        }
+        data.withUnsafeBytes { remember($0) }
+        afterOutput?()
+    }
 
     // MARK: Output held back (technical-design.md §13 快速选取)
 
@@ -380,6 +558,7 @@ final class HostIOBridge: @unchecked Sendable {
                 guard let s = surface else { return }
                 data.withUnsafeBytes { TerminalEngine.write(s, $0) }
             }
+            data.withUnsafeBytes { remember($0) }
         }
         afterOutput?()
     }
@@ -414,11 +593,12 @@ final class HostIOBridge: @unchecked Sendable {
 
     /// On libghostty's IO thread.
     func resized(cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) {
-        let p = stateLock.withLock { () -> HostPTY? in
+        let (p, m) = stateLock.withLock { () -> (HostPTY?, TerminalMemory?) in
             _size = (cols, rows, pxWidth, pxHeight)
-            return pty
+            return (pty, memory)
         }
         p?.resize(cols: cols, rows: rows, pxWidth: pxWidth, pxHeight: pxHeight)
+        m?.set(columns: Int(cols), rows: Int(rows))
         onResize?(cols, rows)
     }
 
@@ -477,6 +657,7 @@ final class HostIOBridge: @unchecked Sendable {
                     write(s, bytes)
                 }
             }
+            if let coloured { coloured.withUnsafeBytes { remember($0) } } else { remember(bytes) }
         }
         afterOutput?()
     }

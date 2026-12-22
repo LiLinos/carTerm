@@ -2,7 +2,7 @@ import Foundation
 
 /// What the output stream says about the commands of a shell (technical-design.md §13
 /// 拷贝上一条命令的输出), read by `OutputHighlighter` on its way to the terminal.
-public struct CommandMarks: Equatable, Sendable {
+public struct CommandMarks: Codable, Equatable, Sendable {
     /// The shell marks its prompts and commands (OSC 133).
     public var known = false
     /// A command started and has not ended.
@@ -33,7 +33,7 @@ public enum LastOutput {
     }
 
     /// A line at the moment Return was pressed on it.
-    public struct Typed: Equatable, Sendable {
+    public struct Typed: Codable, Equatable, Sendable {
         /// Up to the cursor.
         public var text: String
         /// The end of the output before it, which stands on the same line.

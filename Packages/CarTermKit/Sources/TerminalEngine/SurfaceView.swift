@@ -832,6 +832,77 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         return (read(Self.point(GHOSTTY_POINT_ACTIVE, x: 0, y: first), end) ?? "", first, row)
     }
 
+    // MARK: For the next run (technical-design.md §20.4)
+
+    /// What an earlier run showed is being put back: nothing in it is news.
+    var isReplaying = false
+    func resume(typed: [LastOutput.Typed]) { typedLines = typed }
+
+    /// All the terminal shows. Its reader stands between two reads; the terminal is left on
+    /// its main screen, for a carTerm that is about to go. nil: it does not answer (a file is
+    /// being sent through it).
+    func screen(palette: [UInt32: Int]) async -> TerminalScreen? {
+        guard let first = await ask(), let shown = export() else { return nil }
+        let size = hostIO.size
+        var side = first.side
+        side.text = TerminalScreen.following(shown, palette: palette)
+        var s = TerminalScreen(columns: Int(size.cols), rows: Int(size.rows), main: side)
+        s.modes = first.modes
+        if let r = first.region, r != "1;\(size.rows)" { s.region = r }
+        s.marks = commandMarks()
+        s.typed = typedLines
+        if let how = first.full {
+            s.full = side
+            // As the program does when it ends: the cursor and colours it found come back.
+            feed(Data("\u{1B}[?\(how)l".utf8))
+            guard let second = await ask(), let below = export() else { return nil }
+            s.main = second.side
+            s.main.text = TerminalScreen.following(below, palette: palette)
+        }
+        return s
+    }
+
+    /// libghostty writes a file of its own and copies its path: neither stays, and the
+    /// clipboard is not touched.
+    private func export() -> Data? {
+        guard let surface else { return nil }
+        let action = "write_screen_file:copy,vt"
+        var path: String?
+        TerminalEngine.copied = { path = $0 }
+        defer { TerminalEngine.copied = nil }
+        _ = action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
+        guard let path else { return nil }
+        let file = URL(fileURLWithPath: path)
+        defer { try? FileManager.default.removeItem(at: file); rmdir(file.deletingLastPathComponent().path) }
+        return try? Data(contentsOf: file)
+    }
+
+    private func feed(_ d: Data) {
+        guard let surface else { return }
+        d.withUnsafeBytes { TerminalEngine.write(surface, $0) }
+    }
+
+    /// What the export leaves out. The program does not see the answers.
+    private func ask() async -> TerminalScreen.Answers? {
+        let t = Answers()
+        guard surface != nil, hostIO.take(t) else { return nil }
+        defer { hostIO.release(t) }
+        feed(TerminalScreen.questions)
+        for _ in 0..<250 where !t.isComplete { try? await Task.sleep(for: .milliseconds(2)) }
+        return t.isComplete ? TerminalScreen.answers(t.data, fresh: Self.fresh) : nil
+    }
+    /// Modes that are on in a new terminal: these need no mention, nor do the others when off.
+    private static let fresh = TerminalModes(on: TerminalModes.onAtFirst, off: TerminalModes.known.filter { !TerminalModes.onAtFirst.contains($0) })
+
+    private final class Answers: TerminalTakeover, @unchecked Sendable {
+        private let lock = NSLock()
+        private var got = Data()
+        var data: Data { lock.withLock { got } }
+        var isComplete: Bool { data.suffix(TerminalScreen.end.count) == TerminalScreen.end }
+        func output(_ bytes: UnsafeRawBufferPointer) {}
+        func input(_ bytes: UnsafeRawBufferPointer) { lock.withLock { got.append(contentsOf: bytes) } }
+    }
+
     /// All text down to the cursor, line by line, the cursor's own last.
     func linesToCursor() -> [String] {
         guard let surface, let c = cursorLine() else { return [] }
