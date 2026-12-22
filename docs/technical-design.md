@@ -1093,7 +1093,7 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 
 Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99 美元。作者没有该账号。发布版原来用 ad-hoc 签名，2026-12-22 作者决定改用固定的自签名证书：
 
-- **发布版用固定的自签名证书**：每版的签名要求都是 `identifier "dev.carterm.CarTerm" and certificate leaf = H"…"`，macOS 据此认出是同一个 app，隐私授权预计能跨版本保留（待 S5 的手动验证）。它不改变首次打开被 Gatekeeper 拦下这件事。从 ad-hoc 版换过来时，用户要重新授权一次。
+- **发布版用固定的自签名证书**：每版的签名要求都是 `identifier "dev.carterm.CarTerm" and certificate leaf = H"…"`，macOS 据此认出是同一个 app，隐私授权因此能跨版本保留（S5 实测）。它不改变首次打开被 Gatekeeper 拦下这件事。从 ad-hoc 版换过来时，用户要重新授权一次。
   - 密钥由作者在自己的终端运行 `Scripts/dist/make-signing-keys.sh` 生成一次：证书（`.p12`，有密码，20 年）与 Sparkle 的 EdDSA 密钥，默认放 `~/carTerm-signing`，不进仓库；公开的一半（证书指纹、EdDSA 公钥）写进 `Scripts/dist/release-identity` 并提交。证书名只写 `carTerm`，因为它随 app 公开。
   - GitHub Secrets：`SIGNING_P12`（base64）、`SIGNING_P12_PASSWORD`、`SPARKLE_ED_KEY`（接入 Sparkle 后才用到）。
   - 发版时 `import-signing-cert.sh` 核对指纹后把证书导入单独的钥匙串，`make dist SIGN_ID=… SIGN_KEYCHAIN=…` 用它签名，`check-identity.sh` 核对成品的签名要求，不一致则发版失败；没有配置密钥时在跑测试之前就失败，不会退回 ad-hoc。
@@ -1188,7 +1188,8 @@ README 里的界面截图不能带出作者的个人信息（主机别名、IP�
 - **不开 `SUVerifyUpdateBeforeExtraction`**：开了之后，EdDSA 私钥丢失时只有 Developer ID 签名的 app 能换新密钥；不开时，凭同一张自签名证书就能换（S5 实测）。代价是完整包先解压、后验签，不合格的仍不会安装。
 - **切换语言后的“现在重启”**：如果同时有更新在等退出，先等 Sparkle 的安装程序（`…/Autoupdate <bundle id>`）结束再重新打开。
 - **[实测 2026-12-22]** 用两个改了版本号、独立 bundle id 的 Release 构建，更新包由 `make-updates.sh` 生成：旧版启动后自己查到并下载增量，运行期间文件不变；正常退出、被强制结束、退出后立即重开三种情形都换成了新版，与新版逐文件一致，签名有效。0.7.11 → 0.7.12 的真实增量为 0.36 MB（S5）。
-- **待验证**：经 Gatekeeper 放行的 app 更新时是否被“App 管理”拦、授权能否保留（S5 的手动部分）；发版流程在 GitHub 上的首次运行。
+- 经 Gatekeeper 放行的 app 更新时没有被“App 管理”拦下，授权保留（S5，作者手动验证）。
+- **待验证**：发版流程在 GitHub 上的首次运行；0.8.0 → 下一版的线上增量更新。
 
 ## 10. 风险清单
 
