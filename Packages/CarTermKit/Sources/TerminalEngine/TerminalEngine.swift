@@ -220,7 +220,9 @@ public final class TerminalEngine {
         case .screen(let s)?:
             size = (s.columns, s.rows)
             unfinished = s.unfinished
+            #if DEBUG
             surface.adoptedForTests = s
+            #endif
             surface.highlighter?.resume(s.state, pen: (s.full ?? s.main).pen, marks: s.marks)
             view.resume(typed: s.typed)
             for r in s.reports { view.emit?(.programStatus(r)) }
@@ -615,28 +617,28 @@ public final class TerminalEngine {
         return loc == GHOSTTY_CLIPBOARD_STANDARD ? .general : nil
     }
 
-    #if DEBUG
-    /// Self-tests do not bring the app forward, so no window of theirs is the key one: the
-    /// terminal with the keyboard counts as focused all the same.
     /// Whether `view` is a terminal: its keys belong to the program in it, Esc too.
     public static func isTerminal(_ view: NSView) -> Bool { view is SurfaceView }
 
+    #if DEBUG
     public static var coveredWindowsDrawForTests: Bool {
         get { SurfaceView.coveredWindowsDrawForTests }
         set { SurfaceView.coveredWindowsDrawForTests = newValue }
     }
 
+    /// Self-tests do not bring the app forward, so no window of theirs is the key one: the
+    /// terminal with the keyboard counts as focused all the same.
     public static var keyWindowNotRequiredForTests: Bool {
         get { SurfaceView.keyWindowNotRequiredForTests }
         set { SurfaceView.keyWindowNotRequiredForTests = newValue }
     }
-    /// Set for the length of one binding action: what it copies comes here instead of the
-    /// pasteboard. Main thread.
-    nonisolated(unsafe) static var copied: ((String) -> Void)?
 
     /// Self-tests paste from a pasteboard of their own: the author's clipboard is untouched.
     nonisolated(unsafe) public static var clipboardForTests: NSPasteboard?
     #endif
+    /// Set for the length of one binding action: what it copies comes here instead of the
+    /// pasteboard. Main thread.
+    nonisolated(unsafe) static var copied: ((String) -> Void)?
 
     private static func pasteboardType(forMime mime: String) -> NSPasteboard.PasteboardType? {
         let base = mime.split(separator: ";").first.map(String.init) ?? mime

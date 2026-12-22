@@ -13,7 +13,7 @@ D=/tmp/carterm-test-$(id -u); mkdir -p $D $S/demohome; rm -f $D/tmux-scene $D/tm
 cd "$(dirname "$0")/../.."
 # A prompt without the author's user and machine names (captures are looked at, some kept).
 printf "PROMPT='%%F{green}demo@macbook%%f %%F{blue}%%~%%f %%# '\n" > $S/demohome/.zshrc
-defaults export dev.carterm.CarTerm $S/defaults-before.plist
+defaults export dev.carterm.CarTerm - > $S/defaults-before.plist   # the same way as afterwards: dates to the second
 CONF="$HOME/Library/Application Support/carTerm/ghostty.conf"; cp "$CONF" $S/ghostty.conf.before 2>/dev/null
 T0=$(date '+%Y-%m-%d %H:%M:%S')
 # SELFTEST_APP: another Debug-configuration build, e.g. one with Swift optimisation on.

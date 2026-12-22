@@ -34,8 +34,9 @@ final class KeptPrograms {
     /// those of the run before.
     func begin() {
         #if DEBUG
-        // Self-tests end in every way; only the one for this leaves programs behind.
-        if let t = UserDefaults.standard.string(forKey: "selfTest"), t != "keep" { return }
+        // Self-tests end in every way; only the one for this leaves programs behind, and
+        // `perf` when it is to measure this too.
+        if let t = UserDefaults.standard.string(forKey: "selfTest"), t != "keep", !UserDefaults.standard.bool(forKey: "selfTestKeeper") { return }
         #endif
         let base = RunFolder.base(home: DemoMode.home ?? NSHomeDirectory(), prefix: Self.prefix)
         let old = RunFolder.left(in: base, prefix: Self.prefix)

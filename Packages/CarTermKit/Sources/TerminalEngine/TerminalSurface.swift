@@ -315,7 +315,6 @@ public final class TerminalSurface {
         let cw = surfaceView.cellWidthPixelsForTests / scale
         return NSPoint(x: 2 + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - 2 - (CGFloat(row) + 0.5) * m.cellHeight)
     }
-    #if DEBUG
     public var gridForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
     public var isAdoptedForTests: Bool { surfaceView.hostIO.terminal?.isAdopted ?? false }
     public var leaderForTests: pid_t { surfaceView.hostIO.terminal?.pid ?? 0 }
@@ -350,7 +349,6 @@ public final class TerminalSurface {
             + (before.region == now.region ? "" : " region \(before.region ?? "-") | \(now.region ?? "-")")
             + (before.marks == now.marks ? "" : " marks \(before.marks) | \(now.marks)") + (before.typed == now.typed ? "" : " typed \(before.typed.count) | \(now.typed.count)")
     }
-    #endif
     var adoptedForTests: TerminalScreen?
     public var marksForTests: CommandMarks { surfaceView.commandMarks() }
     /// Whether the terminal itself would act on this key press (a libghostty binding).
