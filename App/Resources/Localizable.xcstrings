@@ -8427,6 +8427,22 @@
         }
       }
     },
+    "更新：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新："
+          }
+        }
+      }
+    },
     "更早的提交…" : {
       "localizations" : {
         "en" : {
@@ -9475,6 +9491,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "检查失败：%@"
+          }
+        }
+      }
+    },
+    "检查更新…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for Updates…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查更新…"
           }
         }
       }
@@ -11791,6 +11823,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动执行命令："
+          }
+        }
+      }
+    },
+    "自动更新：在后台下载，退出 carTerm 时安装" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update automatically: download in the background, install when carTerm quits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动更新：在后台下载，退出 carTerm 时安装"
           }
         }
       }

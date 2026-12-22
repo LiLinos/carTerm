@@ -9,6 +9,9 @@ enum MainMenu {
 
         let app = submenu(main, "carTerm")
         app.addItem(withTitle: L("关于 carTerm"), action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
+        if AppContext.shared.updater != nil {
+            app.addItem(withTitle: L("检查更新…"), action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "")
+        }
         app.addItem(.separator())
         app.addItem(withTitle: L("设置…"), action: #selector(AppDelegate.showPreferences(_:)), keyEquivalent: ",")
         app.addItem(.separator())

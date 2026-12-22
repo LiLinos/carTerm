@@ -5,7 +5,10 @@ REL_APP   := $(DERIVED)/Build/Products/Release/CarTerm.app
 INSTALL_DIR ?= /Applications
 # Release version; defaults to project.yml's MARKETING_VERSION (CI passes the tag).
 VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
-BUILD_NUMBER ?= 1
+# Sparkle compares build numbers: the version itself, so rebuilding an old tag cannot look newer.
+BUILD_NUMBER ?= $(VERSION)
+# Where updates come from; empty builds an app without the updater (technical-design.md §9.9).
+FEED_URL ?=
 # Code signing identity: "-" (ad-hoc) unless given; the release workflow gives the release
 # certificate and the keychain file it is in. `make install` uses this Mac's
 # "Apple Development" certificate when there is one, so privacy permissions (Screen Recording,
@@ -55,7 +58,8 @@ run: build
 	open -n "$(DEBUG_APP)"
 
 release: project
-	$(XCB) -configuration Release MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) build
+	$(XCB) -configuration Release MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) SPARKLE_FEED_URL="$(FEED_URL)" build
+	Scripts/dist/trim-sparkle.sh "$(REL_APP)"
 	codesign --force --deep $(if $(SIGN_KEYCHAIN),--keychain "$(SIGN_KEYCHAIN)") --sign "$(SIGN_ID)" "$(REL_APP)"
 	codesign --verify --deep --strict "$(REL_APP)"
 	@echo "$(REL_APP)"

@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+        if !DemoMode.isOn { AppContext.shared.updater?.start() }
         let connectArg = UserDefaults.standard.string(forKey: "connect")
         if connectArg != nil || !restoreWorkspace() {
             openWindow(withLocalTab: connectArg == nil)
@@ -751,9 +752,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         link("NOTICE", "NOTICE")
         credits.append(NSAttributedString(string: "  ·  ", attributes: base))
         link(L("第三方声明"), "THIRD_PARTY_NOTICES.md")
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        // The build number is the version again (§9.9): shown once.
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .version: ""])
         NSApp.activate()
     }
+
+    @objc func checkForUpdates(_ sender: Any?) { AppContext.shared.updater?.check() }
 
     #if DEBUG
     /// The settings window, once shown (its title is the selected page's).

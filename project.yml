@@ -30,6 +30,8 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     MARKETING_VERSION: "0.7.12"
     CURRENT_PROJECT_VERSION: "1"
+    # Empty: no updater. Only the release workflow gives an address (§9.9).
+    SPARKLE_FEED_URL: ""
   configs:
     # The shipped executable without its local symbol table (technical-design.md §9.5):
     # about 3 MB less. Stripped before signing.
@@ -78,6 +80,8 @@ targets:
         product: SessionCore
       - package: CarTermKit
         product: SFTPKit
+      - package: CarTermKit
+        product: Updates
     info:
       path: App/Generated/Info.plist
       properties:
@@ -94,6 +98,13 @@ targets:
         # English, the development region. System-provided strings follow the same choice.
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [zh-Hans, en]
+        # Updates (§9.9): the public key is ED_PUBLIC_KEY in Scripts/dist/release-identity.
+        # SUVerifyUpdateBeforeExtraction stays off: with it a lost private key could not be
+        # replaced (docs/spikes/S5-report.md).
+        SUFeedURL: $(SPARKLE_FEED_URL)
+        SUPublicEDKey: 2XK7skQwENs7XqbequTpqN2LCquF5dvWipS58WXliTk=
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.carterm.CarTerm

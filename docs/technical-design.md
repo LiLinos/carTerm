@@ -1108,7 +1108,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 - 发布物是 dmg：打开后把 carTerm 拖进“应用程序”。macOS 15 起，右键“打开”不再能放行未公证的 app，README 以“系统设置 → 隐私与安全性 → 仍要打开”为主，`xattr` 命令为备选。
 - Homebrew tap 暂不做（2026-11-24）。
 - `LICENSE`（GPLv3 全文）、`NOTICE`（版权与许可声明）与 `THIRD_PARTY_NOTICES.md` 随 app 打进 `Contents/Resources`，“关于 carTerm”窗口里有打开它们的链接。GPL 要求向拿到安装包的人提供对应源码：Release 说明里给出源码仓库与对应 tag 的链接。
-- **自动更新用 Sparkle 2**（2026-12-22 作者同意引入；尚未接入）：后台下载增量包，退出时安装，不主动重启。Sparkle 自带校验更新包的 EdDSA 代码，是“不引入任何加密库”的唯一例外，只用于更新，与 SSH 无关。更新源与更新包放在 GitHub Releases。实验 S5（`docs/spikes/S5-report.md`）：ad-hoc 与自签名的 app 都能更新自己，坏的增量自动改下完整包，不是用我们的密钥签的包被拒绝；经 Gatekeeper 放行的 app 是否被“App 管理”拦、授权能否保留，待手动验证。
+- 自动更新见 §9.9。
 - 将来如果有了开发者账号，构建脚本增加 Developer ID 签名与 `notarytool` 步骤即可，工程结构不变。
 
 ### 9.6 持续集成与仓库
@@ -1176,6 +1176,19 @@ README 里的界面截图不能带出作者的个人信息（主机别名、IP�
   | 时间戳与行号 | timestamps and line numbers |
   | 输出着色 | output highlighting |
   | 配色 | theme |
+
+### 9.9 自动更新（2026-12-22 作者同意引入 Sparkle）
+
+- **行为**：每天查一次，后台下载增量包，退出时安装，从不主动重启（会断开会话）。菜单“检查更新…”立即检查，已下载好的更新可以当场安装并重开。设置“自动更新”一个开关同时管检查与下载，默认开。长时间不退出时，Sparkle 一周后提醒一次。
+- **Sparkle 2.11.0**，精确固定在 `Packages/CarTermKit/Package.swift`，只有 `Updates` 模块 `import Sparkle`。它自带校验更新包的 EdDSA 代码，是“不引入任何加密库”的唯一例外，与 SSH 无关。声明在包里而不是 `project.yml`：否则 Xcode 与 `swift test` 会轮流改写同一个 `Package.resolved`。
+- **哪些版本有更新功能**：Info.plist 的 `SUFeedURL` 不为空的，只有发版流程用 `FEED_URL=` 给出地址。本机 `make install` 用另一张证书签名，换成发布版会丢授权，所以不带更新功能，菜单项与设置都不出现。
+- **构建号等于版本号**：Sparkle 按 `CFBundleVersion` 比较新旧；原来用流水线序号，重跑旧 tag 会让旧版显得更新。
+- **体积**：`trim-sparkle.sh` 只留 arm64、中英文，去掉 XPC 服务与头文件，Sparkle 占 1.0 MB。
+- **发版**（`release.yml`）：`previous-archives.sh` 下载之前最多 5 个版本的 zip，`make-updates.sh` 生成 `carTerm-<版本>.zip`、各版本的 `.delta` 与 `appcast.xml`（更新说明取自 `CHANGELOG.md`），并用 `release-identity` 里的公钥逐个验签，全部作为该 Release 的附件上传。更新地址是 `releases/latest/download/appcast.xml`，不需要另外的服务器。用 zip 不用 dmg：Sparkle 用 `hdiutil` 解 dmg（§9.3）。
+- **不开 `SUVerifyUpdateBeforeExtraction`**：开了之后，EdDSA 私钥丢失时只有 Developer ID 签名的 app 能换新密钥；不开时，凭同一张自签名证书就能换（S5 实测）。代价是完整包先解压、后验签，不合格的仍不会安装。
+- **切换语言后的“现在重启”**：如果同时有更新在等退出，先等 Sparkle 的安装程序（`…/Autoupdate <bundle id>`）结束再重新打开。
+- **[实测 2026-12-22]** 用两个改了版本号、独立 bundle id 的 Release 构建，更新包由 `make-updates.sh` 生成：旧版启动后自己查到并下载增量，运行期间文件不变；正常退出、被强制结束、退出后立即重开三种情形都换成了新版，与新版逐文件一致，签名有效。0.7.11 → 0.7.12 的真实增量为 0.36 MB（S5）。
+- **待验证**：经 Gatekeeper 放行的 app 更新时是否被“App 管理”拦、授权能否保留（S5 的手动部分）；发版流程在 GitHub 上的首次运行。
 
 ## 10. 风险清单
 

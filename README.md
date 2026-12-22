@@ -127,6 +127,8 @@ Requires **macOS 15 or later on Apple Silicon (M-series)**.
    xattr -dr com.apple.quarantine /Applications/CarTerm.app
    ```
 
+carTerm keeps itself up to date: once a day it asks GitHub for a new version, downloads only what changed, and installs it when you quit. It never restarts by itself. You can turn this off in **Settings → General**, and **carTerm → Check for Updates…** checks right away. Builds you make yourself do not update.
+
 ## Let AI tools use carTerm's connections
 
 AI tools running in a carTerm local tab (such as Claude Code) can borrow carTerm's logged-in connections: run commands and read and write files on your servers, and open tabs or files in carTerm to show you. Nothing is installed on the servers. Add it once:

@@ -125,6 +125,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let outputHighlighting = NSButton(checkboxWithTitle: L("按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）"), target: nil, action: nil)
     private let highlightFullScreen = NSButton(checkboxWithTitle: L("在全屏程序（tmux、vim 等）中也着色"), target: nil, action: nil)
     private let lineGutter = NSButton(checkboxWithTitle: L("终端左侧显示时间戳与行号"), target: nil, action: nil)
+    private let autoUpdate = NSButton(checkboxWithTitle: L("自动更新：在后台下载，退出 carTerm 时安装"), target: nil, action: nil)
     private let stopContainers = NSButton(checkboxWithTitle: L("关闭容器的最后一个标签页时，停止由 carTerm 启动的容器"), target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: L("显示服务器负载（CPU、内存、网速、磁盘）"), target: nil, action: nil)
     /// Files (§6.4): the download folder and the per-suffix open rules.
@@ -229,7 +230,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         self.notifyRow = notifyRow
         restoreTabs.toolTip = L("每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。")
         openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
-        for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers] { b.target = self; b.action = #selector(changed) }
+        for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
 
         // One page per kind of setting (technical-design.md §16.1), as macOS settings windows do.
         func page(_ title: String, _ symbol: String, _ rows: [[NSView]]) -> NSTabViewItem {
@@ -276,7 +277,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [none, openLocal],
             [label(L("通知：")), notifyRow ?? NSView()],
             [label(L("容器：")), stopContainers],
-        ]))
+        ] + (AppContext.shared.updater != nil ? [[label(L("更新：")), autoUpdate]] : [])))
         tabs.addTabViewItem(page(L("外观"), "paintpalette", [
             [label(L("字体：")), fontPopup],
             [label(L("中文字体：")), cjkPopup],
@@ -372,6 +373,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         highlightFullScreen.state = p.highlightFullScreen ? .on : .off
         lineGutter.state = p.showLineGutter ? .on : .off
         stopContainers.state = p.stopStartedContainers ? .on : .off
+        autoUpdate.state = AppContext.shared.updater?.isAutomatic == true ? .on : .off
         highlightFullScreen.isEnabled = p.outputHighlighting
         editorConveniences.state = p.editorConveniences ? .on : .off
         agentEnabled.state = p.agentEnabled ? .on : .off
@@ -503,6 +505,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         p.gitMarks = gitMarks.state == .on
         p.previewMaxMB = min(10_000, max(1, previewLimit.integerValue))
         AppContext.shared.updatePreferences(p)
+        if let u = AppContext.shared.updater, u.isAutomatic != (autoUpdate.state == .on) { u.isAutomatic.toggle() }
     }
 
     /// Installed fixed-pitch families.

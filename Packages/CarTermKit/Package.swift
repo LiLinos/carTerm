@@ -11,11 +11,15 @@ let package = Package(
         .library(name: "SSHControl", targets: ["SSHControl"]),
         .library(name: "SFTPKit", targets: ["SFTPKit"]),
         .library(name: "SessionCore", targets: ["SessionCore"]),
+        .library(name: "Updates", targets: ["Updates"]),
     ],
     dependencies: [
         // Pinned exactly (CLAUDE.md). 2.2.2026112201 == commit 897b6df, upstream ghostty 5ebe501a.
         // Upgrading is a separate change with an IME regression pass.
         .package(url: "https://github.com/Lakr233/libghostty-spm", exact: "2.2.2026112201"),
+        // App updates (technical-design.md §9.9). Scripts/dist/trim-sparkle.sh takes out of a
+        // release what carTerm does not use.
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),
     ],
     targets: [
         // The only module allowed to import GhosttyKit.
@@ -29,6 +33,8 @@ let package = Package(
         .target(name: "SSHControl", resources: [.process("Resources")]),
         .target(name: "SFTPKit", resources: [.process("Resources")]),
         .target(name: "SessionCore", dependencies: ["SSHControl", "SFTPKit"], resources: [.process("Resources")]),
+        // The only module that imports Sparkle.
+        .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
         // Development tool: the app's transfer path from the command line (M2 acceptance).
         .executableTarget(name: "carterm-transfer", dependencies: ["SessionCore", "SFTPKit", "SSHControl"]),
         .testTarget(name: "TerminalEngineTests", dependencies: ["TerminalEngine"]),

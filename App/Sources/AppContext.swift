@@ -3,6 +3,7 @@ import os
 import SessionCore
 import SSHControl
 import TerminalEngine
+import Updates
 
 let appLog = Logger(subsystem: "dev.carterm.CarTerm", category: "App")
 
@@ -10,6 +11,8 @@ let appLog = Logger(subsystem: "dev.carterm.CarTerm", category: "App")
 @MainActor
 final class AppContext {
     static let shared = AppContext()
+    /// nil in builds without updates (§9.9).
+    let updater = Updater()
 
     let settings = SettingsStore(defaults: DemoMode.defaults ?? .standard)
     private(set) var registry: HostRegistry!

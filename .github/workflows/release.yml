@@ -72,23 +72,34 @@ jobs:
       - name: Build dmg
         run: |
           . Scripts/dist/release-identity
-          make dist VERSION="$VERSION" BUILD_NUMBER="${{ github.run_number }}" \
-            SIGN_ID="$CERT_SHA1" SIGN_KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          make dist VERSION="$VERSION" SIGN_ID="$CERT_SHA1" SIGN_KEYCHAIN="$RUNNER_TEMP/signing.keychain-db" \
+            FEED_URL="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
           Scripts/dist/check-identity.sh build/DerivedData/Build/Products/Release/CarTerm.app
 
       - name: Remove the signing keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
+      # Sparkle's archive, deltas from the last versions, and the feed (§9.9).
+      - name: Updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        run: |
+          Scripts/dist/previous-archives.sh "$VERSION" "$GITHUB_REPOSITORY" "$RUNNER_TEMP/previous"
+          Scripts/dist/make-updates.sh build/DerivedData/Build/Products/Release/CarTerm.app "$VERSION" \
+            "$RUNNER_TEMP/previous" "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           dmg="build/dist/carTerm-$VERSION.dmg"
+          updates=(build/dist/updates/*)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$dmg" "$dmg.sha256" --clobber
+            gh release upload "$TAG" "$dmg" "$dmg.sha256" "${updates[@]}" --clobber
             gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           else
-            gh release create "$TAG" "$dmg" "$dmg.sha256" --verify-tag \
+            gh release create "$TAG" "$dmg" "$dmg.sha256" "${updates[@]}" --verify-tag \
               --title "carTerm $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi

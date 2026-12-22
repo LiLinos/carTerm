@@ -55,15 +55,20 @@ enum AppLanguage: CaseIterable {
     }
 
     /// Set by 现在重启: when the app really quits, a small shell waits for it to exit and
-    /// opens it again (§9.8).
+    /// opens it again (§9.8). An update waiting for the quit is put in place first (§9.9):
+    /// Sparkle's installer is `…/Autoupdate <our bundle id> …`.
     static var relaunchOnQuit = false
 
     static func spawnRelauncherIfAsked() {
         guard relaunchOnQuit else { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; exec /usr/bin/open \"$2\"",
-                       "carterm-relaunch", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        p.arguments = ["-c", """
+            while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
+            n=0; while [ $n -lt 150 ] && /usr/bin/pgrep -qf "/Autoupdate $3 "; do /bin/sleep 0.2; n=$((n+1)); done
+            exec /usr/bin/open "$2"
+            """, "carterm-relaunch", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath,
+                       Bundle.main.bundleIdentifier ?? ""]
         try? p.run()
     }
 }
