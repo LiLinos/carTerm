@@ -15,8 +15,15 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$out"
 rm -f "$dmg" "$dmg.sha256"
 # ditto keeps the code signature, symlinks and extended attributes intact.
-ditto "$app" "$stage/CarTerm.app"
-ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname "carTerm $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+mkdir "$stage/root"
+ditto "$app" "$stage/root/CarTerm.app"
+ln -s /Applications "$stage/root/Applications"
+# Uncompressed first, then convert: creating a UDZO image directly gives, about one time in
+# three, a zero-fill chunk with an offset past the data fork, which hdiutil on macOS 27
+# rejects as a corrupt image.
+hdiutil create -quiet -volname "carTerm $version" -srcfolder "$stage/root" -fs HFS+ -format UDRO "$stage/plain.dmg"
+hdiutil convert -quiet "$stage/plain.dmg" -format UDZO -o "$dmg"
+"$(dirname "$0")/check-dmg.py" "$dmg"
+hdiutil verify -quiet "$dmg"
 (cd "$out" && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
 echo "$dmg"

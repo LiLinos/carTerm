@@ -1078,6 +1078,7 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 - `App/` 是 XcodeGen 定义的 macOS App target，依赖本地包 `Packages/CarTermKit`。
 - `Makefile` 目标：`bootstrap`（检查工具、生成工程）、`build`、`test`、`run`、`libghostty`（方式 B）。
 - `make dist`：Release 构建、ad-hoc 签名，再由 `Scripts/dist/make-dmg.sh` 打成 `build/dist/carTerm-<版本>.dmg`（内含 `CarTerm.app` 与指向 `/Applications` 的链接）并写出 `.sha256`。`VERSION=` 覆盖 `project.yml` 的 `MARKETING_VERSION`。
+- **dmg 分两步打包**（2026-12-22）：先 `hdiutil create` 出未压缩的 UDRO，再 `hdiutil convert` 成 UDZO。原来一步直接出 UDZO，有时会写出一个长度为 0、偏移却落在数据区之外的“全零填充”块，macOS 27.3 的 `hdiutil` 因此报“corrupt image”（数据完好，`diskutil image attach` 仍能打开）。实测：已发布的 25 个 dmg 里有 9 个如此（0.3.0、0.3.1、0.4.0、0.7.3、0.7.5、0.7.6、0.7.8、0.7.10、0.7.12），与 `hdiutil` 拒绝的完全吻合；本机一步打包 12 次出现 4 次，两步 12 次没有出现。`make-dmg.sh` 打完再用 `Scripts/dist/check-dmg.py` 直接检查块表（旧系统的 `hdiutil` 不一定报错），不合格则打包失败。
 - CI（M4）：`.github/workflows/release.yml`，推送 `v*` tag（或手动触发并给出 tag）时在 GitHub 托管的 `macos-26` runner 上运行：选用已安装的最高版本 Xcode（优先 27，至少 26 / Swift 6.2，§9.1）→ `brew install xcodegen` → `make test` → `make dist VERSION=<tag 去掉 v>` → 用 `gh release create` 把 dmg 与校验和发布到该 tag。
 
 ### 9.4 C 桥接规则
