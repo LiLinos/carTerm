@@ -56,7 +56,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private func build() {
-        host.placeholderString = L("主机名或 IP；也可粘贴 user@host:port 或整条 ssh 命令")
+        host.placeholderString = L("主机、user@host:port 或整条 ssh 命令")
         user.placeholderString = L("留空则用本机用户名或 ~/.ssh/config 中的设置")
         port.placeholderString = "22"
         identity.placeholderString = L("可选，例如 ~/.ssh/id_ed25519")
@@ -118,7 +118,10 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         cancel.keyEquivalent = "\u{1b}"
         let ok = NSButton(title: editing == nil ? L("连接") : L("保存"), target: self, action: #selector(okTapped))
         ok.keyEquivalent = "\r"
-        let buttons = NSStackView(views: [cancel, ok])
+        // As wide as the sheet (the stack's alignment holds its left edge, the constraint below
+        // its right one), the buttons at the right end.
+        let buttons = NSStackView()
+        buttons.setViews([cancel, ok], in: .trailing)
 
         let stack = NSStackView(views: [title, note, grid, problem, buttons])
         stack.orientation = .vertical

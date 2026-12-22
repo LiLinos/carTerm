@@ -467,6 +467,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let name = UserDefaults.standard.string(forKey: "selfTest"), let run = DebugDesignTests.all[name] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                MainActor.assumeIsolated { if let w = self.windows.last { Task { await run(w); NSApp.terminate(nil) } } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "agentSetup" {
             // Opens settings and the agent setup window and logs their frames (for
             // screencapture -R). Read-only: runs `claude mcp get` at most.

@@ -45,6 +45,7 @@ enum SessionSettingsSheet {
             [NSTextField(labelWithString: L("备用地址：")), alternates],
         ])
         grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
         let stack = NSStackView(views: [grid, note])
         stack.orientation = .vertical
@@ -236,6 +237,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         func page(_ title: String, _ symbol: String, _ rows: [[NSView]]) -> NSTabViewItem {
             let grid = NSGridView(views: rows)
             grid.column(at: 0).xPlacement = .trailing
+            grid.rowAlignment = .firstBaseline
             grid.rowSpacing = 10
             grid.translatesAutoresizingMaskIntoConstraints = false
             let v = NSView()

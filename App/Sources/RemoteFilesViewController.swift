@@ -2771,6 +2771,7 @@ final class PermissionsEditor: NSView, NSTextFieldDelegate {
         symbolic.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         symbolic.textColor = .secondaryLabelColor
         let grid = NSGridView(views: rows)
+        grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 6
         grid.columnSpacing = 14
         for c in 1...3 { grid.column(at: c).xPlacement = .center }

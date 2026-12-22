@@ -659,9 +659,7 @@ final class CenterViewController: NSViewController {
             let bar = g.bar.convert(g.bar.bounds, to: nil)
             if bar.contains(p) {
                 guard g !== source else { return nil }
-                let x = g.bar.convert(p, from: nil).x
-                let w = max(g.bar.bounds.width / CGFloat(max(g.sessions.count + 1, 1)), 1)
-                return .strip(g, max(0, min(g.sessions.count, Int(x / w))))
+                return .strip(g, min(g.sessions.count, g.bar.slot(at: p)))
             }
             let content = g.view.content.convert(g.view.content.bounds, to: nil)
             guard content.contains(p) else { continue }

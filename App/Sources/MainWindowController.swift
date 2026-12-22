@@ -1222,11 +1222,15 @@ final class ThinSplitView: NSSplitView {
         super.init(frame: frame)
         wantsLayer = true
         observer = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.needsDisplay = true }
+            MainActor.assumeIsolated { self?.paint() }
         }
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    /// Set here and not only in `updateLayer`: a split view does not call that again for
+    /// `needsDisplay`, so its lines kept the colour of the theme it was made under.
+    private func paint() { layer?.backgroundColor = Palette.current.separator.cgColor }
 
     /// One device pixel, like the other separators.
     override var dividerThickness: CGFloat { SeparatorLine.hairline(window) }
@@ -1234,7 +1238,7 @@ final class ThinSplitView: NSSplitView {
     override func drawDivider(in rect: NSRect) {}
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = MainActor.assumeIsolated { Palette.current.separator.cgColor }
+        MainActor.assumeIsolated { paint() }
         hideDividerLayers()
     }
 

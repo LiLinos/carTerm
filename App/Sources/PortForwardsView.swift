@@ -303,6 +303,7 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
             [NSGridCell.emptyContentView, auto],
         ])
         grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
         grid.frame = NSRect(origin: .zero, size: grid.fittingSize)
         let a = NSAlert()

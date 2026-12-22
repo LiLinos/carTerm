@@ -2,7 +2,8 @@ import AppKit
 import TerminalEngine
 
 /// Compact in-window tab strip above the terminal. Click selects, middle-click or × closes,
-/// drag reorders, "+" opens a tab for the current host (or the new-session page).
+/// drag reorders, "+" opens a tab for the current host (or the new-session page). Tabs that
+/// do not fit are scrolled to; the selected one is always in view.
 @MainActor
 final class TabBarView: SolidView {
     struct Item: Equatable {
@@ -36,6 +37,17 @@ final class TabBarView: SolidView {
     private(set) var selected: UUID?
     private var tabViews: [TabView] = []
     private let plus: NSButton
+    /// The tabs, side by side, and the part of the strip they are seen through.
+    private let row = NSView()
+    private let clip = NSView()
+    /// How far the row has gone to the left under the clip.
+    private var scroll: CGFloat = 0
+    /// Bring the selected tab into view at the next layout: smoothly when it was selected
+    /// just now, at once when the strip changed its size or its tabs.
+    private var reveal: (due: Bool, animated: Bool) = (true, false)
+    private var laidOut: (room: CGFloat, count: Int) = (0, 0)
+    /// How many tabs are out of sight at either end; a click lists them.
+    private let before = TabOverflowMark(), after = TabOverflowMark()
 
     override init(frame: NSRect) {
         plus = PanelHeader.iconButton("plus", L("在这里的末尾新建标签页（与当前标签同一主机）；右键选择主机"), target: nil, action: nil)
@@ -55,6 +67,15 @@ final class TabBarView: SolidView {
         plus.removeConstraints(plus.constraints)
         plus.frame.size = NSSize(width: 22, height: 20)
         plus.translatesAutoresizingMaskIntoConstraints = true
+        clip.wantsLayer = true
+        clip.clipsToBounds = true
+        clip.addSubview(row)
+        addSubview(clip)
+        for m in [before, after] {
+            m.isHidden = true
+            m.onClick = { [weak self] m in self?.listHidden(m) }
+            addSubview(m)
+        }
         addSubview(plus)
         let bottom = SeparatorLine(vertical: false)
         bottom.translatesAutoresizingMaskIntoConstraints = false
@@ -70,6 +91,10 @@ final class TabBarView: SolidView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     func update(items new: [Item], selected sel: UUID?) {
+        if sel != selected {
+            reveal = (true, true)
+            needsLayout = true
+        }
         selected = sel
         // Against the views' order: after a drop they are already in the new order.
         if new.map(\.id) != tabViews.map(\.id) {
@@ -80,74 +105,226 @@ final class TabBarView: SolidView {
                 v.onClose = { [weak self] id in self?.onClose?(id) }
                 v.onDrag = { [weak self] id, dx, p in self?.drag(id, by: dx, at: p) }
                 v.onDragEnded = { [weak self] id, p in self?.dragEnded(id, at: p) }
-                addSubview(v)
+                row.addSubview(v)
                 return v
             }
             needsLayout = true
         }
         items = new
         for (v, item) in zip(tabViews, new) { v.configure(item, selected: item.id == sel) }
+        if !reveal.due, laidOut.count == new.count { markEnds() }
     }
 
-    /// A tab being dragged: it follows the mouse, the others make room (§13 标签页).
-    private var dragging: (id: UUID, offset: CGFloat)?
+    /// A tab being dragged: it follows the mouse, the others make room (§13 标签页). `offset`
+    /// is the mouse's way, `scroll` where the row was when the drag began.
+    private var dragging: (id: UUID, offset: CGFloat, scroll: CGFloat)?
+
+    /// Room for tabs: all but the traffic lights and the "+" button.
+    private var room: CGFloat { max(0, bounds.width - leadingInset - 30) }
+
+    /// Below this a title is a few letters: more tabs than that make the row longer.
+    private static let minTab: CGFloat = 100
 
     private var tabWidth: CGFloat {
-        let n = CGFloat(max(tabViews.count, 1))
-        return floor(min(220, max(70, (bounds.width - leadingInset - 30) / n)))
+        floor(min(220, max(Self.minTab, room / CGFloat(max(tabViews.count, 1)))))
     }
 
+    private var rowWidth: CGFloat { CGFloat(tabViews.count) * tabWidth }
 
+    /// How far the dragged tab is from its place in the row.
+    private var dragOffset: CGFloat { dragging.map { $0.offset + scroll - $0.scroll } ?? 0 }
 
     /// Where a dragged tab would land: the slot under its centre.
-    private func dropIndex(for id: UUID, offset: CGFloat) -> Int? {
+    private func dropIndex(for id: UUID) -> Int? {
         guard let from = tabViews.firstIndex(where: { $0.id == id }) else { return nil }
         let w = tabWidth
-        let centre = CGFloat(from) * w + offset + w / 2
+        let centre = CGFloat(from) * w + dragOffset + w / 2
         return max(0, min(tabViews.count - 1, Int(floor(centre / w))))
     }
 
-    /// Equal-width tabs (70…220 pt) like a browser strip, then the "+" button. While a tab
+    /// The slot for a tab let go here, coming from another strip: the seam next to the mouse.
+    func slot(at windowPoint: NSPoint) -> Int {
+        max(0, min(tabViews.count, Int((row.convert(windowPoint, from: nil).x / tabWidth).rounded())))
+    }
+
+    /// Equal-width tabs (100…220 pt) like a browser strip, then the "+" button. While a tab
     /// is dragged it sits under the mouse and the others take the remaining slots.
     override func layout() {
         super.layout()
         // A drag whose mouse-up never arrived (the system took the drag) must not leave a
         // tab offset over its neighbours.
-        if dragging != nil, NSEvent.pressedMouseButtons & 1 == 0 {
-            dragging = nil
+        var held = NSEvent.pressedMouseButtons & 1 != 0
+        #if DEBUG
+        held = held || Self.buttonHeldForTests
+        #endif
+        if dragging != nil, !held {
+            endDrag()
             outside = false
             tabViews.forEach { $0.alphaValue = 1; $0.layer?.zPosition = 0 }
         }
         let w = tabWidth
         let line = SeparatorLine.hairline(window)   // the bottom separator
         let h = bounds.height - line
+        clip.frame = NSRect(x: leadingInset, y: line, width: min(room, rowWidth), height: h)
+        row.setFrameSize(NSSize(width: rowWidth, height: h))
         var order = tabViews
-        if let d = dragging, let from = order.firstIndex(where: { $0.id == d.id }), let to = dropIndex(for: d.id, offset: d.offset) {
+        if let d = dragging, let from = order.firstIndex(where: { $0.id == d.id }), let to = dropIndex(for: d.id) {
             let v = order.remove(at: from)
             order.insert(v, at: to)
         }
         for (i, v) in order.enumerated() {
             if let d = dragging, v.id == d.id {
                 let from = CGFloat(tabViews.firstIndex { $0.id == d.id } ?? i)
-                let maxX = leadingInset + CGFloat(tabViews.count - 1) * w
-                v.frame = NSRect(x: min(max(leadingInset + from * w + d.offset, leadingInset), maxX), y: line, width: w, height: h)
+                v.frame = NSRect(x: min(max(from * w + dragOffset, 0), rowWidth - w), y: 0, width: w, height: h)
                 continue
             }
-            let target = NSRect(x: leadingInset + CGFloat(i) * w, y: line, width: w, height: h)
+            let target = NSRect(x: CGFloat(i) * w, y: 0, width: w, height: h)
             if dragging != nil, v.frame != target {
                 NSAnimationContext.runAnimationGroup { c in c.duration = 0.12; v.animator().frame = target }
             } else {
                 v.frame = target
             }
         }
-        let x = leadingInset + CGFloat(tabViews.count) * w
-        plus.frame = NSRect(x: min(x + 4, bounds.width - 26), y: (bounds.height - 20) / 2, width: 22, height: 20)
+        if laidOut != (room, tabViews.count) {
+            laidOut = (room, tabViews.count)
+            reveal = (true, false)
+        }
+        var x = scroll
+        if reveal.due, dragging == nil, let i = tabViews.firstIndex(where: { $0.id == selected }) {
+            // Clear of the marks at the ends.
+            let peek = max(0, min(TabOverflowMark.width + Self.fade, (clip.frame.width - w) / 2)), left = CGFloat(i) * w
+            x = min(max(x, left + w + peek - clip.frame.width), left - peek)
+        }
+        setScroll(x, animated: reveal.due && reveal.animated)
+        reveal = (false, false)
+        before.frame = NSRect(x: clip.frame.minX, y: line, width: TabOverflowMark.width, height: h)
+        after.frame = NSRect(x: clip.frame.maxX - TabOverflowMark.width, y: line, width: TabOverflowMark.width, height: h)
+        plus.frame = NSRect(x: clip.frame.maxX + 4, y: (bounds.height - 20) / 2, width: 22, height: 20)
+    }
+
+    // MARK: Scrolling
+
+    private func setScroll(_ wanted: CGFloat, animated: Bool = false) {
+        let x = min(max(wanted.rounded(), 0), max(0, rowWidth - clip.frame.width))
+        let from = scroll
+        scroll = x
+        let goal = NSPoint(x: -x, y: 0)
+        // Only what is seen on the way is shown: a tab takes its area out of the title bar's
+        // drag region, also where it is cut off, which may be over another panel's header.
+        let width = clip.frame.width
+        func show(_ range: ClosedRange<CGFloat>) {
+            for v in tabViews { v.isHidden = v.frame.maxX <= range.lowerBound || v.frame.minX >= range.upperBound }
+        }
+        markEnds()
+        guard animated, x != from, window?.isVisible == true else {
+            if row.frame.origin != goal { row.setFrameOrigin(goal) }
+            show(x...x + width)
+            return
+        }
+        show(min(from, x)...max(from, x) + width)
+        NSAnimationContext.runAnimationGroup({ c in
+            c.duration = 0.15
+            row.animator().setFrameOrigin(goal)
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.scroll == x else { return }
+                self.setScroll(x)
+            }
+        })
+    }
+
+    /// Where the row goes on beyond an end, its tabs fade out over this much, next to the mark.
+    private static let fade: CGFloat = 16
+
+    /// The tabs mostly under or beyond the mark at one end.
+    private func hiddenTabs(_ mark: TabOverflowMark) -> [Item] {
+        let w = tabWidth, from = scroll + TabOverflowMark.width, to = scroll + clip.frame.width - TabOverflowMark.width
+        return items.enumerated().filter { i, _ in
+            let mid = (CGFloat(i) + 0.5) * w
+            return mark === before ? mid < from : mid > to
+        }.map(\.element)
+    }
+
+    private func markEnds() {
+        let more = rowWidth - clip.frame.width
+        let left = scroll > 0, right = scroll < more
+        for (m, shown) in [(before, left), (after, right)] {
+            m.isHidden = !shown
+            if shown { m.set(hiddenTabs(m), leading: m === before) }
+        }
+        guard left || right else { clip.layer?.mask = nil; return }
+        let mask = clip.layer?.mask as? CAGradientLayer ?? CAGradientLayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.startPoint = CGPoint(x: 0, y: 0.5)
+        mask.endPoint = CGPoint(x: 1, y: 0.5)
+        let solid = NSColor.black.cgColor, none = NSColor.clear.cgColor
+        mask.colors = [left ? none : solid, left ? none : solid, solid, solid, right ? none : solid, right ? none : solid]
+        let gone = min(TabOverflowMark.width / clip.frame.width, 0.45), edge = min((TabOverflowMark.width + Self.fade) / clip.frame.width, 0.5)
+        mask.locations = [0, gone, edge, 1 - edge, 1 - gone, 1].map { NSNumber(value: Double($0)) }
+        mask.frame = clip.bounds
+        clip.layer?.mask = mask
+        CATransaction.commit()
+    }
+
+    private func listHidden(_ mark: TabOverflowMark) {
+        let menu = NSMenu()
+        for item in hiddenTabs(mark) {
+            let i = NSMenuItem(title: item.title, action: #selector(pickHidden(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = item.id
+            i.toolTip = item.status?.line ?? item.subtitle
+            i.state = item.id == selected ? .on : .off
+            menu.addItem(i)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: mark.frame.minX, y: 0), in: self)
+    }
+
+    @objc private func pickHidden(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { onSelect?(id) }
+    }
+
+    /// The wheel, or two fingers up and down, goes along a strip that does not fit. (Two
+    /// fingers to the side change the tab, §13, which brings it into view.)
+    override func scrollWheel(with event: NSEvent) {
+        guard rowWidth > clip.frame.width, dragging == nil else { super.scrollWheel(with: event); return }
+        let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+        setScroll(scroll - (abs(dy) > abs(dx) ? dy : dx) * (event.hasPreciseScrollingDeltas ? 1 : 12))
+    }
+
+    /// A tab held at an edge the row goes on beyond: the row moves on under it.
+    private var edgeTimer: Timer?
+
+    private func scrollAtEdge(_ windowPoint: NSPoint) {
+        let x = clip.convert(windowPoint, from: nil).x
+        // The nearer to the end, the faster.
+        let zone = TabOverflowMark.width, left = zone - x, right = x - (clip.bounds.width - zone)
+        let step: CGFloat = outside ? 0 : left > 0 ? -min(12, 2 + left / 3) : right > 0 ? min(12, 2 + right / 3) : 0
+        edgeTimer?.invalidate()
+        edgeTimer = nil
+        guard step != 0, rowWidth > clip.frame.width else { return }
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.dragging != nil else { return }
+                self.setScroll(self.scroll + step)
+                self.needsLayout = true
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        edgeTimer = t
+    }
+
+    private func endDrag() {
+        dragging = nil
+        edgeTimer?.invalidate()
+        edgeTimer = nil
     }
 
     override func paletteChanged() {
         super.paletteChanged()
         plus.contentTintColor = Palette.current.secondaryText
         for (v, item) in zip(tabViews, items) { v.configure(item, selected: item.id == selected) }
+        markEnds()
     }
 
     @objc private func newTab() { onNew?() }
@@ -157,6 +334,14 @@ final class TabBarView: SolidView {
 
     #if DEBUG
     var tabWidthForTests: CGFloat { tabWidth }
+    var overflowForTests: String { [before, after].filter { !$0.isHidden }.map(\.text).joined(separator: " … ") }
+    /// A press, drags and a release inside the strip, through the window as the mouse's would go.
+    static var buttonHeldForTests = false
+    /// Tab `index` and the part of the strip tabs are seen in, in the strip's coordinates.
+    func tabFrameForTests(_ index: Int) -> (tab: NSRect, seen: NSRect, hidden: Bool)? {
+        guard tabViews.indices.contains(index) else { return nil }
+        return (row.convert(tabViews[index].frame, to: self), clip.frame, tabViews[index].isHidden)
+    }
     /// Views inside tabs that would still count as draggable title bar (must be none).
     var movableInsideTabsForTests: [String] {
         var out: [String] = []
@@ -199,7 +384,8 @@ final class TabBarView: SolidView {
         if out || outside { onDragOutside?(id, out ? windowPoint : nil) }
         outside = out
         tabViews.first { $0.id == id }?.alphaValue = out ? 0.45 : 1
-        dragging = (id, out ? (dragging?.offset ?? 0) : dx)
+        dragging = (id, out ? (dragging?.offset ?? 0) : dx, dragging?.scroll ?? scroll)
+        scrollAtEdge(windowPoint)
         needsLayout = true
         layoutSubtreeIfNeeded()
     }
@@ -210,19 +396,20 @@ final class TabBarView: SolidView {
         tabViews.first { $0.id == id }?.layer?.zPosition = 0
         if outside {
             outside = false
-            dragging = nil
+            endDrag()
             needsLayout = true
             onDropOutside?(id, windowPoint)
             return
         }
-        let to = dropIndex(for: id, offset: d.offset)
-        dragging = nil
+        let to = dropIndex(for: id)
+        endDrag()
         if let from = tabViews.firstIndex(where: { $0.id == id }), let to, to != from {
             // Reorder the views now so the next layout keeps them where they were dropped.
             let v = tabViews.remove(at: from)
             tabViews.insert(v, at: to)
             onMove?(id, to)
         }
+        reveal = (true, true)
         needsLayout = true
     }
 }
@@ -265,35 +452,24 @@ private final class TabView: NSControl {
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3
         underline.wantsLayer = true
-        for v in [dot, title, badge, close, underline] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(v)
-        }
-        NSLayoutConstraint.activate([
-            dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
-            dot.widthAnchor.constraint(equalToConstant: 6),
-            dot.heightAnchor.constraint(equalToConstant: 6),
-            title.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
-            title.topAnchor.constraint(equalTo: topAnchor),
-            title.bottomAnchor.constraint(equalTo: bottomAnchor),
-            title.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -4),
-            badge.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -2),
-            badge.centerYAnchor.constraint(equalTo: centerYAnchor),
-            badge.widthAnchor.constraint(equalToConstant: 10),
-            badge.heightAnchor.constraint(equalToConstant: 10),
-            close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4).yielding(),
-            close.centerYAnchor.constraint(equalTo: centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 20),
-            close.heightAnchor.constraint(equalToConstant: 20),
-            underline.leadingAnchor.constraint(equalTo: leadingAnchor),
-            underline.trailingAnchor.constraint(equalTo: trailingAnchor),
-            underline.topAnchor.constraint(equalTo: topAnchor),
-            underline.heightAnchor.constraint(equalToConstant: 2),
-        ])
+        for v in [dot, title, badge, close, underline] as [NSView] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    /// The title gets the room the marks leave. In a background tab the × takes the badge's
+    /// place under the mouse; the tooltip says what the badge does.
+    override func layout() {
+        super.layout()
+        let w = bounds.width, h = bounds.height, mid = (h / 2).rounded()
+        dot.frame = NSRect(x: 10, y: mid - 3, width: 6, height: 6)
+        underline.frame = NSRect(x: 0, y: h - 2, width: w, height: 2)
+        close.frame = NSRect(x: w - 24, y: mid - 10, width: 20, height: 20)
+        badge.frame = NSRect(x: isSelected ? w - 36 : w - 19, y: mid - 5, width: 10, height: 10)
+        var end = close.isHidden ? w - 8 : w - 26
+        if badge.isShown { end = min(end, badge.frame.minX - 4) }
+        title.frame = NSRect(x: 22, y: 0, width: max(0, end - 22), height: h)
+    }
 
     func configure(_ item: TabBarView.Item, selected: Bool) {
         isSelected = selected
@@ -320,6 +496,8 @@ private final class TabView: NSControl {
         underline.layer?.backgroundColor = strip.cgColor
         close.needsDisplay = true
         close.isHidden = !(isSelected || isHovered)
+        badge.isHidden = !badge.isShown || (isHovered && !isSelected)
+        needsLayout = true
     }
 
     override func updateTrackingAreas() {
@@ -374,6 +552,49 @@ private final class TabView: NSControl {
     }
 
     private func closeTapped() { onClose?(id) }
+}
+
+/// "‹ 5" or "5 ›": that many tabs lie beyond this end of the strip. In the colour of the most
+/// urgent thing one of them has to say. A control, like the tabs: the title row's drag region
+/// leaves it out.
+@MainActor
+private final class TabOverflowMark: NSControl {
+    static let width: CGFloat = 34
+    var onClick: ((TabOverflowMark) -> Void)?
+    private(set) var text = ""
+    private var tint = NSColor.secondaryLabelColor
+    private var hovered = false
+    private var tracking: NSTrackingArea?
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func set(_ hidden: [TabBarView.Item], leading: Bool) {
+        let p = Palette.current
+        text = leading ? "‹ \(hidden.count)" : "\(hidden.count) ›"
+        let states = hidden.compactMap { $0.status?.state }
+        tint = states.contains(.blocked) ? .systemOrange : states.contains(.error) ? .systemRed
+            : hidden.contains { $0.attention } ? p.accent2 : p.secondaryText
+        toolTip = hidden.map(\.title).joined(separator: "\n")
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = Palette.current
+        let attrs: [NSAttributedString.Key: Any] = [.font: Fonts.monoDigits, .foregroundColor: hovered && tint == p.secondaryText ? p.text : tint]
+        let size = (text as NSString).size(withAttributes: attrs)
+        (text as NSString).draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)
+    }
+
+    override func mouseDown(with event: NSEvent) { onClick?(self) }
+    override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+    override func updateTrackingAreas() {
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+        super.updateTrackingAreas()
+    }
 }
 
 /// A tab's title, drawn (truncated at the tail, vertically centred).
@@ -476,6 +697,8 @@ private final class TabBadge: NSView {
     private let ring = CAShapeLayer()
     private let track = CAShapeLayer()
     private let dot = CALayer()
+    /// It has something to say (it may be hidden all the same, while the × is in its place).
+    private(set) var isShown = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -546,7 +769,8 @@ private final class TabBadge: NSView {
             ring.strokeEnd = max(0.02, min(1, fraction))
         }
         ring.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        isHidden = dotColor == nil && progress == nil
+        isShown = dotColor != nil || progress != nil
+        isHidden = !isShown
         toolTip = status?.line ?? (progress != nil ? L("程序报告了进度") : attention ? L("后台有铃声或通知") : nil)
     }
 }
