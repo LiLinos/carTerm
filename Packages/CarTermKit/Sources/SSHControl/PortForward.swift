@@ -67,6 +67,28 @@ public struct PortForward: Codable, Hashable, Sendable {
         }
     }
 
+    /// As typed after `ssh`: `-L 5432:localhost:5432`, `-D 1080` (the settings file, §16.4).
+    public var text: String {
+        kind == .dynamic ? "-D \(listenPort)" : "\(flag) \(listenPort):\(Self.bracketed(host)):\(hostPort)"
+    }
+
+    /// nil: not one carTerm can set up.
+    public init?(text: String) {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard let kind = Kind.allCases.first(where: { t.hasPrefix(PortForward(kind: $0, listenPort: 1).flag) }) else { return nil }
+        let rest = t.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        var f = PortForward(kind: kind, listenPort: 0)
+        if kind == .dynamic { f.listenPort = Int(rest) ?? 0 } else {
+            guard let a = rest.firstIndex(of: ":"), let b = rest.lastIndex(of: ":"), a < b else { return nil }
+            f.listenPort = Int(rest[..<a]) ?? 0
+            f.hostPort = Int(rest[rest.index(after: b)...]) ?? 0
+            f.host = String(rest[rest.index(after: a)..<b])
+            if f.host.hasPrefix("["), f.host.hasSuffix("]") { f.host = String(f.host.dropFirst().dropLast()) }
+        }
+        guard f.isValid else { return nil }
+        self = f
+    }
+
     /// IPv6 literals need brackets inside a forwarding spec.
     static func bracketed(_ h: String) -> String {
         h.contains(":") && !h.hasPrefix("[") ? "[\(h)]" : h

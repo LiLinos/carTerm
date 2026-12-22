@@ -13,7 +13,98 @@ enum DebugDesignTests {
         "focus": focus,
         "tmuxZoom": tmuxZoom,
         "pick": pick,
+        "settingsFiles": settingsFiles,
     ]
+
+    /// The settings as text files (§16.4): written, followed live however they are changed,
+    /// a broken one, and (with `-selfTestPhase launch`) found when the app starts.
+    static func settingsFiles(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1300, height: 760))
+        let ctx = AppContext.shared, files = SettingsFiles.shared, center = c.centerForTests
+        guard let home = DemoMode.home, files.folder.path.hasPrefix(home) else { log("not the demo's folder: stopped"); return }
+        let settings = files.folder.appendingPathComponent("settings.json"), hosts = files.folder.appendingPathComponent("hosts.json")
+        func text(_ u: URL) -> String { (try? String(contentsOf: u, encoding: .utf8)) ?? "none" }
+        func oneLine(_ s: String) -> String { s.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
+        /// How long until `done`.
+        func wait(_ done: () -> Bool) async -> String {
+            let t0 = ContinuousClock.now
+            while !done() { if ContinuousClock.now - t0 > .seconds(3) { return "never" }; await pause(0.01) }
+            return "after \(Int((ContinuousClock.now - t0) / .milliseconds(1))) ms"
+        }
+        var p: AppPreferences { ctx.settings.preferences }
+        func preferencesWindow() async -> PreferencesWindowController {
+            let pw = PreferencesWindowController()
+            pw.window?.orderBack(nil)
+            await pause(0.3)
+            return pw
+        }
+        if UserDefaults.standard.string(forKey: "selfTestPhase") == "launch" {
+            log("found at launch: on \(files.isOn), theme \(p.themeID), size \(p.fontSize), hosts \(ctx.settings.savedHosts.map(\.name)), bookmarks \(ctx.settings.bookmarks(for: SettingsStore.localBookmarksKey)), problems \(files.problems)")
+            log("quick commands: \(ctx.settings.quickCommands.map(\.name)); this Mac's own were added to the file: \(text(settings).contains("df -h"))")
+            log("menu: ⌃⌘Y is \(NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first { $0.keyEquivalent == "y" && $0.keyEquivalentModifierMask == [.command, .control] }?.title ?? "nothing")")
+            files.setOn(false)
+            return
+        }
+        log("before: on \(files.isOn), there \(FileManager.default.fileExists(atPath: files.folder.path))")
+        let off = await preferencesWindow()
+        await picture(off.window!, "settings-files-off")
+        off.close()
+        files.setOn(true)
+        log("settings.json: \(oneLine(text(settings)))")
+        log("hosts.json: \(oneLine(text(hosts)))")
+        let on = await preferencesWindow()
+        await picture(on.window!, "settings-files-on")
+        // Set in the app.
+        var q = p
+        q.useRsync = false
+        ctx.updatePreferences(q)
+        log("set in the app: in the file \(await wait { text(settings).contains("useRsync") })")
+        // In place, as `>` and some editors do; with a comment.
+        try? Data(text(settings).replacingOccurrences(of: "\"useRsync\": false", with: "\"useRsync\": false, // slow disk\n  \"fontSize\": 17").utf8).write(to: settings)
+        log("written in place: in effect \(await wait { p.fontSize == 17 }), status “\(center.statusTextForTests)”")
+        // Replaced, as vim and git do; through a link into a repository.
+        let repo = URL(fileURLWithPath: home).appendingPathComponent("dotfiles")
+        try? FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let real = repo.appendingPathComponent("carterm.json")
+        try? FileManager.default.removeItem(at: real)
+        try? FileManager.default.moveItem(at: settings, to: real)
+        try? FileManager.default.createSymbolicLink(at: settings, withDestinationURL: real)
+        await pause(0.6)
+        let before = Palette.current.isDark
+        try? FileManager.default.removeItem(at: real)
+        try? Data("{ \"theme\": \"carterm-light\", \"useRsync\": false, // slow disk\n  \"shortcuts\": { \"newLocalTab\": \"ctrl+cmd+y\", \"fly\": \"cmd+y\" } }".utf8).write(to: real)
+        log("replaced behind a link: in effect \(await wait { p.themeID == "carterm-light" }); dark \(before) → \(Palette.current.isDark), size \(p.fontSize), status “\(center.statusTextForTests)”")
+        await picture(on.window!, "settings-files-unknown")
+        q = p
+        q.gitMarks = false
+        ctx.updatePreferences(q)
+        log("set in the app: in the repository \(await wait { text(real).contains("gitMarks") }); still a link \((try? FileManager.default.destinationOfSymbolicLink(atPath: settings.path)) != nil), comment kept \(text(real).contains("// slow disk")), the unknown one kept \(text(real).contains("fly"))")
+        // A new connection, from the file and from the app.
+        try? Data("{\n  \"web-09\": {\n    \"hostName\": \"10.0.9.9\",\n    \"color\": \"red\"\n  }\n}\n".utf8).write(to: hosts, options: .atomic)
+        log("a connection in the file: in the app \(await wait { ctx.settings.savedHosts.map(\.name) == ["web-09"] }), colour \(ctx.settings.hostSettings(for: "web-09").color?.rawValue ?? "none")")
+        ctx.settings.addBookmark("/srv/shop", name: "店", for: "web-09")        // l10n: ignore
+        log("a bookmark in the app: in the file \(await wait { text(hosts).contains("/srv/shop") }): \(oneLine(text(hosts)))")
+        // Broken.
+        let good = text(hosts)
+        try? Data(good.replacingOccurrences(of: "\"10.0.9.9\",", with: "\"10.0.9.9\"").utf8).write(to: hosts)
+        log("broken: said \(await wait { !files.problems.isEmpty && files.problems.contains { $0.contains("hosts.json") } }): \(files.problems)")
+        log("status “\(center.statusTextForTests)”; the connection is still there \(ctx.settings.savedHosts.count == 1)")
+        await picture(on.window!, "settings-files-broken")
+        await picture(w, "settings-files-window")
+        files.edit()
+        await pause(0.5)
+        log("the edit button opens: \(center.active?.editingFile.map { ($0 as NSString).lastPathComponent } ?? "nothing")")
+        await picture(w, "settings-files-edit")
+        try? Data(good.utf8).write(to: hosts)
+        log("right again: \(await wait { !files.problems.contains { $0.contains("hosts.json") } })")
+        files.setOn(false)
+        q = p
+        q.fontSize = 9
+        ctx.updatePreferences(q)
+        await pause(0.4)
+        log("off: the file is left alone \(!text(real).contains("9")), and still there \(text(real) != "none")")
+        on.close()
+    }
 
     static func log(_ s: String) {
         let name = UserDefaults.standard.string(forKey: "selfTest") ?? ""

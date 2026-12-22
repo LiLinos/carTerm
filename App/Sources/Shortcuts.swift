@@ -276,7 +276,7 @@ final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewD
 
     private var map: ShortcutMap { AppContext.shared.settings.shortcuts }
 
-    private func reload(keeping id: String? = nil) {
+    func reload(keeping id: String? = nil) {
         let q = search.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let center = ShortcutCenter.shared
         var out: [Row] = []

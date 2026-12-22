@@ -35,6 +35,14 @@ final class AppContext {
             controlPath = ControlPath.pattern(inDirectory: dir)
         }
         #endif
+        // The old default ("Ghostty Default") becomes the new one once (M5, author's choice).
+        if !UserDefaults.standard.bool(forKey: "themeMigratedToCarterm") {
+            UserDefaults.standard.set(true, forKey: "themeMigratedToCarterm")
+            var p = settings.preferences
+            if p.themeID == "default" { p.themeID = TerminalTheme.automaticID; settings.preferences = p }
+        }
+        // Before anything reads a setting: the files are what counts (§16.4).
+        SettingsFiles.shared.start()
         registry = HostRegistry(controlPath: controlPath)
         registry.settingsStore = settings
         registry.separateTransferConnection = settings.preferences.separateTransferConnection
@@ -49,12 +57,6 @@ final class AppContext {
         // Exit-status files from a previous run (a closing tab's wrapper may write late).
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory
             .appendingPathComponent("carTerm-exit", isDirectory: true))
-        // The old default ("Ghostty Default") becomes the new one once (M5, author's choice).
-        if !UserDefaults.standard.bool(forKey: "themeMigratedToCarterm") {
-            UserDefaults.standard.set(true, forKey: "themeMigratedToCarterm")
-            var p = settings.preferences
-            if p.themeID == "default" { p.themeID = TerminalTheme.automaticID; settings.preferences = p }
-        }
         applyAppAppearance(settings.preferences)
         Palette.update(theme: currentTheme(settings.preferences))
         applyHighlighting(settings.preferences)
@@ -111,6 +113,21 @@ final class AppContext {
         applyHighlighting(p)
     }
 
+    /// What the settings files say now (§16.4): each part that changed takes effect as if it
+    /// had been set in the app.
+    func adopt(_ v: SettingsValues) {
+        let old = SettingsValues(settings)
+        settings.replaceHosts(v)
+        if v.profiles != old.profiles || v.hostSettings.mapValues(\.profile) != old.hostSettings.mapValues(\.profile) { updateProfiles(v.profiles) }
+        if v.triggers != old.triggers {
+            settings.triggers = v.triggers
+            updateTriggersInEffect()
+        }
+        if v.quickCommands != old.quickCommands { settings.quickCommands = v.quickCommands }
+        if v.shortcuts != old.shortcuts { updateShortcuts(v.shortcuts) }
+        if v.preferences != old.preferences { updatePreferences(v.preferences) }
+    }
+
     /// Any preference changed (after it was applied).
     static let preferencesDidChange = Notification.Name("CarTermPreferencesDidChange")
 
@@ -143,6 +160,10 @@ final class AppContext {
 
     func updateTriggers(_ list: [Trigger]) {
         settings.triggers = list
+        updateTriggersInEffect()
+    }
+
+    private func updateTriggersInEffect() {
         applyTriggers()
         NotificationCenter.default.post(name: Self.triggersDidChange, object: nil)
     }

@@ -231,7 +231,7 @@ public final class SettingsStore: @unchecked Sendable {
     public var shortcuts: ShortcutMap {
         get { decode(ShortcutMap.self, "shortcuts.v1") ?? ShortcutMap() }
         set {
-            if newValue.overrides.isEmpty { defaults.removeObject(forKey: "shortcuts.v1") } else { encode(newValue, "shortcuts.v1") }
+            if newValue.overrides.isEmpty { remove("shortcuts.v1") } else { encode(newValue, "shortcuts.v1") }
         }
     }
 
@@ -239,7 +239,7 @@ public final class SettingsStore: @unchecked Sendable {
     public var profiles: [Profile] {
         get { decode([Profile].self, "profiles.v1") ?? [] }
         set {
-            if newValue.isEmpty { defaults.removeObject(forKey: "profiles.v1") } else { encode(Array(newValue.prefix(Profile.limit)), "profiles.v1") }
+            if newValue.isEmpty { remove("profiles.v1") } else { encode(Array(newValue.prefix(Profile.limit)), "profiles.v1") }
         }
     }
 
@@ -272,7 +272,7 @@ public final class SettingsStore: @unchecked Sendable {
     /// with its examples).
     public var triggers: [Trigger]? {
         get { decode([Trigger].self, "triggers.v1") }
-        set { if let newValue { encode(Array(newValue.prefix(Trigger.limit)), "triggers.v1") } else { defaults.removeObject(forKey: "triggers.v1") } }
+        set { if let newValue { encode(Array(newValue.prefix(Trigger.limit)), "triggers.v1") } else { remove("triggers.v1") } }
     }
 
     /// Windows and tabs at the last quit (§13 恢复窗口和标签); nil: none saved.
@@ -320,7 +320,7 @@ public final class SettingsStore: @unchecked Sendable {
         allBookmarks[host] ?? []
     }
 
-    private var allBookmarks: [String: [Bookmark]] {
+    var allBookmarks: [String: [Bookmark]] {
         if let v2 = decode([String: [Bookmark]].self, Self.bookmarksV2Key) { return v2 }
         return (decode([String: [String]].self, Self.bookmarksKey) ?? [:]).mapValues { $0.map { Bookmark(path: $0) } }
     }
@@ -442,7 +442,7 @@ public final class SettingsStore: @unchecked Sendable {
         NotificationCenter.default.post(name: Self.savedHostsDidChange, object: nil)
     }
 
-    private var allHostSettings: [String: HostSettings] {
+    var allHostSettings: [String: HostSettings] {
         decode([String: HostSettings].self, Self.hostsKey) ?? [:]
     }
 
@@ -451,7 +451,43 @@ public final class SettingsStore: @unchecked Sendable {
     }
 
     private func encode<T: Encodable>(_ v: T, _ key: String) {
-        if let d = try? JSONEncoder().encode(v) { defaults.set(d, forKey: key) }
+        guard let d = try? JSONEncoder().encode(v) else { return }
+        defaults.set(d, forKey: key)
+        if Self.inFiles.contains(key) { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+    }
+
+    private func remove(_ key: String) {
+        defaults.removeObject(forKey: key)
+        if Self.inFiles.contains(key) { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+    }
+
+    // MARK: Settings files (technical-design.md §16.4)
+
+    /// Posted when something that the settings files hold was set.
+    public static let didChange = Notification.Name("CarTermSettingsDidChange")
+    private static let inFiles: Set<String> = [prefsKey, hostsKey, quickKey, bookmarksV2Key, savedHostsKey, "shortcuts.v1", "profiles.v1", "triggers.v1"]
+
+    /// Whether the files are used; nil: never said.
+    public var usesFiles: Bool? {
+        get { defaults.object(forKey: "settingsFiles") as? Bool }
+        set { defaults.set(newValue, forKey: "settingsFiles") }
+    }
+
+    /// Puts hosts.json's connections, settings and bookmarks in place of the present ones.
+    public func replaceHosts(_ v: SettingsValues) {
+        let old = SettingsValues(self)
+        if v.savedHosts != old.savedHosts {
+            encode(v.savedHosts, Self.savedHostsKey)
+            let gone = Set(old.savedHosts.map(\.name)).subtracting(v.savedHosts.map(\.name))
+            let recent = decode([RecentDirectory].self, Self.recentKey) ?? []
+            if recent.contains(where: { gone.contains($0.host) }) { saveRecent(recent.filter { !gone.contains($0.host) }) }
+        }
+        if v.hostSettings != old.hostSettings { encode(v.hostSettings, Self.hostsKey) }
+        if v.bookmarks != old.bookmarks { saveBookmarks(v.bookmarks) }
+        for alias in Set(v.hostSettings.keys).union(old.hostSettings.keys) where v.hostSettings[alias] != old.hostSettings[alias] {
+            NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: alias)
+        }
+        if v.savedHosts != old.savedHosts { NotificationCenter.default.post(name: Self.savedHostsDidChange, object: nil) }
     }
 }
 

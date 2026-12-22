@@ -126,6 +126,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let outputHighlighting = NSButton(checkboxWithTitle: L("按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）"), target: nil, action: nil)
     private let highlightFullScreen = NSButton(checkboxWithTitle: L("在全屏程序（tmux、vim 等）中也着色"), target: nil, action: nil)
     private let lineGutter = NSButton(checkboxWithTitle: L("终端左侧显示时间戳与行号"), target: nil, action: nil)
+    private let settingsFiles = NSButton(checkboxWithTitle: L("保存为文本文件，可以放进 git"), target: nil, action: nil)
+    private let editFiles = NSButton(title: L("编辑"), target: nil, action: nil)
+    private let filesNote = NSTextField(wrappingLabelWithString: "")
     private let autoUpdate = NSButton(checkboxWithTitle: L("自动更新：在后台下载，退出 carTerm 时安装"), target: nil, action: nil)
     private let stopContainers = NSButton(checkboxWithTitle: L("关闭容器的最后一个标签页时，停止由 carTerm 启动的容器"), target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: L("显示服务器负载（CPU、内存、网速、磁盘）"), target: nil, action: nil)
@@ -233,6 +236,20 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
         for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
 
+        settingsFiles.target = self; settingsFiles.action = #selector(settingsFilesChanged)
+        settingsFiles.toolTip = L("在这里改和直接改文件都立刻生效，文件里只写和默认不同的。换台 Mac 时把文件放到同一个位置，carTerm 会自己用上。")
+        editFiles.target = self; editFiles.action = #selector(editSettingsFiles)
+        let filesHelp = NSButton(title: "", target: self, action: #selector(showFilesReference))
+        filesHelp.bezelStyle = .helpButton
+        filesHelp.toolTip = L("文件里可以写什么")
+        filesNote.font = .systemFont(ofSize: 11)
+        filesNote.maximumNumberOfLines = 2
+        filesNote.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        let filesRow = NSStackView(views: [settingsFiles, editFiles, filesHelp])
+        NotificationCenter.default.addObserver(forName: SettingsFiles.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.load(); self?.shortcuts.reload() }
+        }
+
         // One page per kind of setting (technical-design.md §16.1), as macOS settings windows do.
         func page(_ title: String, _ symbol: String, _ rows: [[NSView]]) -> NSTabViewItem {
             let grid = NSGridView(views: rows)
@@ -279,6 +296,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [none, openLocal],
             [label(L("通知：")), notifyRow ?? NSView()],
             [label(L("容器：")), stopContainers],
+            [label(L("设置文件：")), filesRow],
+            [none, filesNote],
         ] + (AppContext.shared.updater != nil ? [[label(L("更新：")), autoUpdate]] : [])))
         tabs.addTabViewItem(page(L("外观"), "paintpalette", [
             [label(L("字体：")), fontPopup],
@@ -385,7 +404,19 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         gitMarks.state = p.gitMarks ? .on : .off
         previewLimit.integerValue = p.previewMaxMB
         updateDownloadRow()
+        let files = SettingsFiles.shared
+        settingsFiles.state = files.isOn ? .on : .off
+        editFiles.isEnabled = files.isOn
+        let more = files.problems.count - 2
+        filesNote.stringValue = files.problems.isEmpty ? L("~/.config/carterm 里的 settings.json（设置）和 hosts.json（连接）")
+            : files.problems.prefix(2).joined(separator: "\n") + (more > 0 ? L("（还有 \(more) 处）") : "")
+        filesNote.toolTip = files.problems.isEmpty ? nil : files.problems.joined(separator: "\n")
+        filesNote.textColor = files.problems.isEmpty ? .secondaryLabelColor : .systemRed
     }
+
+    @objc private func settingsFilesChanged() { SettingsFiles.shared.setOn(settingsFiles.state == .on) }
+    @objc private func editSettingsFiles() { SettingsFiles.shared.edit() }
+    @objc private func showFilesReference() { NSWorkspace.shared.open(SettingsFiles.reference) }
 
     private func updateDownloadRow() {
         let p = AppContext.shared.settings.preferences

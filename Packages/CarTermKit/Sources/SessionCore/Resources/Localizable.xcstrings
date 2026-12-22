@@ -33,6 +33,38 @@
         }
       }
     },
+    "%@ 不能是 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cannot be %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 不能是 %2$@"
+          }
+        }
+      }
+    },
+    "%@ 只能在每台 Mac 的设置窗口里改" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ can only be set in each Mac’s settings window"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 只能在每台 Mac 的设置窗口里改"
+          }
+        }
+      }
+    },
     "%@ 失败（退出码 %lld），用时 %@" : {
       "localizations" : {
         "en" : {
@@ -97,6 +129,38 @@
         }
       }
     },
+    "%@ 第 %lld 行：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, line %lld: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 第 %2$lld 行：%3$@"
+          }
+        }
+      }
+    },
+    "%@ 第 %lld 项：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, item %lld: "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 第 %2$lld 项："
+          }
+        }
+      }
+    },
     "%@失败（%d）" : {
       "localizations" : {
         "en" : {
@@ -125,6 +189,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@超时"
+          }
+        }
+      }
+    },
+    "%@：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@"
           }
         }
       }
@@ -237,6 +317,22 @@
         }
       }
     },
+    "\\u 后面应是四位十六进制数" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\\u needs four hexadecimal digits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\\u 后面应是四位十六进制数"
+          }
+        }
+      }
+    },
     "carTerm: 无法进入 %@" : {
       "localizations" : {
         "en" : {
@@ -249,6 +345,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "carTerm: 无法进入 %@"
+          }
+        }
+      }
+    },
+    "shortcuts 里没有 %@ 这个命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shortcuts: no command called %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shortcuts 里没有 %@ 这个命令"
           }
         }
       }
@@ -349,6 +461,22 @@
         }
       }
     },
+    "“%@”后面少了冒号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "colon missing after “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”后面少了冒号"
+          }
+        }
+      }
+    },
     "“%@”已存在" : {
       "localizations" : {
         "en" : {
@@ -365,6 +493,70 @@
         }
       }
     },
+    "“%@”应是 { … }" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” should be { … }"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”应是 { … }"
+          }
+        }
+      }
+    },
+    "“%@”要加双引号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” needs double quotes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”要加双引号"
+          }
+        }
+      }
+    },
+    "“%@”这一项后面少了逗号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "comma missing after “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”这一项后面少了逗号"
+          }
+        }
+      }
+    },
+    "“%@”：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”: "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”："
+          }
+        }
+      }
+    },
     "不支持的压缩格式：%@" : {
       "localizations" : {
         "en" : {
@@ -377,6 +569,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支持的压缩格式：%@"
+          }
+        }
+      }
+    },
+    "不认识 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unknown: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不认识 %@"
           }
         }
       }
@@ -445,6 +653,22 @@
         }
       }
     },
+    "写不了 %@：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot write %@: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写不了 %1$@：%2$@"
+          }
+        }
+      }
+    },
     "写入 ~/%@/%@" : {
       "localizations" : {
         "en" : {
@@ -473,6 +697,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "列目录失败（%d）"
+          }
+        }
+      }
+    },
+    "列表里少了逗号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "comma missing in the list"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表里少了逗号"
           }
         }
       }
@@ -569,6 +809,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "参数无效"
+          }
+        }
+      }
+    },
+    "双引号里的 \\ 要写成 \\\\" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a \\ in double quotes is written \\\\"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "双引号里的 \\ 要写成 \\\\"
           }
         }
       }
@@ -749,6 +1005,70 @@
         }
       }
     },
+    "少了 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ missing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "少了 %@"
+          }
+        }
+      }
+    },
+    "少了一个 ]" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a ] is missing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "少了一个 ]"
+          }
+        }
+      }
+    },
+    "少了一个 }" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a } is missing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "少了一个 }"
+          }
+        }
+      }
+    },
+    "嵌套太深" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nested too deeply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嵌套太深"
+          }
+        }
+      }
+    },
     "已取消" : {
       "localizations" : {
         "en" : {
@@ -781,6 +1101,22 @@
         }
       }
     },
+    "应以 { 开头" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "should start with {"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应以 { 开头"
+          }
+        }
+      }
+    },
     "数据错误太多" : {
       "localizations" : {
         "en" : {
@@ -793,6 +1129,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "数据错误太多"
+          }
+        }
+      }
+    },
+    "文件是空的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the file is empty"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件是空的"
           }
         }
       }
@@ -905,6 +1257,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法读取 %@"
+          }
+        }
+      }
+    },
+    "最后的 } 后面还有内容" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "something follows the last }"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最后的 } 后面还有内容"
           }
         }
       }
@@ -1213,6 +1581,22 @@
         }
       }
     },
+    "没有叫“%@”的配置方案" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no profile called “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有叫“%@”的配置方案"
+          }
+        }
+      }
+    },
     "没有输出" : {
       "localizations" : {
         "en" : {
@@ -1405,6 +1789,22 @@
         }
       }
     },
+    "读不了 %@：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot read %@: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读不了 %1$@：%2$@"
+          }
+        }
+      }
+    },
     "读取属性" : {
       "localizations" : {
         "en" : {
@@ -1433,6 +1833,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "负载（1/5/15 分钟）：%1$.2f  %2$.2f  %3$.2f"
+          }
+        }
+      }
+    },
+    "还有没解决的 git 冲突" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unresolved git conflict"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有没解决的 git 冲突"
+          }
+        }
+      }
+    },
+    "这一行的双引号没有成对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a double quote on this line is not closed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这一行的双引号没有成对"
+          }
+        }
+      }
+    },
+    "这里少了一个值" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a value is missing here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里少了一个值"
+          }
+        }
+      }
+    },
+    "这里应是带双引号的名字" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a name in double quotes is expected here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里应是带双引号的名字"
+          }
+        }
+      }
+    },
+    "这里的注释没有结束" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this comment does not end"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里的注释没有结束"
           }
         }
       }

@@ -1079,6 +1079,22 @@
         }
       }
     },
+    "~/.config/carterm 里的 settings.json（设置）和 hosts.json（连接）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "settings.json (settings) and hosts.json (connections) in ~/.config/carterm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "~/.config/carterm 里的 settings.json（设置）和 hosts.json（连接）"
+          }
+        }
+      }
+    },
     "~/.ssh/config 里已有同名主机“%@”，请换一个名称。" : {
       "localizations" : {
         "en" : {
@@ -2825,6 +2841,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保存"
+          }
+        }
+      }
+    },
+    "保存为文本文件，可以放进 git" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep as text files, fit for git"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存为文本文件，可以放进 git"
           }
         }
       }
@@ -5295,6 +5327,22 @@
         }
       }
     },
+    "在这里改和直接改文件都立刻生效，文件里只写和默认不同的。换台 Mac 时把文件放到同一个位置，carTerm 会自己用上。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes here and in the files both take effect at once; the files hold only what differs from the defaults. On another Mac, put the files in the same place and carTerm uses them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这里改和直接改文件都立刻生效，文件里只写和默认不同的。换台 Mac 时把文件放到同一个位置，carTerm 会自己用上。"
+          }
+        }
+      }
+    },
     "在这里新建标签页" : {
       "localizations" : {
         "en" : {
@@ -7575,6 +7623,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文件夹会连同其中所有内容一起删除，无法撤销。"
+          }
+        }
+      }
+    },
+    "文件里可以写什么" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What the files can hold"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件里可以写什么"
           }
         }
       }
@@ -12531,6 +12595,38 @@
         }
       }
     },
+    "设置文件改了，已经生效" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The settings files changed; now in effect"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置文件改了，已经生效"
+          }
+        }
+      }
+    },
+    "设置文件：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings files:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置文件："
+          }
+        }
+      }
+    },
     "试一行：" : {
       "localizations" : {
         "en" : {
@@ -14655,6 +14751,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "（读取失败：%@）"
+          }
+        }
+      }
+    },
+    "（还有 %lld 处）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (and %lld more)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（还有 %lld 处）"
           }
         }
       }

@@ -44,6 +44,7 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Swipe left or right with two fingers on the trackpad to switch tabs.
 - Reopening carTerm brings back the windows, tabs and split panes you quit with; remote tabs reconnect on their own.
 - Dark and light themes follow the system.
+- Settings as text files, if you like (**Settings → General**): `~/.config/carterm`, fit for your dotfiles repository. Edits and `git pull` take effect at once, and your comments stay ([reference](docs/settings-file.md)).
 - The interface is in English or Chinese; pick one in **Settings → General**.
 
 ![Light theme](docs/images/en/overview-light.png)

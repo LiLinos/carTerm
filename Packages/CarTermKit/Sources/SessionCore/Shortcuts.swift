@@ -35,6 +35,31 @@ public struct KeyCombo: Codable, Hashable, Sendable {
         return s + key.uppercased()
     }
 
+    /// As the settings file has it (§16.4): `ctrl+opt+shift+cmd+left`; "" for no shortcut.
+    public var text: String {
+        [control ? "ctrl+" : "", option ? "opt+" : "", shift ? "shift+" : "", command ? "cmd+" : "", key].joined()
+    }
+
+    /// nil: not a shortcut a command can have.
+    public init?(text: String) {
+        var c = KeyCombo(""), rest = Substring(text.trimmingCharacters(in: .whitespaces).lowercased())
+        guard !rest.isEmpty else { self = .unset; return }
+        // The key itself may be "+".
+        while let plus = rest.dropFirst().firstIndex(of: "+") {
+            switch rest[..<plus] {
+            case "cmd", "command", "super": c.command = true
+            case "ctrl", "control": c.control = true
+            case "opt", "option", "alt": c.option = true
+            case "shift": c.shift = true
+            default: return nil
+            }
+            rest = rest[rest.index(after: plus)...]
+        }
+        c.key = String(rest)
+        guard c.isUsable, c.key.count == 1 || Self.glyphs[c.key] != nil || (1...12).contains(Int(c.key.dropFirst()) ?? 0) && c.isFunctionKey else { return nil }
+        self = c
+    }
+
     public var isFunctionKey: Bool { key.count > 1 && key.hasPrefix("f") && Int(key.dropFirst()) != nil }
 
     /// Fit for a shortcut: with ⌘ or ⌃ (or a function key), so it cannot swallow typing.
