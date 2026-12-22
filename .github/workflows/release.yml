@@ -39,6 +39,13 @@ jobs:
       - name: Release notes
         run: Scripts/dist/release-notes.sh "$VERSION" "$GITHUB_REPOSITORY" "$TAG" > "$RUNNER_TEMP/notes.md"
 
+      # Also before the long steps: no release without the release certificate (§9.5).
+      - name: Signing certificate
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: Scripts/dist/import-signing-cert.sh "$RUNNER_TEMP/signing.keychain-db"
+
       # Swift 6.2 (Xcode 26) is the floor (§9.1); the app is developed on Xcode 27, so the
       # newest installed Xcode wins.
       - name: Select Xcode
@@ -63,7 +70,15 @@ jobs:
         run: make test TEST_FLAGS=--no-parallel
 
       - name: Build dmg
-        run: make dist VERSION="$VERSION" BUILD_NUMBER="${{ github.run_number }}"
+        run: |
+          . Scripts/dist/release-identity
+          make dist VERSION="$VERSION" BUILD_NUMBER="${{ github.run_number }}" \
+            SIGN_ID="$CERT_SHA1" SIGN_KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          Scripts/dist/check-identity.sh build/DerivedData/Build/Products/Release/CarTerm.app
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
       - name: Publish release
         env:

@@ -1,7 +1,7 @@
 ## 安装
 
 1. 下载 `carTerm-{{VERSION}}.dmg`，打开后把 **carTerm** 拖进“应用程序”。
-2. carTerm 只有 ad-hoc 签名，没有经过 Apple 公证，第一次打开会被系统拦下：
+2. carTerm 没有经过 Apple 公证，第一次打开会被系统拦下：
    - 先双击打开一次，看到提示后点“完成”；
    - 打开“系统设置 → 隐私与安全性”，在页面下方找到 carTerm，点“仍要打开”，输入密码确认。
    - 或者在终端执行：`xattr -dr com.apple.quarantine /Applications/CarTerm.app`

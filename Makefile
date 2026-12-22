@@ -6,10 +6,12 @@ INSTALL_DIR ?= /Applications
 # Release version; defaults to project.yml's MARKETING_VERSION (CI passes the tag).
 VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 BUILD_NUMBER ?= 1
-# Code signing identity: "-" (ad-hoc) for release/dist and CI. `make install` uses this Mac's
+# Code signing identity: "-" (ad-hoc) unless given; the release workflow gives the release
+# certificate and the keychain file it is in. `make install` uses this Mac's
 # "Apple Development" certificate when there is one, so privacy permissions (Screen Recording,
 # Accessibility) survive rebuilds and updates (technical-design.md §9.5). Override: SIGN_ID=…
 SIGN_ID ?= -
+SIGN_KEYCHAIN ?=
 # `make run` / `make install` quit every running carTerm first: run inside one, they would end
 # their own terminal half way (install could remove the app without copying the new one).
 NOT_IN_CARTERM = @p=$$PPID; while [ "$${p:-1}" -gt 1 ]; do \
@@ -54,7 +56,7 @@ run: build
 
 release: project
 	$(XCB) -configuration Release MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) build
-	codesign --force --deep --sign "$(SIGN_ID)" "$(REL_APP)"
+	codesign --force --deep $(if $(SIGN_KEYCHAIN),--keychain "$(SIGN_KEYCHAIN)") --sign "$(SIGN_ID)" "$(REL_APP)"
 	codesign --verify --deep --strict "$(REL_APP)"
 	@echo "$(REL_APP)"
 

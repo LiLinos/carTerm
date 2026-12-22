@@ -35,7 +35,7 @@
 | SSH 传输 | 系统 `/usr/bin/ssh` + ControlMaster 连接复用 | 与嵌入 API 的 exec 后端天然匹配；`~/.ssh/config` 全量兼容；项目内零加密代码 |
 | SFTP | Swift 自实现 SFTP v3 客户端，经 `ssh -s … sftp` 管道通信 | 协议小；复用已认证连接 |
 | 目录跟随 | 服务器 shell 发 OSC 7，tmux 原生转发，libghostty 的 PWD 回调接收 | 全链路使用现成机制 |
-| 分发 | 非沙盒、ad-hoc 签名、GitHub Releases | 需要启动 `/usr/bin/ssh` 并读取 `~/.ssh`；作者没有付费开发者账号（§9.5） |
+| 分发 | 非沙盒、自签名证书（2026-12-22 起，原为 ad-hoc）、GitHub Releases | 需要启动 `/usr/bin/ssh` 并读取 `~/.ssh`；作者没有付费开发者账号（§9.5） |
 | 最低系统 | macOS 15，arm64 | 2026-11-24 作者定为 macOS 15 及以上（原为 14）。所用 libghostty 预编译包里已有按 macOS 15 编译的目标文件（`libcxx-verbose-abort-compat.o`，minos 15.0） |
 | 平台 | 只做 macOS，不跨平台 | 2026-12-01 评估后作者定：逻辑层（SFTP、ssh 命令行、git 解析等，约占三分之一）可以移植，但界面（AppKit）要按平台重写；Linux / Windows 上 libghostty 只有不含渲染的 `libghostty-vt`，渲染与输入法要自己写；Windows 自带的 OpenSSH 不支持 ControlMaster，§2 的 SSH 方式在那里不成立。作者结论：“没有必要跨平台” |
 | 开发方式 | 在 Mac 本地用 Claude Code 实现（§12） | 可以直接构建、跑测试、读编译错误 |
@@ -1091,10 +1091,17 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 
 ### 9.5 签名与分发
 
-Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99 美元。作者没有该账号，发布采用 ad-hoc 签名：
+Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99 美元。作者没有该账号。发布版原来用 ad-hoc 签名，2026-12-22 作者决定改用固定的自签名证书：
 
-- 构建脚本用 `codesign --force --deep --sign -` 完成 ad-hoc 签名（Apple Silicon 要求所有可执行文件至少带 ad-hoc 签名）。
-- **本机安装用固定身份签名**（2026-11-27 作者同意）：ad-hoc 签名只有内容指纹，每个版本都不同，macOS 的隐私权限（屏幕录制、辅助功能等）按签名记录，装了新版本就对不上（实测：授权给旧版本的“屏幕与系统录音”对 0.2.1 无效，系统日志 `Failed to match existing code requirement`）。`make install` 因此在钥匙串里有“Apple Development”证书时用它签名（取证书的 SHA-1，不写名字；`SIGN_ID=` 可另指定），签名要求变为“该身份签名的 dev.carterm.CarTerm”，以后重新编译、升级都保留权限。没有该证书时仍为 ad-hoc。`make release` / `make dist` 与 GitHub 上的发布构建不变（ad-hoc）：开发证书不用于对外分发，也不上传。第一次用证书签名时，钥匙串可能询问是否允许 `codesign` 使用私钥，选“始终允许”。作者本机建议用 `make install` 安装，而不是 GitHub 的 dmg，否则又回到 ad-hoc 签名。`make install` 与 `make run` 会先退出所有 carTerm，所以在 carTerm 的标签里执行时直接拒绝（沿父进程链查到 carTerm 即停）：否则它会连同自己所在的终端一起被结束，`install` 可能删掉旧版却来不及拷入新版。
+- **发布版用固定的自签名证书**：每版的签名要求都是 `identifier "dev.carterm.CarTerm" and certificate leaf = H"…"`，macOS 据此认出是同一个 app，隐私授权预计能跨版本保留（待 S5 的手动验证）。它不改变首次打开被 Gatekeeper 拦下这件事。从 ad-hoc 版换过来时，用户要重新授权一次。
+  - 密钥由作者在自己的终端运行 `Scripts/dist/make-signing-keys.sh` 生成一次：证书（`.p12`，有密码，20 年）与 Sparkle 的 EdDSA 密钥，默认放 `~/carTerm-signing`，不进仓库；公开的一半（证书指纹、EdDSA 公钥）写进 `Scripts/dist/release-identity` 并提交。证书名只写 `carTerm`，因为它随 app 公开。
+  - GitHub Secrets：`SIGNING_P12`（base64）、`SIGNING_P12_PASSWORD`、`SPARKLE_ED_KEY`（接入 Sparkle 后才用到）。
+  - 发版时 `import-signing-cert.sh` 核对指纹后把证书导入单独的钥匙串，`make dist SIGN_ID=… SIGN_KEYCHAIN=…` 用它签名，`check-identity.sh` 核对成品的签名要求，不一致则发版失败；没有配置密钥时在跑测试之前就失败，不会退回 ad-hoc。
+  - 证书丢失：换新证书仍能更新（更新包由 EdDSA 密钥验证），用户要重新授权一次。EdDSA 密钥丢失：可凭未变的证书换新密钥；两把同时丢失，已安装的版本就再也收不到更新。证书泄露：别人能做出 macOS 认作 carTerm 的 app，且自签名证书无法吊销，只能尽快换新。
+- 本机的 `make release` / `make dist` 不带参数时仍是 ad-hoc：
+
+  构建脚本用 `codesign --force --deep --sign -` 完成 ad-hoc 签名（Apple Silicon 要求所有可执行文件至少带 ad-hoc 签名）。
+- **本机安装用固定身份签名**（2026-11-27 作者同意）：ad-hoc 签名只有内容指纹，每个版本都不同，macOS 的隐私权限（屏幕录制、辅助功能等）按签名记录，装了新版本就对不上（实测：授权给旧版本的“屏幕与系统录音”对 0.2.1 无效，系统日志 `Failed to match existing code requirement`）。`make install` 因此在钥匙串里有“Apple Development”证书时用它签名（取证书的 SHA-1，不写名字；`SIGN_ID=` 可另指定），签名要求变为“该身份签名的 dev.carterm.CarTerm”，以后重新编译、升级都保留权限。没有该证书时仍为 ad-hoc。`make release` / `make dist` 与 GitHub 上的发布构建不用它：开发证书不用于对外分发，也不上传。第一次用证书签名时，钥匙串可能询问是否允许 `codesign` 使用私钥，选“始终允许”。作者本机建议用 `make install` 安装，而不是 GitHub 的 dmg，否则签名身份会变，要重新授权。`make install` 与 `make run` 会先退出所有 carTerm，所以在 carTerm 的标签里执行时直接拒绝（沿父进程链查到 carTerm 即停）：否则它会连同自己所在的终端一起被结束，`install` 可能删掉旧版却来不及拷入新版。
 - **去掉符号表**（2026-12-02 作者同意）：Release 构建去掉可执行文件里的本地符号（`DEPLOYMENT_POSTPROCESSING` + `STRIP_INSTALLED_PRODUCT`，`STRIP_STYLE = non-global`，在签名之前完成）。实测可执行文件 15.5 MB → 12.1 MB，整个 app 18 MB → 14 MB，签名校验通过，去掉符号后的程序照常启动（以 `--mcp` 模式应答初始化请求）；dmg 是压缩的，下载只小约 0.3 MB。代价是崩溃报告里没有函数名——本项目不收集崩溃报告；需要时用同一 tag 重新构建 Debug 版排查。
 - 自己从源码构建的 app 不带隔离属性，直接运行。
 - 从 GitHub Releases 下载的 app 会被 Gatekeeper 拦截。README 给出两种放行方式：在"系统设置 → 隐私与安全性"里点"仍要打开"，或执行 `xattr -dr com.apple.quarantine /Applications/CarTerm.app`。
@@ -1840,7 +1847,7 @@ Git 视图的内容：
 | SSH 层路线 | 系统 OpenSSH + ControlMaster |
 | 服务器 | Debian 12，`tmux 3.3a` |
 | 最低系统 | ~~macOS 14~~ → macOS 15（2026-11-24 作者定：发布的 dmg 面向 macOS 15 及以上） |
-| 开发者账号 | 没有付费账号，采用 ad-hoc 签名 |
+| 开发者账号 | 没有付费账号，采用 ad-hoc 签名；2026-12-22 起发布版改用自签名证书（§9.5） |
 | 协作方式 | Mac 本地 Claude Code 实现，作者验收 |
 | M0 | 三个实验全部通过，作者确认（2026-11-23） |
 | 服务器 tmux | ~~继续使用系统 tmux 3.3a；S3 编译的 3.8 已删除~~。2026-11-27 作者决定把日用的 tmux 升级到 3.8：§15.12 编译的那份由作者 `sudo install` 到 `/usr/local/bin/tmux`（非交互的 ssh 命令 PATH 里没有 `~/.local/bin`，carTerm 接入 tmux 走的正是这条路，所以要放在 `/usr/local/bin`），并重启了 tmux 服务器。系统的 `/usr/bin/tmux`（3.3a）还在；换回去：`sudo rm /usr/local/bin/tmux` 后 `tmux kill-server`。**[实测]** 之后不指定路径的 `-selfTest tmux` 用的是 3.8，全套通过 |
