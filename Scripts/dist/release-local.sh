@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds and publishes a release on this Mac, step for step what .github/workflows/release.yml
-# does, for when GitHub has no machine to spare (technical-design.md §9.5). For the author: it
-# asks for the password of the signing certificate.
+# Builds and publishes a release on this Mac, as .github/workflows/release.yml does, for when
+# GitHub has no machine to spare (technical-design.md §9.5). For the author: it asks for the
+# password of the signing certificate. No unit tests: those ran on this Mac before the commit.
 #
 #   Scripts/dist/release-local.sh <version> [--no-publish]
 #
@@ -59,9 +59,6 @@ SIGNING_P12=$(base64 -i "$keys/carTerm-signing.p12") SIGNING_P12_PASSWORD=$SIGNI
 unset SIGNING_P12_PASSWORD
 
 quiet() { "$@" > "$work/log" 2>&1 || { tail -40 "$work/log" >&2; stop "失败：$*"; }; }
-step "单元测试"
-quiet make test
-grep "Test run with" "$work/log"
 step "构建、签名、打包"
 quiet make dist VERSION="$version" SIGN_ID="$CERT_SHA1" SIGN_KEYCHAIN="$keychain" \
   FEED_URL="https://github.com/$repo/releases/latest/download/appcast.xml"

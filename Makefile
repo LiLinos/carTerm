@@ -49,7 +49,7 @@ l10n-check:
 	Scripts/dev/l10n.py check
 
 test:
-	cd Packages/CarTermKit && xcrun swift test $(TEST_FLAGS)
+	cd Packages/CarTermKit && ../../Scripts/dev/no-tty.pl xcrun swift test $(TEST_FLAGS)
 
 run: build
 	$(NOT_IN_CARTERM)

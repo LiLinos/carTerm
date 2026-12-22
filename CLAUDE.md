@@ -44,7 +44,7 @@ M0–M4、M6 已完成并验收；M5 第二档功能已交付。宿主自管 IO�
 - `make test`：`Packages/CarTermKit` 的全部单元测试（`xcrun swift test`；不要用 PATH 里可能存在的 swiftly `swift`）。
 - `make release` / `make install`：ad-hoc 签名的 Release 构建 / 安装到 `/Applications`（`INSTALL_DIR=` 可改；install 在钥匙串有 Apple Development 证书时用它签名，权限可跨版本保留；须在 carTerm 之外的终端执行，技术方案 §9.5）。
 - `make dist`：打包 `build/dist/carTerm-<版本>.dmg` 与 `.sha256`（`VERSION=` 覆盖版本号）。GitHub 上的发布版用固定的自签名证书签名，密钥由作者用 `Scripts/dist/make-signing-keys.sh` 生成并保管（技术方案 §9.5）；不读取、不索要这些密钥。发版流程同时生成增量更新包与更新清单（§9.9）；本机构建没有更新功能。推送 `v*` tag 时 `.github/workflows/release.yml` 在 GitHub 上做同样的事并发布 Release；推送由作者操作。发版前先在 `CHANGELOG.md` 写该版本的更新说明（面向使用者），Release 页面的说明取自这里，缺了发版流程会失败（技术方案 §9.6）。
-- `Scripts/dist/release-local.sh <版本>`：在本机构建并发布已推送的标签，步骤与 GitHub 的发版流程相同；要输入签名证书的密码，由作者运行（技术方案 §9.5）。
+- `Scripts/dist/release-local.sh <版本>`：在本机构建并发布已推送的标签，步骤与 GitHub 的发版流程相同，但不跑单元测试；要输入签名证书的密码，由作者运行（技术方案 §9.5）。
 - `make l10n` / `make l10n-check`：从代码同步字符串目录 / 检查是否有不经 `L` 的中文和缺英文的键（技术方案 §9.8）。
 - `Scripts/dev/selftest.sh <名称> [启动参数…]`：在演示模式下后台运行开发版的 `-selfTest <名称>`（窗口浮在上层、不激活 app、用独立的设置），按测试的要求截真实屏幕（只在测试窗口确实在最前时截，否则会截到作者自己的屏幕），打印测试日志与布局约束冲突条数，结束后恢复被改动的默认项。先 `make build`。
 - `make logs`：实时查看 app 日志（subsystem `dev.carterm.CarTerm`）。zsh 里 `log` 可能被同名函数遮蔽，命令行请用 `/usr/bin/log`。
