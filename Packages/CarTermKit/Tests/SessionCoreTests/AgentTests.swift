@@ -129,6 +129,18 @@ import Testing
         let bad = try await Self.send(path, AgentWire.request(token: "wrong", tool: "t", args: [:]).line)
         let badJSON = try #require(JSONValue.parse(bad))
         #expect(AgentWire.Reply(badJSON)?.ok == false)
+        // Clients that leave at once do not end it.
+        for _ in 0..<50 {
+            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+            var a = try AgentSocket.address(path)
+            _ = withUnsafePointer(to: &a) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            }
+            close(fd)
+        }
+        let again = try await Self.send(path, AgentWire.request(token: "secret", tool: "t", args: ["n": 8]).line)
+        let againJSON = try #require(JSONValue.parse(again))
+        #expect(AgentWire.Reply(againJSON) == .init(ok: true, text: "t:8"))
     }
 }
 

@@ -143,6 +143,9 @@ public final class AgentSocketServer: @unchecked Sendable {
     }
 
     public func start() throws {
+        // A client that is gone before it is accepted: SO_NOSIGPIPE cannot be set on that
+        // connection any more, and answering it would end carTerm.
+        signal(SIGPIPE, SIG_IGN)
         unlink(path)
         let s = socket(AF_UNIX, SOCK_STREAM, 0)
         guard s >= 0 else { throw AgentSocket.Failure.io("socket() failed") }
