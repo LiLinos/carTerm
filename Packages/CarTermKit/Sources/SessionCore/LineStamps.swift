@@ -22,11 +22,61 @@ public final class LineStamps {
 
     public init() {}
 
+    // MARK: Over to the next run (technical-design.md §20)
+
+    /// The times of the primary screen's rows, counted from its end: the next run shows the
+    /// same rows, and may have kept fewer.
+    public struct Saved: Codable, Equatable, Sendable {
+        var base: Int
+        var total: Int
+        /// Rows one after the other with the same second: [first, how many, seconds since 1970].
+        var runs: [[Int]]
+    }
+
+    public var saved: Saved {
+        var runs: [[Int]] = []
+        for (row, time) in times.sorted(by: { $0.key < $1.key }) {
+            let t = Int(time.timeIntervalSince1970)
+            if let l = runs.last, l[2] == t, l[0] + l[1] == row { runs[runs.count - 1][1] += 1 } else { runs.append([row, 1, t]) }
+        }
+        return Saved(base: lineBase, total: lastTotal, runs: runs)
+    }
+
+    /// What the terminal shows when it is first read was there before: nil, and nobody knows
+    /// since when.
+    public func carry(_ s: Saved?) { carried = s ?? Saved(base: 0, total: 0, runs: []); patience = 20 }
+    private var carried: Saved?
+    /// Reads to wait through until the terminal says how many rows it has.
+    private var patience = 0
+    /// Not to be read yet: it has said nothing.
+    public func waitsForRows() -> Bool {
+        guard carried != nil, patience > 0 else { return false }
+        patience -= 1
+        return true
+    }
+    /// Rows above this one have no other time than the one carried over.
+    private var oldBelow = 0
+
+    /// False: not all the rows are there yet.
+    private func anchor(total: Int) -> Bool {
+        guard let c = carried else { return true }
+        if total < c.total, patience > 0 { patience -= 1; return false }
+        carried = nil
+        oldBelow = total
+        lineBase = max(0, c.base + c.total - total)
+        for r in c.runs where r.count == 3 {
+            for row in r[0]..<(r[0] + r[1]) where row + total - c.total >= 0 { times[row + total - c.total] = Date(timeIntervalSince1970: Double(r[2])) }
+        }
+        return true
+    }
+
     /// The visible rows of the primary screen; the first is absolute row `offset` of `total`.
     public func updatePrimary(rows: [String], offset: Int, total: Int, now: Date) {
+        guard anchor(total: total) else { return }
         if total < lastTotal - rows.count {
             // History cleared (e.g. clear with scrollback).
             texts.removeAll(); times.removeAll()
+            oldBelow = 0
         } else if total == lastTotal, total > rows.count {
             // At the history limit the content moves up without the total growing.
             let old = (0..<rows.count).map { texts[offset + $0] ?? "" }
@@ -37,7 +87,9 @@ public final class LineStamps {
         for (i, text) in rows.enumerated() {
             let r = offset + i
             guard texts[r] != text else { continue }
+            let isOld = texts[r] == nil && r < oldBelow
             texts[r] = text
+            if isOld { continue }
             // A row that became blank (clear, erased line) no longer has a write time.
             if text.isEmpty { times[r] = nil; continue }
             times[r] = now
@@ -118,6 +170,7 @@ public final class LineStamps {
         for (r, v) in times where r - k >= 0 { d2[r - k] = v }
         texts = t2; times = d2
         lineBase += k
+        oldBelow = max(0, oldBelow - k)
     }
 
     /// Bounded memory: keep the newest 200 000 rows.

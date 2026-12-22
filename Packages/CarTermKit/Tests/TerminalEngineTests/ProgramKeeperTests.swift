@@ -89,25 +89,6 @@ import Testing
         // Told to end, and holding nothing.
         #expect(await until { served.ended == 1 })
         #expect(!FileManager.default.fileExists(atPath: path))
-        stop.takeBack()
-    }
-
-    /// carTerm does not go after all: reading goes on where it stopped.
-    @Test func readsOn() async throws {
-        let stop = HostPTY.Stop(), read = Read()
-        let pty = try #require(spawn(Self.counting))
-        pty.start(stop: stop, output: read.add, exit: { c, _ in read.over(c) })
-        for n in [10, 60] {
-            #expect(await until { read.text.contains("n\(n).") })
-            stop.ask()
-            #expect(await until { pty.atRest != nil })
-            let there = read.text
-            try await Task.sleep(for: .milliseconds(60))
-            #expect(read.text == there)
-            stop.takeBack()
-        }
-        #expect(await until(8) { read.exit != nil })
-        #expect(read.text.split(separator: "\r\n").count == 400)
     }
 
     /// What a program printed before it ended is still there; and the reader of a program that
@@ -155,8 +136,6 @@ import Testing
         stop.ask()
         #expect(await until { pty.atRest != nil })
         #expect(pty.atRest == Data("\u{1B}[38;5".utf8))
-        stop.takeBack()
-        #expect(await until { read.text.hasSuffix(";1mb") })
         pty.terminate()
     }
 
@@ -219,6 +198,11 @@ import Testing
         #expect(Self.output("drawing\nmore", cut: true) { $0.full = true } == "^[=0;1u^[0m^[?1049h^[2J^[H")
         // It ended since: from there on.
         #expect(Self.output("drawing\nmore^[?1049l$ ls\r\na b", cut: true) { $0.modes.set(2004, true) } == "$ ls\r\na b^[=0;1u^[?2004h")
+        // Without its picture: the state alone.
+        var state = TerminalOutput.State()
+        state.full = true
+        state.modes.set(1006, true)
+        #expect(String(decoding: TerminalOutput(state).sequences, as: UTF8.self) == "\u{1B}[=0;1u\u{1B}[0m\u{1B}[?1049h\u{1B}[2J\u{1B}[H\u{1B}[?1006h")
         // Another one came and went after the text began.
         #expect(Self.output("ne\n$ less^[?1049hx^[?1049l$ ", cut: true) == "$ less^[?1049hx^[?1049l$ ^[=0;1u")
     }

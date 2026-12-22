@@ -88,17 +88,32 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
             if !s.pen.isEmpty { add("\u{1B}[\(s.pen)m") }
             if same { add("\u{1B}[\(s.row);\(s.column)H") }
         }
-        if let full {
+        guard let full else {
+            add(modes.sequences)
+            if same, let region { add("\u{1B}[\(region)r") }
             finish(main)
-            // Remembers the cursor and the colours of the main screen for when the program leaves.
-            add("\u{1B}[?1049h\u{1B}[0m\u{1B}[2J\u{1B}[H")
-            if same { out.append(full.text) }
+            return out
         }
+        finish(main)
+        // Remembers the cursor and the colours of the main screen for when the program leaves.
+        add("\u{1B}[?1049h\u{1B}[0m\u{1B}[2J\u{1B}[H")
+        if same { out.append(full.text) }
         add(modes.sequences)
         if same, let region { add("\u{1B}[\(region)r") }
-        finish(full ?? main)
+        finish(full)
         return out
     }
+
+    #if DEBUG
+    /// Back to the full-screen program that was left to look at the main screen.
+    var fullAgain: Data {
+        guard full != nil else { return Data() }
+        var s = self
+        s.main = Side()
+        let all = s.sequences(columns: columns, rows: rows)
+        return all.firstRange(of: Data("\u{1B}[?1049h".utf8)).map { all[$0.lowerBound...] } ?? Data()
+    }
+    #endif
 
     /// Without the blank rows below the last text: the cursor then stands after that.
     static func withoutBlankEnd(_ text: Data) -> Data {
@@ -238,9 +253,3 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
         return 0
     }
 }
-
-#if DEBUG
-extension TerminalScreen {
-    public var modesForTests: String { "on \(modes.on) off \(modes.off) ansi \(modes.ansi) keys \(main.keys) shape \(main.shape) pen \(main.pen) region \(region ?? "-")" }
-}
-#endif

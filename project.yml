@@ -41,6 +41,21 @@ settings:
       STRIP_STYLE: non-global
 
 targets:
+  # Holds the terminals while carTerm is away (technical-design.md §20.2).
+  carterm-keeper:
+    type: tool
+    platform: macOS
+    sources:
+      - Keeper
+    dependencies:
+      - package: CarTermKit
+        product: CarTermPTY
+    settings:
+      base:
+        PRODUCT_NAME: carterm-keeper
+        PRODUCT_BUNDLE_IDENTIFIER: dev.carterm.keeper
+        CREATE_INFOPLIST_SECTION_IN_BINARY: NO
+        SKIP_INSTALL: YES
   CarTerm:
     type: application
     platform: macOS
@@ -82,6 +97,13 @@ targets:
         product: SFTPKit
       - package: CarTermKit
         product: Updates
+      # Contents/Helpers: signed with the app (codesign --deep), found by its path.
+      - target: carterm-keeper
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     info:
       path: App/Generated/Info.plist
       properties:

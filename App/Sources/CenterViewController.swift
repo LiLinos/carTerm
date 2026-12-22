@@ -334,7 +334,7 @@ final class CenterViewController: NSViewController {
     // MARK: Restore (§13 恢复窗口和标签)
 
     /// The tab groups, their splits and the focus, for the next launch.
-    func savedState(frame: String?) -> SavedWindow? {
+    func savedState(frame: String?, of tab: (SessionViewController) -> SavedTab? = { $0.savedTab }) -> SavedWindow? {
         let gs = groups
         let saved = gs.map { g -> SavedGroup in
             var active = 0, tabs: [SavedTab] = []
@@ -345,7 +345,7 @@ final class CenterViewController: NSViewController {
             for s in g.sessions {
                 let session = s.tmuxWindow.map { ObjectIdentifier($0.controller) }
                 if s.id == g.activeID { selectedSession = session }
-                guard let t = s.savedTab else { continue }
+                guard let t = tab(s) else { continue }
                 if s.id == g.activeID { active = tabs.count }
                 if let session { entry[session] = tabs.count }
                 tabs.append(t)
@@ -390,6 +390,17 @@ final class CenterViewController: NSViewController {
     }
 
     private func session(for t: SavedTab) -> SessionViewController? {
+        // Its program went on (technical-design.md §20).
+        if let p = t.program, let h = KeptPrograms.shared.take(p) {
+            let x = t.host.flatMap { AppContext.shared.target(for: $0) }
+            guard x != nil || t.host == nil else { KeptPrograms.shared.end(h); return nil }
+            // Reconnecting does what it did before: the host's own command has no say of its own.
+            let usual = t.host.flatMap { AppContext.shared.settings.hostSettings(for: $0).launchCommand }
+            let s = SessionViewController(target: x, remoteCommand: p.command == usual ? nil : p.command, title: p.fixedTitle, editing: t.editing,
+                                          readOnly: p.readOnly ?? false, startDirectory: x == nil && t.editing == nil ? t.directory : nil, kept: (t, h))
+            wire(s)
+            return s
+        }
         var target: SSHTarget?
         if let h = t.host {
             guard let x = AppContext.shared.target(for: h) else { return nil }
@@ -893,6 +904,7 @@ final class CenterViewController: NSViewController {
     // MARK: Display
 
     func refresh() {
+        KeptPrograms.shared.changed()
         emptyPage.isHidden = !sessions.isEmpty
         // The keyboard went to an area behind the enlarged one: all of them again.
         if let e = tree.enlarged, e !== focusedGroup {

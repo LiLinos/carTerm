@@ -158,6 +158,8 @@ struct TerminalOutput: Equatable, Sendable {
     var isCut = false
 
     init(columns: Int, rows: Int) { self.columns = columns; self.rows = rows }
+    /// Nothing but the state.
+    init(_ state: State) { self.init(columns: 0, rows: 0); self.state = state; isCut = true }
 
     /// What to show in a new terminal before the program goes on. The rows of a full-screen
     /// program are left to it: it is made to draw again.

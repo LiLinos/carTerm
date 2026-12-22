@@ -32,6 +32,10 @@ public struct SavedWindow: Codable, Equatable, Sendable {
     public var focused: Int
     /// The window's panels; nil in files saved before this was kept.
     public var panels: SavedPanels?
+    /// The window filled a screen of its own.
+    public var fullScreen: Bool?
+    /// The dock's local shell, for the next run only (§20).
+    public var dock: SavedProgram?
 
     public init(frame: String?, groups: [SavedGroup], layout: PaneLayout, focused: Int, panels: SavedPanels? = nil) {
         self.frame = frame; self.groups = groups; self.layout = layout; self.focused = focused; self.panels = panels
@@ -44,13 +48,13 @@ public struct SavedWindow: Codable, Equatable, Sendable {
         var map: [Int: Int] = [:]
         for (new, old) in keep.enumerated() { map[old] = new }
         let l = layout.renumbered(map) ?? .group(0)
-        guard l.isValid(groupCount: keep.count) else {
-            // Something off: one group per former group, side by side.
-            return SavedWindow(frame: frame, groups: keep.map { groups[$0] },
-                               layout: keep.count == 1 ? .group(0) : .split(vertical: true, children: keep.indices.map { .group($0) }, ratios: []),
-                               focused: map[focused] ?? 0, panels: panels)
-        }
-        return SavedWindow(frame: frame, groups: keep.map { groups[$0] }, layout: l, focused: map[focused] ?? 0, panels: panels)
+        var w = self
+        w.groups = keep.map { groups[$0] }
+        // Something off: one group per former group, side by side.
+        w.layout = l.isValid(groupCount: keep.count) ? l
+            : keep.count == 1 ? .group(0) : .split(vertical: true, children: keep.indices.map { .group($0) }, ratios: [])
+        w.focused = map[focused] ?? 0
+        return w
     }
 }
 
@@ -70,6 +74,8 @@ public struct SavedTab: Codable, Equatable, Sendable {
     /// A tmux session attached through integration (§15.11): reopened by attaching again; the
     /// session's windows become tabs from here.
     public var tmux: String?
+    /// The program in it, for the next run only (§20).
+    public var program: SavedProgram?
     public init(host: String?, directory: String? = nil, editing: String? = nil, tmux: String? = nil) {
         self.host = host; self.directory = directory; self.editing = editing; self.tmux = tmux
     }

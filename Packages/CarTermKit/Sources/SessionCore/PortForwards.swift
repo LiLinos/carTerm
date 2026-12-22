@@ -79,6 +79,15 @@ public final class PortForwards {
         }
     }
 
+    /// Those that run now, for the next run of carTerm (§20); in it, those the master still has.
+    public var running: [PortForward] {
+        get { states.filter { $0.value == .running }.map(\.key).sorted { ($0.listenPort, $0.host) < ($1.listenPort, $1.host) } }
+        set {
+            for f in newValue { states[f] = .running; wanted.insert(f) }
+            notify()
+        }
+    }
+
     // MARK: List
 
     /// Adds `f` to the saved list (no duplicates) and optionally starts it.

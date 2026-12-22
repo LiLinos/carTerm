@@ -8,7 +8,7 @@ import TerminalEngine
 /// reconnect bar after the ssh exits (technical-design.md §3.4 断线).
 @MainActor
 final class SessionViewController: NSViewController {
-    let id = UUID()
+    let id: UUID
     /// nil = this Mac's login shell.
     let target: SSHTarget?
     var isLocal: Bool { target == nil }
@@ -243,7 +243,10 @@ final class SessionViewController: NSViewController {
     var isTmux: Bool { tmuxWindow != nil || tmuxPaneOf != nil }
     /// Watches this tab's own terminal for `tmux -CC`; the session it then becomes the gateway of.
     private var tmuxGateway: TmuxGateway?
-    var tmuxSession: TmuxSessionController?
+    var tmuxSession: TmuxSessionController? {
+        // Back at a shell.
+        didSet { if tmuxSession == nil, oldValue != nil { surface?.keepAgain() } }
+    }
     var onTmuxSession: ((TmuxSessionController) -> Void)?
     /// Why tmux refused to attach, for the bar shown when its command exits.
     var tmuxFailure: String?
@@ -257,7 +260,10 @@ final class SessionViewController: NSViewController {
     init(target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil, editing: String? = nil,
          readOnly: Bool = false, startDirectory: String? = nil,
          tmux: (controller: TmuxSessionController, window: Int)? = nil,
-         tmuxPane: (controller: TmuxSessionController, pane: Int)? = nil) {
+         tmuxPane: (controller: TmuxSessionController, pane: Int)? = nil,
+         kept: (tab: SavedTab, held: ProgramKeeper.Held)? = nil) {
+        self.id = kept?.tab.program?.id ?? UUID()
+        self.kept = kept
         self.tmuxWindow = tmux
         self.tmuxPaneOf = tmuxPane
         self.target = target
@@ -269,7 +275,7 @@ final class SessionViewController: NSViewController {
         self.editingReadOnly = readOnly
         self.startDirectory = startDirectory
         super.init(nibName: nil, bundle: nil)
-        if let editing { pwd = RemotePath.parent(editing) } else if let startDirectory { pwd = startDirectory }
+        if let editing { pwd = RemotePath.parent(editing) } else { pwd = startDirectory ?? kept?.tab.directory }
     }
 
     /// What to reopen next launch (§13 恢复窗口和标签): the host and directory, or the file of
@@ -279,6 +285,48 @@ final class SessionViewController: NSViewController {
         if editingReadOnly { return nil }
         if let f = editingFile { return SavedTab(host: target?.value, editing: f) }
         return SavedTab(host: target?.value, directory: currentDirectory)
+    }
+
+    // MARK: Over to the next run (technical-design.md §20)
+
+    /// The program an earlier run left for this tab, until its terminal is there.
+    private var kept: (tab: SavedTab, held: ProgramKeeper.Held)?
+
+    /// This tab with its program, for the run after this one. A tmux session's tabs come back
+    /// by attaching again, as after a normal quit.
+    func savedRun(times: Bool) -> SavedTab? {
+        guard !isTmux, tmuxSession == nil, surface != nil, ended == nil else { return savedTab }
+        var t = SavedTab(host: target?.value, directory: currentDirectory, editing: editingFile)
+        t.program = SavedProgram(id: id, title: terminalTitle, fixedTitle: fixedTitle, readOnly: editingReadOnly ? true : nil,
+                                 command: launchCommand, exitStatusFile: exitStatusFile, times: times ? stamps.saved : nil)
+        return t
+    }
+
+    /// A file is on its way through this tab's terminal (§6.6).
+    var isTransferring: Bool { surface?.port.isTakenOver == true || tmuxPanes.values.contains(where: \.isTransferring) }
+
+    func handOver() async {
+        guard !isTmux, tmuxSession == nil, ended == nil, let s = surface else { return }
+        // Its rows as they are now, for their times.
+        lastHiddenStamp = .now - .seconds(2)
+        refreshGutter()
+        if !(await s.handOver(reports: statusBoard.all)) { appLog.info("tab \(self.id.uuidString, privacy: .public): handed over without its picture") }
+    }
+
+    /// Its program goes on here, in a terminal that shows what the last one showed.
+    private func adoptTerminal(_ tab: SavedTab, _ held: ProgramKeeper.Held) {
+        guard let p = tab.program, let (s, isExact) = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing) else {
+            KeptPrograms.shared.end(held)
+            showBar(message: L("无法创建终端"))
+            return
+        }
+        launchCommand = claimTmux(p.command) ?? p.command
+        exitStatusFile = p.exitStatusFile
+        terminalTitle = p.title
+        stamps.carry(isExact ? p.times : nil)
+        attach(s)
+        connection?.send(.terminalStarted)
+        onChange?()
     }
 
     /// The directory now: a local tab's foreground process (exact, even in the background),
@@ -432,7 +480,12 @@ final class SessionViewController: NSViewController {
         _ = view
         if tmuxWindow != nil { startTmuxWindow(); return }
         if tmuxPaneOf != nil { startTmuxPane(); return }
-        guard let target else { startTerminal(); return }
+        let kept = kept
+        self.kept = nil
+        guard let target else {
+            if let kept { adoptTerminal(kept.tab, kept.held) } else { startTerminal() }
+            return
+        }
         let registry = AppContext.shared.registry!
         registry.tabOpened(target)
         let conn = registry.connection(for: target)
@@ -444,6 +497,14 @@ final class SessionViewController: NSViewController {
             self?.connectionState = s
             if s == .ready, let me = self, me.surface != nil, me.ended == nil { me.nowConnected() }
             self?.onChange?()
+        }
+        if let kept {
+            // Connected as before: no address to choose, no container to look at.
+            _ = newStart()
+            summary = target.isContainer ? AppContext.shared.container(named: target.value)?.summary ?? L("容器") : nil
+            if !target.isContainer { showSummary(of: target) }
+            adoptTerminal(kept.tab, kept.held)
+            return
         }
         if target.isContainer {
             // Container (§5.11): the image in the status bar; note whether carTerm starts it.
@@ -460,12 +521,16 @@ final class SessionViewController: NSViewController {
         chooseRoute { [weak self, target] in
             guard let self, self.isCurrent(n) else { return }
             // After the route: the status bar shows the address actually used (§5.12).
-            Task { [weak self, target] in
-                let s = await registry.effectiveConfig(for: target)?.summary
-                self?.summary = s
-                self?.onChange?()
-            }
+            self.showSummary(of: target)
             self.startTerminal()
+        }
+    }
+
+    private func showSummary(of target: SSHTarget) {
+        Task { [weak self] in
+            let s = await AppContext.shared.registry.effectiveConfig(for: target)?.summary
+            self?.summary = s
+            self?.onChange?()
         }
     }
 
@@ -516,11 +581,7 @@ final class SessionViewController: NSViewController {
                 if self.holdsKeyboard { self.wantKeyboard() }
                 self.tearDownSurface()
                 self.startTerminal()
-                Task { [weak self, target] in
-                    let s = await AppContext.shared.registry.effectiveConfig(for: target)?.summary
-                    self?.summary = s
-                    self?.onChange?()
-                }
+                self.showSummary(of: target)
             }
         }
     }
@@ -542,7 +603,7 @@ final class SessionViewController: NSViewController {
         let launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
                                     settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker)
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
-        guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment) else {
+        guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment, id: id) else {
             showBar(message: L("无法创建终端"))
             return
         }
@@ -560,7 +621,7 @@ final class SessionViewController: NSViewController {
         tmuxFailure = nil
         guard let s = TerminalEngine.shared.makeSurface(command: launchCommand ?? DemoMode.localShellCommand,
                                                         environment: AgentService.shared.environment(tab: id.uuidString.lowercased()),
-                                                        workingDirectory: startDirectory ?? DemoMode.home) else {
+                                                        workingDirectory: startDirectory ?? DemoMode.home, id: id) else {
             showBar(message: L("无法创建终端"))
             return
         }
@@ -1342,6 +1403,8 @@ final class SessionViewController: NSViewController {
             lastOutput = Date()
             refreshGutter()
         case .scrollbar(let total, let offset, let length):
+            // Of the empty terminal, before it shows what the last one did (§20).
+            if surface?.isReplaying == true { return }
             scroll = (total, offset, length)
             refreshGutter()
         }
@@ -1383,6 +1446,8 @@ final class SessionViewController: NSViewController {
 
     private func tmuxStarted(_ link: TmuxLink) {
         appLog.info("tmux control mode in \(self.displayName, privacy: .public)")
+        // Its programs are the tmux server's: attached again by the next run, not left (§20.1).
+        surface?.endsWithApp()
         if let c = tmuxSession { c.reattach(link); return }
         let c = TmuxSessionController(gateway: self, link: link)
         tmuxSession = c
@@ -1663,7 +1728,7 @@ final class SessionViewController: NSViewController {
 
     /// Reads the visible rows and updates the times (after output, on scroll).
     private func refreshGutter() {
-        guard gutterOn, let s = surface else { return }
+        guard gutterOn, let s = surface, !s.isReplaying else { return }
         // A tab in the background is read once a second, not ten times: its lines still get
         // the time they were printed at (not the time the tab is next looked at, which is
         // what a build left running in another tab used to show), for a tenth of the work.
@@ -1697,6 +1762,7 @@ final class SessionViewController: NSViewController {
             stamps.updateAlternate(rows: rows, now: now)
             marks = stamps.alternateMarks
         } else {
+            if scroll == nil, stamps.waitsForRows() { return }
             let total = max(scroll?.total ?? m.rows, m.rows)
             let offset = scroll.map { min($0.offset, max(0, total - m.rows)) } ?? 0
             stamps.updatePrimary(rows: rows, offset: offset, total: total, now: now)
@@ -1705,6 +1771,22 @@ final class SessionViewController: NSViewController {
         // The terminal view sits 2 pt below the top; libghostty pads 2 pt more.
         gutter.set(marks: marks, cellHeight: m.cellHeight, top: 2 + m.top)
     }
+
+    #if DEBUG
+    /// The times beside the visible rows, and how many rows share each.
+    var gutterForTests: String {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+        var out: [(String, Int, Int?)] = []
+        let rows = surface?.rowMetrics.rows ?? 0
+        let marks = surface?.isAlternateScreen == true ? stamps.alternateMarks
+            : stamps.primaryMarks(offset: scroll.map { min($0.offset, max(0, max($0.total, rows) - rows)) } ?? 0, count: rows)
+        for m in marks {
+            let t = m.time.map(f.string(from:)) ?? "-"
+            if out.last?.0 == t { out[out.count - 1].1 += 1 } else { out.append((t, 1, m.number)) }
+        }
+        return out.map { "\($0.0) ×\($0.1)\($0.2.map { " from \($0)" } ?? "")" }.joined(separator: ", ")
+    }
+    #endif
 
     /// Background tabs get a badge until they are shown.
     private func markAttention() {

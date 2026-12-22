@@ -81,12 +81,29 @@ public final class ProgramKeeper: @unchecked Sendable {
         end.resume()
     }
 
-    private static func connect(_ path: String) -> Int32 {
-        let s = carterm_keep_connect(path)
-        guard s >= 0 else { return -1 }
-        var m = carterm_keep_message(), fds: [Int32] = [-1, -1], n: Int32 = 0
-        guard carterm_keep_receive(s, &m, &fds, &n) == 1, m.what == CChar(UInt8(ascii: "H")) else { close(s); return -1 }
-        return s
+    /// The socket; `patience`: how long to go on asking a keeper that serves another carTerm.
+    private static func connect(_ path: String, patience: Double = 0) -> Int32 {
+        let start = ContinuousClock.now
+        while true {
+            let s = carterm_keep_connect(path)
+            guard s >= 0 else {
+                engineLog.error("keeper at \(path, privacy: .public): \(String(cString: strerror(errno)), privacy: .public)")
+                return -1
+            }
+            var m = carterm_keep_message(), fds: [Int32] = [-1, -1], n: Int32 = 0
+            let got = carterm_keep_receive(s, &m, &fds, &n)
+            let waited = (ContinuousClock.now - start) / .seconds(1)
+            if got == 1, m.what == CChar(UInt8(ascii: "H")) {
+                if waited > 0.01 { engineLog.info("keeper free after \(waited) s") }
+                return s
+            }
+            close(s)
+            guard got == 1, m.what == CChar(UInt8(ascii: "B")), waited < patience else {
+                engineLog.error("keeper at \(path, privacy: .public): \(got == 1 ? "serves another" : "no answer", privacy: .public)")
+                return -1
+            }
+            usleep(10_000)
+        }
     }
 
     private static func message(_ what: Character, _ id: UUID? = nil) -> carterm_keep_message {
@@ -111,8 +128,11 @@ public final class ProgramKeeper: @unchecked Sendable {
         }
     }
 
+    /// One that an earlier run left.
+    public func keep(_ h: Held) { keep(h.id, master: h.master, memory: h.memory) }
+
     /// The terminal is closed, or its program has ended.
-    func drop(_ id: UUID) {
+    public func drop(_ id: UUID) {
         queue.async { [self] in
             guard socket >= 0 else { return }
             var m = Self.message("D", id)
@@ -126,7 +146,7 @@ public final class ProgramKeeper: @unchecked Sendable {
     /// Everything asked for so far has reached the keeper.
     public func flush() { queue.sync {} }
 
-    /// carTerm ends and its programs with it.
+    /// carTerm ends, and its programs with it.
     public func end() {
         queue.sync { [self] in
             ended = true
@@ -142,9 +162,10 @@ public final class ProgramKeeper: @unchecked Sendable {
     // MARK: What an earlier run left
 
     /// The programs of a run that is gone, from its keeper; nil when that is gone as well.
-    /// `isOver`: close it once they are held elsewhere.
+    /// `isOver`: close it once they are held elsewhere. That run has let go of its lock, but
+    /// its connection to the keeper may be closed a moment later: it is waited for.
     public static func take(from path: String) -> (held: [Held], isOver: () -> Void)? {
-        let s = connect(path)
+        let s = connect(path, patience: 5)
         guard s >= 0 else { return nil }
         var m = message("T")
         guard carterm_keep_send(s, &m, nil, 0) == 0 else { close(s); return nil }

@@ -32,7 +32,25 @@ final class EditSync {
 
     struct Fingerprint: Equatable { let mtime: Date; let size: Int }
 
-    private var sessions: [String: Session] = [:]
+    private var sessions: [String: Session] = [:] { didSet { KeptPrograms.shared.changed() } }
+
+    /// For the next run (technical-design.md §20): a file open in another app is still
+    /// uploaded when it is saved there.
+    var saved: [RunState.Edit] {
+        sessions.values.map {
+            .init(host: $0.host, remote: $0.remote, local: $0.local.path, remoteTime: $0.remoteBase.mtime, remoteSize: $0.remoteBase.size,
+                  localTime: $0.synced.mtime, localSize: $0.synced.size)
+        }.sorted { ($0.host, $0.remote) < ($1.host, $1.remote) }
+    }
+    func restore(_ list: [RunState.Edit]) {
+        for e in list where FileManager.default.fileExists(atPath: e.local) {
+            guard let t = AppContext.shared.target(for: e.host) else { continue }
+            sessions[e.host + "\n" + e.remote] = Session(service: AppContext.shared.registry.sftp(for: t), host: e.host, remote: e.remote,
+                                                        local: URL(fileURLWithPath: e.local), remoteBase: (e.remoteTime, e.remoteSize),
+                                                        synced: Fingerprint(mtime: e.localTime, size: e.localSize))
+        }
+        if !sessions.isEmpty { startTimer() }
+    }
     private var timer: Timer?
     private var cleaned = false
     /// Answers the conflict question (true: overwrite); nil asks with an alert. For tests.

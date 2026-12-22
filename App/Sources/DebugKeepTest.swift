@@ -1,0 +1,358 @@
+#if DEBUG
+import AppKit
+import SessionCore
+import SSHControl
+import TerminalEngine
+
+/// Programs that outlive carTerm (technical-design.md §20), over four launches of the app
+/// (`-selfTestPhase`): `leave` fills tabs and is told to go (SIGTERM), `back` finds them and
+/// is killed, `again` finds them after that and quits as a user would, `after` finds nothing.
+/// With `-selfTestSettled 0.5` a run counts as one that lasted; without, `again` leaves out
+/// what the terminals showed. `-selfTestAgentSSHFile <ssh config>` with a host `keep-server`:
+/// ssh tabs, a port forwarding and the files panel too; `-selfTestMCPClient <script>`: a
+/// program that keeps asking `CarTerm --mcp`, as Claude Code does.
+extension DebugDesignTests {
+    private static var home: String { DemoMode.home ?? NSTemporaryDirectory() }
+    private static var scratch: String { home + "/keep" }
+
+    static func keep(_ front: MainWindowController) async {
+        // The one with all the tabs, whichever is in front.
+        let c = ((NSApp.delegate as? AppDelegate)?.windowsInOrder ?? []).max { $0.sessionControllers.count < $1.sessionControllers.count } ?? front
+        let center = c.centerForTests
+        switch UserDefaults.standard.string(forKey: "selfTestPhase") ?? "leave" {
+        case "leave": await keepLeave(c, center)
+        case "back": await keepBack(c, center, killed: false)
+        case "again": await keepBack(c, center, killed: true)
+        case "update", "restart": await keepUpdate(c, center)
+        case "updated": await keepUpdated(c, center)
+        case "gaps": await keepGaps(c, center)
+        // For Scripts/dev/install.sh: a tab, and time to be replaced.
+        case "wait": _ = place(c, NSSize(width: 700, height: 400)); c.newLocalTab(nil); await pause(20)
+        default: log("tabs: \(center.sessions.map(\.tabTitle)), with programs of before: \(center.sessions.filter { $0.surfaceForTests?.isAdoptedForTests == true }.count)")
+        }
+    }
+
+    private static func tab(_ center: CenterViewController, _ name: String) -> SessionViewController? {
+        center.sessions.first { $0.surfaceForTests?.text(history: true)?.contains("tab-\(name)") == true } 
+    }
+
+    private static func keepLeave(_ c: MainWindowController, _ center: CenterViewController) async {
+        let w = place(c, NSSize(width: 1300, height: 760))
+        showPanels(c)
+        c.toggleFilesPanel(nil)
+        c.toggleSessionsPanel(nil)
+        try? FileManager.default.removeItem(atPath: scratch)
+        try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
+        let sample = UserDefaults.standard.string(forKey: "selfTestSample") ?? "/etc/services"
+        func open(_ name: String, _ lines: String...) async -> SessionViewController? {
+            c.newLocalTab(nil); await pause(0.5)
+            guard let s = center.active else { return nil }
+            s.typeInTerminal("# tab-\(name)")
+            for l in lines { await pause(0.15); s.typeInTerminal(l) }
+            return s
+        }
+        // Prints without end.
+        _ = await open("count", "i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done")
+        // Text of every kind, and something typed but not sent.
+        let styles = #"printf '\e[1mbold\e[0m \e[3mitalic\e[0m \e[4:3mcurly\e[0m \e[7minverse\e[0m \e[9mstruck\e[0m \e[38;2;200;100;50mtrue\e[0m \e[48;5;60;97mback\e[0m \e]8;;https://x.dev/a\e\\\\link\e]8;;\e\\\\ 中文 é 👩‍💻\n'"#        // l10n: ignore
+        if let t = await open("text", "cat \(sample)", "seq 1 300 | tr '\\n' ' '; echo", styles, "error() { echo 'error: no such file'; }; error; cd /usr/share") {
+            await pause(0.3); t.typeInTerminal("echo 'not sent", pressReturn: false)
+        }
+        // Full-screen programs.
+        _ = await open("less", "less \(sample)")
+        if let t = center.active { await pause(0.3); t.typeInTerminal(" ", pressReturn: false) }
+        _ = await open("vim", "/usr/bin/vim -Nu NONE -i NONE -n \(scratch)/written.txt")
+        if let t = center.active { await pause(0.4); t.typeInTerminal("ihello", pressReturn: false) }
+        if let t = server { await keepServer(c, center, t) }
+        if let f = UserDefaults.standard.string(forKey: "selfTestMCPClient") {
+            let env = AgentService.shared.environment(tab: "selftest").map { "\($0.key)='\($0.value)'" }.sorted().joined(separator: " ")
+            _ = await open("mcp", "\(env) python3 -I \(f) \(Bundle.main.executablePath ?? "")")
+        }
+        // Modes: mouse, keyboard protocol, a region that scrolls, an own cursor.
+        _ = await open("modes", #"printf '\e[>5u\e[?1002h\e[?1006h\e[?1h\e[3;9r\e[5 q\e[33;1m\e[6;12Hhere'; cat"#)
+        if let id = center.active?.id { center.moveToNewGroupForTests(id, widerBy: 40) }
+        c.centerForTests.dock.show(.localShell)
+        await pause(0.6)
+        c.centerForTests.dock.shellForTests.surfaceForTests?.typeText("echo in the dock", pressReturn: true)
+        // A host edited while it is connected is there twice when the state is written.
+        for port in ["1", "2"] { if let t = try? SSHTarget("edited", options: ["-p", port]) { _ = AppContext.shared.registry.forwards(for: t) } }
+        QuickTerminal.shared.startForTests()
+        // Another window, behind.
+        if let app = NSApp.delegate as? AppDelegate {
+            let other = app.makeWindow()
+            _ = place(other, NSSize(width: 700, height: 400))
+            other.newLocalTab(nil); await pause(0.6)
+            other.centerForTests.active?.typeInTerminal("echo in the other window")
+        }
+        QuickTerminal.shared.session?.typeInTerminal("echo in the quick terminal")
+        await pause(0.8)
+        log("tabs: \(center.sessions.map(\.tabTitle)); groups \(center.groups.map(\.sessions.count)); windows \(windows())")
+        for (i, s) in center.sessions.enumerated() {
+            center.select(s.id); await pause(0.4)
+            await picture(w, "keep-\(i)-before")
+            log("tab \(i): \(s.surfaceForTests?.gridForTests ?? ""), times \(s.gutterForTests)")
+        }
+        if let t = tab(center, "text") { center.select(t.id) }
+        await pause(1.2)
+        log("folders: \(folders())")
+        log("told to go")
+        kill(getpid(), SIGTERM)
+        await pause(8)
+        log("still here")
+    }
+
+    private static var server: SSHTarget? {
+        UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") == nil ? nil : AppContext.shared.target(for: "keep-server")
+    }
+    private static let forwarded = PortForward.local(22424, to: "127.0.0.1", 22422)
+
+    private static func keepServer(_ c: MainWindowController, _ center: CenterViewController, _ t: SSHTarget) async {
+        for (i, line) in ["i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done", "cd /usr/share"].enumerated() {
+            c.connect(to: t)
+            for _ in 0..<60 where center.active?.stateText != L("已连接") { await pause(0.1) }
+            await pause(0.6)
+            center.active?.typeInTerminal("# tab-server\(i + 1)"); await pause(0.2)
+            center.active?.typeInTerminal(line)
+        }
+        let why = await AppContext.shared.registry.forwards(for: t).add(forwarded)
+        await pause(1.5)
+        log("server: \(center.sessions.filter { $0.target == t }.map(\.stateText)); forwarding \(why ?? "runs"): \(await greeting())")
+        // A file of the server that is open in an app of this Mac (the server is this Mac).
+        try? "first\n".write(toFile: note.remote, atomically: false, encoding: .utf8)
+        try? "first\n".write(toFile: note.local, atomically: false, encoding: .utf8)
+        func stamp(_ p: String) -> (Date, Int) {
+            let a = try? FileManager.default.attributesOfItem(atPath: p)
+            return (a?[.modificationDate] as? Date ?? .distantPast, a?[.size] as? Int ?? 0)
+        }
+        let r = stamp(note.remote), l = stamp(note.local)
+        EditSync.shared.restore([.init(host: t.value, remote: note.remote, local: note.local, remoteTime: UInt32(r.0.timeIntervalSince1970),
+                                       remoteSize: UInt64(r.1), localTime: l.0, localSize: l.1)])
+    }
+    private static var note: (remote: String, local: String) {
+        ((UserDefaults.standard.string(forKey: "selfTestAgentSSHFile")! as NSString).deletingLastPathComponent + "/home/note.txt", scratch + "/note.txt")
+    }
+
+    /// What answers at the forwarded port.
+    private static func greeting() async -> String {
+        await Task.detached {
+            let p = Process(), out = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+            p.arguments = ["-w", "1", "127.0.0.1", "22424"]
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = out
+            p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { return "nc did not start" }
+            let d = out.fileHandleForReading.readDataToEndOfFile()
+            return d.isEmpty ? "nothing" : String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }.value
+    }
+
+    /// A real update (a copy of this app with an id, a feed and a key of its own; its flags are
+    /// in its own defaults, so the version Sparkle opens has them too): this one downloads it
+    /// and is told to put it in place while programs run. `restart`: as for another language.
+    private static func keepUpdate(_ c: MainWindowController, _ center: CenterViewController) async {
+        let w = place(c, NSSize(width: 1100, height: 640))
+        for (name, line) in [("count", "i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done"), ("vim", "/usr/bin/vim -Nu NONE -i NONE -n \(home)/updated.txt")] {
+            c.newLocalTab(nil); await pause(0.6)
+            center.active?.typeInTerminal("# tab-\(name)"); await pause(0.2)
+            center.active?.typeInTerminal(line)
+        }
+        await pause(0.5); center.active?.typeInTerminal("ibefore", pressReturn: false)
+        let restarts = UserDefaults.standard.string(forKey: "selfTestPhase") == "restart"
+        for _ in 0..<150 where AppContext.shared.updater?.waiting == nil && !restarts { await pause(0.2) }
+        log("version \(version), process \(getpid()); waiting: \(AppContext.shared.updater?.waiting ?? "nothing"); the menu says \(NSApp.mainMenu?.items.first?.submenu?.items.map(\.title).first { $0.contains("更新") || $0.contains("pdate") } ?? "nothing")")        // l10n: ignore
+        await picture(w, "update-before")
+        UserDefaults.standard.set("updated", forKey: "selfTestPhase")
+        UserDefaults.standard.synchronize()
+        // As the settings do for another language, or the menu for an update.
+        if restarts { AppLanguage.relaunchOnQuit = true; NSApp.terminate(nil) } else { (NSApp.delegate as? AppDelegate)?.checkForUpdates(nil) }
+        await pause(12)
+        log("still here")
+    }
+
+    private static func keepUpdated(_ c: MainWindowController, _ center: CenterViewController) async {
+        guard let w = c.window else { return }
+        TerminalEngine.coveredWindowsDrawForTests = true
+        w.orderBack(nil)
+        await pause(1.5)
+        log("version \(version), process \(getpid()); tabs \(center.sessions.count), adopted \(center.sessions.filter { $0.surfaceForTests?.isAdoptedForTests == true }.count); active \(NSApp.isActive)")
+        await picture(w, "update-after")
+        for s in center.sessions {
+            guard let t = s.surfaceForTests else { continue }
+            if t.isAlternateScreen {
+                s.typeInTerminal(" after\u{1B}:wq"); await pause(0.4)
+                log("vim wrote: \((try? String(contentsOfFile: home + "/updated.txt", encoding: .utf8)) ?? "nothing")")
+            } else {
+                await stopCounting(s)
+                log("counted \(gaps(s))")
+            }
+        }
+        try? FileManager.default.removeItem(atPath: home + "/updated.txt")
+    }
+
+    private static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?" }
+
+    /// ^C until the counting stops: one that comes between two `sleep`s is lost on the shell.
+    private static func stopCounting(_ s: SessionViewController?) async {
+        func text() -> String { s?.surfaceForTests?.text(history: false) ?? "" }
+        for _ in 0..<5 {
+            s?.surfaceForTests?.typeText("\u{3}"); await pause(0.4)
+            let a = text(); await pause(0.1)
+            if text() == a { return }
+        }
+        log("does not stop counting")
+    }
+
+    /// Numbers printed one after the other: which are missing, and what stands there.
+    private static func gaps(_ s: SessionViewController?) -> String {
+        let lines = (s?.surfaceForTests?.text(history: true) ?? "").components(separatedBy: "\n")
+        var first: Int?, last: Int?, out: [String] = [], count = 0
+        for (i, l) in lines.enumerated() {
+            // The terminal's echo of ^C may stand before a number.
+            let l = l.replacingOccurrences(of: "^C", with: "")
+            guard l.hasPrefix("n"), l.hasSuffix("."), let n = Int(l.dropFirst().dropLast()) else { continue }
+            count += 1
+            if let m = last, n != m + 1, n != 1000 { out.append("\(m) → \(n): \(lines[max(0, i - 3)...min(lines.count - 1, i + 1)].map(\.debugDescription))") }
+            first = first ?? n
+            last = n
+        }
+        return "\(first ?? -1) … \(last ?? -1), \(count) lines, \(out.isEmpty ? "no gaps" : out.prefix(3).joined(separator: "; "))"
+    }
+
+    /// Counting on a server and here while tabs are switched.
+    private static func keepGaps(_ c: MainWindowController, _ center: CenterViewController) async {
+        _ = place(c, NSSize(width: 1100, height: 640))
+        var limit = rlimit()
+        getrlimit(RLIMIT_NOFILE, &limit)
+        guard let server else { return }
+        let line = "i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.01; done"
+        c.newLocalTab(nil); await pause(0.6)
+        let here = center.active
+        here?.typeInTerminal("ulimit -n"); await pause(0.3)
+        log("descriptors: \(limit.rlim_cur) for carTerm, \(end(of: here?.surfaceForTests, 2)) in a tab")
+        here?.typeInTerminal(line)
+        c.connect(to: server)
+        for _ in 0..<60 where center.active?.stateText != L("已连接") { await pause(0.1) }
+        await pause(0.6)
+        let there = center.active
+        there?.typeInTerminal(line)
+        await pause(0.5)
+        let how = UserDefaults.standard.string(forKey: "selfTestHow") ?? "switch"
+        for _ in 0..<60 {
+            if how == "switch" { if let a = here?.id { center.select(a) }; await pause(0.1); if let b = there?.id { center.select(b) } }
+            if how == "resize" { c.toggleFilesPanel(nil); await pause(0.1) }
+            await pause(0.1)
+        }
+        for s in [here, there] { await stopCounting(s) }
+        log("\(how): here \(gaps(here))")
+        log("\(how): there \(gaps(there))")
+    }
+
+    private static func windows() -> String {
+        ((NSApp.delegate as? AppDelegate)?.windowsInOrder ?? []).map { w in
+            "\(w.window.map { NSStringFromSize($0.frame.size) } ?? "?") with \(w.sessionControllers.count)"
+        }.description
+    }
+
+    /// Text of a terminal, its last lines with something in them.
+    private static func end(of s: TerminalSurface?, _ n: Int) -> [Substring] {
+        Array((s?.text(history: true) ?? "none").split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }.suffix(n))
+    }
+
+    private static func folders() -> String {
+        let base = home + "/.carterm"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: base)) ?? []).filter { $0.hasPrefix("run-") }.map { n in
+            n + ((try? FileManager.default.contentsOfDirectory(atPath: base + "/" + n)) ?? []).sorted().description
+        }.joined(separator: " ")
+    }
+
+    private static func keepBack(_ c: MainWindowController, _ center: CenterViewController, killed: Bool) async {
+        guard let w = c.window else { return }
+        TerminalEngine.coveredWindowsDrawForTests = true
+        w.orderBack(nil)
+        await pause(1)
+        log("tabs: \(center.sessions.map(\.tabTitle)); groups \(center.groups.map(\.sessions.count)); shown \(center.active?.tabTitle ?? "none"); windows \(windows()); folders: \(folders())")
+        if let q = QuickTerminal.shared.session {
+            q.typeInTerminal("echo quick again"); await pause(0.4)
+            log("quick terminal: adopted \(q.surfaceForTests?.isAdoptedForTests ?? false), \(end(of: q.surfaceForTests, 4))")
+        }
+        if let other = (NSApp.delegate as? AppDelegate)?.windowsInOrder.first(where: { $0 !== c }) {
+            let s = other.centerForTests.active
+            s?.typeInTerminal("echo other again"); await pause(0.4)
+            log("other window: adopted \(s?.surfaceForTests?.isAdoptedForTests ?? false), \(end(of: s?.surfaceForTests, 4))")
+        }
+        for (i, s) in center.sessions.enumerated() {
+            log("tab \(i): \(s.surfaceForTests?.gridForTests ?? "") adopted \(s.surfaceForTests?.isAdoptedForTests ?? false), directory \(s.currentDirectory ?? "none"), state \(s.stateText)")
+            center.select(s.id); await pause(0.3)
+            await picture(w, "keep-\(i)-\(killed ? "again" : "back")")
+            log("  times: \(s.gutterForTests)")
+            if let d = await s.surfaceForTests?.differenceForTests() { log("  \(d)") }
+        }
+        // The one that prints goes on without a gap.
+        if let t = tab(center, "count") ?? center.sessions.first {
+            await stopCounting(t)
+            log("counted \(gaps(t))")
+            t.typeInTerminal("echo alive $((40+2))"); await pause(0.3)
+            log("  its shell: \((t.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").suffix(2))")
+            t.typeInTerminal("i=1000; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done")
+        }
+        for s in center.sessions where s.surfaceForTests?.isAlternateScreen == true {
+            let program = s.surfaceForTests?.foregroundForTests ?? ""
+            if program == "less" {
+                s.typeInTerminal("q", pressReturn: false); await pause(0.4)
+                log("less left: \((s.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").suffix(2)), alternate \(s.surfaceForTests?.isAlternateScreen ?? true)")
+                s.typeInTerminal("less /etc/services"); await pause(0.3)
+            } else if program.lowercased().contains("vim") {
+                s.typeInTerminal(killed ? "!\u{1B}:wq" : " again"); await pause(0.4)
+                log("vim: \((s.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").prefix(2)); written \((try? String(contentsOfFile: scratch + "/written.txt", encoding: .utf8)) ?? "not yet")")
+            }
+        }
+        if let server {
+            let f = AppContext.shared.registry.forwards(for: server)
+            log("server: \(center.sessions.filter { $0.target == server }.map(\.stateText)); forwarding \(f.running.map(\.spec)): \(await greeting())")
+            for (i, s) in center.sessions.filter({ $0.target == server }).enumerated() {
+                center.select(s.id); await pause(0.2)
+                if i == 0 {
+                    await stopCounting(s)
+                    log("  counted there \(gaps(s))")
+                }
+                s.typeInTerminal("echo there $((40+2))"); await pause(0.4)
+                log("  its shell: \((s.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").suffix(2))")
+                if i == 0 { s.typeInTerminal("i=1000; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done") }
+            }
+            c.toggleFilesPanel(nil)
+            for _ in 0..<30 where c.filesForTests.outlineRoots.count < 5 { await pause(0.1) }
+            log("  files: \(c.filesForTests.outlineRoots.count) in \(c.filesForTests.pathFieldForTests)")
+            await picture(w, "keep-server-\(killed ? "again" : "back")")
+            c.toggleFilesPanel(nil)
+            let word = killed ? "third" : "second"
+            try? "\(word)\n".write(toFile: note.local, atomically: false, encoding: .utf8)
+            for _ in 0..<60 where (try? String(contentsOfFile: note.remote, encoding: .utf8)) != word + "\n" { await pause(0.1) }
+            log("  the file saved here is there: \((try? String(contentsOfFile: note.remote, encoding: .utf8))?.debugDescription ?? "none")")
+            // One more tab goes over the connection that was left.
+            c.connect(to: server); await pause(1)
+            log("  a new tab: \(center.active?.stateText ?? "none"), \((center.active?.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").suffix(1))")
+            if let id = center.active?.id { center.closeTab(id, quietly: true) }
+        }
+        if let t = tab(center, "mcp") {
+            log("mcp: \((t.surfaceForTests?.text(history: true) ?? "").split(separator: "\n").filter { $0.hasPrefix("mcp ") }.suffix(4))")
+        }
+        let shell = c.centerForTests.dock.shellForTests
+        shell.surfaceForTests?.typeText("echo dock again", pressReturn: true)
+        await pause(0.4)
+        log("dock: \((shell.surfaceForTests?.text(history: true) ?? "none").split(separator: "\n").filter { !$0.isEmpty }.suffix(4))")
+        if !killed {
+            await pause(1.5)
+            log("killed")
+            kill(getpid(), SIGKILL)
+        }
+        // One tab closed by hand: its program ends.
+        if let t = tab(center, "count") ?? center.sessions.first {
+            let pid = t.surfaceForTests?.leaderForTests ?? 0
+            center.closeTab(t.id, quietly: true)
+            await pause(1.3)
+            log("closed: its program \(kill(pid, 0) == 0 ? "still runs" : "has ended") (\(pid))")
+        }
+    }
+}
+#endif

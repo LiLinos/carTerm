@@ -14,6 +14,7 @@ enum DebugDesignTests {
         "tmuxZoom": tmuxZoom,
         "pick": pick,
         "settingsFiles": settingsFiles,
+        "keep": keep,
     ]
 
     /// The settings as text files (§16.4): written, followed live however they are changed,

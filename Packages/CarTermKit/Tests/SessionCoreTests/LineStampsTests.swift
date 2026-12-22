@@ -81,4 +81,45 @@ import Testing
         #expect(LineStamps.shift(old: ["a", "b", "c", "d"], new: ["a", "b", "c", "x"]) == 0)
         #expect(LineStamps.shift(old: ["", "", "", ""], new: ["", "", "", ""]) == 0)
     }
+
+    // MARK: Over to the next run (technical-design.md §20)
+
+    @Test func timesGoOnInTheNextRun() throws {
+        let a = LineStamps()
+        a.updatePrimary(rows: ["a", "", "c"], offset: 0, total: 3, now: t0)
+        a.updatePrimary(rows: ["c", "d", "$"], offset: 2, total: 5, now: t1)
+        let saved = try JSONDecoder().decode(LineStamps.Saved.self, from: JSONEncoder().encode(a.saved))
+        let b = LineStamps()
+        b.carry(saved)
+        // The terminal has not said yet how long its history is.
+        b.updatePrimary(rows: ["c", "d", "$"], offset: 0, total: 3, now: t2)
+        #expect(b.primaryMarks(offset: 0, count: 3).allSatisfy { $0.time == nil })
+        b.updatePrimary(rows: ["c", "d", "$"], offset: 2, total: 5, now: t2)
+        #expect(b.primaryMarks(offset: 0, count: 5) == a.primaryMarks(offset: 0, count: 5))
+        // New output is new, and history first looked at now is not.
+        b.updatePrimary(rows: ["d", "$ ls", "x"], offset: 3, total: 6, now: t2)
+        b.updatePrimary(rows: ["a", "", "c"], offset: 0, total: 6, now: Date(timeIntervalSince1970: 2000))
+        #expect(b.primaryMarks(offset: 0, count: 6).map(\.time) == [t0, t0, t0, t1, t2, t2])
+    }
+
+    /// Fewer rows than before (another width, a shorter history): counted from the end.
+    @Test func aShorterHistory() {
+        let a = LineStamps()
+        a.updatePrimary(rows: ["a", "b", "c"], offset: 0, total: 3, now: t0)
+        a.updatePrimary(rows: ["c", "d", "e"], offset: 2, total: 5, now: t1)
+        let b = LineStamps()
+        b.carry(a.saved)
+        for _ in 0..<21 { b.updatePrimary(rows: ["c", "d", "e"], offset: 0, total: 3, now: t2) }
+        #expect(b.primaryMarks(offset: 0, count: 3) == a.primaryMarks(offset: 2, count: 3))
+    }
+
+    /// After a crash nobody knows when what is shown was printed.
+    @Test func unknownTimes() {
+        let b = LineStamps()
+        b.carry(nil)
+        b.updatePrimary(rows: ["a", "b", "$"], offset: 1, total: 4, now: t0)
+        b.updatePrimary(rows: ["b", "$ ls", "x"], offset: 2, total: 5, now: t1)
+        b.updatePrimary(rows: ["0", "a", "b"], offset: 0, total: 5, now: t2)
+        #expect(b.primaryMarks(offset: 0, count: 5).map(\.time) == [nil, nil, nil, t1, t1])
+    }
 }

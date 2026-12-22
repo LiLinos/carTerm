@@ -496,6 +496,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         return w
     }
 
+    /// This window for the run after this one (technical-design.md §20), with its programs.
+    func savedRun(times: Bool) -> SavedWindow? {
+        var w = center.savedState(frame: window.map { NSStringFromRect($0.frame) }) { $0.savedRun(times: times) }
+        w?.panels = savedPanels
+        w?.fullScreen = window?.styleMask.contains(.fullScreen)
+        w?.dock = dockShell.savedProgram
+        return w
+    }
+    var dockShell: LocalShellView { center.dock.shellToKeep }
+
     /// Which panels this window shows, and what is maximised (§13 退出时的面板布局).
     var savedPanels: SavedPanels {
         SavedPanels(filesHidden: filesCollapsed, sessionsHidden: sessionsCollapsed, dockHidden: center.dockPreferredHidden,
@@ -526,9 +536,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
            NSScreen.screens.contains(where: { $0.visibleFrame.intersects(f) }) {
             window?.setFrame(f, display: true)
         }
+        if let d = saved.dock, let h = KeptPrograms.shared.take(d) { dockShell.adopt(d, h) }
         let ok = center.restore(saved)
         // Saved before panels were kept: the shared settings, as for a new window.
         if ok { if let p = saved.panels { apply(p) } else { applyLaunchZoom() } }
+        if ok, saved.fullScreen == true { window?.toggleFullScreen(nil) }
         return ok
     }
 
@@ -792,7 +804,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func windowDidResize(_ notification: Notification) { updateTrafficLightInset() }
+    func windowDidResize(_ notification: Notification) { updateTrafficLightInset(); KeptPrograms.shared.changed() }
+    func windowDidMove(_ notification: Notification) { KeptPrograms.shared.changed() }
     func windowDidEnterFullScreen(_ notification: Notification) { updateTrafficLightInset() }
     func windowDidExitFullScreen(_ notification: Notification) { updateTrafficLightInset() }
 

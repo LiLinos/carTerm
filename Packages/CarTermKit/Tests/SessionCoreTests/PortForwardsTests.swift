@@ -75,6 +75,19 @@ final class ForwardRunner: SSHRunner, @unchecked Sendable {
         #expect(await pf.add(PortForward(kind: .remote, listenPort: 9999, host: "localhost", hostPort: 22)) == nil)
     }
 
+    /// The master outlived carTerm and has the forwarding still: its port is taken, by it.
+    @Test func runningOnesAreTakenOver() async throws {
+        let runner = ForwardRunner(), f = PortForward.local(8080, 80)
+        let (p, conn, _) = try make(runner, saved: [SavedForward(f, autoStart: true)])
+        p.isLocalPortFree = { _ in false }
+        p.running = [f]
+        conn.send(.terminalStarted)
+        for _ in 0..<100 where !p.isConnected { await settle() }
+        await settle()
+        #expect(p.items.map(\.state) == [.running])
+        #expect(p.running == [f])
+    }
+
     @Test func sshFailureIsReported() async throws {
         let r = ForwardRunner()
         r.failing = ["127.0.0.1:8080:localhost:3000"]

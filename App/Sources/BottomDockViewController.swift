@@ -192,6 +192,8 @@ final class BottomDockViewController: NSViewController {
 
     @objc private func collapseTapped() { onCollapse?() }
 
+    /// For the next run (technical-design.md §20).
+    var shellToKeep: LocalShellView { shell }
     #if DEBUG
     var shellForTests: LocalShellView { shell }
     #endif
@@ -293,9 +295,28 @@ final class LocalShellView: SolidView {
     var surfaceForTests: TerminalSurface? { surface }
     #endif
 
+    // MARK: Over to the next run (technical-design.md §20)
+
+    private var id = UUID()
+    var savedProgram: SavedProgram? { surface == nil ? nil : SavedProgram(id: id) }
+    func handOver() async { _ = await surface?.handOver(reports: []) }
+    func adopt(_ p: SavedProgram, _ held: ProgramKeeper.Held) {
+        // One that the window's own settings showed as it was made.
+        if surface != nil { stop() }
+        guard let s = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing) else { KeptPrograms.shared.end(held); return }
+        id = p.id
+        show(s.surface)
+    }
+
     private func start() {
+        id = UUID()
         guard let s = TerminalEngine.shared.makeSurface(command: DemoMode.localShellCommand, environment: AgentService.shared.environment(tab: "dock"),
-                                                        workingDirectory: DemoMode.home) else { return }
+                                                        workingDirectory: DemoMode.home, id: id) else { return }
+        show(s)
+    }
+
+    private func show(_ s: TerminalSurface) {
+        KeptPrograms.shared.changed()
         surface = s
         exited.isHidden = true
         let tv = s.view
@@ -321,6 +342,7 @@ final class LocalShellView: SolidView {
     }
 
     private func stop() {
+        KeptPrograms.shared.changed()
         events?.cancel()
         surface?.view.removeFromSuperview()
         surface?.close()

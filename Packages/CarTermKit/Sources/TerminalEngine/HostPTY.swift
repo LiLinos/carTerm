@@ -62,6 +62,7 @@ final class HostPTY: @unchecked Sendable {
     private let keeper: ProgramKeeper?
     /// Started by this run; otherwise by one before it, and not our child.
     private let isChild: Bool
+    var isAdopted: Bool { !isChild }
     private let master: Int32
     private let lock = NSLock()
     private var masterOpen = true
@@ -87,10 +88,20 @@ final class HostPTY: @unchecked Sendable {
 
     /// The keeper holds this terminal too, with what it shows.
     func keep(_ memory: TerminalMemory?) {
-        lock.withLock { if masterOpen { keeper?.keep(id, master: master, memory: memory?.fd) } }
+        lock.withLock { if masterOpen, !hungUp { keeper?.keep(id, master: master, memory: memory?.fd) } }
     }
     /// Its program is not to outlive carTerm (tmux in control mode, §15).
-    func dropFromKeeper() { keeper?.drop(id) }
+    func dropFromKeeper() { lock.withLock { if !hungUp { keeper?.drop(id) } } }
+    /// Closed here, or its program has ended. The tab's next terminal has the same id: what is
+    /// left of this one must not take that away from the keeper.
+    private var hungUp = false
+    private func leaveKeeper() {
+        lock.withLock {
+            guard !hungUp else { return }
+            hungUp = true
+            keeper?.drop(id)
+        }
+    }
 
     /// Starts `argv[0]` on a new terminal of `cols` x `rows`.
     static func spawn(argv: [String], environment: [String: String], cwd: String,
@@ -137,16 +148,14 @@ final class HostPTY: @unchecked Sendable {
             var patience = Self.patience
             while true {
                 if kept == 0, stop.comesBefore(master) {
-                    let rest = buf.withUnsafeBytes { TerminalScreen.unfinished(UnsafeRawBufferPointer(rebasing: $0[0..<last])) }
+                    let cut = buf.withUnsafeBytes { TerminalScreen.unfinished(UnsafeRawBufferPointer(rebasing: $0[0..<last])) }
                     // A sequence that began before the last read (an image, a long copy): its
                     // end comes first, if it comes soon.
-                    if rest == 0, patience > 0, midway?() == true {
+                    if cut == 0, patience > 0, midway?() == true {
                         patience -= 1
                         guard hasMore(within: 10) else { continue }
                     } else {
-                        park(Data(buf[(last - rest)..<last]), stop)
-                        patience = Self.patience
-                        continue
+                        park(Data(buf[(last - cut)..<last]))
                     }
                 }
                 let first = kept > 0 ? kept : buf.withUnsafeMutableBytes { read(master, $0.baseAddress, $0.count) }
@@ -172,13 +181,13 @@ final class HostPTY: @unchecked Sendable {
             }
             var status: Int32 = 0
             while isChild, waitpid(pid, &status, 0) < 0 && errno == EINTR {}
-            keeper?.drop(id)
+            leaveKeeper()
             lock.withLock {
                 reaped = true
                 masterOpen = false
                 close(master)
             }
-            gate.withLock { hasEnded = true; gate.broadcast() }
+            rest.withLock { hasEnded = true }
             let code: Int32
             let sig = status & 0x7f
             if sig == 0 { code = (status >> 8) & 0xff } else { code = 128 + sig }
@@ -218,15 +227,6 @@ final class HostPTY: @unchecked Sendable {
             _ = Darwin.write(e.write, &b, 1)
         }
 
-        /// Not going after all.
-        func takeBack() {
-            guard let e = descriptors() else { return }
-            lock.withLock { set = false }
-            var b: UInt8 = 0
-            var p = pollfd(fd: e.read, events: Int16(POLLIN), revents: 0)
-            while poll(&p, 1, 0) > 0, Darwin.read(e.read, &b, 1) > 0 {}
-        }
-
         /// Waits until there is something to read from `fd`, or the word to stop: true then.
         func comesBefore(_ fd: Int32) -> Bool {
             guard let e = descriptors() else { return false }
@@ -243,23 +243,20 @@ final class HostPTY: @unchecked Sendable {
         return poll(&p, 1, ms) > 0
     }
 
-    private let gate = NSCondition()
+    private let rest = NSLock()
     private var parked: Data?
     private var hasEnded = false
 
-    private func park(_ rest: Data, _ stop: Stop) {
-        gate.withLock {
-            parked = rest
-            gate.broadcast()
-            while stop.isSet { gate.wait(until: Date(timeIntervalSinceNow: 0.2)) }
-            parked = nil
-        }
+    /// For good: the process is about to end.
+    private func park(_ unfinished: Data) -> Never {
+        rest.withLock { parked = unfinished }
+        while true { sleep(1000) }
     }
 
     /// The reader thread stands between two reads: the end of what it read last, if that is the
     /// beginning of something. nil: not yet, or the program has ended.
-    var atRest: Data? { gate.withLock { parked } }
-    var isOver: Bool { gate.withLock { hasEnded } }
+    var atRest: Data? { rest.withLock { parked } }
+    var isOver: Bool { rest.withLock { hasEnded } }
 
     /// The kernel hands output on in pieces of a few bytes (a median of 8 during `seq`), cut
     /// anywhere. What is there already, or follows within a millisecond while the line is
@@ -341,7 +338,7 @@ final class HostPTY: @unchecked Sendable {
     /// Hangs up on the child's session like closing a terminal window; kills it if it is
     /// still there a second later. The reader thread then finishes on its own.
     func terminate() {
-        keeper?.drop(id)
+        leaveKeeper()
         signal(SIGHUP)
         Self.timers.asyncAfter(deadline: .now() + 1) { [self] in signal(SIGKILL) }
     }
@@ -417,10 +414,30 @@ final class HostIOBridge: @unchecked Sendable {
     }
 
     private func remember(_ bytes: UnsafeRawBufferPointer) {
-        guard let memory = stateLock.withLock({ memory }) else { return }
+        guard let memory = stateLock.withLock({ () -> TerminalMemory? in outputAt = DispatchTime.now().uptimeNanoseconds; return memory }) else { return }
         memory.append(bytes)
         if let now = modesNow?(), now != noted { noted = now; memory.set(now) }
     }
+
+    private var outputAt: UInt64 = 0
+
+    /// Tells the program the size of its new terminal. `redrawing`: also when it is the old
+    /// one, by way of another size. One after the other: `less`, told of the second while it
+    /// draws for the first, stops there and drops the next key.
+    func resizeChild(redrawing: Bool) {
+        let (p, z) = stateLock.withLock { (pty, _size) }
+        guard redrawing, z.rows > 1 else { p?.resize(cols: z.cols, rows: z.rows, pxWidth: z.pxWidth, pxHeight: z.pxHeight); return }
+        p?.resize(cols: z.cols, rows: z.rows - 1, pxWidth: z.pxWidth, pxHeight: z.pxHeight)
+        let start = DispatchTime.now().uptimeNanoseconds
+        @Sendable func whenDrawn() {
+            Self.quiet.asyncAfter(deadline: .now() + 0.02) { [self] in
+                let now = DispatchTime.now().uptimeNanoseconds, last = max(start, stateLock.withLock { outputAt })
+                if now - start < 1_000_000_000, now < last + 100_000_000 { whenDrawn() } else { resizeChild(redrawing: false) }
+            }
+        }
+        whenDrawn()
+    }
+    private static let quiet = DispatchQueue(label: "dev.carterm.redraw")
 
     var terminal: HostPTY? { stateLock.withLock { pty } }
     func keepAgain() {
@@ -428,13 +445,18 @@ final class HostIOBridge: @unchecked Sendable {
         p?.keep(m)
     }
 
-    /// Waits for the grid a program was left with (the view gets its place in the window just
-    /// after it is made), at most `limit` seconds. Reader thread.
+    /// When the main thread was done with what it was at as the terminal was made.
+    private var placedAt: Date?
+    func placed() { stateLock.withLock { placedAt = Date() } }
+
+    /// Waits for the grid a program was left with: the view gets its place once all tabs of a
+    /// launch are made, and its size a moment later; at most `limit` seconds from there.
+    /// Reader thread.
     func waitForGrid(columns: Int, rows: Int, limit: Double) {
-        let end = Date(timeIntervalSinceNow: limit)
-        while Date() < end {
-            let z = size
-            if Int(z.cols) == columns, Int(z.rows) == rows { return }
+        let start = Date()
+        while Date().timeIntervalSince(start) < 20 {
+            let (z, at) = stateLock.withLock { (_size, placedAt) }
+            if let at, Int(z.cols) == columns && Int(z.rows) == rows || Date().timeIntervalSince(at) > limit { return }
             usleep(4000)
         }
     }
@@ -472,6 +494,12 @@ final class HostIOBridge: @unchecked Sendable {
         gate.lock()
         held = false
         gate.broadcast()
+        gate.unlock()
+    }
+    /// Nothing is made of a chunk before it may be shown.
+    private func waitWhileHeld() {
+        gate.lock()
+        while held { gate.wait() }
         gate.unlock()
     }
     private func passing(_ body: () -> Void) {
@@ -604,6 +632,7 @@ final class HostIOBridge: @unchecked Sendable {
 
     /// Child → terminal, on the reader thread. Colouring happens before the write lock.
     func output(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
+        waitWhileHeld()
         if let t = stateLock.withLock({ tap }), let own = t(bytes) {
             if !own.isEmpty { own.withUnsafeBytes { deliver($0, write: write) } }
             return

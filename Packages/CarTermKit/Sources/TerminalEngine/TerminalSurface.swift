@@ -315,8 +315,43 @@ public final class TerminalSurface {
         let cw = surfaceView.cellWidthPixelsForTests / scale
         return NSPoint(x: 2 + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - 2 - (CGFloat(row) + 0.5) * m.cellHeight)
     }
-    /// What the next run would get.
-    public func screenForTests() async -> TerminalScreen? { await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) }
+    #if DEBUG
+    public var gridForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
+    public var isAdoptedForTests: Bool { surfaceView.hostIO.terminal?.isAdopted ?? false }
+    public var leaderForTests: pid_t { surfaceView.hostIO.terminal?.pid ?? 0 }
+    public var foregroundForTests: String { surfaceView.foregroundPID.map(Self.name(of:)) ?? "" }
+    private static func name(of pid: pid_t) -> String {
+        var b = [CChar](repeating: 0, count: 256)
+        return proc_name(pid, &b, 256) > 0 ? b.withUnsafeBufferPointer { String(cString: $0.baseAddress!) } : ""
+    }
+
+    /// What this terminal shows, against what the run before took from its own.
+    public func differenceForTests() async -> String? {
+        let io = surfaceView.hostIO
+        // Output that comes while the terminal is asked goes nowhere: the reader waits.
+        guard let before = adoptedForTests, io.hold() else { return nil }
+        defer { io.resume() }
+        guard let now = await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) else { return nil }
+        await Task.detached { io.replay(now.fullAgain) }.value
+        func lines(_ d: Data) -> [String] { String(decoding: d, as: UTF8.self).components(separatedBy: "\r\n") }
+        func compare(_ a: TerminalScreen.Side?, _ b: TerminalScreen.Side?, _ name: String) -> String {
+            guard let a, let b else { return (a == nil) == (b == nil) ? "" : "\(name): only one; " }
+            let x = lines(a.text), y = lines(b.text)
+            var s = "\(name) \(x.count) rows "
+            if a.text == b.text { s += "same" } else if let i = zip(x, y).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset {
+                s += "differ at \(i) of \(y.count): \(x[i].debugDescription.prefix(160)) | \(y[i].debugDescription.prefix(160))"
+            } else { s += "against \(y.count)" }
+            var p = a, q = b
+            p.text = Data(); q.text = Data()
+            return s + (p == q ? "; " : " cursor and pen \(p) | \(q); ")
+        }
+        return compare(before.main, now.main, "main") + compare(before.full, now.full, "full")
+            + (before.modes == now.modes ? "modes same" : "modes \(before.modes) | \(now.modes)")
+            + (before.region == now.region ? "" : " region \(before.region ?? "-") | \(now.region ?? "-")")
+            + (before.marks == now.marks ? "" : " marks \(before.marks) | \(now.marks)") + (before.typed == now.typed ? "" : " typed \(before.typed.count) | \(now.typed.count)")
+    }
+    #endif
+    var adoptedForTests: TerminalScreen?
     public var marksForTests: CommandMarks { surfaceView.commandMarks() }
     /// Whether the terminal itself would act on this key press (a libghostty binding).
     public func isBindingForTests(_ event: NSEvent) -> Bool { surfaceView.isBinding(event) }
@@ -402,11 +437,14 @@ public final class TerminalSurface {
         return true
     }
 
+    /// What an earlier run showed is being put back.
+    public var isReplaying: Bool { surfaceView.isReplaying }
+
     /// The keeper forgets this program: it ends with carTerm.
     public func endsWithApp() { surfaceView.hostIO.terminal?.dropFromKeeper() }
 
-    /// To a new keeper.
-    func keepAgain() { surfaceView.hostIO.keepAgain() }
+    /// To the keeper (again), with its last output.
+    public func keepAgain() { surfaceView.hostIO.keepAgain() }
 
     /// Rows on screen, row height in points, and the first row's top inside the view.
     public var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }

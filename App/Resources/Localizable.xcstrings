@@ -807,6 +807,22 @@
         }
       }
     },
+    "carTerm 前两次接回它们之后都意外退出了。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "carTerm quit unexpectedly the last two times it reconnected to them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "carTerm 前两次接回它们之后都意外退出了。"
+          }
+        }
+      }
+    },
     "carTerm（跟随系统外观）" : {
       "localizations" : {
         "en" : {
@@ -3509,6 +3525,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内容"
+          }
+        }
+      }
+    },
+    "再试一次" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再试一次"
           }
         }
       }
@@ -9687,6 +9719,34 @@
         }
       }
     },
+    "标签里的程序继续运行，正在进行的 %lld 个传输会中断。" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Programs in your tabs keep running, but %lld transfer in progress will stop."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Programs in your tabs keep running, but %lld transfers in progress will stop."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签里的程序继续运行，正在进行的 %lld 个传输会中断。"
+          }
+        }
+      }
+    },
     "标签页" : {
       "localizations" : {
         "en" : {
@@ -10679,6 +10739,22 @@
         }
       }
     },
+    "现在重启 carTerm？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart carTerm now?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在重启 carTerm？"
+          }
+        }
+      }
+    },
     "生成密钥…" : {
       "localizations" : {
         "en" : {
@@ -10867,6 +10943,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用编辑器打开（新标签页）"
+          }
+        }
+      }
+    },
+    "界面文字在启动时载入。标签里的程序继续运行，重启后接回来。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The interface language is loaded at launch. Programs in your tabs keep running and are back after the restart."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "界面文字在启动时载入。标签里的程序继续运行，重启后接回来。"
           }
         }
       }
@@ -11987,6 +12079,22 @@
         }
       }
     },
+    "结束这些程序" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End the Programs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束这些程序"
+          }
+        }
+      }
+    },
     "结果" : {
       "localizations" : {
         "en" : {
@@ -12271,6 +12379,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要下载 %@ 来编辑吗？"
+          }
+        }
+      }
+    },
+    "要再次接回 %lld 个仍在运行的程序吗？" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Reconnect to %lld program that is still running?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Reconnect to %lld programs that are still running?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要再次接回 %lld 个仍在运行的程序吗？"
           }
         }
       }
@@ -14063,6 +14199,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重启 carTerm 后生效"
+          }
+        }
+      }
+    },
+    "重启并更新到 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart to Update to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启并更新到 %@"
           }
         }
       }

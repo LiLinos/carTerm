@@ -11,8 +11,12 @@ import TerminalEngine
 final class AgentService {
     static let shared = AgentService()
 
-    private var server: AgentSocketServer?
-    private let token: String = (0..<4).map { _ in String(format: "%08x", UInt32.random(in: .min ... .max)) }.joined()
+    /// The first is this run's; others were earlier runs', whose programs know no other (§20).
+    private var servers: [AgentSocketServer] = []
+    private(set) var identities: [RunState.Agent] = []
+    private static func random(_ words: Int) -> String {
+        (0..<words).map { _ in String(format: "%08x", UInt32.random(in: .min ... .max)) }.joined()
+    }
     /// (host, real path) → file state when the program last read or wrote it.
     private var known: [String: (mtime: UInt32?, size: UInt64?)] = [:]
     /// Hosts approved for this run ("本次运行期间对此主机都允许").
@@ -28,14 +32,15 @@ final class AgentService {
     /// Variables for a local terminal; empty when disabled or not running. `tab`: which
     /// terminal (a tab's UUID, or "dock") for where_am_i (§14.2).
     func environment(tab: String) -> [String: String] {
-        guard let s = server, AppContext.shared.settings.preferences.agentEnabled else { return [:] }
-        return [AgentWire.socketVariable: s.path, AgentWire.tokenVariable: token, AgentWire.tabVariable: tab]
+        guard !servers.isEmpty, let me = identities.first, AppContext.shared.settings.preferences.agentEnabled else { return [:] }
+        return [AgentWire.socketVariable: me.socket, AgentWire.tokenVariable: me.token, AgentWire.tabVariable: tab]
     }
 
-    /// One socket per app process (`agent-<pid>.sock`), so two carTerm instances never take
-    /// each other's; sockets of processes that are gone are removed.
+    /// One socket per run (`agent-r<random>.sock`), so two carTerm instances never take each
+    /// other's; or that of the run whose programs were taken over. Those of versions that
+    /// named them by process are removed once that is gone.
     func start() {
-        guard server == nil, AppContext.shared.settings.preferences.agentEnabled else { return }
+        guard servers.isEmpty, AppContext.shared.settings.preferences.agentEnabled else { return }
         let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".carterm")
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         chmod(dir, 0o700)
@@ -43,15 +48,22 @@ final class AgentService {
             let pid = Int32(name.dropFirst(6).dropLast(5)) ?? 0
             if pid > 0, kill(pid, 0) != 0 { unlink((dir as NSString).appendingPathComponent(name)) }
         }
-        var path = (dir as NSString).appendingPathComponent("agent-\(getpid()).sock")
-        if path.utf8.count > 100 { path = NSTemporaryDirectory() + "carterm-agent-\(getpid()).sock" }
-        let s = AgentSocketServer(path: path, token: token) { tool, args in
-            await AgentService.shared.call(tool, args)
+        if identities.isEmpty { identities = KeptPrograms.shared.left?.agents ?? [] }
+        if identities.isEmpty {
+            let name = "agent-r\(Self.random(1)).sock"
+            var path = (dir as NSString).appendingPathComponent(name)
+            if path.utf8.count > 100 { path = NSTemporaryDirectory() + "carterm-" + name }
+            identities = [.init(socket: path, token: Self.random(4))]
         }
         do {
-            try s.start()
-            server = s
-            appLog.info("agent socket at \(path, privacy: .public)")
+            for i in identities {
+                let s = AgentSocketServer(path: i.socket, token: i.token) { tool, args in
+                    await AgentService.shared.call(tool, args)
+                }
+                try s.start()
+                servers.append(s)
+                appLog.info("agent socket at \(i.socket, privacy: .public)")
+            }
             #if DEBUG
             // Self-tests drive `CarTerm --mcp` from a script instead of a local tab.
             if let f = UserDefaults.standard.string(forKey: "selfTestAgentEnvFile") {
@@ -64,8 +76,8 @@ final class AgentService {
     }
 
     func stop() {
-        server?.stop()
-        server = nil
+        servers.forEach { $0.stop() }
+        servers = []
     }
 
     // MARK: Dispatch

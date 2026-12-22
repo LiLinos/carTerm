@@ -62,7 +62,7 @@ enum DemoMode {
         p.showLineGutter = true
         p.outputHighlighting = true
         p.openLocalOnLaunch = false
-        p.agentEnabled = false
+        p.agentEnabled = UserDefaults.standard.string(forKey: "selfTestMCPClient") != nil
         p.openRules = [
             OpenRule(suffix: "md", action: .defaultApp, syncBack: true),
             OpenRule(suffix: "pdf", action: .app("/System/Applications/Preview.app")),

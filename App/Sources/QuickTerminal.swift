@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SessionCore
+import TerminalEngine
 
 /// 窗口 ▸ 快速终端 (technical-design.md §13 快速终端): a local terminal that slides down from
 /// the top of the screen under the mouse, and back up. The menu item's shortcut, when the
@@ -12,7 +13,7 @@ final class QuickTerminal: NSObject, NSWindowDelegate {
     private static let heightKey = "quickTerminal.height"
 
     private var panel: QuickPanel?
-    private var session: SessionViewController?
+    private(set) var session: SessionViewController?
     /// The app in front when the hot key brought the terminal down: back to it on the way up.
     private var previousApp: NSRunningApplication?
     private var animating = false
@@ -127,9 +128,31 @@ final class QuickTerminal: NSObject, NSWindowDelegate {
         return p
     }
 
-    private func startSession(in p: NSPanel) {
+    /// For the next run (technical-design.md §20), and what one left: there when it is next shown.
+    func savedProgram(times: Bool) -> SavedProgram? { session?.savedRun(times: times)?.program }
+    func adopt(_ p: SavedProgram, _ held: ProgramKeeper.Held) {
+        guard session == nil, let screen = screenUnderMouse() else { KeptPrograms.shared.end(held); return }
+        let panel = panel ?? makePanel()
+        panel.setFrame(frame(on: screen), display: false)
+        var tab = SavedTab(host: nil)
+        tab.program = p
+        startSession(in: panel, kept: (tab, held))
+        panel.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    #if DEBUG
+    /// Its session, without the panel on screen.
+    func startForTests() {
+        guard session == nil, let screen = screenUnderMouse() else { return }
+        let p = panel ?? makePanel()
+        p.setFrame(frame(on: screen), display: false)
+        startSession(in: p)
+    }
+    #endif
+
+    private func startSession(in p: NSPanel, kept: (tab: SavedTab, held: ProgramKeeper.Held)? = nil) {
         session?.closeSession()
-        let s = SessionViewController(target: nil)
+        let s = SessionViewController(target: nil, kept: kept)
         session = s
         s.onCloseTab = { [weak self, weak s] in
             guard let self, let s, self.session === s else { return }
@@ -150,6 +173,7 @@ final class QuickTerminal: NSObject, NSWindowDelegate {
         ])
         p.contentView = content
         s.start()
+        KeptPrograms.shared.changed()
     }
 
     // MARK: NSWindowDelegate

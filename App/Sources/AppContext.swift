@@ -54,9 +54,12 @@ final class AppContext {
                     "sidebarCollapsed", "filesCollapsed"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
-        // Exit-status files from a previous run (a closing tab's wrapper may write late).
-        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory
-            .appendingPathComponent("carTerm-exit", isDirectory: true))
+        KeptPrograms.shared.begin()
+        // Exit-status files from a previous run (a closing tab's wrapper may write late), but
+        // those of programs that went on (§20).
+        let fm = FileManager.default, kept = Set((KeptPrograms.shared.left?.programs ?? []).compactMap(\.exitStatusFile))
+        let exits = fm.temporaryDirectory.appendingPathComponent("carTerm-exit", isDirectory: true).path
+        for f in (try? fm.contentsOfDirectory(atPath: exits)) ?? [] where !kept.contains(exits + "/" + f) { try? fm.removeItem(atPath: exits + "/" + f) }
         applyAppAppearance(settings.preferences)
         Palette.update(theme: currentTheme(settings.preferences))
         applyHighlighting(settings.preferences)
@@ -394,6 +397,14 @@ final class AppContext {
 
     /// Containers whose last tab closed while carTerm had started them (§5.11).
     private var startedContainers: Set<SSHTarget> = []
+
+    /// For the next run (§20), and from the one before.
+    var containersStarted: [String] { startedContainers.map(\.value).sorted() }
+    func takeOver(containers: [String]) {
+        startedContainers.formUnion(containers.compactMap { target(for: $0) })
+        registry.quitInvocations = settings.preferences.stopStartedContainers
+            ? startedContainers.compactMap { $0.container.map(Docker.stop) } : []
+    }
 
     /// Before a container tab starts: remember the container if it is not running yet.
     func noteContainerStart(_ t: SSHTarget) async {

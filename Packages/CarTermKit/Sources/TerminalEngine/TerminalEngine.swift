@@ -203,7 +203,8 @@ public final class TerminalEngine {
 
     /// The terminal of a program an earlier run left; `showing`: with what it showed. Its view
     /// is to get its place in a window right after: the program goes on once it has its size.
-    public func adoptSurface(_ held: ProgramKeeper.Held, showing: Bool = true) -> TerminalSurface? {
+    /// `isExact`: what it showed was taken on purpose, not put together from its last output.
+    public func adoptSurface(_ held: ProgramKeeper.Held, showing: Bool = true) -> (surface: TerminalSurface, isExact: Bool)? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
@@ -219,6 +220,7 @@ public final class TerminalEngine {
         case .screen(let s)?:
             size = (s.columns, s.rows)
             unfinished = s.unfinished
+            surface.adoptedForTests = s
             surface.highlighter?.resume(s.state, pen: (s.full ?? s.main).pen, marks: s.marks)
             view.resume(typed: s.typed)
             for r in s.reports { view.emit?(.programStatus(r)) }
@@ -232,15 +234,15 @@ public final class TerminalEngine {
         view.isReplaying = true
         let viewRef = MainThreadRef(view), pty = HostPTY.adopt(held, keeper: keeper)
         remember(pty, bridge)
+        DispatchQueue.main.async { bridge.placed() }
         start(pty, view, bridge) { [size, unfinished, redraws] in
             bridge.waitForGrid(columns: size.columns, rows: size.rows, limit: 0.6)
-            var now = bridge.size
-            if showing {
-                switch content {
-                case .screen(let s)?: bridge.replay(s.sequences(columns: Int(now.cols), rows: Int(now.rows)))
-                case .output(let o)?: bridge.replay(o.sequences)
-                case nil: break
-                }
+            let now = bridge.size
+            // Without its picture, still on the screen and in the modes the program thinks it is.
+            switch content {
+            case .screen(let s)?: bridge.replay(showing ? s.sequences(columns: Int(now.cols), rows: Int(now.rows)) : TerminalOutput(s.state).sequences)
+            case .output(let o)?: bridge.replay(showing ? o.sequences : TerminalOutput(o.state).sequences)
+            case nil: break
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -250,22 +252,16 @@ public final class TerminalEngine {
             }
             // From here on what is typed reaches the program, and it learns of a new size.
             bridge.attach(pty: pty)
-            if redraws {
-                pty.resize(cols: now.cols, rows: max(1, now.rows - 1), pxWidth: now.pxWidth, pxHeight: now.pxHeight)
-                usleep(60_000)
-            }
-            now = bridge.size
-            pty.resize(cols: now.cols, rows: now.rows, pxWidth: now.pxWidth, pxHeight: now.pxHeight)
+            bridge.resizeChild(redrawing: redraws)
             return unfinished
         }
-        return surface
+        if case .screen? = content, showing { return (surface, true) }
+        return (surface, false)
     }
 
     /// Every reader stops between two reads: what programs print from now on stays for the
     /// next run (§20.3).
     public func stopReading() { HostPTY.stop.ask() }
-    /// Not going after all.
-    public func readOn() { HostPTY.stop.takeBack() }
 
     /// The colours of a terminal's table, for putting an export back on the theme.
     func palette(of surface: TerminalSurface) -> [UInt32: Int] {

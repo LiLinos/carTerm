@@ -31,9 +31,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
-        if !DemoMode.isOn { AppContext.shared.updater?.start() }
+        var updates = !DemoMode.isOn
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTestPhase") == "update" { updates = true }
+        #endif
+        if updates, let u = AppContext.shared.updater {
+            u.onWaiting = { MainMenu.showUpdate($0) }
+            u.start()
+        }
         let connectArg = UserDefaults.standard.string(forKey: "connect")
-        if connectArg != nil || !restoreWorkspace() {
+        if !restoreWorkspace(connecting: connectArg != nil) {
             openWindow(withLocalTab: connectArg == nil)
             // Nothing to restore: the shared panel settings, and maximised if it quit that way.
             windows.last?.applyLaunchZoom()
@@ -622,6 +629,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Close the masters we used (§5.3) before exiting; bounded so quit never hangs.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateNow }
+        // Coming back in a moment, as a new version or in another language: programs go on
+        // (§20). Not from here, though: what a terminal shows is asked of it, and that takes
+        // the main run loop, which `terminateLater` does not give (see closeAllMastersForQuit).
+        if comesBack, KeptPrograms.shared.isActive {
+            if !KeptPrograms.shared.isLeaving, mayInterruptTransfers() {
+                AppLanguage.spawnRelauncherIfAsked()
+                KeptPrograms.shared.leave()
+            }
+            return .terminateCancel
+        }
         let running = windows.reduce(0) { $0 + $1.runningCount }
         var confirm = AppContext.shared.settings.preferences.confirmCloseRunning
         #if DEBUG
@@ -643,27 +660,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppContext.shared.stopContainerEvents()
         let r = AppContext.shared.registry.closeAllMastersForQuit()
         appLog.info("quit: \(r.finished)/\(r.total) masters closed, terminating after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
+        KeptPrograms.shared.end()
         AppLanguage.spawnRelauncherIfAsked()
         return .terminateNow
+    }
+
+    /// The quit now under way is a restart of carTerm. Logging out or shutting down is not,
+    /// whatever was asked for before.
+    private var comesBack: Bool {
+        guard AppLanguage.relaunchOnQuit || AppContext.shared.updater?.isRelaunching == true else { return false }
+        let why = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.typeCodeValue
+        return ![kAELogOut, kAEReallyLogOut, kAEShowRestartDialog, kAERestart, kAEShowShutdownDialog, kAEShutDown].contains { $0 == why }
+    }
+
+    /// Transfers are carTerm's own work and end with it.
+    private func mayInterruptTransfers() -> Bool {
+        let n = AppContext.shared.registry.allSFTPServices.reduce(0) { $0 + $1.queue.jobs.filter { !$0.state.isFinished }.count }
+            + allSessions.filter(\.isTransferring).count
+        guard n > 0 else { return true }
+        var ok = false
+        CloseConfirmation.ask(L("现在重启 carTerm？"), detail: L("标签里的程序继续运行，正在进行的 \(n) 个传输会中断。"), in: nil) { ok = $0 }
+        return ok
     }
 
     // MARK: Restore (§13 恢复窗口和标签)
 
     /// The windows and tabs now, for the next launch (front window first, so it opens last
     /// and ends up in front again).
-    private func saveWorkspace() {
+    func saveWorkspace() {
         #if DEBUG
         // Other self-tests leave the saved windows alone; the restore test saves only in its first run.
         if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" && $0 != "panelState" }) ?? false { return }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "check" { return }
         #endif
         let store = AppContext.shared.settings
-        let ordered = NSApp.orderedWindows.compactMap { w in windows.first { $0.window === w } }
-        let rest = windows.filter { wc in !ordered.contains { $0 === wc } }
+        let inOrder = windowsInOrder
         // For a launch with no window to restore (§13 退出时的面板布局): whether the front
         // window was maximised. The panels' own settings are written as they are toggled.
         // Several windows may differ: the front one's panels are what a new window starts with.
-        if let front = (ordered + rest).first?.savedPanels {
+        if let front = inOrder.first?.savedPanels {
             let d = UserDefaults.standard
             d.set(front.zoom ?? "", forKey: "panelZoom")
             d.set(front.filesHidden, forKey: "filesPanelCollapsed")
@@ -671,27 +706,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             d.set(front.dockHidden, forKey: "bottomDockHidden")
         }
         guard store.preferences.restoreWorkspace else { store.savedWorkspace = nil; return }
-        let saved = (ordered + rest).compactMap(\.savedWindow)
+        let saved = inOrder.compactMap(\.savedWindow)
         store.savedWorkspace = saved.isEmpty ? nil : SavedWorkspace(windows: saved)
         appLog.info("workspace saved: \(saved.count) windows, \(saved.reduce(0) { $0 + $1.groups.reduce(0) { $0 + $1.tabs.count } }) tabs")
     }
 
-    /// Opens the saved windows; false when there was nothing to open.
-    private func restoreWorkspace() -> Bool {
+    /// The front one first.
+    var windowsInOrder: [MainWindowController] {
+        let ordered = NSApp.orderedWindows.compactMap { w in windows.first { $0.window === w } }
+        return ordered + windows.filter { wc in !ordered.contains { $0 === wc } }
+    }
+
+    /// Opens the saved windows; false when there was nothing to open. `connecting`: launched
+    /// for one host, so only what still runs comes back.
+    private func restoreWorkspace(connecting: Bool) -> Bool {
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" && $0 != "panelState" }) ?? false { return false }
+        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "keep"].contains($0) }) ?? false { return false }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "save" { return false }
         #endif
         let store = AppContext.shared.settings
         appLog.info("workspace at launch: restore=\(store.preferences.restoreWorkspace) saved=\(store.savedWorkspace?.windows.count ?? -1)")
-        guard store.preferences.restoreWorkspace, let ws = store.savedWorkspace, !ws.windows.isEmpty else { return false }
+        // Programs that went on without carTerm come back whatever the setting says (§20).
+        defer { KeptPrograms.shared.windowsRestored() }
+        let all = store.preferences.restoreWorkspace && !connecting
+        let left = KeptPrograms.shared.windows(all: all)
+        let list = !left.isEmpty ? left : all ? store.savedWorkspace?.windows ?? [] : []
+        guard !list.isEmpty else { return false }
         var opened = 0
-        for saved in ws.windows.reversed() {
+        for saved in list.reversed() {
             let wc = makeWindow()
             wc.showWindow(nil)
             if wc.restore(saved) { opened += 1 } else { wc.window?.close() }
         }
-        appLog.info("workspace restored: \(opened) of \(ws.windows.count) windows")
+        appLog.info("workspace restored: \(opened) of \(list.count) windows")
         return opened > 0
     }
 
@@ -772,7 +819,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
-    @objc func checkForUpdates(_ sender: Any?) { AppContext.shared.updater?.check() }
+    /// "重启并更新到 …" while one is downloaded (§9.9).
+    @objc func checkForUpdates(_ sender: Any?) {
+        guard let u = AppContext.shared.updater else { return }
+        if u.waiting != nil { u.installNow() } else { u.check() }
+    }
 
     #if DEBUG
     /// The settings window, once shown (its title is the selected page's).

@@ -66,9 +66,13 @@ enum AppLanguage: CaseIterable {
         p.arguments = ["-c", """
             while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
             n=0; while [ $n -lt 150 ] && /usr/bin/pgrep -qf "/Autoupdate $3 "; do /bin/sleep 0.2; n=$((n+1)); done
-            exec /usr/bin/open "$2"
+            exec /usr/bin/open $4 "$2"
             """, "carterm-relaunch", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath,
                        Bundle.main.bundleIdentifier ?? ""]
+        #if DEBUG
+        // A self-test comes back behind the author's windows.
+        if UserDefaults.standard.bool(forKey: "selfTestNoActivate") { p.arguments?.append("-g") }
+        #endif
         try? p.run()
     }
 }

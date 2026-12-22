@@ -492,15 +492,16 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         guard AppLanguage.wouldShow(l) != AppLanguage.running, let window else { return }
         let alert = NSAlert()
         alert.messageText = L("重启 carTerm 后切换语言")
-        alert.informativeText = L("界面文字在启动时载入。现在重启会关闭所有会话。")
+        alert.informativeText = KeptPrograms.shared.isActive ? L("界面文字在启动时载入。标签里的程序继续运行，重启后接回来。")
+            : L("界面文字在启动时载入。现在重启会关闭所有会话。")
         alert.addButton(withTitle: L("现在重启"))
         alert.addButton(withTitle: L("稍后"))
         alert.beginSheetModal(for: window) { resp in
             guard resp == .alertFirstButtonReturn else { return }
             AppLanguage.relaunchOnQuit = true
             NSApp.terminate(nil)
-            // Still here: the quit was cancelled, so no restart later either.
-            AppLanguage.relaunchOnQuit = false
+            // Still here, and not on the way out: the quit was cancelled, so no restart later either.
+            if !KeptPrograms.shared.isLeaving { AppLanguage.relaunchOnQuit = false }
         }
     }
 

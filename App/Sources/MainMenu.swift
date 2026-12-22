@@ -4,13 +4,17 @@ import AppKit
 /// first; these items cover the same actions for mouse users and the responder chain.
 @MainActor
 enum MainMenu {
+    private static weak var updateItem: NSMenuItem?
+    /// An update is downloaded: programs in tabs go on across the restart (§20).
+    static func showUpdate(_ version: String) { updateItem?.title = L("重启并更新到 \(version)") }
+
     static func build() -> NSMenu {
         let main = NSMenu()
 
         let app = submenu(main, "carTerm")
         app.addItem(withTitle: L("关于 carTerm"), action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
         if AppContext.shared.updater != nil {
-            app.addItem(withTitle: L("检查更新…"), action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "")
+            updateItem = app.addItem(withTitle: L("检查更新…"), action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "")
         }
         app.addItem(.separator())
         app.addItem(withTitle: L("设置…"), action: #selector(AppDelegate.showPreferences(_:)), keyEquivalent: ",")

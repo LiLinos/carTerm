@@ -94,6 +94,7 @@ public enum HostRoutes {
     nonisolated(unsafe) private static var table: [SSHTarget: HostRoute] = [:]
 
     public static func route(for target: SSHTarget) -> HostRoute? { lock.withLock { table[target] } }
+    public static var all: [SSHTarget: HostRoute] { lock.withLock { table } }
 
     /// A new route (nil: the host's own way): the master's socket is named anew.
     public static func set(_ route: HostRoute?, for target: SSHTarget) {
