@@ -610,6 +610,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         composing: Bool = false
     ) -> Bool {
         guard let surface else { return false }
+        if action == GHOSTTY_ACTION_PRESS, !composing, event.keyCode == 0x24 || event.keyCode == 0x4C, !event.modifierFlags.contains(.command) { noteCommandLine() }
         var kev = Self.keyEvent(event, action, translationMods: translationEvent?.modifierFlags)
         kev.composing = composing
         if let text = Self.keyEventText(text) {
@@ -761,22 +762,96 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     @objc func paste(_ sender: Any?) { userAction { bindingAction("paste_from_clipboard") } }
     @objc override func selectAll(_ sender: Any?) { bindingAction("select_all") }
 
+    /// Text between two cells, both included; soft-wrapped rows are one line unless
+    /// `rectangle`. nil when there is no such place.
+    func read(_ tl: ghostty_point_s, _ br: ghostty_point_s, rectangle: Bool = false) -> String? {
+        guard let surface else { return nil }
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, ghostty_selection_s(top_left: tl, bottom_right: br, rectangle: rectangle), &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        guard let p = text.text else { return "" }
+        return String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self)
+    }
+
+    static func point(_ tag: ghostty_point_tag_e, x: Int, y: Int) -> ghostty_point_s {
+        ghostty_point_s(tag: tag, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(max(0, x)), y: UInt32(max(0, y)))
+    }
+
     /// One visible row as text (a rectangle selection: soft-wrapped rows stay apart).
     func viewportRow(_ y: Int) -> String? {
         guard let surface, y >= 0 else { return nil }
         let size = ghostty_surface_size(surface)
-        guard size.columns > 0, y < Int(size.rows) else { return nil }
-        let tl = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: UInt32(y))
-        let br = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(size.columns - 1), y: UInt32(y))
-        var text = ghostty_text_s()
-        guard ghostty_surface_read_text(surface, ghostty_selection_s(top_left: tl, bottom_right: br, rectangle: true), &text) else { return nil }
-        defer { ghostty_surface_free_text(surface, &text) }
-        guard let p = text.text else { return "" }
+        guard size.columns > 0, y < Int(size.rows),
+              let text = read(Self.point(GHOSTTY_POINT_VIEWPORT, x: 0, y: y), Self.point(GHOSTTY_POINT_VIEWPORT, x: Int(size.columns) - 1, y: y), rectangle: true)
+        else { return nil }
         // Trailing blanks off (every visible row is read ten times a second for the
         // timestamp column: no regular expression here).
-        var s = Substring(String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self))
+        var s = Substring(text)
         while let last = s.last, last.isWhitespace { s.removeLast() }
         return String(s)
+    }
+
+    // MARK: Finding things in the text (technical-design.md §13 快速选取, 拷贝上一条命令的输出)
+
+    /// The lines commands were typed on, up to the cursor, the newest last.
+    private(set) var typedLines: [LastOutput.Typed] = []
+    /// What the output stream says of the shell's commands (set by the engine).
+    var commandMarks: () -> CommandMarks = { CommandMarks() }
+
+    /// Return is about to go to the program.
+    private func noteCommandLine() {
+        guard let l = cursorLine()?.text else { return }
+        var s = Substring(l)
+        while let last = s.last, last.isWhitespace { s.removeLast() }
+        guard !s.isEmpty else { return }
+        typedLines.append(.init(String(s), before: LastOutput.unfinished(in: l, commandMarks())))
+        if typedLines.count > 50 { typedLines.removeFirst() }
+    }
+
+    /// Whether the line in row `y` goes on in the next row: the terminal cut it there.
+    private func wraps(_ tag: ghostty_point_tag_e, _ y: Int, _ columns: Int) -> Bool {
+        guard let s = read(Self.point(tag, x: columns - 1, y: y), Self.point(tag, x: 0, y: y + 1)) else { return false }
+        return !s.isEmpty && !s.contains(where: \.isNewline)
+    }
+
+    /// The cursor's line up to the cursor, and the rows it covers (of the live screen,
+    /// wherever the view is scrolled to).
+    func cursorLine() -> (text: String, first: Int, last: Int)? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface), columns = Int(size.columns)
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let cw = CGFloat(size.cell_width_px) / scale, ch = CGFloat(size.cell_height_px) / scale
+        guard columns > 0, cw > 0, ch > 0 else { return nil }
+        var x = 0.0, y = 0.0, w = 0.0, h = 0.0
+        ghostty_surface_ime_point(surface, &x, &y, &w, &h)      // the lower left corner of its cell
+        let column = Int(((x - Self.padding) / cw).rounded()), row = min(max(0, Int(((y - Self.padding) / ch).rounded()) - 1), Int(size.rows) - 1)
+        var first = row
+        while first > 0, wraps(GHOSTTY_POINT_ACTIVE, first - 1, columns) { first -= 1 }
+        guard column > 0 || first < row else { return ("", row, row) }
+        let end = column > 0 ? Self.point(GHOSTTY_POINT_ACTIVE, x: min(column, columns) - 1, y: row) : Self.point(GHOSTTY_POINT_ACTIVE, x: columns - 1, y: row - 1)
+        return (read(Self.point(GHOSTTY_POINT_ACTIVE, x: 0, y: first), end) ?? "", first, row)
+    }
+
+    /// All text down to the cursor, line by line, the cursor's own last.
+    func linesToCursor() -> [String] {
+        guard let surface, let c = cursorLine() else { return [] }
+        let columns = Int(ghostty_surface_size(surface).columns)
+        let top = ghostty_point_s(tag: GHOSTTY_POINT_SCREEN, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0)
+        // The row above the cursor's line; at the top of the screen there is only history.
+        let above = c.first > 0 ? read(top, Self.point(GHOSTTY_POINT_ACTIVE, x: columns - 1, y: c.first - 1)) : nil
+        return (above.map { $0.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) } ?? []) + [c.text]
+    }
+
+    /// What the view shows now, row by row.
+    func screenText() -> ScreenText? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface), rows = Int(size.rows), columns = Int(size.columns)
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        guard rows > 0, columns > 0, size.cell_width_px > 0 else { return nil }
+        return ScreenText(rows: (0..<rows).map { viewportRow($0) ?? "" },
+                          wraps: (0..<rows).map { $0 + 1 < rows && wraps(GHOSTTY_POINT_VIEWPORT, $0, columns) },
+                          columns: columns, cell: CGSize(width: CGFloat(size.cell_width_px) / scale, height: CGFloat(size.cell_height_px) / scale),
+                          origin: CGPoint(x: Self.padding, y: Self.padding))
     }
 
     /// The live screen, wherever the view is scrolled to, and the history above it, as text:
@@ -894,6 +969,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     /// Presses a key for a program (§14.7), encoded as the terminal's program asked for.
     func press(_ key: TerminalKey) {
         guard let surface else { return }
+        if key.code == 0x24 { noteCommandLine() }
         for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
             var k = ghostty_input_key_s()
             k.action = action
@@ -917,6 +993,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     func typeText(_ text: String, pressReturn: Bool) {
         if !text.isEmpty { _ = committedTextAction(GHOSTTY_ACTION_PRESS, text: text) }
         guard pressReturn, let surface else { return }
+        noteCommandLine()
         for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
             var k = ghostty_input_key_s()
             k.action = action

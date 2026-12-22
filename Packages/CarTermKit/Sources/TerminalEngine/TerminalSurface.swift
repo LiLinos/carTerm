@@ -111,6 +111,19 @@ public final class TerminalFeed: Sendable {
     }
 }
 
+/// The rows a terminal shows (technical-design.md §13 快速选取).
+public struct ScreenText: Sendable {
+    /// Without trailing blanks.
+    public var rows: [String]
+    /// Row i goes on in the next: the terminal cut the line there, not the program.
+    public var wraps: [Bool]
+    public var columns: Int
+    /// In points.
+    public var cell: CGSize
+    /// The first cell's upper left corner, from that of the terminal's view.
+    public var origin: CGPoint
+}
+
 /// One terminal: an NSView plus an event stream. Main-thread only.
 @MainActor
 public final class TerminalSurface {
@@ -302,6 +315,7 @@ public final class TerminalSurface {
         let cw = surfaceView.cellWidthPixelsForTests / scale
         return NSPoint(x: 2 + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - 2 - (CGFloat(row) + 0.5) * m.cellHeight)
     }
+    public var marksForTests: CommandMarks { surfaceView.commandMarks() }
     /// Whether the terminal itself would act on this key press (a libghostty binding).
     public func isBindingForTests(_ event: NSEvent) -> Bool { surfaceView.isBinding(event) }
     /// Columns x rows the pty was last given.
@@ -342,6 +356,22 @@ public final class TerminalSurface {
         get { surfaceView.hostIO.onReturn }
         set { surfaceView.hostIO.onReturn = newValue }
     }
+
+    /// What the view shows now, to find things in and to draw over. Output waits until
+    /// `resumeOutput()`, so that it stays true; nil when the screen does not come to rest.
+    public func holdScreen() -> ScreenText? {
+        guard surfaceView.hostIO.hold() else { return nil }
+        guard let s = surfaceView.screenText() else { surfaceView.hostIO.resume(); return nil }
+        return s
+    }
+    public func resumeOutput() { surfaceView.hostIO.resume() }
+
+    /// The output of the last command that printed something (technical-design.md §13).
+    public func lastOutput() -> LastOutput.Found? {
+        LastOutput.find(lines: surfaceView.linesToCursor(), typed: surfaceView.typedLines, marks: surfaceView.commandMarks())
+    }
+    /// The live screen's row the cursor's line begins on.
+    public var cursorRow: Int? { surfaceView.cursorLine()?.first }
 
     /// Text of visible row `y` (0 = top), trailing blanks removed.
     public func visibleRow(_ y: Int) -> String { surfaceView.viewportRow(y) ?? "" }

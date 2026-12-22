@@ -273,9 +273,45 @@ final class HostIOBridge: @unchecked Sendable {
     func attach(surface: UnsafeMutableRawPointer) { writeLock.withLock { self.surface = surface } }
     func attach(pty: HostPTY) { stateLock.withLock { self.pty = pty } }
 
+    // MARK: Output held back (technical-design.md §13 快速选取)
+
+    /// While something is picked on the screen, what is on it stays: the reader thread waits
+    /// before it goes on, and the program with it once the kernel's buffer is full.
+    private let gate = NSCondition()
+    private var held = false
+    private var writing = false
+
+    /// False: output is on its way in right now and does not end soon.
+    func hold() -> Bool {
+        gate.lock()
+        defer { gate.unlock() }
+        held = true
+        let limit = Date(timeIntervalSinceNow: 0.2)
+        while writing { if !gate.wait(until: limit) { held = false; gate.broadcast(); return false } }
+        return true
+    }
+    func resume() {
+        gate.lock()
+        held = false
+        gate.broadcast()
+        gate.unlock()
+    }
+    private func passing(_ body: () -> Void) {
+        gate.lock()
+        while held || writing { gate.wait() }
+        writing = true
+        gate.unlock()
+        body()
+        gate.lock()
+        writing = false
+        gate.broadcast()
+        gate.unlock()
+    }
+
     /// Before the surface is freed: no more output (waits for a write in progress); returns
     /// the pty to hang up.
     func detach() -> HostPTY? {
+        resume()
         writeLock.withLock { surface = nil }
         return stateLock.withLock {
             defer { pty = nil; takeover = nil; watch = nil }
@@ -339,9 +375,11 @@ final class HostIOBridge: @unchecked Sendable {
     /// (which calls `received` while holding the terminal's lock this write waits for).
     func show(_ data: Data) {
         guard !data.isEmpty else { return }
-        writeLock.withLock {
-            guard let s = surface else { return }
-            data.withUnsafeBytes { TerminalEngine.write(s, $0) }
+        passing {
+            writeLock.withLock {
+                guard let s = surface else { return }
+                data.withUnsafeBytes { TerminalEngine.write(s, $0) }
+            }
         }
         afterOutput?()
     }
@@ -429,13 +467,15 @@ final class HostIOBridge: @unchecked Sendable {
             lastReport = .some(report)
             onProgramReport?(report)
         }
-        let coloured = transform?(bytes)
-        writeLock.withLock {
-            guard let s = surface else { return }
-            if let coloured {
-                coloured.withUnsafeBytes { write(s, $0) }
-            } else {
-                write(s, bytes)
+        passing {
+            let coloured = transform?(bytes)
+            writeLock.withLock {
+                guard let s = surface else { return }
+                if let coloured {
+                    coloured.withUnsafeBytes { write(s, $0) }
+                } else {
+                    write(s, bytes)
+                }
             }
         }
         afterOutput?()

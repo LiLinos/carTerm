@@ -206,6 +206,7 @@ public final class TerminalEngine {
         }
         let surface = TerminalSurface(surfaceView: view)
         surface.highlighter = highlighter
+        view.commandMarks = { highlighter.commandMarks }
         surface.outputStyleBox = style
         let viewRef = MainThreadRef(view)
         // "output" for the timestamp column (§4.9): at most every 100 ms.

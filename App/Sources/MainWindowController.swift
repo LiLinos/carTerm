@@ -1183,8 +1183,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if files.view.isHidden { toggleFilesPanel(nil); files.setShowingGit(true) } else { files.toggleGit(sender) }
     }
 
+    // MARK: Picking without the mouse (§13 快速选取)
+
+    /// In the status bar, for a moment.
+    func say(_ text: String?, for seconds: TimeInterval?) { center.say(text, for: seconds) }
+
+    /// The keyboard is in no terminal: the tab in front. (A terminal answers these itself.)
+    @objc func quickPick(_ sender: Any?) { center.active?.quickPick(sender) }
+    @objc func copyLastOutput(_ sender: Any?) { center.active?.copyLastOutput(sender) }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(quickPick(_:)), #selector(copyLastOutput(_:)): return center.active != nil
         case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)):
             return center.active != nil

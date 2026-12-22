@@ -98,7 +98,7 @@ public enum TerminalLink: Equatable, Sendable {
     }
 
     /// Blank or a box's side (a bordered table or panel), between a row's edge and its text.
-    private static func isFrame(_ c: Character) -> Bool { c.isWhitespace || "│┃║|".contains(c) }
+    static func isFrame(_ c: Character) -> Bool { c.isWhitespace || "│┃║|".contains(c) }
 
     /// A path as libghostty's own link detection hands it over (`/x/y`, `./z`, `file://…`),
     /// or a word: with `:line:column` and the like taken apart.
@@ -184,8 +184,11 @@ public enum TerminalLink: Equatable, Sendable {
         return nil
     }
 
+    /// Cells of a line.
+    public static func width(of s: String) -> Int { s.reduce(0) { $0 + cellWidth($1) } }
+
     /// Two cells for East Asian wide and fullwidth characters and most emoji, else one.
-    static func cellWidth(_ c: Character) -> Int {
+    public static func cellWidth(_ c: Character) -> Int {
         guard let v = c.unicodeScalars.first?.value else { return 1 }
         switch v {
         case 0x1100...0x115F, 0x2E80...0x303E, 0x3041...0x33FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,

@@ -947,6 +947,29 @@ final class SessionViewController: NSViewController {
     @objc func terminalFindNext(_ sender: Any?) { search.next() }
     @objc func terminalFindPrevious(_ sender: Any?) { search.previous() }
 
+    // MARK: Picking without the mouse (§13 快速选取)
+
+    @objc func quickPick(_ sender: Any?) {
+        if let p = tmuxActive { p.quickPick(sender); return }
+        guard let surface else { return }
+        QuickPick.start(on: surface, palette: ownPalette ?? Palette.current) { [weak self] p in
+            guard let self else { return false }
+            switch p.kind {
+            case .url: openURL(p.text)
+            // A port on the server itself: like the address with http:// before it.
+            case .address where p.text.contains(":"): openURL("http://" + p.text)
+            case .path: Task { await self.openPath([.path(candidates: [p.text], line: p.line, column: p.column)], at: p.spans.first.map { ($0.row, $0.column) }) }
+            default: return false
+            }
+            return true
+        }
+    }
+
+    @objc func copyLastOutput(_ sender: Any?) {
+        guard let surface = (tmuxActive ?? self).surface else { return }
+        QuickPick.copyLastOutput(of: surface, ownPalette ?? Palette.current)
+    }
+
     /// Zero-install follow: ask the server for this tab's directory; report it only when it
     /// changed, so browsing elsewhere in the files panel is not undone every second. The same
     /// answer names the foreground program, for 最近 (§6.4 收藏与最近).

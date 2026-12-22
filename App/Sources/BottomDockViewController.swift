@@ -332,6 +332,15 @@ final class LocalShellView: SolidView {
     /// terminal, until the app quits; the app stays open without windows).
     func close() { if surface != nil { stop() } }
 
+    @objc func quickPick(_ sender: Any?) {
+        guard let surface else { return }
+        QuickPick.start(on: surface, palette: Palette.current) { p in
+            guard p.kind == .url, let u = URL(string: p.text) else { return false }
+            return NSWorkspace.shared.open(u)
+        }
+    }
+    @objc func copyLastOutput(_ sender: Any?) { if let surface { QuickPick.copyLastOutput(of: surface, Palette.current) } }
+
     @objc func terminalFind(_ sender: Any?) { search.find() }
     @objc func terminalFindSelection(_ sender: Any?) { search.findSelection() }
     @objc func terminalFindNext(_ sender: Any?) { search.next() }

@@ -5855,6 +5855,22 @@
         }
       }
     },
+    "屏幕上没有可以选取的路径、网址或提交号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No paths, URLs or commit IDs on the screen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕上没有可以选取的路径、网址或提交号"
+          }
+        }
+      }
+    },
     "已上传" : {
       "localizations" : {
         "en" : {
@@ -6055,6 +6071,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已完成"
+          }
+        }
+      }
+    },
+    "已拷贝 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝 %@"
+          }
+        }
+      }
+    },
+    "已拷贝上一条命令的输出（%lld 行）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied the last command’s output (%lld lines)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝上一条命令的输出（%lld 行）"
+          }
+        }
+      }
+    },
+    "已拷贝上一条命令的输出，只有最后 %lld 行：前面的已超出终端保留的历史" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied the last %lld lines of the last command’s output; what came before is no longer in the terminal’s history"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝上一条命令的输出，只有最后 %lld 行：前面的已超出终端保留的历史"
           }
         }
       }
@@ -6375,6 +6439,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "快速终端"
+          }
+        }
+      }
+    },
+    "快速选取" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Select"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速选取"
+          }
+        }
+      }
+    },
+    "快速选取：按字母拷贝，⇧ 加字母打开，esc 取消" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Select: type a letter to copy, ⇧ and a letter to open, esc to cancel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速选取：按字母拷贝，⇧ 加字母打开，esc 取消"
           }
         }
       }
@@ -6871,6 +6967,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷贝"
+          }
+        }
+      }
+    },
+    "拷贝上一条命令的输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Last Command’s Output"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝上一条命令的输出"
           }
         }
       }
@@ -10067,6 +10179,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有找到 claude 命令。安装 Claude Code 后，在终端执行上面的命令即可。"
+          }
+        }
+      }
+    },
+    "没有找到上一条命令的输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last command’s output not found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有找到上一条命令的输出"
           }
         }
       }

@@ -39,6 +39,7 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Profiles: a theme, font and size of their own, and their own triggers, for the hosts you assign — production in a light theme, say (**Settings → Profiles**).
 - Each line shows its time and line number on the left; toggle them with ⌃⌘L.
 - ⌘-click a file path in the output to open it: `src/main.c:42` in a compiler error, `grep -n` output or a Python traceback opens in the editor at that line; a folder opens in the Files panel, a URL in the browser.
+- The same without the mouse: ⌘J puts a letter on every path, URL, commit ID and address on the screen; the letter copies it, ⇧ and the letter opens it. ⇧⌘C copies the whole output of the last command, also on hosts where nothing is installed.
 - Every terminal has its own search bar (⌘F); pasting several lines asks first, so nothing runs by accident.
 - Swipe left or right with two fingers on the trackpad to switch tabs.
 - Reopening carTerm brings back the windows, tabs and split panes you quit with; remote tabs reconnect on their own.

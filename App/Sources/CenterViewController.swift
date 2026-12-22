@@ -948,6 +948,10 @@ final class CenterViewController: NSViewController {
     func focusActive() { active?.focus() }
 
     func setServerLoad(_ l: ServerLoad?) { status.updateLoad(l) }
+    func say(_ text: String?, for seconds: TimeInterval?) { status.say(text, for: seconds) }
+    #if DEBUG
+    var statusTextForTests: String { status.leftTextForTests }
+    #endif
     /// Room for the traffic lights, given to the strip in the window's top-left corner.
     private var titleInset: CGFloat = 0
     func setTitleInset(_ x: CGFloat) {
@@ -1130,8 +1134,25 @@ final class StatusBarView: SolidView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
+    /// The session's line, and what stands in its place for a moment: what a key is about to
+    /// do, or did (§13 快速选取).
+    private var line = ""
+    private var notice: String?
+    private var notices = 0
+    func say(_ text: String?, for seconds: TimeInterval?) {
+        notice = text
+        notices += 1
+        left.stringValue = text ?? line
+        guard text != nil, let seconds else { return }
+        let n = notices
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            MainActor.assumeIsolated { if let self, self.notices == n { self.say(nil, for: nil) } }
+        }
+    }
+
     func update(left text: String, connected c: Bool?, tag t: NSColor?) {
-        left.stringValue = text
+        line = text
+        left.stringValue = notice ?? text
         connected = c
         hostTag = t
         paletteChanged()

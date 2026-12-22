@@ -82,6 +82,11 @@ enum MainMenu {
         edit.addItem(withTitle: L("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: L("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
+        // Without the mouse (technical-design.md §13 快速选取).
+        edit.addItem(withTitle: L("快速选取"), action: #selector(SessionViewController.quickPick(_:)), keyEquivalent: "j")
+        edit.addItem(withTitle: L("拷贝上一条命令的输出"), action: #selector(SessionViewController.copyLastOutput(_:)), keyEquivalent: "c")
+            .keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
         // Per terminal (technical-design.md §4.6): the focused terminal's own search bar.
         edit.addItem(withTitle: L("查找…"), action: #selector(SessionViewController.terminalFind(_:)), keyEquivalent: "f")
         edit.addItem(withTitle: L("查找下一个"), action: #selector(SessionViewController.terminalFindNext(_:)), keyEquivalent: "g")

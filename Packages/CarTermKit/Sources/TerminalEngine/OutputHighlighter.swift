@@ -246,6 +246,57 @@ public final class OutputHighlighter: @unchecked Sendable {
     }
     private var sinkAlways = false
 
+    // MARK: Where commands begin and end (§13 拷贝上一条命令的输出)
+
+    /// The first bytes of the OSC being read: enough for `133;C`.
+    private var oscHead: [UInt8] = []
+    /// Something was printed on this line.
+    private var lineHasText = false
+    private var inPrompt = false
+    /// zsh has already said whether the output ended its line.
+    private var lineEndTold = false
+    private var marks = CommandMarks()
+    private var shownMarks = CommandMarks()
+    /// For other threads.
+    public var commandMarks: CommandMarks { flagLock.withLock { shownMarks } }
+
+    private func finishOSC() {
+        guard oscHead.count >= 5, oscHead.starts(with: [0x31, 0x33, 0x33, 0x3B]), !altScreen else { return }
+        switch oscHead[4] {
+        case UInt8(ascii: "A"):
+            inPrompt = true
+            (marks.known, marks.running, marks.promptRows, marks.prompt) = (true, false, 1, "")
+        case UInt8(ascii: "B"):
+            inPrompt = false
+        case UInt8(ascii: "C"):
+            inPrompt = false
+            (marks.known, marks.running, marks.unfinished, marks.lines) = (true, true, false, 0)
+            (lineHasText, lineEndTold) = (false, false)
+        case UInt8(ascii: "D"):
+            if !lineEndTold { marks.unfinished = lineHasText }
+            marks.running = false
+        default: return
+        }
+        flagLock.withLock { shownMarks = marks }
+    }
+
+    /// Text and line ends as they come, for the marks.
+    private func noteText(_ run: UnsafeRawBufferPointer) {
+        // zsh ends a line the output left unfinished with a `%` in reverse video; it prints one
+        // after every command, and over it when there was nothing to end.
+        if inverse, weightSet, run.count == 1, run[0] == 0x25 || run[0] == 0x23 {
+            marks.unfinished = lineHasText
+            lineEndTold = true
+            flagLock.withLock { shownMarks = marks }
+        }
+        lineHasText = true
+        if inPrompt, marks.prompt.utf8.count < 512 { marks.prompt += String(decoding: run, as: UTF8.self) }
+    }
+    private func noteLineFeed() {
+        lineHasText = false
+        if inPrompt { marks.promptRows += 1; marks.prompt = "" } else if marks.running { marks.lines += 1 }
+    }
+
     public init() {}
 
     /// Counts `n` bytes in; true while output comes faster than `bulkBytes` per `bulkWindow`.
@@ -288,6 +339,7 @@ public final class OutputHighlighter: @unchecked Sendable {
             guard runStart >= 0 else { return }
             let run = UnsafeRawBufferPointer(rebasing: input[runStart..<end])
             runStart = -1
+            if !altScreen { noteText(run) }
             // Triggers see output, not a full-screen program's redraws.
             if lineSink != nil, !altScreen {
                 if pendingCR { line.removeAll(keepingCapacity: true); pendingCR = false }
@@ -326,6 +378,7 @@ public final class OutputHighlighter: @unchecked Sendable {
             }
         }
         func control(_ b: UInt8) {
+            if b == 0x0A, !altScreen { noteLineFeed() }
             guard lineSink != nil, !altScreen else { return }
             switch b {
             case 0x0A:
@@ -357,7 +410,7 @@ public final class OutputHighlighter: @unchecked Sendable {
                 out.append(b)
                 switch b {
                 case UInt8(ascii: "["): state = .csi; csiParams.removeAll(keepingCapacity: true)
-                case UInt8(ascii: "]"): state = .osc
+                case UInt8(ascii: "]"): state = .osc; oscHead.removeAll(keepingCapacity: true)
                 case UInt8(ascii: "P"), UInt8(ascii: "X"), UInt8(ascii: "^"), UInt8(ascii: "_"): state = .string
                 // ESC ( 0, ESC # 8, ESC SP F …: intermediates, then a final byte.
                 case 0x20...0x2F: state = .escIntermediate
@@ -379,7 +432,8 @@ public final class OutputHighlighter: @unchecked Sendable {
                 }
             case .osc:
                 out.append(b)
-                if b == 0x07 { state = .ground } else if b == 0x1B { state = .oscEsc }
+                if b == 0x07 { state = .ground; finishOSC() } else if b == 0x1B { state = .oscEsc; finishOSC() }
+                else if oscHead.count < 5 { oscHead.append(b) }
             case .oscEsc:
                 out.append(b)
                 state = b == UInt8(ascii: "\\") ? .ground : .osc

@@ -12,6 +12,7 @@ enum DebugDesignTests {
         "chrome": chrome,
         "focus": focus,
         "tmuxZoom": tmuxZoom,
+        "pick": pick,
     ]
 
     static func log(_ s: String) {
@@ -94,6 +95,88 @@ enum DebugDesignTests {
     static func views<V: NSView>(_ type: V.Type, in v: NSView?) -> [V] {
         guard let v else { return [] }
         return ((v as? V).map { [$0] } ?? []) + v.subviews.flatMap { views(type, in: $0) }
+    }
+
+    /// ⌘J and ⇧⌘C (§13 快速选取, 拷贝上一条命令的输出).
+    static func pick(_ c: MainWindowController) async {
+        QuickPick.board = NSPasteboard(name: .init("dev.carterm.selftest"))
+        let board = QuickPick.board
+        let w = place(c, NSSize(width: 1300, height: 760))
+        let center = c.centerForTests
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        guard let tab = center.active, let term = tab.surfaceForTests else { log("no terminal"); return }
+        c.setZoom(.terminal)
+        func key(_ code: UInt16, _ text: String, _ mods: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                             context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+        }
+        log("left to the menu: ⌘J \(!term.isBindingForTests(key(38, "j", .command))), ⇧⌘C \(!term.isBindingForTests(key(8, "C", [.command, .shift])))")
+        term.typeText("clear; cat \(UserDefaults.standard.string(forKey: "selfTestSample") ?? "/etc/hosts")", pressReturn: true)
+        await pause(0.6)
+        tab.quickPick(nil)
+        guard let q = QuickPick.current else { log("no letters"); return }
+        log("letters: " + q.labelsForTests.map { "\($0.label) \($0.text)" }.joined(separator: " | "))
+        await pause(0.2)
+        await picture(w, "pick")
+        // A letter copies; so does it with a Russian layout, and the terminal gets nothing.
+        let row = term.cursorRow
+        let two = q.labelsForTests.first { $0.text.hasPrefix("https://") }
+        if let l = two?.label { for ch in l { _ = q.choose(ch, opening: false) } }
+        log("copied: \(board.string(forType: .string) ?? "-"), letters gone \(QuickPick.current == nil), status “\(center.statusTextForTests)”")
+        tab.quickPick(nil)
+        log("ф on the A key: \(QuickPick.current?.keyForTests(key(0, "ф")) ?? false), copied \(board.string(forType: .string) ?? "-")")
+        // ⇧ opens (a URL is only noted in a self-test).
+        tab.quickPick(nil)
+        if let q = QuickPick.current, let l = two?.label { for ch in l { _ = q.choose(ch, opening: true) } }
+        log("opened: \(SessionViewController.openedForTests.map(\.absoluteString))")
+        tab.quickPick(nil)
+        let esc = QuickPick.current?.keyForTests(key(53, "\u{1b}")) ?? false
+        log("esc: taken \(esc), gone \(QuickPick.current == nil); cursor moved \(term.cursorRow != row)")
+        // Output waits, and goes on after.
+        term.typeText("clear; for i in {1..60}; do echo https://x.dev/$i; sleep 0.02; done", pressReturn: true)
+        await pause(0.5)
+        tab.quickPick(nil)
+        let a = term.visibleTextForTests, held = QuickPick.current?.labelsForTests.count ?? 0
+        await pause(0.5)
+        let b = term.visibleTextForTests
+        c.window?.makeFirstResponder(term.view)
+        _ = QuickPick.current?.keyForTests(key(53, "\u{1b}"))
+        await pause(1.2)
+        log("while picking (\(held) letters) the screen stood still: \(a == b); then it went on: \(term.visibleTextForTests != b)")
+
+        // The last output.
+        func last(_ command: String, _ wait: Double = 0.5) async -> String {
+            if !command.isEmpty { term.typeText(command, pressReturn: true); await pause(wait) }
+            board.clearContents()
+            tab.copyLastOutput(nil)
+            return board.string(forType: .string) ?? "nothing"
+        }
+        func brief(_ s: String) -> String { let l = s.components(separatedBy: "\n"); return l.count > 4 ? "\(l.count) lines \(l.first!)…\(l.last!)" : s.count > 80 ? "\(s.count) characters" : s.replacingOccurrences(of: "\n", with: "⏎") }
+        log("seq 3: \(brief(await last("seq 3")))")
+        await picture(w, "last-output")
+        log("no newline at the end: \(brief(await last("printf '{\"ok\":true}'")))")
+        log("after cd: \(brief(await last("cd ~")))")
+        log("70% at the end: \(brief(await last("echo 70%")))")
+        log("after cd: \(brief(await last("cd /tmp")))")
+        log("an empty line: \(brief(await last(" ")))")
+        log("seq 2000: \(brief(await last("seq 2000", 0.8)))")
+        log("a wrapped line: \(brief(await last("printf 'x%.0s' {1..500}; echo")))")
+        log("typed ahead of a slow one: \(brief(await last("sleep 0.4; echo late", 0.15)))"); await pause(0.6)
+        // The same with carTerm's marks, as in a real local tab.
+        term.typeText("source '\(Bundle.main.resourcePath ?? "")/ghostty/shell-integration/zsh/carterm-integration'; clear", pressReturn: true); await pause(0.5)
+        log("with marks, no newline at the end: \(brief(await last("printf '{\"ok\":true}'"))); \(term.marksForTests.known)")
+        log("70% at the end: \(brief(await last("echo 70%")))")
+        log("after cd: \(brief(await last("cd /tmp")))")
+        log("a two-row prompt: \(brief(await last("PS1=$'\\n%~\\n> '; echo two; echo rows")))")
+        log("…and in it: \(brief(await last("seq 4"))); prompt of \(term.marksForTests.promptRows) rows")
+        term.typeText("seq 1 100000 | sed 's/$/ some more text to make the line longer/'", pressReturn: true); await pause(1.5)
+        log("after 100000 lines: \(brief(await last(""))); status “\(center.statusTextForTests)”")
+        // A shell without marks, as on a server without the integration.
+        term.typeText("PS1='me@web:\\w$ ' /bin/bash --norc --noprofile", pressReturn: true); await pause(0.6)
+        log("bash without marks, seq 3: \(brief(await last("seq 3")))")
+        log("after cd: \(brief(await last("cd /usr")))")
+        log("done")
     }
 
     /// ⌥⌘↩ in a tmux window's tab: tmux's own zoom, from here and from the shell. With
