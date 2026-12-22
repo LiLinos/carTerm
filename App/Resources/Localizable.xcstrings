@@ -4217,6 +4217,38 @@
         }
       }
     },
+    "只放大当前区域" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Only This Area"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只放大当前区域"
+          }
+        }
+      }
+    },
+    "只显示着当前区域，另有 %lld 个没显示。点一下全部显示（⌥⌘↩）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this area is shown; %lld more are hidden. Click to show them all (⌥⌘↩)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只显示着当前区域，另有 %lld 个没显示。点一下全部显示（⌥⌘↩）"
+          }
+        }
+      }
+    },
     "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。" : {
       "localizations" : {
         "en" : {
@@ -8359,6 +8391,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示下一个标签页"
+          }
+        }
+      }
+    },
+    "显示全部区域" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show All Areas"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部区域"
           }
         }
       }
@@ -12691,18 +12739,18 @@
         }
       }
     },
-    "过滤命令历史" : {
+    "过滤命令历史（↩ 填入终端，↓ 到列表）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filter command history"
+            "value" : "Filter history (↩ to insert, ↓ for the list)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "过滤命令历史"
+            "value" : "过滤命令历史（↩ 填入终端，↓ 到列表）"
           }
         }
       }

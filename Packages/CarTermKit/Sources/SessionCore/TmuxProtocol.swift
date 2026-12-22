@@ -8,7 +8,8 @@ public enum TmuxEvent: Equatable, Sendable {
     /// The answer to one command: `%begin` … `%end` (ok) or `%error`. `own` is false for the
     /// block tmux sends unasked when the client attaches [S4: its flags field is 0].
     case block(ok: Bool, own: Bool, lines: [String])
-    case layoutChanged(window: Int, layout: String)
+    /// `visible` is what shows of it: one pane alone while that is zoomed, else the same.
+    case layoutChanged(window: Int, layout: String, visible: String)
     /// A window appeared or went; which session it belongs to is not said, so the client
     /// lists the session's windows again [S4: closing one of the attached session's own
     /// windows arrives as `%unlinked-window-close`].
@@ -102,7 +103,11 @@ public struct TmuxLineParser: Sendable {
             block = (parts[2], flags & 1 == 1, [])
             return
         case "%layout-change":
-            if let w = id(1, "@"), parts.count > 2 { events.append(.layoutChanged(window: w, layout: String(parts[2]))); return }
+            // `parts` ends with all that is left: the visible layout, and the window's flags.
+            if let w = id(1, "@"), parts.count > 2 {
+                let visible = parts.count > 3 ? parts[3].prefix { $0 != " " } : parts[2]
+                events.append(.layoutChanged(window: w, layout: String(parts[2]), visible: String(visible))); return
+            }
         case "%window-add", "%window-close", "%unlinked-window-add", "%unlinked-window-close":
             events.append(.windowsChanged); return
         case "%window-renamed", "%unlinked-window-renamed":
@@ -268,15 +273,18 @@ public struct TmuxWindowInfo: Equatable, Sendable {
     /// The window's active pane.
     public var pane: Int
     public var layout: String
+    /// What shows of the layout: one pane alone while that is zoomed.
+    public var visible: String
     public var name: String
 
-    public static let format = "#{window_id}\t#{window_active}\t#{pane_id}\t#{window_layout}\t#{window_name}"
+    public static let format = "#{window_id}\t#{window_active}\t#{pane_id}\t#{window_layout}\t#{window_visible_layout}\t#{window_name}"
 
     public static func parse(_ line: String) -> TmuxWindowInfo? {
-        let p = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false)
-        guard p.count == 5, p[0].first == "@", let id = Int(p[0].dropFirst()),
+        let p = line.split(separator: "\t", maxSplits: 5, omittingEmptySubsequences: false)
+        guard p.count == 6, p[0].first == "@", let id = Int(p[0].dropFirst()),
               p[2].first == "%", let pane = Int(p[2].dropFirst()) else { return nil }
-        return TmuxWindowInfo(id: id, active: p[1] == "1", pane: pane, layout: String(p[3]), name: String(p[4]))
+        return TmuxWindowInfo(id: id, active: p[1] == "1", pane: pane, layout: String(p[3]),
+                              visible: String(p[4].isEmpty ? p[3] : p[4]), name: String(p[5]))
     }
 }
 

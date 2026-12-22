@@ -176,6 +176,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         if table.selectedRow < 0 && !shown.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
     }
 
+    /// Over a maximised terminal: a few letters and Return connect.
+    func focusFilter() { view.window?.makeFirstResponder(filter) }
+
     private func applyFilter() {
         let q = filter.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let selected = selectedAlias

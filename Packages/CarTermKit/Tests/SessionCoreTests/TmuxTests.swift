@@ -57,11 +57,18 @@ import Testing
         %exit
 
         """])
-        #expect(e == [.layoutChanged(window: 0, layout: "aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}"),
+        #expect(e == [.layoutChanged(window: 0, layout: "aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}",
+                                     visible: "aa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}"),
                       .windowRenamed(window: 1, name: "my window"), .activePaneChanged(window: 0, pane: 2),
                       .activeWindowChanged(window: 1), .windowsChanged,
                       .subscription(name: "s4", pane: 0, value: "/tmp sleep"), .sessionRenamed(name: "work"),
                       .exit(reason: "detached"), .exit(reason: nil)])
+    }
+
+    @Test func aZoomedPane() {
+        let e = parse(["%layout-change @0 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} b25e,80x24,0,0,1 *Z\n"])      // tmux 3.8a
+        #expect(e == [.layoutChanged(window: 0, layout: "8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1}", visible: "b25e,80x24,0,0,1")])
+        #expect(TmuxLayout.parse("b25e,80x24,0,0,1") == .pane(id: 1, .init(x: 0, y: 0, width: 80, height: 24)))
     }
 
     @Test func carriageReturnsFromAPtyAreDropped() {
@@ -87,8 +94,12 @@ import Testing
     }
 
     @Test func listings() {
-        #expect(TmuxWindowInfo.parse("@3\t1\t%7\tb69e,90x25,0,0,1\tvim notes") ==
-                TmuxWindowInfo(id: 3, active: true, pane: 7, layout: "b69e,90x25,0,0,1", name: "vim notes"))
+        #expect(TmuxWindowInfo.parse("@3\t1\t%7\tb69e,90x25,0,0,1\tb69e,90x25,0,0,1\tvim notes") ==
+                TmuxWindowInfo(id: 3, active: true, pane: 7, layout: "b69e,90x25,0,0,1", visible: "b69e,90x25,0,0,1", name: "vim notes"))
+        // A zoomed pane; a tmux without that variable; a name with a tab in it.
+        let zoomed = TmuxWindowInfo.parse("@0\t1\t%2\taa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}\tb25f,70x20,0,0,2\ta\tb")
+        #expect(zoomed?.visible == "b25f,70x20,0,0,2" && zoomed?.name == "a\tb")
+        #expect(TmuxWindowInfo.parse("@3\t1\t%7\tb69e,90x25,0,0,1\t\tsh")?.visible == "b69e,90x25,0,0,1")
         #expect(TmuxWindowInfo.parse("garbage") == nil)
         let s = TmuxSessionInfo.parseList("spike\t1\t1\t1795763361\nmain\t3\t0\t1795000000\nbad line\n")
         #expect(s.map(\.name) == ["spike", "main"])

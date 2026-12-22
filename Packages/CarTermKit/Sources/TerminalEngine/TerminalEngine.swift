@@ -501,6 +501,9 @@ public final class TerminalEngine {
     #if DEBUG
     /// Self-tests do not bring the app forward, so no window of theirs is the key one: the
     /// terminal with the keyboard counts as focused all the same.
+    /// Whether `view` is a terminal: its keys belong to the program in it, Esc too.
+    public static func isTerminal(_ view: NSView) -> Bool { view is SurfaceView }
+
     public static var coveredWindowsDrawForTests: Bool {
         get { SurfaceView.coveredWindowsDrawForTests }
         set { SurfaceView.coveredWindowsDrawForTests = newValue }

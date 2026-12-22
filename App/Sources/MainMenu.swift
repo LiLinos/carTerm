@@ -65,6 +65,8 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(withTitle: L("上一个区域"), action: #selector(MainWindowController.previousPane(_:)), keyEquivalent: "[")
         shell.addItem(withTitle: L("下一个区域"), action: #selector(MainWindowController.nextPane(_:)), keyEquivalent: "]")
+        shell.addItem(withTitle: L("只放大当前区域"), action: #selector(MainWindowController.toggleEnlarged(_:)), keyEquivalent: "\r")
+            .keyEquivalentModifierMask = [.command, .option]
         shell.addItem(withTitle: L("均分分屏"), action: #selector(MainWindowController.equalizePanes(_:)), keyEquivalent: "=")
             .keyEquivalentModifierMask = [.command, .control]
         shell.addItem(.separator())

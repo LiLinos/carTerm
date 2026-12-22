@@ -61,6 +61,9 @@ final class CenterViewController: NSViewController {
     private(set) var zoom: Zoom?
     /// The dock was toggled while zoomed: the window ends the zoom first.
     var onExitZoom: (() -> Void)?
+    /// The dock (at a page, or toggled) while the terminal is maximised: the window shows it
+    /// over the terminal.
+    var onPeekDock: ((BottomDockViewController.Page?) -> Void)?
     /// Dock shown/hidden or zoom changed: the window refreshes its layout buttons.
     var onLayoutChanged: (() -> Void)?
     /// A tab's ⌘-click found a path (§13 ⌘ 点击路径): (path, directory, binary, line).
@@ -69,6 +72,23 @@ final class CenterViewController: NSViewController {
     /// What the user chose for the dock in this window, regardless of a zoom. New windows
     /// start from the shared setting; a restored window from what it was saved with.
     private(set) var dockPreferredHidden = UserDefaults.standard.bool(forKey: "bottomDockHidden")
+
+    /// The dock stands below the terminal (and is not away, over a maximised one).
+    private var dockInPlace: Bool { !dock.view.isHidden && dock.view.superview === dockSplit }
+
+    /// Back below the terminal after it was shown over it.
+    func returnDock() {
+        dockSplit.addSubview(dock.view)
+        layoutSplit()
+        dock.dockVisibilityChanged(false)
+    }
+
+    /// Height of the dock over a maximised terminal; the same as below it.
+    func peekHeight(within room: CGFloat) -> CGFloat { min(dockHeight, max(80, room - 60)) }
+    func dragPeek(by d: CGFloat, within room: CGFloat) {
+        dockHeight = min(max(80, peekHeight(within: room) + d), max(80, room - 60))
+        UserDefaults.standard.set(Double(dockHeight), forKey: "bottomDockHeight")
+    }
 
     func setZoom(_ z: Zoom?) {
         zoom = z
@@ -185,6 +205,7 @@ final class CenterViewController: NSViewController {
 
     /// While zoomed, toggling ends the zoom and shows the dock (§13 面板布局).
     func toggleDock() {
+        if zoom == .terminal { onPeekDock?(nil); return }
         if zoom != nil {
             onExitZoom?()
             if dock.view.isHidden { setDockHidden(false) }
@@ -204,7 +225,7 @@ final class CenterViewController: NSViewController {
     }
 
     func showDock(_ page: BottomDockViewController.Page) {
-        if zoom == .terminal { onExitZoom?() }
+        if zoom == .terminal { onPeekDock?(page); return }
         if dock.view.isHidden { setDockHidden(false) }
         dock.show(page)
     }
@@ -610,10 +631,27 @@ final class CenterViewController: NSViewController {
         let next: TabGroup? = switch t {
         case .previous: order[(i - 1 + order.count) % order.count]
         case .next: order[(i + 1) % order.count]
-        case .direction(let d): tree.neighbour(of: from, d)
+        case .direction(let d):
+            tree.enlarged == nil ? tree.neighbour(of: from, d) : { tree.enlarge(nil); tree.root.layoutSubtreeIfNeeded(); return tree.neighbour(of: from, d) }()
         }
         guard let next, let a = next.active else { NSSound.beep(); return }
         select(a.id)
+    }
+
+    /// ⌥⌘↩ (§13 只放大当前区域): the pane of a tmux window's tab where it has several, else the
+    /// split area in use; again, and all are back.
+    func toggleEnlarged() {
+        if let a = active, let t = a.tmuxWindow, a.tmuxPanes.count > 1, let p = a.tmuxPane { t.controller.zoomPane(p); return }
+        guard isSplit else { NSSound.beep(); return }
+        tree.enlarge(tree.enlarged == nil ? focusedGroup : nil)
+        tree.root.layoutSubtreeIfNeeded()
+        refresh()
+    }
+
+    /// How many areas or panes are out of sight behind the enlarged one.
+    var hiddenByEnlarging: Int {
+        if let n = active?.tmuxHiddenPanes, n > 0 { return n }
+        return tree?.enlarged == nil ? 0 : groups.count - 1
     }
 
     func equalizeSplits() {
@@ -856,6 +894,12 @@ final class CenterViewController: NSViewController {
 
     func refresh() {
         emptyPage.isHidden = !sessions.isEmpty
+        // The keyboard went to an area behind the enlarged one: all of them again.
+        if let e = tree.enlarged, e !== focusedGroup {
+            tree.enlarge(nil)
+            tree.root.layoutSubtreeIfNeeded()
+        }
+        status.setEnlarged(hiding: hiddenByEnlarging)
         let split = isSplit
         for g in groups {
             g.bar.update(items: g.sessions.map { s in
@@ -914,7 +958,7 @@ final class CenterViewController: NSViewController {
     private func applyTitleInset() {
         for g in groups {
             let f = tree.frame(of: g)
-            let corner = f.minX < 1 && f.minY < 1    // the tree is flipped: minY 0 is the top
+            let corner = f.minX < 1 && f.minY < 1 && !g.view.isHiddenOrHasHiddenAncestor    // the tree is flipped: minY 0 is the top
             let want = corner ? titleInset : 0
             if g.bar.leadingInset != want { g.bar.leadingInset = want }
         }
@@ -944,10 +988,10 @@ extension CenterViewController: NSSplitViewDelegate {
             dockSplit.hideDividerLayers()
             return
         }
-        let dh = dock.view.isHidden ? 0 : min(dockHeight, max(0, total - minTop - d))
-        let th = max(0, total - dh - (dock.view.isHidden ? 0 : d))
+        let dh = dockInPlace ? min(dockHeight, max(0, total - minTop - d)) : 0
+        let th = max(0, total - dh - (dockInPlace ? d : 0))
         top.frame = NSRect(x: 0, y: 0, width: w, height: th)
-        dock.view.frame = NSRect(x: 0, y: total - dh, width: w, height: dh)
+        if dock.view.superview === dockSplit { dock.view.frame = NSRect(x: 0, y: total - dh, width: w, height: dh) }
         dockSplit.needsDisplay = true
         dockSplit.hideDividerLayers()
     }
@@ -955,7 +999,7 @@ extension CenterViewController: NSSplitViewDelegate {
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) { layoutSplit() }
 
     func splitView(_ splitView: NSSplitView, shouldHideDividerAt i: Int) -> Bool {
-        dock.view.isHidden
+        !dockInPlace
     }
 
     /// Dragging the dock's divider past half its minimum height collapses the dock: the same state as ⌃⌘B (§13 面板布局).
@@ -1042,7 +1086,8 @@ final class StatusBarView: SolidView {
             let b = PanelHeader.iconButton(symbol, tip, target: nil, action: action, size: NSSize(width: 26, height: 22))
             layoutButtons.append(b)
         }
-        let buttons = NSStackView(views: layoutButtons)
+        enlarged.isHidden = true
+        let buttons = NSStackView(views: [enlarged] + layoutButtons)
         buttons.spacing = 2
         for l in [load, forwards] {
             l.font = Fonts.statusDigits
@@ -1154,7 +1199,15 @@ final class StatusBarView: SolidView {
     var forwardsTextForTests: String { forwards.isHidden ? "" : forwards.stringValue }
     #endif
 
-    weak var layoutTarget: AnyObject? { didSet { layoutButtons.forEach { $0.target = layoutTarget } } }
+    weak var layoutTarget: AnyObject? { didSet { (layoutButtons + [enlarged]).forEach { $0.target = layoutTarget } } }
+
+    /// Lit while one split area is shown alone; a click brings the others back.
+    private let enlarged = PanelHeader.iconButton("rectangle.inset.filled", "", target: nil, action: #selector(MainWindowController.toggleEnlarged(_:)),
+                                                  size: NSSize(width: 26, height: 22))
+    func setEnlarged(hiding n: Int) {
+        enlarged.isHidden = n == 0
+        enlarged.toolTip = L("只显示着当前区域，另有 \(n) 个没显示。点一下全部显示（⌥⌘↩）")
+    }
 
     /// Lit = shown; the zoom button turns into "restore" while zoomed.
     func setLayout(files: Bool, dock: Bool, sessions: Bool, zoomed: Bool) {
@@ -1178,6 +1231,7 @@ final class StatusBarView: SolidView {
         right.textColor = hostTag == nil ? p.secondaryText : p.text
         forwards.textColor = hostTag == nil ? p.secondaryText : p.text
         for (b, on) in zip(layoutButtons, layoutState) { b.contentTintColor = on ? p.accent : p.secondaryText }
+        enlarged.contentTintColor = p.accent
         dot.layer?.backgroundColor = switch connected {
         case true?: NSColor.systemGreen.cgColor
         case false?: NSColor.systemOrange.cgColor

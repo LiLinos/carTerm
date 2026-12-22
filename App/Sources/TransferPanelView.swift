@@ -18,6 +18,9 @@ final class TransferPanelView: SolidView {
     /// Host shown in front of each row title.
     var hostLabel: ((TransferJob) -> String?)?
 
+    /// Nothing in it takes keys; it can hold the keyboard for Esc.
+    override var acceptsFirstResponder: Bool { true }
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.panel }

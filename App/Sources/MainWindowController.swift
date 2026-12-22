@@ -27,6 +27,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var loadSamples: [SSHTarget: (sample: ServerSample, at: ContinuousClock.Instant)] = [:]
     private var loadUnsupported = Set<SSHTarget>()
     private var loadInFlight = false
+    private let rootView = NSView()
     private var forwardsObserver: (PortForwards, UUID)?
     private var closeConfirmed = false
 
@@ -86,7 +87,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 self.widthsAtDragStart = (self.filesWidth, self.sessionsWidth)
             }
         }
-        let rootView = NSView()
         root.view = rootView
         // The status bar is the window's bottom line, full width (author 2026-11-27: it is
         // about the whole app); everything else sits above it.
@@ -109,6 +109,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         right.addSubview(dockSplit)
         status.translatesAutoresizingMaskIntoConstraints = false
         rootView.addSubview(status)
+        peekPanel.onDrag = { [weak self] d in self?.dragPeek(d) }
+        rootView.addSubview(peekPanel)
         NSLayoutConstraint.activate([
             dockSplit.topAnchor.constraint(equalTo: right.topAnchor),
             dockSplit.leadingAnchor.constraint(equalTo: right.leadingAnchor),
@@ -154,12 +156,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard s.acceptsShellCommands else {
                 return s.isRunning ? L("面板跟随的标签正在运行全屏程序（如 vim、htop），退出后再试。") : L("面板跟随的标签已经结束。")
             }
-            return s.typeInTerminal(text) ? nil : L("面板跟随的标签已经结束。")
+            guard s.typeInTerminal(text) else { return L("面板跟随的标签已经结束。") }
+            self?.closePeek()
+            return nil
         }
         center.dock.onSend = { [weak self] text, scope, perLine in self?.send(text, scope: scope, perLine: perLine) ?? 0 }
         center.dock.history.onLoad = { [weak self] in await self?.loadHistory() ?? .success([]) }
         center.dock.history.onUse = { [weak self] cmd, run in
             guard let s = self?.center.active, s.typeInTerminal(cmd, pressReturn: run) else { NSSound.beep(); return }
+            self?.closePeek()
         }
         files.onEditFile = { [weak self] path in self?.edit(path) }
         files.onEditFileWithSudo = { [weak self] path in self?.edit(path, sudo: true) }
@@ -194,6 +199,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             } ?? []
         }
         center.onExitZoom = { [weak self] in self?.setZoom(nil) }
+        center.onPeekDock = { [weak self] page in self?.peekDock(page) }
         center.setLayoutTarget(self)
         files.zoomTarget = self
         center.onLayoutChanged = { [weak self] in self?.updateLayoutIndicators() }
@@ -472,7 +478,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// A bookmark picked in the palette: the files panel goes there.
     func openFolderInFiles(_ path: String) {
-        if files.view.isHidden { toggleFilesPanel(nil) }
+        showFiles()
         files.navigate(to: path)
     }
 
@@ -553,7 +559,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// binary file in the files panel.
     private func openClicked(_ path: String, isDirectory: Bool, binary: Bool, line: Int?) {
         guard isDirectory || binary else { edit(path, line: line); return }
-        if files.view.isHidden { toggleFilesPanel(nil) }
+        showFiles()
         Task { await files.reveal(path, isDirectory: isDirectory) }
     }
 
@@ -670,7 +676,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         } else {
             center.openTab(target)
         }
-        if files.view.isHidden { toggleFilesPanel(nil) }
+        // Asked for by a program: whoever is typing goes on typing.
+        showFiles(takingKeyboard: false)
         window?.makeKeyAndOrderFront(nil)
         // The panel binds to the host's SFTP service when its tab becomes active.
         for _ in 0..<100 where files.service?.target != target { try? await Task.sleep(for: .milliseconds(50)) }
@@ -716,6 +723,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         split.layoutSubtreeIfNeeded()
     }
     func showSessionsForTests() { showSessions() }
+    func showFilesForTests(takingKeyboard: Bool) { showFiles(takingKeyboard: takingKeyboard) }
     var centerForTests: CenterViewController { center }
     var sessionsForTests: SessionsPanelViewController { sessions }
     var splitForTests: NSSplitView { split }
@@ -730,6 +738,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func showSessions() {
+        if zoomed == .terminal { togglePeek(.sessions); return }
         if zoomed != nil { setZoom(nil) }
         if sessions.view.isHidden { setHidden(sessions.view, false, key: "sessionsPanelCollapsed") }
         sessions.focus()
@@ -760,7 +769,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if !w.styleMask.contains(.fullScreen), let zoom = w.standardWindowButton(.zoomButton) {
             inset = ceil(zoom.convert(zoom.bounds, to: nil).maxX) + 10
         }
-        let filesLeftmost = !files.view.isHidden && files.view.frame.width > 0
+        let filesLeftmost = filesInPlace && files.view.frame.width > 0
         files.setTitleInset(filesLeftmost ? inset : 0)
         center.setTitleInset(filesLeftmost ? 0 : inset)
         alignTrafficLights()
@@ -792,6 +801,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// ⇧⌘↩ (menu, status bar, or libghostty's toggle_split_zoom): maximise the pane that has
     /// the focus, or restore.
     @objc func toggleZoom(_ sender: Any?) {
+        if zoomed == .terminal, let looked = peek {
+            // The panel being looked at stays, now beside the terminal, where the keyboard goes.
+            setZoom(nil)
+            switch looked {
+            case .files, .git: if files.view.isHidden { setHidden(files.view, false, key: "filesPanelCollapsed") }
+            case .sessions: if sessions.view.isHidden { setHidden(sessions.view, false, key: "sessionsPanelCollapsed") }
+            case .dock: if center.dock.view.isHidden { center.setDockHidden(false) }
+            }
+            center.focusActive()
+            return
+        }
         if zoomed != nil { setZoom(nil); return }
         let r = window?.firstResponder as? NSView
         if let r, r.isDescendant(of: files.view) { setZoom(.files) }
@@ -799,10 +819,160 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         else { setZoom(.terminal) }
     }
 
-    @objc func zoomFilesPanel(_ sender: Any?) { setZoom(zoomed == .files ? nil : .files) }
-    @objc func zoomDock(_ sender: Any?) { setZoom(zoomed == .dock ? nil : .dock) }
+    @objc func zoomFilesPanel(_ sender: Any?) {
+        if peek != nil { peekFull.toggle(); return }
+        setZoom(zoomed == .files ? nil : .files)
+    }
+    @objc func zoomDock(_ sender: Any?) {
+        if peek != nil { peekFull.toggle(); return }
+        setZoom(zoomed == .dock ? nil : .dock)
+    }
+
+    // MARK: Panels in focus mode (§13 聚焦模式里的面板)
+
+    /// What lies over the maximised terminal, one at a time. The terminal keeps its size:
+    /// nothing in it is rearranged for a look at a file or a host.
+    enum Peek { case files, git, sessions, dock }
+    private(set) var peek: Peek?
+    /// Over the whole terminal instead of its side.
+    private var peekFull = false {
+        didSet {
+            files.setZoomed(peekFull && (peek == .files || peek == .git))
+            center.dock.setZoomed(peekFull && peek == .dock)
+            layoutPeek()
+        }
+    }
+    private let peekPanel = PeekPanel()
+    private var peekMonitor: Any?
+    private var peekResponder: NSKeyValueObservation?
+
+    /// The files panel comes up, if it is not there: over the terminal in focus mode.
+    private func showFiles(takingKeyboard: Bool = true) {
+        if zoomed == .terminal { if peek != .files { openPeek(.files, takingKeyboard: takingKeyboard) } }
+        else if files.view.isHidden { toggleFilesPanel(nil) }
+    }
+
+    /// The same key again puts it away.
+    private func togglePeek(_ p: Peek) {
+        if peek == p { closePeek() } else { openPeek(p) }
+    }
+
+    /// The dock at `page` (nil: as it was left, or away when it is there).
+    private func peekDock(_ page: BottomDockViewController.Page?) {
+        if peek == .dock, page == nil || page == center.dock.page { closePeek(); return }
+        openPeek(.dock)
+        if let page { center.dock.show(page) }
+    }
+
+    private func openPeek(_ p: Peek, takingKeyboard: Bool = true) {
+        guard zoomed == .terminal else { return }
+        let view: NSView = switch p { case .files, .git: files.view; case .sessions: sessions.view; case .dock: center.dock.view }
+        if peekPanel.content !== view {
+            closePeek(handingBack: false)
+            peek = p
+            peekPanel.show(view, side: p == .sessions ? .right : p == .dock ? .bottom : .left)
+            layoutPeek()
+            if p == .dock { center.dock.isPeeked = true; center.dock.dockVisibilityChanged(true) }
+            // Its list is the directory of the tab in front, now and not a second later.
+            if p == .files || p == .git, files.followTerminal { center.followed?.probeDirectory() }
+        }
+        peek = p
+        if p == .files || p == .git { files.setShowingGit(p == .git) }
+        updateTrafficLightInset()
+        updateLayoutIndicators()
+        if takingKeyboard {
+            switch p {
+            case .files, .git: files.focus()
+            case .sessions: sessions.focusFilter()
+            case .dock: center.dock.takeKeyboard()
+            }
+        }
+        guard peekMonitor == nil else { return }
+        // Esc, or a click beside the panel, puts it away; so does whatever gives a terminal
+        // the keyboard: a host picked, a file opened in a tab, another tab.
+        peekMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] e in
+            let deliver = MainActor.assumeIsolated { () -> Bool in
+                guard let self, e.window === self.window else { return true }
+                return !self.endsPeek(e)
+            }
+            return deliver ? e : nil
+        }
+        peekResponder = window?.observe(\.firstResponder, options: []) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self, let r = self.window?.firstResponder as? NSView, r.isDescendant(of: self.center.view) else { return }
+                self.closePeek(handingBack: false)
+            }
+        }
+    }
+
+    /// Whether the event did nothing but put the panel away.
+    func endsPeek(_ e: NSEvent) -> Bool {
+        if e.type == .leftMouseDown {
+            let p = split.convert(e.locationInWindow, from: nil)
+            if split.bounds.contains(p), !peekPanel.frame.contains(rootView.convert(e.locationInWindow, from: nil)) { closePeek(handingBack: false) }
+            return false        // and the click goes where it was meant
+        }
+        guard e.keyCode == 53, e.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              let r = window?.firstResponder else { return false }
+        // Nowhere (the control that had it is gone), or in the panel but not in its shell.
+        if let v = r as? NSView, !v.isDescendant(of: peekPanel) || TerminalEngine.isTerminal(v) { return false }
+        // Esc first clears a filter, or gives up a name being edited, or an input method's text.
+        if let t = r as? NSTextView, t.hasMarkedText() || (t.isFieldEditor && !t.string.isEmpty) { return false }
+        closePeek()
+        return true
+    }
+
+    func closePeek(handingBack: Bool = true) {
+        guard peek != nil, let v = peekPanel.clear() else { return }
+        peek = nil
+        peekFull = false
+        center.dock.isPeeked = false
+        if let m = peekMonitor { NSEvent.removeMonitor(m); peekMonitor = nil }
+        peekResponder = nil
+        // Back to where it stands beside the terminal, out of sight.
+        if v === files.view { split.addSubview(v, positioned: .below, relativeTo: right) }
+        else if v === sessions.view { inner.addSubview(v, positioned: .above, relativeTo: center.view) }
+        else { center.returnDock() }
+        layoutPanes()
+        updateLayoutIndicators()
+        if handingBack { center.focusActive() }
+    }
+
+    private func layoutPeek() {
+        guard let peek else { return }
+        let area = split.frame, room = NSSize(width: area.width, height: max(0, area.height - PanelHeader.height))
+        func side(_ w: CGFloat) -> CGFloat { peekFull ? room.width : min(w, max(160, room.width - 120)) }
+        var f = NSRect(origin: area.origin, size: room)
+        switch peek {
+        case .files, .git: f.size.width = side(filesWidth)
+        case .sessions: f.size.width = side(sessionsWidth); f.origin.x = area.maxX - f.width
+        case .dock: if !peekFull { f.size.height = center.peekHeight(within: room.height) }
+        }
+        if peekPanel.frame != f { peekPanel.frame = f }
+        peekPanel.needsLayout = true
+        peekPanel.layoutSubtreeIfNeeded()
+    }
+
+    private func dragPeek(_ d: CGFloat) {
+        guard let peek, !peekFull else { return }
+        switch peek {
+        case .files, .git:
+            filesWidth = min(max(filesWidth + d, Limits.files.lowerBound), Limits.files.upperBound)
+            UserDefaults.standard.set(Double(filesWidth), forKey: "filesPanelWidth")
+        case .sessions:
+            sessionsWidth = min(max(sessionsWidth + d, Limits.sessions.lowerBound), Limits.sessions.upperBound)
+            UserDefaults.standard.set(Double(sessionsWidth), forKey: "sessionsPanelWidth")
+        case .dock: center.dragPeek(by: d, within: split.frame.height - PanelHeader.height)
+        }
+        layoutPeek()
+    }
+
+    /// Beside the terminal and showing (not hidden, not over it).
+    private var filesInPlace: Bool { !files.view.isHidden && files.view.superview === split }
+    private var sessionsInPlace: Bool { !sessions.view.isHidden && sessions.view.superview === inner }
 
     func setZoom(_ z: ZoomPane?) {
+        closePeek(handingBack: false)
         zoomed = z
         switch z {
         case nil:
@@ -853,6 +1023,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func previousPane(_ sender: Any?) { center.gotoPane(.previous) }
     @objc func nextPane(_ sender: Any?) { center.gotoPane(.next) }
     @objc func equalizePanes(_ sender: Any?) { center.equalizeSplits() }
+    /// ⌥⌘↩ (§13 只放大当前区域).
+    @objc func toggleEnlarged(_ sender: Any?) { center.toggleEnlarged() }
 
     @objc func reconnect(_ sender: Any?) { center.active?.reconnect() }
 
@@ -947,13 +1119,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         AppContext.shared.updatePreferences(p)
     }
 
-    /// While zoomed, a panel toggle ends the zoom and shows that panel.
+    /// While the terminal is maximised the panels come up over it; while another pane is, a
+    /// panel toggle ends that and shows the panel.
     @objc func toggleFilesPanel(_ sender: Any?) {
+        if zoomed == .terminal { togglePeek(.files); return }
         if zoomed != nil { setZoom(nil); if files.view.isHidden { setHidden(files.view, false, key: "filesPanelCollapsed") }; return }
         setHidden(files.view, !files.view.isHidden, key: "filesPanelCollapsed")
     }
 
     @objc func toggleSessionsPanel(_ sender: Any?) {
+        if zoomed == .terminal { togglePeek(.sessions); return }
         if zoomed != nil { setZoom(nil); if sessions.view.isHidden { setHidden(sessions.view, false, key: "sessionsPanelCollapsed") }; return }
         setHidden(sessions.view, !sessions.view.isHidden, key: "sessionsPanelCollapsed")
     }
@@ -1004,6 +1179,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func toggleHiddenFiles(_ sender: Any?) { files.toggleHiddenFiles(sender) }
     /// 显示 ▸ Git 面板 (§19.3): the files panel comes up if it was hidden.
     @objc func toggleGitPane(_ sender: Any?) {
+        if zoomed == .terminal { togglePeek(.git); return }
         if files.view.isHidden { toggleFilesPanel(nil); files.setShowingGit(true) } else { files.toggleGit(sender) }
     }
 
@@ -1024,6 +1200,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return (center.focusedGroup?.sessions.count ?? 0) > 1
         case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
         case #selector(previousPane(_:)), #selector(nextPane(_:)): return center.isSplit
+        case #selector(toggleEnlarged(_:)):
+            item.title = center.hiddenByEnlarging > 0 ? L("显示全部区域") : L("只放大当前区域")
+            return center.isSplit || (center.active?.tmuxPanes.count ?? 0) > 1
         case #selector(equalizePanes(_:)): return center.isSplit || (center.active?.tmuxPanes.count ?? 0) > 1
         case #selector(toggleHiddenFiles(_:)):
             item.state = files.showHidden ? .on : .off
@@ -1059,6 +1238,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var runningCount: Int { center.runningCount }
 
     func windowWillClose(_ notification: Notification) {
+        closePeek(handingBack: false)
         if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }
         probeTimer?.invalidate()
         loadTimer?.invalidate()
@@ -1090,7 +1270,7 @@ extension MainWindowController: NSSplitViewDelegate {
             updateTrafficLightInset()
             return
         }
-        let showFiles = !files.view.isHidden, showSessions = !sessions.view.isHidden
+        let showFiles = filesInPlace, showSessions = sessionsInPlace
         var fw = showFiles ? filesWidth : 0
         var sw = showSessions ? sessionsWidth : 0
         // A hidden panel takes no divider either (a 1-pt line used to stay behind, M4).
@@ -1103,7 +1283,7 @@ extension MainWindowController: NSSplitViewDelegate {
             let give = min(excess, fw - Limits.files.lowerBound); fw -= give; excess -= give
         }
         appliedSessionsWidth = sw
-        files.view.frame = NSRect(x: 0, y: 0, width: fw, height: h)
+        if files.view.superview === split { files.view.frame = NSRect(x: 0, y: 0, width: fw, height: h) }
         let rx = showFiles ? fw + d : 0
         right.frame = NSRect(x: rx, y: 0, width: max(0, total - rx), height: h)
         right.layoutSubtreeIfNeeded()
@@ -1111,16 +1291,17 @@ extension MainWindowController: NSSplitViewDelegate {
         split.needsDisplay = true
         split.hideDividerLayers()
         updateTrafficLightInset()
+        layoutPeek()
     }
 
     /// Terminal | sessions inside the right side.
     func layoutInner() {
         let total = inner.bounds.width, h = inner.bounds.height, d = inner.dividerThickness
-        let showSessions = !sessions.view.isHidden
+        let showSessions = sessionsInPlace
         let sw = showSessions ? min(appliedSessionsWidth, max(0, total - d - 120)) : 0
         let cw = max(0, total - sw - (showSessions ? d : 0))
         center.view.frame = NSRect(x: 0, y: 0, width: cw, height: h)
-        sessions.view.frame = NSRect(x: total - sw, y: 0, width: sw, height: h)
+        if sessions.view.superview === inner { sessions.view.frame = NSRect(x: total - sw, y: 0, width: sw, height: h) }
         inner.needsDisplay = true
         inner.hideDividerLayers()
     }

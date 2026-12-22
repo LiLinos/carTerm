@@ -22,6 +22,8 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
     private var toggleButton: NSButton!
     private var content: NSView!
 
+    func focus() { window?.makeFirstResponder(forwardsTable) }
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.panel }

@@ -16,6 +16,15 @@ final class PaneSplitView: NSView {
     /// Grab zone either side of a divider.
     private static let grab: CGFloat = 3
     private var dragging: (index: Int, start: CGFloat, ratios: [CGFloat])?
+    /// This child alone, over the whole area (§13 只放大当前区域). The others are hidden at the
+    /// size they had, so their programs notice nothing.
+    fileprivate(set) var only: NSView? {
+        didSet {
+            guard only !== oldValue else { return }
+            for c in children { c.isHidden = only != nil && c !== only }
+            changed()
+        }
+    }
 
     init(vertical: Bool) {
         self.vertical = vertical
@@ -123,6 +132,7 @@ final class PaneSplitView: NSView {
         super.layout()
         let n = children.count
         guard n > 0 else { return }
+        if let only { only.frame = bounds; return }
         let avail = max(0, length - gap * CGFloat(n - 1))
         var pos: CGFloat = 0
         for (i, c) in children.enumerated() {
@@ -142,7 +152,7 @@ final class PaneSplitView: NSView {
     }
 
     private func divider(at p: NSPoint) -> Int? {
-        guard children.count > 1 else { return nil }
+        guard children.count > 1, only == nil else { return nil }
         let along = vertical ? p.x : p.y
         for i in 0..<(children.count - 1) {
             let d = dividerPosition(i)
@@ -152,7 +162,7 @@ final class PaneSplitView: NSView {
     }
 
     override func resetCursorRects() {
-        guard children.count > 1 else { return }
+        guard children.count > 1, only == nil else { return }
         for i in 0..<(children.count - 1) {
             let d = dividerPosition(i)
             let r = vertical
@@ -284,6 +294,26 @@ final class GroupTree {
 
     var isSplit: Bool { groups.count > 1 }
 
+    /// The group shown alone, over all the others.
+    private(set) var enlarged: TabGroup?
+
+    func enlarge(_ g: TabGroup?) {
+        func reset(_ s: PaneSplitView) {
+            s.only = nil
+            for c in s.children { if let sub = c as? PaneSplitView { reset(sub) } }
+        }
+        reset(root)
+        enlarged = nil
+        guard let g, isSplit else { return }
+        enlarged = g
+        var child: NSView = g.view
+        while let s = child.superview as? PaneSplitView {
+            s.only = child
+            if s === root { return }
+            child = s
+        }
+    }
+
     /// Groups in reading order: depth first, left/top before right/bottom. The first is the
     /// top-left one.
     var ordered: [TabGroup] {
@@ -314,6 +344,7 @@ final class GroupTree {
     /// Replaces the panes: `groups` (in reading order) placed as `layout` says. The layout
     /// must be valid for them (PaneLayout.isValid).
     func rebuild(_ layout: PaneLayout, with groups: [TabGroup]) {
+        enlarge(nil)
         self.groups = groups
         func view(_ l: PaneLayout) -> NSView {
             switch l {
@@ -334,6 +365,7 @@ final class GroupTree {
 
     /// Puts `new` next to `group` (right/down after it, left/up before it).
     func insert(_ new: TabGroup, beside group: TabGroup, _ dir: SplitDirection) {
+        enlarge(nil)
         guard let parent = group.view.superview as? PaneSplitView else { return }
         let sideBySide = dir == .right || dir == .left
         let after = dir == .right || dir == .down
@@ -351,6 +383,7 @@ final class GroupTree {
 
     /// Takes `group` out; a split left with one child is replaced by that child.
     func remove(_ group: TabGroup) {
+        enlarge(nil)
         guard groups.count > 1, let parent = group.view.superview as? PaneSplitView else { return }
         groups.removeAll { $0 === group }
         parent.remove(group.view)

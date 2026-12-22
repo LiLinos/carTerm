@@ -377,6 +377,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
+        guard !isCovered(event) else { return }
         pointer.set()
         sendMousePos(event)
     }
@@ -386,7 +387,27 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         ghostty_surface_mouse_pos(surface, -1, -1, Self.mods(event.modifierFlags))
     }
 
-    override func mouseMoved(with event: NSEvent) { sendMousePos(event) }
+    override func mouseMoved(with event: NSEvent) {
+        guard !isCovered(event) else { return }
+        sendMousePos(event)
+    }
+
+    /// Something lies over the terminal under the mouse (a panel in focus mode): a tracking
+    /// area reports the mouse all the same. The program sees it leave.
+    private var wasCovered = false
+    private func isCovered(_ event: NSEvent) -> Bool {
+        guard let content = window?.contentView, let root = content.superview else { return false }
+        let hit = content.hitTest(root.convert(event.locationInWindow, from: nil))
+        let covered = hit.map { $0 !== self && !$0.isDescendant(of: self) } ?? true
+        if covered, !wasCovered, let surface, NSEvent.pressedMouseButtons == 0 {
+            ghostty_surface_mouse_pos(surface, -1, -1, Self.mods(event.modifierFlags))
+            NSCursor.arrow.set()
+        } else if wasCovered, !covered {
+            pointer.set()
+        }
+        wasCovered = covered
+        return covered
+    }
     override func mouseDragged(with event: NSEvent) { sendMousePos(event) }
     override func rightMouseDragged(with event: NSEvent) { sendMousePos(event) }
     override func otherMouseDragged(with event: NSEvent) { sendMousePos(event) }

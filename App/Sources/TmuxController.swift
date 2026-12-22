@@ -121,8 +121,9 @@ final class TmuxSessionController {
             }
         case .windowsChanged:
             listWindows()
-        case .layoutChanged(let w, let layout):
+        case .layoutChanged(let w, let layout, let visible):
             windows[w]?.layout = layout
+            windows[w]?.visible = visible
             applyLayout(w, listed: false)
         case .windowRenamed(let w, let name):
             windows[w]?.name = name
@@ -336,7 +337,9 @@ final class TmuxSessionController {
             active = p
             awaitingActive[window] = nil
         }
-        let change = tab.tmuxSetLayout(layout, active: active)
+        // tmux names the zoomed pane by what shows of the window: that pane alone.
+        let visible = w.visible == w.layout ? nil : TmuxLayout.parse(w.visible)
+        let change = tab.tmuxSetLayout(layout, visible: visible, active: active)
         for p in change.removed {
             link.router.set(nil, for: p)
             awaitingGrid.remove(p)
@@ -486,6 +489,12 @@ final class TmuxSessionController {
         case .up: flag = cells > 0 ? "-U" : "-D"
         }
         link.channel.send("resize-pane -t %\(pane) \(flag) \(abs(cells))")
+    }
+
+    /// The pane alone over its window, or all of them again (tmux's own zoom).
+    func zoomPane(_ pane: Int) {
+        guard state == .attached else { return }
+        link.channel.send("resize-pane -Z -t %\(pane)")
     }
 
     /// Spreads the window's panes evenly.

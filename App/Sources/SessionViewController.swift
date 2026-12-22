@@ -223,6 +223,11 @@ final class SessionViewController: NSViewController {
     var tmuxWindowName: String? { didSet { if tmuxWindowName != oldValue { onChange?() } } }
     private(set) var tmuxPanes: [Int: SessionViewController] = [:]
     private(set) var tmuxLayout: TmuxLayout?
+    /// The zoomed pane alone, as tmux lays it out; nil while all panes show.
+    private var tmuxZoomed: TmuxLayout?
+    private func tmuxShows(_ pane: Int) -> Bool { tmuxZoomed?.panes.contains { $0.id == pane } ?? true }
+    /// Panes out of sight behind the zoomed one.
+    var tmuxHiddenPanes: Int { tmuxZoomed.map { max(0, tmuxPanes.count - $0.panes.count) } ?? 0 }
     private let tmuxArea = TmuxPaneArea()
     private var tmuxReported: (cols: Int, rows: Int)?
     private var tmuxDimmed = false
@@ -755,7 +760,7 @@ final class SessionViewController: NSViewController {
         view.isHidden = !active
         if !active { keyboardPending = false }
         surface?.isHidden = !active
-        for c in tmuxPanes.values { c.setActive(active, focus: false) }
+        for (id, c) in tmuxPanes { c.setActive(active && tmuxShows(id), focus: false) }
         if active && wantsFocus { focus() }
         if tmuxWindow != nil { tmuxPlacePanes() }
         // What was printed while it was away shows its times at once.
@@ -769,7 +774,7 @@ final class SessionViewController: NSViewController {
     func setSwipeVisible(_ on: Bool) {
         view.isHidden = !on
         surface?.isHidden = !on
-        for c in tmuxPanes.values { c.setSwipeVisible(on) }
+        for (id, c) in tmuxPanes { c.setSwipeVisible(on && tmuxShows(id)) }
     }
 
     enum FollowMark { case hidden, followed, other }
@@ -1406,10 +1411,12 @@ final class SessionViewController: NSViewController {
     /// `active` is given when tmux has just said which pane is active (a listing); a layout
     /// change alone says nothing about that, and what the session remembered may be older
     /// than a pane the user has since clicked.
-    func tmuxSetLayout(_ layout: TmuxLayout, active: Int?) -> (added: [SessionViewController], removed: [Int]) {
+    func tmuxSetLayout(_ layout: TmuxLayout, visible: TmuxLayout?, active: Int?) -> (added: [SessionViewController], removed: [Int]) {
         guard let t = tmuxWindow else { return ([], []) }
         tmuxLayout = layout
-        let now = layout.panes
+        let wasZoomed = tmuxZoomed != nil
+        tmuxZoomed = visible
+        let now = layout.panes, zoomed = visible?.panes ?? []
         var removed: [Int] = []
         // A pane that goes may be the one with the keyboard: it stays in this tab.
         let keyboard = holdsKeyboard
@@ -1437,14 +1444,18 @@ final class SessionViewController: NSViewController {
                 tmuxPanes[p.id] = c
                 added.append(c)
             }
-            c.tmuxPaneSize = (p.frame.width, p.frame.height)
+            let size = (zoomed.first { $0.id == p.id } ?? p).frame
+            c.tmuxPaneSize = (size.width, size.height)
+            let shows = !view.isHidden && tmuxShows(p.id)
+            if c.view.isHidden == shows { c.setActive(shows, focus: false) }
         }
         if let active { tmuxSetActive(active) }
         if tmuxPane.flatMap({ tmuxPanes[$0] }) == nil, let first = now.first?.id { tmuxSetActive(first) }
         if keyboard, !holdsKeyboard, !view.isHidden, bar.isHidden { tmuxActive?.focus() }
         tmuxArea.needsLayout = true
         tmuxPlacePanes()
-        for c in tmuxPanes.values { c.tmuxGridChanged() }
+        for (id, c) in tmuxPanes where tmuxShows(id) { c.tmuxGridChanged() }
+        if wasZoomed != (visible != nil) { onChange?() }
         return (added, removed)
     }
 
@@ -1545,7 +1556,7 @@ final class SessionViewController: NSViewController {
     /// Places the panes by tmux's layout, and tells the session how big a window split like
     /// this one could be here (§15.10).
     private func tmuxPlacePanes() {
-        guard let t = tmuxWindow, let layout = tmuxLayout, let m = tmuxMetrics else { return }
+        guard let t = tmuxWindow, let layout = tmuxZoomed ?? tmuxLayout, let m = tmuxMetrics else { return }
         let size = tmuxArea.bounds.size
         var want: (cols: Int, rows: Int)?
         if !view.isHidden, view.window != nil, size.width > 60, size.height > 60 {

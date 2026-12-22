@@ -19,7 +19,7 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.panel }
-        filter.placeholderString = L("过滤命令历史")
+        filter.placeholderString = L("过滤命令历史（↩ 填入终端，↓ 到列表）")
         filter.controlSize = .small
         filter.font = Fonts.ui
         filter.delegate = self
@@ -64,7 +64,7 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
             top.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             top.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             top.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
-            filter.widthAnchor.constraint(equalToConstant: 260),
+            filter.widthAnchor.constraint(equalToConstant: 300),
             scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 4),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -106,6 +106,24 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
     }
 
     func controlTextDidChange(_ obj: Notification) { applyFilter() }
+
+    func focusFilter() { window?.makeFirstResponder(filter) }
+
+    /// Return puts the first match (or the selected one) at the prompt, to look at before it
+    /// runs; ↓ goes to the list, where Return runs a command.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            guard !shown.isEmpty else { return true }
+            onUse?(shown[max(0, min(table.selectedRow, shown.count - 1))], false)
+            return true
+        case #selector(NSResponder.moveDown(_:)):
+            window?.makeFirstResponder(table)
+            if table.selectedRow < 0, !shown.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
+            return true
+        default: return false
+        }
+    }
 
     func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
 

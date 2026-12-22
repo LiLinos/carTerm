@@ -10,6 +10,8 @@ import TerminalEngine
 enum DebugDesignTests {
     static let all: [String: (MainWindowController) async -> Void] = [
         "chrome": chrome,
+        "focus": focus,
+        "tmuxZoom": tmuxZoom,
     ]
 
     static func log(_ s: String) {
@@ -92,6 +94,138 @@ enum DebugDesignTests {
     static func views<V: NSView>(_ type: V.Type, in v: NSView?) -> [V] {
         guard let v else { return [] }
         return ((v as? V).map { [$0] } ?? []) + v.subviews.flatMap { views(type, in: $0) }
+    }
+
+    /// ⌥⌘↩ in a tmux window's tab: tmux's own zoom, from here and from the shell. With
+    /// `-selfTestTmuxSocket <name>`, a server of the test's own.
+    static func tmuxZoom(_ c: MainWindowController) async {
+        _ = place(c, NSSize(width: 1300, height: 760))
+        guard MainWindowController.tmuxSocket != nil else { log("needs a socket of its own"); return }
+        let center = c.centerForTests
+        c.attachTmux(session: "zoomtest", on: nil)
+        for _ in 0..<60 where center.active?.tmuxWindow == nil { await pause(0.1) }
+        guard let tab = center.active, tab.tmuxWindow != nil else { log("not attached"); return }
+        await pause(0.8)
+        c.splitRight(nil); await pause(0.6)
+        c.splitDown(nil); await pause(0.8)
+        func panes() -> String {
+            tab.tmuxPanes.sorted { $0.key < $1.key }.map { id, p in
+                let g = p.surfaceForTests?.gridSize
+                return "\(g?.cols ?? 0)x\(g?.rows ?? 0)\(p.view.isHiddenOrHasHiddenAncestor ? " hidden" : "")\(id == tab.tmuxPane ? "*" : "")"
+            }.joined(separator: ", ")
+        }
+        let split = panes()
+        c.toggleEnlarged(nil); await pause(0.7)
+        log("panes \(split); one alone: \(panes()); mark \(center.hiddenByEnlarging)")
+        // The program in it is told the same size.
+        tab.tmuxActive?.surfaceForTests?.typeText("clear; stty size", pressReturn: true); await pause(0.5)
+        log("stty in it: \((tab.tmuxActive?.surfaceForTests?.visibleTextForTests ?? "").split(separator: "\n").first { $0.first?.isNumber == true } ?? "?")")
+        await picture(c.window!, "tmux-zoom")
+        // Another tab and back: the others stay away.
+        center.openTab(nil); await pause(0.4); center.select(tab.id); await pause(0.4)
+        log("after a look at another tab: \(panes())")
+        c.toggleEnlarged(nil); await pause(0.7)
+        log("all again: \(panes() == split ? "as before" : panes())")
+        tab.tmuxActive?.surfaceForTests?.typeText("tmux resize-pane -Z", pressReturn: true); await pause(0.7)
+        log("zoomed by a command in the shell: \(panes())")
+        center.gotoPane(.direction(.left)); await pause(0.7)
+        log("to the pane on the left: \(panes())")
+        tab.tmuxActive?.surfaceForTests?.typeText("tmux kill-server", pressReturn: true); await pause(0.6)
+        log("done")
+    }
+
+    /// Focus mode: panels come up over the terminal, which never changes its size, and go again;
+    /// then one split area alone. (§13 聚焦模式里的面板, 只放大当前区域)
+    static func focus(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1500, height: 860))
+        let center = c.centerForTests
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        guard let tab = center.active, let term = tab.surfaceForTests else { log("no terminal"); return }
+        if c.zoomed != .terminal { c.setZoom(.terminal) }
+        await pause(0.5)
+        // The shell counts how often it is told of a new size.
+        term.typeText("n=0; TRAPWINCH() { n=$((n+1)) }; clear; cat \(UserDefaults.standard.string(forKey: "selfTestSample") ?? "/etc/hosts")", pressReturn: true)
+        await pause(0.6)
+        func now() -> String { "\(term.gridSize.cols)x\(term.gridSize.rows)" }
+        let grid = now()
+        func keyboard() -> String {
+            guard let r = w.firstResponder as? NSView else { return "nowhere" }
+            return r.isDescendant(of: c.filesForTests.view) ? "files" : r.isDescendant(of: c.sessionsForTests.view) ? "sessions"
+                : r.isDescendant(of: center.dock.view) ? "dock" : r.isDescendant(of: center.view) ? "terminal" : "\(type(of: r))"
+        }
+        func state() -> String { "\(c.peek.map { "\($0)" } ?? "-")/\(keyboard())\(now() == grid ? "" : " SIZE \(now())")\(c.zoomed == .terminal ? "" : " LEFT FOCUS MODE")" }
+        func key(_ code: UInt16, _ text: String) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                             context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+        }
+        let actions: [(String, () -> Void)] = [
+            ("files", { c.toggleFilesPanel(nil) }), ("git", { c.toggleGitPane(nil) }), ("sessions", { c.toggleSessionsPanel(nil) }),
+            ("sessions by ⌘O", { c.focusSessions(nil) }), ("dock", { c.toggleBottomDock(nil) }), ("transfers", { c.showTransfers(nil) }),
+            ("sender", { c.showSender(nil) }), ("history", { c.showHistory(nil) }), ("forwards", { c.showForwards(nil) }),
+        ]
+        for (name, act) in actions {
+            act()
+            await pause(0.25)
+            let open = state()
+            if ["files", "sessions", "history"].contains(name) { await picture(w, "peek-\(name)") }
+            let esc = c.endsPeek(key(53, "\u{1b}"))
+            await pause(0.15)
+            let after = state()
+            act(); await pause(0.1); act(); await pause(0.15)
+            log("\(name): \(open); Esc \(esc ? "taken" : "passed on"): \(after); its key twice: \(state())")
+        }
+        // From one to another without closing; a filter being typed keeps its Esc.
+        c.toggleFilesPanel(nil); await pause(0.15); c.showHistory(nil); await pause(0.2)
+        log("files, then history: \(state()); files panel \(c.filesForTests.view.isHidden ? "away" : "still there")")
+        c.showLocalShell(nil); await pause(1)
+        log("local shell in the dock: \(state()); Esc \(c.endsPeek(key(53, "\u{1b}")) ? "taken" : "is the shell's")")
+        // A click beside the panel.
+        let q = center.view.convert(NSPoint(x: center.view.bounds.midX, y: center.view.bounds.midY + 60), to: nil)
+        for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSEvent.mouseEvent(with: t, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                               context: nil, eventNumber: 1, clickCount: 1, pressure: 1).map { NSApp.postEvent($0, atStart: false) }
+        }
+        await pause(0.3)
+        log("click on the terminal: \(state())")
+        // Something that opens a tab.
+        c.focusSessions(nil); await pause(0.2)
+        center.openTab(nil); await pause(0.4)
+        log("a tab opened from the sessions panel: \(state()), tabs \(center.sessions.count)")
+        center.select(tab.id); await pause(0.2)
+        // A program (MCP) shows a file: the keyboard stays.
+        c.showFilesForTests(takingKeyboard: false); await pause(0.2)
+        log("asked for by a program: \(state())")
+        c.zoomFilesPanel(nil); await pause(0.2)
+        log("made full: panel \(Int(c.filesForTests.view.frame.width)) of \(Int(w.frame.width)) pt, \(state())")
+        c.zoomFilesPanel(nil); c.closePeek(); await pause(0.2)
+        term.typeText("clear; echo told $n times", pressReturn: true)
+        await pause(0.5)
+        log("the shell was \((term.visibleTextForTests ?? "").split(separator: "\n").first { $0.hasPrefix("told") } ?? "?"); grid at first \(grid), now \(now())")
+        c.toggleFilesPanel(nil); await pause(0.2)
+        c.toggleZoom(nil); await pause(0.3)
+        log("⇧⌘↩ with the files panel up: zoom \(c.zoomed.map { "\($0)" } ?? "off"), files \(c.filesForTests.view.isHidden ? "hidden" : "beside the terminal"), \(keyboard()), grid \(now())")
+        await picture(w, "columns")
+
+        // One area alone.
+        c.setZoom(.terminal)
+        c.splitRight(nil); await pause(0.8)
+        c.splitDown(nil); await pause(0.8)
+        let groups = center.groupsForTests
+        func grids() -> String { groups.map { g in
+            guard let n = g.active?.surfaceForTests?.gridSize else { return "?" }
+            return "\(n.cols)x\(n.rows)" + (g.view.isHiddenOrHasHiddenAncestor ? " hidden" : "")
+        }.joined(separator: ", ") }
+        let split = grids()
+        c.toggleEnlarged(nil); await pause(0.4)
+        log("three areas \(split); one alone: \(grids()); mark: \(center.hiddenByEnlarging)")
+        await picture(w, "enlarged")
+        c.toggleEnlarged(nil); await pause(0.4)
+        log("all again: \(grids() == split ? "as before" : grids())")
+        c.toggleEnlarged(nil); await pause(0.2)
+        center.gotoPane(.direction(.left)); await pause(0.4)
+        log("moving to the area on the left from the enlarged one: \(grids() == split ? "all shown" : grids()), keyboard in area \(groups.firstIndex { $0 === center.focusedGroupForTests } ?? -1)")
+        log("done")
     }
 
     /// Tab strip, dividers, forms, and the colours of old output after a theme change.

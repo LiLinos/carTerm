@@ -144,11 +144,26 @@ final class BottomDockViewController: NSViewController {
         forwards.setVisible(p == .forwards && !view.isHidden)
         if p == .history { history.reload() }
         updateTabs()
+        if isPeeked { takeKeyboard(); return }
         guard focus else { return }
         switch p {
         case .localShell: shell.focus()
         case .sender: sender.focus()
         case .transfers, .history, .forwards: break
+        }
+    }
+
+    /// Over a maximised terminal (§13 聚焦模式里的面板): the page shown has the keyboard, so
+    /// that Esc can put the panel away.
+    var isPeeked = false
+
+    func takeKeyboard() {
+        switch page {
+        case .localShell: shell.focus()
+        case .sender: sender.focus()
+        case .history: history.focusFilter()
+        case .forwards: forwards.focus()
+        case .transfers: view.window?.makeFirstResponder(transfers)
         }
     }
 
