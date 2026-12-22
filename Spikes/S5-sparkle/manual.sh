@@ -1,6 +1,6 @@
 #!/bin/bash
 # The hands-on part: a quarantined dmg with two apps, as if downloaded from GitHub. Fixed is
-# signed with the self-signed certificate, Adhoc ad hoc. Serve out/M/feed on port 8760 meanwhile.
+# signed with the self-signed certificate, Adhoc ad hoc. Run meanwhile: serve.py out/M/feed 8760
 set -euo pipefail
 cd "$(dirname "$0")"; out=$PWD/out; w=$out/M; port=8760; rm -rf "$w"; mkdir -p "$w/dmg" "$w/feed"
 extra='<key>Interactive</key><true/><key>NSDesktopFolderUsageDescription</key><string>更新实验：看授权在更新后是否保留。</string>'

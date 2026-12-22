@@ -20,7 +20,7 @@ if [ "$mode" = forged ]; then # an intact, validly code-signed archive that our 
 fi
 [ -e "$app" ] && { echo "$app exists"; exit 1; }
 ditto "$w/v1/UpdateSpike$name.app" "$app"
-(cd "$w/feed" && exec /usr/bin/python3 -m http.server "$port" --bind localhost) > /dev/null 2> "$w/http.log" & srv=$!
+./serve.py "$w/feed" "$port" > /dev/null 2> "$w/http.log" & srv=$!
 sleep 1; open -g "$app"
 for _ in $(seq 45); do sleep 1; grep -q "quit" "$log" 2>/dev/null && break; done
 ver() { defaults read "$app/Contents/Info" CFBundleVersion 2>/dev/null; }
