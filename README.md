@@ -43,6 +43,7 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Every terminal has its own search bar (⌘F); pasting several lines asks first, so nothing runs by accident.
 - Swipe left or right with two fingers on the trackpad to switch tabs.
 - Reopening carTerm brings back the windows, tabs and split panes you quit with; remote tabs reconnect on their own.
+- Programs outlive the app: installing an update, or a crash, does not end what runs in your tabs. ssh sessions, an unsaved vim, a build, Claude Code go on, and are back in their tabs with their screen and scrollback when carTerm opens again. Quitting with ⌘Q still ends them.
 - Dark and light themes follow the system.
 - Settings as text files, if you like (**Settings → General**): `~/.config/carterm`, fit for your dotfiles repository. Edits and `git pull` take effect at once, and your comments stay ([reference](docs/settings-file.md)).
 - The interface is in English or Chinese; pick one in **Settings → General**.
@@ -129,7 +130,7 @@ Requires **macOS 15 or later on Apple Silicon (M-series)**.
    xattr -dr com.apple.quarantine /Applications/CarTerm.app
    ```
 
-carTerm keeps itself up to date: once a day it asks GitHub for a new version, downloads only what changed, and installs it when you quit. It never restarts by itself. You can turn this off in **Settings → General**, and **carTerm → Check for Updates…** checks right away. Builds you make yourself do not update.
+carTerm keeps itself up to date: once a day it asks GitHub for a new version, downloads only what changed, and installs it when you quit. It never restarts by itself; once a version is ready, **carTerm → Restart to Update** puts it in place at once, and the programs in your tabs keep running. You can turn this off in **Settings → General**, and **carTerm → Check for Updates…** checks right away. Builds you make yourself do not update.
 
 ## Let AI tools use carTerm's connections
 
