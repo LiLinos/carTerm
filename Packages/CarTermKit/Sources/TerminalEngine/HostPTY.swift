@@ -98,16 +98,24 @@ final class HostPTY: @unchecked Sendable {
                exit: @escaping @Sendable (_ code: Int32, _ runtimeMs: UInt64) -> Void) {
         let t = Thread { [self] in
             var buf = [UInt8](repeating: 0, count: 64 * 1024)
+            // The beginning of a line at the start of `buf`, read but not handed on yet.
+            var kept = 0
             while true {
-                let n = buf.withUnsafeMutableBytes { read(master, $0.baseAddress, $0.count) }
-                if n > 0 {
+                let first = kept > 0 ? kept : buf.withUnsafeMutableBytes { read(master, $0.baseAddress, $0.count) }
+                if first > 0 {
+                    let n = buf.withUnsafeMutableBytes { gather(first, into: $0) }
+                    // Full: the line cut there goes with what follows.
+                    var whole = n
+                    if n >= Self.gatherLimit, let end = buf[..<n].lastIndex(of: 0x0A) { whole = end + 1 }
                     // A pool per read: colouring and triggers use NSRegularExpression and
                     // NSString, whose autoreleased objects a bare thread keeps until it ends —
                     // 2 GB for two million lines of output (§4.8).
                     autoreleasepool {
-                        buf.withUnsafeBytes { output(UnsafeRawBufferPointer(rebasing: $0[0..<n])) }
+                        buf.withUnsafeBytes { output(UnsafeRawBufferPointer(rebasing: $0[0..<whole])) }
                     }
-                } else if n < 0 && errno == EINTR {
+                    kept = n - whole
+                    if kept > 0 { buf.withUnsafeMutableBytes { $0.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0[whole..<n])) } }
+                } else if first < 0 && errno == EINTR {
                     continue
                 } else {
                     break    // EOF, or EIO once the slave side is gone
@@ -130,8 +138,41 @@ final class HostPTY: @unchecked Sendable {
         t.start()
     }
 
+    /// The kernel hands output on in pieces of a few bytes (a median of 8 during `seq`), cut
+    /// anywhere. What is there already, or follows within a millisecond while the line is
+    /// unfinished, is read along with it: colouring needs whole words and lines (§4.8). The
+    /// echo of typing goes on at once. Returns the bytes now in `buf`.
+    private func gather(_ first: Int, into buf: UnsafeMutableRawBufferPointer) -> Int {
+        var n = first
+        let typed = isEchoing
+        let deadline = DispatchTime.now().uptimeNanoseconds + Self.gatherTime
+        while n < Self.gatherLimit {
+            var p = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
+            let wait = !typed && buf[n - 1] != 0x0A && DispatchTime.now().uptimeNanoseconds < deadline
+            guard poll(&p, 1, wait ? 1 : 0) > 0, p.revents & Int16(POLLIN) != 0 else { break }
+            let more = read(master, buf.baseAddress! + n, Self.gatherLimit - n)
+            guard more > 0 else { break }        // the end of the output: the next read meets it again
+            n += more
+        }
+        return n
+    }
+    static let gatherLimit = 8 * 1024
+    private static let gatherTime: UInt64 = 2_000_000       // ns, for all waits of one read together
+
+    /// When a key other than Return went to the child. A lock of its own: `lock` is held for as
+    /// long as the child takes to read what is written to it, and it may be waiting for us to
+    /// read what it wrote.
+    private let typedLock = NSLock()
+    private var typedAt: UInt64 = 0
+    private var isEchoing: Bool {
+        let at = typedLock.withLock { typedAt }
+        return at > 0 && DispatchTime.now().uptimeNanoseconds &- at < 50_000_000
+    }
+
     /// Bytes the terminal produced (keys, paste, replies to queries).
     func write(_ data: Data) {
+        let ran = data.contains(0x0D) || data.contains(0x0A)
+        typedLock.withLock { typedAt = ran ? 0 : DispatchTime.now().uptimeNanoseconds }
         writes.async { [self] in put(data) }
     }
 

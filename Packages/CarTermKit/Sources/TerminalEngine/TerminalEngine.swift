@@ -199,9 +199,9 @@ public final class TerminalEngine {
         let highlighter = OutputHighlighter()
         let style = OutputStyleBox()
         bridge.transform = { bytes in
-            // The terminal's own colours and rules (its profile's, §18.2), else the app's.
-            guard let s = style.value else { return highlighter.process(bytes, palette: HighlightSettings.current) }
-            return highlighter.process(bytes, palette: HighlightSettings.isEnabled ? s.palette : nil,
+            // The terminal's own rules (its profile's, §18.2), else the app's.
+            guard let s = style.value else { return highlighter.process(bytes, colours: HighlightSettings.isEnabled) }
+            return highlighter.process(bytes, colours: HighlightSettings.isEnabled,
                                        triggers: (s.highlights.filter { !TriggerTap.isSlow($0.id) }, s.lines, s.partial))
         }
         let surface = TerminalSurface(surfaceView: view)
@@ -501,6 +501,11 @@ public final class TerminalEngine {
     #if DEBUG
     /// Self-tests do not bring the app forward, so no window of theirs is the key one: the
     /// terminal with the keyboard counts as focused all the same.
+    public static var coveredWindowsDrawForTests: Bool {
+        get { SurfaceView.coveredWindowsDrawForTests }
+        set { SurfaceView.coveredWindowsDrawForTests = newValue }
+    }
+
     public static var keyWindowNotRequiredForTests: Bool {
         get { SurfaceView.keyWindowNotRequiredForTests }
         set { SurfaceView.keyWindowNotRequiredForTests = newValue }

@@ -144,8 +144,12 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         if let selectionBackground { l.append("selection-background = \(selectionBackground)") }
         if let selectionForeground { l.append("selection-foreground = \(selectionForeground)") }
         for (i, c) in palette.enumerated() { l.append("palette = \(i)=\(c)") }
-        return l
+        return l + highlights.configLines
     }
+
+    /// The colours of highlighted output (§4.8), readable on this theme's background
+    /// (libghostty's own default when the theme sets none).
+    public var highlights: HighlightPalette { .on(background: background ?? "#282c34", dark: isDark) }
 
     public static let defaultDark = TerminalTheme(
         id: "default", name: "Ghostty Default", isDark: true,

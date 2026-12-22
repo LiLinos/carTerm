@@ -126,10 +126,9 @@ final class AppContext {
     /// The timestamp column was switched on or off (§4.9).
     static let gutterSettingDidChange = Notification.Name("CarTermGutterSettingDidChange")
 
-    /// Output colouring (§4.8): on or off, and the palette for the theme's background.
+    /// Output colouring (§4.8): on or off. The colours are the theme's.
     private func applyHighlighting(_ p: AppPreferences) {
-        HighlightSettings.set(enabled: p.outputHighlighting, fullScreen: p.highlightFullScreen,
-                              palette: currentTheme(p).isDark ? .dark : .light)
+        HighlightSettings.set(enabled: p.outputHighlighting, fullScreen: p.highlightFullScreen)
         applyTriggers()         // their colours follow the theme too
     }
 
@@ -220,7 +219,7 @@ final class AppContext {
         }
         let t = tap(profile.triggers, dark: theme.isDark)
         return TerminalStyle(profile: profile, palette: profile.themeID == nil ? Palette.current : Palette(theme: theme), config: config,
-                             output: OutputStyle(palette: theme.isDark ? .dark : .light, highlights: t.highlights, lines: t.lines, partial: t.partial),
+                             output: OutputStyle(highlights: t.highlights, lines: t.lines, partial: t.partial),
                              triggers: profile.triggers)
     }
 

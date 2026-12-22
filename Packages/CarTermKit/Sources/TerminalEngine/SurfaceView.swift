@@ -186,7 +186,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     func updateOcclusion() {
         guard let surface else { return }
-        let windowVisible = window?.occlusionState.contains(.visible) ?? false
+        let windowVisible = Self.coveredWindowsDrawForTests || window?.occlusionState.contains(.visible) ?? false
         // Hidden through something above it too (the tabs while the bottom panel is
         // zoomed over them): a program printing there was still drawn, frame after frame.
         rendering = windowVisible && !hiddenByHost && !isHiddenOrHasHiddenAncestor
@@ -239,6 +239,8 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     private var reportedFocus = false
     /// Self-tests run without bringing the app forward: their window is never the key one.
     nonisolated(unsafe) static var keyWindowNotRequiredForTests = false
+    /// Self-tests keep their window behind the others and picture it there.
+    nonisolated(unsafe) static var coveredWindowsDrawForTests = false
 
     private func reportFocus() {
         guard let surface else { return }

@@ -13,7 +13,7 @@ import Testing
             #expect(text.contains(line + "\n"), "missing \(line)")
         }
         #expect(!text.contains("font-family"))
-        #expect(!text.contains("palette"))
+        #expect(!text.contains("palette = 0="))
     }
 
     @Test func userSettings() {

@@ -56,6 +56,25 @@ import Testing
         return c.lock.withLock { (String(decoding: c.data, as: UTF8.self), c.exit) }
     }
 
+    /// What a program writes line by line arrives line by line, for the colouring (§4.8): the
+    /// kernel alone hands it on in pieces of a few bytes.
+    @Test func outputComesInWholeLines() async {
+        final class Chunks: @unchecked Sendable { let lock = NSLock(); var all: [Data] = []; var done = false }
+        let c = Chunks()
+        let script = "i=0; while [ $i -lt 600 ]; do echo \"line $i of what a program has to say\"; i=$((i+1)); done"
+        guard let pty = HostPTY.spawn(argv: ["/bin/sh", "-c", script], environment: [:], cwd: "/", cols: 80, rows: 24) else {
+            Issue.record("spawn failed"); return
+        }
+        pty.start(output: { b in c.lock.withLock { c.all.append(Data(b)) } }, exit: { _, _ in c.lock.withLock { c.done = true } })
+        for _ in 0..<500 where !c.lock.withLock({ c.done }) { try? await Task.sleep(for: .milliseconds(10)) }
+        let chunks = c.lock.withLock { c.all }
+        #expect(String(decoding: chunks.reduce(Data(), +), as: UTF8.self)
+            == (0..<600).map { "line \($0) of what a program has to say\r\n" }.joined())
+        let cut = chunks.filter { $0.last != 0x0A }.count
+        // None but where a busy machine stopped the program in the middle of a line.
+        #expect(cut <= 3, "\(cut) of \(chunks.count) reads end inside a line")
+    }
+
     @Test func outputSizeCwdAndExitCode() async {
         let (out, code) = await run("printf 'hi\\n'; stty size; pwd; exit 3")
         #expect(out.contains("hi"))

@@ -1,42 +1,108 @@
 import Foundation
 
-/// Colours for highlighted output (technical-design.md §4.8).
+/// Colours for highlighted output (technical-design.md §4.8). They live in the terminal's
+/// 256-colour table (`Role.index`): the output only names an entry, so text already printed
+/// changes with the theme.
 public struct HighlightPalette: Sendable, Equatable {
     public struct RGB: Sendable, Equatable {
         public let r: UInt8, g: UInt8, b: UInt8
         public init(_ hex: UInt32) { r = UInt8(hex >> 16 & 0xff); g = UInt8(hex >> 8 & 0xff); b = UInt8(hex & 0xff) }
+        public init(r: UInt8, g: UInt8, b: UInt8) { self.r = r; self.g = g; self.b = b }
+        /// "#rrggbb"; nil for anything else.
+        public init?(hex: String) {
+            guard hex.hasPrefix("#"), hex.count == 7, let v = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+            self.init(v)
+        }
         public var hex: String { String(format: "#%02x%02x%02x", r, g, b) }
+
+        private var linear: [Double] {
+            [r, g, b].map { let x = Double($0) / 255; return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        }
+        /// WCAG contrast ratio with another colour.
+        public func contrast(with other: RGB) -> Double {
+            func luminance(_ c: RGB) -> Double { let l = c.linear; return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] }
+            let a = luminance(self), b = luminance(other)
+            return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+        }
+        /// This colour, or as little lighter (on a dark background; darker on a light one) as
+        /// it takes to reach `minimum` contrast.
+        public func fitted(on background: RGB, dark: Bool, minimum: Double) -> RGB {
+            guard contrast(with: background) < minimum else { return self }
+            let base = linear, goal = dark ? 1.0 : 0.0
+            func mixed(_ m: Double) -> RGB {
+                let v = base.map { x -> UInt8 in
+                    let l = x + (goal - x) * m
+                    let s = l <= 0.0031308 ? 12.92 * l : 1.055 * pow(l, 1 / 2.4) - 0.055
+                    return UInt8(max(0, min(255, (s * 255).rounded())))
+                }
+                return RGB(r: v[0], g: v[1], b: v[2])
+            }
+            var lo = 0.0, hi = 1.0
+            for _ in 0..<20 {
+                let m = (lo + hi) / 2
+                if mixed(m).contrast(with: background) >= minimum { hi = m } else { lo = m }
+            }
+            return mixed(hi)
+        }
     }
-    public var error, warn, success, info, kind, number, datetime, option, path, string: RGB
 
-    public var all: [RGB] { [error, warn, success, info, kind, number, datetime, option, path, string] }
+    /// What a colour says. An error is the strongest thing on the screen (bold besides);
+    /// what only helps to read — paths, dates, numbers — stays quieter than it.
+    public enum Role: Int, CaseIterable, Sendable {
+        case error, warn, success, info, kind, number, datetime, option, path, string
+        /// Its entry in the 256-colour table: ten shades of the colour cube that programs
+        /// hardly use. Where one does, the highlighter says that colour in full instead.
+        public var index: Int { HighlightPalette.firstIndex + rawValue }
+    }
+    static let firstIndex = 54
+    static func isReserved(_ index: Int) -> Bool { index >= firstIndex && index < firstIndex + Role.allCases.count }
+    /// The colour xterm's table has at a cube entry (16–231).
+    static func cube(_ index: Int) -> RGB {
+        let n = index - 16
+        func level(_ v: Int) -> UInt8 { v == 0 ? 0 : UInt8(55 + 40 * v) }
+        return RGB(r: level(n / 36), g: level(n / 6 % 6), b: level(n % 6))
+    }
 
-    /// After WindTerm's dige-black (Monokai family), checked against carTerm's dark background.
-    public static let dark = HighlightPalette(
-        error: RGB(0xf44747), warn: RGB(0xe0a43a), success: RGB(0x4ec94e), info: RGB(0x6f9cf0),
-        kind: RGB(0xc084fc), number: RGB(0xae81ff), datetime: RGB(0xa6e22e), option: RGB(0xfd971f),
-        path: RGB(0xe6db74), string: RGB(0xe6db74))
+    private var colours: [RGB]
+    public subscript(role: Role) -> RGB { colours[role.rawValue] }
 
-    /// Darker counterparts for light backgrounds.
-    public static let light = HighlightPalette(
-        error: RGB(0xc62828), warn: RGB(0xa15c07), success: RGB(0x15803d), info: RGB(0x1d4ed8),
-        kind: RGB(0x7e22ce), number: RGB(0x6d28d9), datetime: RGB(0x4d7c0f), option: RGB(0xc2410c),
-        path: RGB(0x8a5a00), string: RGB(0x8a5a00))
+    private init(error: UInt32, warn: UInt32, success: UInt32, info: UInt32, kind: UInt32, number: UInt32,
+                 datetime: UInt32, option: UInt32, path: UInt32, string: UInt32) {
+        colours = [error, warn, success, info, kind, number, datetime, option, path, string].map { RGB($0) }
+    }
+
+    /// The hues of WindTerm's dige-black (Monokai family), weighted for carTerm's dark background.
+    static let dark = HighlightPalette(
+        error: 0xff7070, warn: 0xe0a43a, success: 0x52b95a, info: 0x6d94dc, kind: 0xb083e6, number: 0xa585e0,
+        datetime: 0x8a9f4e, option: 0xc98a50, path: 0xa39b60, string: 0xa39b60)
+    /// Their counterparts on white.
+    static let light = HighlightPalette(
+        error: 0xb91c1c, warn: 0xa15c07, success: 0x15803d, info: 0x2f62cf, kind: 0x8b3fd1, number: 0x7a4fd0,
+        datetime: 0x5b7a1f, option: 0xb0561c, path: 0x83672a, string: 0x83672a)
+
+    /// Readable on `background`: every colour at 4.6:1 or more, errors at 5.6:1 or more.
+    public static func on(background: String, dark: Bool) -> HighlightPalette {
+        var p = dark ? Self.dark : Self.light
+        guard let bg = RGB(hex: background) else { return p }
+        p.colours = zip(Role.allCases, p.colours).map { $1.fitted(on: bg, dark: dark, minimum: $0 == .error ? 5.6 : 4.6) }
+        return p
+    }
+
+    /// `palette = n=#rrggbb` lines for the terminal's configuration.
+    var configLines: [String] { Role.allCases.map { "palette = \($0.index)=\(self[$0].hex)" } }
 }
 
-/// Process-wide switch and palette, read by every terminal's reader thread.
+/// Process-wide switches, read by every terminal's reader thread.
 public enum HighlightSettings {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var enabled = true
-    nonisolated(unsafe) private static var palette = HighlightPalette.dark
     nonisolated(unsafe) private static var inFullScreen = true
 
     /// `fullScreen`: also in the alternate screen (tmux, vim, …).
-    public static func set(enabled e: Bool, fullScreen f: Bool = true, palette p: HighlightPalette) {
-        lock.withLock { enabled = e; inFullScreen = f; palette = p }
+    public static func set(enabled e: Bool, fullScreen f: Bool = true) {
+        lock.withLock { enabled = e; inFullScreen = f }
     }
 
-    static var current: HighlightPalette? { lock.withLock { enabled ? palette : nil } }
     static var isEnabled: Bool { lock.withLock { enabled } }
     public static var fullScreen: Bool { lock.withLock { inFullScreen } }
 }
@@ -52,15 +118,14 @@ public struct UserHighlight: @unchecked Sendable {
     }
 }
 
-/// How one terminal's output is coloured and what its triggers need, when that differs from
-/// the app's (a profile, technical-design.md §18.2).
+/// What one terminal's triggers need of its output, when that differs from the app's (a
+/// profile, technical-design.md §18.2).
 public struct OutputStyle: Sendable {
-    public var palette: HighlightPalette
     public var highlights: [UserHighlight]
     public var lines: Bool
     public var partial: Bool
-    public init(palette: HighlightPalette, highlights: [UserHighlight], lines: Bool, partial: Bool) {
-        self.palette = palette; self.highlights = highlights; self.lines = lines; self.partial = partial
+    public init(highlights: [UserHighlight], lines: Bool, partial: Bool) {
+        self.highlights = highlights; self.lines = lines; self.partial = partial
     }
 }
 
@@ -137,6 +202,17 @@ public final class OutputHighlighter: @unchecked Sendable {
     /// A program set a background colour: a user highlight would not know what to restore.
     private var bgSet = false
     private var inverse = false
+    /// A program set bold or faint: an error's own bold would end it.
+    private var weightSet = false
+    /// An escape sequence the last read ended in the middle of, kept until it is whole: it may
+    /// name a colour that has to be said differently (`HighlightPalette.Role.index`).
+    private var held: [UInt8] = []
+    /// The word the text just before the cursor ends with, across reads and colour changes:
+    /// the "1" typed after "web" belongs to a name.
+    private var word: [UInt8] = []
+    /// The colour that word was given so far, when it got one: its rest gets it too.
+    private var wordRule: Rule?
+    static let maxWord = 128
     /// The current line's text without escape sequences, for triggers (§17.3).
     private var line: [UInt8] = []
     /// A carriage return came: text after it (not a line feed) overwrites the line.
@@ -187,13 +263,14 @@ public final class OutputHighlighter: @unchecked Sendable {
         return bulk
     }
 
-    /// `triggers`: what triggers ask for (tests pass their own; the app's is process-wide).
-    public func process(_ input: UnsafeRawBufferPointer, palette: HighlightPalette?,
+    /// `colours`: the built-in colouring is on. `triggers`: what triggers ask for (tests pass
+    /// their own; the app's is process-wide).
+    public func process(_ input: UnsafeRawBufferPointer, colours: Bool,
                         fullScreen: Bool = HighlightSettings.fullScreen,
                         triggers: (highlights: [UserHighlight], lines: Bool, partial: Bool)? = nil) -> Data? {
         let fast = isBulk(input.count)
         let bulk = fast || input.count > Self.maxChunk
-        let colour = palette != nil && !bulk
+        let colour = colours && !bulk
         let tap = triggers ?? TriggerTap.current
         let user = bulk ? [] : tap.highlights
         let lineSink = flagLock.withLock { tap.lines || sinkAlways ? sink : nil }
@@ -202,6 +279,10 @@ public final class OutputHighlighter: @unchecked Sendable {
         var changed = false
         var runStart = -1
         out.reserveCapacity(input.count + 64)
+        // Where the escape sequence being read starts in `out`.
+        var sequence = 0
+        if !held.isEmpty { out.append(contentsOf: held); held.removeAll(keepingCapacity: true); changed = true }
+        if bulk { forgetWord() }
 
         func flushRun(_ end: Int) {
             guard runStart >= 0 else { return }
@@ -213,16 +294,35 @@ public final class OutputHighlighter: @unchecked Sendable {
                 let room = Self.maxLine - line.count
                 if room > 0 { line.append(contentsOf: run.prefix(room)) }
             }
-            let builtIn = colour && !fgSet && !inverse && (!altScreen || fullScreen) ? palette : nil
-            if !user.isEmpty, !fgSet, !bgSet, !inverse, !altScreen, run.count <= Self.maxLine,
-               let coloured = Self.colour(run, user: user, builtIn: builtIn) {
-                out.append(coloured)
-                changed = true
-            } else if let builtIn, let coloured = Self.colour(run, builtIn) {
-                out.append(coloured)
-                changed = true
+            guard !bulk else { out.append(contentsOf: run); return }
+            let builtIn = colour && !fgSet && !inverse && (!altScreen || fullScreen)
+            let userRules = !fgSet && !bgSet && !inverse && !altScreen && run.count <= Self.maxLine ? user : []
+            var rule: Rule?
+            if builtIn || !userRules.isEmpty {
+                // A character cut in two by the read: its bytes pass as they are.
+                let (head, tail) = Self.brokenEnds(run)
+                let whole = UnsafeRawBufferPointer(rebasing: run[head..<(run.count - tail)])
+                let before = Before(word: head == 0 ? String(decoding: word, as: UTF8.self) : "", rule: wordRule)
+                if let text = String(validating: whole, as: UTF8.self),
+                   let (coloured, last) = Self.colour(text, before: before, user: userRules, builtIn: builtIn, bold: !weightSet) {
+                    out.append(contentsOf: run[..<head])
+                    out.append(contentsOf: coloured.utf8)
+                    out.append(contentsOf: run[(run.count - tail)...])
+                    changed = true
+                    rule = tail == 0 ? last : nil
+                } else {
+                    out.append(contentsOf: run)
+                }
             } else {
                 out.append(contentsOf: run)
+            }
+            wordRule = rule
+            if let space = run.lastIndex(where: { $0 == 0x20 || $0 == 0x09 }) {
+                word.removeAll(keepingCapacity: true)
+                word.append(contentsOf: run[(space + 1)...].suffix(Self.maxWord))
+            } else {
+                word.append(contentsOf: run)
+                if word.count > Self.maxWord { word.removeFirst(word.count - Self.maxWord) }
             }
         }
         func control(_ b: UInt8) {
@@ -247,9 +347,9 @@ public final class OutputHighlighter: @unchecked Sendable {
             switch state {
             case .ground:
                 if b == 0x1B {
-                    flushRun(i); state = .esc; out.append(b)
+                    flushRun(i); state = .esc; sequence = out.count; out.append(b)
                 } else if (b < 0x20 && b != 0x09) || b == 0x7F {
-                    flushRun(i); out.append(b); control(b)
+                    flushRun(i); out.append(b); control(b); moved(b)
                 } else if runStart < 0 {
                     runStart = i
                 }
@@ -269,7 +369,10 @@ public final class OutputHighlighter: @unchecked Sendable {
             case .csi:
                 out.append(b)
                 if b >= 0x40 && b <= 0x7E {
-                    finishCSI(final: b)
+                    if let said = finishCSI(final: b) {
+                        out.replaceSubrange(out.index(out.startIndex, offsetBy: sequence)..., with: said.utf8)
+                        changed = true
+                    }
                     state = .ground
                 } else {
                     csiParams.append(b)
@@ -289,6 +392,12 @@ public final class OutputHighlighter: @unchecked Sendable {
             }
         }
         flushRun(input.count)
+        if state == .csi {
+            let start = out.index(out.startIndex, offsetBy: sequence)
+            held = Array(out[start...])
+            out.removeSubrange(start...)
+            changed = true
+        }
         // What stands unfinished (a prompt): matched if the output pauses here.
         if let lineSink {
             let unfinished = tap.partial && !altScreen && !pendingCR && !line.isEmpty ? line : nil
@@ -297,19 +406,95 @@ public final class OutputHighlighter: @unchecked Sendable {
         return changed ? out : nil
     }
 
-    /// SGR (colour state) and DEC private modes (alternate screen).
-    private func finishCSI(final: UInt8) {
+    /// The bytes at either end of a run that are part of a character cut in two.
+    static func brokenEnds(_ run: UnsafeRawBufferPointer) -> (head: Int, tail: Int) {
+        var head = 0
+        while head < min(3, run.count), run[head] & 0xC0 == 0x80 { head += 1 }
+        for back in 1...3 where run.count - back >= head {
+            let b = run[run.count - back]
+            if b & 0xC0 == 0x80 { continue }
+            let length = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1
+            return (head, length > back ? back : 0)
+        }
+        return (head, 0)
+    }
+
+    private func forgetWord() { word.removeAll(keepingCapacity: true); wordRule = nil }
+
+    /// A control character moved the cursor: what stands before it now.
+    private func moved(_ b: UInt8) {
+        switch b {
+        case 0x08:
+            while let last = word.popLast(), last & 0xC0 == 0x80 {}
+            wordRule = nil
+        case 0x07, 0x0E, 0x0F: break
+        default: forgetWord()
+        }
+    }
+
+    /// SGR (colour state) and DEC private modes (alternate screen). Returns the sequence to
+    /// send instead, when a program names a colour whose place carTerm's own colours have.
+    private func finishCSI(final: UInt8) -> String? {
         let text = String(decoding: csiParams, as: UTF8.self)
+        switch final {
+        case UInt8(ascii: "m"): break
+        case UInt8(ascii: "D"):
+            // Left by n: line editors do it before they write a word again.
+            for _ in 0..<min(max(Int(text) ?? 1, 1), word.count) { moved(0x08) }
+        // Erasing, inserting and modes leave the cursor where it is.
+        case UInt8(ascii: "K"), UInt8(ascii: "J"), UInt8(ascii: "P"), UInt8(ascii: "@"), UInt8(ascii: "X"),
+             UInt8(ascii: "h"), UInt8(ascii: "l"), UInt8(ascii: "q"), UInt8(ascii: "n"), UInt8(ascii: "p"): break
+        // Keyboard modes (`CSI > 1 u`); a bare `CSI u` puts a saved cursor back.
+        case UInt8(ascii: "u") where !csiParams.isEmpty: break
+        default: forgetWord()
+        }
         if final == UInt8(ascii: "m") {
+            // `CSI > 4 ; 2 m` and the like set key modes, not colours.
+            guard csiParams.first.map({ $0 < 0x3C }) ?? true else { return nil }
             applySGR(text)
+            return Self.inFull(text)
         } else if (final == UInt8(ascii: "h") || final == UInt8(ascii: "l")), text.hasPrefix("?") {
             let modes = text.dropFirst().split(separator: ";")
             if modes.contains(where: { $0 == "1049" || $0 == "1047" || $0 == "47" }) {
                 altScreen = final == UInt8(ascii: "h")
                 line.removeAll(keepingCapacity: true)
                 pendingCR = false
+                forgetWord()
             }
         }
+        return nil
+    }
+
+    /// SGR parameters `text` with every colour-table entry that carTerm uses for its own
+    /// colours said as the colour a program expects there (`38;5;57` → `38;2;95;0;255`); nil
+    /// when there is none.
+    static func inFull(_ text: String) -> String? {
+        guard text.contains("5") else { return nil }
+        var params = text.split(separator: ";", omittingEmptySubsequences: false).map(String.init)
+        var found = false
+        func direct(_ kind: String, _ n: Int) -> [String] {
+            let c = HighlightPalette.cube(n)
+            found = true
+            return [kind, "2", String(c.r), String(c.g), String(c.b)]
+        }
+        var i = 0
+        while i < params.count {
+            let parts = params[i].split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            let kind = parts[0]
+            guard ["38", "48", "58"].contains(kind) else { i += 1; continue }
+            if parts.count >= 3 {
+                if parts[1] == "5", let n = Int(parts[2]), HighlightPalette.isReserved(n) {
+                    params.replaceSubrange(i...i, with: direct(kind, n)); i += 5
+                } else { i += 1 }
+            } else if parts.count == 1, i + 2 < params.count, params[i + 1] == "5" {
+                if let n = Int(params[i + 2]), HighlightPalette.isReserved(n) {
+                    params.replaceSubrange(i...(i + 2), with: direct(kind, n)); i += 5
+                } else { i += 3 }
+            } else if parts.count == 1, i + 1 < params.count, params[i + 1] == "2" {
+                i += 5
+            } else { i += 1 }
+        }
+        return found ? "\u{1B}[" + params.joined(separator: ";") + "m" : nil
     }
 
     private func applySGR(_ text: String) {
@@ -320,7 +505,9 @@ public final class OutputHighlighter: @unchecked Sendable {
             let p = params[i]
             let head = Int(p.split(separator: ":").first ?? "") ?? 0
             switch head {
-            case 0: fgSet = false; bgSet = false; inverse = false
+            case 0: fgSet = false; bgSet = false; inverse = false; weightSet = false
+            case 1, 2: weightSet = true
+            case 22: weightSet = false
             case 7: inverse = true
             case 27: inverse = false
             case 30...37, 90...97: fgSet = true
@@ -348,9 +535,28 @@ public final class OutputHighlighter: @unchecked Sendable {
 
     // MARK: Rules
 
-    private enum Rule: Int, CaseIterable {
+    enum Rule: Int, CaseIterable, Sendable {
         case permissions = 1, error, warn, success, info, url, datetime, address, path, option, string, number
+
+        var role: HighlightPalette.Role {
+            switch self {
+            case .permissions: .kind
+            case .error: .error
+            case .warn: .warn
+            case .success: .success
+            case .info, .url: .info
+            case .datetime, .address: .datetime
+            case .path: .path
+            case .option: .option
+            case .string: .string
+            case .number: .number
+            }
+        }
     }
+
+    /// What stands right before a run of text: the word it may go on with, and that word's
+    /// colour so far.
+    struct Before { var word = ""; var rule: Rule? }
 
     /// One regex, one capture group per rule in priority order: at a given position the
     /// earliest alternative wins, and the leftmost match overall.
@@ -359,8 +565,9 @@ public final class OutputHighlighter: @unchecked Sendable {
         let parts: [String] = [
             // 1 drwxr-xr-x (after whitespace or at the start)
             "(?<!\\S)[-bcCdDlMnpPs?][-r][-w][-xsStT][-r][-w][-xsStT][-r][-w][-xsStT][.+@]?(?=\\s|$)",
-            // 2 errors
-            words("errors?|fail(?:ed|ure|ures|s)?|fatal|denied|refused|invalid|cannot|can't|couldn't|unable|not found|no such file or directory|unsupported|unknown|panic|segmentation fault|aborted|forbidden|unauthorized|exception|traceback|killed"),
+            // 2 errors: the strongest colour, so not in names (error.log, payment-failed) nor
+            // where there are none ("0 errors", "no errors")
+            "(?i:(?<![\\w./-])(?<!\\b(?:0|no|zero|without)\\s)(?:errors?|err!|fail(?:ed|ure|ures|s)?|fatal|denied|refused|invalid|cannot|can't|couldn't|unable|not found|no such [a-z]+(?: or directory)?|unsupported|unknown|panic|segmentation fault|aborted|forbidden|unauthorized|exception|traceback|killed)(?![\\w/-]|\\.\\w))",
             // 3 warnings
             words("warn(?:ing|ings)?|deprecated|caution|skipped|stopped|exited|terminated|disconnected|closed|retrying|timeout|timed out|debug"),
             // 4 success
@@ -369,8 +576,9 @@ public final class OutputHighlighter: @unchecked Sendable {
             words("info|notice|note|connected|listening|started|starting|loading|login|logged in|password|permission|authentication"),
             // 6 URLs
             "\\b(?:https?|ftp|ssh|sftp|file)://[^\\s\"'<>]+",
-            // 7 dates and times, month and weekday names
-            "\\b\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}(?:[ T]\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?Z?)?\\b|\\b\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?\\b|\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\\b|\\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\b",
+            // 7 dates and times (Dec 20 09:12 and 12月 20 2025 as ls writes them, too), month
+            // and weekday names
+            "\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\\s+\\d{1,2}(?:,?\\s+(?:\\d{4}|\\d{1,2}:\\d{2}(?::\\d{2})?))?\\b|(?<!\\d)\\d{1,2}月\\s*\\d{1,2}(?:日|(?=\\s))(?:\\s+(?:\\d{1,2}:\\d{2}(?::\\d{2})?|\\d{4})(?!\\d))?|\\b\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}(?:[ T]\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?Z?)?\\b|\\b\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?\\b|\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\\b|\\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\b",  // l10n: ignore
             // 8 IPv4 (with /prefix or :port), MAC
             "\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:/\\d{1,2}|:\\d{1,5})?\\b|\\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\\b",
             // 9 paths: /x, ~/x, ./x, ../x
@@ -379,26 +587,39 @@ public final class OutputHighlighter: @unchecked Sendable {
             "(?<!\\S)--?[A-Za-z][\\w-]*(?:=[^\\s]*)?",
             // 11 quoted strings
             "\"[^\"\\n]*\"|'[^'\\n]*'",
-            // 12 numbers
-            "(?<![\\w.])(?:0x[0-9A-Fa-f]+|\\d+(?:\\.\\d+)*%?)(?![\\w.])",
+            // 12 numbers, but not those in names (web-01, fastapi-0.115.0)
+            "(?<![\\w.])(?<![A-Za-z]-)(?:0x[0-9A-Fa-f]+|\\d+(?:\\.\\d+)*%?)(?![\\w.])",
         ]
         return try! NSRegularExpression(pattern: parts.map { "(\($0))" }.joined(separator: "|"))
     }()
 
-    /// The name column of an `ls -l` line for a directory or link: after the time or year.
+    /// The name column of an `ls -l` line for a directory or link: what follows the date, in
+    /// each way ls writes one. (A directory's size is often 4096, which is no year.)
     private static let lsDirName = try! NSRegularExpression(
-        pattern: "^[dl][-r][-w][-xsStT][-r][-w][-xsStT][-r][-w][-xsStT][.+@]?\\s.*?\\s(?:\\d{1,2}:\\d{2}|\\d{4})\\s+(\\S.*?)\\s*$")
+        pattern: "^[dl][-r][-w][-xsStT][-r][-w][-xsStT][-r][-w][-xsStT][.+@]?\\s.*?\\s(?:"
+            // Dec 20 09:12, 12月 20 2025
+            + "(?:\\p{L}{3,9}\\.?|\\d{1,2}月)\\s+\\d{1,2}日?\\s+(?:\\d{1,2}:\\d{2}|\\d{4})"  // l10n: ignore
+            // 20 Dec 09:12
+            + "|\\d{1,2}\\s+(?:\\p{L}{3,9}\\.?|\\d{1,2}月)\\s+(?:\\d{1,2}:\\d{2}|\\d{4})"  // l10n: ignore
+            // 2026-12-20 09:12, with seconds and zone; 12-20 09:12
+            + "|\\d{4}-\\d{2}-\\d{2}(?:\\s+\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:\\s+[-+]\\d{4})?)?"
+            + "|\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}"
+            + ")\\s+(\\S.*?)\\s*$")
 
-    private static func rgb(_ c: HighlightPalette.RGB) -> String { "\u{1B}[38;2;\(c.r);\(c.g);\(c.b)m" }
+    /// Colour on, by role: an entry of the terminal's colour table (`HighlightPalette`).
+    private static let on = HighlightPalette.Role.allCases.map { "\u{1B}[38;5;\($0.index)m" }
     private static let reset = "\u{1B}[39m"
+    private static let boldError = "\u{1B}[1;38;5;\(HighlightPalette.Role.error.index)m"
+    private static let boldReset = "\u{1B}[22;39m"
 
     private static func sgr(_ code: Int, _ c: HighlightPalette.RGB) -> String { "\u{1B}[\(code);2;\(c.r);\(c.g);\(c.b)m" }
 
-    /// The run with the user's highlights (and the built-in colours around and, under a
-    /// background-only highlight, inside them), or nil if no user rule matched. Rules claim
-    /// text in list order; a later rule gets what is left (§17.3).
-    static func colour(_ run: UnsafeRawBufferPointer, user: [UserHighlight], builtIn: HighlightPalette?) -> Data? {
-        guard let text = String(validating: run, as: UTF8.self) else { return nil }
+    /// `text` with colours added — the user's highlights, and the built-in ones around and,
+    /// under a background-only highlight, inside them — and the built-in rule its last word
+    /// got; nil when nothing matched. User rules claim text in list order; a later rule gets
+    /// what is left (§17.3). `bold`: errors may be bold (the program set no weight itself).
+    static func colour(_ text: String, before: Before = Before(), user: [UserHighlight] = [],
+                       builtIn: Bool, bold: Bool = true) -> (text: String, last: Rule?)? {
         let ns = text as NSString
         let all = NSRange(location: 0, length: ns.length)
         var claimed: [(range: NSRange, rule: UserHighlight)] = []
@@ -410,78 +631,70 @@ public final class OutputHighlighter: @unchecked Sendable {
                 claimed.append((m.range, h))
             }
         }
-        guard !claimed.isEmpty else { return nil }
+        guard !claimed.isEmpty else { return builtIn ? builtInColours(text, before: before, bold: bold) : nil }
         claimed.sort { $0.range.location < $1.range.location }
-        func plain(_ r: NSRange) -> String {
+        func plain(_ r: NSRange) -> (text: String, last: Rule?) {
             let s = ns.substring(with: r)
-            return builtIn.flatMap { colour(text: s, $0) } ?? s
+            guard builtIn, !s.isEmpty else { return (s, nil) }
+            return builtInColours(s, before: r.location == 0 ? before : Before(), bold: bold) ?? (s, nil)
         }
         var out = ""
         var pos = 0
         for (r, h) in claimed {
-            out += plain(NSRange(location: pos, length: r.location - pos))
+            out += plain(NSRange(location: pos, length: r.location - pos)).text
             if let f = h.foreground { out += sgr(38, f) }
             if let b = h.background { out += sgr(48, b) }
             // Its own text colour replaces the built-in one; a background alone goes under it.
-            out += h.foreground == nil ? plain(r) : ns.substring(with: r)
+            out += h.foreground == nil ? plain(r).text : ns.substring(with: r)
             if h.foreground != nil { out += reset }
             if h.background != nil { out += "\u{1B}[49m" }
             pos = r.location + r.length
         }
-        out += plain(NSRange(location: pos, length: ns.length - pos))
-        return Data(out.utf8)
-    }
-
-    /// The run with colours added, or nil if no rule matched (or it is not UTF-8).
-    static func colour(_ run: UnsafeRawBufferPointer, _ p: HighlightPalette) -> Data? {
-        guard let text = String(validating: run, as: UTF8.self) else { return nil }
-        return colour(text: text, p).map { Data($0.utf8) }
+        let rest = plain(NSRange(location: pos, length: ns.length - pos))
+        return (out + rest.text, rest.last)
     }
 
     /// `text` with colour sequences around what the built-in rules match, or nil for none.
-    static func colour(text: String, _ p: HighlightPalette) -> String? {
-        let ns = text as NSString
+    /// The rules see the word it goes on with; what they match across that seam is coloured
+    /// from there on when its beginning got the same colour, and left alone otherwise.
+    private static func builtInColours(_ text: String, before: Before, bold: Bool) -> (text: String, last: Rule?)? {
+        let ns = (before.word + text) as NSString
+        let start = (before.word as NSString).length
         let all = NSRange(location: 0, length: ns.length)
         // Directory and link names in `ls -l` output (WindTerm shows them in blue).
-        let name = lsDirName.firstMatch(in: text, range: all).map { $0.range(at: 1) }
-        var matches = regex.matches(in: text, range: all).compactMap { m -> (NSRange, Rule)? in
+        let name = start == 0 ? lsDirName.firstMatch(in: text, range: all).map { $0.range(at: 1) } : nil
+        var matches = regex.matches(in: ns as String, range: all).compactMap { m -> (NSRange, Rule)? in
             guard let rule = Rule.allCases.first(where: { m.range(at: $0.rawValue).location != NSNotFound }) else { return nil }
             if let name, NSIntersectionRange(name, m.range).length > 0 { return nil }
-            return (m.range, rule)
+            let end = m.range.location + m.range.length
+            guard end > start else { return nil }
+            if m.range.location >= start { return (m.range, rule) }
+            return rule == before.rule && rule != .permissions ? (NSRange(location: start, length: end - start), rule) : nil
         }
         if let name { matches.append((name, .info)) }
         matches.sort { $0.0.location < $1.0.location }
-        guard !matches.isEmpty else { return nil }
+        guard let last = matches.last else { return nil }
         var out = ""
-        var pos = 0
+        var pos = start
         for (r, rule) in matches {
             out += ns.substring(with: NSRange(location: pos, length: r.location - pos))
             let s = ns.substring(with: r)
             switch rule {
             case .permissions:
+                // Runnable is green, as ls itself colours programs: red says something is wrong.
                 for (i, ch) in s.enumerated() {
-                    let c: HighlightPalette.RGB? = i == 0 ? (ch == "-" ? nil : p.kind)
-                        : ch == "r" ? p.info : ch == "w" ? p.warn : "xsStT".contains(ch) ? p.error : nil
-                    out += c.map { rgb($0) + String(ch) + reset } ?? String(ch)
+                    let role: HighlightPalette.Role? = i == 0 ? (ch == "-" ? nil : .kind)
+                        : ch == "r" ? .info : ch == "w" ? .warn : "xsStT".contains(ch) ? .success : nil
+                    out += role.map { on[$0.rawValue] + String(ch) + reset } ?? String(ch)
                 }
+            case .error where bold:
+                out += boldError + s + boldReset
             default:
-                let c: HighlightPalette.RGB = switch rule {
-                case .error: p.error
-                case .warn: p.warn
-                case .success: p.success
-                case .info, .url: p.info
-                case .datetime, .address: p.datetime
-                case .path: p.path
-                case .option: p.option
-                case .string: p.string
-                case .number: p.number
-                case .permissions: p.kind
-                }
-                out += rgb(c) + s + reset
+                out += on[rule.role.rawValue] + s + reset
             }
             pos = r.location + r.length
         }
         out += ns.substring(from: pos)
-        return out
+        return (out, last.0.location + last.0.length == ns.length ? last.1 : nil)
     }
 }
