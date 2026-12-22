@@ -67,8 +67,9 @@ public final class ProcessTransport: SFTPTransport, @unchecked Sendable {
         let errHandle = stderrPipe.fileHandleForReading
         errHandle.readabilityHandler = { [weak self] h in
             let d = h.availableData
-            guard let self else { return }
+            // First: at the end it is called again and again until taken off, also when we are gone.
             if d.isEmpty { h.readabilityHandler = nil; return }
+            guard let self else { return }
             self.stderrLock.lock(); self.stderrBuffer.append(d); self.stderrLock.unlock()
         }
     }
