@@ -31,7 +31,15 @@ if [ -n "$publish" ]; then
   if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then stop "$tag 已经发布过了，不覆盖。"; fi
 fi
 
-read -rsp "签名证书的密码：" SIGNING_P12_PASSWORD; echo
+# Checked here: a typing mistake should ask again, not end the run.
+export SIGNING_P12_PASSWORD
+for try in 1 2 3 4; do
+  [ $try -lt 4 ] || stop "三次都不对。这是生成 carTerm-signing.p12 时设的密码，不是这台 Mac 或 GitHub 的密码。"
+  read -rsp "签名证书的密码（输入时不显示）：" SIGNING_P12_PASSWORD; echo
+  if /usr/bin/openssl pkcs12 -in "$keys/carTerm-signing.p12" -passin env:SIGNING_P12_PASSWORD -nokeys > /dev/null 2>&1
+  then echo "密码正确，接下来约一分钟，最后会问要不要发布。"; break; fi
+  echo "密码不对，再试一次。"
+done
 work=$(mktemp -d "${TMPDIR:-/tmp}/carterm-release.XXXXXX")
 keychain=$work/signing.keychain-db
 clean() {
