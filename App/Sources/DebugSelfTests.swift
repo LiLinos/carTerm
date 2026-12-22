@@ -6983,4 +6983,31 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+extension MainWindowController {
+    /// `-selfTest tabCommands -selfTestCommands <file>`: a local tab for each line of the file,
+    /// which it runs; ends when every `<n>.done` stands next to the file or after 75 s, and
+    /// logs what each tab then shows. For trying a real program against a real terminal.
+    func selfTestTabCommands() async {
+        func log(_ s: String) { appLog.info("SELFTEST tabCommands: \(s, privacy: .public)") }
+        guard let file = UserDefaults.standard.string(forKey: "selfTestCommands"),
+              let text = try? String(contentsOfFile: file, encoding: .utf8) else { log("no commands"); NSApp.terminate(nil); return }
+        let lines = text.split(separator: "\n").map(String.init)
+        for l in lines {
+            openLocal()
+            try? await Task.sleep(for: .seconds(1.5))
+            if centerForTests.active?.typeInTerminal(l) != true { log("not typed: \(l)") }
+        }
+        let dir = URL(fileURLWithPath: file).deletingLastPathComponent()
+        let end = Date().addingTimeInterval(75)
+        while Date() < end, !(1...lines.count).allSatisfy({ FileManager.default.fileExists(atPath: dir.appendingPathComponent("\($0).done").path) }) {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        for (i, s) in centerForTests.sessions.enumerated() {
+            log("tab \(i + 1): \((s.surfaceForTests?.visibleTextForTests ?? "").suffix(700))")
+        }
+        log("done")
+        NSApp.terminate(nil)
+    }
+}
 #endif

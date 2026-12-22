@@ -200,6 +200,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSudoEdit() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "tabCommands" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestTabCommands() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "backgroundLine" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestBackgroundLine() } }

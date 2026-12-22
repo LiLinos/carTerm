@@ -562,6 +562,7 @@ MVP 阶段所有交互式认证都发生在终端里，体验与直接使用 `ss
   - 能稳定传过来的只有标题和铃声。从标题文字猜 Claude 的状态，依赖其界面细节，Claude 一改版就会失效。
   - Claude Code 自己的状态栏已经显示了模型、花费等信息。
   - 因此只做通用的提醒：把 Claude Code 的通知方式设为终端铃声后，它等待输入时，对应的标签会亮起橙色圆点。
+- **程序状态协议 OSC 7501 [实测 2026-12-22，Claude Code 2.1.355，`-selfTest tabCommands`]**：上面的判断有了变化，程序现在可以自己报状态。Claude Code 启动时发 `ESC ] 7501 ; ? ST` 询问终端是否支持；我们用的 libghostty（1.4.1-HEAD+5ebe501a6）不回答，C 接口里也没有对应的事件，于是 Claude Code 不报。由中转脚本代答之后（答复要赶在 DA1 的答复之前），它依次报 `idle`、`working`、`blocked`（带 `kind=permission` 和 base64 的说明，如 “approve Bash: touch …”）、`done`，退出时 `clear`。只凭答复判断：带 SSH 环境变量且没有 `TERM_PROGRAM`、带 `TMUX` 环境变量时同样会问、会报，不包 tmux 透传。普通 tmux 能否把询问和答复传过去、真实 SSH 与 tmux 集成窗格都还没测。carTerm 尚未实现。
 
 ---
 
