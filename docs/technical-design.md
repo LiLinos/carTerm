@@ -1104,6 +1104,8 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
   - 密钥由作者在自己的终端运行 `Scripts/dist/make-signing-keys.sh` 生成一次：证书（`.p12`，有密码，20 年）与 Sparkle 的 EdDSA 密钥，默认放 `~/carTerm-signing`，不进仓库；公开的一半（证书指纹、EdDSA 公钥）写进 `Scripts/dist/release-identity` 并提交。证书名只写 `carTerm`，因为它随 app 公开。
   - GitHub Secrets：`SIGNING_P12`（base64）、`SIGNING_P12_PASSWORD`、`SPARKLE_ED_KEY`（接入 Sparkle 后才用到）。
   - 发版时 `import-signing-cert.sh` 核对指纹后把证书导入单独的钥匙串，`make dist SIGN_ID=… SIGN_KEYCHAIN=…` 用它签名，`check-identity.sh` 核对成品的签名要求，不一致则发版失败；没有配置密钥时在跑测试之前就失败，不会退回 ad-hoc。
+  - **GitHub 上找不到证书（2026-12-22，0.8.0 首次发版失败）**：同样的 `codesign --keychain <文件> --sign <指纹>` 在作者的 macOS 27.3 上可用（证书不在搜索列表里 [实测]），在 GitHub 的 macOS 26 机器上报 `no identity found`。推断是 macOS 26 还要求钥匙串在搜索列表里，所以脚本在 GitHub 上把它加进列表，并在导入后立刻试签一个小程序，签不了就在编译之前失败。**在 GitHub 上还没验证。**
+  - **在本机发版**：`Scripts/dist/release-local.sh <版本>`，GitHub 分不到机器或流程出错时用。步骤与发布流程相同：从已推送的标签取代码（单独的工作树，不受手头改动影响）、测试、签名、打包、核对签名、增量更新包，最后问一次再发布。要输入 `.p12` 的密码，所以由作者运行；密钥取自 `~/carTerm-signing`。`--no-publish` 只做文件。**[实测 2026-12-22]** 用一次性密钥在单独的克隆里演练（不发布）：2 分 09 秒，签名、更新包核对通过，密码错误时在开头就停，临时钥匙串与工作树都清掉；发布这一步没有演练。与 GitHub 的差别：本机用 Xcode 27.3，GitHub 用 26.6。
   - 证书丢失：换新证书仍能更新（更新包由 EdDSA 密钥验证），用户要重新授权一次。EdDSA 密钥丢失：可凭未变的证书换新密钥；两把同时丢失，已安装的版本就再也收不到更新。证书泄露：别人能做出 macOS 认作 carTerm 的 app，且自签名证书无法吊销，只能尽快换新。
 - 本机的 `make release` / `make dist` 不带参数时仍是 ad-hoc：
 
