@@ -778,6 +778,9 @@ public final class ZmodemUpload: TerminalTransferSession, @unchecked Sendable {
     private var theyCancelled = false
     private var over = false
     private var running = false
+    /// Asks for the files. Its own queue: GCD's shared pool can be busy for seconds on a
+    /// small machine.
+    private let asking = DispatchQueue(label: "dev.carterm.zmodem-ask")
     /// Subpacket size, ZCRCQ spacing, and how far ahead of the receiver's last ZACK to go.
     static let block = 1024, ackEvery = 16 * 1024, window = 64 * 1024
 
@@ -800,7 +803,7 @@ public final class ZmodemUpload: TerminalTransferSession, @unchecked Sendable {
                     if !asked {
                         asked = true
                         // Not under this lock: the answer comes back through `begin`.
-                        DispatchQueue.global().async { [note] in note(.chooseFiles) }
+                        asking.async { [note] in note(.chooseFiles) }
                         return true
                     }
                 }

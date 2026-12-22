@@ -163,6 +163,18 @@ import Testing
         #expect(String(decoding: w.shownAfter, as: UTF8.self) == "$ ", "\(Array(w.shownAfter))")
     }
 
+    /// GCD's shared pool can be busy for seconds on a small machine (seen on a CI runner):
+    /// a transfer must not wait for it.
+    @Test func aBusySharedPoolDoesNotHoldATransferUp() throws {
+        let gate = DispatchSemaphore(value: 0)
+        let blocks = 200                                   // more than the pool has threads
+        for _ in 0..<blocks { DispatchQueue.global().async { gate.wait() } }
+        defer { for _ in 0..<blocks { gate.signal() } }
+        let (w, files, into) = try roundTrip(sizes: [3000])
+        #expect(w.lock.withLock { w.notes.last } == .finished(error: nil), "\(w.lock.withLock { w.notes })")
+        #expect(try Data(contentsOf: into.appendingPathComponent("f0.bin")) == (try Data(contentsOf: files[0])))
+    }
+
     @Test func aSpoiledByteIsSentAgain() throws {
         let (w, files, into) = try roundTrip(sizes: [300_000], spoil: [40_000, 41_000, 150_000, 290_000])
         #expect(w.spoilAt.isEmpty)
