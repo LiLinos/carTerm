@@ -1101,6 +1101,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 - 发布物是 dmg：打开后把 carTerm 拖进“应用程序”。macOS 15 起，右键“打开”不再能放行未公证的 app，README 以“系统设置 → 隐私与安全性 → 仍要打开”为主，`xattr` 命令为备选。
 - Homebrew tap 暂不做（2026-11-24）。
 - `LICENSE`（GPLv3 全文）、`NOTICE`（版权与许可声明）与 `THIRD_PARTY_NOTICES.md` 随 app 打进 `Contents/Resources`，“关于 carTerm”窗口里有打开它们的链接。GPL 要求向拿到安装包的人提供对应源码：Release 说明里给出源码仓库与对应 tag 的链接。
+- **自动更新用 Sparkle 2**（2026-12-22 作者同意引入；尚未接入）：后台下载增量包，退出时安装，不主动重启。Sparkle 自带校验更新包的 EdDSA 代码，是“不引入任何加密库”的唯一例外，只用于更新，与 SSH 无关。更新源与更新包放在 GitHub Releases。实验 S5（`docs/spikes/S5-report.md`）：ad-hoc 与自签名的 app 都能更新自己，坏的增量自动改下完整包，不是用我们的密钥签的包被拒绝；经 Gatekeeper 放行的 app 是否被“App 管理”拦、授权能否保留，待手动验证。
 - 将来如果有了开发者账号，构建脚本增加 Developer ID 签名与 `notarytool` 步骤即可，工程结构不变。
 
 ### 9.6 持续集成与仓库
