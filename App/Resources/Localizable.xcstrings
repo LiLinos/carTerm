@@ -327,6 +327,22 @@
         }
       }
     },
+    "%@：%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
     "%d 分 %02d 秒" : {
       "localizations" : {
         "en" : {
@@ -3513,6 +3529,22 @@
         }
       }
     },
+    "出错了" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出错了"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed"
+          }
+        }
+      }
+    },
     "分支名" : {
       "localizations" : {
         "en" : {
@@ -5167,6 +5199,22 @@
         }
       }
     },
+    "在等你" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在等你"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for you"
+          }
+        }
+      }
+    },
     "在终端中 cd 到此处" : {
       "localizations" : {
         "en" : {
@@ -5959,6 +6007,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已安装（v%lld，最新）"
+          }
+        }
+      }
+    },
+    "已完成" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished"
           }
         }
       }
@@ -9607,6 +9671,22 @@
         }
       }
     },
+    "正在工作" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在工作"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working"
+          }
+        }
+      }
+    },
     "正在打开 SFTP…" : {
       "localizations" : {
         "en" : {
@@ -11183,6 +11263,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第三方声明"
+          }
+        }
+      }
+    },
+    "等你回答" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等你回答"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your answer"
+          }
+        }
+      }
+    },
+    "等你登录验证" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等你登录验证"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for you to sign in"
+          }
+        }
+      }
+    },
+    "等你确认" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等你确认"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your approval"
           }
         }
       }

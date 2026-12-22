@@ -54,6 +54,8 @@ public enum TerminalEvent: Sendable, Equatable {
     case zoomRequested
     /// OSC 9;4 progress from the running program (technical-design.md §5.9).
     case progress(TerminalProgress)
+    /// OSC 7501: what the program says it is doing (§5.9); nil: the terminal was reset.
+    case programStatus(ProgramReport?)
     /// Split bindings (technical-design.md §13 标签页分屏): ⌘D / ⇧⌘D and friends.
     case newSplit(SplitDirection)
     case gotoSplit(SplitTarget)

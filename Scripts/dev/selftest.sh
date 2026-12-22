@@ -23,6 +23,10 @@ APP=$!
 while kill -0 $APP 2>/dev/null; do
   if [ -f $D/tmux-scene ]; then
     read name rect < $D/tmux-scene; rm -f $D/tmux-scene
+    # "window:<number>": that window alone, wherever it is; nothing else can be in the picture.
+    case "$rect" in window:*)
+      screencapture -x -o -l "${rect#window:}" $S/$NAME-$name.png 2>/dev/null; touch $D/tmux-ack-$name; continue ;;
+    esac
     # Only when the test window is what is in front there: at its four corners' insides and
     # its middle. Otherwise the picture would show the author's own screen.
     ok=1; IFS=, read rx ry rw rh <<EOF2

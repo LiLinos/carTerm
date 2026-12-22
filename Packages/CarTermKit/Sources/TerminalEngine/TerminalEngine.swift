@@ -217,6 +217,9 @@ public final class TerminalEngine {
                 MainActor.assumeIsolated { viewRef.value?.emit?(.output) }
             }
         }
+        bridge.onProgramReport = { r in
+            DispatchQueue.main.async { MainActor.assumeIsolated { viewRef.value?.emit?(.programStatus(r)) } }
+        }
         surfaces[ObjectIdentifier(surface)] = Weak(surface: surface)
         // Light/dark reports say the terminal's colours (§4.10).
         if let applied { view.setScheme(dark: applied.theme.isDark) }

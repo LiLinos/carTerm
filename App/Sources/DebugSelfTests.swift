@@ -7000,11 +7000,83 @@ extension MainWindowController {
         }
         let dir = URL(fileURLWithPath: file).deletingLastPathComponent()
         let end = Date().addingTimeInterval(75)
+        var said: [UUID: String] = [:]
         while Date() < end, !(1...lines.count).allSatisfy({ FileManager.default.fileExists(atPath: dir.appendingPathComponent("\($0).done").path) }) {
+            for s in centerForTests.sessions {
+                let now = (s.programStatus?.state?.rawValue ?? "-") + (s.programStatus?.line.map { " (\($0))" } ?? "")
+                if said.updateValue(now, forKey: s.id) ?? "-" != now { log("status of \(s.tmuxLabel ?? s.displayName): \(now)") }
+            }
             try? await Task.sleep(for: .milliseconds(200))
         }
         for (i, s) in centerForTests.sessions.enumerated() {
             log("tab \(i + 1): \((s.surfaceForTests?.visibleTextForTests ?? "").suffix(700))")
+        }
+        log("done")
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
+    /// `-selfTest programStatus -selfTestControlDir <dir>` (§5.9): local tabs whose programs
+    /// report with OSC 7501; what the tabs show, when it goes, and carTerm's own answer.
+    func selfTestProgramStatus() async {
+        func log(_ s: String) { appLog.info("SELFTEST programStatus: \(s, privacy: .public)") }
+        guard let w = window, let dir = UserDefaults.standard.string(forKey: "selfTestControlDir"),
+              let screen = w.screen ?? NSScreen.main else { NSApp.terminate(nil); return }
+        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 420, width: 1300, height: 420), display: true)
+        w.level = .floating
+        w.orderFrontRegardless()
+        func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        func scene(_ name: String) async {
+            w.displayIfNeeded()
+            await pause(0.4)
+            // By window number: a window manager may have put the test window out of sight.
+            try? "\(name) window:\(w.windowNumber)".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
+            for _ in 0..<40 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-\(name)") { await pause(0.1) }
+        }
+        func b64(_ s: String) -> String { Data(s.utf8).base64EncodedString() }
+        let c = centerForTests
+        // A program that says one thing and stays; ⌃C ends it without taking that back.
+        let says: [(String, String)] = [
+            ("blocked", "state=blocked:kind=permission:app=claude-code:msg=" + b64("approve Bash: touch 新文件.txt")),
+            ("working", "state=working"), ("40%", "state=working:progress=40"),
+            ("done", "state=done:msg=" + b64("3 files changed")), ("error", "state=error"), ("idle", "state=idle"),
+        ]
+        var tabs: [SessionViewController] = []
+        for (name, pairs) in says {
+            let t = c.openTab(nil)
+            tabs.append(t)
+            await pause(0.7)
+            _ = t.typeInTerminal("printf '\\e]2;\(name)\\a'; sleep 1; printf '\\e]7501;\(pairs)\\e\\\\'; sleep 100")
+        }
+        let last = c.openTab(nil)
+        await pause(1)
+        _ = last.typeInTerminal("stty -echo -icanon; printf '\\e]7501;?\\e\\\\\\e[c'; cat -v")
+        await pause(1.2)
+        func states() -> String { tabs.map { "\($0.programStatus?.state?.rawValue ?? "-")" }.joined(separator: " ") }
+        log("in the background: \(states())")
+        log("tooltip: \(tabs[0].programStatus?.line ?? "-")")
+        let text = last.surfaceForTests?.visibleTextForTests ?? ""
+        log("answer to the query, then to CSI c: \(text.split(separator: "\n").last { $0.contains("7501;?:") || $0.contains("[?") }.map(String.init) ?? "none")")
+        await scene("dark")
+        let dark = Palette.currentTheme
+        Palette.update(theme: .carTermLight)
+        c.refresh()
+        await scene("light")
+        Palette.update(theme: dark)
+        c.refresh()
+        for (i, name) in [(3, "done"), (4, "error"), (0, "blocked")] {
+            c.select(tabs[i].id)
+            await pause(0.4)
+            log("\(name) looked at: \(states())")
+        }
+        // Killed: ⌃C, back at the prompt (the demo shell sends no marks: the samples notice).
+        for i in [0, 1] {
+            c.select(tabs[i].id)
+            await pause(1.5)
+            tabs[i].surfaceForTests?.typeText("\u{3}", pressReturn: false)
+            await pause(3)
+            log("⌃C in \(says[i].0): \(states())")
         }
         log("done")
         NSApp.terminate(nil)

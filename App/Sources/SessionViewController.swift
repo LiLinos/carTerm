@@ -116,6 +116,15 @@ final class SessionViewController: NSViewController {
     private(set) var lastOutput: Date?
     /// OSC 9;4 progress reported by the program, until it removes it.
     private(set) var progress: TerminalProgress?
+    /// What the program says it is doing (OSC 7501, §5.9): the record to show.
+    private(set) var programStatus: ProgramReport?
+    private var statusBoard = ProgramStatusBoard() {
+        didSet {
+            guard programStatus != statusBoard.top else { return }
+            programStatus = statusBoard.top
+            onChange?()
+        }
+    }
     /// When the shell last reported its directory itself (OSC 7). Probing goes on regardless
     /// — one stray OSC 7 used to stop it for good (M5) — but stays quiet right after one, so
     /// the probe's physical path does not undo the shell's logical one.
@@ -735,12 +744,14 @@ final class SessionViewController: NSViewController {
         surface = nil
         if let f = exitStatusFile { try? FileManager.default.removeItem(atPath: f) }
         exitStatusFile = nil
+        statusBoard = ProgramStatusBoard()
     }
 
     /// Shown/hidden as the selected tab changes; hidden terminals stop rendering.
     /// Shown with its tab (`focus`: this pane gets the keyboard).
     func setActive(_ active: Bool, focus wantsFocus: Bool = true) {
         if active && needsAttention { needsAttention = false; onChange?() }
+        if active { statusBoard.seen() }
         view.isHidden = !active
         if !active { keyboardPending = false }
         surface?.isHidden = !active
@@ -1031,7 +1042,7 @@ final class SessionViewController: NSViewController {
         if isLocal {
             let fg = surface?.foregroundProcess
             let r = watch.sample(command: fg?.name, args: fg?.args ?? [], pid: fg?.pid)
-            if !first { consider(r) }
+            if first { noteEnd(r) } else { consider(r) }
             return
         }
         guard !awayProbing, isConnected == true, let target else { return }
@@ -1041,18 +1052,25 @@ final class SessionViewController: NSViewController {
             self.awayProbing = false
             guard let r = answer.result else { return }
             let o = self.watch.sample(command: r.command, args: r.args, pid: r.pid)
-            if !first { self.consider(o) }
+            if first { self.noteEnd(o) } else { self.consider(o) }
         }
     }
 
     /// A run that samples saw end: worth a notification only without the shell's marks, out
     /// of sight, and for a run that was going when the user looked away.
     private func consider(_ outcome: CommandWatch.Outcome?) {
+        noteEnd(outcome)
         guard case .finished(let program, let seconds, let exact)? = outcome, !sendsMarks,
               awaySince != nil, lastAwaySample != nil, !isSeen else { return }
         let p = AppContext.shared.settings.preferences
         guard p.notifyLongCommands, seconds >= Self.longCommandThreshold else { return }
         postFinished(program: program, exitCode: nil, seconds: seconds, exact: exact)
+    }
+
+    /// A program that was killed cannot take back what it said (§5.9): the shell in front again
+    /// says it is gone, where the shell sends no marks.
+    private func noteEnd(_ outcome: CommandWatch.Outcome?) {
+        if outcome != nil, watch.current?.isShell == true { statusBoard.programEnded() }
     }
 
     private func postFinished(program: String?, exitCode: Int?, seconds: Double, exact: Bool) {
@@ -1202,6 +1220,7 @@ final class SessionViewController: NSViewController {
             onPwdChanged?(p)
         case .commandFinished(let code, let seconds):
             lastCommand = (code, seconds)
+            statusBoard.programEnded()
             onChange?()
             sendsMarks = true
             let program = watch.commandFinished(seconds: seconds)
@@ -1209,7 +1228,14 @@ final class SessionViewController: NSViewController {
             if p.notifyLongCommands, seconds >= Self.longCommandThreshold, !isSeen {
                 postFinished(program: program, exitCode: code, seconds: seconds, exact: true)
             }
+        case .programStatus(let r):
+            var b = statusBoard
+            if let r { b.apply(r) } else { b = ProgramStatusBoard() }
+            // In front of the user: finishing is no news there.
+            if !view.isHidden { b.seen() }
+            statusBoard = b
         case .childExited:
+            statusBoard.programEnded()
             // The reader thread is done: an open control stream ends here (§15.2).
             tmuxGateway?.close()
             // libghostty's exit code is always 0 on macOS (login(1)); use the wrapper's file.
@@ -1491,6 +1517,8 @@ final class SessionViewController: NSViewController {
             if let p = a.pwd { pwd = p }
         }
         needsAttention = tmuxPanes.values.contains { $0.needsAttention }
+        // Any pane may be the one that waits for the user.
+        programStatus = tmuxPanes.values.compactMap(\.programStatus).max { $0.urgency < $1.urgency }
         onChange?()
     }
 

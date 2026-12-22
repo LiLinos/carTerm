@@ -865,7 +865,7 @@ final class CenterViewController: NSViewController {
                 let host = s.summary ?? s.displayName
                 return .init(id: s.id, title: s.tabTitle, subtitle: s.tmuxLabel.map { "\($0)  ·  \(host)" } ?? host, connected: s.isConnected,
                              color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
-                             progress: s.progress ?? (busy ? .indeterminate : nil))
+                             progress: s.progress ?? (busy ? .indeterminate : nil), status: s.programStatus)
             }, selected: g.activeID)
             for s in g.sessions { s.setSplitState(dimmed: split && g.id != focusedGroupID, mark: .hidden) }
         }

@@ -16,6 +16,8 @@ final class TabBarView: SolidView {
         /// Background bell / notification (§5.9).
         var attention = false
         var progress: TerminalProgress? = nil
+        /// What the program says it is doing (OSC 7501, §5.9).
+        var status: ProgramReport? = nil
     }
 
     var onSelect: ((UUID) -> Void)?
@@ -296,9 +298,9 @@ private final class TabView: NSControl {
     func configure(_ item: TabBarView.Item, selected: Bool) {
         isSelected = selected
         tagColor = item.color
-        badge.set(attention: item.attention, progress: item.progress)
+        badge.set(attention: item.attention, progress: item.progress, status: item.status)
         title.text = item.title
-        toolTip = item.subtitle.isEmpty ? item.title : "\(item.title)\n\(item.subtitle)"
+        toolTip = [item.title, item.subtitle, item.status?.line ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
         let p = Palette.current
         dot.layer?.backgroundColor = switch item.connected {
         case true?: NSColor.systemGreen.cgColor
@@ -442,8 +444,32 @@ private final class TabCloseMark: NSView {
     }
 }
 
-/// Activity badge on a tab (§5.9): an orange dot for a background bell or notification, a
-/// progress ring for OSC 9;4 (a spinning arc when indeterminate, red on error).
+extension ProgramReport {
+    /// For the tab's tooltip: the state, and the program's own words.
+    var line: String? {
+        let what: String
+        switch state {
+        case .blocked?:
+            what = switch kind {
+            case .permission?: L("等你确认")
+            case .question?: L("等你回答")
+            case .auth?: L("等你登录验证")
+            case nil: L("在等你")
+            }
+        case .error?: what = L("出错了")
+        case .done?: what = L("已完成")
+        case .working?: what = L("正在工作")
+        case .idle?, nil: return nil
+        }
+        guard let own = message ?? title else { return what }
+        return L("\(what)：\(own.count > 200 ? own.prefix(200) + "…" : own)")
+    }
+}
+
+/// Activity badge on a tab (§5.9). From the program's own reports: an orange dot while it
+/// waits for the user, a red one after an error, a green one when it finished out of sight.
+/// Else a progress ring for OSC 9;4 (a spinning arc when indeterminate, red on error), or a
+/// dot for a background bell or notification.
 @MainActor
 private final class TabBadge: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
@@ -479,11 +505,20 @@ private final class TabBadge: NSView {
         dot.frame = NSRect(x: bounds.midX - 3.5, y: bounds.midY - 3.5, width: 7, height: 7)
     }
 
-    func set(attention: Bool, progress: TerminalProgress?) {
+    func set(attention: Bool, progress reported: TerminalProgress?, status: ProgramReport?) {
         let p = Palette.current
         ring.removeAnimation(forKey: "spin")
-        dot.isHidden = !(attention && progress == nil)
-        dot.backgroundColor = p.accent2.cgColor
+        var progress = reported == .remove ? nil : reported
+        var dotColor: NSColor?
+        switch status?.state {
+        case .blocked?: dotColor = .systemOrange; progress = nil
+        case .error?: dotColor = .systemRed; progress = nil
+        case .working?: progress = status?.progress.map { .value($0) } ?? progress ?? .indeterminate
+        case .done? where progress == nil: dotColor = .systemGreen
+        default: if attention, progress == nil { dotColor = p.accent2 }
+        }
+        dot.isHidden = dotColor == nil
+        dot.backgroundColor = dotColor?.cgColor
         track.strokeColor = p.secondaryText.withAlphaComponent(0.3).cgColor
         var fraction: CGFloat = 0
         var color = p.accent
@@ -505,14 +540,14 @@ private final class TabBadge: NSView {
         case .remove?:
             track.isHidden = true; ring.isHidden = true
         }
-        if let progress, progress != .remove {
+        if progress != nil {
             track.isHidden = false; ring.isHidden = false
             ring.strokeColor = color.cgColor
             ring.strokeEnd = max(0.02, min(1, fraction))
         }
         ring.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        isHidden = !(attention || (progress != nil && progress != .remove))
-        toolTip = progress != nil ? L("程序报告了进度") : attention ? L("后台有铃声或通知") : nil
+        isHidden = dotColor == nil && progress == nil
+        toolTip = status?.line ?? (progress != nil ? L("程序报告了进度") : attention ? L("后台有铃声或通知") : nil)
     }
 }
 

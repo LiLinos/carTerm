@@ -113,7 +113,7 @@ The bottom panel also holds transfers, a local shell and port forwarding: add `-
 
 - The status bar shows the server's CPU, memory, network and disk use.
 - A command that ran longer than 30 seconds (adjustable) and finished while you were looking elsewhere posts a system notification saying whether it succeeded and how long it took; click it to go back to that tab.
-- A background tab that rings the bell, posts a notification or reports progress gets a mark.
+- A background tab that rings the bell, posts a notification or reports progress gets a mark. Claude Code and other programs that report their status (OSC 7501) show it on their tab: an orange dot while waiting for you, green when finished, red after an error.
 - Reconnect with one click after a disconnect; port forwards come back on their own.
 
 ## Install

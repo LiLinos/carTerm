@@ -367,7 +367,27 @@ final class HostIOBridge: @unchecked Sendable {
         plain(bytes, write: write)
     }
 
+    /// What a program says about itself (OSC 7501, §5.9), nil when the terminal was reset.
+    /// Reader thread; the same report twice in a row comes once.
+    var onProgramReport: (@Sendable (ProgramReport?) -> Void)?
+    private var statusScanner = ProgramStatusScanner()
+    private var lastReport: ProgramReport??
+
     private func plain(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
+        for f in statusScanner.scan(bytes) {
+            let report: ProgramReport?
+            switch f {
+            // Before libghostty sees this chunk: a program that asks for the device attributes
+            // right after takes their answer coming first for a no. In a tmux pane tmux itself
+            // gives that answer at once; ours would come too late, as stray input.
+            case .query: stateLock.withLock({ pty })?.write(ProgramStatusScanner.answer); continue
+            case .report(let r): report = r
+            case .reset: report = nil
+            }
+            guard lastReport != .some(report) else { continue }
+            lastReport = .some(report)
+            onProgramReport?(report)
+        }
         let coloured = transform?(bytes)
         writeLock.withLock {
             guard let s = surface else { return }
