@@ -888,7 +888,7 @@ extension MainWindowController {
                 do { try p.run() } catch { cont.resume(returning: "curl failed") }
             }
         }
-        NSApp.activate(); window?.orderFrontRegardless()
+        if !UserDefaults.standard.bool(forKey: "selfTestNoActivate") { NSApp.activate() }; window?.orderFrontRegardless()
         guard let s = centerForTests.active, let t = s.target else { log("needs -connect"); return }
         guard await wait("connected", 20, { s.isConnected == true }) else { return }
         let store = AppContext.shared.settings
@@ -897,16 +897,27 @@ extension MainWindowController {
         let m = AppContext.shared.registry.forwards(for: t)
         centerForTests.showDock(.forwards)
         let page = centerForTests.dock.forwards
+        page.openedForTests = { log("would open \($0)") }
+        defer { page.openedForTests = nil }
         guard await wait("listeners", 10, { !page.listenersForTests.isEmpty }) else { return }
-        log("server listeners: \(page.listenersForTests.map { "\($0.address):\($0.port)\($0.process.map { "(" + $0 + ")" } ?? "")" })")
-        guard let target = page.listenersForTests.first(where: { $0.address == "127.0.0.1" && $0.process != nil })
+        if UserDefaults.standard.integer(forKey: "selfTestPort") == 0 { log("server listeners: \(page.listenersForTests.map { "\($0.address):\($0.port)\($0.process.map { "(" + $0 + ")" } ?? "")" })") }
+        // -selfTestPort: this one and no other (a server that is somebody's own machine).
+        let only = UserDefaults.standard.integer(forKey: "selfTestPort")
+        guard let target = only > 0 ? page.listenersForTests.first(where: { $0.port == only }) : page.listenersForTests.first(where: { $0.address == "127.0.0.1" && $0.process != nil })
                 ?? page.listenersForTests.first(where: { $0.forwardHost == "localhost" && $0.port != 22 }) else { log("no loopback listener to try"); return }
-        page.selectListenerForTests(port: target.port)
-        page.forwardListener()
+        // As typed: the port, Return.
+        func typeAndReturn(_ s: String) {
+            page.fieldForTests.stringValue = s
+            page.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: page.fieldForTests))
+            _ = page.control(page.fieldForTests, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        }
+        typeAndReturn(String(target.port))
         guard await wait("running", 10, { page.itemsForTests.contains { $0.state == .running } }) else {
             log("items: \(page.itemsForTests)"); return
         }
         let f = page.itemsForTests.first { $0.state == .running }!.forward
+        typeAndReturn(String(target.port))      // running already: opens it
+        log("its line: \(page.linesForTests.filter { $0.contains("|\(target.port)|") })")
         log("started \(f.summary); local HTTP status through it: \(await http(f.listenPort)); status bar: \(centerForTests.statusForTests.forwardsTextForTests)")
 
         // Busy local port: refused before the master sees it.
@@ -934,8 +945,7 @@ extension MainWindowController {
         _ = await wait("load", 12, { centerForTests.statusForTests.loadTextForTests.contains("CPU") })
         log("status bar load: \(centerForTests.statusForTests.loadTextForTests)")
 
-        page.selectForwardForTests(f)
-        page.toggleSelected()
+        page.pressForTests("停止", row: page.rowsForTests.firstIndex { $0.item?.forward == f } ?? -1)   // l10n: ignore
         _ = await wait("stopped", 5, { m.items.first { $0.forward == f }?.state == .stopped })
         log("stopped: http=\(await http(f.listenPort)) status bar: [\(centerForTests.statusForTests.forwardsTextForTests)]")
         await m.remove(f)

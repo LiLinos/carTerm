@@ -110,6 +110,23 @@ public final class PortForwards {
         notify()
     }
 
+    /// `old` becomes `new`, in its place in the list. It runs afterwards if `old` ran, or
+    /// was meant to and failed (another port is what one changes then).
+    @discardableResult
+    public func replace(_ old: PortForward, with new: PortForward, autoStart: Bool) async -> String? {
+        guard old != new else { setAutoStart(old, autoStart); return nil }
+        let resume = wanted.contains(old)
+        await stop(old)
+        var h = store.hostSettings(for: target.value)
+        // `new` may be in the list already: one of them is enough.
+        h.forwards.removeAll { $0.forward == new }
+        if let i = h.forwards.firstIndex(where: { $0.forward == old }) { h.forwards[i] = SavedForward(new, autoStart: autoStart) }
+        store.setHostSettings(h, for: target.value)
+        states[old] = nil
+        notify()
+        return resume ? await start(new) : nil
+    }
+
     public func setAutoStart(_ f: PortForward, _ on: Bool) {
         var h = store.hostSettings(for: target.value)
         guard let i = h.forwards.firstIndex(where: { $0.forward == f }) else { return }
@@ -223,36 +240,48 @@ public final class PortForwards {
     }
 
     private nonisolated static func localPortFree6(_ port: Int) -> Bool {
-        let fd = socket(AF_INET6, SOCK_STREAM, 0)
-        // No IPv6 at all: nothing can be listening there.
-        guard fd >= 0 else { return true }
-        defer { close(fd) }
         var addr = sockaddr_in6()
         addr.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
         addr.sin6_family = sa_family_t(AF_INET6)
         addr.sin6_port = in_port_t(UInt16(truncatingIfNeeded: port)).bigEndian
         addr.sin6_addr = in6addr_loopback
-        let ok = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size)) == 0
-            }
-        }
-        return ok || errno != EADDRINUSE
+        // No IPv6 at all: nothing can be listening there.
+        return isFree(AF_INET6, addr) ?? true
     }
 
     private nonisolated static func localPortFree4(_ port: Int) -> Bool {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = in_port_t(UInt16(truncatingIfNeeded: port)).bigEndian
         addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-        return withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+        return isFree(AF_INET, addr) ?? false
+    }
+
+    /// nil: no such sockets here, or an address that cannot be had for another reason.
+    private nonisolated static func isFree<A>(_ family: Int32, _ address: A) -> Bool? {
+        /// 0, or errno.
+        func attempt(reusing: Bool = false, _ call: (Int32, UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Int32? {
+            let fd = socket(family, SOCK_STREAM, 0)
+            guard fd >= 0 else { return nil }
+            defer { close(fd) }
+            if reusing {
+                var on: Int32 = 1
+                setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
             }
+            return withUnsafePointer(to: address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { call(fd, $0, socklen_t(MemoryLayout<A>.size)) }
+            } == 0 ? 0 : errno
         }
+        switch attempt({ bind($0, $1, $2) }) {
+        case 0: return true
+        case EADDRINUSE: break
+        default: return nil
+        }
+        // Taken, or only the ends of closed connections that linger for half a minute. ssh
+        // listens over those (SO_REUSEADDR), and must: the forwarding that carried them comes
+        // back with the connection. That option alone also passes over a listener on all
+        // addresses, so nobody may answer either.
+        return attempt(reusing: true, { bind($0, $1, $2) }) == 0 && attempt({ connect($0, $1, $2) }) == ECONNREFUSED
     }
 }

@@ -106,10 +106,14 @@ final class BottomDockViewController: NSViewController {
             // The dock spans the window: keep its pages off the window's edges. The shell fills
             // it, its text in line with the terminal's above.
             let inset = page === shell ? 0 : Self.sideInset
+            // A page that needs more room than there is runs past the edge by itself; it does
+            // not make all of them wider than the dock, their right ends out of sight.
+            let end = page.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -inset)
+            end.priority = NSLayoutConstraint.Priority(998)
             NSLayoutConstraint.activate([
                 page.topAnchor.constraint(equalTo: content.topAnchor, constant: page === shell ? 0 : 4),
                 page.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: inset),
-                page.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -inset),
+                end,
                 page.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: page === shell ? 0 : -2),
             ])
         }
@@ -151,7 +155,8 @@ final class BottomDockViewController: NSViewController {
         switch p {
         case .localShell: shell.focus()
         case .sender: sender.focus()
-        case .transfers, .history, .forwards: break
+        case .forwards: forwards.focus()
+        case .transfers, .history: break
         }
     }
 

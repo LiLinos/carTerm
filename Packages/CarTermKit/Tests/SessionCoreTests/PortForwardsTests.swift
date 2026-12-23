@@ -133,6 +133,34 @@ final class ForwardRunner: SSHRunner, @unchecked Sendable {
         #expect(pf.suggestedForward(for: l[1]) == .local(3001, 3000))
     }
 
+    /// A forwarding that was used and went with its connection: the ends of what went through
+    /// it linger for a while (TIME_WAIT), nobody listens, and it must come back.
+    @Test func aPortWithOnlyClosedConnectionsIsFree() throws {
+        func address(_ port: UInt16) -> sockaddr_in {
+            var a = sockaddr_in()
+            a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); a.sin_family = sa_family_t(AF_INET)
+            a.sin_port = port.bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
+            return a
+        }
+        func with(_ a: inout sockaddr_in, _ f: (UnsafeMutablePointer<sockaddr>, UnsafeMutablePointer<socklen_t>) -> Int32) -> Int32 {
+            var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+            return withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { p in f(p, &len) } }
+        }
+        let server = socket(AF_INET, SOCK_STREAM, 0), client = socket(AF_INET, SOCK_STREAM, 0)
+        var a = address(0)
+        #expect(with(&a) { bind(server, $0, $1.pointee) } == 0 && listen(server, 1) == 0 && with(&a) { getsockname(server, $0, $1) } == 0)
+        let port = Int(UInt16(bigEndian: a.sin_port))
+        #expect(with(&a) { connect(client, $0, $1.pointee) } == 0)
+        let accepted = accept(server, nil, nil)
+        #expect(!PortForwards.localPortFree(port))      // somebody listens
+        close(accepted); usleep(20_000); close(client); close(server); usleep(20_000)
+        // What an ordinary bind says, or this test would show nothing.
+        let probe = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(probe) }
+        #expect(with(&a) { bind(probe, $0, $1.pointee) } == -1 && errno == EADDRINUSE)
+        #expect(PortForwards.localPortFree(port))
+    }
+
     @Test func localPortCheckWorks() throws {
         // Bind a real socket, then the check must see the port as busy.
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -215,5 +243,85 @@ final class ForwardRunner: SSHRunner, @unchecked Sendable {
                 == "http://localhost:8889/lab?token=abc#cell")
         #expect(LoopbackURL.throughLocal("http://[::1]:3000/x", port: 3000)?.absoluteString == "http://localhost:3000/x")
         #expect(LoopbackURL.throughLocal("https://localhost/", port: 8443)?.absoluteString == "https://localhost:8443/")
+    }
+}
+
+@MainActor @Suite struct PortRowsTests {
+    func item(_ f: PortForward, _ s: PortForwards.State = .running) -> PortForwards.Item { .init(forward: f, autoStart: false, state: s) }
+    func l(_ port: Int, _ process: String? = nil, _ address: String = "0.0.0.0") -> RemoteListener { .init(address: address, port: port, process: process) }
+    func rows(_ items: [PortForwards.Item], _ ls: [RemoteListener], _ q: String = "") -> [PortRow] {
+        PortRow.rows(items: items, listeners: ls, query: q) { .local($0.port + 10000, to: $0.forwardHost, $0.port) }
+    }
+    func text(_ r: [PortRow]) -> [String] {
+        r.map { r in
+            let what = r.item.map { $0.forward.text } ?? r.proposal.map { "new " + $0.text } ?? String(r.listener!.port)
+            return what + (r.listener?.process.map { " " + $0 } ?? "") + (r.isBackground ? " dim" : "")
+        }
+    }
+
+    @Test func typed() {
+        #expect(TypedForward("3000") == .port(host: "localhost", 3000))
+        #expect(TypedForward(" db:5432 ") == .port(host: "db", 5432))
+        #expect(TypedForward("8080:3000") == .exact(.local(8080, 3000)))
+        #expect(TypedForward("8080:db:5432") == .exact(.local(8080, to: "db", 5432)))
+        #expect(TypedForward("-L 8080:db:5432") == .exact(.local(8080, to: "db", 5432)))
+        #expect(TypedForward("-R 9000:localhost:3000") == .exact(PortForward(kind: .remote, listenPort: 9000, host: "localhost", hostPort: 3000)))
+        #expect(TypedForward("-D 1080") == .exact(PortForward(kind: .dynamic, listenPort: 1080)))
+        for no in ["", "node", "0", "70000", "+80", ":80", "80:", "a b:80", "99999:80", "-D", "-L 80", "1:2:3:4x"] { #expect(TypedForward(no) == nil, "\(no)") }
+    }
+
+    /// One line for a port, whichever addresses it is on; forwardings first, the system's last.
+    @Test func merged() {
+        let got = rows([item(.local(15432, 5432)), item(PortForward(kind: .dynamic, listenPort: 1080), .stopped)],
+                       [l(22, "sshd"), l(22, nil, "::"), l(53, nil, "127.0.0.53"), l(5173, nil), l(5173, "node", "::1"), l(5432, "postgres", "127.0.0.1"),
+                        l(8384, "syncthing", "127.0.0.1"), l(8384, "proxy", "100.1.1.1")])
+        #expect(text(got) == ["-L 15432:localhost:5432 postgres", "-D 1080", "5173 node", "8384 syncthing", "8384 proxy", "22 sshd dim", "53 dim"])
+    }
+
+    /// Two forwardings of one port are two lines; one to another machine is not the server's own port.
+    @Test func forwardsKeepTheirLines() {
+        let got = rows([item(.local(3000, 3000)), item(.local(3001, 3000), .stopped), item(.local(5432, to: "db", 5432))], [l(3000, "node"), l(5432, "postgres")])
+        #expect(text(got) == ["-L 3000:localhost:3000 node", "-L 3001:localhost:3000 node", "-L 5432:db:5432", "5432 postgres"])
+    }
+
+    @Test func query() {
+        let items = [item(.local(18080, 8080))], ls = [l(8080, "java"), l(8000, "python3"), l(3000, "node")]
+        #expect(text(rows(items, ls, "PYTH")) == ["8000 python3"])
+        #expect(rows(items, ls, "nothing").isEmpty)
+        // The number typed, not one that has it in it.
+        #expect(text(rows(items, ls, "80")) == ["new -L 10080:localhost:80", "-L 18080:localhost:8080 java", "8000 python3"])
+        // There already: no second one.
+        #expect(text(rows(items, ls, "8080")) == ["-L 18080:localhost:8080 java"])
+        #expect(text(rows(items, ls, "3000")) == ["3000 node"])
+        #expect(text(rows(items, ls, "18080:8080")) == ["-L 18080:localhost:8080 java"])
+        #expect(text(rows(items, ls, "db:5432")) == ["new -L 15432:db:5432"])
+        #expect(text(rows(items, ls, "-D 1080")) == ["new -D 1080"])
+    }
+}
+
+extension PortForwardsTests {
+    @Test func replacing() async throws {
+        let r = ForwardRunner()
+        let a = PortForward.local(8080, 80), b = PortForward.local(8081, 80), c = PortForward.local(5432, 5432)
+        let (pf, conn, store) = try make(r, saved: [SavedForward(a), SavedForward(c)])
+        conn.send(.checkSucceeded)
+        await settle()
+        // Stopped: stays stopped, in its place.
+        #expect(await pf.replace(a, with: b, autoStart: true) == nil)
+        #expect(store.hostSettings(for: "nas").forwards == [SavedForward(b, autoStart: true), SavedForward(c)])
+        #expect(pf.items.map(\.state) == [.stopped, .stopped] && r.forwardOps.isEmpty)
+        // Running: the old one goes, the new one runs.
+        _ = await pf.start(b)
+        #expect(await pf.replace(b, with: a, autoStart: false) == nil)
+        #expect(pf.items.map(\.state) == [.running, .stopped])
+        #expect(r.forwardOps == ["forward 127.0.0.1:8081:localhost:80", "cancel 127.0.0.1:8081:localhost:80", "forward 127.0.0.1:8080:localhost:80"])
+        // Into one that is there already: one is left.
+        await pf.replace(a, with: c, autoStart: false)
+        #expect(pf.items.map(\.forward) == [c] && pf.items.map(\.state) == [.running])
+        // Failed for its port: with another port it runs.
+        let busy = PortForward.local(9999, 80)
+        #expect(await pf.add(busy) != nil)
+        #expect(await pf.replace(busy, with: a, autoStart: false) == nil)
+        #expect(pf.items.map(\.state) == [.running, .running])
     }
 }

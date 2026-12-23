@@ -136,6 +136,7 @@ final class CenterViewController: NSViewController {
         dock.view.translatesAutoresizingMaskIntoConstraints = true
         dock.view.isHidden = dockPreferredHidden
         dock.onCollapse = { [weak self] in self?.toggleDock() }
+        dock.forwards.onEscape = { [weak self] in self?.focusActive() }
         container.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(container)
         // One group to start with; its strip is the title row's tab strip.

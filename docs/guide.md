@@ -101,7 +101,9 @@ Every shortcut can be changed. **Settings → Shortcuts** lists all menu command
 
 ![Command history](images/en/history.png)
 
-The bottom panel also holds transfers, a local shell and port forwarding: add `-L` / `-R` / `-D` forwards on an open connection without logging in again, and forward any port listening on the server to this Mac and open it in the browser with one click.
+**Port Forwarding** (⌃⌘5): the ports listening on the server and the forwards you set up, one line each. Type a port and press Return to forward it to this Mac, and Return again to open it in the browser; ⌘C copies the local address and ⌫ in the list stops it. ssh's own notation works too: `8080:db:5432`, `-R 9000:localhost:3000`, `-D 1080`. Forwards use the open connection, so there is no second login, and they come back after a reconnect. Right-click a line to edit it, start it on every connection, or delete it.
+
+The bottom panel also holds transfers and a local shell.
 
 ## Status bar and alerts
 

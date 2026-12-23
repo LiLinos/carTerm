@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import SessionCore
+import SSHControl
 import TerminalEngine
 
 /// Debug-only checks of how carTerm looks and feels. Their window stays behind everything
@@ -21,7 +22,135 @@ enum DebugDesignTests {
         "lines": lines,
         "menus": menus,
         "look": look,
+        "ports": ports,
     ]
+
+    /// The port page (§5.7) on made-up servers: what its lines say, everything by keyboard
+    /// and by button, its form, at three widths and in both themes.
+    static func ports(_ c: MainWindowController) async {
+        final class Runner: SSHRunner, @unchecked Sendable {
+            var refuse = "", listens = ""
+            func run(_ a: [String]) async -> SSHRunResult {
+                if a.contains(where: { $0.contains("ss -Hltnp") }) { return SSHRunResult(status: 0, stdout: listens) }
+                if a.contains("forward"), !refuse.isEmpty, a.contains(where: { $0.contains(refuse) }) {
+                    return SSHRunResult(status: 255, stderr: "mux_client_forward: forwarding request failed: Port forwarding failed\r\n")
+                }
+                return SSHRunResult(status: 0)
+            }
+        }
+        let w = place(c, NSSize(width: 1300, height: 760)), center = c.centerForTests, page = center.dock.forwards
+        let runner = Runner(), store = AppContext.shared.settings
+        func l(_ a: String, _ p: Int, _ name: String?) -> String { "LISTEN 0 511 \(a):\(p) 0.0.0.0:*" + (name.map { " users:((\"\($0)\",pid=9,fd=20))" } ?? "") }
+        runner.listens = [l("0.0.0.0", 22, "sshd"), l("[::]", 22, "sshd"), l("127.0.0.53%lo", 53, nil), l("127.0.0.1", 45173, "node"), l("[::1]", 45173, "node"),
+                          l("0.0.0.0", 45432, "postgres"), l("*", 48888, "jupyter-lab-with-a-long-process-name"), l("100.95.104.32", 48384, "syncthing"),
+                          l("0.0.0.0", 49000, nil)].joined(separator: "\n")
+        guard let t = try? SSHTarget("web-02") else { return }
+        let conn = HostConnection(target: t, controlPath: "/nowhere/%C", runner: runner)
+        store.setHostSettings(HostSettings(forwards: [SavedForward(.local(46006, 46006)), SavedForward(PortForward(kind: .dynamic, listenPort: 41080), autoStart: true),
+                                                      SavedForward(PortForward(kind: .remote, listenPort: 49001, host: "localhost", hostPort: 3000))]), for: "web-02")
+        let m = PortForwards(target: t, controlPath: "/nowhere/%C", runner: runner, store: store, connection: conn)
+        var opened: [String] = []
+        page.openedForTests = { opened.append($0.absoluteString) }
+        if center.active == nil { center.openTab(nil) }
+        c.setZoom(nil)
+        await pause(1)
+        center.showDock(.forwards)
+        await pause(0.3)
+        log("a local tab: page has the keyboard \((w.firstResponder as? NSView)?.isDescendant(of: page) == true)")
+        page.bind(m, isLocal: false)
+        await pause(0.2)
+        log("not connected: \(page.noteForTests)")
+        conn.send(.checkSucceeded)
+        center.showDock(.forwards)
+        page.setVisible(true)
+        await pause(0.4)
+        func field(_ s: String) {
+            w.makeFirstResponder(page.fieldForTests)
+            page.fieldForTests.currentEditor()?.string = ""
+            (page.fieldForTests.currentEditor() as? NSTextView)?.insertText(s, replacementRange: NSRange(location: 0, length: 0))
+        }
+        func key(_ code: UInt16, _ text: String, _ mods: NSEvent.ModifierFlags = []) {
+            let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                     context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+            if mods.contains(.command) { log("⌘\(text) taken: \(w.performKeyEquivalent(with: e))") } else { w.sendEvent(e) }
+        }
+        func say(_ s: String) { log(s + "\n    " + page.linesForTests.joined(separator: "\n    ")) }
+        say("connected (\(page.noteForTests)):")
+        await picture(w, "ports-1")
+        field("45173"); say("typed 45173:")
+        key(36, "\r"); await pause(0.2); say("Return:")
+        log("typed text left: '\(page.fieldForTests.stringValue)'; keyboard still in the field: \(page.fieldForTests.currentEditor() === w.firstResponder)")
+        page.pasteboard = NSPasteboard(name: NSPasteboard.Name("carterm-test"))
+        key(8, "c", .command); log("copied: \(page.pasteboard.string(forType: .string) ?? "-"); note: \(page.noteForTests)")
+        key(36, "\r"); await pause(0.1); log("Return again opens: \(opened)")
+        field("45173"); key(36, "\r"); await pause(0.2); log("45173 a second time: opened \(opened.count), forwards \(m.items.map(\.forward.text))")
+        field("48"); say("typed 48:")
+        field("post"); say("typed post:"); key(36, "\r"); await pause(0.2)
+        runner.refuse = "45999"
+        field("db:45999"); say("typed db:45999:"); await picture(w, "ports-2")
+        key(36, "\r"); await pause(0.2); say("refused by ssh:")
+        await picture(w, "ports-3")
+        // The list by keyboard: down, stop, up again.
+        page.tableForTests.deselectAll(nil)
+        key(125, "\u{F701}"); key(51, "\u{7f}")
+        if let i = page.rowsForTests.firstIndex(where: { $0.item?.forward.hostPort == 45173 }) {
+            page.tableForTests.selectRowIndexes([i], byExtendingSelection: false)
+            key(51, "\u{7f}"); await pause(0.2); say("⌫ on 45173 (keyboard in the list: \(w.firstResponder === page.tableForTests)):")
+            page.pressForTests("启动", row: i); await pause(0.2)                    // l10n: ignore
+            log("its button starts it: \(m.items.first { $0.forward.hostPort == 45173 }?.state == .running)")
+        }
+        page.tableForTests.selectRowIndexes([0], byExtendingSelection: false)
+        key(126, "\u{F700}"); log("↑ on the first line: in the field \(page.fieldForTests.currentEditor() === w.firstResponder)")
+        key(53, "\u{1b}"); await pause(0.1); log("Esc: in the terminal \((w.firstResponder as? NSView).map(TerminalEngine.isTerminal) == true)")
+        for width in [900, 680] as [CGFloat] {
+            w.setContentSize(NSSize(width: width, height: 700)); await pause(0.2); await picture(w, "ports-\(Int(width))")
+            log("window \(Int(width)): dock \(Int(center.dock.view.frame.width)), page \(Int(page.frame.width)) in \(Int(page.superview?.frame.width ?? 0)), list \(Int(page.tableForTests.superview?.frame.width ?? 0)), line \(Int(page.tableForTests.tableColumns[0].width)) of \(Int(page.tableForTests.frame.width)); the split shows \(Int(center.dock.view.superview?.frame.width ?? 0)), centre \(Int(center.view.frame.width)) at \(Int(center.view.convert(center.view.bounds, to: nil).maxX))")
+        }
+        w.setContentSize(NSSize(width: 1300, height: 760))
+        // The menu of a line: what it offers, and what two of its items do.
+        func index(_ port: Int) -> Int { page.rowsForTests.firstIndex { $0.destination?.port == port } ?? -1 }
+        func choose(_ title: String, _ port: Int) {
+            let menu = page.menuForTests(row: index(port))
+            guard let i = menu.items.firstIndex(where: { $0.title == title }) else { log("no \(title)"); return }
+            menu.performActionForItem(at: i)
+        }
+        for port in [45432, 45999, 48888] { log("menu of \(port): \(page.menuForTests(row: index(port)).items.map { $0.isSeparatorItem ? "-" : $0.title })") }
+        choose(L("连接后自动启动"), 45432); choose(L("删除"), 45999); await pause(0.3)              // l10n: ignore
+        log("45432 starts by itself: \(m.items.first { $0.forward.hostPort == 45432 }?.autoStart == true); 45999 gone: \(index(45999) < 0)")
+        choose(L("转发并打开"), 48888); await pause(0.3)                                          // l10n: ignore
+        log("forward and open: \(opened.last ?? "-")")
+        // The form: a target that cannot be, then a good one with the port left to carTerm.
+        page.newForwardForTests(); await pause(0.5)
+        func fields(_ v: NSView) -> [NSTextField] { v.subviews.flatMap { (($0 as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? []) + fields($0) } }
+        func press(_ title: String) { if let v = w.attachedSheet?.contentView { buttons(v).first { $0.title == title }?.performClick(nil) } }
+        func buttons(_ v: NSView) -> [NSButton] { v.subviews.flatMap { (($0 as? NSButton).map { [$0] } ?? []) + buttons($0) } }
+        func fill(_ host: String, _ port: String) {
+            guard let v = w.attachedSheet?.contentView else { log("no form"); return }
+            let f = fields(v)
+            f.first { $0.stringValue == "localhost" || $0.stringValue.contains(";") }?.stringValue = host
+            f.first { $0.placeholderString == L("例如 3000") }?.stringValue = port        // l10n: ignore
+        }
+        if let v = w.attachedSheet?.contentView, let dir = UserDefaults.standard.string(forKey: "selfTestPictures"), let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)       // a sheet of a window at the back has no picture of its own
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("ports-form.png"))
+        }
+        fill("a;b", "80"); press(L("启动")); await pause(0.6)                               // l10n: ignore
+        log("a bad address: the form is \(w.attachedSheet == nil ? "gone" : "back"), it holds \(w.attachedSheet?.contentView.map { fields($0).map(\.stringValue) } ?? [])")
+        fill("cache", "46379"); press(L("启动")); await pause(0.6)                          // l10n: ignore
+        log("then: form \(w.attachedSheet == nil ? "gone" : "still there"), last \(m.items.last.map { "\($0.forward.text) \($0.state)" } ?? "-")")
+        var p = store.preferences; let theme = p.themeID
+        p.themeID = "carterm-light"; AppContext.shared.updatePreferences(p); await pause(0.4); await picture(w, "ports-light")
+        p.themeID = theme; AppContext.shared.updatePreferences(p)
+        c.setZoom(.terminal); await pause(0.2); c.showForwards(nil); await pause(0.4)
+        log("over a maximised terminal: in the field \(page.fieldForTests.currentEditor() === w.firstResponder)")
+        await picture(w, "ports-focus")
+        _ = c.endsPeek(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil,
+                                        characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+        await pause(0.2); log("Esc: panel \(c.peek == nil ? "away" : "still there"), in the terminal \((w.firstResponder as? NSView).map(TerminalEngine.isTerminal) == true)")
+        conn.send(.checkFailed); await pause(0.1); c.setZoom(nil); page.setVisible(true); await pause(0.3)
+        say("connection lost (\(page.noteForTests)):")
+        page.bind(nil, isLocal: true)
+    }
 
     /// The settings as text files (§16.4): written, followed live however they are changed,
     /// a broken one, and (with `-selfTestPhase launch`) found when the app starts.

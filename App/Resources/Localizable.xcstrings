@@ -161,22 +161,6 @@
         }
       }
     },
-    "%@ 的端口转发" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Port forwarding for %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 的端口转发"
-          }
-        }
-      }
-    },
     "%@%@\n%@\n点按查看最近的后台操作" : {
       "localizations" : {
         "en" : {
@@ -563,6 +547,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld+ 个结果"
+          }
+        }
+      }
+    },
+    "3000 转发服务器的 3000 端口；也可以写 8080:3000、db:5432、8080:db:5432、-R 9000:localhost:3000、-D 1080" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3000 forwards the server's port 3000. Also: 8080:3000, db:5432, 8080:db:5432, -R 9000:localhost:3000, -D 1080"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3000 转发服务器的 3000 端口；也可以写 8080:3000、db:5432、8080:db:5432、-R 9000:localhost:3000、-D 1080"
           }
         }
       }
@@ -1271,22 +1271,6 @@
         }
       }
     },
-    "… 启动中" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "… Starting"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "… 启动中"
-          }
-        }
-      }
-    },
     "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌃⌘E / ⌃⌘S 显示或隐藏两侧面板" : {
       "localizations" : {
         "en" : {
@@ -1299,54 +1283,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌃⌘E / ⌃⌘S 显示或隐藏两侧面板"
-          }
-        }
-      }
-    },
-    "○ 已停止" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "○ Stopped"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "○ 已停止"
-          }
-        }
-      }
-    },
-    "● 运行中" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "● Running"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "● 运行中"
-          }
-        }
-      }
-    },
-    "✕ 失败" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "✕ Failed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "✕ 失败"
           }
         }
       }
@@ -2323,6 +2259,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仓库较大，读取超时。点刷新重试。"
+          }
+        }
+      }
+    },
+    "代理" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理"
           }
         }
       }
@@ -4057,18 +4009,18 @@
         }
       }
     },
-    "参数无效" : {
+    "反向" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invalid Settings"
+            "value" : "Reverse"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "参数无效"
+            "value" : "反向"
           }
         }
       }
@@ -4213,6 +4165,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消暂存"
+          }
+        }
+      }
+    },
+    "只在 %@ 上" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only on %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只在 %@ 上"
           }
         }
       }
@@ -4777,18 +4745,18 @@
         }
       }
     },
-    "启动 / 停止" : {
+    "启动中" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start / Stop"
+            "value" : "Starting"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启动 / 停止"
+            "value" : "启动中"
           }
         }
       }
@@ -5275,22 +5243,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此文件夹中搜索…（⇧⌘F）"
-          }
-        }
-      }
-    },
-    "在浏览器中打开" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open in Browser"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在浏览器中打开"
           }
         }
       }
@@ -7179,6 +7131,22 @@
         }
       }
     },
+    "拷贝地址" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝地址"
+          }
+        }
+      }
+    },
     "拷贝失败" : {
       "localizations" : {
         "en" : {
@@ -7191,22 +7159,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷贝失败"
-          }
-        }
-      }
-    },
-    "拷贝本机地址" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy Local Address"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拷贝本机地址"
           }
         }
       }
@@ -8107,6 +8059,22 @@
         }
       }
     },
+    "新建：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New: "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建："
+          }
+        }
+      }
+    },
     "新方案" : {
       "localizations" : {
         "en" : {
@@ -8267,22 +8235,6 @@
         }
       }
     },
-    "无法启动转发" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Could Not Start the Forward"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法启动转发"
-          }
-        }
-      }
-    },
     "无法打开 %@" : {
       "localizations" : {
         "en" : {
@@ -8439,22 +8391,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法跟随到 %1$@：%2$@"
-          }
-        }
-      }
-    },
-    "无法转发端口 %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Could Not Forward Port %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法转发端口 %lld"
           }
         }
       }
@@ -9203,22 +9139,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器上的绝对路径，或以 ~ 开头。名称可以留空。"
-          }
-        }
-      }
-    },
-    "服务器上监听的端口" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ports listening on the server"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "服务器上监听的端口"
           }
         }
       }
@@ -10819,22 +10739,6 @@
         }
       }
     },
-    "状态" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Status"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "状态"
-          }
-        }
-      }
-    },
     "状态栏：" : {
       "localizations" : {
         "en" : {
@@ -11155,6 +11059,22 @@
         }
       }
     },
+    "留空则自动选择" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty: chosen for you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则自动选择"
+          }
+        }
+      }
+    },
     "登录 shell：%@" : {
       "localizations" : {
         "en" : {
@@ -11167,22 +11087,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登录 shell：%@"
-          }
-        }
-      }
-    },
-    "监听地址" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Address"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "监听地址"
           }
         }
       }
@@ -11643,22 +11547,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "窗格里运行的程序会被终止，无法恢复。"
-          }
-        }
-      }
-    },
-    "端口" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Port"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "端口"
           }
         }
       }
@@ -12319,6 +12207,22 @@
         }
       }
     },
+    "编辑端口转发（%@）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Port Forward (%@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑端口转发（%@）"
+          }
+        }
+      }
+    },
     "编辑连接" : {
       "localizations" : {
         "en" : {
@@ -12399,18 +12303,18 @@
         }
       }
     },
-    "自动启动" : {
+    "自动" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto Start"
+            "value" : "Auto"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动启动"
+            "value" : "自动"
           }
         }
       }
@@ -12987,6 +12891,22 @@
         }
       }
     },
+    "读取失败：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't read: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取失败：%@"
+          }
+        }
+      }
+    },
     "超时" : {
       "localizations" : {
         "en" : {
@@ -13131,18 +13051,34 @@
         }
       }
     },
-    "转发到本机" : {
+    "转发并打开" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Forward to This Mac"
+            "value" : "Forward and Open"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "转发到本机"
+            "value" : "转发并打开"
+          }
+        }
+      }
+    },
+    "输入端口，↩ 转发；或过滤" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port to forward (↩), or filter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入端口，↩ 转发；或过滤"
           }
         }
       }
@@ -13707,18 +13643,18 @@
         }
       }
     },
-    "进程" : {
+    "进程名只显示自己用户的" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Process"
+            "value" : "Only your own processes are named"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "进程"
+            "value" : "进程名只显示自己用户的"
           }
         }
       }
@@ -14119,6 +14055,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择应用…"
+          }
+        }
+      }
+    },
+    "选择本机端口…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Local Port…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择本机端口…"
           }
         }
       }
@@ -14539,6 +14491,22 @@
         }
       }
     },
+    "重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
+          }
+        }
+      }
+    },
     "重试（从中断处接着传）" : {
       "localizations" : {
         "en" : {
@@ -14939,22 +14907,6 @@
         }
       }
     },
-    "（未连接）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(not connected)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "（未连接）"
-          }
-        }
-      }
-    },
     "（正在运行）" : {
       "localizations" : {
         "en" : {
@@ -15019,22 +14971,6 @@
         }
       }
     },
-    "（读取失败：%@）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(could not read: %@)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "（读取失败：%@）"
-          }
-        }
-      }
-    },
     "（还有 %lld 处）" : {
       "localizations" : {
         "en" : {
@@ -15047,22 +14983,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "（还有 %lld 处）"
-          }
-        }
-      }
-    },
-    "（进程名只显示自己用户的）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(process names are shown for your own user only)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "（进程名只显示自己用户的）"
           }
         }
       }
