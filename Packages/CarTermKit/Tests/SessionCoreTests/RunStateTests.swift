@@ -49,7 +49,9 @@ import Testing
         #expect(RunFolder.left(in: base, prefix: "run-").isEmpty)
         let path = mine?.path
         mine = nil          // it ended
+        // A process another test starts just now has the lock too, from its fork to its exec.
         var left = RunFolder.left(in: base, prefix: "run-")
+        for _ in 0..<100 where left.isEmpty { usleep(10_000); left = RunFolder.left(in: base, prefix: "run-") }
         #expect(left.map(\.path) == [path])
         #expect(left.first?.state?.programs.map(\.id) == [id])
         // Ours now: someone else who starts at the same time does not get it.
