@@ -28,6 +28,7 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Tabs of this Mac are named after the program that runs in them, or the folder.
 - ⌘-click a file path in the output to open it: `src/main.c:42` in a compiler error, `grep -n` output or a Python traceback opens in the editor at that line; a folder opens in the Files panel, a URL in the browser.
 - The same without the mouse: ⌘J puts a letter on every path, URL, commit ID and address on the screen; the letter copies it, ⇧ and the letter opens it; ↑ selects whole lines instead. ⇧⌘C copies the whole output of the last command, also on hosts where nothing is installed.
+- Commands in the left column: the number of a failed one is red; click a command's number to select everything it printed. Scrolled up in a long output, the top line keeps showing which command it belongs to; click it to go there. ⌥⇧⌘↑ goes to the previous failed command. On servers this needs the integration below.
 - ⌘-click a `http://localhost:…` address a server printed: carTerm forwards the port and opens the page in your browser.
 - Quick Terminal (**Window → Quick Terminal**) slides down from the top of the screen; give it a shortcut in **Settings → Shortcuts** and it opens from any app.
 - Closed a tab by mistake? ⇧⌘T within 10 seconds brings it back with its programs still running; later, it opens again in the same place.
@@ -114,4 +115,4 @@ The bottom panel also holds transfers and a local shell.
 
 ## Server integration (optional)
 
-By default carTerm writes nothing to your servers. For instant directory following, jumping between commands, and the last command's exit code and duration, turn it on in **Sessions → Server Integration…**: carTerm adds a small piece of shell configuration on the server, backs up what it changes, and can remove it all with one click.
+By default carTerm writes nothing to your servers. For instant directory following, jumping between commands, commands in the left column, and the last command's exit code and duration, turn it on in **Sessions → Server Integration…**: carTerm adds a small piece of shell configuration on the server, backs up what it changes, and can remove it all with one click.
