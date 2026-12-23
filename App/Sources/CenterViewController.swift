@@ -301,6 +301,7 @@ final class CenterViewController: NSViewController {
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: L("新建连接…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "")
+            .target = view.window?.windowController   // this window's, also when it is not the active one
     }
 
     private func openFromMenu(_ target: SSHTarget?, group gid: UUID) {

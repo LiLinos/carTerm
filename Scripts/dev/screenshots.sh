@@ -23,9 +23,12 @@ for d in /usr/local/bin/docker /opt/homebrew/bin/docker "$HOME/.orbstack/bin/doc
 done
 [ -n "$docker" ] || { echo "需要 docker（OrbStack 或 Docker Desktop）" >&2; exit 1; }
 
-work=$(mktemp -d /tmp/carterm-shots.XXXXXX)
+work=$(cd "$(mktemp -d /tmp/carterm-shots.XXXXXX)" && pwd -P)   # as programs report it: ~ then replaces it
 created=0
+pid=
 cleanup() {
+  # Stopped half way: the app would go on with its scenes, in front, and write its state.
+  [ -z "$pid" ] || kill -9 "$pid" 2>/dev/null || true
   [ "$created" = 1 ] && "$docker" rm -f "$name" >/dev/null 2>&1 || true
   if [ -f "$work/defaults-before.plist" ]; then
     /usr/bin/python3 - "$work/defaults-before.plist" <<'PY' || true
@@ -237,13 +240,15 @@ if [ -z "$app" ]; then
 fi
 defaults export dev.carterm.CarTerm "$work/defaults-before.plist"
 
+xcrun swiftc -O "$root/Scripts/dev/window-shape.swift" -o "$work/window-shape"
+
 shots=$work/shots
 mkdir -p "$shots" "$out"
-# SHOTS_LANG=en: the English interface (§9.8). SHOTS_NO_ACTIVATE=1: leave the frontmost app
-# alone (windows only float; for layout checks, not for README pictures).
+# SHOTS_LANG=en: the English interface (§9.8). The window floats and is drawn as the active
+# one, but the app is never activated: the keyboard stays where the author is typing.
 extra=""
 [ -n "${SHOTS_LANG:-}" ] && extra="-AppleLanguages ($SHOTS_LANG)"
-[ "${SHOTS_NO_ACTIVATE:-0}" = 1 ] && extra="$extra -selfTestNoActivate YES"
+extra="$extra -selfTestNoActivate YES -demoLooksActive YES"
 [ "$tmux_ok" = 1 ] && extra="$extra -selfTestShotsTmux YES"
 [ -n "$only" ] && extra="$extra -selfTestOnly $only"
 # shellcheck disable=SC2086  # $extra is several words on purpose
@@ -268,8 +273,17 @@ while kill -0 "$pid" 2>/dev/null; do
         echo "scene $n $name_ ($mode $rect)"
       elif [ "$mode" = window ]; then
         screencapture -x -o -l"$wid" "$f" && echo "captured $f"
+        cp "$f" "$work/shape-$name_.png"
       else
         screencapture -x -R"$rect" "$f" && echo "captured $f"
+        # Only what is inside the window's round corners. With a menu open the window by itself
+        # can come out larger, menu included: then the shape of another scene of this size.
+        screencapture -x -o -l"$wid" "$work/shape.png" || true
+        done_=0
+        for shape in "$work/shape.png" "$work"/shape-*.png; do
+          if [ -f "$shape" ] && "$work/window-shape" "$f" "$shape" >/dev/null; then done_=1; break; fi
+        done
+        [ "$done_" = 1 ] || echo "note: $name_ keeps its square corners" >&2
       fi
       taken=$n
       : > "$shots/ack-$n"

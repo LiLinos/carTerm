@@ -74,6 +74,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.setFrameAutosaveName("CarTermMain")
+        DemoMode.keepOutOfTiling(window)
         window.minSize = NSSize(width: 640, height: 360)
         super.init(window: window)
 

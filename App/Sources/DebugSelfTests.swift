@@ -3425,7 +3425,9 @@ extension MainWindowController {
         let fm = FileManager.default
         try? fm.createDirectory(atPath: out, withIntermediateDirectories: true)
         let frame = NSRect(x: 60, y: primary.frame.height - 40 - 800, width: 1280, height: 800)
-        w.setFrame(frame, display: true)
+        var placed = frame
+        func place(_ r: NSRect) { placed = r; w.setFrame(r, display: true) }
+        place(frame)
         w.level = .floating
         if !UserDefaults.standard.bool(forKey: "selfTestNoActivate") { NSApp.activate() } else { w.orderFrontRegardless() }
         var n = 0
@@ -3440,6 +3442,13 @@ extension MainWindowController {
             n += 1
             let k = n
             try? await Task.sleep(for: .milliseconds(700))      // let drawing settle
+            // Something else (a tiling window manager) may have given the window another size.
+            for _ in 0..<5 where w.frame != placed {
+                log("\(name): the window was at \(w.frame), put back to \(placed)")
+                w.setFrame(placed, display: true)
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+            if w.frame != placed { log("\(name): WRONG SIZE \(w.frame)") }
             let mode = area == nil && menu == nil ? "window" : "rect"
             let env = "n=\(k)\nname=\(name)\nmode=\(mode)\nwid=\((window ?? w).windowNumber)\nrect=\(rectText(area ?? w.frame))\n"
             try? env.write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
@@ -3467,10 +3476,11 @@ extension MainWindowController {
         if !filesForTests.view.isHidden { toggleFilesPanel(nil) }
         if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
         centerForTests.setDockHidden(true)
+        setZoom(.terminal)
         prefs.showLineGutter = false
         AppContext.shared.updatePreferences(prefs)
         let small = NSRect(x: 60, y: primary.frame.height - 40 - 600, width: 1000, height: 600)
-        w.setFrame(small, display: true)
+        place(small)
         openLocal()
         try? await Task.sleep(for: .seconds(2.5))
         if let local = centerForTests.active {
@@ -3491,12 +3501,13 @@ extension MainWindowController {
             let rows = (0..<30).compactMap { local.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty }
             log("text plain: tab=\(local.tabTitle) status=\(centerForTests.statusForTests.leftTextForTests) ⏎ \(rows.joined(separator: " ⏎ "))")
             await shoot("plain")
-            centerForTests.closeTab(local.id)
+            centerForTests.closeTab(local.id, quietly: true)
         }
+        setZoom(nil)
         }
         prefs.showLineGutter = true
         AppContext.shared.updatePreferences(prefs)
-        w.setFrame(frame, display: true)
+        place(frame)
         if filesForTests.view.isHidden { toggleFilesPanel(nil) }
         showSessionsForTests()
         centerForTests.setDockHidden(true)
@@ -3547,7 +3558,7 @@ extension MainWindowController {
             _ = right.typeInTerminal("cd /srv/shop && clear && ./deploy.sh", pressReturn: true, focus: true)
             try? await Task.sleep(for: .seconds(5))
             await shoot("split")
-            centerForTests.closeTab(right.id)
+            centerForTests.closeTab(right.id, quietly: true)
             try? await Task.sleep(for: .seconds(1))
         }
         showSessionsForTests()
@@ -3610,14 +3621,14 @@ extension MainWindowController {
         try? await Task.sleep(for: .seconds(1))
         f.selectForTests("/srv/shop/app/main.py")
         let tall = NSRect(x: frame.minX, y: primary.frame.height - 40 - 1000, width: frame.width, height: 1000)
-        w.setFrame(tall, display: true)
+        place(tall)
         try? await Task.sleep(for: .milliseconds(600))
         let o = f.outlineForTests
         if let menu = o.menu, o.selectedRow >= 0 {
             let r = o.rect(ofRow: o.selectedRow)
             await shoot("files-menu", menu: (menu, NSPoint(x: r.minX + 140, y: r.maxY), o))
         }
-        w.setFrame(frame, display: true)
+        place(frame)
         try? await Task.sleep(for: .milliseconds(600))
         }
 
@@ -3684,7 +3695,7 @@ extension MainWindowController {
                 (NSApp.delegate as? AppDelegate)?.preferencesForTests?.shortcuts.selectForTests(e.id)
             }
             try? await Task.sleep(for: .milliseconds(600))
-            await shoot("settings-shortcuts", area: pw.frame)
+            await shoot("settings-shortcuts", area: pw.frame, window: pw)
             pw.close()
         }
         }

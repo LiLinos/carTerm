@@ -17,6 +17,39 @@ enum DemoMode {
 
     static let computerName = "MacBook Pro"
 
+    /// Tiling window managers (Defi, for one) give a standard window a size of their own;
+    /// a test or a picture needs the one it asked for. They leave dialogs where they are.
+    @MainActor static func keepOutOfTiling(_ w: NSWindow) {
+        guard isOn else { return }
+        w.setAccessibilitySubrole(.dialog)
+        #if DEBUG
+        looksActive(w)
+        #endif
+    }
+
+    #if DEBUG
+    /// `-demoLooksActive YES`: a window in a picture is drawn as the active one, coloured
+    /// buttons and a solid cursor, while the author goes on typing in theirs.
+    @MainActor static func looksActive(_ w: NSWindow) {
+        guard UserDefaults.standard.bool(forKey: "demoLooksActive"), type(of: w) == NSWindow.self else { return }
+        object_setClass(w, ActiveLookingWindow.self)
+    }
+
+    /// No stored properties: ordinary windows are turned into it.
+    private final class ActiveLookingWindow: NSWindow {
+        nonisolated override var isKeyWindow: Bool { true }
+        nonisolated override var isMainWindow: Bool { true }
+        // What AppKit asks when it draws the title bar and controls. Not public; Debug only.
+        @objc nonisolated func _hasActiveAppearance() -> Bool { true }
+        @objc nonisolated func _hasActiveAppearanceIgnoringKeyFocus() -> Bool { true }
+        @objc nonisolated func hasKeyAppearance() -> Bool { true }
+        @objc nonisolated func hasMainAppearance() -> Bool { true }
+        @objc nonisolated func _hasKeyAppearance() -> Bool { true }
+        @objc nonisolated func _hasMainAppearance() -> Bool { true }
+        @objc nonisolated func _hasActiveControls() -> Bool { true }
+    }
+    #endif
+
     /// "本机"'s summary: the real computer name outside demo mode.
     static var localName: String { isOn ? computerName : Host.current().localizedName ?? "" }
 
