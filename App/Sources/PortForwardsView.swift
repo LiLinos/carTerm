@@ -41,7 +41,7 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
             }
             t.style = .plain
             t.backgroundColor = .clear
-            t.rowHeight = 20
+            t.rowHeight = 22
             t.intercellSpacing = NSSize(width: 6, height: 0)
             t.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
             t.dataSource = self
@@ -370,10 +370,10 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
             switch id {
             case "state":
                 switch it.state {
-                case .running: f.stringValue = L("● 运行中"); f.textColor = .systemGreen
+                case .running: f.stringValue = L("● 运行中"); f.textColor = Palette.current.good
                 case .starting: f.stringValue = L("… 启动中")
                 case .stopped: f.stringValue = L("○ 已停止"); f.textColor = p.secondaryText
-                case .failed(let why): f.stringValue = L("✕ 失败"); f.textColor = .systemOrange; f.toolTip = why
+                case .failed(let why): f.stringValue = L("✕ 失败"); f.textColor = Palette.current.warn; f.toolTip = why
                 }
             default:
                 f.stringValue = it.forward.summary

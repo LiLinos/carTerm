@@ -103,12 +103,14 @@ final class BottomDockViewController: NSViewController {
         for page in [transfers, shell, sender, history, forwards] as [NSView] {
             page.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(page)
-            // The dock spans the window: keep its pages off the window's edges.
+            // The dock spans the window: keep its pages off the window's edges. The shell fills
+            // it, its text in line with the terminal's above.
+            let inset = page === shell ? 0 : Self.sideInset
             NSLayoutConstraint.activate([
-                page.topAnchor.constraint(equalTo: content.topAnchor, constant: 4),
-                page.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: Self.sideInset),
-                page.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -Self.sideInset),
-                page.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -2),
+                page.topAnchor.constraint(equalTo: content.topAnchor, constant: page === shell ? 0 : 4),
+                page.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: inset),
+                page.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -inset),
+                page.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: page === shell ? 0 : -2),
             ])
         }
         view = v
@@ -242,8 +244,8 @@ final class FlatTabButton: NSView {
     private func refresh() {
         let p = Palette.current
         label.textColor = isSelected ? p.text : p.secondaryText
-        // Secondary navigation: magenta (yellow marks the terminal tabs above).
-        underline.layer?.backgroundColor = (isSelected ? p.accent2 : .clear).cgColor
+        // Yellow: the current one, here as in the tabs above. Magenta: something wants attention.
+        underline.layer?.backgroundColor = (isSelected ? p.accent : .clear).cgColor
     }
 
     override func mouseDown(with event: NSEvent) { action() }

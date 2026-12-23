@@ -20,6 +20,8 @@ struct Palette {
     let accent: NSColor
     /// Second accent (magenta in carTerm's themes): attention dots.
     let accent2: NSColor
+    /// How something went: done or connected, waiting or not connected, failed.
+    let good: NSColor, warn: NSColor, bad: NSColor
     /// The theme's 16 ANSI colours, for colouring the interface the way the terminal does
     /// (file types, load levels; §4.4 主题).
     let ansi: [NSColor]
@@ -44,6 +46,9 @@ struct Palette {
         let system: [NSColor] = [.black, .systemRed, .systemGreen, .systemYellow, .systemBlue, .systemPurple, .systemTeal, .white,
                                  .systemGray, .systemRed, .systemGreen, .systemYellow, .systemBlue, .systemPurple, .systemTeal, .white]
         ansi = theme.palette.count == 16 ? theme.palette.enumerated().map { NSColor(hex: $1) ?? system[$0] } : system
+        good = ansi[2]; bad = ansi[1]
+        // The 16 colours have no orange, and their yellow is what marks the current thing.
+        warn = ansi[1].blended(withFraction: 0.5, of: ansi[3]) ?? .systemOrange
         if let ui = theme.ui {
             // carTerm's own themes give their interface colours directly (§4.4 主题).
             func c(_ h: String) -> NSColor { NSColor(hex: h) ?? bg }
@@ -133,6 +138,97 @@ class SolidView: NSView {
     func paletteChanged() { needsDisplay = true }
 }
 
+/// A filter field as flat as what it filters: a small glass, the text, an × when there is
+/// some. The system's search field lays itself out, capsule or not, and cannot be made plain.
+@MainActor
+final class FlatSearchField: NSTextField {
+    private let glass = NSImageView()
+    private let clear = NSButton()
+    override class var cellClass: AnyClass? { get { FlatSearchCell.self } set {} }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isBezeled = false
+        isBordered = false
+        drawsBackground = false
+        focusRingType = .none
+        isEditable = true
+        isSelectable = true
+        usesSingleLineMode = true
+        cell?.isScrollable = true
+        cell?.wraps = false
+        setAccessibilitySubrole(.searchField)
+        wantsLayer = true
+        layer?.cornerRadius = 3
+        glass.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10.5, weight: .regular))
+        glass.contentTintColor = .secondaryLabelColor
+        clear.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L("清除"))?.withSymbolConfiguration(.init(pointSize: 9, weight: .regular))
+        clear.contentTintColor = .secondaryLabelColor
+        clear.isBordered = false
+        clear.refusesFirstResponder = true
+        clear.target = self
+        clear.action = #selector(clearText)
+        clear.isHidden = true
+        addSubview(glass)
+        addSubview(clear)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 22) }
+    override var stringValue: String { didSet { clear.isHidden = stringValue.isEmpty } }
+
+    override func layout() {
+        super.layout()
+        glass.frame = NSRect(x: 5, y: 0, width: 14, height: bounds.height)
+        clear.frame = NSRect(x: bounds.width - 20, y: 0, width: 18, height: bounds.height)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if !clear.isHidden { addCursorRect(clear.frame, cursor: .arrow) }
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        layer?.backgroundColor = Palette.current.hover.cgColor
+    }
+
+    override func textDidChange(_ notification: Notification) {
+        clear.isHidden = stringValue.isEmpty
+        window?.invalidateCursorRects(for: self)
+        super.textDidChange(notification)
+    }
+
+    /// Esc empties the field, unless its owner does something of its own.
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if delegate?.control?(self, textView: textView, doCommandBy: selector) == true { return true }
+        guard selector == #selector(NSResponder.cancelOperation(_:)), !stringValue.isEmpty else { return false }
+        clearText()
+        return true
+    }
+
+    @objc private func clearText() {
+        stringValue = ""
+        delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: self))
+    }
+}
+
+/// The text in the middle, between the glass and the ×, drawn and edited alike.
+private final class FlatSearchCell: NSTextFieldCell {
+    private func text(_ r: NSRect) -> NSRect {
+        let h = ceil(cellSize(forBounds: NSRect(x: 0, y: 0, width: 10_000, height: 100)).height)
+        return NSRect(x: r.minX + 20, y: r.minY + ((r.height - h) / 2).rounded(), width: max(0, r.width - (stringValue.isEmpty ? 24 : 42)), height: h)
+    }
+    override func drawInterior(withFrame r: NSRect, in v: NSView) { super.drawInterior(withFrame: text(r), in: v) }
+    override func edit(withFrame r: NSRect, in v: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
+        super.edit(withFrame: text(r), in: v, editor: editor, delegate: delegate, event: event)
+    }
+    override func select(withFrame r: NSRect, in v: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) {
+        super.select(withFrame: text(r), in: v, editor: editor, delegate: delegate, start: start, length: length)
+    }
+}
+
 /// Flat selection/hover for table rows.
 @MainActor
 final class FlatRowView: NSTableRowView {
@@ -153,6 +249,9 @@ final class FlatRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         Palette.current.selection.setFill()
         contentRect.fill()
+        // Yellow: the current one, as everywhere.
+        Palette.current.accent.setFill()
+        NSRect(x: contentRect.minX, y: contentRect.minY, width: 2, height: contentRect.height).fill()
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
@@ -223,6 +322,8 @@ final class PanelHeader: SolidView {
     let buttons: NSStackView
     /// Higher stays longer; default 0.
     private var priority: [ObjectIdentifier: Int] = [:]
+    /// Always in the "⋯" menu, however wide the bar.
+    var folded: [NSButton] = [] { didSet { needsLayout = true } }
     /// Buttons their owner has hidden (e.g. upload on a local tab); never shown by overflow.
     private var unwanted = Set<ObjectIdentifier>()
     private let all: [NSButton]
@@ -296,13 +397,14 @@ final class PanelHeader: SolidView {
     /// Shows as many wanted buttons as fit beside the title, highest priority first; the
     /// rest go into the "⋯" menu, which takes the last slot only when something overflows.
     override func layout() {
-        let wanted = all.filter { !unwanted.contains(ObjectIdentifier($0)) }
+        let away = folded.contains { !unwanted.contains(ObjectIdentifier($0)) }
+        let wanted = all.filter { !unwanted.contains(ObjectIdentifier($0)) && !folded.contains($0) }
             .sorted { (priority[ObjectIdentifier($0)] ?? 0) > (priority[ObjectIdentifier($1)] ?? 0) }
         let avail = bounds.width - 10 - leadingInset - label.intrinsicContentSize.width - 8 - 6
         let step: CGFloat = 22 + buttons.spacing
         func fitting(_ room: CGFloat) -> Int { max(0, min(wanted.count, Int((room + buttons.spacing) / step))) }
         var n = fitting(avail)
-        let overflowing = n < wanted.count
+        let overflowing = away || n < wanted.count
         if overflowing { n = fitting(avail - step) }
         let show = Set(wanted.prefix(n).map(ObjectIdentifier.init))
         for b in all {

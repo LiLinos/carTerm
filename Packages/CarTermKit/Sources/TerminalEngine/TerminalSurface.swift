@@ -177,8 +177,16 @@ public final class TerminalSurface {
     public var foregroundProcess: (pid: Int32, name: String, args: [String])? {
         guard let pid = surfaceView.foregroundPID else { return nil }
         var buf = [CChar](repeating: 0, count: 256)
-        guard proc_name(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
+        guard proc_name(pid, &buf, UInt32(buf.count)) > 0 else { return Self.shortName(of: pid).map { (pid, $0, []) } }
         return (pid, String(cString: buf), Self.arguments(of: pid))
+    }
+
+    /// Of root's processes (top, sudo) macOS tells others only this.
+    private static func shortName(of pid: pid_t) -> String? {
+        var k = kinfo_proc(), n = MemoryLayout<kinfo_proc>.stride, mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, 4, &k, &n, nil, 0) == 0, n > 0 else { return nil }
+        let s = withUnsafeBytes(of: k.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return s.isEmpty ? nil : s
     }
 
     /// The tmux client drawing in this terminal: the foreground process, or one below it that
@@ -412,6 +420,19 @@ public final class TerminalSurface {
 
     /// Text of visible row `y` (0 = top), trailing blanks removed.
     public func visibleRow(_ y: Int) -> String { surfaceView.viewportRow(y) ?? "" }
+    /// The row at the top of the view and how many there are with the history, now (the
+    /// `.scrollbar` event tells a frame later).
+    public var position: (top: Int, total: Int)? { surfaceView.position }
+    /// Whether each of these, all the visible rows, goes on in the next.
+    public func visibleWraps(_ rows: [String]) -> [Bool] { surfaceView.viewportWraps(rows) }
+    /// Return at the prompt of a shell that marks its commands: the line, and the row of the
+    /// live screen it starts in.
+    public var onCommandTyped: ((String, Int) -> Void)? {
+        get { surfaceView.onCommandTyped }
+        set { surfaceView.onCommandTyped = newValue }
+    }
+    /// A command is running, by the shell's own marks.
+    public var isCommandRunning: Bool { surfaceView.commandMarks().running }
 
     #if DEBUG
     /// Whether libghostty was told this terminal is on screen (it draws only then).
@@ -447,7 +468,7 @@ public final class TerminalSurface {
     public func keepAgain() { surfaceView.hostIO.keepAgain() }
 
     /// Rows on screen, row height in points, and the first row's top inside the view.
-    public var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }
+    public var rowMetrics: (rows: Int, columns: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }
 
     /// Frees the libghostty surface (terminating its child) and ends the event stream.
     public func close() {

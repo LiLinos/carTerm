@@ -89,7 +89,7 @@ final class RemoteFilesViewController: NSViewController {
     private(set) var sort = FileSort.load()
     private var sortButton: NSButton!
     /// Filters the loaded tree by name (§13 面板查找); empty = everything.
-    private let filterField = NSSearchField()
+    private let filterField = FlatSearchField()
     private var filterMatcher: ((String) -> Bool)?
     /// Folders the user had expanded while a filter is on. A folder the filter hides drops
     /// out of the outline (and its expansion), so this is what restores it afterwards; the
@@ -216,6 +216,10 @@ final class RemoteFilesViewController: NSViewController {
             header.setPriority(p, for: b)
         }
 
+        // In sight: back, up, refresh, and Git, the way into and out of its view. The rest is
+        // one click further, or on a shortcut (§13 界面外观收拾).
+        header.folded = [forwardButton, followButton, hiddenButton, buttons[1], sortButton, buttons[3], uploadButton, downloadButton, zoomButton]
+
         pathField.placeholderString = L("远端路径")
         pathField.lineBreakMode = .byTruncatingHead
         pathField.target = self
@@ -239,7 +243,6 @@ final class RemoteFilesViewController: NSViewController {
         filterField.placeholderString = L("过滤（⌘F，支持 * ?）")
         filterField.controlSize = .small
         filterField.font = Fonts.ui
-        filterField.sendsSearchStringImmediately = true
         filterField.delegate = self
 
         // No header row: size and date are dimmed and right-aligned; permissions in tooltips.
@@ -254,7 +257,7 @@ final class RemoteFilesViewController: NSViewController {
         outline.headerView = nil
         outline.style = .plain
         outline.backgroundColor = .clear
-        outline.rowHeight = 21
+        outline.rowHeight = 22
         outline.intercellSpacing = NSSize(width: 4, height: 0)
         outline.indentationPerLevel = 12
         outline.allowsMultipleSelection = true
@@ -1198,7 +1201,7 @@ final class RemoteFilesViewController: NSViewController {
             }
         }
         crumbPaths = shownPaths
-        let colour = crumbWarning ? NSColor.systemOrange : Palette.current.text
+        let colour = crumbWarning ? Palette.current.warn : Palette.current.text
         crumbs.pathItems = shownTitles.map { t in
             let item = NSPathControlItem()
             item.attributedTitle = NSAttributedString(string: t, attributes: [.font: font, .foregroundColor: colour])
@@ -1402,7 +1405,7 @@ final class RemoteFilesViewController: NSViewController {
     var hiddenButtonForTests: NSButton { hiddenButton }
     var followForTests: Bool { followTerminal }
     func setFilterForTests(_ q: String) { filterField.stringValue = q; applyFilter() }
-    var filterFieldForTests: NSSearchField { filterField }
+    var filterFieldForTests: NSTextField { filterField }
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
@@ -2435,7 +2438,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         case "name":
             cell.textField?.stringValue = n.display ?? n.name
             cell.imageView?.image = icon(for: n)
-            cell.imageView?.contentTintColor = nil
+            cell.imageView?.contentTintColor = p.secondaryText
             // Coloured like `ls --color` (§6 文件树着色); dot files dimmed.
             let kind = FileKind.classify(name: n.name, isDirectory: n.attrs.isDirectory, isSymlink: n.attrs.isSymlink,
                                          linkResolved: n.linkTarget != nil, permissions: n.attrs.permissions)
@@ -2506,27 +2509,16 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
     }
 
     private func icon(for n: RemoteNode) -> NSImage {
-        if n.isDirectory {
-            let folder = NSWorkspace.shared.icon(for: .folder)
-            return n.attrs.isSymlink ? Self.badged(folder) : folder
-        }
-        if n.attrs.isSymlink && n.linkTarget == nil {
-            return NSImage(systemSymbolName: "link", accessibilityDescription: L("断开的链接")) ?? NSImage()
-        }
-        let ext = (n.name as NSString).pathExtension
-        return NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
+        // Lines, as in the sessions panel: the name's colour says what kind it is.
+        if n.attrs.isSymlink && n.linkTarget == nil { return Self.symbol("link", L("断开的链接")) }
+        return Self.symbol(n.isDirectory ? "folder" : "doc", nil)
     }
-
-    /// Folder icon with a small link arrow, like Finder aliases.
-    private static func badged(_ base: NSImage) -> NSImage {
-        let size = NSSize(width: 16, height: 16)
-        return NSImage(size: size, flipped: false) { rect in
-            base.draw(in: rect)
-            if let arrow = NSImage(systemSymbolName: "arrow.turn.up.right", accessibilityDescription: nil) {
-                arrow.draw(in: NSRect(x: 0, y: 0, width: 8, height: 8))
-            }
-            return true
-        }
+    private static var symbols: [String: NSImage] = [:]
+    private static func symbol(_ name: String, _ says: String?) -> NSImage {
+        if let i = symbols[name] { return i }
+        let i = NSImage(systemSymbolName: name, accessibilityDescription: says)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular)) ?? NSImage()
+        symbols[name] = i
+        return i
     }
 
     // Drag out to Finder: one file promise per item; Finder picks the destination.
@@ -2815,14 +2807,14 @@ final class PermissionsEditor: NSView, NSTextFieldDelegate {
 
 // MARK: - Filter field
 
-extension RemoteFilesViewController: NSSearchFieldDelegate {
+extension RemoteFilesViewController: NSTextFieldDelegate {
     func outlineViewItemDidCollapse(_ notification: Notification) {
         guard !applyingFilter, let n = notification.userInfo?["NSObject"] as? RemoteNode else { return }
         filterExpanded.removeAll { $0 === n }
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard (obj.object as? NSSearchField) === filterField else { return }
+        guard (obj.object as? NSTextField) === filterField else { return }
         applyFilter()
     }
 

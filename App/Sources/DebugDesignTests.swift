@@ -20,6 +20,7 @@ enum DebugDesignTests {
         "strip": strip,
         "lines": lines,
         "menus": menus,
+        "look": look,
     ]
 
     /// The settings as text files (§16.4): written, followed live however they are changed,
@@ -407,6 +408,99 @@ enum DebugDesignTests {
         shell.delegate?.menuNeedsUpdate?(shell)
         log("on a server: away \(shell.items.filter { $0.isHidden && !$0.isSeparatorItem }.map(\.title))")
         if let a = center.active { center.closeTab(a.id) }
+    }
+
+    /// The same few pictures each time the interface's looks change, for comparing.
+    static func look(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1240, height: 720)), center = c.centerForTests
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        let repo = UserDefaults.standard.string(forKey: "selfTestRepo") ?? NSHomeDirectory(), sample = UserDefaults.standard.string(forKey: "selfTestSample") ?? "/etc/hosts"
+        showPanels(c)
+        let first = center.active
+        let others = [center.openTab(nil, startDirectory: repo + "/src"), center.openTab(nil, startDirectory: repo + "/deploy")]
+        if let first { center.select(first.id) }
+        await pause(1)
+        // The demo's shell has no integration of its own.
+        let marks = "source '\(Bundle.main.resourcePath ?? "")/ghostty/shell-integration/zsh/carterm-integration'; clear"
+        others[1].surfaceForTests?.typeText(marks, pressReturn: true)
+        first?.surfaceForTests?.typeText("cd \(repo); " + marks, pressReturn: true)
+        await pause(0.7)
+        others[1].surfaceForTests?.typeText("top", pressReturn: true)
+        for (line, wait) in [("cat \(sample); false", 1.3), ("ls", 1.2), ("grep -c nothing README.md", 0.5), ("seq 3", 0.5), ("true", 0.4)] {
+            first?.surfaceForTests?.typeText(line, pressReturn: true)
+            await pause(wait)
+        }
+        center.showDock(.localShell)
+        await pause(1.2)
+        log("tabs: \(center.sessions.map(\.tabTitle)); status “\(center.statusTextForTests)”")
+        log("column: \(first?.gutterForTests ?? "-")")
+        log("files bar: \(views(PanelHeader.self, in: w.contentView).map { $0.visibleButtonsForTests.count })")
+        let before = Palette.currentTheme
+        for id in ["carterm-dark", "carterm-light"] {
+            let theme = TerminalTheme.builtIn.first { $0.id == id } ?? before
+            Palette.update(theme: theme)
+            var config = AppContext.shared.terminalConfig(AppContext.shared.settings.preferences)
+            config.theme = theme
+            TerminalEngine.shared.apply(config: config)
+            w.appearance = Palette.current.appearance
+            center.showDock(.localShell)
+            await pause(0.3)
+            await picture(w, "look-\(id)")
+            center.showDock(.history)
+            // Text in one of the filters, the way it is when typing.
+            let filter = views(FlatSearchField.self, in: w.contentView).last
+            filter?.stringValue = "deploy 部署 gpq" // l10n: ignore
+            if let filter { w.makeFirstResponder(filter) }
+            await pause(0.3)
+            await picture(w, "look-\(id)-history")
+            filter?.stringValue = ""
+            CommandPalette.shared.show(in: c)
+            CommandPalette.shared.typeForTests("w")
+            await pause(0.3)
+            if let x = w.childWindows?.first { await picture(x, "look-\(id)-palette") }
+            CommandPalette.shared.close()
+        }
+        Palette.update(theme: before)
+        TerminalEngine.shared.apply(config: AppContext.shared.terminalConfig(AppContext.shared.settings.preferences))
+        w.appearance = nil
+        // The program ends: the tab is its folder again; a branch switched to shows.
+        others[1].surfaceForTests?.typeText("q", pressReturn: false)
+        first?.surfaceForTests?.typeText("git switch -q -c feature/look 2>/dev/null || git switch -q feature/look", pressReturn: true)
+        await pause(1.6)
+        log("after: \(center.sessions.map(\.tabTitle)); status “\(center.statusTextForTests)”")
+        // A program that names its tab, and leaves without taking the name along.
+        first?.surfaceForTests?.typeText("printf '\\e]2;Named by a program\\a'; sleep 1", pressReturn: true)
+        await pause(0.7)
+        let during = first?.tabTitle ?? "-"
+        await pause(1.2)
+        log("named “\(during)”, then “\(first?.tabTitle ?? "-")”")
+        // Another width cuts the lines elsewhere: times, numbers and results go with them.
+        log("three columns: \(center.active?.marksForTests ?? "-"); \(center.active?.gutterForTests ?? "-")")
+        c.setZoom(.terminal)
+        await pause(0.4)
+        await picture(w, "look-focus")
+        log("focus mode: \(center.active?.marksForTests ?? "-"); \(center.active?.gutterForTests ?? "-")")
+        c.setZoom(nil); await pause(0.6)
+        log("and back: \(center.active?.marksForTests ?? "-"); \(center.active?.gutterForTests ?? "-")")
+        c.setZoom(.terminal); await pause(0.4)
+        // Cleared: no mark stays on the prompt. Then more than the screen holds.
+        first?.surfaceForTests?.typeText("clear", pressReturn: true)
+        await pause(0.4)
+        log("cleared: \(first?.marksForTests ?? "-")")
+        first?.surfaceForTests?.typeText("seq 200; false", pressReturn: true)
+        await pause(0.8)
+        first?.surfaceForTests?.typeText("true", pressReturn: true)
+        await pause(0.4)
+        log("at the end: \(first?.marksForTests ?? "-")")
+        if let t = first?.surfaceForTests {
+            let t0 = ContinuousClock.now
+            for _ in 0..<1000 { _ = t.position }
+            log("position \(t.position.map { "\($0)" } ?? "-"), asked in \(String(format: "%.1f", (ContinuousClock.now - t0) / .microseconds(1000))) µs")
+        }
+        first?.surfaceForTests?.runBindingAction("scroll_to_top")
+        await pause(0.5)
+        log("at the top: \(first?.marksForTests ?? "-")")
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

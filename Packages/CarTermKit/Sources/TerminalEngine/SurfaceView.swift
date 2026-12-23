@@ -795,16 +795,21 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     /// The lines commands were typed on, up to the cursor, the newest last.
     private(set) var typedLines: [LastOutput.Typed] = []
+    /// Return at the prompt of a shell that marks its commands: the line, and the row of the
+    /// live screen it starts in.
+    var onCommandTyped: ((String, Int) -> Void)?
     /// What the output stream says of the shell's commands (set by the engine).
     var commandMarks: () -> CommandMarks = { CommandMarks() }
 
     /// Return is about to go to the program.
     private func noteCommandLine() {
-        guard let l = cursorLine()?.text else { return }
+        guard let (l, first, _) = cursorLine() else { return }
         var s = Substring(l)
         while let last = s.last, last.isWhitespace { s.removeLast() }
         guard !s.isEmpty else { return }
-        typedLines.append(.init(String(s), before: LastOutput.unfinished(in: l, commandMarks())))
+        let marks = commandMarks()
+        typedLines.append(.init(String(s), before: LastOutput.unfinished(in: l, marks)))
+        if marks.known, !marks.running { onCommandTyped?(String(s), first) }
         if typedLines.count > 50 { typedLines.removeFirst() }
     }
 
@@ -925,6 +930,26 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
                           origin: CGPoint(x: Self.padding, y: Self.padding))
     }
 
+    /// The row at the top of the view and how many there are, history included, now: the
+    /// scrollbar's report comes with the next frame, after what was printed.
+    var position: (top: Int, total: Int)? {
+        guard let surface else { return nil }
+        var s = ghostty_surface_smooth_scroll_s()
+        ghostty_surface_smooth_scroll(surface, &s)
+        return (Int(clamping: s.row), Int(clamping: s.max_row) + Int(ghostty_surface_size(surface).rows))
+    }
+
+    /// Whether each of these visible rows goes on in the next. Only a row full to the edge
+    /// can: the others are not asked about (this runs ten times a second).
+    func viewportWraps(_ rows: [String]) -> [Bool] {
+        guard let surface else { return [] }
+        let columns = Int(ghostty_surface_size(surface).columns)
+        return rows.indices.map { i in
+            // A wide character that did not fit leaves the last cell empty.
+            i + 1 < rows.count && rows[i].utf8.count >= columns - 1 && !rows[i + 1].isEmpty && wraps(GHOSTTY_POINT_VIEWPORT, i, columns)
+        }
+    }
+
     /// The live screen, wherever the view is scrolled to, and the history above it, as text:
     /// soft-wrapped rows are one line.
     func text(history: Bool) -> String? {
@@ -939,11 +964,11 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     /// Rows, row height (points) and the first row's top (libghostty's default top padding).
-    var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) {
-        guard let surface else { return (0, 0, 0) }
+    var rowMetrics: (rows: Int, columns: Int, cellHeight: CGFloat, top: CGFloat) {
+        guard let surface else { return (0, 0, 0, 0) }
         let size = ghostty_surface_size(surface)
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        return (Int(size.rows), CGFloat(size.cell_height_px) / scale, 2)
+        return (Int(size.rows), Int(size.columns), CGFloat(size.cell_height_px) / scale, 2)
     }
 
     /// libghostty's default `window-padding-x/y`, on each side (carTerm's config leaves it).

@@ -212,7 +212,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             MainActor.assumeIsolated {
                 self?.probeTick()
                 // Long commands ending out of sight (§13 长命令结束通知).
-                for s in self?.center.sessions ?? [] { s.alertTick() }
+                for s in self?.center.sessions ?? [] { s.alertTick(); s.nameTick() }
             }
         }
         RunLoop.main.add(t, forMode: .common)

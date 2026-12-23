@@ -183,7 +183,7 @@ final class TransferRowView: NSView {
         case .cancelled: detail.stringValue = L("已取消")
         }
         title.textColor = Palette.current.text
-        detail.textColor = if case .failed = job.state { .systemRed } else { Palette.current.secondaryText }
+        detail.textColor = if case .failed = job.state { Palette.current.bad } else { Palette.current.secondaryText }
         action.contentTintColor = Palette.current.secondaryText
         detail.toolTip = detail.stringValue
 

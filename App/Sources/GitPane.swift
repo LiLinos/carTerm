@@ -37,7 +37,7 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
     }
 
     static let changeLimit = 300
-    static let rowHeight: CGFloat = 20
+    static let rowHeight: CGFloat = 22
     static let laneWidth: CGFloat = 11
 
     let watcher: GitWatcher

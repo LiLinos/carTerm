@@ -1,12 +1,12 @@
 import AppKit
 import SessionCore
 
-/// The column left of a terminal: `[HH:MM:SS]` and the line number for each row
-/// (technical-design.md §4.9, after WindTerm). Drawn only; it never takes the mouse, so
+/// The column left of a terminal (technical-design.md §4.9, after WindTerm): the time, where
+/// it is another than above; the number of each line, red for a command that failed; a short
+/// line above each command. Drawn only; it never takes the mouse, so
 /// selecting and copying terminal text is unaffected.
 @MainActor
 final class LineGutterView: NSView {
-    private var marks: [LineStamps.Mark] = []
     private var cellHeight: CGFloat = 16
     private var top: CGFloat = 4
 
@@ -17,9 +17,9 @@ final class LineGutterView: NSView {
         return f
     }()
 
-    /// Wide enough for "[00:00:00] 99999".
+    /// Wide enough for "00:00:00 99999".
     static var width: CGFloat {
-        ceil(("[00:00:00] 99999" as NSString).size(withAttributes: [.font: font]).width) + 14
+        ceil(("00:00:00  99999" as NSString).size(withAttributes: [.font: font]).width) + 14
     }
 
     override var isFlipped: Bool { true }
@@ -36,8 +36,19 @@ final class LineGutterView: NSView {
 
     /// What a row shows: the time to the second, and the number.
     private struct Shown: Equatable {
-        var second: Int?
+        var time: String?
         var number: Int?
+        var starts = false, failed = false
+    }
+    private static func shown(_ marks: [LineStamps.Mark]) -> [Shown] {
+        var last: Int?, said = ""
+        return marks.enumerated().map { i, m in
+            var s = Shown(time: nil, number: m.number, starts: m.isCommand && i > 0, failed: m.failed)
+            guard let t = m.time, !m.goesOn else { return s }
+            let second = Int(t.timeIntervalSince1970.rounded(.down))
+            if second != last { said = clock.string(from: t); s.time = said; last = second }
+            return s
+        }
     }
     private var shown: [Shown] = []
 
@@ -46,8 +57,7 @@ final class LineGutterView: NSView {
     /// status lines ten times a second (an agent at work) had the whole column drawn again
     /// each time, which cost more than the terminal's own redraw.
     func set(marks: [LineStamps.Mark], cellHeight: CGFloat, top: CGFloat) {
-        let new = marks.map { Shown(second: $0.time.map { Int($0.timeIntervalSince1970.rounded(.down)) }, number: $0.number) }
-        self.marks = marks
+        let new = Self.shown(marks)
         if cellHeight != self.cellHeight || top != self.top {
             self.cellHeight = cellHeight
             self.top = top
@@ -71,20 +81,26 @@ final class LineGutterView: NSView {
         p.terminalBackground.setFill()
         bounds.intersection(dirtyRect).fill()
         guard cellHeight > 0 else { return }
-        let numberColour = p.isDark ? NSColor(hex: "#3aa3c9") ?? p.accent : NSColor(hex: "#1e6e8c") ?? p.accent
-        let timeAttrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: p.secondaryText.withAlphaComponent(0.85)]
-        let numAttrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: numberColour]
+        // Both for looking up, not for reading along: dimmer than anything in the terminal.
+        let timeAttrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: p.secondaryText.withAlphaComponent(0.65)]
+        let numAttrs = timeAttrs
+        var failedAttrs = timeAttrs
+        failedAttrs[.foregroundColor] = p.bad
         let lineH = Self.font.ascender - Self.font.descender
-        for (i, m) in marks.enumerated() {
+        for (i, m) in shown.enumerated() {
             let y = top + CGFloat(i) * cellHeight + (cellHeight - lineH) / 2
-            guard y < bounds.height, y + lineH > dirtyRect.minY, y < dirtyRect.maxY else { continue }
+            guard y < bounds.height, y + lineH > dirtyRect.minY - 2, y < dirtyRect.maxY else { continue }
+            if m.starts {
+                p.secondaryText.withAlphaComponent(0.35).setFill()
+                NSRect(x: 6, y: (top + CGFloat(i) * cellHeight).rounded(), width: bounds.width - 14, height: 0.5).fill()
+            }
             if let t = m.time {
-                ("[" + Self.clock.string(from: t) + "]" as NSString).draw(at: NSPoint(x: 6, y: y), withAttributes: timeAttrs)
+                (t as NSString).draw(at: NSPoint(x: 6, y: y), withAttributes: timeAttrs)
             }
             if let n = m.number {
                 let s = String(n) as NSString
                 let w = s.size(withAttributes: numAttrs).width
-                s.draw(at: NSPoint(x: bounds.width - 8 - w, y: y), withAttributes: numAttrs)
+                s.draw(at: NSPoint(x: bounds.width - 8 - w, y: y), withAttributes: m.failed ? failedAttrs : numAttrs)
             }
         }
     }

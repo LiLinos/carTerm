@@ -29,7 +29,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
         }
         table.style = .plain
         table.backgroundColor = .clear
-        table.rowHeight = 20
+        table.rowHeight = 22
         table.intercellSpacing = NSSize(width: 6, height: 0)
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.allowsMultipleSelection = false

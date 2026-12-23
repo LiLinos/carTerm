@@ -297,20 +297,18 @@ final class PlacesSection: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     private let header = NSView()
     private let table = NSTableView()
     private let scroll = NSScrollView()
-    private let emptyLabel: NSTextField
+    private let emptyHint: String
     private var listHeight: NSLayoutConstraint!
 
     init(title: String, defaultsKey: String, empty: String) {
         self.defaultsKey = defaultsKey
         collapsed = UserDefaults.standard.bool(forKey: defaultsKey)
         titleLabel = NSTextField(labelWithString: title)
-        emptyLabel = NSTextField(labelWithString: empty)
+        emptyHint = empty
         super.init(frame: .zero)
 
         titleLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
         countLabel.font = Fonts.uiSmall
-        emptyLabel.font = Fonts.uiSmall
-        emptyLabel.lineBreakMode = .byTruncatingTail
         chevron.imageScaling = .scaleProportionallyDown
         chevron.widthAnchor.constraint(equalToConstant: 12).isActive = true
         let spacer = NSView()
@@ -321,7 +319,6 @@ final class PlacesSection: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         headerStack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(headerStack)
         header.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(headerClicked)))
-        header.toolTip = L("点按折叠或展开")
 
         let c = NSTableColumn(identifier: .init("place"))
         table.addTableColumn(c)
@@ -343,7 +340,7 @@ final class PlacesSection: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
 
-        for v in [header, scroll, emptyLabel] as [NSView] {
+        for v in [header, scroll] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -362,9 +359,6 @@ final class PlacesSection: NSView, NSTableViewDataSource, NSTableViewDelegate, N
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             listHeight,
-            emptyLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 25),
-            emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
-            emptyLabel.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
         ])
         paletteChanged()
         layoutRows()
@@ -376,7 +370,6 @@ final class PlacesSection: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         let p = Palette.current
         titleLabel.textColor = p.secondaryText
         countLabel.textColor = p.secondaryText.withAlphaComponent(0.7)
-        emptyLabel.textColor = p.secondaryText.withAlphaComponent(0.8)
         chevron.contentTintColor = p.secondaryText
         table.reloadData()
     }
@@ -395,14 +388,16 @@ final class PlacesSection: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         chevron.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
         countLabel.stringValue = count.map { $0 > 0 ? "\($0)" : "" } ?? ""
-        let rows = collapsed ? 0 : max(count == nil ? 0 : 1, min(n, Self.visibleRows))
+        let rows = collapsed ? 0 : min(n, Self.visibleRows)
         listHeight.constant = CGFloat(rows) * Self.rowHeight
         scroll.isHidden = collapsed
-        emptyLabel.isHidden = collapsed || n > 0 || count == nil
+        // Nothing in it: the title alone, and how to fill it in the tooltip.
+        chevron.alphaValue = n > 0 ? 1 : 0
+        header.toolTip = n > 0 ? L("点按折叠或展开") : emptyHint
         table.reloadData()
     }
 
-    @objc private func headerClicked() { toggle() }
+    @objc private func headerClicked() { if count ?? 0 > 0 { toggle() } }
 
     @objc private func rowClicked() {
         let r = table.clickedRow

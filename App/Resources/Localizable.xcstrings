@@ -4859,16 +4859,16 @@
     },
     "命令、标签、主机、目录，或 user@host…（支持拼音）" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "命令、标签、主机、目录，或 user@host…（支持拼音）"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Commands, tabs, hosts, folders, or user@host…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令、标签、主机、目录，或 user@host…（支持拼音）"
           }
         }
       }
@@ -13837,16 +13837,16 @@
     },
     "连接 %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接 %@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connect to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 %@"
           }
         }
       }

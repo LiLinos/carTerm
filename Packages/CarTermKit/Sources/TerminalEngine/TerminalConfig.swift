@@ -198,7 +198,7 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         palette: ["#3f3f46", "#ef4444", "#22c55e", "#eab308", "#3b82f6", "#d946ef", "#06b6d4", "#d4d4d8",
                   "#71717a", "#f87171", "#4ade80", "#facc15", "#60a5fa", "#e879f9", "#22d3ee", "#fafafa"],
         ui: UI(panel: "#111113", chrome: "#18181b", separator: "#030304", hover: "#1f1f23",
-               selection: "#3b1240", text: "#e4e4e7", secondaryText: "#a1a1aa",
+               selection: "#27272a", text: "#e4e4e7", secondaryText: "#a1a1aa",
                accent: "#facc15", accent2: "#e879f9"))
 
     public static let carTermLight = TerminalTheme(
@@ -208,7 +208,7 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         palette: ["#27272a", "#dc2626", "#15803d", "#a16207", "#1d4ed8", "#a21caf", "#0e7490", "#52525b",
                   "#71717a", "#b91c1c", "#166534", "#854d0e", "#1e40af", "#86198f", "#155e75", "#a1a1aa"],
         ui: UI(panel: "#fafafa", chrome: "#f4f4f5", separator: "#e4e4e7", hover: "#ededf0",
-               selection: "#f5d0fe", text: "#27272a", secondaryText: "#52525b",
+               selection: "#e4e4e7", text: "#27272a", secondaryText: "#52525b",
                accent: "#a16207", accent2: "#a21caf"))
 
     /// Follows the system appearance: carTerm dark or light.

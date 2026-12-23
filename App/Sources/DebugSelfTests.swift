@@ -5710,6 +5710,9 @@ extension MainWindowController {
             p.waitUntilExit()
             return String(decoding: data, as: UTF8.self).split(separator: "\n").joined(separator: " | ")
         }
+        // Not over the terminal, as in focus mode: there it goes away with the first tab opened,
+        // and an unseen Git view does not refresh.
+        if zoomed != nil { setZoom(nil) }
         if filesForTests.view.isHidden { toggleFilesPanel(nil) }
         if !sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
         let c = centerForTests
@@ -5765,7 +5768,7 @@ extension MainWindowController {
         if let i = pane.changeTextsForTests.firstIndex(of: "M app.py") { pane.clickForTests(change: i) }
         _ = await wait(6) { c.sessions.count == tabs + 1 }
         try? await Task.sleep(for: .seconds(2))
-        func screen(_ s: SessionViewController) -> [String] { (0..<40).compactMap { s.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty } }
+        func screen(_ s: SessionViewController) -> [String] { (0..<(s.surfaceForTests?.rowMetrics.rows ?? 40)).compactMap { s.surfaceForTests?.visibleRow($0) }.filter { !$0.isEmpty } }
         if let d = c.active, d !== a {
             log("diff tab: “\(d.tabTitle)”, shows \(screen(d).filter { $0.hasPrefix("+") || $0.hasPrefix("-") || $0.hasPrefix("@@") }.prefix(5))")
             await scene("diff")

@@ -310,6 +310,30 @@ final class CenterViewController: NSViewController {
 
     /// A new tab in `group` (default: the focused one), after its selected tab or, with
     /// `atEnd`, after its last.
+    /// A tab of this Mac in the status bar: where it is, and on which branch. The tab above
+    /// says the rest.
+    private func localLine(_ a: SessionViewController) -> String {
+        guard a.isRunning, let dir = a.localDirectory else { return L("本机  ·  \(a.stateText)") }
+        // Not where nobody sees it: looking into a protected folder may make macOS ask.
+        if !status.isCompact { findBranch(dir) }
+        return [SessionViewController.shortPath(dir), branch?.directory == dir ? branch?.name : nil].compactMap { $0 }.joined(separator: "  ·  ")
+    }
+    private var branch: (directory: String, name: String?, at: ContinuousClock.Instant)?
+    private var findingBranch = false
+    private func findBranch(_ dir: String) {
+        if findingBranch { return }
+        if let b = branch, b.directory == dir, ContinuousClock.now - b.at < .milliseconds(500) { return }
+        findingBranch = true
+        Task { [weak self] in
+            let name = await Task.detached { Git.branch(containing: dir) }.value
+            guard let self else { return }
+            let changed = self.branch?.directory != dir || self.branch?.name != name
+            self.findingBranch = false
+            self.branch = (dir, name, .now)
+            if changed { self.refresh() }
+        }
+    }
+
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
@@ -971,7 +995,7 @@ final class CenterViewController: NSViewController {
             // A tmux window's tab has no connection of its own: its host is described by the
             // tab that runs tmux.
             let summary = a.summary ?? a.tmuxWindow?.controller.gateway.summary
-            var left = a.isLocal ? L("本机  ·  \(a.stateText)")
+            var left = a.isLocal ? localLine(a)
                 : [a.displayName, summary ?? "", a.stateText].filter { !$0.isEmpty }.joined(separator: "  ·  ")
             if let t = a.tmuxLabel { left += "  ·  \(t)" }
             if let last = a.lastCommand {
@@ -1339,7 +1363,7 @@ final class StatusBarView: SolidView {
         let text = L("后台 · \(e.kind == .command ? "" : e.kind.title + " ")\(what) · \(state)")
         let p = Palette.current
         let title = NSMutableAttributedString(string: text, attributes: [
-            .font: Fonts.uiSmall, .foregroundColor: e.failed && !e.running ? NSColor.systemRed : (hostTag == nil ? p.secondaryText : p.text)])
+            .font: Fonts.uiSmall, .foregroundColor: e.failed && !e.running ? p.bad : (hostTag == nil ? p.secondaryText : p.text)])
         title.keepOnOneLine(.byTruncatingTail)
         background.attributedTitle = title
         background.toolTip = L("\(e.host)\(e.cwd.map { " · " + $0 } ?? "")\n\(e.text)\n点按查看最近的后台操作")
@@ -1399,11 +1423,10 @@ final class StatusBarView: SolidView {
         for (b, on) in zip(layoutButtons, layoutState) { b.contentTintColor = on ? p.accent : p.secondaryText }
         if isCompact { layoutButtons.last?.contentTintColor = p.secondaryText }
         enlarged.contentTintColor = p.accent
-        dot.layer?.backgroundColor = switch connected {
-        case true?: NSColor.systemGreen.cgColor
-        case false?: NSColor.systemOrange.cgColor
-        case nil: p.secondaryText.withAlphaComponent(0.5).cgColor
-        }
+        // A local tab has no connection to tell about: the text starts at the edge.
+        dot.isHidden = connected == nil || isCompact
+        if !isCompact { dotLeading.constant = connected == nil ? 1 : 14 }
+        dot.layer?.backgroundColor = (connected == false ? p.warn : p.good).cgColor
     }
 }
 
