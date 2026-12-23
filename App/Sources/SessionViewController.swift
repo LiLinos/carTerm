@@ -354,8 +354,37 @@ final class SessionViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     var tabTitle: String {
-        fixedTitle ?? terminalTitle.flatMap { $0.isEmpty ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? displayName
+        fixedTitle ?? terminalTitle.flatMap { $0.isEmpty ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? localName ?? displayName
     }
+
+    /// What tells a tab of this Mac from the others: the program that runs in it, or the
+    /// folder its shell is in (§13 界面外观收拾). Its directory, for the status bar.
+    private(set) var localName: String?
+    private(set) var localDirectory: String?
+    private var titledAt: Date?
+    private var lastForeground: Int32?
+
+    /// Every second from the window, and when a command ends or the directory changes: two
+    /// looks into the process table.
+    func nameTick() {
+        guard isLocal, !isTmux, tmuxWindow == nil, editingFile == nil, ended == nil, let s = surface else { return }
+        let dir = s.foregroundDirectory ?? localDirectory
+        var name = dir.map(Self.folderName)
+        // Seen twice: a loop in the shell, or a quick command, does not make the name flicker.
+        let p = s.foregroundProcess
+        if let p, p.pid == lastForeground, !CommandWatch.isShell(p.name) { name = WorkActivity.effective(command: p.name, args: p.args) }
+        lastForeground = p?.pid
+        guard name != localName || dir != localDirectory else { return }
+        localName = name
+        localDirectory = dir
+        onChange?()
+    }
+
+    static func shortPath(_ path: String) -> String {
+        let home = DemoMode.home ?? NSHomeDirectory()
+        return path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+    private static func folderName(_ path: String) -> String { RemotePathName.of(shortPath(path)) }
 
     /// "tmux：main" for a tab of an attached session.
     var tmuxLabel: String? { tmuxWindow.map { L("tmux：\($0.controller.sessionName)") } }
@@ -679,6 +708,11 @@ final class SessionViewController: NSViewController {
         attachTriggers(s)
         // Return pressed: the window probes the directory shortly after (§7.1 按需查询).
         let me = WeakSession(self)
+        s.onCommandTyped = { [weak self, weak s] text, row in
+            guard let self, let s else { return }
+            let rows = s.rowMetrics.rows
+            self.stamps.commandTyped(text, row: row + max(0, (s.position?.total ?? rows) - rows))
+        }
         s.onReturnKey = { DispatchQueue.main.async { MainActor.assumeIsolated { me.value?.returnPressed() } } }
         // A tmux pane does not take the keyboard just by appearing: its tab decides (a pane
         // created in a tab in the background, or while the user types elsewhere, would
@@ -1315,6 +1349,7 @@ final class SessionViewController: NSViewController {
         switch event {
         case .titleChanged(let t):
             terminalTitle = t
+            titledAt = Date()
             onChange?()
         case .pwdChanged(let p):
             // tmux sends an empty path for a new pane before its shell reports (S3).
@@ -1323,8 +1358,16 @@ final class SessionViewController: NSViewController {
             guard p != pwd else { return }
             pwd = p
             onPwdChanged?(p)
+            nameTick()
         case .commandFinished(let code, let seconds):
             lastCommand = (code, seconds)
+            refreshGutter()
+            stamps.commandEnded(code: code)
+            refreshGutter()
+            // A program that named the tab and left without taking its name along. A shell
+            // that names tabs has just done it again.
+            if isLocal, let at = titledAt, case let ago = Date().timeIntervalSince(at), ago > 0.3, ago < seconds + 0.3 { terminalTitle = nil }
+            nameTick()
             statusBoard.programEnded()
             onChange?()
             sendsMarks = true
@@ -1766,7 +1809,13 @@ final class SessionViewController: NSViewController {
         }
         let m = s.rowMetrics
         guard m.rows > 0 else { return }
-        let rows = (0..<m.rows).map { s.visibleRow($0) }
+        var rows: [String] = [], at = (top: 0, total: m.rows)
+        // The rows and their place belong together; output may come between the two.
+        for _ in 0..<3 {
+            at = s.position ?? at
+            rows = (0..<m.rows).map { s.visibleRow($0) }
+            if s.position.map({ $0 == at }) ?? true { break }
+        }
         let now = Date()
         let alt = s.isAlternateScreen
         if alt != wasAlternate {
@@ -1779,9 +1828,9 @@ final class SessionViewController: NSViewController {
             marks = stamps.alternateMarks
         } else {
             if scroll == nil, stamps.waitsForRows() { return }
-            let total = max(scroll?.total ?? m.rows, m.rows)
-            let offset = scroll.map { min($0.offset, max(0, total - m.rows)) } ?? 0
-            stamps.updatePrimary(rows: rows, offset: offset, total: total, now: now)
+            let total = max(at.total, m.rows), offset = min(at.top, total - m.rows)
+            stamps.isRunning = s.isCommandRunning
+            stamps.updatePrimary(rows: rows, wraps: s.visibleWraps(rows), offset: offset, total: total, now: now)
             marks = stamps.primaryMarks(offset: offset, count: m.rows)
         }
         // The terminal view sits 2 pt below the top; libghostty pads 2 pt more.
@@ -1789,6 +1838,12 @@ final class SessionViewController: NSViewController {
     }
 
     #if DEBUG
+    /// The commands in view: their line's number, and whether it failed.
+    var marksForTests: String {
+        guard let s = surface else { return "-" }
+        return stamps.primaryMarks(offset: s.position?.top ?? 0, count: s.rowMetrics.rows).enumerated().filter { $1.isCommand }
+            .map { "\($1.number ?? 0)\($1.failed ? " failed" : "") “\(s.visibleRow($0).suffix(16))”" }.joined(separator: ", ")
+    }
     /// The times beside the visible rows, and how many rows share each.
     var gutterForTests: String {
         let f = DateFormatter(); f.dateFormat = "HH:mm:ss"

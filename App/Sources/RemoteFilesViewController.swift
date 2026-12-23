@@ -216,6 +216,10 @@ final class RemoteFilesViewController: NSViewController {
             header.setPriority(p, for: b)
         }
 
+        // In sight: back, up, refresh, and Git, the way into and out of its view. The rest is
+        // one click further, or on a shortcut (§13 界面外观收拾).
+        header.folded = [forwardButton, followButton, hiddenButton, buttons[1], sortButton, buttons[3], uploadButton, downloadButton, zoomButton]
+
         pathField.placeholderString = L("远端路径")
         pathField.lineBreakMode = .byTruncatingHead
         pathField.target = self
@@ -2434,7 +2438,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         case "name":
             cell.textField?.stringValue = n.display ?? n.name
             cell.imageView?.image = icon(for: n)
-            cell.imageView?.contentTintColor = nil
+            cell.imageView?.contentTintColor = p.secondaryText
             // Coloured like `ls --color` (§6 文件树着色); dot files dimmed.
             let kind = FileKind.classify(name: n.name, isDirectory: n.attrs.isDirectory, isSymlink: n.attrs.isSymlink,
                                          linkResolved: n.linkTarget != nil, permissions: n.attrs.permissions)
@@ -2505,27 +2509,16 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
     }
 
     private func icon(for n: RemoteNode) -> NSImage {
-        if n.isDirectory {
-            let folder = NSWorkspace.shared.icon(for: .folder)
-            return n.attrs.isSymlink ? Self.badged(folder) : folder
-        }
-        if n.attrs.isSymlink && n.linkTarget == nil {
-            return NSImage(systemSymbolName: "link", accessibilityDescription: L("断开的链接")) ?? NSImage()
-        }
-        let ext = (n.name as NSString).pathExtension
-        return NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
+        // Lines, as in the sessions panel: the name's colour says what kind it is.
+        if n.attrs.isSymlink && n.linkTarget == nil { return Self.symbol("link", L("断开的链接")) }
+        return Self.symbol(n.isDirectory ? "folder" : "doc", nil)
     }
-
-    /// Folder icon with a small link arrow, like Finder aliases.
-    private static func badged(_ base: NSImage) -> NSImage {
-        let size = NSSize(width: 16, height: 16)
-        return NSImage(size: size, flipped: false) { rect in
-            base.draw(in: rect)
-            if let arrow = NSImage(systemSymbolName: "arrow.turn.up.right", accessibilityDescription: nil) {
-                arrow.draw(in: NSRect(x: 0, y: 0, width: 8, height: 8))
-            }
-            return true
-        }
+    private static var symbols: [String: NSImage] = [:]
+    private static func symbol(_ name: String, _ says: String?) -> NSImage {
+        if let i = symbols[name] { return i }
+        let i = NSImage(systemSymbolName: name, accessibilityDescription: says)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular)) ?? NSImage()
+        symbols[name] = i
+        return i
     }
 
     // Drag out to Finder: one file promise per item; Finder picks the destination.

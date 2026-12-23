@@ -5,8 +5,43 @@ import Foundation
 public final class LineStamps {
     public struct Mark: Equatable, Sendable {
         public var time: Date?
-        /// 1-based line number (primary screen only).
+        /// 1-based line number (primary screen only); nil too for a row that only goes on
+        /// with the line above, which the terminal cut.
         public var number: Int?
+        public var goesOn = false
+        /// A command was typed on this row, and it failed.
+        public var isCommand = false
+        public var failed = false
+    }
+
+    /// Rows that go on with the one above. Those found while they were printed are left out
+    /// of the numbers; one found later, scrolling back, is not: numbers already seen stay.
+    private var joined: Set<Int> = []
+    private var uncounted: [Int] = []           // sorted
+
+    /// Where commands were typed, by absolute row: the row as it stood then, and how it ended.
+    /// The text tells whether it is still that row (cleared, reflowed, lost count of).
+    struct Command: Codable, Equatable { var text: String; var code: Int? }
+    private var commands: [Int: Command] = [:]
+    private var typed: (row: Int, text: String)?
+    /// The command typed last is still running.
+    public var isRunning = false
+
+    /// Return was pressed at the shell's prompt, on this row.
+    public func commandTyped(_ text: String, row: Int) { typed = (row, text) }
+    public func commandEnded(code: Int?) {
+        if let t = typed {
+            // Text sent at once with its Return was not on the screen yet: only the prompt was.
+            let now = texts[t.row] ?? ""
+            commands[t.row] = Command(text: now.hasPrefix(t.text) ? now : t.text, code: code)
+        }
+        typed = nil
+        if commands.count > 5000 { for r in commands.keys.sorted().prefix(1000) { commands[r] = nil } }
+    }
+
+    private func isStill(_ text: String, at row: Int) -> Bool {
+        guard !text.isEmpty, let now = texts[row], !now.isEmpty else { return false }
+        return now.hasPrefix(text) || joined.contains(row + 1) && text.hasPrefix(now)
     }
 
     // Primary screen: by absolute row (scrollback + active area).
@@ -31,6 +66,9 @@ public final class LineStamps {
         var total: Int
         /// Rows one after the other with the same second: [first, how many, seconds since 1970].
         var runs: [[Int]]
+        var joined: [Int]?
+        var uncounted: [Int]?
+        var commands: [Int: Command]?
     }
 
     public var saved: Saved {
@@ -39,7 +77,7 @@ public final class LineStamps {
             let t = Int(time.timeIntervalSince1970)
             if let l = runs.last, l[2] == t, l[0] + l[1] == row { runs[runs.count - 1][1] += 1 } else { runs.append([row, 1, t]) }
         }
-        return Saved(base: lineBase, total: lastTotal, runs: runs)
+        return Saved(base: lineBase, total: lastTotal, runs: runs, joined: joined.sorted(), uncounted: uncounted, commands: commands)
     }
 
     /// What the terminal shows when it is first read was there before: nil, and nobody knows
@@ -63,7 +101,12 @@ public final class LineStamps {
         if total < c.total, patience > 0 { patience -= 1; return false }
         carried = nil
         oldBelow = total
-        lineBase = max(0, c.base + c.total - total)
+        let by = total - c.total
+        let counted = (c.uncounted ?? []).map { $0 + by }
+        lineBase = max(0, c.base - by - counted.count { $0 < 0 })
+        uncounted = counted.filter { $0 >= 0 }
+        joined = Set((c.joined ?? []).map { $0 + by }.filter { $0 >= 0 })
+        for (r, v) in c.commands ?? [:] where r + by >= 0 { commands[r + by] = v }
         for r in c.runs where r.count == 3 {
             for row in r[0]..<(r[0] + r[1]) where row + total - c.total >= 0 { times[row + total - c.total] = Date(timeIntervalSince1970: Double(r[2])) }
         }
@@ -71,11 +114,13 @@ public final class LineStamps {
     }
 
     /// The visible rows of the primary screen; the first is absolute row `offset` of `total`.
-    public func updatePrimary(rows: [String], offset: Int, total: Int, now: Date) {
+    /// `wraps`: whether each goes on in the next.
+    public func updatePrimary(rows: [String], wraps: [Bool] = [], offset: Int, total: Int, now: Date) {
         guard anchor(total: total) else { return }
         if total < lastTotal - rows.count {
             // History cleared (e.g. clear with scrollback).
             texts.removeAll(); times.removeAll()
+            joined.removeAll(); uncounted.removeAll(); commands.removeAll(); typed = nil
             oldBelow = 0
         } else if total == lastTotal, total > rows.count {
             // At the history limit the content moves up without the total growing.
@@ -102,16 +147,42 @@ public final class LineStamps {
         }
         // Rows beyond the end (screen shrank, cleared) are gone.
         if let maxKey = texts.keys.max(), maxKey >= total {
-            for k in total...maxKey { texts[k] = nil; times[k] = nil }
+            for k in total...maxKey { texts[k] = nil; times[k] = nil; joined.remove(k); commands[k] = nil }
+            uncounted.removeAll { $0 >= total }
         }
+        let isLive = offset + rows.count >= total
+        for (i, goesOn) in wraps.dropLast().enumerated() { join(offset + i + 1, goesOn, isLive: isLive) }
         trim()
+    }
+
+    private func join(_ row: Int, _ goesOn: Bool, isLive: Bool) {
+        if goesOn { joined.insert(row) } else { joined.remove(row) }
+        guard isLive else { return }
+        let i = place(row), isThere = i < uncounted.count && uncounted[i] == row
+        if goesOn, !isThere { uncounted.insert(row, at: i) } else if !goesOn, isThere { uncounted.remove(at: i) }
+    }
+
+    /// How many of the uncounted rows are above this one.
+    private func place(_ row: Int) -> Int {
+        var a = 0, b = uncounted.count
+        while a < b { let m = (a + b) / 2; if uncounted[m] < row { a = m + 1 } else { b = m } }
+        return a
     }
 
     public func primaryMarks(offset: Int, count: Int) -> [Mark] {
         (0..<count).map { i in
             let r = offset + i
             guard let t = times[r] else { return Mark(time: nil, number: nil) }
-            return Mark(time: t, number: r + 1 + lineBase)
+            if joined.contains(r) { return Mark(time: t, number: nil, goesOn: true) }
+            var m = Mark(time: t, number: r + 1 + lineBase - place(r))
+            if let c = commands[r], isStill(c.text, at: r) {
+                m.isCommand = true
+                // ⌃C is no failure.
+                m.failed = c.code.map { $0 != 0 && $0 != 130 } ?? false
+            } else if isRunning, let c = typed, c.row == r, isStill(c.text, at: r) {
+                m.isCommand = true
+            }
+            return m
         }
     }
 
@@ -169,7 +240,11 @@ public final class LineStamps {
         for (r, v) in texts where r - k >= 0 { t2[r - k] = v }
         for (r, v) in times where r - k >= 0 { d2[r - k] = v }
         texts = t2; times = d2
-        lineBase += k
+        lineBase += k - place(k)
+        uncounted = uncounted.dropFirst(place(k)).map { $0 - k }
+        joined = Set(joined.lazy.filter { $0 >= k }.map { $0 - k })
+        commands = commands.reduce(into: [:]) { if $1.key >= k { $0[$1.key - k] = $1.value } }
+        typed = typed.flatMap { $0.row >= k ? ($0.row - k, $0.text) : nil }
         oldBelow = max(0, oldBelow - k)
     }
 
@@ -179,5 +254,6 @@ public final class LineStamps {
         let cut = maxKey - 200_000
         texts = texts.filter { $0.key > cut }
         times = times.filter { $0.key > cut }
+        joined = joined.filter { $0 > cut }
     }
 }

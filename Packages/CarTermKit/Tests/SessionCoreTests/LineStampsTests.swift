@@ -113,6 +113,88 @@ import Testing
         #expect(b.primaryMarks(offset: 0, count: 3) == a.primaryMarks(offset: 2, count: 3))
     }
 
+    /// A line the terminal cut has one number; the rows it goes on in have none.
+    @Test func cutLinesCountOnce() throws {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["long li", "ne", "b", "$"], wraps: [true, false, false, false], offset: 0, total: 4, now: t0)
+        #expect(s.primaryMarks(offset: 0, count: 4).map(\.number) == [1, nil, 2, 3])
+        #expect(s.primaryMarks(offset: 0, count: 4).map(\.goesOn) == [false, true, false, false])
+        // Into the history, and over to the next run with fewer rows kept.
+        s.updatePrimary(rows: ["b", "$", "c", "$"], wraps: [false, false, false, false], offset: 2, total: 6, now: t1)
+        #expect(s.primaryMarks(offset: 0, count: 6).map(\.number) == [1, nil, 2, 3, 4, 5])
+        let b = LineStamps()
+        b.carry(try JSONDecoder().decode(LineStamps.Saved.self, from: JSONEncoder().encode(s.saved)))
+        for _ in 0..<21 { b.updatePrimary(rows: ["b", "$", "c", "$"], wraps: [false, false, false, false], offset: 0, total: 4, now: t2) }
+        #expect(b.primaryMarks(offset: 0, count: 4).map(\.number) == [2, 3, 4, 5])
+    }
+
+    @Test func cutLinesFoundLaterLeaveTheNumbers() {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["$", ""], wraps: [false, false], offset: 0, total: 2, now: t0)
+        s.updatePrimary(rows: ["y", "$"], wraps: [false, false], offset: 4, total: 6, now: t0)
+        #expect(s.primaryMarks(offset: 4, count: 2).map(\.number) == [5, 6])
+        s.updatePrimary(rows: ["long", "er"], wraps: [true, false], offset: 2, total: 6, now: t1)
+        #expect(s.primaryMarks(offset: 2, count: 4).map(\.number) == [3, nil, 5, 6])
+    }
+
+    @Test func cutLinesAtTheHistoryLimit() {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["aa", "a", "b", "c", "d"], wraps: [true, false, false, false, false], offset: 0, total: 5, now: t0)
+        s.updatePrimary(rows: ["a", "b", "c", "d", "e"], wraps: [false, false, false, false, false], offset: 1, total: 6, now: t0)
+        #expect(s.primaryMarks(offset: 1, count: 5).map(\.number) == [nil, 2, 3, 4, 5])
+        s.updatePrimary(rows: ["b", "c", "d", "e", "f"], wraps: [false, false, false, false, false], offset: 1, total: 6, now: t1)
+        #expect(s.primaryMarks(offset: 1, count: 5).map(\.number) == [2, 3, 4, 5, 6])
+    }
+
+    @Test func commandsAndHowTheyEnded() throws {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["% make", "", "", ""], offset: 0, total: 4, now: t0)
+        s.commandTyped("% make", row: 0)
+        #expect(!s.primaryMarks(offset: 0, count: 1)[0].isCommand)     // an empty line, for all we know
+        s.isRunning = true
+        #expect(s.primaryMarks(offset: 0, count: 1)[0].isCommand)
+        s.isRunning = false
+        s.commandEnded(code: 2)
+        s.updatePrimary(rows: ["% make", "error", "% ls", ""], offset: 0, total: 4, now: t0)
+        s.commandTyped("% ls", row: 2)
+        s.commandEnded(code: 0)
+        s.updatePrimary(rows: ["% make", "error", "% ls", "% sleep"], offset: 0, total: 4, now: t0)
+        s.commandTyped("% sleep", row: 3)
+        s.commandEnded(code: 130)
+        let m = s.primaryMarks(offset: 0, count: 4)
+        #expect(m.map(\.isCommand) == [true, false, true, true])
+        #expect(m.map(\.failed) == [true, false, false, false])
+        let b = LineStamps()
+        b.carry(try JSONDecoder().decode(LineStamps.Saved.self, from: JSONEncoder().encode(s.saved)))
+        b.updatePrimary(rows: ["% make", "error", "% ls", "% sleep"], offset: 0, total: 4, now: t1)
+        #expect(b.primaryMarks(offset: 0, count: 4) == m)
+        // The screen was cleared: the prompt there now is not that command.
+        s.updatePrimary(rows: ["%", "", "", ""], offset: 0, total: 4, now: t1)
+        #expect(!s.primaryMarks(offset: 0, count: 1)[0].isCommand)
+    }
+
+    /// Sent by the app: when Return went, the line showed only the prompt.
+    @Test func commandsSentAtOnce() {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["%", "", ""], offset: 0, total: 3, now: t0)
+        s.commandTyped("%", row: 0)
+        s.updatePrimary(rows: ["% false", "%", ""], offset: 0, total: 3, now: t0)
+        s.commandEnded(code: 1)
+        #expect(s.primaryMarks(offset: 0, count: 2).map(\.failed) == [true, false])
+        // Another command there after a change of width: not the one that failed.
+        s.updatePrimary(rows: ["% true", "%", ""], offset: 0, total: 3, now: t1)
+        #expect(!s.primaryMarks(offset: 0, count: 1)[0].isCommand)
+    }
+
+    /// What an older version saved has none of this.
+    @Test func savedByAnOlderVersion() throws {
+        let old = #"{"base":3,"total":2,"runs":[[0,2,1000]]}"#
+        let b = LineStamps()
+        b.carry(try JSONDecoder().decode(LineStamps.Saved.self, from: Data(old.utf8)))
+        b.updatePrimary(rows: ["a", "b"], offset: 0, total: 2, now: t1)
+        #expect(b.primaryMarks(offset: 0, count: 2).map(\.number) == [4, 5])
+    }
+
     /// After a crash nobody knows when what is shown was printed.
     @Test func unknownTimes() {
         let b = LineStamps()

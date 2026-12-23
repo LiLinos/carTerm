@@ -249,6 +249,9 @@ final class FlatRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         Palette.current.selection.setFill()
         contentRect.fill()
+        // Yellow: the current one, as everywhere.
+        Palette.current.accent.setFill()
+        NSRect(x: contentRect.minX, y: contentRect.minY, width: 2, height: contentRect.height).fill()
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
@@ -319,6 +322,8 @@ final class PanelHeader: SolidView {
     let buttons: NSStackView
     /// Higher stays longer; default 0.
     private var priority: [ObjectIdentifier: Int] = [:]
+    /// Always in the "⋯" menu, however wide the bar.
+    var folded: [NSButton] = [] { didSet { needsLayout = true } }
     /// Buttons their owner has hidden (e.g. upload on a local tab); never shown by overflow.
     private var unwanted = Set<ObjectIdentifier>()
     private let all: [NSButton]
@@ -392,13 +397,14 @@ final class PanelHeader: SolidView {
     /// Shows as many wanted buttons as fit beside the title, highest priority first; the
     /// rest go into the "⋯" menu, which takes the last slot only when something overflows.
     override func layout() {
-        let wanted = all.filter { !unwanted.contains(ObjectIdentifier($0)) }
+        let away = folded.contains { !unwanted.contains(ObjectIdentifier($0)) }
+        let wanted = all.filter { !unwanted.contains(ObjectIdentifier($0)) && !folded.contains($0) }
             .sorted { (priority[ObjectIdentifier($0)] ?? 0) > (priority[ObjectIdentifier($1)] ?? 0) }
         let avail = bounds.width - 10 - leadingInset - label.intrinsicContentSize.width - 8 - 6
         let step: CGFloat = 22 + buttons.spacing
         func fitting(_ room: CGFloat) -> Int { max(0, min(wanted.count, Int((room + buttons.spacing) / step))) }
         var n = fitting(avail)
-        let overflowing = n < wanted.count
+        let overflowing = away || n < wanted.count
         if overflowing { n = fitting(avail - step) }
         let show = Set(wanted.prefix(n).map(ObjectIdentifier.init))
         for b in all {

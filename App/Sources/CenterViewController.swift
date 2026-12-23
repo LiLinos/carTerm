@@ -310,6 +310,30 @@ final class CenterViewController: NSViewController {
 
     /// A new tab in `group` (default: the focused one), after its selected tab or, with
     /// `atEnd`, after its last.
+    /// A tab of this Mac in the status bar: where it is, and on which branch. The tab above
+    /// says the rest.
+    private func localLine(_ a: SessionViewController) -> String {
+        guard a.isRunning, let dir = a.localDirectory else { return L("本机  ·  \(a.stateText)") }
+        // Not where nobody sees it: looking into a protected folder may make macOS ask.
+        if !status.isCompact { findBranch(dir) }
+        return [SessionViewController.shortPath(dir), branch?.directory == dir ? branch?.name : nil].compactMap { $0 }.joined(separator: "  ·  ")
+    }
+    private var branch: (directory: String, name: String?, at: ContinuousClock.Instant)?
+    private var findingBranch = false
+    private func findBranch(_ dir: String) {
+        if findingBranch { return }
+        if let b = branch, b.directory == dir, ContinuousClock.now - b.at < .milliseconds(500) { return }
+        findingBranch = true
+        Task { [weak self] in
+            let name = await Task.detached { Git.branch(containing: dir) }.value
+            guard let self else { return }
+            let changed = self.branch?.directory != dir || self.branch?.name != name
+            self.findingBranch = false
+            self.branch = (dir, name, .now)
+            if changed { self.refresh() }
+        }
+    }
+
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
@@ -971,7 +995,7 @@ final class CenterViewController: NSViewController {
             // A tmux window's tab has no connection of its own: its host is described by the
             // tab that runs tmux.
             let summary = a.summary ?? a.tmuxWindow?.controller.gateway.summary
-            var left = a.isLocal ? L("本机  ·  \(a.stateText)")
+            var left = a.isLocal ? localLine(a)
                 : [a.displayName, summary ?? "", a.stateText].filter { !$0.isEmpty }.joined(separator: "  ·  ")
             if let t = a.tmuxLabel { left += "  ·  \(t)" }
             if let last = a.lastCommand {
