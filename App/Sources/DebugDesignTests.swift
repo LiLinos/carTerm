@@ -18,6 +18,7 @@ enum DebugDesignTests {
         "waiting": waiting,
         "closing": closing,
         "strip": strip,
+        "lines": lines,
     ]
 
     /// The settings as text files (§16.4): written, followed live however they are changed,
@@ -321,6 +322,53 @@ enum DebugDesignTests {
         c.setZoom(nil); await pause(0.4)
         log("three columns again: a bar \(status.superview === w.contentView), \(Int(status.frame.width)) of \(Int(w.frame.width)) pt, “\(center.statusTextForTests)”")
         await picture(w, "strip-columns")
+    }
+
+    /// Whole lines picked with the arrow keys (§13 按键盘选整行).
+    static func lines(_ c: MainWindowController) async {
+        QuickPick.board = NSPasteboard(name: .init("dev.carterm.selftest"))
+        let board = QuickPick.board, w = place(c, NSSize(width: 1300, height: 760)), center = c.centerForTests
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        guard let tab = center.active, let term = tab.surfaceForTests else { log("no terminal"); return }
+        c.setZoom(.terminal)
+        func key(_ code: UInt16, _ mods: NSEvent.ModifierFlags = [], _ text: String = "\u{F700}") -> Bool {
+            QuickPick.current?.keyForTests(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: w.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!) ?? false
+        }
+        func now() -> String { QuickPick.current?.linesForTests.map { "\($0.count): \($0.first?.prefix(40) ?? "")…\($0.last?.suffix(20) ?? "")" } ?? "-" }
+        term.typeText("clear; cat \(UserDefaults.standard.string(forKey: "selfTestSample") ?? "/etc/hosts")", pressReturn: true)
+        await pause(0.6)
+        tab.quickPick(nil)
+        _ = key(126)
+        log("↑: \(now())")
+        _ = key(126); _ = key(126, .shift); _ = key(126, .shift)
+        log("↑ ⇧↑ ⇧↑: \(now()), status “\(center.statusTextForTests)”")
+        await picture(w, "lines")
+        _ = key(36, [], "\r")
+        log("↩: \(board.string(forType: .string)?.components(separatedBy: "\n") ?? []), gone \(QuickPick.current == nil), “\(center.statusTextForTests)”")
+        // Into the history, a cut line on the way, and the end of it.
+        term.typeText("clear; printf '\\e[3J'; for i in {1..60}; do echo row $i; done; printf 'x%.0s' {1..400}; echo; seq 5", pressReturn: true)
+        await pause(0.8)
+        tab.quickPick(nil)
+        _ = key(126)
+        for _ in 0..<5 { _ = key(126, .shift) }
+        log("six up: \(now().prefix(60))")
+        let top = term.visibleRow(0)
+        var n = 0
+        let t0 = ContinuousClock.now
+        for _ in 0..<80 { _ = key(126, .shift); n += 1; await pause(0.016) }
+        await pause(0.2)
+        log("⇧↑ held \(n) times in \(Int((ContinuousClock.now - t0) / .milliseconds(1))) ms: \(now()); view from “\(top)” to “\(term.visibleRow(0))”")
+        await picture(w, "lines-history")
+        _ = key(8, .command, "c")
+        await pause(0.2)
+        let got = board.string(forType: .string)?.components(separatedBy: "\n") ?? []
+        log("⌘C: \(got.count) lines, the cut one whole \(got.contains(String(repeating: "x", count: 400))), rows in order \(got.filter { $0.hasPrefix("row") } == (1...60).map { "row \($0)" }.suffix(got.filter { $0.hasPrefix("row") }.count)); view back at “\(term.visibleRow(0))”")
+        // Nothing with a letter: lines at once.
+        term.typeText("clear; echo plain words", pressReturn: true); await pause(0.5)
+        tab.quickPick(nil)
+        log("nothing to letter: \(now()); esc \(key(53, [], "\u{1b}")), gone \(QuickPick.current == nil)")
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

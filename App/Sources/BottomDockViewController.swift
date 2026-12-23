@@ -356,7 +356,7 @@ final class LocalShellView: SolidView {
 
     @objc func quickPick(_ sender: Any?) {
         guard let surface else { return }
-        QuickPick.start(on: surface, palette: Palette.current) { p in
+        QuickPick.start(on: surface, cursor: surface.cursorRow, palette: Palette.current) { p in
             guard p.kind == .url, let u = URL(string: p.text) else { return false }
             return NSWorkspace.shared.open(u)
         }

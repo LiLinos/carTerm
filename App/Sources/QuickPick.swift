@@ -4,7 +4,8 @@ import TerminalEngine
 
 /// ⌘J (technical-design.md §13 快速选取): a letter on every URL, path, commit id and address
 /// on the terminal's screen. The letter copies it, ⇧ and the letter opens it. Nothing moves
-/// meanwhile: output waits.
+/// meanwhile: output waits. ↑ or ↓ turns to whole lines: the arrows move, with ⇧ they extend,
+/// ↩ copies (§13 按键盘选整行).
 @MainActor
 final class QuickPick: NSView {
     private(set) static weak var current: QuickPick?
@@ -14,7 +15,11 @@ final class QuickPick: NSView {
     private static let patience: TimeInterval = 30
 
     private let surface: TerminalSurface
-    private let screen: ScreenText
+    private var screen: ScreenText
+    private let cursor: Int?
+    private var lines: LineSelection? { didSet { needsDisplay = true } }
+    /// The view is on its way to the next row; how far it has gone.
+    private var scrolling = false, gone = 0
     private let palette: Palette
     /// Opens it (⇧); false when there is nothing to open, and it is copied.
     private let open: (ScreenPick) -> Bool
@@ -24,26 +29,28 @@ final class QuickPick: NSView {
     private var monitor: Any?
     private var observers: [NSObjectProtocol] = []
 
-    static func start(on surface: TerminalSurface, palette: Palette, open: @escaping (ScreenPick) -> Bool) {
+    /// `cursor`: the prompt's row on the screen, if it is in view.
+    static func start(on surface: TerminalSurface, cursor: Int?, palette: Palette, open: @escaping (ScreenPick) -> Bool) {
         if let c = current { c.end(); return }
         if let e = NSApp.currentEvent, e.type == .keyDown, e.timestamp == endedBy { return }
         guard let host = surface.view.superview, let screen = surface.holdScreen() else { NSSound.beep(); return }
         let found = ScreenPicks.find(rows: screen.rows, wraps: screen.wraps, columns: screen.columns)
-        guard !found.isEmpty else {
+        guard !found.isEmpty || screen.rows.contains(where: { !$0.isEmpty }) else {
             surface.resumeOutput()
-            say(L("屏幕上没有可以选取的路径、网址或提交号"), in: host.window, for: 3)
+            say(L("屏幕是空的，没有可以选取的"), in: host.window, for: 3)
             return
         }
-        let p = QuickPick(surface, screen, found, palette, open)
+        let p = QuickPick(surface, screen, cursor, found, palette, open)
         current = p
         host.addSubview(p, positioned: .above, relativeTo: surface.view)
         p.frame = surface.view.frame
         p.begin()
     }
 
-    private init(_ surface: TerminalSurface, _ screen: ScreenText, _ found: [ScreenPick], _ palette: Palette, _ open: @escaping (ScreenPick) -> Bool) {
+    private init(_ surface: TerminalSurface, _ screen: ScreenText, _ cursor: Int?, _ found: [ScreenPick], _ palette: Palette, _ open: @escaping (ScreenPick) -> Bool) {
         self.surface = surface
         self.screen = screen
+        self.cursor = cursor
         self.palette = palette
         self.open = open
         // From the prompt up: the last output is what one wants most, under the best keys.
@@ -58,7 +65,7 @@ final class QuickPick: NSView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private func begin() {
-        Self.say(L("快速选取：按字母拷贝，⇧ 加字母打开，esc 取消"), in: window)
+        if picks.isEmpty { selectLines() } else { Self.say(L("快速选取：按字母拷贝，⇧ 加字母打开，↑ 选整行，esc 取消"), in: window) }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { [weak self] e in
             let keep = MainActor.assumeIsolated { () -> Bool in
                 guard let self, e.window === self.window else { return true }
@@ -75,7 +82,16 @@ final class QuickPick: NSView {
         surface.view.postsFrameChangedNotifications = true
         ends(NSView.frameDidChangeNotification, surface.view)
         ends(NSWindow.didResignKeyNotification, window)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.patience) { [weak self] in MainActor.assumeIsolated { self?.end() } }
+        waitForKeys()
+    }
+
+    private var keys = 0
+    private func waitForKeys() {
+        keys += 1
+        let n = keys
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.patience) { [weak self] in
+            MainActor.assumeIsolated { if let self, self.keys == n { self.end() } }
+        }
     }
 
     private func end() {
@@ -84,6 +100,7 @@ final class QuickPick: NSView {
         monitor = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
+        if gone != 0 { surface.runBindingAction("scroll_page_lines:\(-gone)") }
         surface.resumeOutput()
         Self.current = nil
         Self.say(nil, in: window)
@@ -98,6 +115,12 @@ final class QuickPick: NSView {
 
     /// Whether the key was for the letters (else it goes on to where it was meant).
     private func key(_ e: NSEvent) -> Bool {
+        waitForKeys()
+        let up = e.keyCode == 126, down = e.keyCode == 125
+        if e.modifierFlags.isDisjoint(with: [.command, .control, .option]) || (e.keyCode == 8 && lines != nil && !e.modifierFlags.contains(.control)) {
+            if lines != nil { return lineKey(e) }
+            if up || down { selectLines(); return true }
+        }
         guard e.modifierFlags.isDisjoint(with: [.command, .control, .option]) else {
             Self.endedBy = e.timestamp
             end()
@@ -107,6 +130,73 @@ final class QuickPick: NSView {
         if e.keyCode == 51, !typed.isEmpty { typed.removeLast(); return true }
         guard let c = Self.letter(e), choose(c, opening: e.modifierFlags.contains(.shift)) else { end(); return true }
         return true
+    }
+
+    // MARK: Whole lines
+
+    private func selectLines() {
+        lines = LineSelection(rows: screen.rows, wraps: screen.wraps, columns: screen.columns, above: cursor)
+        sayLines()
+    }
+
+    private func sayLines() {
+        guard let n = lines?.lines.count else { return }
+        Self.say(L("已选 \(n) 行：↑↓ 移动，⇧↑↓ 扩选，↩ 拷贝，esc 取消"), in: window)
+    }
+
+    private func lineKey(_ e: NSEvent) -> Bool {
+        let c = e.modifierFlags.contains(.command) ? nil : Self.letter(e)
+        switch (e.keyCode, c) {
+        case (126, _), (_, "k"?): move(-1, extending: e.modifierFlags.contains(.shift))
+        case (125, _), (_, "j"?): move(1, extending: e.modifierFlags.contains(.shift))
+        case (36, _), (76, _), (8, nil): copyLines()
+        default: end()
+        }
+        return true
+    }
+
+    private func move(_ step: Int, extending: Bool) {
+        guard !scrolling else { return }
+        if lines?.move(step, extending: extending) == true { sayLines(); return }
+        // Beyond the edge: the view goes along. It has moved a moment later.
+        scrolling = true
+        surface.runBindingAction("scroll_page_lines:\(step)")
+        look(step, extending, tries: 5)
+    }
+
+    private func look(_ step: Int, _ extending: Bool, tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.monitor != nil else { return }
+                if let s = self.surface.heldScreen(), self.lines?.scrolled(step, rows: s.rows, wraps: s.wraps) == true {
+                    self.screen = s
+                    self.gone += step
+                    self.scrolling = false
+                    if self.lines?.move(step, extending: extending) == true { self.sayLines() }
+                } else if tries > 1 {
+                    self.look(step, extending, tries: tries - 1)
+                } else {
+                    self.scrolling = false
+                }
+            }
+        }
+    }
+
+    private func copyLines() {
+        guard let l = lines else { return }
+        let w = window, r = lineRect(l)
+        let moved = gone != 0
+        end()
+        Self.copy(l.lines.joined(separator: "\n"))
+        if !moved { Self.flash([r], on: surface, palette) }
+        Self.say(L("已拷贝 \(l.lines.count) 行"), in: w, for: 3)
+    }
+
+    /// The part of the selection in view.
+    private func lineRect(_ l: LineSelection) -> NSRect {
+        let a = max(0, l.rows.lowerBound - l.top), b = min(screen.rows.count - 1, l.rows.upperBound - l.top)
+        guard a <= b else { return .zero }
+        return NSRect(x: 0, y: screen.origin.y + CGFloat(a) * screen.cell.height, width: bounds.width, height: CGFloat(b - a + 1) * screen.cell.height)
     }
 
     /// A letter was typed; false when no label has it there.
@@ -151,6 +241,18 @@ final class QuickPick: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if let l = lines {
+            let r = lineRect(l), veil = NSBezierPath(rect: bounds)
+            veil.windingRule = .evenOdd
+            veil.appendRect(r)
+            palette.terminalBackground.withAlphaComponent(palette.isDark ? 0.62 : 0.7).setFill()
+            veil.fill()
+            palette.accent.withAlphaComponent(0.1).setFill()
+            r.fill(using: .sourceOver)
+            palette.accent.setFill()
+            NSRect(x: 0, y: r.minY, width: 2, height: r.height).fill()
+            return
+        }
         let live = picks.filter { $0.label.hasPrefix(typed) }
         // Everything else steps back; what can be picked keeps its colours.
         let veil = NSBezierPath(rect: bounds)
@@ -228,6 +330,7 @@ final class QuickPick: NSView {
 
     #if DEBUG
     var labelsForTests: [(label: String, text: String)] { picks.map { ($0.label, $0.pick.text) } }
+    var linesForTests: [String]? { lines?.lines }
     func keyForTests(_ e: NSEvent) -> Bool { key(e) }
     #endif
 }

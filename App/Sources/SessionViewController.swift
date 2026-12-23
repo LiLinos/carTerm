@@ -1027,7 +1027,9 @@ final class SessionViewController: NSViewController {
     @objc func quickPick(_ sender: Any?) {
         if let p = tmuxActive { p.quickPick(sender); return }
         guard let surface else { return }
-        QuickPick.start(on: surface, palette: ownPalette ?? Palette.current) { [weak self] p in
+        // Where the prompt is, when the view is at the end.
+        let atEnd = scroll.map { $0.offset + $0.length >= $0.total } ?? true
+        QuickPick.start(on: surface, cursor: atEnd ? surface.cursorRow : nil, palette: ownPalette ?? Palette.current) { [weak self] p in
             guard let self else { return false }
             switch p.kind {
             case .url: openURL(p.text)

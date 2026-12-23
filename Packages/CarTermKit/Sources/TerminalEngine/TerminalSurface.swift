@@ -400,6 +400,8 @@ public final class TerminalSurface {
         return s
     }
     public func resumeOutput() { surfaceView.hostIO.resume() }
+    /// The same while the output is held, after scrolling.
+    public func heldScreen() -> ScreenText? { surfaceView.screenText() }
 
     /// The output of the last command that printed something (technical-design.md §13).
     public func lastOutput() -> LastOutput.Found? {

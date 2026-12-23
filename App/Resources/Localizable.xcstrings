@@ -5919,18 +5919,18 @@
         }
       }
     },
-    "屏幕上没有可以选取的路径、网址或提交号" : {
+    "屏幕是空的，没有可以选取的" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No paths, URLs or commit IDs on the screen"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "屏幕上没有可以选取的路径、网址或提交号"
+            "value" : "屏幕是空的，没有可以选取的"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The screen is empty: nothing to pick"
           }
         }
       }
@@ -6187,6 +6187,22 @@
         }
       }
     },
+    "已拷贝 %lld 行" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝 %lld 行"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied %lld lines"
+          }
+        }
+      }
+    },
     "已拷贝上一条命令的输出（%lld 行）" : {
       "localizations" : {
         "en" : {
@@ -6427,6 +6443,22 @@
         }
       }
     },
+    "已选 %lld 行：↑↓ 移动，⇧↑↓ 扩选，↩ 拷贝，esc 取消" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 %lld 行：↑↓ 移动，⇧↑↓ 扩选，↩ 拷贝，esc 取消"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld lines: ↑↓ move, ⇧↑↓ extend, ↩ copy, esc cancel"
+          }
+        }
+      }
+    },
     "常见原因：服务器不允许公钥登录、AuthorizedKeysFile 设在别处、~/.ssh 的权限过宽、钥匙有口令而没有存进钥匙串，或者经跳板机而跳板机还要密码。" : {
       "localizations" : {
         "en" : {
@@ -6555,18 +6587,18 @@
         }
       }
     },
-    "快速选取：按字母拷贝，⇧ 加字母打开，esc 取消" : {
+    "快速选取：按字母拷贝，⇧ 加字母打开，↑ 选整行，esc 取消" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quick Select: type a letter to copy, ⇧ and a letter to open, esc to cancel"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "快速选取：按字母拷贝，⇧ 加字母打开，esc 取消"
+            "value" : "快速选取：按字母拷贝，⇧ 加字母打开，↑ 选整行，esc 取消"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick pick: a letter copies, ⇧ and the letter opens, ↑ whole lines, esc cancels"
           }
         }
       }
