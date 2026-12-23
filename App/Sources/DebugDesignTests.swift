@@ -20,6 +20,7 @@ enum DebugDesignTests {
         "strip": strip,
         "lines": lines,
         "menus": menus,
+        "look": look,
     ]
 
     /// The settings as text files (§16.4): written, followed live however they are changed,
@@ -407,6 +408,48 @@ enum DebugDesignTests {
         shell.delegate?.menuNeedsUpdate?(shell)
         log("on a server: away \(shell.items.filter { $0.isHidden && !$0.isSeparatorItem }.map(\.title))")
         if let a = center.active { center.closeTab(a.id) }
+    }
+
+    /// The same few pictures each time the interface's looks change, for comparing.
+    static func look(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1240, height: 720)), center = c.centerForTests
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        _ = center.active?.typeInTerminal("clear; cat \(UserDefaults.standard.string(forKey: "selfTestSample") ?? "/etc/hosts")")
+        let first = center.active?.id
+        center.openTab(nil)
+        if let first { center.select(first) }
+        showPanels(c)
+        center.showDock(.localShell)
+        await pause(1)
+        let before = Palette.currentTheme
+        for id in ["carterm-dark", "carterm-light"] {
+            let theme = TerminalTheme.builtIn.first { $0.id == id } ?? before
+            Palette.update(theme: theme)
+            var config = AppContext.shared.terminalConfig(AppContext.shared.settings.preferences)
+            config.theme = theme
+            TerminalEngine.shared.apply(config: config)
+            w.appearance = Palette.current.appearance
+            center.showDock(.localShell)
+            await pause(0.3)
+            await picture(w, "look-\(id)")
+            center.showDock(.history)
+            // Text in one of the filters, the way it is when typing.
+            let filter = views(FlatSearchField.self, in: w.contentView).last
+            filter?.stringValue = "deploy 部署 gpq" // l10n: ignore
+            if let filter { w.makeFirstResponder(filter) }
+            await pause(0.3)
+            await picture(w, "look-\(id)-history")
+            filter?.stringValue = ""
+            CommandPalette.shared.show(in: c)
+            CommandPalette.shared.typeForTests("w")
+            await pause(0.3)
+            if let x = w.childWindows?.first { await picture(x, "look-\(id)-palette") }
+            CommandPalette.shared.close()
+        }
+        Palette.update(theme: before)
+        TerminalEngine.shared.apply(config: AppContext.shared.terminalConfig(AppContext.shared.settings.preferences))
+        w.appearance = nil
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

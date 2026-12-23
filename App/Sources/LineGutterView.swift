@@ -17,9 +17,9 @@ final class LineGutterView: NSView {
         return f
     }()
 
-    /// Wide enough for "[00:00:00] 99999".
+    /// Wide enough for "00:00:00 99999".
     static var width: CGFloat {
-        ceil(("[00:00:00] 99999" as NSString).size(withAttributes: [.font: font]).width) + 14
+        ceil(("00:00:00  99999" as NSString).size(withAttributes: [.font: font]).width) + 14
     }
 
     override var isFlipped: Bool { true }
@@ -71,15 +71,15 @@ final class LineGutterView: NSView {
         p.terminalBackground.setFill()
         bounds.intersection(dirtyRect).fill()
         guard cellHeight > 0 else { return }
-        let numberColour = p.isDark ? NSColor(hex: "#3aa3c9") ?? p.accent : NSColor(hex: "#1e6e8c") ?? p.accent
-        let timeAttrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: p.secondaryText.withAlphaComponent(0.85)]
-        let numAttrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: numberColour]
+        // Both for looking up, not for reading along: dimmer than anything in the terminal.
+        let timeAttrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: p.secondaryText.withAlphaComponent(0.65)]
+        let numAttrs = timeAttrs
         let lineH = Self.font.ascender - Self.font.descender
         for (i, m) in marks.enumerated() {
             let y = top + CGFloat(i) * cellHeight + (cellHeight - lineH) / 2
             guard y < bounds.height, y + lineH > dirtyRect.minY, y < dirtyRect.maxY else { continue }
             if let t = m.time {
-                ("[" + Self.clock.string(from: t) + "]" as NSString).draw(at: NSPoint(x: 6, y: y), withAttributes: timeAttrs)
+                (Self.clock.string(from: t) as NSString).draw(at: NSPoint(x: 6, y: y), withAttributes: timeAttrs)
             }
             if let n = m.number {
                 let s = String(n) as NSString

@@ -503,7 +503,8 @@ private final class TabView: NSControl {
         badge.frame = NSRect(x: isSelected ? w - 36 : w - 19, y: mid - 5, width: 10, height: 10)
         var end = close.isHidden ? w - 8 : w - 26
         if badge.isShown { end = min(end, badge.frame.minX - 4) }
-        title.frame = NSRect(x: 22, y: 0, width: max(0, end - 22), height: h)
+        let start: CGFloat = dot.isHidden ? 12 : 22
+        title.frame = NSRect(x: start, y: 0, width: max(0, end - start), height: h)
     }
 
     func configure(_ item: TabBarView.Item, selected: Bool) {
@@ -513,11 +514,10 @@ private final class TabView: NSControl {
         title.text = item.title
         toolTip = [item.title, item.subtitle, item.status?.line ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
         let p = Palette.current
-        dot.layer?.backgroundColor = switch item.connected {
-        case true?: NSColor.systemGreen.cgColor
-        case false?: NSColor.systemOrange.cgColor
-        case nil: p.secondaryText.cgColor
-        }
+        // Connected, or on this Mac: as it should be, no mark.
+        dot.isHidden = item.connected != false
+        dot.layer?.backgroundColor = p.warn.cgColor
+        needsLayout = true
         refresh()
     }
 
@@ -607,7 +607,7 @@ private final class TabOverflowMark: NSControl {
         let p = Palette.current
         text = leading ? "‹ \(hidden.count)" : "\(hidden.count) ›"
         let states = hidden.compactMap { $0.status?.state }
-        tint = states.contains(.blocked) ? .systemOrange : states.contains(.error) ? .systemRed
+        tint = states.contains(.blocked) ? p.warn : states.contains(.error) ? p.bad
             : hidden.contains { $0.attention } ? p.accent2 : p.secondaryText
         toolTip = hidden.map(\.title).joined(separator: "\n")
         needsDisplay = true
@@ -719,11 +719,11 @@ extension ProgramReport {
     }
 
     /// What it wants the user to see.
-    var color: NSColor? {
+    @MainActor var color: NSColor? {
         switch state {
-        case .blocked?: .systemOrange
-        case .error?: .systemRed
-        case .done?: .systemGreen
+        case .blocked?: Palette.current.warn
+        case .error?: Palette.current.bad
+        case .done?: Palette.current.good
         default: nil
         }
     }
@@ -801,7 +801,7 @@ private final class TabBadge: NSView {
         case .paused(let v)?:
             fraction = CGFloat(v ?? 0) / 100; color = p.secondaryText
         case .error(let v)?:
-            fraction = CGFloat(v ?? 100) / 100; color = .systemRed
+            fraction = CGFloat(v ?? 100) / 100; color = p.bad
         case .indeterminate?:
             fraction = 0.25
             let spin = CABasicAnimation(keyPath: "transform.rotation.z")

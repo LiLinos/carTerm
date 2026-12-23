@@ -1939,7 +1939,7 @@ final class ReconnectBar: SolidView {
         super.init(frame: frame)
         color = { $0.chrome }
         let icon = NSImageView(image: NSImage(systemSymbolName: "bolt.horizontal.circle", accessibilityDescription: nil) ?? NSImage())
-        icon.contentTintColor = .systemOrange
+        icon.contentTintColor = Palette.current.warn
         label.font = Fonts.ui
         reconnectButton.target = self
         reconnectButton.action = #selector(reconnect)

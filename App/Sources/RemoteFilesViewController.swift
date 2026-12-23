@@ -89,7 +89,7 @@ final class RemoteFilesViewController: NSViewController {
     private(set) var sort = FileSort.load()
     private var sortButton: NSButton!
     /// Filters the loaded tree by name (§13 面板查找); empty = everything.
-    private let filterField = NSSearchField()
+    private let filterField = FlatSearchField()
     private var filterMatcher: ((String) -> Bool)?
     /// Folders the user had expanded while a filter is on. A folder the filter hides drops
     /// out of the outline (and its expansion), so this is what restores it afterwards; the
@@ -239,7 +239,6 @@ final class RemoteFilesViewController: NSViewController {
         filterField.placeholderString = L("过滤（⌘F，支持 * ?）")
         filterField.controlSize = .small
         filterField.font = Fonts.ui
-        filterField.sendsSearchStringImmediately = true
         filterField.delegate = self
 
         // No header row: size and date are dimmed and right-aligned; permissions in tooltips.
@@ -254,7 +253,7 @@ final class RemoteFilesViewController: NSViewController {
         outline.headerView = nil
         outline.style = .plain
         outline.backgroundColor = .clear
-        outline.rowHeight = 21
+        outline.rowHeight = 22
         outline.intercellSpacing = NSSize(width: 4, height: 0)
         outline.indentationPerLevel = 12
         outline.allowsMultipleSelection = true
@@ -1198,7 +1197,7 @@ final class RemoteFilesViewController: NSViewController {
             }
         }
         crumbPaths = shownPaths
-        let colour = crumbWarning ? NSColor.systemOrange : Palette.current.text
+        let colour = crumbWarning ? Palette.current.warn : Palette.current.text
         crumbs.pathItems = shownTitles.map { t in
             let item = NSPathControlItem()
             item.attributedTitle = NSAttributedString(string: t, attributes: [.font: font, .foregroundColor: colour])
@@ -1402,7 +1401,7 @@ final class RemoteFilesViewController: NSViewController {
     var hiddenButtonForTests: NSButton { hiddenButton }
     var followForTests: Bool { followTerminal }
     func setFilterForTests(_ q: String) { filterField.stringValue = q; applyFilter() }
-    var filterFieldForTests: NSSearchField { filterField }
+    var filterFieldForTests: NSTextField { filterField }
     var statusForTests: String { status.isHidden ? "" : status.stringValue }
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
@@ -2815,14 +2814,14 @@ final class PermissionsEditor: NSView, NSTextFieldDelegate {
 
 // MARK: - Filter field
 
-extension RemoteFilesViewController: NSSearchFieldDelegate {
+extension RemoteFilesViewController: NSTextFieldDelegate {
     func outlineViewItemDidCollapse(_ notification: Notification) {
         guard !applyingFilter, let n = notification.userInfo?["NSObject"] as? RemoteNode else { return }
         filterExpanded.removeAll { $0 === n }
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard (obj.object as? NSSearchField) === filterField else { return }
+        guard (obj.object as? NSTextField) === filterField else { return }
         applyFilter()
     }
 

@@ -4,12 +4,12 @@ import SessionCore
 /// Dock page: the active host's shell history (read over SFTP). Double-click inserts a
 /// command into the terminal; Return runs it.
 @MainActor
-final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     var onLoad: (() async -> Result<[String], Error>)?
     /// (command, run)
     var onUse: ((String, Bool) -> Void)?
 
-    private let filter = NSSearchField()
+    private let filter = FlatSearchField()
     private let table = KeyTableView()
     private let note = NSTextField(labelWithString: "")
     private var all: [String] = []
@@ -30,7 +30,7 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
         table.headerView = nil
         table.style = .plain
         table.backgroundColor = .clear
-        table.rowHeight = 20
+        table.rowHeight = 22
         table.intercellSpacing = .zero
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.tableColumns[0].resizingMask = .autoresizingMask

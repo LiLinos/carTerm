@@ -106,7 +106,7 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
         }
         table.dataSource = self
         table.delegate = self
-        table.rowHeight = 20
+        table.rowHeight = 22
         table.style = .plain
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         let top = NSScrollView()
@@ -177,8 +177,8 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
         default:
             if e.running { f.stringValue = L("执行中 · \(BackgroundCommands.duration(e.seconds))") }
             else if e.cancelled { f.stringValue = L("已取消 · \(BackgroundCommands.duration(e.seconds))"); f.textColor = .secondaryLabelColor }
-            else if e.timedOut { f.stringValue = L("超时"); f.textColor = .systemRed }
-            else if e.failed { f.stringValue = L("退出 \(e.status ?? -1) · \(BackgroundCommands.duration(e.seconds))"); f.textColor = .systemRed }
+            else if e.timedOut { f.stringValue = L("超时"); f.textColor = Palette.current.bad }
+            else if e.failed { f.stringValue = L("退出 \(e.status ?? -1) · \(BackgroundCommands.duration(e.seconds))"); f.textColor = Palette.current.bad }
             else { f.stringValue = L("完成 · \(BackgroundCommands.duration(e.seconds))"); f.textColor = .secondaryLabelColor }
         }
         return f

@@ -6,7 +6,7 @@ import SSHControl
 /// carTerm (§5.10). Double-click or Return opens a tab; typing filters; Return on text with
 /// `@` (user@host:port, an ssh command line) connects without saving.
 @MainActor
-final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate {
+final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     var onConnect: ((SSHTarget) -> Void)?
     var onOpenLocal: (() -> Void)?
     /// Row id of the pinned "本机" entry.
@@ -16,7 +16,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     /// button means when no host is selected in the list.
     var currentHost: (() -> String?)?
 
-    private let filter = NSSearchField()
+    private let filter = FlatSearchField()
     private let table = KeyTableView()
     private var allHosts: [String] = []
     private var shown: [String] = []
@@ -44,7 +44,6 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         filter.controlSize = .small
         filter.font = Fonts.ui
         filter.delegate = self
-        filter.sendsSearchStringImmediately = true
 
         table.addTableColumn(NSTableColumn(identifier: .init("host")))
         table.headerView = nil
@@ -314,7 +313,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     func setFilterForTests(_ q: String) { filter.stringValue = q; applyFilter() }
     var shownForTests: [String] { shown }
     var tableForTests: NSTableView { table }
-    var filterForTests: NSSearchField { filter }
+    var filterForTests: NSTextField { filter }
     /// The row menu as it would show for the selected row: title and visibility of each item.
     func rowMenuForTests() -> [(title: String, hidden: Bool, enabled: Bool)] {
         guard let m = table.menu else { return [] }

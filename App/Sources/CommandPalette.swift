@@ -270,10 +270,8 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         #endif
         p.isReleasedWhenClosed = false
         p.delegate = self
-        let bg = NSVisualEffectView()
-        bg.material = .popover
-        bg.blendingMode = .behindWindow
-        bg.state = .active
+        let bg = SolidView()
+        bg.color = { $0.chrome }
         p.contentView = bg
 
         field.placeholderString = L("命令、标签、主机、目录，或 user@host…（支持拼音）")
@@ -367,6 +365,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { FlatRowView() }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = (tableView.makeView(withIdentifier: PaletteCell.id, owner: nil) as? PaletteCell) ?? PaletteCell()
         cell.show(shown[row])
