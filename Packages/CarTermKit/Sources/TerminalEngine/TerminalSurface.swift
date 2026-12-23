@@ -317,12 +317,13 @@ public final class TerminalSurface {
 
     #if DEBUG
     /// The visible screen as text (debug self-tests).
+    public var selectedTextForTests: String? { surfaceView.selectedText }
     public var visibleTextForTests: String? { surfaceView.visibleText() }
     /// The middle of a cell, in the terminal view's coordinates (the inverse of SurfaceView.cell(at:)).
     public func pointForTests(row: Int, column: Int) -> NSPoint {
         let m = surfaceView.rowMetrics
         let scale = surfaceView.window?.backingScaleFactor ?? 2
-        let cw = surfaceView.cellWidthPixelsForTests / scale
+        let cw = surfaceView.cellWidthPixels / scale
         return NSPoint(x: 2 + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - 2 - (CGFloat(row) + 0.5) * m.cellHeight)
     }
     public var gridForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
@@ -427,9 +428,15 @@ public final class TerminalSurface {
     public var position: (top: Int, total: Int)? { surfaceView.position }
     /// Whether each of these, all the visible rows, goes on in the next.
     public func visibleWraps(_ rows: [String]) -> [Bool] { surfaceView.viewportWraps(rows) }
-    /// Return at the prompt of a shell that marks its commands: the line, and the row of the
-    /// live screen it starts in.
-    public var onCommandTyped: ((String, Int) -> Void)? {
+    /// Text of a row counted from the beginning of the history.
+    public func row(_ y: Int) -> String { surfaceView.screenRow(y) ?? "" }
+    /// Selects the whole output that visible row `y` is in; false when no command printed it.
+    public func selectOutput(at y: Int) -> Bool { surfaceView.selectOutput(at: y) }
+    /// The width of a cell in points, at the font size of the moment.
+    public var cellWidth: CGFloat { surfaceView.cellWidthPixels / (surfaceView.window?.backingScaleFactor ?? 2) }
+    /// Return at the prompt of a shell that marks its commands: the line, the row of the live
+    /// screen it starts in, and what is known of the prompt.
+    public var onCommandTyped: ((String, Int, CommandMarks) -> Void)? {
         get { surfaceView.onCommandTyped }
         set { surfaceView.onCommandTyped = newValue }
     }

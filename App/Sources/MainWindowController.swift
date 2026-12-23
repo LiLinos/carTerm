@@ -1185,6 +1185,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func toggleBottomDock(_ sender: Any?) { center.toggleDock() }
     @objc func previousCommand(_ sender: Any?) { center.active?.runBinding("jump_to_prompt:-1") }
     @objc func nextCommand(_ sender: Any?) { center.active?.runBinding("jump_to_prompt:1") }
+    @objc func previousFailure(_ sender: Any?) { center.active?.previousFailure(sender) }
 
     @objc func serverIntegration(_ sender: Any?) {
         guard let window, let t = center.active?.target else { NSSound.beep(); return }
@@ -1239,7 +1240,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         switch item.action {
         case #selector(quickPick(_:)), #selector(copyLastOutput(_:)): return center.active != nil
         case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
-             #selector(previousCommand(_:)), #selector(nextCommand(_:)):
+             #selector(previousCommand(_:)), #selector(nextCommand(_:)), #selector(previousFailure(_:)):
             return center.active != nil
         case #selector(keyLogin(_:)): return center.active?.target.map { !$0.isContainer } ?? false
         case #selector(uploadThroughTerminal(_:)), #selector(downloadThroughTerminal(_:)):

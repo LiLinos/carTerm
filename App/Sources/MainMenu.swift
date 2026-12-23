@@ -63,6 +63,8 @@ enum MainMenu {
                       keyEquivalent: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))).keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(withTitle: L("下一条命令"), action: #selector(MainWindowController.nextCommand(_:)),
                       keyEquivalent: String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))).keyEquivalentModifierMask = [.command, .shift]
+        shell.addItem(withTitle: L("上一条失败的命令"), action: #selector(MainWindowController.previousFailure(_:)),
+                      keyEquivalent: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))).keyEquivalentModifierMask = [.command, .shift, .option]
         shell.addItem(.separator())
         // Splits (§13 标签页分屏). In a terminal libghostty's own bindings (same keys) act first.
         shell.addItem(withTitle: L("向右分屏（新区域）"), action: #selector(MainWindowController.splitRight(_:)), keyEquivalent: "d")

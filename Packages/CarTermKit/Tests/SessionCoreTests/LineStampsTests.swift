@@ -181,9 +181,72 @@ import Testing
         s.updatePrimary(rows: ["% false", "%", ""], offset: 0, total: 3, now: t0)
         s.commandEnded(code: 1)
         #expect(s.primaryMarks(offset: 0, count: 2).map(\.failed) == [true, false])
+        // `clear`: the prompt there now is the next one.
+        let c = LineStamps()
+        c.updatePrimary(rows: ["%", ""], offset: 0, total: 2, now: t0)
+        c.commandTyped("%", row: 0)
+        c.typedStands(["%"], now: t0)
+        c.commandEnded(code: 0)
+        #expect(!c.primaryMarks(offset: 0, count: 1)[0].isCommand)
         // Another command there after a change of width: not the one that failed.
         s.updatePrimary(rows: ["% true", "%", ""], offset: 0, total: 3, now: t1)
         #expect(!s.primaryMarks(offset: 0, count: 1)[0].isCommand)
+    }
+
+    /// powerlevel10k's transient prompt: two rows while one types, one row afterwards.
+    @Test func promptsThatShrink() throws {
+        let s = LineStamps()
+        func read(_ rows: [String], _ offset: Int = 0, _ total: Int = 8) { s.updatePrimary(rows: rows, columns: 40, offset: offset, total: total, now: t0) }
+        read(["╭─ ~ ─ 10:00 ─╮", "╰─ make -j8  ─╯", "", "", "", "", "", ""])
+        s.commandTyped("╰─ make -j8", row: 1, promptRows: 2, prompt: "╰─   ─╯")
+        #expect(s.typedRows == 0..<2)
+        s.typedStands(["❯ make -j8", "cc a.c"], now: t0)
+        #expect(s.typedRows == nil)
+        s.commandEnded(code: 2)
+        read(["❯ make -j8", "cc a.c", "error", "╭─ ~ ─ 10:01 ─╮", "╰─           ─╯", "", "", ""])
+        #expect(s.primaryMarks(offset: 0, count: 5).map(\.failed) == [true, false, false, false, false])
+        #expect(s.command(above: 0) == nil)
+        #expect(s.command(above: 2) == .init(row: 0, command: "make -j8", number: 1, time: t0, code: 2, failed: true))
+        #expect(s.command(above: 3) != nil)
+        #expect(s.failure(above: 8) == 0 && s.failure(above: 0) == nil)
+        // Sent at once with its Return, and the output rushed by.
+        s.commandTyped("╰─", row: 4, promptRows: 2, prompt: "╰─")
+        read(["x", "y", "z", "", "", "", "", ""], 90, 98)
+        s.typedStands(["❯ ls -l | head", "total 0"], now: t0)
+        s.isRunning = true
+        #expect(s.command(above: 90)?.command == "ls -l | head")
+        s.isRunning = false
+        s.commandEnded(code: 0)
+        #expect(s.command(above: 90)?.row == 3)
+        // The rows were wiped: nobody knows.
+        read(["", "", "", "", "", "", "", ""])
+        #expect(s.command(above: 6) == nil)
+        // What 0.9.3 left behind does not say how long the prompt is.
+        let b = LineStamps()
+        b.carry(try JSONDecoder().decode(LineStamps.Saved.self, from: Data(#"{"base":0,"total":2,"runs":[[0,2,1700000000]],"commands":{"0":{"text":"% a","code":1}}}"#.utf8)))
+        b.updatePrimary(rows: ["% a", "b"], offset: 0, total: 2, now: t0)
+        #expect(b.command(above: 1)?.command == "a")
+    }
+
+    /// Lines that rushed by between two reads do not take the time they are first looked at.
+    @Test func linesSeenLater() {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["% ls", "", ""], offset: 0, total: 3, now: t0)
+        s.updatePrimary(rows: ["y", "z", "%"], offset: 20, total: 23, now: t1)
+        s.updatePrimary(rows: ["w", "", "x"], offset: 17, total: 23, now: t2)
+        #expect(s.primaryMarks(offset: 17, count: 6).map(\.time) == [t1, t1, t1, t1, t1, t1])
+        s.updatePrimary(rows: ["y", "z", "% date"], offset: 20, total: 23, now: t2)
+        #expect(s.primaryMarks(offset: 20, count: 3).map(\.time) == [t1, t1, t2])
+    }
+
+    @Test func promptAndCommand() {
+        #expect(LineStamps.prompt(of: "❯ echo one; echo two", typed: "╰─ echo one; echo two") == 2)
+        #expect(LineStamps.prompt(of: "❯ echo one", typed: "~/a b ❯ echo on") == 2)
+        #expect(LineStamps.prompt(of: "10:01 ❯ git log", typed: "╰─❯ git log") == 8)
+        #expect(LineStamps.prompt(of: "total 12", typed: "╰─ ls") == nil)
+        #expect(LineStamps.prompt(of: "❯ ls", typed: "╰─") == 2)
+        let long = String(repeating: "word ", count: 12)
+        #expect(LineStamps.prompt(of: "❯ " + long.prefix(38), typed: "╰─ " + long) == 2)
     }
 
     /// Another width moves the rows; times, numbers and results stay with their lines.

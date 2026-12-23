@@ -21,22 +21,131 @@ public final class LineStamps {
 
     /// Where commands were typed, by absolute row: the row as it stood then, and how it ended.
     /// The text tells whether it is still that row (cleared, reflowed, lost count of).
-    struct Command: Codable, Equatable { var text: String; var code: Int? }
+    /// `prompt`: how many characters of the text are the prompt's (nil: not known).
+    struct Command: Codable, Equatable { var text: String; var code: Int?; var prompt: Int? }
     private var commands: [Int: Command] = [:]
-    private var typed: (row: Int, text: String)?
+    private struct Typed {
+        var row: Int, text: String
+        /// The prompt it was typed at: its rows, and what its last one says.
+        var rows = 1, prompt = ""
+        var skip: Int?
+        /// Looked for again after Return.
+        var settled = false
+    }
+    private var typed: Typed?
     /// The command typed last is still running.
     public var isRunning = false
 
     /// Return was pressed at the shell's prompt, on this row.
-    public func commandTyped(_ text: String, row: Int) { typed = (row, text) }
+    public func commandTyped(_ text: String, row: Int, promptRows: Int = 1, prompt: String = "") {
+        typed = Typed(row: row, text: text, rows: min(max(1, promptRows), 20, row + 1), prompt: prompt)
+    }
+
+    /// The rows the command typed last may stand on: to be read once after Return and given to
+    /// `typedStands`. Many a prompt is drawn again then, shorter (powerlevel10k's transient
+    /// prompt, starship's): `╰─ make` becomes `❯ make`, a row further up.
+    public var typedRows: Range<Int>? { typed.flatMap { $0.settled ? nil : ($0.row - $0.rows + 1)..<($0.row + 1) } }
+
+    public func typedStands(_ rows: [String], now: Date) {
+        guard var t = typed, !t.settled, rows.count == t.rows else { return }
+        t.settled = true
+        let first = t.row - t.rows + 1
+        // They may never have been read since (a long output rushed by): no new lines later.
+        for (i, line) in rows.enumerated() where texts[first + i] != line {
+            texts[first + i] = line
+            times[first + i] = line.isEmpty ? nil : times[first + i] ?? now
+        }
+        // Text sent at once with its Return was not on the screen yet: only the prompt was.
+        if let line = rows.last, line == t.text, Self.isBare(line) {
+            // `clear`, sent at once: the prompt that stands there is the next one.
+            t.text = ""
+        } else if let line = rows.last, line.hasPrefix(t.text) {
+            t.text = line
+            t.skip = !t.prompt.isEmpty && line.hasPrefix(t.prompt) ? t.prompt.count : nil
+        } else {
+            for (i, line) in rows.enumerated() where !line.isEmpty {
+                guard let skip = Self.prompt(of: line, typed: t.text) else { continue }
+                (t.row, t.text, t.skip) = (first + i, line, skip)
+                break
+            }
+        }
+        typed = t
+    }
+
+    /// How many characters of `line` stand before the command that was typed as the end of
+    /// `typed`, after another prompt; nil: it is not there.
+    static func prompt(of line: String, typed: String) -> Int? {
+        // Where words begin.
+        func words(_ s: String) -> [String.Index] {
+            s.indices.filter { !s[$0].isWhitespace && ($0 == s.startIndex || s[s.index(before: $0)].isWhitespace) }
+        }
+        let at = words(line)
+        // Not on the screen yet at Return: any line that has something after its prompt.
+        if isBare(typed) { return bare(line) }
+        for w in words(typed) {
+            // The line may be cut at the terminal's edge.
+            for p in at where line[p...].hasPrefix(typed[w...]) || line[p...].count > 20 && typed[w...].hasPrefix(line[p...]) {
+                return line.distance(from: line.startIndex, to: p) + bare(String(line[p...]))
+            }
+        }
+        return nil
+    }
+    /// Only a prompt, as far as its last sign tells.
+    private static func isBare(_ line: String) -> Bool {
+        line.last.map { "$#%>".contains($0) || !$0.isASCII && !$0.isLetter && !$0.isNumber } ?? false
+    }
+    /// The signs a prompt ends with, at the beginning of the line.
+    private static func bare(_ line: String) -> Int {
+        var n = 0
+        for w in line.split(separator: " ", omittingEmptySubsequences: false) {
+            guard w.allSatisfy({ "$#%>".contains($0) || !$0.isASCII && !$0.isLetter && !$0.isNumber }), n + w.count < line.count else { break }
+            n += w.count + 1
+        }
+        return min(n, line.count)
+    }
+
     public func commandEnded(code: Int?) {
-        if let t = typed {
-            // Text sent at once with its Return was not on the screen yet: only the prompt was.
+        if let t = typed, !t.text.isEmpty {
             let now = texts[t.row] ?? ""
-            commands[t.row] = Command(text: now.hasPrefix(t.text) ? now : t.text, code: code)
+            commands[t.row] = Command(text: now.hasPrefix(t.text) ? now : t.text, code: code, prompt: t.skip)
         }
         typed = nil
         if commands.count > 5000 { for r in commands.keys.sorted().prefix(1000) { commands[r] = nil } }
+    }
+
+    // MARK: Which command (technical-design.md §4.9)
+
+    public struct Line: Equatable, Sendable {
+        public var row: Int
+        /// Without the prompt, as far as that is known.
+        public var command: String
+        public var number: Int?
+        public var time: Date?
+        public var code: Int?
+        public var failed: Bool
+    }
+
+    /// ⌃C is no failure.
+    private static func failed(_ code: Int?) -> Bool { code.map { $0 != 0 && $0 != 130 } ?? false }
+
+    /// The command that printed row `row`: the nearest one above. nil when a command stands on
+    /// the row itself or just below (its prompt may be of a few rows), or it can no longer be told.
+    public func command(above row: Int) -> Line? {
+        var at = commands.keys.lazy.filter { $0 <= row }.max() ?? -1, c = commands[at]
+        if isRunning, let t = typed, t.row <= row, t.row > at { (at, c) = (t.row, Command(text: t.text, prompt: t.skip)) }
+        guard let c, at < row, isStill(c.text, at: at), !(1...2).contains(where: { commands[row + $0] != nil }) else { return nil }
+        let command = c.text.dropFirst(c.prompt ?? Self.bare(c.text)).drop(while: \.isWhitespace)
+        return Line(row: at, command: String(command), number: number(at), time: times[at], code: c.code, failed: Self.failed(c.code))
+    }
+
+    /// The nearest command above row `row` that failed.
+    public func failure(above row: Int) -> Int? {
+        commands.lazy.filter { $0.key < row && Self.failed($0.value.code) && self.isStill($0.value.text, at: $0.key) }.map(\.key).max()
+    }
+
+    private func number(_ row: Int) -> Int? {
+        let n = row + 1 + lineBase - place(row)
+        return n > 0 ? n : nil
     }
 
     private func isStill(_ text: String, at row: Int) -> Bool {
@@ -134,9 +243,16 @@ public final class LineStamps {
             let k = Self.shift(old: old, new: rows)
             if k > 0 { shiftPrimary(by: k) }
         }
+        let before = lastTotal
         lastTotal = total
         for (i, text) in rows.enumerated() {
             let r = offset + i
+            // It rushed by and is seen for the first time, scrolling back (or was blank when it
+            // was): printed no later than the next line whose time is known.
+            var now = now
+            if offset + rows.count < total, r < before, (texts[r] ?? "").isEmpty, !text.isEmpty {
+                now = (r + 1..<before).lazy.compactMap { self.times[$0] }.first ?? now
+            }
             let isUnread = !unread.isEmpty && unread.remove(r) != nil
             guard texts[r] != text else { continue }
             let isOld = isUnread || texts[r] == nil && r < oldBelow
@@ -203,7 +319,7 @@ public final class LineStamps {
         let by = votes.max { ($0.value, -abs($0.key)) < ($1.value, -abs($1.key)) }?.key ?? 0
 
         var texts2: [Int: String] = [:], times2: [Int: Date] = [:], commands2: [Int: Command] = [:]
-        var joined2: Set<Int> = [], uncounted2: [Int] = [], typed2: (row: Int, text: String)?
+        var joined2: Set<Int> = [], uncounted2: [Int] = [], typed2: Typed?
         var dropped = 0
         for (i, l) in starts.enumerated() {
             let end = i + 1 < starts.count ? starts[i + 1].new : first + cut.count
@@ -219,7 +335,7 @@ public final class LineStamps {
             let row = l.new + by
             if row >= 0, row < total {
                 if let c = commands[l.old] { commands2[row] = c }
-                if let t = typed, t.row >= l.old, t.row < l.old + l.count { typed2 = (row, t.text) }
+                if let t = typed, t.row >= l.old, t.row < l.old + l.count { typed2 = t; typed2?.row = row }
             }
         }
         texts = texts2; times = times2; commands = commands2; typed = typed2
@@ -263,12 +379,10 @@ public final class LineStamps {
             let r = offset + i
             guard let t = times[r] else { return Mark(time: nil, number: nil) }
             if joined.contains(r) { return Mark(time: t, number: nil, goesOn: true) }
-            let number = r + 1 + lineBase - place(r)
-            var m = Mark(time: t, number: number > 0 ? number : nil)
+            var m = Mark(time: t, number: number(r))
             if let c = commands[r], isStill(c.text, at: r) {
                 m.isCommand = true
-                // ⌃C is no failure.
-                m.failed = c.code.map { $0 != 0 && $0 != 130 } ?? false
+                m.failed = Self.failed(c.code)
             } else if isRunning, let c = typed, c.row == r, isStill(c.text, at: r) {
                 m.isCommand = true
             }
@@ -335,7 +449,8 @@ public final class LineStamps {
         joined = Set(joined.lazy.filter { $0 >= k }.map { $0 - k })
         unread = Set(unread.lazy.filter { $0 >= k }.map { $0 - k })
         commands = commands.reduce(into: [:]) { if $1.key >= k { $0[$1.key - k] = $1.value } }
-        typed = typed.flatMap { $0.row >= k ? ($0.row - k, $0.text) : nil }
+        typed?.row -= k
+        if let t = typed, t.row - t.rows + 1 < 0 { typed = nil }
         oldBelow = max(0, oldBelow - k)
     }
 

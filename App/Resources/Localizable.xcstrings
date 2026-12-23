@@ -1351,6 +1351,22 @@
         }
       }
     },
+    "上一条失败的命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous Failed Command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一条失败的命令"
+          }
+        }
+      }
+    },
     "上传" : {
       "localizations" : {
         "en" : {
@@ -1539,6 +1555,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上级目录：%@（双击进入；把文件拖到这里即移到上级目录）"
+          }
+        }
+      }
+    },
+    "上面没有失败的命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No failed command further up"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上面没有失败的命令"
           }
         }
       }
@@ -4933,6 +4965,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回到刚才的标签页"
+          }
+        }
+      }
+    },
+    "回到这条命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to this command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到这条命令"
           }
         }
       }
@@ -13563,6 +13611,22 @@
         }
       }
     },
+    "这条命令没有输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This command printed nothing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这条命令没有输出"
+          }
+        }
+      }
+    },
     "这次不上传" : {
       "localizations" : {
         "en" : {
@@ -13991,6 +14055,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选中文字即复制到剪贴板"
+          }
+        }
+      }
+    },
+    "选中这条命令的输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select this command’s output"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选中这条命令的输出"
           }
         }
       }

@@ -189,6 +189,8 @@ final class SessionViewController: NSViewController {
     private let bar = ReconnectBar()
     /// Timestamps and line numbers left of the terminal (technical-design.md §4.9).
     private let gutter = LineGutterView()
+    private let commandBar = CommandLineBar()
+    private var commandBarHeight: NSLayoutConstraint?
     private let stamps = LineStamps()
     private var scroll: (total: Int, offset: Int, length: Int)?
     private var wasAlternate = false
@@ -474,6 +476,18 @@ final class SessionViewController: NSViewController {
         gutterObserver = NotificationCenter.default.addObserver(forName: AppContext.gutterSettingDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyGutterSetting() }
         }
+        gutter.onCommand = { [weak self] row in self?.selectOutput(ofCommandAt: row) }
+        commandBar.onClick = { [weak self] row in self?.goToCommand(row) }
+        commandBar.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(commandBar)
+        let bh = commandBar.heightAnchor.constraint(equalToConstant: 20)
+        commandBarHeight = bh
+        NSLayoutConstraint.activate([
+            commandBar.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            commandBar.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            commandBar.topAnchor.constraint(equalTo: v.topAnchor),
+            bh,
+        ])
         dim.wantsLayer = true
         dim.isHidden = true
         followMark.isBordered = false
@@ -708,10 +722,10 @@ final class SessionViewController: NSViewController {
         attachTriggers(s)
         // Return pressed: the window probes the directory shortly after (§7.1 按需查询).
         let me = WeakSession(self)
-        s.onCommandTyped = { [weak self, weak s] text, row in
+        s.onCommandTyped = { [weak self, weak s] text, row, marks in
             guard let self, let s else { return }
             let rows = s.rowMetrics.rows
-            self.stamps.commandTyped(text, row: row + max(0, (s.position?.total ?? rows) - rows))
+            self.stamps.commandTyped(text, row: row + max(0, (s.position?.total ?? rows) - rows), promptRows: marks.promptRows, prompt: marks.prompt)
         }
         s.onReturnKey = { DispatchQueue.main.async { MainActor.assumeIsolated { me.value?.returnPressed() } } }
         // A tmux pane does not take the keyboard just by appearing: its tab decides (a pane
@@ -814,6 +828,7 @@ final class SessionViewController: NSViewController {
     /// carTerm draws around it, the output colouring's palette, and its triggers (§18.2).
     private func applyStyle() {
         let style = AppContext.shared.style(for: target)
+        commandBar.fontFamily = style.config?.fontFamily ?? AppContext.shared.settings.preferences.fontFamily ?? TerminalConfig.defaultFontFamily
         if let s = surface {
             TerminalEngine.shared.setConfig(style.config, for: s)
             s.outputStyle = style.output
@@ -824,6 +839,7 @@ final class SessionViewController: NSViewController {
         ownPalette = own
         (view as? SolidView)?.color = { own?.terminalBackground ?? $0.terminalBackground }
         gutter.palette = own
+        commandBar.palette = own
         dim.layer?.backgroundColor = (own ?? Palette.current).terminalBackground.withAlphaComponent(0.35).cgColor
     }
 
@@ -1061,9 +1077,10 @@ final class SessionViewController: NSViewController {
     @objc func quickPick(_ sender: Any?) {
         if let p = tmuxActive { p.quickPick(sender); return }
         guard let surface else { return }
+        commandBar.show(nil, cellWidth: 0)
         // Where the prompt is, when the view is at the end.
         let atEnd = scroll.map { $0.offset + $0.length >= $0.total } ?? true
-        QuickPick.start(on: surface, cursor: atEnd ? surface.cursorRow : nil, palette: ownPalette ?? Palette.current) { [weak self] p in
+        QuickPick.start(on: surface, cursor: atEnd ? surface.cursorRow : nil, palette: ownPalette ?? Palette.current, ended: { [weak self] in self?.refreshGutter() }) { [weak self] p in
             guard let self else { return false }
             switch p.kind {
             case .url: openURL(p.text)
@@ -1362,6 +1379,7 @@ final class SessionViewController: NSViewController {
         case .commandFinished(let code, let seconds):
             lastCommand = (code, seconds)
             refreshGutter()
+            findTypedCommand()
             stamps.commandEnded(code: code)
             refreshGutter()
             // A program that named the tab and left without taking its name along. A shell
@@ -1782,6 +1800,7 @@ final class SessionViewController: NSViewController {
         }
         let on = gutterOn
         gutter.isHidden = !on
+        if !on { commandBar.show(nil, cellWidth: 0) }
         gutterWidth?.constant = on ? LineGutterView.width : 0
         terminalLeading?.constant = 4 + (on ? LineGutterView.width : 0)
         if on { refreshGutter() }
@@ -1847,6 +1866,8 @@ final class SessionViewController: NSViewController {
             wasAlternate = alt
         }
         let marks: [LineStamps.Mark]
+        // The command whose output fills the view, when it is further up.
+        var above: LineStamps.Line?
         if alt {
             stamps.updateAlternate(rows: rows, now: now)
             marks = stamps.alternateMarks
@@ -1860,15 +1881,80 @@ final class SessionViewController: NSViewController {
             }
             let total = max(at.total, m.rows), offset = min(at.top, total - m.rows)
             stamps.isRunning = s.isCommandRunning
+            if stamps.isRunning { findTypedCommand() }
             stamps.updatePrimary(rows: rows, wraps: s.visibleWraps(rows), columns: m.columns, offset: offset, total: total, now: now)
             marks = stamps.primaryMarks(offset: offset, count: m.rows)
+            if offset + m.rows < total, QuickPick.current == nil { above = stamps.command(above: offset) }
         }
         // The terminal view sits 2 pt below the top; libghostty pads 2 pt more.
         gutter.set(marks: marks, cellHeight: m.cellHeight, top: 2 + m.top)
+        commandBarHeight?.constant = 2 + m.top + m.cellHeight
+        commandBar.textLeft = 4 + LineGutterView.width + 2
+        commandBar.show(above, cellWidth: s.cellWidth)
+    }
+
+    /// The prompt may have moved its line on Return (§4.9 命令与结果).
+    private func findTypedCommand() {
+        guard let s = surface, let r = stamps.typedRows else { return }
+        stamps.typedStands(r.map { s.row($0) }, now: Date())
+    }
+
+    // MARK: A command and its output (§4.9)
+
+    /// Its number was clicked.
+    private func selectOutput(ofCommandAt row: Int) {
+        guard let s = surface, let at = s.position else { return }
+        s.focus()
+        var row = row
+        // On the last row: what it printed is further down.
+        if row + 1 >= s.rowMetrics.rows, at.top + s.rowMetrics.rows < at.total {
+            s.runBindingAction("scroll_to_row:\(at.top + 1)")
+            row -= 1
+        }
+        // It may have been typed on several rows; blank ones say nothing.
+        let marks = stamps.primaryMarks(offset: s.position?.top ?? at.top, count: s.rowMetrics.rows)
+        for r in (row + 1)..<max(row + 1, min(row + 12, s.rowMetrics.rows)) {
+            if r < marks.count, marks[r].isCommand { break }
+            if s.visibleRow(r).isEmpty { continue }
+            if s.selectOutput(at: r) { return }
+        }
+        (view.window?.windowController as? MainWindowController)?.say(L("这条命令没有输出"), for: 3)
+    }
+
+    private func goToCommand(_ row: Int) {
+        guard let s = surface else { return }
+        s.runBindingAction("scroll_to_row:\(row)")
+        s.focus()
+        refreshGutter()
+    }
+
+    /// Where `previousFailure` went last; from there on, while the view stays.
+    private var failure: (row: Int, top: Int)?
+    @objc func previousFailure(_ sender: Any?) {
+        if let p = tmuxActive { p.previousFailure(sender); return }
+        guard let s = surface, let at = s.position else { return }
+        let rows = s.rowMetrics.rows
+        let from = failure.flatMap { $0.top == at.top ? $0.row : nil } ?? (at.top + rows >= at.total ? at.total : at.top)
+        guard let row = stamps.failure(above: from) else {
+            NSSound.beep()
+            (view.window?.windowController as? MainWindowController)?.say(L("上面没有失败的命令"), for: 3)
+            return
+        }
+        // A few rows from the top: what came before it helps to see what it was.
+        if row < at.top || row >= at.top + rows { s.runBindingAction("scroll_to_row:\(max(0, row - 3))") }
+        refreshGutter()
+        let top = s.position?.top ?? 0, m = s.rowMetrics
+        failure = (row, top)
+        QuickPick.flash([NSRect(x: 2, y: m.top + CGFloat(row - top) * m.cellHeight, width: s.view.frame.width - 4, height: m.cellHeight)], on: s, ownPalette ?? Palette.current)
     }
 
     #if DEBUG
     /// The commands in view: their line's number, and whether it failed.
+    var commandBarForTests: String { commandBar.textForTests ?? "-" }
+    var commandRowsForTests: [(Int, Int)] {
+        stamps.primaryMarks(offset: surface?.position?.top ?? 0, count: surface?.rowMetrics.rows ?? 0).enumerated().filter { $1.isCommand }.map { ($0, $1.number ?? 0) }
+    }
+    func clickCommandForTests(_ row: Int) { selectOutput(ofCommandAt: row) }
     var marksForTests: String {
         guard let s = surface else { return "-" }
         return stamps.primaryMarks(offset: s.position?.top ?? 0, count: s.rowMetrics.rows).enumerated().filter { $1.isCommand }

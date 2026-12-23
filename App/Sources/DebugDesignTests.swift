@@ -24,6 +24,7 @@ enum DebugDesignTests {
         "look": look,
         "ports": ports,
         "promptWidth": promptWidth,
+        "blocks": blocks,
         "motion": motion,
         "filesWidth": filesWidth,
     ]
@@ -85,6 +86,54 @@ enum DebugDesignTests {
         c.setZoom(.terminal); await pause(0.2); c.toggleGitPane(nil); await say("Git over the terminal"); c.zoomFilesPanel(nil); await say("over all of it"); c.zoomFilesPanel(nil); await say("its side again")
         c.setZoom(nil); await say("Git beside the terminal")
         files.setShowingGit(false); await say("files again")
+        log("done")
+    }
+
+    /// Commands in the left column, and the line of the command above a long output (§4.9).
+    static func blocks(_ c: MainWindowController) async {
+        place(c, NSSize(width: 1200, height: 760))
+        c.setZoom(UserDefaults.standard.bool(forKey: "selfTestFocus") ? .terminal : nil)
+        if c.centerForTests.active == nil { c.centerForTests.openTab(nil) }
+        await pause(2.5)
+        guard let tab = c.centerForTests.active, let s = tab.surfaceForTests else { log("FAILED: no tab"); return }
+        func run(_ t: String, _ wait: Double = 0.5) async { s.typeText(t, pressReturn: false); await pause(0.15); s.typeText("", pressReturn: true); await pause(wait) }
+        await run("echo one; echo two")
+        log("one: \(tab.marksForTests)")
+        await run("ls /no/such/directory")
+        log("two: \(tab.marksForTests)")
+        await run("cd /usr/lib")
+        await run("ls -l /usr/bin; (exit 2)", 0.8)
+        // Sent at once with its Return.
+        s.typeText("ls -l /usr/lib /usr/share", pressReturn: true); await pause(0.8)
+        await run("cd ~")
+        let w = c.window!
+        func bar(_ what: String) async { await pause(0.3); _ = await picture(w, "blocks-\(what)"); log("\(what): bar \(tab.commandBarForTests); \(tab.marksForTests)") }
+        await bar("end")
+        s.runBindingAction("scroll_page_lines:-60"); await bar("second")
+        let at = s.position!
+        s.runBindingAction("scroll_to_row:\(at.top - 400)"); await bar("first")
+        tab.quickPick(nil); log("picking: bar \(tab.commandBarForTests)"); tab.quickPick(nil); log("picked: bar \(tab.commandBarForTests)")
+        tab.previousFailure(nil); await bar("failure")
+        tab.previousFailure(nil); await bar("failure-before")
+        tab.previousFailure(nil); await bar("none")
+        s.runBindingAction("scroll_to_top"); await bar("top")
+        // The numbers of commands: what each printed.
+        for (row, m) in tab.commandRowsForTests { tab.clickCommandForTests(row); await pause(0.1); log("clicked \(m): \((s.selectedTextForTests ?? "-").split(separator: "\n").count) lines “\((s.selectedTextForTests ?? "-").prefix(24))…”"); if row == 0 { _ = await picture(w, "blocks-selected") } }
+        // The mouse finds the number of a command and nothing else in the column; then the bar.
+        let content = w.contentView!, v = tab.view, m = s.rowMetrics
+        func press(_ x: CGFloat, row: Int) -> String {
+            let p = v.convert(NSPoint(x: x, y: v.isFlipped ? 2 + m.top + (CGFloat(row) + 0.5) * m.cellHeight : v.bounds.height - 2 - m.top - (CGFloat(row) + 0.5) * m.cellHeight), to: nil)
+            guard let hit = content.superview?.hitTest(p) else { return "nothing" }
+            if hit is LineGutterView || hit is CommandLineBar, let e = NSEvent.mouseEvent(with: .leftMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { hit.mouseDown(with: e) }
+            return "\(type(of: hit))"
+        }
+        log("mouse: command \(press(60, row: 0)), \((s.selectedTextForTests ?? "-").count) selected; other line \(press(60, row: 1)); terminal \(press(300, row: 0))")
+        s.runBindingAction("scroll_to_row:300"); await pause(0.3)
+        log("on the bar: \(press(300, row: 0)), then at row \(s.position?.top ?? -1), bar \(tab.commandBarForTests)")
+        // In the middle of a command that runs.
+        s.runBindingAction("scroll_to_bottom")
+        await run("seq 300; sleep 4", 0.6)
+        s.runBindingAction("scroll_page_lines:-40"); await bar("running")
         log("done")
     }
 

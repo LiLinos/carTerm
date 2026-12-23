@@ -25,12 +25,13 @@ final class QuickPick: NSView {
     private let open: (ScreenPick) -> Bool
     /// Labels are shared by what is the same: the eye finds one where it looks.
     private let picks: [(pick: ScreenPick, label: String)]
+    private var ended: () -> Void = {}
     private var typed = "" { didSet { needsDisplay = true } }
     private var monitor: Any?
     private var observers: [NSObjectProtocol] = []
 
     /// `cursor`: the prompt's row on the screen, if it is in view.
-    static func start(on surface: TerminalSurface, cursor: Int?, palette: Palette, open: @escaping (ScreenPick) -> Bool) {
+    static func start(on surface: TerminalSurface, cursor: Int?, palette: Palette, ended: @escaping () -> Void = {}, open: @escaping (ScreenPick) -> Bool) {
         if let c = current { c.end(); return }
         if let e = NSApp.currentEvent, e.type == .keyDown, e.timestamp == endedBy { return }
         guard let host = surface.view.superview, let screen = surface.holdScreen() else { NSSound.beep(); return }
@@ -42,6 +43,7 @@ final class QuickPick: NSView {
         }
         let p = QuickPick(surface, screen, cursor, found, palette, open)
         current = p
+        p.ended = ended
         host.addSubview(p, positioned: .above, relativeTo: surface.view)
         p.frame = surface.view.frame
         p.begin()
@@ -105,6 +107,7 @@ final class QuickPick: NSView {
         Self.current = nil
         Self.say(nil, in: window)
         removeFromSuperview()
+        ended()
     }
 
     // Another tab, or this one closed.
@@ -305,7 +308,7 @@ final class QuickPick: NSView {
 
     // MARK: What was copied
 
-    private static func flash(_ rects: [NSRect], on surface: TerminalSurface, _ palette: Palette) {
+    static func flash(_ rects: [NSRect], on surface: TerminalSurface, _ palette: Palette) {
         guard let host = surface.view.superview else { return }
         let f = CopyFlash(rects, palette.accent)
         f.frame = surface.view.frame

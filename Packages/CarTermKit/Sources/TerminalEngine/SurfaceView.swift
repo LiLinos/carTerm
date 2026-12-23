@@ -777,13 +777,38 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         ghostty_point_s(tag: tag, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(max(0, x)), y: UInt32(max(0, y)))
     }
 
+    /// Selects the whole output that row `y` of the view is in, as ⌘ and three clicks on it do.
+    /// false: that row was not printed by a command. Links are left alone: ⌘ is down for the
+    /// last press only, and never when the button is let go.
+    func selectOutput(at y: Int) -> Bool {
+        guard let surface, !isMouseCaptured else { return false }
+        let m = rowMetrics
+        func click(_ x: CGFloat, _ mods: ghostty_input_mods_e) {
+            ghostty_surface_mouse_pos(surface, x, m.top + (CGFloat(y) + 0.5) * m.cellHeight, GHOSTTY_MODS_NONE)
+            ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
+            ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+        }
+        // Elsewhere first: a click of a moment ago does not count along.
+        click(frame.width - Self.padding - 1, GHOSTTY_MODS_NONE)
+        let x = Self.padding + 1
+        click(x, GHOSTTY_MODS_NONE)
+        click(x, GHOSTTY_MODS_NONE)
+        click(x, GHOSTTY_MODS_SUPER)
+        return ghostty_surface_has_selection(surface)
+    }
+
     /// One visible row as text (a rectangle selection: soft-wrapped rows stay apart).
     func viewportRow(_ y: Int) -> String? {
+        guard let surface, y < Int(ghostty_surface_size(surface).rows) else { return nil }
+        return row(GHOSTTY_POINT_VIEWPORT, y)
+    }
+    /// The same of any row, counted from the beginning of the history.
+    func screenRow(_ y: Int) -> String? { row(GHOSTTY_POINT_SCREEN, y) }
+
+    private func row(_ tag: ghostty_point_tag_e, _ y: Int) -> String? {
         guard let surface, y >= 0 else { return nil }
-        let size = ghostty_surface_size(surface)
-        guard size.columns > 0, y < Int(size.rows),
-              let text = read(Self.point(GHOSTTY_POINT_VIEWPORT, x: 0, y: y), Self.point(GHOSTTY_POINT_VIEWPORT, x: Int(size.columns) - 1, y: y), rectangle: true)
-        else { return nil }
+        let columns = Int(ghostty_surface_size(surface).columns)
+        guard columns > 0, let text = read(Self.point(tag, x: 0, y: y), Self.point(tag, x: columns - 1, y: y), rectangle: true) else { return nil }
         // Trailing blanks off (every visible row is read ten times a second for the
         // timestamp column: no regular expression here).
         var s = Substring(text)
@@ -797,7 +822,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     private(set) var typedLines: [LastOutput.Typed] = []
     /// Return at the prompt of a shell that marks its commands: the line, and the row of the
     /// live screen it starts in.
-    var onCommandTyped: ((String, Int) -> Void)?
+    var onCommandTyped: ((String, Int, CommandMarks) -> Void)?
     /// What the output stream says of the shell's commands (set by the engine).
     var commandMarks: () -> CommandMarks = { CommandMarks() }
 
@@ -809,7 +834,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         guard !s.isEmpty else { return }
         let marks = commandMarks()
         typedLines.append(.init(String(s), before: LastOutput.unfinished(in: l, marks)))
-        if marks.known, !marks.running { onCommandTyped?(String(s), first) }
+        if marks.known, !marks.running { onCommandTyped?(String(s), first, marks) }
         if typedLines.count > 50 { typedLines.removeFirst() }
     }
 
@@ -996,8 +1021,15 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
                       height: (CGFloat(rows) * CGFloat(m.cell_height_px) + pad + 1) / scale)
     }
 
+    var cellWidthPixels: CGFloat { surface.map { CGFloat(ghostty_surface_size($0).cell_width_px) } ?? 0 }
+
     #if DEBUG
-    var cellWidthPixelsForTests: CGFloat { surface.map { CGFloat(ghostty_surface_size($0).cell_width_px) } ?? 0 }
+    var selectedText: String? {
+        var text = ghostty_text_s()
+        guard let surface, ghostty_surface_read_selection(surface, &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        return text.text.map { String(decoding: UnsafeRawBufferPointer(start: $0, count: Int(text.text_len)), as: UTF8.self) }
+    }
 
     /// The visible screen as text (self-tests only).
     func visibleText() -> String? {
