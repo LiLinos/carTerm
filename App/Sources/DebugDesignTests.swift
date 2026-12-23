@@ -24,7 +24,207 @@ enum DebugDesignTests {
         "look": look,
         "ports": ports,
         "promptWidth": promptWidth,
+        "motion": motion,
+        "filesWidth": filesWidth,
     ]
+
+    /// The file list's columns against its panel, after every way the panel gets a width.
+    static func filesWidth(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1400, height: 860)), center = c.centerForTests, files = c.filesForTests
+        c.setZoom(nil)
+        if center.active == nil { center.openTab(nil) }
+        if files.view.isHidden { c.toggleFilesPanel(nil) }
+        await pause(2)
+        // The rows as they are drawn, before anything asks the list for its layout.
+        var shot = 0
+        func say(_ s: String) async {
+            await pause(0.4)
+            let drawn = files.drawnRowForTests
+            shot += 1
+            await picture(w, "files-\(String(format: "%02d", shot))")
+            let x = files.columnFitForTests
+            func tables(_ v: NSView) -> [NSTableView] { (v as? NSTableView).map { [$0] } ?? v.subviews.flatMap(tables) }
+            for t in tables(files.view) + tables(c.sessionsForTests.view) + tables(center.dock.view) where !t.isHiddenOrHasHiddenAncestor && !(t is NSOutlineView) {
+                let clip = Int(t.enclosingScrollView?.contentView.bounds.width ?? 0), columns = Int(t.tableColumns.filter { !$0.isHidden }.reduce(0) { $0 + $1.width + t.intercellSpacing.width })
+                if abs(clip - columns) > 6 || abs(clip - Int(t.frame.width)) > 1 { log("  \(type(of: t.delegate as Any)) list \(clip) table \(Int(t.frame.width)) columns \(columns)") }
+            }
+            log("\(shot) \(s): panel \(Int(files.view.frame.width)) list \(x.clip) drawn \(drawn) past the edge \(x.overflow) \(x.shown)")
+        }
+        if UserDefaults.standard.bool(forKey: "selfTestMouse") { files.useLegacyScrollerForTests() }
+        center.active?.surfaceForTests?.typeText("cd /usr/lib", pressReturn: true)
+        await pause(1.5)
+        // A tree opened level by level, down to names wider than the panel.
+        let deep = NSTemporaryDirectory() + "carterm-widths"
+        var at = deep
+        for d in ["src", "main", "java", "com", "example", "a-rather-long-package-name", "implementation"] { at += "/" + d }
+        try? FileManager.default.createDirectory(atPath: at, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: at + "/AbstractSingletonProxyFactoryBeanConfigurationTest.java", contents: Data())
+        defer { try? FileManager.default.removeItem(atPath: deep) }
+        c.setFilesPanelWidthForTests(300)
+        center.active?.surfaceForTests?.typeText("cd " + deep, pressReturn: true)
+        await pause(1.5)
+        await say("closed")
+        for i in 1...7 { files.expandLastFolderForTests(); await pause(0.2); if i % 2 == 1 { await say("opened to \(i)") } }
+        files.collapseFirstFolderForTests(); await say("closed again")
+        if UserDefaults.standard.bool(forKey: "selfTestTree") { log("done"); return }
+        await say("start")
+        c.setFilesPanelWidthForTests(420); await say("420 wide")
+        c.toggleFilesPanel(nil); c.toggleFilesPanel(nil); await say("hidden and back")
+        c.toggleZoom(nil); await pause(0.3); c.toggleFilesPanel(nil); await say("over the terminal")
+        c.zoomFilesPanel(nil); await say("over all of it")
+        c.zoomFilesPanel(nil); await say("its side again")
+        c.toggleFilesPanel(nil); await pause(0.2); c.toggleZoom(nil); await say("beside the terminal")
+        c.setZoom(.files); await say("the window's"); c.setZoom(nil); await say("beside again")
+        w.setContentSize(NSSize(width: 760, height: 860)); await say("a narrow window")
+        w.setContentSize(NSSize(width: 1400, height: 860)); await say("a wide one")
+        files.setShowingGit(true); c.setFilesPanelWidthForTests(260); await pause(0.2); files.setShowingGit(false); await say("another width while Git showed")
+        center.active?.surfaceForTests?.typeText("cd " + (UserDefaults.standard.string(forKey: "selfTestRepository") ?? "~"), pressReturn: true)
+        await pause(1.5)
+        files.setShowingGit(true); await pause(1.5); await say("Git")
+        for i in 1...3 { c.toggleFilesPanel(nil); c.toggleSessionsPanel(nil); await pause(0.1); c.toggleFilesPanel(nil); c.toggleSessionsPanel(nil); await say("Git, away and back \(i)") }
+        c.setZoom(.terminal); await pause(0.2); c.toggleGitPane(nil); await say("Git over the terminal"); c.zoomFilesPanel(nil); await say("over all of it"); c.zoomFilesPanel(nil); await say("its side again")
+        c.setZoom(nil); await say("Git beside the terminal")
+        files.setShowingGit(false); await say("files again")
+        log("done")
+    }
+
+    /// How each change of the layout arrives on screen: the window filmed from outside the main
+    /// thread, and every frame that differs from the one before, with how much of the terminal,
+    /// of the time column and of the rest it changes.
+    static func motion(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1400, height: 860)), center = c.centerForTests
+        c.setZoom(nil)
+        if center.active == nil { center.openTab(nil) }
+        if center.dock.view.isHidden { center.setDockHidden(false) }
+        center.showDock(.history)
+        await pause(2.5)
+        guard let s = center.active?.surfaceForTests else { log("no terminal"); return }
+        s.typeText("ls -la /usr/bin | head -300", pressReturn: true)
+        await pause(1)
+        func film(_ name: String, _ seconds: Double = 0.9, _ act: () async -> Void) async {
+            if let only = UserDefaults.standard.string(forKey: "selfTestOnly"), only != name { return }
+            let f = Film(window: UInt32(w.windowNumber))
+            f.start()
+            await pause(0.15)
+            let t = f.now
+            await act()
+            let took = f.now - t
+            await pause(seconds)
+            f.stop()
+            // Where the terminal is by now.
+            guard let v = center.active?.surfaceForTests?.view, let content = w.contentView else { return }
+            var r = content.convert(v.bounds, from: v)
+            if !content.isFlipped { r.origin.y = content.bounds.height - r.maxY }
+            log("\(name): \(f.count) frames, the call took \(Int(took * 1000)) ms\n" + f.report(terminal: r, size: content.bounds.size, from: t, name: name))
+        }
+        await film("focus-on") { c.toggleZoom(nil) }
+        await film("files-over") { c.toggleFilesPanel(nil) }
+        await film("files-away") { c.toggleFilesPanel(nil) }
+        await film("dock-over") { c.toggleBottomDock(nil) }
+        await film("dock-away") { c.toggleBottomDock(nil) }
+        await film("focus-off") { c.toggleZoom(nil) }
+        await film("dock-hide") { c.toggleBottomDock(nil) }
+        await film("dock-show") { c.toggleBottomDock(nil) }
+        await film("files-hide") { c.toggleFilesPanel(nil) }
+        await film("files-show") { c.toggleFilesPanel(nil) }
+        await film("drag", 0.5) {
+            for i in 0...60 { c.setFilesPanelWidthForTests(252 + 6 * CGFloat(i < 30 ? i : 60 - i)); await pause(0.016) }
+        }
+        await film("find") { center.active?.terminalFind(nil) }
+        w.makeFirstResponder(s.view)
+        await film("scroll", 0.4) {
+            for i in 0..<45 {
+                guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(i < 30 ? 24 : 8), wheel2: 0, wheel3: 0) else { return }
+                if let n = NSEvent(cgEvent: e) { s.view.scrollWheel(with: n) }
+                await pause(0.016)
+            }
+        }
+        await film("new-tab", 1.2) { center.openTab(nil) }
+        await film("other-tab") { if let f = center.sessions.first { center.select(f.id) } }
+        log("done")
+    }
+
+    /// One window's pictures, as fast as they can be had, small and grey.
+    private final class Film: @unchecked Sendable {
+        static let width = 700
+        private let window: UInt32
+        private let t0 = ProcessInfo.processInfo.systemUptime
+        private var frames: [(t: Double, h: Int, px: [UInt8])] = []
+        private var running = true
+        private let lock = NSLock(), ended = DispatchSemaphore(value: 0)
+        init(window: UInt32) { self.window = window }
+        var now: Double { ProcessInfo.processInfo.systemUptime - t0 }
+        var count: Int { lock.withLock { frames.count } }
+
+        func start() {
+            typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+            guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+            let create = unsafeBitCast(f, to: Create.self)
+            let t = Thread { [self] in
+                while lock.withLock({ running }) {
+                    let at = now
+                    // .boundsIgnoreFraming | .nominalResolution
+                    if let i = create(.null, 1 << 3, window, 1 | 1 << 4)?.takeRetainedValue() {
+                        let h = Self.width * i.height / i.width
+                        var px = [UInt8](repeating: 0, count: Self.width * h)
+                        px.withUnsafeMutableBytes { b in
+                            let g = CGContext(data: b.baseAddress, width: Self.width, height: h, bitsPerComponent: 8, bytesPerRow: Self.width,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
+                            g?.interpolationQuality = .low
+                            g?.draw(i, in: CGRect(x: 0, y: 0, width: Self.width, height: h))
+                        }
+                        // Now and then the window server hands out an empty picture.
+                        if px.contains(where: { $0 != 0 }) { lock.withLock { frames.append((at, h, px)) } }
+                    }
+                    let rest = 1.0 / 60 - (now - at)
+                    if rest > 0 { Thread.sleep(forTimeInterval: rest) }
+                }
+                ended.signal()
+            }
+            t.qualityOfService = .userInitiated
+            t.start()
+        }
+        func stop() { lock.withLock { running = false }; ended.wait() }
+
+        func report(terminal r: CGRect, size: CGSize, from t: Double, name: String) -> String {
+            let k = CGFloat(Self.width) / size.width
+            let x0 = Int(r.minX * k), x1 = Int(r.maxX * k), y0 = Int(r.minY * k), y1 = Int(r.maxY * k), g0 = x0 - Int(100 * k)
+            var out: [String] = []
+            for (a, b) in zip(frames, frames.dropFirst()) where a.h == b.h && a.px != b.px {
+                var n = (terminal: 0, column: 0, rest: 0)
+                for y in 0..<b.h { for x in 0..<Self.width {
+                    let i = y * Self.width + x
+                    guard abs(Int(a.px[i]) - Int(b.px[i])) > 10 else { continue }
+                    if y >= y0, y < y1, x >= x0, x < x1 { n.terminal += 1 }
+                    else if y >= y0, y < y1, x >= g0, x < x0 { n.column += 1 } else { n.rest += 1 }
+                } }
+                guard n.terminal + n.column + n.rest > 12 else { continue }
+                out.append("  \(Int((b.t - t) * 1000)) ms: terminal \(n.terminal) column \(n.column) rest \(n.rest)")
+                if let dir = UserDefaults.standard.string(forKey: "selfTestPictures"), out.count <= 12 {
+                    var px = b.px
+                    px.withUnsafeMutableBytes { p in
+                        let g = CGContext(data: p.baseAddress, width: Self.width, height: b.h, bitsPerComponent: 8, bytesPerRow: Self.width,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
+                        guard let i = g?.makeImage() else { return }
+                        try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?
+                            .write(to: URL(fileURLWithPath: dir).appendingPathComponent("motion-\(name)-\(String(format: "%02d", out.count)).png"))
+                    }
+                }
+            }
+            if name == "drag" || name == "scroll" {
+                // One continuous movement: how long each picture of the terminal stood.
+                var shown: [Double] = []
+                for (a, b) in zip(frames, frames.dropFirst()) where a.h == b.h && a.px != b.px {
+                    // The blinking cursor alone is no movement.
+                    let n = (y0..<y1).reduce(0) { n, y in n + (x0..<(x0 + (x1 - x0) / 2)).count { abs(Int(a.px[y * Self.width + $0]) - Int(b.px[y * Self.width + $0])) > 10 } }
+                    if n > 100 { shown.append(b.t) }
+                }
+                let gaps = zip(shown, shown.dropFirst()).map { Int(($1 - $0) * 1000) }.sorted()
+                return "  \(shown.count) pictures, each stood \(gaps.isEmpty ? 0 : gaps[gaps.count / 2]) ms in the middle, \(gaps.last ?? 0) ms at most"
+            }
+            return out.isEmpty ? "  nothing changed" : out.joined(separator: "\n")
+        }
+    }
 
     /// Width changes at a prompt (§4.4), in a tab and in the dock's local shell: none may
     /// leave a copy of the prompt behind. The demo home has a prompt as wide as the terminal

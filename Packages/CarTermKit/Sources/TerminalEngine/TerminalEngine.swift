@@ -169,7 +169,7 @@ public final class TerminalEngine {
     private func start(_ pty: HostPTY, _ view: SurfaceView, _ bridge: HostIOBridge, first: (@Sendable () -> Data)? = nil) {
         // Touched only on the main queue (below); the box just carries it across threads.
         let viewRef = MainThreadRef(view)
-        pty.start(first: first, midway: bridge.isMidway, output: { bytes in
+        pty.start(first: first, midway: bridge.isMidway, waiting: { bridge.waiting($0) }, output: { bytes in
             bridge.output(bytes, write: Self.write)
         }, exit: { code, _ in
             DispatchQueue.main.async {
@@ -315,6 +315,8 @@ public final class TerminalEngine {
         }
         bridge.modesNow = { highlighter.outputState }
         bridge.isMidway = { highlighter.isMidway }
+        bridge.promptBegins = { highlighter.promptBegins() }
+        bridge.promptEnd = { highlighter.promptEnd }
         let surface = TerminalSurface(surfaceView: view)
         surface.highlighter = highlighter
         view.commandMarks = { highlighter.commandMarks }
@@ -329,6 +331,7 @@ public final class TerminalEngine {
                 MainActor.assumeIsolated { viewRef.value?.emit?(.output) }
             }
         }
+        bridge.onRedrawn = { DispatchQueue.main.async { MainActor.assumeIsolated { viewRef.value?.emit?(.redrawn) } } }
         bridge.onProgramReport = { r in
             DispatchQueue.main.async { MainActor.assumeIsolated { viewRef.value?.emit?(.programStatus(r)) } }
         }

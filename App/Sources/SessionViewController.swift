@@ -1461,6 +1461,11 @@ final class SessionViewController: NSViewController {
         case .output:
             lastOutput = Date()
             refreshGutter()
+        case .redrawn:
+            // The column goes along at once, unless that takes long (a long history): then it
+            // waits until the width stays.
+            if gutterCost < .milliseconds(8) { gutterColumns = surface?.rowMetrics.columns ?? 0; widthSettles = .now }
+            refreshGutter()
         case .scrollbar(let total, let offset, let length):
             // Of the empty terminal, before it shows what the last one did (§20).
             if surface?.isReplaying == true { return }
@@ -1788,6 +1793,8 @@ final class SessionViewController: NSViewController {
     /// Reads the visible rows and updates the times (after output, on scroll).
     private var gutterColumns = 0
     private var widthSettles = ContinuousClock.now
+    /// What reading the rows took last.
+    private var gutterCost = Duration.zero
 
     private func refreshGutter() {
         guard gutterOn, let s = surface, !s.isReplaying else { return }
@@ -1824,6 +1831,8 @@ final class SessionViewController: NSViewController {
             gutterColumns = m.columns
         }
         guard .now >= widthSettles else { return }
+        let began = ContinuousClock.now
+        defer { gutterCost = .now - began }
         var rows: [String] = [], at = (top: 0, total: m.rows)
         // The rows and their place belong together; output may come between the two.
         for _ in 0..<3 {

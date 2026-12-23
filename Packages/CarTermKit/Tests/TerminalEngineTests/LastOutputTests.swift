@@ -96,6 +96,29 @@ import Testing
         #expect(cut?.text == "3\n4" && cut?.isCut == true)
     }
 
+    /// A prompt drawn again for another size, by a theme that never says where it ends (§4.4).
+    @Test func promptEndMissing() {
+        let end = "\u{1B}]133;B\u{07}", go = "\u{1B}]133;P;k=s\u{07}"
+        func missing(_ before: String, _ redraw: String) -> String? {
+            let h = OutputHighlighter()
+            func feed(_ s: String) { _ = Array(s.utf8).withUnsafeBytes { h.process($0, colours: false, triggers: ([], false, false)) } }
+            feed(before)
+            h.promptBegins()
+            feed(redraw)
+            return h.promptEnd.map { String(decoding: $0, as: UTF8.self) }
+        }
+        let a = "\u{1B}]133;A\u{07}"
+        #expect(missing(a + "~/shop\r\n❯ ", "\r\u{1B}[A\u{1B}[J~/shop\r\n❯ ") == end + go)
+        #expect(missing(a + "% ", "\r\u{1B}[J% ") == end)
+        // Said by the shell itself, a command running, a program that has the screen, the
+        // middle of a sequence, a shell without marks: nothing to add.
+        #expect(missing(a + "% " + end, "\r\u{1B}[J" + a + "% " + end) == nil)
+        #expect(missing(a + "% " + end + "make\r\n\u{1B}]133;C\u{07}one", "two") == nil)
+        #expect(missing(a + "% \u{1B}[?1049h", "text") == nil)
+        #expect(missing(a + "% ", "\r\u{1B}[") == nil)
+        #expect(missing("$ ", "\r$ ") == nil)
+    }
+
     /// `ssh` typed in a local tab: the shell over there has its own prompt.
     @Test func aShellInAShell() {
         let running = marks("\u{1B}]133;A\u{07}me@mac % \u{1B}]133;B\u{07}ssh web\r\n\u{1B}]133;C\u{07}me@web:~$ ls\r\na\r\nme@web:~$ ")

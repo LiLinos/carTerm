@@ -273,6 +273,8 @@ final class RemoteFilesViewController: NSViewController {
         // Inside the app: move within the panel, copy = path typed into a terminal.
         outline.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
         outline.columnAutoresizingStyle = .noColumnAutoresizing
+        // Or each level opened makes the name column wider, and the others leave the panel.
+        outline.autoresizesOutlineColumn = false
         outline.onKey = { [weak self] e in self?.key(e) ?? false }
 
         let scroll = NSScrollView()
@@ -1390,6 +1392,20 @@ final class RemoteFilesViewController: NSViewController {
         let shown = outline.tableColumns.filter { !$0.isHidden }
         let last = outline.tableColumns.lastIndex { !$0.isHidden } ?? 0
         return (Int((outline.rect(ofColumn: last).maxX - clip.bounds.width).rounded()), shown.map { "\($0.identifier.rawValue) \(Int($0.width))" }, Int(clip.bounds.width))
+    }
+    func expandLastFolderForTests() {
+        for r in (0..<outline.numberOfRows).reversed() where !outline.isItemExpanded(outline.item(atRow: r)) && outline.isExpandable(outline.item(atRow: r)) {
+            outline.expandItem(outline.item(atRow: r)); return
+        }
+    }
+    func collapseFirstFolderForTests() {
+        for r in 0..<outline.numberOfRows where outline.isItemExpanded(outline.item(atRow: r)) { outline.collapseItem(outline.item(atRow: r)); return }
+    }
+    /// The first row's cells where they stand now, without laying anything out.
+    var drawnRowForTests: String {
+        let row = outline.rows(in: outline.visibleRect).location
+        guard row >= 0, let r = outline.rowView(atRow: min(row + 1, outline.numberOfRows - 1), makeIfNecessary: false) else { return "-" }
+        return "table \(Int(outline.frame.width)) row \(Int(r.frame.width)) cells " + r.subviews.map { "\(Int($0.frame.minX))-\(Int($0.frame.maxX))" }.joined(separator: " ")
     }
     /// As with a mouse connected: scrollers shown and taking room.
     func useLegacyScrollerForTests() { outline.enclosingScrollView?.scrollerStyle = .legacy }

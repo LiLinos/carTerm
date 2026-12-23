@@ -67,6 +67,8 @@ public enum TerminalEvent: Sendable, Equatable {
     case output
     /// Scrollback position: rows in total, first visible row, visible rows.
     case scrollbar(total: Int, offset: Int, length: Int)
+    /// The lines stand as another size cuts them, and the shell has drawn its prompt for it.
+    case redrawn
 }
 
 public enum SplitDirection: Sendable, Equatable {

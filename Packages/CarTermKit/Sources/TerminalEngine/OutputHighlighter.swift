@@ -312,6 +312,7 @@ public final class OutputHighlighter: @unchecked Sendable {
             (marks.known, marks.running, marks.promptRows, marks.prompt, marks.rowsCounted) = (true, false, 1, "", true)
         case UInt8(ascii: "B"):
             inPrompt = false
+            promptEnded = true
         case UInt8(ascii: "C"):
             inPrompt = false
             (marks.known, marks.running, marks.unfinished, marks.lines) = (true, true, false, 0)
@@ -322,6 +323,17 @@ public final class OutputHighlighter: @unchecked Sendable {
         default: return
         }
         flagLock.withLock { shownMarks = marks }
+    }
+
+    /// The shell draws its prompt again for another size (technical-design.md §4.4). Reader thread.
+    func promptBegins() { promptEnded = false }
+    private var promptEnded = true
+    /// What the shell left out at the end of its prompt: that this is the end, and then that
+    /// the cursor's row is the prompt's as before, so that all of it goes at the next size.
+    /// With one row nobody can tell whether the cursor still is on the row it began on.
+    var promptEnd: Data? {
+        guard !promptEnded, marks.known, !marks.running, !altScreen, state == .ground else { return nil }
+        return Data("\u{1B}]133;B\u{07}\(marks.promptRows > 1 ? "\u{1B}]133;P;k=s\u{07}" : "")".utf8)
     }
 
     /// Text and line ends as they come, for the marks.

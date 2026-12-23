@@ -130,9 +130,11 @@ final class HostPTY: @unchecked Sendable {
     /// `exit` with the exit code (128 + signal when killed), also on the reader thread.
     /// `first` runs there before anything is read and returns what the output begins with: the
     /// start of a sequence another run read (§20.3). `midway`: what was handed on so far ends
-    /// inside a sequence.
+    /// inside a sequence. `waiting`: before each wait for more, with a way to see whether more
+    /// comes within so many milliseconds.
     func start(first begin: (@Sendable () -> Data)? = nil,
-               midway: (@Sendable () -> Bool)? = nil, stop: Stop = HostPTY.stop,
+               midway: (@Sendable () -> Bool)? = nil, waiting: (@Sendable (_ hasMore: (Int32) -> Bool) -> Void)? = nil,
+               stop: Stop = HostPTY.stop,
                output: @escaping @Sendable (UnsafeRawBufferPointer) -> Void,
                exit: @escaping @Sendable (_ code: Int32, _ runtimeMs: UInt64) -> Void) {
         let t = Thread { [self] in
@@ -147,6 +149,7 @@ final class HostPTY: @unchecked Sendable {
             }
             var patience = Self.patience
             while true {
+                if kept == 0 { waiting?(hasMore) }
                 if kept == 0, stop.comesBefore(master) {
                     let cut = buf.withUnsafeBytes { TerminalScreen.unfinished(UnsafeRawBufferPointer(rebasing: $0[0..<last])) }
                     // A sequence that began before the last read (an image, a long copy): its
@@ -623,11 +626,49 @@ final class HostIOBridge: @unchecked Sendable {
     func resized(cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) {
         let (p, m) = stateLock.withLock { () -> (HostPTY?, TerminalMemory?) in
             _size = (cols, rows, pxWidth, pxHeight)
+            resize += 1
+            redraw = .asked
             return (pty, memory)
         }
+        let n = stateLock.withLock { resize }
         p?.resize(cols: cols, rows: rows, pxWidth: pxWidth, pxHeight: pxHeight)
         m?.set(columns: Int(cols), rows: Int(rows))
         onResize?(cols, rows)
+        // Nobody draws anything for it (a program that only prints): the lines are cut anew.
+        Self.quiet.asyncAfter(deadline: .now() + 0.04) { [self] in
+            if stateLock.withLock({ resize == n && redraw == .asked }) { onRedrawn?() }
+        }
+    }
+
+    // MARK: The prompt drawn again (technical-design.md §4.4)
+
+    /// After a new size libghostty goes on showing its last picture until the shell says that
+    /// its prompt is drawn (OSC 133 B), for half a second at most. powerlevel10k never says it:
+    /// every change of the layout stood still that long. Said for it, as soon as it is done.
+    private enum Redraw { case none, asked, coming }
+    private var redraw = Redraw.none
+    private var resize = 0
+    /// The shell begins to draw; and what is missing at the end (nil: nothing). Reader thread.
+    var promptBegins: (@Sendable () -> Void)?
+    var promptEnd: (@Sendable () -> Data?)?
+    /// The terminal shows its lines at the new size. Any thread.
+    var onRedrawn: (@Sendable () -> Void)?
+    /// The pieces of one redraw follow each other within a fraction of a millisecond.
+    static let redrawGap: Int32 = 4
+
+    /// Reader thread, before it waits for more output.
+    func waiting(_ hasMore: (Int32) -> Bool) {
+        guard stateLock.withLock({ redraw == .coming }), !hasMore(Self.redrawGap) else { return }
+        stateLock.withLock { if redraw == .coming { redraw = .none } }
+        if let end = promptEnd?() {
+            passing {
+                writeLock.withLock {
+                    guard let s = surface else { return }
+                    end.withUnsafeBytes { TerminalEngine.write(s, $0) }
+                }
+            }
+        }
+        onRedrawn?()
     }
 
     /// Child → terminal, on the reader thread. Colouring happens before the write lock.
@@ -676,6 +717,7 @@ final class HostIOBridge: @unchecked Sendable {
             lastReport = .some(report)
             onProgramReport?(report)
         }
+        if stateLock.withLock({ () -> Bool in defer { if redraw == .asked { redraw = .coming } }; return redraw == .asked }) { promptBegins?() }
         passing {
             let coloured = transform?(bytes)
             writeLock.withLock {
