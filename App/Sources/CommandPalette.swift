@@ -32,6 +32,8 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         /// For “recently used”; nil: not remembered (tabs).
         var id: String?
         var key: PaletteKey
+        /// A tab that has something for the user: its colour. Those come first.
+        var tint: NSColor? = nil
         var run: () -> Void
     }
 
@@ -92,16 +94,21 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let ctx = AppContext.shared
         // Open tabs, every window (not the one in front of the user).
         let windows = (NSApp.delegate as? AppDelegate)?.windowControllers ?? [wc]
-        for (wi, w) in windows.enumerated() {
-            for s in w.sessionControllers where !(w === wc && s === w.activeSession) {
-                let place = windows.count > 1 ? [L("窗口 \(wi + 1)")] : []
-                let host = s.tabTitle == s.displayName ? [] : [s.displayName]
-                out.append(Item(kind: .tab, title: s.tabTitle, label: L("标签页"), detail: (place + host).joined(separator: " · "), id: nil,
-                                key: PaletteKey(s.tabTitle + " " + s.displayName)) { [weak w, weak s] in
-                    guard let w, let s else { return }
-                    w.select(s)
-                })
-            }
+        // Those that wait for the user first, then the ones used last (§13 跳到在等你的标签).
+        let tabs = windows.enumerated().flatMap { wi, w in w.sessionControllers.filter { !(w === wc && $0 === w.activeSession) }.map { (wi, w, $0) } }
+        let app = NSApp.delegate as? AppDelegate
+        func place(_ s: SessionViewController) -> (Int, Date, Int) {
+            (s.waiting?.rank ?? .max, s.waiting?.since ?? .distantPast, app?.recency(of: s.id) ?? .max)
+        }
+        for (wi, w, s) in tabs.sorted(by: { place($0.2) < place($1.2) }) {
+            let window = windows.count > 1 ? [L("窗口 \(wi + 1)")] : []
+            let host = s.tabTitle == s.displayName ? [] : [s.displayName]
+            out.append(Item(kind: .tab, title: s.tabTitle, label: s.programStatus?.words ?? (s.waiting == nil ? L("标签页") : L("有铃声或通知")),
+                            detail: (window + host).joined(separator: " · "), id: nil, key: PaletteKey(s.tabTitle + " " + s.displayName),
+                            tint: s.waiting == nil ? nil : s.programStatus?.color ?? Palette.current.accent2) { [weak w, weak s] in
+                guard let w, let s else { return }
+                w.select(s)
+            })
         }
         // Menu commands that can run now in this window; the app menu (About, Hide, Quit) last.
         let menus = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu)
@@ -198,6 +205,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         for (n, it) in items.enumerated() {
             guard var s = PaletteMatcher.score(q, it.key) else { continue }
             if let id = it.id, let r = rank[id] { s += (q.isEmpty ? 10_000 : 60) - r * 2 }
+            if it.tint != nil, q.isEmpty { s += 20_000 }
             scored.append((it, s, n))
         }
         scored.sort { a, b in a.1 != b.1 ? a.1 > b.1 : a.2 < b.2 }
@@ -403,7 +411,10 @@ private final class PaletteCell: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     func show(_ it: CommandPalette.Item) {
-        icon.image = NSImage(systemSymbolName: it.kind.symbol, accessibilityDescription: nil)
+        icon.image = NSImage(systemSymbolName: it.tint == nil ? it.kind.symbol : "circle.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: it.tint == nil ? 13 : 9, weight: .regular))
+        icon.contentTintColor = it.tint ?? .secondaryLabelColor
+        label.textColor = it.tint ?? .tertiaryLabelColor
         title.stringValue = it.title
         label.stringValue = it.label
         detail.stringValue = it.detail

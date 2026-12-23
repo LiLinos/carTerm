@@ -666,22 +666,36 @@ private final class TabCloseMark: NSView {
 }
 
 extension ProgramReport {
-    /// For the tab's tooltip: the state, and the program's own words.
-    var line: String? {
-        let what: String
+    /// The state in a word or two.
+    var words: String? {
         switch state {
         case .blocked?:
-            what = switch kind {
+            switch kind {
             case .permission?: L("等你确认")
             case .question?: L("等你回答")
             case .auth?: L("等你登录验证")
             case nil: L("在等你")
             }
-        case .error?: what = L("出错了")
-        case .done?: what = L("已完成")
-        case .working?: what = L("正在工作")
-        case .idle?, nil: return nil
+        case .error?: L("出错了")
+        case .done?: L("已完成")
+        case .working?: L("正在工作")
+        case .idle?, nil: nil
         }
+    }
+
+    /// What it wants the user to see.
+    var color: NSColor? {
+        switch state {
+        case .blocked?: .systemOrange
+        case .error?: .systemRed
+        case .done?: .systemGreen
+        default: nil
+        }
+    }
+
+    /// For the tab's tooltip: the state, and the program's own words.
+    var line: String? {
+        guard let what = words else { return nil }
         guard let own = message ?? title else { return what }
         return L("\(what)：\(own.count > 200 ? own.prefix(200) + "…" : own)")
     }
@@ -734,10 +748,9 @@ private final class TabBadge: NSView {
         var progress = reported == .remove ? nil : reported
         var dotColor: NSColor?
         switch status?.state {
-        case .blocked?: dotColor = .systemOrange; progress = nil
-        case .error?: dotColor = .systemRed; progress = nil
+        case .blocked?, .error?: dotColor = status?.color; progress = nil
         case .working?: progress = status?.progress.map { .value($0) } ?? progress ?? .indeterminate
-        case .done? where progress == nil: dotColor = .systemGreen
+        case .done? where progress == nil: dotColor = status?.color
         default: if attention, progress == nil { dotColor = p.accent2 }
         }
         dot.isHidden = dotColor == nil

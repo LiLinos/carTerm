@@ -770,6 +770,7 @@ final class CenterViewController: NSViewController {
         if a !== lastActive {
             let targetChanged = a?.target != lastActive?.target || (a == nil) != (lastActive == nil)
             lastActive = a
+            if let a { (NSApp.delegate as? AppDelegate)?.tabCameToFront(a.id, in: view.window) }
             if targetChanged { onActiveTargetChanged?(a?.target) }
             // tmux's current window follows the tab in front (§15.11).
             if let a, let t = a.tmuxWindow { t.controller.tabSelected(a) }

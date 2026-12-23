@@ -663,6 +663,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func select(_ s: SessionViewController) {
+        // Not behind a panel that fills the window.
+        if zoomed == .files || zoomed == .dock { setZoom(nil) }
         center.select(s.id)
         window?.makeKeyAndOrderFront(nil)
     }
@@ -1242,6 +1244,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The keyboard stays where it was when the window was left (the panel's shell, a search
     /// field, another pane); only a window nothing holds it in gives it to the tab in front.
     func windowDidBecomeKey(_ notification: Notification) {
+        if let a = center.active { (NSApp.delegate as? AppDelegate)?.tabCameToFront(a.id, in: window) }
         if let w = window, let r = w.firstResponder as? NSView, r.window === w, !r.isHiddenOrHasHiddenAncestor { return }
         center.focusActive()
     }

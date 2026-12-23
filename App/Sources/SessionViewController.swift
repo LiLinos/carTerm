@@ -111,13 +111,24 @@ final class SessionViewController: NSViewController {
     private(set) var pwd: String?
     private(set) var lastCommand: (exitCode: Int?, seconds: Double)?
     /// A bell or notification arrived while this tab was in the background (§5.9).
-    private(set) var needsAttention = false
+    private(set) var needsAttention = false { didSet { if needsAttention, !oldValue { waitingSince = Date() } } }
     /// When the program here last printed something (nil: not yet).
     private(set) var lastOutput: Date?
     /// OSC 9;4 progress reported by the program, until it removes it.
     private(set) var progress: TerminalProgress?
     /// What the program says it is doing (OSC 7501, §5.9): the record to show.
-    private(set) var programStatus: ProgramReport?
+    private(set) var programStatus: ProgramReport? { didSet { if programStatus?.state != oldValue?.state { waitingSince = Date() } } }
+    private var waitingSince = Date()
+    /// It has something for the user (§13 跳到在等你的标签): how urgent, the lowest first, and
+    /// since when.
+    var waiting: (rank: Int, since: Date)? {
+        switch programStatus?.state {
+        case .blocked?: (0, waitingSince)
+        case .error?: (1, waitingSince)
+        case .done?: (2, waitingSince)
+        default: needsAttention ? (3, waitingSince) : nil
+        }
+    }
     private var statusBoard = ProgramStatusBoard() {
         didSet {
             guard programStatus != statusBoard.top else { return }

@@ -786,6 +786,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keyWindowController ?? windows.first { $0.window?.isVisible == true } ?? windows.last
     }
 
+    // MARK: Between tabs of all windows (§13 跳到在等你的标签)
+
+    private var waitingRound = WaitingRound<UUID>()
+    /// The tabs as they were in front, the latest first.
+    private var recentTabs: [UUID] = []
+
+    /// `w`'s tab in front is another one, or `w` came to the front with it.
+    func tabCameToFront(_ id: UUID, in w: NSWindow?) {
+        guard let w, w === windowsInOrder.first?.window else { return }
+        recentTabs.removeAll { $0 == id }
+        recentTabs.insert(id, at: 0)
+        if recentTabs.count > 50 { recentTabs.removeLast() }
+    }
+
+    /// How long ago a tab was in front, against the others.
+    func recency(of id: UUID) -> Int { recentTabs.firstIndex(of: id) ?? .max }
+
+    private var tabInFront: SessionViewController? { windowsInOrder.first?.activeSession }
+
+    private func show(_ s: SessionViewController) {
+        windows.first { $0.sessionControllers.contains { $0 === s } }?.select(s)
+        // In a tmux window, the pane it is about.
+        if let p = s.tmuxPanes.values.filter({ $0.waiting != nil }).min(by: { $0.waiting! < $1.waiting! }) { s.tmuxFocusPane(withID: p.id) }
+    }
+
+    /// ⌘U: the tab that most needs the user; again, the next.
+    @objc func showWaitingTab(_ sender: Any?) {
+        let front = tabInFront
+        let waiting = allSessions.filter { $0 !== front }.compactMap { s in s.waiting.map { WaitingRound.Tab(id: s.id, rank: $0.rank, since: $0.since) } }
+        guard let id = waitingRound.next(waiting), let s = allSessions.first(where: { $0.id == id }) else {
+            frontWindowController?.say(front?.waiting == nil ? L("没有标签在等你") : L("没有别的标签在等你"), for: 2)
+            return
+        }
+        show(s)
+    }
+
+    /// ⇧⌘U: the tab that was in front before this one; again, back here.
+    @objc func showPreviousTab(_ sender: Any?) {
+        let front = tabInFront, all = allSessions
+        guard let s = recentTabs.lazy.compactMap({ id in all.first { $0.id == id } }).first(where: { $0 !== front }) else { NSSound.beep(); return }
+        windows.first { $0.sessionControllers.contains { $0 === s } }?.select(s)
+    }
+
     /// Every tab in every window (sender "所有窗口").
     var allSessions: [SessionViewController] { windows.flatMap(\.sessionControllers) }
 

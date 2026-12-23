@@ -4969,6 +4969,22 @@
         }
       }
     },
+    "回到刚才的标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to the Previous Tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到刚才的标签页"
+          }
+        }
+      }
+    },
     "在 %@ 上安装 SFTP？" : {
       "localizations" : {
         "en" : {
@@ -8983,6 +8999,22 @@
         }
       }
     },
+    "有铃声或通知" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bell or notification"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有铃声或通知"
+          }
+        }
+      }
+    },
     "服务" : {
       "localizations" : {
         "en" : {
@@ -10179,6 +10211,22 @@
         }
       }
     },
+    "没有别的标签在等你" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No other tab is waiting for you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有别的标签在等你"
+          }
+        }
+      }
+    },
     "没有匹配“%@”的项目" : {
       "localizations" : {
         "en" : {
@@ -10383,6 +10431,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有文件改动"
+          }
+        }
+      }
+    },
+    "没有标签在等你" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tab is waiting for you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有标签在等你"
           }
         }
       }
@@ -12951,6 +13015,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跟随终端目录：开（点击关闭）"
+          }
+        }
+      }
+    },
+    "跳到在等你的标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to the Tab Waiting for You"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳到在等你的标签页"
           }
         }
       }

@@ -15,6 +15,7 @@ enum DebugDesignTests {
         "pick": pick,
         "settingsFiles": settingsFiles,
         "keep": keep,
+        "waiting": waiting,
     ]
 
     /// The settings as text files (§16.4): written, followed live however they are changed,
@@ -174,6 +175,57 @@ enum DebugDesignTests {
         log("  now at \(center.sessions.firstIndex { $0.id == id } ?? -1), in view: \(bar.tabFrameForTests(center.sessions.firstIndex { $0.id == id } ?? 0).map { !$0.hidden && $0.tab.minX >= $0.seen.minX - 0.5 } ?? false)")
         bar.onMove?(id, i)
         await pause(0.2)
+    }
+
+    /// ⌘U, ⇧⌘U and the waiting tabs in the palette (§13 跳到在等你的标签).
+    static func waiting(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1300, height: 760))
+        let center = c.centerForTests
+        guard let app = NSApp.delegate as? AppDelegate else { return }
+        while center.sessions.count < 6 { center.openTab(nil, atEnd: true) }
+        await pause(1.5)
+        let s = center.sessions
+        func name(_ x: SessionViewController?) -> String { s.firstIndex { $0 === x }.map { "tab \($0)" } ?? "-" }
+        center.select(s[4].id)
+        center.select(s[0].id)
+        // A program's own reports (OSC 7501), as Claude Code sends them; the title says which.
+        func report(_ i: Int, _ title: String, _ state: String) {
+            _ = s[i].typeInTerminal("printf '\\e]2;\(title)\\a'; printf '\\e]7501;state=\(state)\\a'; sleep 60", focus: false)
+        }
+        report(1, "claude · 重构登录模块", "done")        // l10n: ignore
+        await pause(0.4)
+        report(2, "claude · api/orders 的分页", "blocked:kind=permission")        // l10n: ignore
+        await pause(0.4)
+        report(3, "npm run build", "error")
+        report(5, "claude · migrate-db", "blocked:kind=question")
+        await pause(1)
+        log("states: " + s.map { "\($0.waiting.map { String($0.rank) } ?? "-")" }.joined(separator: " "))
+        if let t = s[0].surfaceForTests {
+            func key(_ mods: NSEvent.ModifierFlags) -> NSEvent {
+                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: w.windowNumber, context: nil,
+                                 characters: "u", charactersIgnoringModifiers: "u", isARepeat: false, keyCode: 32)!
+            }
+            log("left to the menu: ⌘U \(!t.isBindingForTests(key(.command))), ⇧⌘U \(!t.isBindingForTests(key([.command, .shift])))")
+        }
+        CommandPalette.shared.show(in: c)
+        await pause(0.3)
+        log("palette: " + CommandPalette.shared.shownForTests.prefix(6).map { "\($0.title) (\($0.detail))" }.joined(separator: " | "))
+        if let p = w.childWindows?.first { await picture(p, "waiting-palette") }
+        CommandPalette.shared.close()
+        await picture(w, "waiting-tabs")
+        var way: [String] = []
+        for _ in 0..<5 { app.showWaitingTab(nil); way.append(name(center.active)); await pause(0.1) }
+        log("⌘U five times: \(way)")
+        app.showPreviousTab(nil)
+        let back = name(center.active)
+        app.showPreviousTab(nil)
+        log("⇧⌘U: \(back), again: \(name(center.active))")
+        // From a panel that fills the window.
+        c.setZoom(.files)
+        app.showWaitingTab(nil)
+        log("from the files panel over all: \(name(center.active)), terminal seen \(!center.view.isHiddenOrHasHiddenAncestor)")
+        c.setZoom(nil)
+        for x in s { _ = x.surfaceForTests?.typeText("\u{3}") }
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

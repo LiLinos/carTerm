@@ -138,6 +138,9 @@ enum MainMenu {
         window.addItem(.separator())
         window.addItem(withTitle: L("显示上一个标签页"), action: #selector(MainWindowController.selectPreviousTab(_:)), keyEquivalent: "{")
         window.addItem(withTitle: L("显示下一个标签页"), action: #selector(MainWindowController.selectNextTab(_:)), keyEquivalent: "}")
+        window.addItem(withTitle: L("跳到在等你的标签页"), action: #selector(AppDelegate.showWaitingTab(_:)), keyEquivalent: "u")
+        window.addItem(withTitle: L("回到刚才的标签页"), action: #selector(AppDelegate.showPreviousTab(_:)), keyEquivalent: "u")
+            .keyEquivalentModifierMask = [.command, .shift]
         window.addItem(.separator())
         window.addItem(withTitle: L("快速终端"), action: #selector(AppDelegate.toggleQuickTerminal(_:)), keyEquivalent: "")
         window.addItem(.separator())
