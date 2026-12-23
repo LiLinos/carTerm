@@ -198,7 +198,7 @@ final class CenterViewController: NSViewController {
         p.behavior = .transient
         p.contentViewController = BackgroundCommandsPopover()
         let anchor: NSView = status.background.isHidden ? status : status.background
-        p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+        p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: status.isCompact ? .minY : .maxY)
     }
 
     // MARK: Dock
@@ -978,11 +978,11 @@ final class CenterViewController: NSViewController {
                 let code = last.exitCode.map { $0 == 0 ? L("成功") : L("退出 \($0)") } ?? L("结束")
                 left += L("  ·  上一条命令：\(code)，\(Self.duration(last.seconds))")
             }
-            status.update(left: left, connected: a.isConnected, tag: AppContext.shared.hostColor(a.target)?.nsColor)
+            status.update(left: left, last: a.lastCommand, connected: a.isConnected, tag: AppContext.shared.hostColor(a.target)?.nsColor)
             status.updateBackground(a.target.flatMap { BackgroundCommands.shared.current(host: $0.value) })
             onTitleChanged?(a.tabTitle)
         } else {
-            status.update(left: L("未连接"), connected: nil, tag: nil)
+            status.update(left: L("未连接"), last: nil, connected: nil, tag: nil)
             status.updateBackground(nil)
             onTitleChanged?("carTerm")
         }
@@ -1021,6 +1021,26 @@ final class CenterViewController: NSViewController {
             let want = corner ? titleInset : 0
             if g.bar.leadingInset != want { g.bar.leadingInset = want }
         }
+        placeStatusInStrip()
+    }
+
+    /// In focus mode the status line is at the end of the strip in the upper right corner
+    /// (§13 聚焦模式不留状态栏); else the window has it at its bottom.
+    private func placeStatusInStrip() {
+        let end = tree.root.bounds.width
+        let bar = !status.isCompact ? nil : groups.first { g in
+            let f = tree.frame(of: g)
+            return f.minY < 1 && f.maxX > end - 1 && !g.view.isHiddenOrHasHiddenAncestor
+        }?.bar ?? groups.first { $0.bar.status != nil }?.bar ?? groups.first?.bar
+        for g in groups where g.bar !== bar { g.bar.status = nil }
+        bar?.status = status
+    }
+
+    func setStatusInStrip(_ on: Bool) {
+        // Out of the strip first: there its height is the strip's.
+        if !on { for g in groups { g.bar.status = nil } }
+        status.isCompact = on
+        placeStatusInStrip()
     }
     func setRunningForwards(_ f: [String]) { status.updateForwards(f) }
 
@@ -1107,6 +1127,9 @@ final class StatusBarView: SolidView {
     /// Background work on the active host (§14.3); click for the recent list.
     let background = NSButton(title: "", target: nil, action: nil)
     private var connected: Bool?
+    private let top = SeparatorLine(vertical: false)
+    private var height: NSLayoutConstraint!, dotLeading: NSLayoutConstraint!
+    private var buttons: NSStackView!
     private var layoutButtons: [NSButton] = []
     /// Timestamp column, files, dock, sessions, zoom.
     private var layoutState: [Bool] = [true, true, true, true, false]
@@ -1123,7 +1146,7 @@ final class StatusBarView: SolidView {
             }
         }
         color = { [weak self] p in
-            guard let tag = self?.hostTag else { return p.chrome }
+            guard let tag = self?.hostTag, self?.isCompact == false else { return p.chrome }
             return p.chrome.blended(withFraction: 0.35, of: tag) ?? p.chrome
         }
         dot.wantsLayer = true
@@ -1133,7 +1156,6 @@ final class StatusBarView: SolidView {
             l.lineBreakMode = .byTruncatingTail
         }
         left.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let top = SeparatorLine(vertical: false)
         // Pane toggles and zoom (§13 面板布局); nil target: the window controller handles them.
         for (symbol, tip, action) in [
             ("clock", L("显示/隐藏时间戳与行号（⌃⌘L）"), #selector(MainWindowController.toggleLineGutter(_:))),
@@ -1146,7 +1168,7 @@ final class StatusBarView: SolidView {
             layoutButtons.append(b)
         }
         enlarged.isHidden = true
-        let buttons = NSStackView(views: [enlarged] + layoutButtons)
+        buttons = NSStackView(views: [enlarged] + layoutButtons)
         buttons.spacing = 2
         for l in [load, forwards] {
             l.font = Fonts.statusDigits
@@ -1163,22 +1185,23 @@ final class StatusBarView: SolidView {
         trailing.spacing = 16
         trailing.detachesHiddenViews = true
         trailing.setHuggingPriority(.required, for: .horizontal)
-        for v in [top, dot, left, trailing, buttons] as [NSView] {
+        for v in [top, dot, left, trailing, buttons!] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
+        height = heightAnchor.constraint(equalToConstant: 28)
+        dotLeading = dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 28),
+            height, dotLeading,
             top.topAnchor.constraint(equalTo: topAnchor),
             top.leadingAnchor.constraint(equalTo: leadingAnchor),
             top.trailingAnchor.constraint(equalTo: trailingAnchor),
-            dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             dot.centerYAnchor.constraint(equalTo: centerYAnchor),
             dot.widthAnchor.constraint(equalToConstant: 7),
             dot.heightAnchor.constraint(equalToConstant: 7),
             left.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 8),
             left.centerYAnchor.constraint(equalTo: centerYAnchor),
-            left.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -16),
+            left.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -16).yielding(),
             trailing.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -14),
             trailing.centerYAnchor.constraint(equalTo: centerYAnchor),
             buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
@@ -1189,6 +1212,66 @@ final class StatusBarView: SolidView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
+    // MARK: In the tab strip (§13 聚焦模式不留状态栏)
+
+    /// At the end of the tab strip: only what has something to say, and the button back.
+    var isCompact = false {
+        didSet {
+            guard isCompact != oldValue else { return }
+            top.isHidden = isCompact
+            dot.isHidden = isCompact
+            height.isActive = !isCompact
+            dotLeading.constant = isCompact ? -7 : 14
+            for b in layoutButtons.dropLast() { b.isHidden = isCompact }
+            if !isCompact {
+                onContentChange = nil
+                for (v, says) in parts { v.isHidden = !says }
+                left.isHidden = false
+            }
+            showLine()
+            paletteChanged()
+        }
+    }
+    /// The strip lays it out again.
+    var onContentChange: (() -> Void)?
+    var hasNotice: Bool { notice != nil }
+    /// The most important first, and whether each has something to say.
+    private var parts: [(NSView, Bool)] {
+        [(left, !left.stringValue.isEmpty), (right, !right.stringValue.isEmpty), (forwards, !forwards.stringValue.isEmpty),
+         (background, !background.title.isEmpty), (load, !load.stringValue.isEmpty)]
+    }
+
+    /// Shows what there is room for, nothing cut in half; returns the width it takes.
+    func fit(_ room: CGFloat) -> CGFloat {
+        // The margins and gaps of the constraints: 8 before the line and 16 after it, empty or
+        // not, 16 between the others, 14 before the buttons, 12 after them.
+        var used = buttons.fittingSize.width + 8 + 16 + 14 + 12, more = false
+        for (v, says) in parts {
+            let w = ceil(v.intrinsicContentSize.width) + (more ? 16 : 0)
+            // A notice is alone, and there whatever the room.
+            let shown = says && (notice != nil ? v === left : used + w <= room)
+            if v.isHidden == shown { v.isHidden = !shown }
+            if shown { used += w; more = more || v !== left }
+        }
+        return ceil(used)
+    }
+
+    /// The last command, where there is anything to say: it failed (not: was interrupted), or
+    /// took a while.
+    private var last: (exitCode: Int?, seconds: Double)?
+    private var brief: NSAttributedString {
+        guard let last, last.exitCode != 130 else { return NSAttributedString() }
+        let time = CenterViewController.duration(last.seconds), p = Palette.current
+        func text(_ s: String, _ c: NSColor) -> NSAttributedString { NSAttributedString(string: s, attributes: [.font: Fonts.statusDigits, .foregroundColor: c]) }
+        if let code = last.exitCode, code != 0 { return text(L("退出 \(code)") + " · " + time, p.ansi[1]) }
+        return last.seconds < 1 ? NSAttributedString() : text((last.exitCode == 0 ? "✓ " : "") + time, p.secondaryText)
+    }
+
+    private func showLine() {
+        if let notice { left.stringValue = notice } else if isCompact { left.attributedStringValue = brief } else { left.stringValue = line }
+        onContentChange?()
+    }
+
     /// The session's line, and what stands in its place for a moment: what a key is about to
     /// do, or did (§13 快速选取).
     private var line = ""
@@ -1197,7 +1280,7 @@ final class StatusBarView: SolidView {
     func say(_ text: String?, for seconds: TimeInterval?) {
         notice = text
         notices += 1
-        left.stringValue = text ?? line
+        showLine()
         guard text != nil, let seconds else { return }
         let n = notices
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
@@ -1205,21 +1288,25 @@ final class StatusBarView: SolidView {
         }
     }
 
-    func update(left text: String, connected c: Bool?, tag t: NSColor?) {
+    func update(left text: String, last l: (exitCode: Int?, seconds: Double)?, connected c: Bool?, tag t: NSColor?) {
         line = text
-        left.stringValue = notice ?? text
+        last = l
         connected = c
         hostTag = t
+        showLine()
         paletteChanged()
     }
 
     func updateRight(_ text: String) {
+        guard right.stringValue != text || right.isHidden != text.isEmpty else { return }
         right.stringValue = text
         right.isHidden = text.isEmpty
+        onContentChange?()
     }
 
     /// `nil` hides the load segment.
     func updateLoad(_ l: ServerLoad?) {
+        defer { onContentChange?() }
         guard let l else { load.isHidden = true; load.stringValue = ""; return }
         let text = l.summary.text
         let p = Palette.current
@@ -1244,7 +1331,8 @@ final class StatusBarView: SolidView {
     }
 
     func updateBackground(_ e: BackgroundCommands.Entry?) {
-        guard let e else { background.isHidden = true; return }
+        defer { onContentChange?() }
+        guard let e else { background.isHidden = true; background.title = ""; return }
         // One line: a multi-line command piled its lines on top of each other here (§14.3).
         let what = DisplayText.oneLine(e.text, limit: 48)
         let state = e.running ? L("执行中…") : e.cancelled ? L("已取消") : e.timedOut ? L("超时") : e.failed ? L("退出 \(e.status ?? -1)") : L("完成 \(BackgroundCommands.duration(e.seconds))")
@@ -1267,6 +1355,7 @@ final class StatusBarView: SolidView {
         forwards.textColor = Palette.current.ansi[4]
         forwards.toolTip = running.isEmpty ? nil : L("正在运行的端口转发：\n") + running.joined(separator: "\n")
         forwards.isHidden = running.isEmpty
+        onContentChange?()
     }
 
     #if DEBUG
@@ -1283,6 +1372,7 @@ final class StatusBarView: SolidView {
     func setEnlarged(hiding n: Int) {
         enlarged.isHidden = n == 0
         enlarged.toolTip = L("只显示着当前区域，另有 \(n) 个没显示。点一下全部显示（⌥⌘↩）")
+        onContentChange?()
     }
 
     /// Lit = shown; the zoom button turns into "restore" while zoomed.
@@ -1303,10 +1393,11 @@ final class StatusBarView: SolidView {
     override func paletteChanged() {
         super.paletteChanged()
         let p = Palette.current
-        left.textColor = hostTag == nil ? p.secondaryText : p.text
+        if isCompact, notice == nil { left.attributedStringValue = brief } else { left.textColor = hostTag == nil && !isCompact ? p.secondaryText : p.text }
         right.textColor = hostTag == nil ? p.secondaryText : p.text
         forwards.textColor = hostTag == nil ? p.secondaryText : p.text
         for (b, on) in zip(layoutButtons, layoutState) { b.contentTintColor = on ? p.accent : p.secondaryText }
+        if isCompact { layoutButtons.last?.contentTintColor = p.secondaryText }
         enlarged.contentTintColor = p.accent
         dot.layer?.backgroundColor = switch connected {
         case true?: NSColor.systemGreen.cgColor

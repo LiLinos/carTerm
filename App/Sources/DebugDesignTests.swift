@@ -17,6 +17,7 @@ enum DebugDesignTests {
         "keep": keep,
         "waiting": waiting,
         "closing": closing,
+        "strip": strip,
     ]
 
     /// The settings as text files (§16.4): written, followed live however they are changed,
@@ -269,6 +270,57 @@ enum DebugDesignTests {
         center.closeAll()
         await pause(0.3)
         log("window closed right after: its program ended \(!d.isRunning)")
+    }
+
+    /// Focus mode without a status bar (§13 聚焦模式不留状态栏).
+    static func strip(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1300, height: 760))
+        let center = c.centerForTests, status = center.statusForTests
+        if c.zoomed != nil { c.setZoom(nil) }
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        guard let t = center.active, let term = t.surfaceForTests else { return }
+        func rows() -> String { "\(term.gridSize.cols)x\(term.gridSize.rows)" }
+        func tabs() -> String { center.tabBarForTests.map { b in "tab \(Int(b.tabWidthForTests)) pt, line \(Int(status.frame.width)) pt “\(center.statusTextForTests)”" } ?? "-" }
+        term.typeText("source '\(Bundle.main.resourcePath ?? "")/ghostty/shell-integration/zsh/carterm-integration'; clear", pressReturn: true)
+        c.setZoom(.terminal)
+        await pause(0.8)
+        let first = rows()
+        center.dock.view.isHidden = true
+        log("focus mode: \(first), at the bottom of the window \(status.superview === w.contentView ? "still a bar" : "nothing"); \(tabs())")
+        await picture(w, "strip-quiet")
+        term.typeText("true", pressReturn: true); await pause(0.4)
+        log("a quick command that went well: \(tabs())")
+        term.typeText("sleep 1.2", pressReturn: true); await pause(1.7)
+        log("a slow one: \(tabs())")
+        term.typeText("sleep 0.3; false", pressReturn: true); await pause(0.8)
+        log("one that failed: \(tabs())")
+        status.updateRight("传输 2 个 · 3.1 MB/s"); status.updateForwards(["8080 → web-02:80", "5432"])        // l10n: ignore
+        await picture(w, "strip-busy")
+        log("with a transfer and forwards: \(tabs())")
+        c.say("快速选取：按字母拷贝，⇧ 加字母打开，esc 取消", for: 1)        // l10n: ignore
+        await picture(w, "strip-notice")
+        log("a notice: \(tabs())")
+        await pause(1)
+        for n in [5, 9] {
+            while center.sessions.count < n { center.openTab(nil, atEnd: true, select: false) }
+            await pause(0.6)
+            status.updateRight("传输 2 个 · 3.1 MB/s"); status.updateForwards(["8080 → web-02:80", "5432"])        // l10n: ignore
+            await picture(w, "strip-\(n)-tabs")
+            log("\(n) tabs: \(tabs())")
+        }
+        c.say("快速选取：按字母拷贝，⇧ 加字母打开，esc 取消", for: 1)        // l10n: ignore
+        await picture(w, "strip-9-notice")
+        c.splitRight(nil); await pause(0.8)
+        log("split: the line is in area \(center.groupsForTests.firstIndex { $0.bar.status != nil } ?? -1) of \(center.groupsForTests.count)")
+        await picture(w, "strip-split")
+        c.toggleEnlarged(nil); await pause(0.4)
+        log("one area alone: the line is in area \(center.groupsForTests.firstIndex { $0.bar.status != nil } ?? -1)")
+        await picture(w, "strip-enlarged")
+        c.toggleEnlarged(nil)
+        c.setZoom(nil); await pause(0.4)
+        log("three columns again: a bar \(status.superview === w.contentView), \(Int(status.frame.width)) of \(Int(w.frame.width)) pt, “\(center.statusTextForTests)”")
+        await picture(w, "strip-columns")
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

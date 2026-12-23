@@ -119,8 +119,42 @@ final class TabBarView: SolidView {
     /// is the mouse's way, `scroll` where the row was when the drag began.
     private var dragging: (id: UUID, offset: CGFloat, scroll: CGFloat)?
 
-    /// Room for tabs: all but the traffic lights and the "+" button.
-    private var room: CGFloat { max(0, bounds.width - leadingInset - 30) }
+    /// The status line of focus mode, at the right end (§13 聚焦模式不留状态栏).
+    var status: StatusBarView? {
+        didSet {
+            guard status !== oldValue else { return }
+            if let oldValue, oldValue.superview === self { oldValue.removeFromSuperview() }
+            reserved = 0
+            if let status {
+                status.translatesAutoresizingMaskIntoConstraints = true
+                addSubview(status)
+                status.onContentChange = { [weak self] in self?.needsLayout = true }
+            }
+            needsLayout = true
+        }
+    }
+    /// What the tabs leave to it: in steps, so that they do not move with every digit.
+    private var reserved: CGFloat = 0
+    private static let step: CGFloat = 48
+    /// Tabs make room for it down to this width, no further.
+    private static let comfortableTab: CGFloat = 150
+
+    private func placeStatus(y: CGFloat, height: CGFloat) {
+        guard let status else { return }
+        let all = max(0, bounds.width - leadingInset - 30)
+        let left = max(0, all - CGFloat(tabViews.count) * Self.comfortableTab)
+        let width = status.fit(left)
+        // A notice lies over the tabs for its moment; they stay where they are.
+        if !status.hasNotice {
+            if width > reserved || reserved - width > 2 * Self.step { reserved = (width / Self.step).rounded(.up) * Self.step }
+            reserved = max(width, min(reserved, left))
+        }
+        let w = min(width, all)
+        status.frame = NSRect(x: bounds.width - w, y: y, width: w, height: height)
+    }
+
+    /// Room for tabs: all but the traffic lights, the "+" button and the status line.
+    private var room: CGFloat { max(0, bounds.width - leadingInset - 30 - reserved) }
 
     /// Below this a title is a few letters: more tabs than that make the row longer.
     private static let minTab: CGFloat = 100
@@ -162,9 +196,10 @@ final class TabBarView: SolidView {
             outside = false
             tabViews.forEach { $0.alphaValue = 1; $0.layer?.zPosition = 0 }
         }
-        let w = tabWidth
         let line = SeparatorLine.hairline(window)   // the bottom separator
         let h = bounds.height - line
+        placeStatus(y: line, height: h)
+        let w = tabWidth
         clip.frame = NSRect(x: leadingInset, y: line, width: min(room, rowWidth), height: h)
         row.setFrameSize(NSSize(width: rowWidth, height: h))
         var order = tabViews

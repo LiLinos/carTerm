@@ -119,11 +119,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             split.topAnchor.constraint(equalTo: rootView.topAnchor),
             split.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
             split.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            split.bottomAnchor.constraint(equalTo: status.topAnchor),
-            status.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            status.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            status.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
         ])
+        setStatusInStrip(false)
         files.view.isHidden = filesCollapsed
         sessions.view.isHidden = sessionsCollapsed
         window.contentViewController = root
@@ -986,9 +983,37 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var filesInPlace: Bool { !files.view.isHidden && files.view.superview === split }
     private var sessionsInPlace: Bool { !sessions.view.isHidden && sessions.view.superview === inner }
 
+    private var statusPlace: [NSLayoutConstraint] = []
+
+    /// The status bar is the window's bottom line; in focus mode it is part of the tab strip,
+    /// and the terminal reaches the window's bottom (§13 聚焦模式不留状态栏).
+    private func setStatusInStrip(_ on: Bool) {
+        let status = center.status
+        guard statusPlace.isEmpty || status.isCompact != on else { return }
+        NSLayoutConstraint.deactivate(statusPlace)
+        if on {
+            status.removeFromSuperview()
+            center.setStatusInStrip(true)
+            statusPlace = [split.bottomAnchor.constraint(equalTo: rootView.bottomAnchor)]
+        } else {
+            if status.isCompact { center.setStatusInStrip(false) }
+            status.translatesAutoresizingMaskIntoConstraints = false
+            rootView.addSubview(status)
+            statusPlace = [
+                split.bottomAnchor.constraint(equalTo: status.topAnchor),
+                status.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+                status.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+                status.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+            ]
+        }
+        NSLayoutConstraint.activate(statusPlace)
+        rootView.layoutSubtreeIfNeeded()
+    }
+
     func setZoom(_ z: ZoomPane?) {
         closePeek(handingBack: false)
         zoomed = z
+        setStatusInStrip(z == .terminal)
         switch z {
         case nil:
             right.isHidden = false
