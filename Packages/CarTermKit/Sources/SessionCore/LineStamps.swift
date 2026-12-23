@@ -158,6 +158,9 @@ public final class LineStamps {
             uncounted.removeAll { $0 >= total }
         }
         let isLive = offset + rows.count >= total
+        // Nothing was written below the last text. `reflow` may think so: of a prompt that would
+        // have been cut in more rows, had the shell not drawn it anew.
+        if isLive { for i in rows.indices.reversed() { if rows[i].isEmpty { times[offset + i] = nil } else { break } } }
         for (i, goesOn) in wraps.dropLast().enumerated() { join(offset + i + 1, goesOn, isLive: isLive) }
         trim()
     }

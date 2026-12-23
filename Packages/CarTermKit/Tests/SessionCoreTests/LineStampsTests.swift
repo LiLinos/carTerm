@@ -212,6 +212,20 @@ import Testing
     }
 
     /// Rows that rushed by were never read, and may be cut too: what is on the screen counts.
+    /// A prompt as wide as the terminal would be cut in three; the shell draws it anew, shorter.
+    @Test func noNumbersBelowAPromptDrawnAnew() {
+        let s = LineStamps(), t = Date(timeIntervalSince1970: 1_700_000_000)
+        func read(_ rows: [String], _ columns: Int, _ after: Double) {
+            s.updatePrimary(rows: rows, wraps: Array(repeating: false, count: 8), columns: columns, offset: 0, total: 8, now: t.addingTimeInterval(after))
+        }
+        func prompt(_ n: Int) -> [String] { ["out", "", "+-" + String(repeating: "=", count: n - 4) + "-+", "+-", "", "", "", ""] }
+        read(prompt(30), 30, 0)
+        for (i, n) in [12, 30, 10, 30].enumerated() { read(prompt(n), n, Double(i + 1)) }
+        let m = s.primaryMarks(offset: 0, count: 8)
+        #expect(m.map(\.number) == [1, 2, 3, 4, nil, nil, nil, nil])
+        #expect(m.map { $0.time == nil } == [false, false, false, false, true, true, true, true])
+    }
+
     @Test func anotherWidthWithRowsNeverRead() {
         let s = LineStamps()
         s.updatePrimary(rows: ["a", "b"], columns: 20, offset: 0, total: 2, now: t0)

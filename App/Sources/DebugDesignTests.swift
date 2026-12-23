@@ -78,6 +78,8 @@ enum DebugDesignTests {
         await resize(narrower, every: 0.016); say("dragged narrower", full: true)
         await picture(w, "prompt-1")
         await resize(wider, every: 0.016); say("dragged wider")
+        log("column: \(center.active?.gutterForTests ?? "-")")
+        await picture(w, "prompt-3")
         for (_, t) in both { t.typeText("echo one; echo two", pressReturn: true) }
         await pause(0.6); say("after a command", full: true)
         await resize(narrower, every: 0.016); say("dragged narrower")
@@ -85,6 +87,7 @@ enum DebugDesignTests {
         for (_, t) in both { t.typeText("ls -la /usr/bin | head -60", pressReturn: true) }
         await pause(0.6)
         await resize(narrower + wider + narrower, every: 0.016); say("full screen, dragged thrice", full: true)
+        log("column: \(center.active?.gutterForTests ?? "-")")
         await picture(w, "prompt-2")
         log("done")
     }
