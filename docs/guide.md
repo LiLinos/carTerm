@@ -1,0 +1,115 @@
+# carTerm guide
+
+**English** | [简体中文](guide.zh-CN.md) | [Back to the README](../README.md)
+
+Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃⌘B; ⇧⌘↩ leaves only the terminal. The layout is remembered.
+
+## Connecting
+
+- Use the hosts in `~/.ssh/config` as they are, create connections in carTerm (host, user, port, key, jump hosts), or type `user@host:port` into the session list's search box and press Return for a one-off connection.
+- Public keys, passwords, ssh-agent, ProxyJump and Tailscale SSH all work. After a login with a password, **Sessions → Log In Without a Password…** adds this Mac's key to the server.
+- `user@host` typed into the command palette connects too.
+- Servers you can't reach directly can be reached through jump hosts or an HTTP / SOCKS proxy, or a proxy command such as Cloudflare Access; proxies and jump hosts work together, and a jump host can be a connection saved in carTerm.
+- Docker containers on this Mac (OrbStack, Docker Desktop, colima) are in the list too: double-click to get in; stopped containers are started for you.
+- Tabs can also be local terminals, and the Files panel then browses this Mac.
+- Tag hosts with a color, for example production in red: tabs and the status bar take the color, so you always know which machine you are on.
+- The tab bar's "+" opens a new tab at the end; right-click it to choose this Mac, a host or a container.
+
+![Right-click "+" to choose where the new tab opens](images/en/new-tab-menu.png)
+
+## Terminal
+
+- Built on Ghostty's renderer: GPU drawing, true color, ligatures, solid input methods; tmux, vim, Claude Code and other full-screen programs look right.
+- Output is highlighted by content: errors, warnings, successes, permissions, paths, IPs, dates and numbers stand out; text a program colored itself is left alone.
+- Triggers: when output matches a regular expression of yours, carTerm highlights it, posts a notification, marks the tab or rings the bell (**Settings → Profiles → Triggers…**).
+- Git at a glance: in a repository the file tree marks modified, added and untracked files, and the Files panel has a Git view with the branch, the changes and a history with coloured branch lines; a click shows a diff or a commit in a tab. Stage, commit, switch or create a branch, pull and push from there.
+- Profiles: a theme, font and size of their own, and their own triggers, for the hosts you assign — production in a light theme, say (**Settings → Profiles**).
+- Each line shows its time and line number on the left; toggle them with ⌃⌘L. Where the shell integration is on, the number of a failed command is red and a thin line sets commands apart.
+- Tabs of this Mac are named after the program that runs in them, or the folder.
+- ⌘-click a file path in the output to open it: `src/main.c:42` in a compiler error, `grep -n` output or a Python traceback opens in the editor at that line; a folder opens in the Files panel, a URL in the browser.
+- The same without the mouse: ⌘J puts a letter on every path, URL, commit ID and address on the screen; the letter copies it, ⇧ and the letter opens it; ↑ selects whole lines instead. ⇧⌘C copies the whole output of the last command, also on hosts where nothing is installed.
+- ⌘-click a `http://localhost:…` address a server printed: carTerm forwards the port and opens the page in your browser.
+- Quick Terminal (**Window → Quick Terminal**) slides down from the top of the screen; give it a shortcut in **Settings → Shortcuts** and it opens from any app.
+- Closed a tab by mistake? ⇧⌘T within 10 seconds brings it back with its programs still running; later, it opens again in the same place.
+- Every terminal has its own search bar (⌘F); pasting several lines asks first, so nothing runs by accident.
+- Swipe left or right with two fingers on the trackpad to switch tabs.
+- Reopening carTerm brings back the windows, tabs and split panes you quit with; remote tabs reconnect on their own.
+- Programs outlive the app: installing an update, or a crash, does not end what runs in your tabs. ssh sessions, an unsaved vim, a build, Claude Code go on, and are back in their tabs with their screen and scrollback when carTerm opens again. Quitting with ⌘Q still ends them.
+- Dark and light themes follow the system.
+- Settings as text files, if you like (**Settings → General**): `~/.config/carterm`, fit for your dotfiles repository. Edits and `git pull` take effect at once, and your comments stay ([reference](settings-file.md)).
+- The interface is in English or Chinese; pick one in **Settings → General**.
+
+![Light theme](images/en/overview-light.png)
+
+## tmux
+
+Attach to a tmux session on the server and each of its windows is a carTerm tab, with the window's panes laid out inside the tab. Scrolling, selecting and searching are the native ones, with no copy-mode. Lose the connection or quit carTerm and the session and its programs stay on the server; reconnect and the tabs come back with their screens and history.
+
+![A tmux session: its windows are tabs, its panes share a tab](images/en/tmux.png)
+
+- Three ways in: **Sessions → tmux Sessions…**; the "Connect through tmux integration" checkbox in **Session Settings…**, after which connecting to that host attaches every time; or type `tmux -CC attach` in the terminal, as in iTerm2.
+- In a tmux tab, ⌘T opens a new tmux window and ⌘D / ⇧⌘D split off a pane; ⌃⌘ with the arrow keys moves between panes, and the lines between them can be dragged. The Files panel follows the current pane's folder.
+- Closing a tab only puts that window away, and its programs keep running; closing the last one detaches and leaves you at the host's shell.
+- Sessions attached when you quit carTerm are attached again at the next launch (while restoring windows and tabs is on).
+- Tested with tmux 3.3a and 3.8.
+
+## Split panes
+
+Drag a tab to an edge of the terminal to split that side. Each pane has its own tab bar and tabs can be dragged between panes; ⌘D / ⇧⌘D split right or down, ⌃⌘ with the arrow keys moves between panes, and ⇧⌘↩ gives the current panel the whole window and ⌥⌘↩ shows only the current pane. While the terminal has the whole window, Files, Sessions, History and the other panels open over it: its rows and columns stay as they are, and Esc puts the panel away.
+
+![Settings on the left, a deploy script on the right](images/en/split.png)
+
+## Command palette and shortcuts
+
+⇧⌘P opens the command palette: one search box for menu commands, open tabs, hosts, quick commands, bookmarks and recent folders; Return runs the selection. Commands you have used before come first.
+
+![The command palette](images/en/palette.png)
+
+Every shortcut can be changed. **Settings → Shortcuts** lists all menu commands and a few terminal actions: select one and record the new keys. If another command already uses them, carTerm asks first.
+
+![Settings → Shortcuts](images/en/settings-shortcuts.png)
+
+## Files panel
+
+**It follows the terminal.** `cd` in the terminal and the panel moves to the same folder; switch tabs and come back, and the panel is where you left it. Files created or deleted in the terminal show up within about two seconds.
+
+**Right-click for most things.** New, rename (F2), delete, permissions; compress, extract and calculate folder sizes right on the server; open a new terminal in any folder.
+
+![The right-click menu](images/en/files-menu.png)
+
+**Find files.** ⇧⌘F searches a whole folder by name, unexpanded subfolders included; click any part of the path to jump there; sort by name, date or size, go back and forward with ⌘[ / ⌘]. Bookmark folders you use often; "Recent" at the bottom of the panel lists the folders you have lately been working in on any host, and a click connects to that host and goes there.
+
+![Searching a folder by name](images/en/files-search.png)
+
+**Look at files.** Select and press Space for Quick Look: images, PDFs and text.
+
+![Quick Look with Space](images/en/quick-look.png)
+
+**Edit files.** Double-click a text file to open it in vim or nano in a new tab, with line numbers, syntax highlighting and mouse support for that edit only (the server's configuration is untouched). Files that belong to root: **Edit with sudo**. Or edit remote files with Mac apps such as VS Code or Typora and have each save uploaded back; per extension, choose what opens by default.
+
+![Open rules by extension](images/en/settings-open-rules.png)
+
+**Move files.** Drag to and from the Finder; ⌘C / ⌘V between two servers or between a server and this Mac; drop a file on a server's terminal, or paste a screenshot there, and it is uploaded first, with its path on the server put on the command line. When the server has rsync, transfers use it: unchanged files are skipped and only the differences are sent; otherwise carTerm uses SFTP. A file of 4 MB or more cut off halfway is not sent again from the start: Retry, or the host reconnecting, continues from where it stopped. `rz` and `sz` work in the terminal, and there is a way to transfer through the terminal alone when the server has neither those nor SFTP.
+
+## Bottom panel
+
+**Broadcast**: send a block of commands to the current tab, every tab in the window or every tab everywhere; save the ones you use as quick commands and double-click to send.
+
+![Broadcast](images/en/sender.png)
+
+**History**: the current host's shell history, with a filter; double-click to put a command into the terminal, Return to run it.
+
+![Command history](images/en/history.png)
+
+The bottom panel also holds transfers, a local shell and port forwarding: add `-L` / `-R` / `-D` forwards on an open connection without logging in again, and forward any port listening on the server to this Mac and open it in the browser with one click.
+
+## Status bar and alerts
+
+- The status bar shows the server's CPU, memory, network and disk use.
+- A command that ran longer than 30 seconds (adjustable) and finished while you were looking elsewhere posts a system notification saying whether it succeeded and how long it took; click it to go back to that tab.
+- A background tab that rings the bell, posts a notification or reports progress gets a mark. Claude Code and other programs that report their status (OSC 7501) show it on their tab: an orange dot while waiting for you, green when finished, red after an error. ⌘U goes to the tab that waits for you, again to the next; ⇧⌘U goes back.
+- After sleep or a lost network, server tabs reconnect on their own, tmux sessions and port forwards included. After other disconnects, one click reconnects.
+
+## Server integration (optional)
+
+By default carTerm writes nothing to your servers. For instant directory following, jumping between commands, and the last command's exit code and duration, turn it on in **Sessions → Server Integration…**: carTerm adds a small piece of shell configuration on the server, backs up what it changes, and can remove it all with one click.

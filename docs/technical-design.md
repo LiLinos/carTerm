@@ -1140,6 +1140,8 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 
 ### 9.7 README 截图与演示模式（2026-11-27 作者同意）
 
+**README 与使用手册分开（2026-12-23 作者定方向）**：README（中英文各一份）只讲为什么做、核心能力、安装。出发点是 M 芯片的 Mac 上缺少对标 MobaXterm 的软件，作者的日常是连服务器、用各家 LLM 的 CLI 做开发，所以围绕 SSH 与 SFTP 来做；串口、RDP、VNC、Telnet、内置 X server 不做，README 里写明。逐项用法在 `docs/guide.md` 与 `docs/guide.zh-CN.md`，新功能的用法写进手册，够得上核心能力的才进 README。
+
 README 里的界面截图不能带出作者的个人信息（主机别名、IP、用户名、电脑名、家目录、提示符、文件名）。事后打码容易漏，所以截图在专门的演示环境里拍，画面里本来就没有这些内容。
 
 - **演示模式**：开发版的启动参数 `-demo YES -demoHome <目录>`（发布版里不存在）。设置改存在独立的 UserDefaults 域 `dev.carterm.CarTerm.demo`（每次启动先清空再写入演示内容：深色主题、时间戳列、快捷命令、收藏目录、打开方式规则、下载目录），不读也不写作者的设置；会话列表只有虚构的 SSH 主机（`web-02`、`db-prod`（红色）、`db-staging`、`gpu-box`、`nas`，摘要为虚构的 user@内网地址，不经 `ssh -G`）和名为 `web-01` 的演示容器，作者的容器不显示；“本机”显示为“MacBook Pro”；本地终端（标签与底部本地 Shell）以清空的环境启动 zsh，家目录与 `ZDOTDIR` 都是演示目录，提示符为 `demo@macbook`；本机文件面板以演示目录为家目录。窗口位置、面板宽度等界面状态仍存在 app 的默认域里，由截图脚本前后导出、恢复。
