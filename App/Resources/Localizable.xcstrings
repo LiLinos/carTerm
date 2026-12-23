@@ -3337,38 +3337,6 @@
         }
       }
     },
-    "关闭“%@”？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close “%@”?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭“%@”？"
-          }
-        }
-      }
-    },
-    "关闭仍在运行的会话前确认" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confirm before closing running sessions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭仍在运行的会话前确认"
-          }
-        }
-      }
-    },
     "关闭容器的最后一个标签页时，停止由 carTerm 启动的容器" : {
       "localizations" : {
         "en" : {
@@ -6027,6 +5995,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已停止"
+          }
+        }
+      }
+    },
+    "已关闭“%@”，%lld 秒内可从“会话”菜单恢复" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭“%1$@”，%2$lld 秒内可从“会话”菜单恢复"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed “%1$@”; restore it from the Shell menu within %2$lld seconds"
+          }
+        }
+      }
+    },
+    "已关闭“%@”，%lld 秒内按 %@ 恢复" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭“%1$@”，%2$lld 秒内按 %3$@ 恢复"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed “%1$@”; %3$@ within %2$lld seconds brings it back"
           }
         }
       }
@@ -8979,6 +8979,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有 %lld 个会话仍在运行，退出后都会断开。"
+          }
+        }
+      }
+    },
+    "有程序在跑时，关窗口或退出前先确认" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有程序在跑时，关窗口或退出前先确认"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask before closing a window or quitting while programs run"
           }
         }
       }
@@ -12839,22 +12855,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "试一行："
-          }
-        }
-      }
-    },
-    "该会话仍在运行，关闭后连接中的程序会被中断。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This session is still running. Closing it interrupts the programs running in it."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "该会话仍在运行，关闭后连接中的程序会被中断。"
           }
         }
       }

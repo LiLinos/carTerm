@@ -16,6 +16,7 @@ enum DebugDesignTests {
         "settingsFiles": settingsFiles,
         "keep": keep,
         "waiting": waiting,
+        "closing": closing,
     ]
 
     /// The settings as text files (§16.4): written, followed live however they are changed,
@@ -226,6 +227,48 @@ enum DebugDesignTests {
         log("from the files panel over all: \(name(center.active)), terminal seen \(!center.view.isHiddenOrHasHiddenAncestor)")
         c.setZoom(nil)
         for x in s { _ = x.surfaceForTests?.typeText("\u{3}") }
+    }
+
+    /// A tab closed with its program, and taken back (§13 关标签不再问).
+    static func closing(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1300, height: 760))
+        let center = c.centerForTests
+        CenterViewController.secondsToUndo = 3
+        let a = center.sessions.first ?? center.openTab(nil), b = center.openTab(nil)
+        center.openTab(nil)
+        await pause(1.5)
+        log("three at their prompts: running \(center.runningCount)")
+        center.requestCloseTab(center.sessions[2].id)
+        log("an idle one closed: \(center.sessions.count) tabs, status “\(center.statusTextForTests)”")
+        _ = b.typeInTerminal("cd /tmp; echo $$ marker; sleep 300", focus: false)
+        await pause(0.8)
+        let screen = b.surfaceForTests?.visibleTextForTests ?? ""
+        let shell = pid_t(screen.components(separatedBy: "\n").first { $0.hasSuffix(" marker") }?.split(separator: " ").first ?? "") ?? 0
+        func alive() -> Bool { shell > 0 && kill(shell, 0) == 0 }
+        log("a program in the second: running \(center.runningCount), alive \(alive())")
+        center.requestCloseTab(b.id)
+        log("closed: \(center.sessions.count) tabs, sheet \(w.attachedSheet != nil), in front the first \(center.active === a), alive \(alive()), status “\(center.statusTextForTests)”")
+        await picture(w, "closing-notice")
+        await pause(1)
+        c.reopenClosedTab(nil)
+        await pause(0.3)
+        log("back: the same \(center.active === b) at \(center.sessions.firstIndex { $0 === b } ?? -1), alive \(alive()), screen as it was \(b.surfaceForTests?.visibleTextForTests == screen), keyboard in it \(w.firstResponder === b.surfaceForTests?.view)")
+        await pause(2.5)
+        log("after the time it was closed for: still there \(center.sessions.contains { $0 === b }), alive \(alive())")
+        center.requestCloseTab(b.id)
+        await pause(3.6)
+        log("closed for good: alive \(alive())")
+        c.reopenClosedTab(nil)
+        await pause(1.2)
+        log("opened again: new \(center.active !== b), in \(center.active?.currentDirectory ?? "-")")
+        // Quitting, or the window closed, takes a closed one along.
+        let d = center.active!
+        _ = d.typeInTerminal("sleep 301", focus: false)
+        await pause(0.6)
+        center.requestCloseTab(d.id)
+        center.closeAll()
+        await pause(0.3)
+        log("window closed right after: its program ended \(!d.isRunning)")
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

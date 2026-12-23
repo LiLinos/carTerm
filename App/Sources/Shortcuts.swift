@@ -96,6 +96,9 @@ final class ShortcutCenter {
         AppContext.shared.settings.shortcuts.combo(for: e.id, default: e.defaultCombo)
     }
 
+    /// As menus show it, for a hint; nil when the command has none.
+    func display(_ id: String) -> String? { entries.first { $0.id == id }.flatMap(combo(for:))?.display }
+
     /// For the terminal's configuration.
     func keybindLines() -> [String] {
         ShortcutConfig.keybindLines(bindings, AppContext.shared.settings.shortcuts)

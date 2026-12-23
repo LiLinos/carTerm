@@ -55,7 +55,7 @@ Not in the files, as they belong to each Mac: language, window and panel sizes, 
 | `swipeBetweenTabs` | `true` | 双指左右滑动切换标签 · swipe to switch tabs |
 | `horizontalScrollToMouseApps` | `false` | 横向滑动交给开启鼠标的程序 · sideways scrolling goes to programs that use the mouse |
 | `closeTabOnCleanExit` | `true` | `exit` 后自动关闭标签 · close the tab after `exit` |
-| `confirmCloseRunning` | `true` | 关闭运行中的会话前确认 · ask before closing a running session |
+| `confirmCloseRunning` | `true` | 有程序在跑时，关窗口或退出前先确认 · ask before closing a window or quitting while programs run |
 | `restoreWorkspace` | `true` | 启动时恢复窗口和标签 · reopen windows and tabs |
 | `openLocalOnLaunch` | `true` | 新窗口先开一个本地终端 · new windows start with a local terminal |
 | `notifyLongCommands` | `true` | 长命令结束时通知 · notify when a long command ends |

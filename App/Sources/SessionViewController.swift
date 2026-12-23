@@ -363,6 +363,9 @@ final class SessionViewController: NSViewController {
     /// A live terminal whose ssh has not exited (closing it would cut the session).
     var isRunning: Bool { tmuxWindow != nil ? !tmuxPanes.isEmpty : surface != nil && ended == nil }
 
+    /// This Mac's shell, waiting for a command: nothing is lost with it.
+    var isAtPrompt: Bool { isLocal && !isTmux && surface?.atShellPrompt == true }
+
     var isConnected: Bool? {
         if ended != nil { return false }
         switch connectionState {

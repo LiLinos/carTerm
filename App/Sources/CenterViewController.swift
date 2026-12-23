@@ -782,26 +782,45 @@ final class CenterViewController: NSViewController {
         }
     }
 
-    /// User-initiated close of one tab: asks first if it is still running.
+    /// User-initiated close of one tab: at once, and undone for a while (§13 关标签不再问).
     func requestCloseTab(_ id: UUID? = nil) {
         guard let tid = id ?? active?.id, let s = sessions.first(where: { $0.id == tid }) else { return }
         // A tmux window's tab: the window is put away, or with the last one the session is
         // detached from; either way everything keeps running on the server (§15.1).
         if let t = s.tmuxWindow { t.controller.close(s); return }
-        guard s.isRunning else { closeRemembering(s); return }
-        CloseConfirmation.ask(L("关闭“\(s.tabTitle)”？"), detail: L("该会话仍在运行，关闭后连接中的程序会被中断。"),
-                              in: view.window) { [weak self] ok in
-            if ok { self?.closeRemembering(s) }
-        }
+        closeRemembering(s)
     }
 
     // MARK: Reopen a closed tab (§13 重新打开关闭的标签)
 
-    private struct ClosedTab {
-        let tab: SavedTab
+    @MainActor
+    private final class ClosedTab {
+        /// nil: nothing to open again once the program is gone (a file only shown).
+        let tab: SavedTab?
         weak var group: TabGroup?
         let index: Int
+        /// The tab itself, off the strip, its program going on, for the first seconds.
+        private(set) var live: SessionViewController?
+        private(set) weak var center: CenterViewController?
+
+        init(tab: SavedTab?, group: TabGroup?, index: Int, live: SessionViewController?, center: CenterViewController) {
+            self.tab = tab; self.group = group; self.index = index; self.live = live; self.center = center
+        }
+
+        /// The tab as it was, if its program still runs.
+        func takeBack() -> SessionViewController? {
+            guard let s = live, s.isRunning else { end(); return nil }
+            live = nil
+            return s
+        }
+
+        func end() {
+            live?.closeSession()
+            live = nil
+        }
     }
+    /// How long a closed tab's program goes on.
+    static var secondsToUndo = 10.0
     /// The whole app's, newest last; gone at quit.
     private static var closedTabs: [ClosedTab] = []
     static var canReopenClosedTab: Bool { !closedTabs.isEmpty }
@@ -809,12 +828,27 @@ final class CenterViewController: NSViewController {
     /// Kept for ⇧⌘T unless the shell ended by itself (closed on a clean exit) or there is
     /// nothing to reopen (a file only shown).
     private func closeRemembering(_ s: SessionViewController) {
-        if !s.closingItself, s.tmuxSession == nil, let t = s.savedTab, let g = group(containing: s.id) {
-            Self.closedTabs.append(ClosedTab(tab: t, group: g, index: g.sessions.firstIndex { $0 === s } ?? g.sessions.count))
-            if Self.closedTabs.count > 20 { Self.closedTabs.removeFirst() }
+        let live = s.isRunning && !s.closingItself && s.tmuxSession == nil
+        let idle = s.isAtPrompt, name = s.tabTitle
+        if !s.closingItself, s.tmuxSession == nil, live || s.savedTab != nil, let g = group(containing: s.id) {
+            let c = ClosedTab(tab: s.savedTab, group: g, index: g.sessions.firstIndex { $0 === s } ?? g.sessions.count, live: live ? s : nil, center: self)
+            Self.closedTabs.append(c)
+            if Self.closedTabs.count > 20 { Self.closedTabs.removeFirst().end() }
+            if live {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.secondsToUndo) {
+                    MainActor.assumeIsolated {
+                        c.end()
+                        if c.tab == nil { Self.closedTabs.removeAll { $0 === c } }
+                    }
+                }
+            }
         }
         // A shell that ended by itself in another group does not take the keyboard there.
-        closeTab(s.id, quietly: s.closingItself)
+        closeTab(s.id, quietly: s.closingItself, ending: !live)
+        guard live, !idle else { return }
+        let short = name.count > 24 ? name.prefix(24) + "…" : name, n = Int(Self.secondsToUndo)
+        say(ShortcutCenter.shared.display("menu.reopenClosedTab:").map { L("已关闭“\(short)”，\(n) 秒内按 \($0) 恢复") }
+            ?? L("已关闭“\(short)”，\(n) 秒内可从“会话”菜单恢复"), for: 5)
     }
 
     /// The last closed tab, back where it was when that group is here, else in the focused
@@ -822,11 +856,14 @@ final class CenterViewController: NSViewController {
     @discardableResult
     func reopenClosedTab() -> Bool {
         while let c = Self.closedTabs.popLast() {
-            guard let s = session(for: c.tab) else { continue }
+            let live = c.takeBack()
+            guard let s = live ?? c.tab.flatMap(session(for:)) else { continue }
+            // It may have been another window's.
+            if live != nil { wire(s) }
             let g = c.group.flatMap { g in groups.contains { $0 === g } ? g : nil } ?? focusedGroup ?? groups[0]
             g.insert(s, at: min(c.index, g.sessions.count))
             select(s.id)
-            s.start()
+            if live == nil { s.start() } else { say(nil, for: nil) }
             return true
         }
         return false
@@ -835,13 +872,16 @@ final class CenterViewController: NSViewController {
     /// ⌘W: the focused tab.
     func requestClosePane(_ id: UUID? = nil) { requestCloseTab(id) }
 
-    /// Tabs whose programs closing would interrupt (a tmux session's keep running on the server).
-    var runningCount: Int { sessions.filter { $0.isRunning && $0.tmuxWindow == nil }.count }
+    /// Tabs whose programs closing would interrupt (a tmux session's keep running on the
+    /// server; a shell at its prompt has nothing to lose). What a server's shell is doing is
+    /// not known for certain: it counts.
+    var runningCount: Int { sessions.filter { $0.isRunning && $0.tmuxWindow == nil && !$0.isAtPrompt }.count }
 
     /// `quietly`: not the user closing it (a tmux window that went away, a shell that
     /// ended): when the keyboard is somewhere else (another group, the panel's shell, a
     /// text field) the tab goes without moving it.
-    func closeTab(_ id: UUID? = nil, quietly: Bool = false) {
+    /// Without `ending`, the session goes on, off the strip, in its `ClosedTab`.
+    func closeTab(_ id: UUID? = nil, quietly: Bool = false, ending: Bool = true) {
         guard let tid = id ?? active?.id, let g = group(containing: tid),
               let s = g.sessions.first(where: { $0.id == tid }) else { return }
         var keyboardOutside = false
@@ -849,8 +889,9 @@ final class CenterViewController: NSViewController {
             keyboardOutside = !r.isDescendant(of: s.view)
         }
         let elsewhere = quietly && (g.id != focusedGroupID || keyboardOutside)
+        if !ending { s.setActive(false) }
         g.remove(s)
-        s.closeSession()
+        if ending { s.closeSession() }
         s.removeFromParent()
         removeIfEmpty(g)
         if elsewhere, groups.contains(where: { $0.id == focusedGroupID }) {
@@ -866,6 +907,7 @@ final class CenterViewController: NSViewController {
 
     func closeAll() {
         for s in sessions + buried { s.closeSession() }
+        for c in Self.closedTabs where c.center === self { c.end() }
         dock.close()
     }
 
