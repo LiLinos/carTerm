@@ -882,11 +882,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private func openPeek(_ p: Peek, takingKeyboard: Bool = true) {
         guard zoomed == .terminal else { return }
         let view: NSView = switch p { case .files, .git: files.view; case .sessions: sessions.view; case .dock: center.dock.view }
-        if peekPanel.content !== view {
-            closePeek(handingBack: false)
+        if peek == nil || peekPanel.content !== view {
+            // The same one on its way out turns round where it is.
+            let from = peekPanel.isLeaving && peekPanel.content === view ? peekPanel.offset : nil
+            closePeek(handingBack: false, sliding: false)
             peek = p
             peekPanel.show(view, side: p == .sessions ? .right : p == .dock ? .bottom : .left)
             layoutPeek()
+            peekPanel.slideIn(from: from)
             if p == .dock { center.dock.isPeeked = true; center.dock.dockVisibilityChanged(true) }
             // Its list is the directory of the tab in front, now and not a second later.
             if p == .files || p == .git, files.followTerminal { center.followed?.probeDirectory() }
@@ -937,20 +940,30 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         return true
     }
 
-    func closePeek(handingBack: Bool = true) {
-        guard peek != nil, let v = peekPanel.clear() else { return }
+    /// `sliding`: out to its side; else it is back in its place at once.
+    func closePeek(handingBack: Bool = true, sliding: Bool = true) {
+        guard peek != nil else {
+            if !sliding { putBackPeek() }
+            return
+        }
         peek = nil
-        peekFull = false
-        center.dock.isPeeked = false
         if let m = peekMonitor { NSEvent.removeMonitor(m); peekMonitor = nil }
         peekResponder = nil
+        updateLayoutIndicators()
+        if sliding { peekPanel.slideOut { [weak self] in self?.putBackPeek() } } else { putBackPeek() }
+        if handingBack { center.focusActive() }
+    }
+
+    private func putBackPeek() {
+        guard peek == nil, let v = peekPanel.clear() else { return }
+        peekFull = false
+        center.dock.isPeeked = false
         // Back to where it stands beside the terminal, out of sight.
         if v === files.view { split.addSubview(v, positioned: .below, relativeTo: right) }
         else if v === sessions.view { inner.addSubview(v, positioned: .above, relativeTo: center.view) }
         else { center.returnDock() }
         layoutPanes()
         updateLayoutIndicators()
-        if handingBack { center.focusActive() }
     }
 
     private func layoutPeek() {
@@ -1014,7 +1027,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func setZoom(_ z: ZoomPane?) {
-        closePeek(handingBack: false)
+        closePeek(handingBack: false, sliding: false)
         zoomed = z
         setStatusInStrip(z == .terminal)
         switch z {
@@ -1293,7 +1306,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var runningCount: Int { center.runningCount }
 
     func windowWillClose(_ notification: Notification) {
-        closePeek(handingBack: false)
+        closePeek(handingBack: false, sliding: false)
         if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }
         probeTimer?.invalidate()
         loadTimer?.invalidate()

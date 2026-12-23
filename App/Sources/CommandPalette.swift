@@ -69,9 +69,20 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let h = panelHeight
         p.setFrame(NSRect(x: f.midX - Self.width / 2, y: f.maxY - 90 - h, width: Self.width, height: h), display: false)
         p.level = parent.level
+        p.alphaValue = Motion.isReduced ? 1 : 0
         parent.addChildWindow(p, ordered: .above)
         p.makeKeyAndOrderFront(nil)
         p.makeFirstResponder(field)
+        guard !Motion.isReduced else { return }
+        // Once it is drawn: that takes longer than a frame, and the clock would run meanwhile.
+        p.displayIfNeeded()
+        DispatchQueue.main.async {
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = Motion.fade
+                c.timingFunction = Motion.fading
+                p.animator().alphaValue = 1
+            }
+        }
     }
 
     func close() {
@@ -82,6 +93,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     #if DEBUG
+    var alphaForTests: Double { Double(panel?.alphaValue ?? -1) }
     func typeForTests(_ s: String) { field.stringValue = s; filter() }
     var shownForTests: [(kind: Kind, title: String, detail: String)] { shown.map { ($0.kind, $0.title, $0.detail) } }
     func runSelectedForTests() { runSelected() }
@@ -259,6 +271,8 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private func makePanel() -> PalettePanel {
         let p = PalettePanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 300),
                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+        // It has a fade of its own.
+        p.animationBehavior = .none
         p.titlebarAppearsTransparent = true
         p.titleVisibility = .hidden
         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { p.standardWindowButton(b)?.isHidden = true }

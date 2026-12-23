@@ -17,6 +17,7 @@ final class PeekPanel: NSView {
 
     init() {
         super.init(frame: .zero)
+        wantsLayer = true
         isHidden = true
         line.color = { $0.separator }
         for v in [shade, line, grip] as [NSView] { addSubview(v) }
@@ -39,12 +40,58 @@ final class PeekPanel: NSView {
 
     /// The panel's view, taken out to go back to its place.
     func clear() -> NSView? {
+        isLeaving = false
+        layer?.removeAnimation(forKey: "slide")
         let v = content
         content = nil
         isHidden = true
         v?.isHidden = true
         v?.removeFromSuperview()
         return v
+    }
+
+    // MARK: In from its side and out again
+
+    /// On its way out: a picture, the mouse goes through.
+    private(set) var isLeaving = false
+    private var leavings = 0
+    private var path: String { side == .bottom ? "transform.translation.y" : "transform.translation.x" }
+    /// Out of the window with its shade.
+    private var away: CGFloat {
+        let more = EdgeShade.depth + 1
+        return switch side {
+        case .left: -bounds.width - more
+        case .right: bounds.width + more
+        case .bottom: -bounds.height - more
+        }
+    }
+    /// How far from its place it is seen now.
+    var offset: CGFloat { layer?.animation(forKey: "slide") == nil ? 0 : layer?.presentation()?.value(forKeyPath: path) as? CGFloat ?? 0 }
+
+    /// `from`: where it was when it turned round on its way out.
+    func slideIn(from: CGFloat?) {
+        guard !Motion.isReduced, let layer else { return }
+        let a = CABasicAnimation(keyPath: path)
+        (a.fromValue, a.toValue, a.duration, a.timingFunction) = (from ?? away, 0, Motion.slide, Motion.arriving)
+        layer.add(a, forKey: "slide")
+    }
+
+    /// `done`: it is out, unless something else has happened to it meanwhile.
+    func slideOut(then done: @escaping @MainActor () -> Void) {
+        guard !Motion.isReduced, let layer, window != nil else { done(); return }
+        let a = CABasicAnimation(keyPath: path)
+        (a.fromValue, a.toValue, a.duration) = (offset, away, Motion.leave)
+        a.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        (a.fillMode, a.isRemovedOnCompletion) = (.forwards, false)
+        isLeaving = true
+        leavings += 1
+        let n = leavings
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated { if let self, self.isLeaving, self.leavings == n { done() } }
+        }
+        layer.add(a, forKey: "slide")
+        CATransaction.commit()
     }
 
     override func layout() {
@@ -70,7 +117,7 @@ final class PeekPanel: NSView {
 
     /// The grip reaches over the edge; the rest outside belongs to the terminal.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden else { return nil }
+        guard !isHidden, !isLeaving else { return nil }
         let p = convert(point, from: superview)
         if grip.frame.contains(p) { return grip }
         return bounds.contains(p) ? super.hitTest(point) : nil

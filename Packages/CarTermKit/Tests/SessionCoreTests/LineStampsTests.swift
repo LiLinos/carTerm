@@ -237,6 +237,9 @@ import Testing
         #expect(s.primaryMarks(offset: 17, count: 6).map(\.time) == [t1, t1, t1, t1, t1, t1])
         s.updatePrimary(rows: ["y", "z", "% date"], offset: 20, total: 23, now: t2)
         #expect(s.primaryMarks(offset: 20, count: 3).map(\.time) == [t1, t1, t2])
+        // A taller window shows more above.
+        s.updatePrimary(rows: ["u", "v", "w", "", "x", "y", "z", "% date", ""], offset: 15, total: 24, now: t2)
+        #expect(s.primaryMarks(offset: 15, count: 8).map(\.time) == [t1, t1, t1, t1, t1, t1, t1, t2])
     }
 
     @Test func promptAndCommand() {

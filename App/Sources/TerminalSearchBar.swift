@@ -99,6 +99,7 @@ final class TerminalSearch {
     private func open(needle: String?) {
         let wasOpen = isOpen
         bar.isHidden = false
+        if !wasOpen { Motion.fadeIn(bar) }
         if let needle, needle != bar.query {
             bar.query = needle
             queryChanged(needle)

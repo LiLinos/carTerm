@@ -115,6 +115,26 @@ extension NSColor {
     }
 }
 
+/// Short movements that show where something comes from (technical-design.md §13 动画). Only
+/// the picture moves: what is behind it is in its final state at once, so keys and clicks
+/// never wait. None of them when the system is set to reduce motion.
+@MainActor
+enum Motion {
+    static var isReduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static let slide = 0.14, leave = 0.11, fade = 0.12
+    /// Most of the way at once, then to rest.
+    static let arriving = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1)
+    static let fading = CAMediaTimingFunction(name: .easeOut)
+
+    static func fadeIn(_ v: NSView) {
+        v.wantsLayer = true
+        guard !isReduced, let layer = v.layer else { return }
+        let a = CABasicAnimation(keyPath: "opacity")
+        (a.fromValue, a.toValue, a.duration, a.timingFunction) = (0, 1, fade, fading)
+        layer.add(a, forKey: "fadeIn")
+    }
+}
+
 /// A layer-backed view with a solid palette colour.
 @MainActor
 class SolidView: NSView {

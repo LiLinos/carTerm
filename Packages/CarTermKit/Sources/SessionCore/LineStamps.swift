@@ -247,10 +247,10 @@ public final class LineStamps {
         lastTotal = total
         for (i, text) in rows.enumerated() {
             let r = offset + i
-            // It rushed by and is seen for the first time, scrolling back (or was blank when it
-            // was): printed no later than the next line whose time is known.
+            // It rushed by and is seen for the first time, scrolling back or in a taller window
+            // (or was blank when it was): printed no later than the next line whose time is known.
             var now = now
-            if offset + rows.count < total, r < before, (texts[r] ?? "").isEmpty, !text.isEmpty {
+            if r < before, !text.isEmpty, texts[r] == nil || texts[r] == "" && offset + rows.count < total {
                 now = (r + 1..<before).lazy.compactMap { self.times[$0] }.first ?? now
             }
             let isUnread = !unread.isEmpty && unread.remove(r) != nil

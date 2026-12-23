@@ -150,8 +150,9 @@ enum DebugDesignTests {
         guard let s = center.active?.surfaceForTests else { log("no terminal"); return }
         s.typeText("ls -la /usr/bin | head -300", pressReturn: true)
         await pause(1)
+        func wanted(_ name: String) -> Bool { UserDefaults.standard.string(forKey: "selfTestOnly").map { $0.split(separator: ",").contains { $0 == name } } ?? true }
         func film(_ name: String, _ seconds: Double = 0.9, _ act: () async -> Void) async {
-            if let only = UserDefaults.standard.string(forKey: "selfTestOnly"), only != name { return }
+            guard wanted(name) else { return }
             let f = Film(window: UInt32(w.windowNumber))
             f.start()
             await pause(0.15)
@@ -169,8 +170,23 @@ enum DebugDesignTests {
         await film("focus-on") { c.toggleZoom(nil) }
         await film("files-over") { c.toggleFilesPanel(nil) }
         await film("files-away") { c.toggleFilesPanel(nil) }
+        if wanted("palette") {
+            c.showCommandPalette(nil)
+            var seen: [String] = []
+            for _ in 0..<12 { seen.append(String(format: "%.2f", CommandPalette.shared.alphaForTests ?? -1)); await pause(0.012) }
+            log("palette: alpha \(seen.joined(separator: " "))")
+            CommandPalette.shared.close()
+        }
         await film("dock-over") { c.toggleBottomDock(nil) }
         await film("dock-away") { c.toggleBottomDock(nil) }
+        if wanted("turn-round") {
+            // Pressed again before it is out, and other ways it can be interrupted.
+            func at(_ what: String) { log("  \(what): peek \(c.peek.map { "\($0)" } ?? "-"), files \(c.filesForTests.view.superview.map { "\(type(of: $0))" } ?? "-") hidden \(c.filesForTests.view.isHidden), keyboard \((w.firstResponder).map { "\(type(of: $0))" } ?? "-")") }
+            await film("turn-round") { c.toggleFilesPanel(nil); await pause(0.25); c.toggleFilesPanel(nil); at("away"); await pause(0.05); c.toggleFilesPanel(nil); at("again") }
+            c.toggleFilesPanel(nil); await pause(0.03); c.toggleSessionsPanel(nil); at("another one"); await pause(0.3); at("then")
+            c.toggleSessionsPanel(nil); await pause(0.03); c.toggleZoom(nil); at("out of focus mode"); await pause(0.3); at("then")
+            c.toggleZoom(nil); await pause(0.3)
+        }
         await film("focus-off") { c.toggleZoom(nil) }
         await film("dock-hide") { c.toggleBottomDock(nil) }
         await film("dock-show") { c.toggleBottomDock(nil) }
