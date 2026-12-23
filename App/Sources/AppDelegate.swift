@@ -721,7 +721,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// for one host, so only what still runs comes back.
     private func restoreWorkspace(connecting: Bool) -> Bool {
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "keep"].contains($0) }) ?? false { return false }
+        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "keep"].contains($0) }) ?? false, !UserDefaults.standard.bool(forKey: "selfTestKeeper") { return false }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "save" { return false }
         #endif
         let store = AppContext.shared.settings

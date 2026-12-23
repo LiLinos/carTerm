@@ -23,7 +23,71 @@ enum DebugDesignTests {
         "menus": menus,
         "look": look,
         "ports": ports,
+        "promptWidth": promptWidth,
     ]
+
+    /// Width changes at a prompt (§4.4), in a tab and in the dock's local shell: none may
+    /// leave a copy of the prompt behind. The demo home has a prompt as wide as the terminal
+    /// (powerlevel10k, two rows); `-demoIntegration YES` marks it. `-selfTestPhase leave`, then
+    /// `back`: the same after an update, with the shells of before (§20); `-selfTestWidth`:
+    /// the window comes back another size.
+    static func promptWidth(_ c: MainWindowController) async {
+        let phase = UserDefaults.standard.string(forKey: "selfTestPhase"), asked = UserDefaults.standard.double(forKey: "selfTestWidth")
+        let w = place(c, NSSize(width: phase == "back" && asked > 0 ? asked : 1300, height: 860)), center = c.centerForTests
+        if phase == "back" { log("shells of before: \([center.active?.surfaceForTests, center.dock.shellForTests.surfaceForTests].map { $0?.isAdoptedForTests == true })") }
+        c.setZoom(nil)
+        if center.active == nil { center.openTab(nil) }
+        center.showDock(.localShell)
+        await pause(3.5)
+        guard let tab = center.active?.surfaceForTests, let dock = center.dock.shellForTests.surfaceForTests else { log("no terminals"); return }
+        let both = [("tab", tab), ("dock", dock)]
+        func say(_ s: String, full: Bool = false) {
+            for (name, t) in both {
+                let lines = (t.visibleTextForTests ?? "").split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+                log("\(s): \(name) \(t.gridSize.cols)x\(t.gridSize.rows) firsts \(lines.filter { $0.contains("╭") }.count) lasts \(lines.filter { $0.contains("╰") }.count) lines \(lines.count)")
+                if full { log("  " + lines.map { String($0.prefix(150)) }.joined(separator: "\n  ")) }
+            }
+        }
+        func resize(_ widths: [CGFloat], every s: Double) async {
+            for x in widths { w.setContentSize(NSSize(width: x, height: 860)); await pause(s) }
+            await pause(0.8)
+        }
+        let narrower = Array(stride(from: CGFloat(1300), through: 800, by: -10)), wider = Array(narrower.reversed())
+        say("before", full: true)
+        log("column: \(center.active?.gutterForTests ?? "-")")
+        await picture(w, "prompt-0")
+        if phase == "leave" {
+            // `-selfTestTyped`: what the shells have run, or are at, by then; nothing: a first prompt.
+            let typed = UserDefaults.standard.string(forKey: "selfTestTyped") ?? ""
+            if !typed.isEmpty { for (_, t) in both { t.typeText(typed, pressReturn: true) } }
+            await pause(0.6)
+            await resize([1200], every: 0); await resize([1300], every: 0)
+            say("told to go", full: true)
+            log("rows \(both.map { $0.1.marksForTests.promptRows })")
+            kill(getpid(), SIGTERM)
+            await pause(8)
+        }
+        if phase == "back", UserDefaults.standard.string(forKey: "selfTestTyped")?.contains("sleep") == true {
+            for (_, t) in both { t.typeText("\u{3}") }
+            await pause(0.6); say("the program ended", full: true)
+        }
+        await resize([800], every: 0); say("one step narrower", full: true)
+        await picture(w, "prompt-step")
+        log("column: \(center.active?.gutterForTests ?? "-")")
+        await resize([1300], every: 0); say("one step wider")
+        await resize(narrower, every: 0.016); say("dragged narrower", full: true)
+        await picture(w, "prompt-1")
+        await resize(wider, every: 0.016); say("dragged wider")
+        for (_, t) in both { t.typeText("echo one; echo two", pressReturn: true) }
+        await pause(0.6); say("after a command", full: true)
+        await resize(narrower, every: 0.016); say("dragged narrower")
+        await resize(wider, every: 0.016); say("dragged wider", full: true)
+        for (_, t) in both { t.typeText("ls -la /usr/bin | head -60", pressReturn: true) }
+        await pause(0.6)
+        await resize(narrower + wider + narrower, every: 0.016); say("full screen, dragged thrice", full: true)
+        await picture(w, "prompt-2")
+        log("done")
+    }
 
     /// The port page (§5.7) on made-up servers: what its lines say, everything by keyboard
     /// and by button, its form, at three widths and in both themes.

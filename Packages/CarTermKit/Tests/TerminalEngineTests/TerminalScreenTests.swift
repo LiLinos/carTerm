@@ -28,6 +28,25 @@ struct TerminalScreenTests {
         #expect(TerminalScreen.answers(Data()) == .init())
     }
 
+    /// At a prompt: marked again, for the terminal to clear at a new width.
+    @Test func thePromptIsMarkedAgain() {
+        func shown(_ t: TerminalScreen, _ columns: Int) -> String { s(t.sequences(columns: columns, rows: 5)).replacingOccurrences(of: "\u{07}", with: "!") }
+        var t = TerminalScreen(columns: 80, rows: 5, main: .init(text: d("old\r\nout\r\n+--\r\n+- $\r\n"), row: 4, column: 5, pen: "", keys: 0, shape: 0))
+        let plain = "old\r\nout\r\n+--\r\n+- $\r\n^[0m^[4;5H"
+        #expect(shown(t, 80) == plain)
+        (t.marks.known, t.marks.promptRows) = (true, 2)
+        // From 0.9.2: how many rows is not certain.
+        #expect(shown(t, 80) == plain)
+        t.marks.rowsCounted = true
+        #expect(shown(t, 80) == plain + "^[3;1H^]133;A!^[4;1H^]133;P;k=s!^[4;5H^]133;B!")
+        // Another size: the shell draws it.
+        #expect(shown(t, 60) == "old\r\nout\r\n^[0m^]133;A!\r\n^]133;P;k=s!^]133;B!")
+        t.marks.promptRows = 4
+        #expect(!shown(t, 60).contains("old"))
+        t.marks.running = true
+        #expect(shown(t, 80) == plain)
+    }
+
     @Test func putBackInOrder() {
         var t = TerminalScreen(columns: 80, rows: 3, main: .init(text: d("one\r\ntwo\r\n"), row: 2, column: 4, pen: "0", keys: 0, shape: 0))
         #expect(s(t.sequences(columns: 80, rows: 3)) == "one\r\ntwo\r\n^[0m^[0m^[2;4H")

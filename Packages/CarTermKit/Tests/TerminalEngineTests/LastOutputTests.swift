@@ -48,6 +48,14 @@ import Testing
         // Two rows, a blank line first (starship).
         let two = marks("\u{1B}]133;A\u{07}\r\n~/shop main\r\n❯ \u{1B}]133;B\u{07}")
         #expect(two.promptRows == 3 && two.prompt == "❯ ")
+        // powerlevel10k: no end, and all of it again at a new width.
+        let first = "\u{1B}]133;A\u{07}\r\u{1B}[J\r\n\r\n\u{1B}[A+-- ~ --+\r\n+- ", again = "\r\r\u{1B}[A\u{1B}[A\u{1B}[J\r\n\r\n\u{1B}[A+-- ~ -+\r\n+- "
+        #expect(marks(first).promptRows == 3)
+        #expect(marks(first, again, again, again).promptRows == 3)
+        #expect(marks(first, "\u{1B}[H\u{1B}[2J+-- ~ --+\r\n+- ").promptRows == 2)
+        // …and the output before it is found, though the line of the command was drawn anew too.
+        let ls = marks("\u{1B}]133;A\u{07}+- ls\r\n\u{1B}]133;C\u{07}a\r\nb\r\n\u{1B}]133;D;0\u{07}" + first, again)
+        #expect(find("> ls\na\nb\n\n+-- ~ -+\n+-", ["+- ls"], ls)?.text == "a\nb")
         // Not from a full-screen program.
         #expect(!marks("\u{1B}[?1049h\u{1B}]133;A\u{07}").known)
     }

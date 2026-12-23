@@ -79,7 +79,7 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
     /// program draws again: only the history and the modes matter then.
     func sequences(columns: Int, rows: Int) -> Data {
         let same = columns == self.columns && rows == self.rows
-        var out = same ? main.text : Self.withoutBlankEnd(main.text)
+        var out = same ? main.text : promptIsKnown && full == nil ? textAbovePrompt : Self.withoutBlankEnd(main.text)
         func add(_ s: String) { out.append(contentsOf: s.utf8) }
         func finish(_ s: Side) {
             if s.keys > 0 { add("\u{1B}[>\(s.keys)u") }
@@ -92,6 +92,14 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
             add(modes.sequences)
             if same, let region { add("\u{1B}[\(region)r") }
             finish(main)
+            guard promptIsKnown else { return out }
+            if same {
+                let first = max(1, main.row - marks.promptRows + 1)
+                for r in first...main.row { add("\u{1B}[\(r);1H\(r == first ? Self.promptStart : Self.promptGoesOn)") }
+                add("\u{1B}[\(main.row);\(main.column)H\u{1B}]133;B\u{07}")
+            } else {
+                add(Self.promptStart + String(repeating: "\r\n" + Self.promptGoesOn, count: marks.promptRows - 1) + "\u{1B}]133;B\u{07}")
+            }
             return out
         }
         finish(main)
@@ -102,6 +110,22 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
         if same, let region { add("\u{1B}[\(region)r") }
         finish(full)
         return out
+    }
+
+    /// The shell stands at its prompt, and where that begins is known. The export does not say
+    /// it, and must: at a new width the terminal clears the prompt for the shell to draw again,
+    /// or its rows wrap and stay, one copy for each new width (technical-design.md §4.4).
+    private var promptIsKnown: Bool { marks.known && !marks.running && marks.rowsCounted == true && marks.promptRows <= rows }
+    private static let promptStart = "\u{1B}]133;A\u{07}", promptGoesOn = "\u{1B}]133;P;k=s\u{07}"
+
+    /// Up to the prompt, which the shell draws itself in a terminal of another size: it goes to
+    /// the prompt's first row, as many up as it last drew, and clears from there.
+    private var textAbovePrompt: Data {
+        var below = rows - main.row + marks.promptRows, end = main.text.endIndex
+        while below > 0, let i = main.text[..<end].lastIndex(of: 0x0A) { end = i; below -= 1 }
+        // The prompt is all there is.
+        guard below == 0 else { return Data() }
+        return main.text[...end]
     }
 
     #if DEBUG

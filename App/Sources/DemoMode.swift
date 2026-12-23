@@ -76,7 +76,10 @@ enum DemoMode {
     static var localShellCommand: String? {
         guard isOn, let home else { return nil }
         let q = { (s: String) in "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-        return "/usr/bin/env -i HOME=\(q(home)) ZDOTDIR=\(q(home)) USER=demo LOGNAME=demo SHELL=/bin/zsh "
+        // `-demoIntegration YES`: with the prompt marks, as an ordinary local tab has them (HostPTY).
+        let marks = UserDefaults.standard.bool(forKey: "demoIntegration") ? Bundle.main.resourcePath.map { $0 + "/ghostty/shell-integration/zsh" } : nil
+        let zdotdir = marks.map { "GHOSTTY_ZSH_ZDOTDIR=\(q(home)) ZDOTDIR=\(q($0))" } ?? "ZDOTDIR=\(q(home))"
+        return "/usr/bin/env -i HOME=\(q(home)) \(zdotdir) USER=demo LOGNAME=demo SHELL=/bin/zsh "
             + "TERM=xterm-256color COLORTERM=truecolor LANG=en_US.UTF-8 PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/zsh -i"
     }
 

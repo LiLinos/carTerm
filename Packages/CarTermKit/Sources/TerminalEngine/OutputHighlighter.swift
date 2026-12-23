@@ -309,7 +309,7 @@ public final class OutputHighlighter: @unchecked Sendable {
         switch oscHead[4] {
         case UInt8(ascii: "A"):
             inPrompt = true
-            (marks.known, marks.running, marks.promptRows, marks.prompt) = (true, false, 1, "")
+            (marks.known, marks.running, marks.promptRows, marks.prompt, marks.rowsCounted) = (true, false, 1, "", true)
         case UInt8(ascii: "B"):
             inPrompt = false
         case UInt8(ascii: "C"):
@@ -338,7 +338,13 @@ public final class OutputHighlighter: @unchecked Sendable {
     }
     private func noteLineFeed() {
         lineHasText = false
-        if inPrompt { marks.promptRows += 1; marks.prompt = "" } else if marks.running { marks.lines += 1 }
+        if inPrompt { movePrompt(by: 1); marks.prompt = "" } else if marks.running { marks.lines += 1 }
+    }
+    /// The shell draws its prompt again from the top (a new width, a menu of completions): up,
+    /// then the same rows once more. powerlevel10k marks no end, so nothing else says how many.
+    private func movePrompt(by rows: Int) {
+        marks.promptRows = max(1, marks.promptRows + rows)
+        flagLock.withLock { shownMarks.promptRows = marks.promptRows }
     }
 
     public init() {}
@@ -536,6 +542,15 @@ public final class OutputHighlighter: @unchecked Sendable {
     /// send instead, when a program names a colour whose place carTerm's own colours have.
     private func finishCSI(final: UInt8) -> String? {
         let text = String(decoding: csiParams, as: UTF8.self)
+        if inPrompt {
+            let n = min(max(Int(text) ?? 1, 1), 1000)
+            switch final {
+            case UInt8(ascii: "A"): movePrompt(by: -n)
+            case UInt8(ascii: "B"): movePrompt(by: n)
+            case UInt8(ascii: "H"): movePrompt(by: -marks.promptRows)      // ⌃L: from the top of the screen
+            default: break
+            }
+        }
         switch final {
         case UInt8(ascii: "m"): break
         case UInt8(ascii: "D"):

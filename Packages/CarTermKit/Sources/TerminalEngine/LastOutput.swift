@@ -9,6 +9,9 @@ public struct CommandMarks: Codable, Equatable, Sendable {
     public var running = false
     /// Rows of the prompt, and the text of its last one.
     public var promptRows = 1
+    /// `promptRows` counts rows drawn again once. nil from carTerm up to 0.9.2, which did not
+    /// (and did not tell of the rows of a prompt whose end is not marked).
+    var rowsCounted: Bool?
     public var prompt = ""
     /// The last output did not end its line: zsh put its `%` there, bash its prompt.
     public var unfinished = false

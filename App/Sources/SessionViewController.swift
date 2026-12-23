@@ -1842,7 +1842,13 @@ final class SessionViewController: NSViewController {
             stamps.updateAlternate(rows: rows, now: now)
             marks = stamps.alternateMarks
         } else {
-            if scroll == nil, stamps.waitsForRows() { return }
+            if scroll == nil, stamps.waitsForRows() {
+                // A shell that stands at its prompt prints nothing that would bring us back here.
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+                    MainActor.assumeIsolated { self?.refreshGutter() }
+                }
+                return
+            }
             let total = max(at.total, m.rows), offset = min(at.top, total - m.rows)
             stamps.isRunning = s.isCommandRunning
             stamps.updatePrimary(rows: rows, wraps: s.visibleWraps(rows), columns: m.columns, offset: offset, total: total, now: now)

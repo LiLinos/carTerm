@@ -276,6 +276,11 @@ clipboard-paste-bracketed-safe = …
 - 副作用：本地 shell 多了 `GHOSTTY_RESOURCES_DIR`、`TERMINFO`（指向一个不存在的目录，ncurses 会回退到系统 terminfo，实测 `tput colors`=256、`infocmp xterm-256color` 正常）、`XDG_DATA_DIRS` 与 `MANPATH` 的追加项。本地标签由此获得 COMMAND_FINISHED 事件，状态栏也会显示上一条命令的结果。
 - ssh 标签运行的不是 libghostty 能识别的 shell，不注入任何东西，零安装原则不变。
 - 只支持 zsh（macOS 默认 shell）。其他 shell 找不到对应脚本，libghostty 会跳过。
+- **更新后接回的 shell（2026-12-23 作者反馈：装了 0.9.2 后，主终端和底部本地 Shell 改变宽度又会叠加）**：接回标签（§20）时放回的是 libghostty 导出的画面，里面没有 OSC 133 标记，而停在提示符的 shell 不会再发一次，于是回到没有标记时的情形，直到按一次回车。现在：
+  - shell 停在提示符时，放回画面后补上标记：提示符第一行 A，后面各行 `P;k=s`，光标处 B。接回时窗口大小变了，就只放回提示符以上的内容，提示符由 shell 重画。
+  - 提示符有几行由输出流数出。powerlevel10k 只有 A 没有 B，每次重画都“上移 n 行再写一遍”，所以上移也要算进去，否则越数越多，会把上面的输出一起清掉。以前这种提示符的行数一直报成 1，“拷贝上一条命令的输出”因此也会取错行。
+  - 0.9.2 及更早版本交过来的行数不可信（`rowsCounted` 为空），不补标记：从这些版本更新后，停在提示符的标签按一次回车就恢复正常。
+  - **[实测]** `-selfTest promptWidth -demoIntegration YES`，演示用的家目录里放 powerlevel10k 两行提示符，主终端和底部本地 Shell 一起测：一次变窄 500 pt、按 10 pt 一步来回拖动。`-selfTestPhase leave` 再 `back`（加 `-selfTestKeeper YES`）测接回：全新的提示符、执行过命令、交接时程序正在运行、接回时窗口变窄，都始终只有一份提示符，上面的输出不动。同样的步骤在修正前叠出二十多行。
 - 设置环境变量 `CARTERM_NO_SHELL_INTEGRATION=1` 可关闭此功能（用于对比测试和排查问题）。
 
 **多行粘贴确认**（设置 → “粘贴多行文本前确认”）：
