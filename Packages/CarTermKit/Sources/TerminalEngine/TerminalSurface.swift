@@ -468,7 +468,7 @@ public final class TerminalSurface {
     public func keepAgain() { surfaceView.hostIO.keepAgain() }
 
     /// Rows on screen, row height in points, and the first row's top inside the view.
-    public var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }
+    public var rowMetrics: (rows: Int, columns: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }
 
     /// Frees the libghostty surface (terminating its child) and ends the event stream.
     public func close() {

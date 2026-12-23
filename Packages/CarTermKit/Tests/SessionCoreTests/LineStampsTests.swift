@@ -186,6 +186,62 @@ import Testing
         #expect(!s.primaryMarks(offset: 0, count: 1)[0].isCommand)
     }
 
+    /// Another width moves the rows; times, numbers and results stay with their lines.
+    @Test func anotherWidth() {
+        let s = LineStamps()
+        let line = "0123456789 中文字 end"
+        let wide = ["% cat x", line, "% false", "%", "", ""]
+        s.updatePrimary(rows: ["% cat x", "", "", "", "", ""], columns: 30, offset: 0, total: 6, now: t0)
+        s.commandTyped("% cat x", row: 0); s.commandEnded(code: 0)
+        s.updatePrimary(rows: wide, wraps: Array(repeating: false, count: 6), columns: 30, offset: 0, total: 6, now: t1)
+        s.commandTyped("% false", row: 2); s.commandEnded(code: 1)
+        let before = s.primaryMarks(offset: 0, count: 4)
+        let narrow = ["% cat x", "0123456789", " 中文字 en", "d", "% false", "%"]
+        s.updatePrimary(rows: narrow, wraps: [false, true, true, false, false, false], columns: 10, offset: 0, total: 6, now: t2)
+        var m = s.primaryMarks(offset: 0, count: 6)
+        #expect(m.map(\.number) == [1, 2, nil, nil, 3, 4])
+        #expect(m.map(\.time) == [t0, t1, t1, t1, t1, t1])
+        #expect(m.map(\.failed) == [false, false, false, false, true, false])
+        // And back.
+        s.updatePrimary(rows: wide, wraps: Array(repeating: false, count: 6), columns: 30, offset: 0, total: 6, now: t2)
+        m = s.primaryMarks(offset: 0, count: 4)
+        #expect(m == before)
+        // What is printed afterwards is new.
+        s.updatePrimary(rows: Array(wide.prefix(3)) + ["% ls", "a", "%"], columns: 30, offset: 0, total: 6, now: t2)
+        #expect(s.primaryMarks(offset: 0, count: 6).map(\.time) == [t0, t1, t1, t2, t2, t2])
+    }
+
+    /// Rows that rushed by were never read, and may be cut too: what is on the screen counts.
+    @Test func anotherWidthWithRowsNeverRead() {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["a", "b"], columns: 20, offset: 0, total: 2, now: t0)
+        s.updatePrimary(rows: ["% false", "%"], columns: 20, offset: 8, total: 10, now: t1)
+        s.commandTyped("% false", row: 8); s.commandEnded(code: 1)
+        s.updatePrimary(rows: ["% false", "%"], columns: 10, offset: 12, total: 14, now: t2)
+        let m = s.primaryMarks(offset: 12, count: 2)
+        #expect(m.map(\.time) == [t1, t1])
+        #expect(m.map(\.number) == [9, 10])
+        #expect(m.map(\.failed) == [true, false])
+    }
+
+    @Test func cutting() {
+        #expect(LineStamps.cut(["ab  cd"], from: 10, to: 3) == ["ab", " cd"])
+        #expect(LineStamps.cut(["ab", " cd"], from: 3, to: 10) == ["ab  cd"])
+        #expect(LineStamps.cut(["中文"], from: 10, to: 3) == ["中", "文"])
+        #expect(LineStamps.cut(["中", "文"], from: 3, to: 10) == ["中文"])
+    }
+
+    @Test func aLongHistoryAtAnotherWidth() {
+        let s = LineStamps()
+        for i in stride(from: 0, to: 100_000, by: 50) {
+            s.updatePrimary(rows: (i..<(i + 50)).map { "line \($0) of a long history" }, columns: 80, offset: i, total: i + 50, now: t0)
+        }
+        let t = ContinuousClock.now
+        s.updatePrimary(rows: (99_950..<100_000).map { "line \($0) of a long history" }, columns: 100, offset: 99_950, total: 100_000, now: t1)
+        print("reflow of 100000 rows: \(ContinuousClock.now - t)")
+        #expect(s.primaryMarks(offset: 99_950, count: 50).allSatisfy { $0.time == t0 })
+    }
+
     /// What an older version saved has none of this.
     @Test func savedByAnOlderVersion() throws {
         let old = #"{"base":3,"total":2,"runs":[[0,2,1000]]}"#
@@ -203,5 +259,6 @@ import Testing
         b.updatePrimary(rows: ["b", "$ ls", "x"], offset: 2, total: 5, now: t1)
         b.updatePrimary(rows: ["0", "a", "b"], offset: 0, total: 5, now: t2)
         #expect(b.primaryMarks(offset: 0, count: 5).map(\.time) == [nil, nil, nil, t1, t1])
+        #expect(b.primaryMarks(offset: 0, count: 5).map(\.number) == [nil, nil, nil, 4, 5])
     }
 }

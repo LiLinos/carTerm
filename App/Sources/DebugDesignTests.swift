@@ -475,9 +475,15 @@ enum DebugDesignTests {
         let during = first?.tabTitle ?? "-"
         await pause(1.2)
         log("named “\(during)”, then “\(first?.tabTitle ?? "-")”")
+        // Another width cuts the lines elsewhere: times, numbers and results go with them.
+        log("three columns: \(center.active?.marksForTests ?? "-"); \(center.active?.gutterForTests ?? "-")")
         c.setZoom(.terminal)
         await pause(0.4)
         await picture(w, "look-focus")
+        log("focus mode: \(center.active?.marksForTests ?? "-"); \(center.active?.gutterForTests ?? "-")")
+        c.setZoom(nil); await pause(0.6)
+        log("and back: \(center.active?.marksForTests ?? "-"); \(center.active?.gutterForTests ?? "-")")
+        c.setZoom(.terminal); await pause(0.4)
         // Cleared: no mark stays on the prompt. Then more than the screen holds.
         first?.surfaceForTests?.typeText("clear", pressReturn: true)
         await pause(0.4)

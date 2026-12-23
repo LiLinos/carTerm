@@ -964,11 +964,11 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     /// Rows, row height (points) and the first row's top (libghostty's default top padding).
-    var rowMetrics: (rows: Int, cellHeight: CGFloat, top: CGFloat) {
-        guard let surface else { return (0, 0, 0) }
+    var rowMetrics: (rows: Int, columns: Int, cellHeight: CGFloat, top: CGFloat) {
+        guard let surface else { return (0, 0, 0, 0) }
         let size = ghostty_surface_size(surface)
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        return (Int(size.rows), CGFloat(size.cell_height_px) / scale, 2)
+        return (Int(size.rows), Int(size.columns), CGFloat(size.cell_height_px) / scale, 2)
     }
 
     /// libghostty's default `window-padding-x/y`, on each side (carTerm's config leaves it).

@@ -1786,6 +1786,9 @@ final class SessionViewController: NSViewController {
     private var hiddenStampPending = false
 
     /// Reads the visible rows and updates the times (after output, on scroll).
+    private var gutterColumns = 0
+    private var widthSettles = ContinuousClock.now
+
     private func refreshGutter() {
         guard gutterOn, let s = surface, !s.isReplaying else { return }
         // A tab in the background is read once a second, not ten times: its lines still get
@@ -1809,6 +1812,18 @@ final class SessionViewController: NSViewController {
         }
         let m = s.rowMetrics
         guard m.rows > 0 else { return }
+        // Another width: the terminal cuts its lines anew a moment later, and a window being
+        // dragged has many widths. The column is read again once it stays.
+        if m.columns != gutterColumns {
+            if gutterColumns > 0 {
+                widthSettles = .now + .milliseconds(120)
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(130)) { [weak self] in
+                    MainActor.assumeIsolated { self?.refreshGutter() }
+                }
+            }
+            gutterColumns = m.columns
+        }
+        guard .now >= widthSettles else { return }
         var rows: [String] = [], at = (top: 0, total: m.rows)
         // The rows and their place belong together; output may come between the two.
         for _ in 0..<3 {
@@ -1830,7 +1845,7 @@ final class SessionViewController: NSViewController {
             if scroll == nil, stamps.waitsForRows() { return }
             let total = max(at.total, m.rows), offset = min(at.top, total - m.rows)
             stamps.isRunning = s.isCommandRunning
-            stamps.updatePrimary(rows: rows, wraps: s.visibleWraps(rows), offset: offset, total: total, now: now)
+            stamps.updatePrimary(rows: rows, wraps: s.visibleWraps(rows), columns: m.columns, offset: offset, total: total, now: now)
             marks = stamps.primaryMarks(offset: offset, count: m.rows)
         }
         // The terminal view sits 2 pt below the top; libghostty pads 2 pt more.
