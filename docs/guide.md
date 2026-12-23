@@ -12,17 +12,17 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Servers you can't reach directly can be reached through jump hosts or an HTTP / SOCKS proxy, or a proxy command such as Cloudflare Access; proxies and jump hosts work together, and a jump host can be a connection saved in carTerm.
 - Docker containers on this Mac (OrbStack, Docker Desktop, colima) are in the list too: double-click to get in; stopped containers are started for you.
 - Tabs can also be local terminals, and the Files panel then browses this Mac.
-- Tag hosts with a color, for example production in red: tabs and the status bar take the color, so you always know which machine you are on.
+- Tag hosts with a color, for example production in red: tabs and the status bar take the color, so it is harder to mistake one machine for another.
 - The tab bar's "+" opens a new tab at the end; right-click it to choose this Mac, a host or a container.
 
 ![Right-click "+" to choose where the new tab opens](images/en/new-tab-menu.png)
 
 ## Terminal
 
-- Built on Ghostty's renderer: GPU drawing, true color, ligatures, solid input methods; tmux, vim, Claude Code and other full-screen programs look right.
+- Built on Ghostty's renderer: GPU drawing, true color, ligatures and input methods; tmux, vim, Claude Code and other full-screen programs look right.
 - Output is highlighted by content: errors, warnings, successes, permissions, paths, IPs, dates and numbers stand out; text a program colored itself is left alone.
 - Triggers: when output matches a regular expression of yours, carTerm highlights it, posts a notification, marks the tab or rings the bell (**Settings → Profiles → Triggers…**).
-- Git at a glance: in a repository the file tree marks modified, added and untracked files, and the Files panel has a Git view with the branch, the changes and a history with coloured branch lines; a click shows a diff or a commit in a tab. Stage, commit, switch or create a branch, pull and push from there.
+- Git: in a repository the file tree marks modified, added and untracked files, and the Files panel has a Git view with the branch, the changes and a history with coloured branch lines; a click shows a diff or a commit in a tab. Stage, commit, switch or create a branch, pull and push from there.
 - Profiles: a theme, font and size of their own, and their own triggers, for the hosts you assign — production in a light theme, say (**Settings → Profiles**).
 - Each line shows its time and line number on the left; toggle them with ⌃⌘L. Where the shell integration is on, the number of a failed command is red and a thin line sets commands apart.
 - Tabs of this Mac are named after the program that runs in them, or the folder.
@@ -34,7 +34,7 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Every terminal has its own search bar (⌘F); pasting several lines asks first, so nothing runs by accident.
 - Swipe left or right with two fingers on the trackpad to switch tabs.
 - Reopening carTerm brings back the windows, tabs and split panes you quit with; remote tabs reconnect on their own.
-- Programs outlive the app: installing an update, or a crash, does not end what runs in your tabs. ssh sessions, an unsaved vim, a build, Claude Code go on, and are back in their tabs with their screen and scrollback when carTerm opens again. Quitting with ⌘Q still ends them.
+- Installing an update, or a crash, does not end what runs in your tabs. ssh sessions, an unsaved vim, a build, Claude Code go on, and are back in their tabs with their screen and scrollback when carTerm opens again. Quitting with ⌘Q still ends them.
 - Dark and light themes follow the system.
 - Settings as text files, if you like (**Settings → General**): `~/.config/carterm`, fit for your dotfiles repository. Edits and `git pull` take effect at once, and your comments stay ([reference](settings-file.md)).
 - The interface is in English or Chinese; pick one in **Settings → General**.
@@ -73,7 +73,7 @@ Every shortcut can be changed. **Settings → Shortcuts** lists all menu command
 
 **It follows the terminal.** `cd` in the terminal and the panel moves to the same folder; switch tabs and come back, and the panel is where you left it. Files created or deleted in the terminal show up within about two seconds.
 
-**Right-click for most things.** New, rename (F2), delete, permissions; compress, extract and calculate folder sizes right on the server; open a new terminal in any folder.
+**Right-click menu.** New, rename (F2), delete, permissions; compress, extract and calculate folder sizes right on the server; open a new terminal in any folder.
 
 ![The right-click menu](images/en/files-menu.png)
 

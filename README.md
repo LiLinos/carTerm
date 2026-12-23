@@ -2,9 +2,9 @@
 
 **English** | [简体中文](docs/README.zh-CN.md)
 
-**A native Mac terminal for SSH, SFTP and AI coding CLIs.**
+**An SSH and SFTP terminal for the Mac, for working on servers and running AI CLIs such as Claude Code and Codex.**
 
-Your servers, their files and your terminals in one window, on Apple Silicon.
+The terminal, the remote files and the list of servers are in one window. Apple Silicon only.
 
 [**Download**](../../releases/latest) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md) (Chinese)
 
@@ -12,29 +12,29 @@ Your servers, their files and your terminals in one window, on Apple Silicon.
 
 ## Why carTerm
 
-On Windows, MobaXterm keeps the terminal, the remote files and the list of servers in one window. I wanted that on an Apple Silicon Mac and found nothing that did it well, so I built carTerm around what I do every day: connect to servers, and develop there with AI CLIs such as Claude Code and Codex.
+Windows has MobaXterm, with the terminal, the remote files and the server list in one window. I found nothing comparable for Apple Silicon Macs, so I wrote my own.
 
-That sets its scope. carTerm does SSH and SFTP, and aims to do them thoroughly. Serial ports, RDP, VNC, Telnet and a built-in X server are not included.
+What I do every day is mostly connecting to servers and developing with AI CLIs, so carTerm is built around SSH and SFTP. It has no serial ports, RDP, VNC, Telnet or built-in X server.
 
 ## Working on servers
 
-- **Log in once.** Tabs, files and port forwards for a server share one connection. carTerm uses the system's own OpenSSH and reads the hosts in `~/.ssh/config`; jump hosts, proxies, ssh-agent and Tailscale SSH work. Nothing has to be installed on the server.
-- **Files follow the terminal.** `cd`, and the Files panel is in the same folder. Double-click to edit in vim or in a Mac app, drag to transfer; large transfers that break off continue where they stopped.
-- **Connections come back.** After sleep or a change of network, tabs reconnect on their own. tmux sessions appear as native tabs and split panes.
-- **Ports in one click.** ⌘-click a `localhost` address a server printed: carTerm forwards the port and opens the page in your browser.
+- **One login per server.** Its tabs, the Files panel and port forwards share a connection. carTerm runs the system's OpenSSH and reads `~/.ssh/config`, so jump hosts, proxies, ssh-agent and Tailscale SSH work, and there is nothing to install on the server.
+- **The Files panel follows the terminal.** `cd` somewhere and the panel goes there too. Double-click a file to edit it in vim or a Mac app, drag files to upload or download. A large transfer that gets cut off can pick up where it stopped.
+- **Tabs reconnect by themselves** after sleep or a change of network. tmux sessions on the server can be shown as carTerm tabs and split panes.
+- **Open a server's localhost pages.** ⌘-click a `localhost` address the server printed, and carTerm forwards the port and opens it in your browser.
 
 ## Working with AI CLIs
 
-- **See who needs you.** Claude Code's tab shows an orange dot while it waits for your answer, green when it is done, red after an error. ⌘U takes you there.
-- **Paste a screenshot to a CLI on the server.** carTerm uploads it and types in its path; files dragged from the Finder work the same way.
-- **Lend it your connections.** Claude Code or Codex in a local tab can run commands and edit files on your servers through [carTerm's MCP server](#connect-ai-tools). On hosts you tagged red, it asks you first.
-- **Update without stopping work.** Installing a new version leaves the programs in your tabs running: ssh sessions, an unsaved vim, an agent halfway through its task.
+- **Claude Code's status is on its tab**: an orange dot when it is waiting for you, green when it is done, red after an error. ⌘U goes to the tab that is waiting.
+- **Paste a screenshot to a CLI on the server.** carTerm uploads the image first and then fills in its path there. Dragging a file in from the Finder works the same way.
+- **AI tools can use the servers you are connected to.** Claude Code or Codex in a local tab runs commands and edits files on them through [carTerm's MCP server](#connect-ai-tools). On hosts you tagged red, it has to ask you first.
+- **Updates don't interrupt anything.** While a new version is installed, ssh sessions, an unsaved vim or a half-finished AI task in your tabs keep running.
 
-## A terminal first
+## As an everyday terminal
 
 ![carTerm with every panel hidden](docs/images/en/plain.png)
 
-Hide the panels and it is a plain, fast terminal, drawn by Ghostty's engine on the GPU. The rest is on the keyboard:
+With the panels hidden, only the terminal is left. It is drawn on the GPU by Ghostty's engine. Useful shortcuts:
 
 | | |
 |---|---|
@@ -45,7 +45,7 @@ Hide the panels and it is a plain, fast terminal, drawn by Ghostty's engine on t
 | ⌘U | Go to the tab that waits for you |
 | ⌘D / ⇧⌘D | Split right / down |
 
-Also there: a Git view, command history, broadcasting commands to several tabs, profiles per host, Docker containers on this Mac, and settings as text files. The [guide](docs/guide.md) covers all of it.
+There is also a Git view, command history, sending commands to several tabs, profiles per host, Docker containers on this Mac, and settings as text files. The [guide](docs/guide.md) explains how to use them.
 
 ## Install
 
