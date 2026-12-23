@@ -4857,6 +4857,22 @@
         }
       }
     },
+    "命令、标签、主机、目录，或 user@host…（支持拼音）" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令、标签、主机、目录，或 user@host…（支持拼音）"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commands, tabs, hosts, folders, or user@host…"
+          }
+        }
+      }
+    },
     "命令历史" : {
       "localizations" : {
         "en" : {
@@ -5921,16 +5937,16 @@
     },
     "屏幕是空的，没有可以选取的" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "屏幕是空的，没有可以选取的"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The screen is empty: nothing to pick"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕是空的，没有可以选取的"
           }
         }
       }
@@ -6189,16 +6205,16 @@
     },
     "已拷贝 %lld 行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已拷贝 %lld 行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copied %lld lines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝 %lld 行"
           }
         }
       }
@@ -6445,16 +6461,16 @@
     },
     "已选 %lld 行：↑↓ 移动，⇧↑↓ 扩选，↩ 拷贝，esc 取消" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已选 %lld 行：↑↓ 移动，⇧↑↓ 扩选，↩ 拷贝，esc 取消"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld lines: ↑↓ move, ⇧↑↓ extend, ↩ copy, esc cancel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 %lld 行：↑↓ 移动，⇧↑↓ 扩选，↩ 拷贝，esc 取消"
           }
         }
       }
@@ -6589,16 +6605,16 @@
     },
     "快速选取：按字母拷贝，⇧ 加字母打开，↑ 选整行，esc 取消" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "快速选取：按字母拷贝，⇧ 加字母打开，↑ 选整行，esc 取消"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quick pick: a letter copies, ⇧ and the letter opens, ↑ whole lines, esc cancels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速选取：按字母拷贝，⇧ 加字母打开，↑ 选整行，esc 取消"
           }
         }
       }
@@ -13131,22 +13147,6 @@
         }
       }
     },
-    "输入命令、标签、主机、目录…（支持拼音）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Type a command, tab, host or folder…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输入命令、标签、主机、目录…（支持拼音）"
-          }
-        }
-      }
-    },
     "输入路径…" : {
       "localizations" : {
         "en" : {
@@ -13831,6 +13831,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接"
+          }
+        }
+      }
+    },
+    "连接 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to %@"
           }
         }
       }

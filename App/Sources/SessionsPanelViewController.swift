@@ -342,7 +342,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     /// `user@host[:port]` or a pasted ssh command: connect now, without saving. Anything the
     /// parser or validation rejects opens the dialog prefilled instead.
-    private func quickConnect(_ text: String) {
+    func quickConnect(_ text: String) {
         guard let h = QuickConnect.parse(text)?.normalized, (try? h.validate()) != nil,
               !AppContext.shared.configAliases().contains(h.name) else {
             newConnection(prefill: QuickConnect.parse(text))

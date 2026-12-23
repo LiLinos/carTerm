@@ -461,6 +461,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Sessions
 
     func connect(to target: SSHTarget) { center.openTab(target) }
+    /// `user@host[:port]` or an ssh command, as in the sessions panel's filter.
+    func connect(typed: String) { sessions.quickConnect(typed) }
 
     /// A tab for `target` that does not take the place of the one the user is looking at (an
     /// agent's connection, §14).

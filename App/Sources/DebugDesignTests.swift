@@ -19,6 +19,7 @@ enum DebugDesignTests {
         "closing": closing,
         "strip": strip,
         "lines": lines,
+        "menus": menus,
     ]
 
     /// The settings as text files (§16.4): written, followed live however they are changed,
@@ -321,6 +322,12 @@ enum DebugDesignTests {
         c.toggleEnlarged(nil)
         c.setZoom(nil); await pause(0.4)
         log("three columns again: a bar \(status.superview === w.contentView), \(Int(status.frame.width)) of \(Int(w.frame.width)) pt, “\(center.statusTextForTests)”")
+        // The bar's own buttons after its time in the strip: the clock's, there and back.
+        let clock = center.statusForTests.layoutButtonsForTests[0]
+        func gutter() -> String { "\(AppContext.shared.settings.preferences.showLineGutter) lit \(center.statusForTests.layoutStateForTests[0]) grid \(center.active?.surfaceForTests?.gridSizeForTests ?? "?")" }
+        var told = [gutter()]
+        for _ in 0..<2 { clock.performClick(nil); await pause(0.5); told.append(gutter()) }
+        log("the clock button: \(told)")
         await picture(w, "strip-columns")
     }
 
@@ -369,6 +376,37 @@ enum DebugDesignTests {
         term.typeText("clear; echo plain words", pressReturn: true); await pause(0.5)
         tab.quickPick(nil)
         log("nothing to letter: \(now()); esc \(key(53, [], "\u{1b}")), gone \(QuickPick.current == nil)")
+    }
+
+    /// The 会话 menu for a local tab, and an address typed into the palette (§13 菜单与连接入口).
+    static func menus(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1300, height: 760)), center = c.centerForTests
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1)
+        guard let bar = NSApp.mainMenu else { return }
+        for m in bar.items.compactMap(\.submenu) {
+            m.delegate?.menuNeedsUpdate?(m)
+            let seen = m.items.filter { !$0.isHidden && !$0.isSeparatorItem }
+            log("\(m.title): \(seen.count) items, away \(m.items.filter { $0.isHidden && !$0.isSeparatorItem }.map(\.title)); double lines \(zip(m.items.filter { !$0.isHidden }, m.items.filter { !$0.isHidden }.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem })")
+        }
+        log("still in the shortcuts: \(ShortcutCenter.shared.entries.filter { $0.title.contains("tmux") }.map(\.title))")
+        let p = CommandPalette.shared
+        p.show(in: c)
+        for q in ["deploy@10.0.1.12", "ops@web-02:2222", "ssh -p 2222 -J bastion ops@web-02", "web", "a@", "@", "x@-oProxyCommand=id", "tmux"] {
+            p.typeForTests(q)
+            log("“\(q)”: \(p.shownForTests.prefix(3).map(\.title))")
+        }
+        p.typeForTests("deploy@10.0.1.12")
+        await pause(0.2)
+        if let x = w.childWindows?.first { await picture(x, "menus-address") }
+        p.typeForTests("deploy@localhost:1")
+        p.runSelectedForTests()
+        await pause(0.6)
+        log("connected: a tab for \(center.active?.target?.value ?? "-"), saved \(AppContext.shared.settings.savedHosts.contains { $0.name.contains("localhost") })")
+        guard let shell = bar.items[1].submenu else { return }
+        shell.delegate?.menuNeedsUpdate?(shell)
+        log("on a server: away \(shell.items.filter { $0.isHidden && !$0.isSeparatorItem }.map(\.title))")
+        if let a = center.active { center.closeTab(a.id) }
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

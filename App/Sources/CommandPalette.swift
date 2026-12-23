@@ -113,6 +113,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         // Menu commands that can run now in this window; the app menu (About, Hide, Quit) last.
         let menus = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu)
         for menu in menus.dropFirst() + menus.prefix(1) {
+            (menu.delegate as? ShellMenuFitter)?.fit(menu, to: wc.activeSession)
             for i in menu.items where !i.isSeparatorItem && !i.isHidden && i.submenu == nil {
                 guard let action = i.action, action != #selector(NSWindow.makeKeyAndOrderFront(_:)),
                       action != #selector(MainWindowController.showCommandPalette(_:)),
@@ -210,10 +211,18 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         }
         scored.sort { a, b in a.1 != b.1 ? a.1 > b.1 : a.2 < b.2 }
         shown = scored.map(\.0)
+        if let a = address(q) { shown.insert(a, at: 0) }
         table.reloadData()
         if !shown.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false); table.scrollRowToVisible(0) }
         empty.isHidden = !shown.isEmpty
         resize()
+    }
+
+    /// An address typed in: connecting to it (§13 菜单与连接入口). A name alone is searched for.
+    private func address(_ q: String) -> Item? {
+        let q = q.trimmingCharacters(in: .whitespaces)
+        guard q.contains("@") || q.hasPrefix("ssh "), let h = QuickConnect.parse(q)?.normalized, (try? h.validate()) != nil else { return nil }
+        return Item(kind: .host, title: L("连接 \(h.name)"), label: "", detail: "ssh", id: nil, key: PaletteKey(q)) { [weak owner] in owner?.connect(typed: q) }
     }
 
     private var panelHeight: CGFloat {
@@ -267,7 +276,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         bg.state = .active
         p.contentView = bg
 
-        field.placeholderString = L("输入命令、标签、主机、目录…（支持拼音）")
+        field.placeholderString = L("命令、标签、主机、目录，或 user@host…（支持拼音）")
         field.font = .systemFont(ofSize: 16)
         field.isBordered = false
         field.drawsBackground = false

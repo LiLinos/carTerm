@@ -32,6 +32,7 @@ enum MainMenu {
         app.addItem(withTitle: L("退出 carTerm"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let shell = submenu(main, L("会话"))
+        shell.delegate = fitter
         shell.addItem(withTitle: L("新建窗口"), action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
         shell.addItem(withTitle: L("新建标签页"), action: #selector(AppDelegate.newTab(_:)), keyEquivalent: "t")
         shell.addItem(withTitle: L("新建本地终端"), action: #selector(MainWindowController.newLocalTab(_:)), keyEquivalent: "t")
@@ -67,12 +68,6 @@ enum MainMenu {
         shell.addItem(withTitle: L("向右分屏（新区域）"), action: #selector(MainWindowController.splitRight(_:)), keyEquivalent: "d")
         shell.addItem(withTitle: L("向下分屏（新区域）"), action: #selector(MainWindowController.splitDown(_:)), keyEquivalent: "d")
             .keyEquivalentModifierMask = [.command, .shift]
-        shell.addItem(withTitle: L("上一个区域"), action: #selector(MainWindowController.previousPane(_:)), keyEquivalent: "[")
-        shell.addItem(withTitle: L("下一个区域"), action: #selector(MainWindowController.nextPane(_:)), keyEquivalent: "]")
-        shell.addItem(withTitle: L("只放大当前区域"), action: #selector(MainWindowController.toggleEnlarged(_:)), keyEquivalent: "\r")
-            .keyEquivalentModifierMask = [.command, .option]
-        shell.addItem(withTitle: L("均分分屏"), action: #selector(MainWindowController.equalizePanes(_:)), keyEquivalent: "=")
-            .keyEquivalentModifierMask = [.command, .control]
         shell.addItem(.separator())
         shell.addItem(withTitle: L("关闭标签页"), action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
         shell.addItem(withTitle: L("关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -142,6 +137,13 @@ enum MainMenu {
         window.addItem(withTitle: L("回到刚才的标签页"), action: #selector(AppDelegate.showPreviousTab(_:)), keyEquivalent: "u")
             .keyEquivalentModifierMask = [.command, .shift]
         window.addItem(.separator())
+        window.addItem(withTitle: L("上一个区域"), action: #selector(MainWindowController.previousPane(_:)), keyEquivalent: "[")
+        window.addItem(withTitle: L("下一个区域"), action: #selector(MainWindowController.nextPane(_:)), keyEquivalent: "]")
+        window.addItem(withTitle: L("只放大当前区域"), action: #selector(MainWindowController.toggleEnlarged(_:)), keyEquivalent: "\r")
+            .keyEquivalentModifierMask = [.command, .option]
+        window.addItem(withTitle: L("均分分屏"), action: #selector(MainWindowController.equalizePanes(_:)), keyEquivalent: "=")
+            .keyEquivalentModifierMask = [.command, .control]
+        window.addItem(.separator())
         window.addItem(withTitle: L("快速终端"), action: #selector(AppDelegate.toggleQuickTerminal(_:)), keyEquivalent: "")
         window.addItem(.separator())
         window.addItem(withTitle: L("前置全部窗口"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
@@ -150,11 +152,36 @@ enum MainMenu {
         return main
     }
 
+    private static let fitter = ShellMenuFitter()
+
     private static func submenu(_ main: NSMenu, _ title: String) -> NSMenu {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let menu = NSMenu(title: title)
         item.submenu = menu
         main.addItem(item)
         return menu
+    }
+}
+
+/// What cannot be meant for the tab in front is not in the 会话 menu (technical-design.md §13
+/// 菜单与连接入口): tmux's commands without tmux, a server's on this Mac. Their shortcuts work
+/// as ever.
+@MainActor
+final class ShellMenuFitter: NSObject, NSMenuDelegate {
+    private static let tmux: Set<Selector> = [#selector(MainWindowController.tmuxShowHidden(_:)), #selector(MainWindowController.tmuxDetach(_:)),
+                                              #selector(MainWindowController.tmuxKillPane(_:)), #selector(MainWindowController.tmuxKillWindow(_:))]
+    private static let server: Set<Selector> = [#selector(MainWindowController.keyLogin(_:)), #selector(MainWindowController.uploadThroughTerminal(_:)),
+                                                #selector(MainWindowController.downloadThroughTerminal(_:))]
+
+    func menuNeedsUpdate(_ menu: NSMenu) { fit(menu, to: (NSApp.delegate as? AppDelegate)?.frontWindowController?.activeSession) }
+
+    func fit(_ menu: NSMenu, to tab: SessionViewController?) {
+        for i in menu.items {
+            guard let a = i.action else { continue }
+            let isTmux = Self.tmux.contains(a)
+            guard isTmux || Self.server.contains(a) else { continue }
+            i.allowsKeyEquivalentWhenHidden = true
+            i.isHidden = isTmux ? tab?.tmuxWindow == nil : tab?.target == nil
+        }
     }
 }
