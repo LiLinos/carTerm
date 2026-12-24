@@ -362,6 +362,9 @@ final class TabBarView: SolidView {
         markEnds()
     }
 
+    /// The window came to the front or left it.
+    func frontChanged() { for v in tabViews { v.refresh() } }
+
     @objc private func newTab() { onNew?() }
 
     /// Fills the "+" button's right-click menu (hosts to open a new tab on).
@@ -521,13 +524,13 @@ private final class TabView: NSControl {
         refresh()
     }
 
-    private func refresh() {
+    func refresh() {
         let p = Palette.current
         var bg = isSelected ? p.terminalBackground : isHovered ? p.hover : p.chrome
         if let tagColor { bg = bg.blended(withFraction: isSelected ? 0.16 : 0.10, of: tagColor) ?? bg }
         layer?.backgroundColor = (tagColor == nil && !isSelected && !isHovered ? .clear : bg).cgColor
         title.color = isSelected ? p.text : p.secondaryText
-        let strip: NSColor = tagColor.map { isSelected ? $0 : $0.withAlphaComponent(0.6) } ?? (isSelected ? p.accent : .clear)
+        let strip: NSColor = tagColor.map { isSelected ? $0 : $0.withAlphaComponent(0.6) } ?? (isSelected ? p.accent(in: window) : .clear)
         underline.layer?.backgroundColor = strip.cgColor
         close.needsDisplay = true
         close.isHidden = !(isSelected || isHovered)

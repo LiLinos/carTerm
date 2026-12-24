@@ -24,6 +24,9 @@ public struct TerminalConfig: Equatable, Sendable {
     /// (technical-design.md §4.4). nil = none: the system picks per character.
     public var cjkFontFamily: String?
 
+    /// Between the view's edge and the cells, points.
+    public static let padding = (left: 2.0, right: 8.0, top: 6.0, bottom: 4.0)
+
     public static let defaultFontFamily = "JetBrains Mono"
     public static let defaultCJKFontFamily = "Songti SC"
     public var fontSize: Double
@@ -65,6 +68,11 @@ public struct TerminalConfig: Equatable, Sendable {
             "confirm-close-surface = false",
             "clipboard-write = allow",
             "clipboard-read = ask",
+            // Text keeps off the tab strip, the window's edge and its round corners (§4.4
+            // 四周留白). A program that colours the whole screen colours this too.
+            "window-padding-x = \(Self.number(Self.padding.left)),\(Self.number(Self.padding.right))",
+            "window-padding-y = \(Self.number(Self.padding.top)),\(Self.number(Self.padding.bottom))",
+            "window-padding-color = extend",
         ]
         // The first family is the primary font (cell metrics); later ones are tried in order
         // for missing characters, bold included. The Chinese font therefore needs the
@@ -191,24 +199,27 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
     /// Tailwind CSS v3 palette: zinc neutrals, yellow, fuchsia (contrast in §4.4).
     public static let carTermDark = TerminalTheme(
         id: "carterm-dark", name: L("carTerm 深色"), isDark: true,
-        background: "#09090b", foreground: "#e4e4e7", cursor: "#facc15",
-        selectionBackground: "#701a75", selectionForeground: "#fafafa",
-        // Normal colours Tailwind 500, bright 400: saturated enough to tell apart at a glance
-        // (the 400/300 pair read as pastel, author 2026-11-25), all ≥ 5:1 on the background.
-        palette: ["#3f3f46", "#ef4444", "#22c55e", "#eab308", "#3b82f6", "#d946ef", "#06b6d4", "#d4d4d8",
-                  "#71717a", "#f87171", "#4ade80", "#facc15", "#60a5fa", "#e879f9", "#22d3ee", "#fafafa"],
-        ui: UI(panel: "#111113", chrome: "#18181b", separator: "#030304", hover: "#1f1f23",
-               selection: "#27272a", text: "#e4e4e7", secondaryText: "#a1a1aa",
+        // Greys of yellow's own hue (OKLCH 90°, hardly any chroma): Tailwind's zinc leans to
+        // violet, the opposite of the yellow next to it.
+        background: "#0a0a09", foreground: "#e5e4e2", cursor: "#facc15",
+        selectionBackground: "#701a75", selectionForeground: "#fafaf9",
+        // The hues of Tailwind 500 and 400, evened out in lightness (OKLCH 0.68–0.80 and
+        // 0.75–0.87): red and blue stood 0.17 below yellow and read as dark. As saturated as
+        // before (the 400/300 pair read as pastel, author 2026-11-25), all ≥ 6:1.
+        palette: ["#41403c", "#f95b57", "#35ca68", "#ecb40d", "#559bfc", "#db65ed", "#28c4de", "#d5d4d1",
+                  "#767470", "#ff8482", "#59e48a", "#fccf28", "#7eb8fe", "#ea8ef9", "#4bddf5", "#fafaf9"],
+        ui: UI(panel: "#121110", chrome: "#191817", separator: "#030303", hover: "#201f1e",
+               selection: "#282726", text: "#e5e4e2", secondaryText: "#a3a29f",
                accent: "#facc15", accent2: "#e879f9"))
 
     public static let carTermLight = TerminalTheme(
         id: "carterm-light", name: L("carTerm 浅色"), isDark: false,
-        background: "#ffffff", foreground: "#27272a", cursor: "#a16207",
-        selectionBackground: "#fae8ff", selectionForeground: "#18181b",
-        palette: ["#27272a", "#dc2626", "#15803d", "#a16207", "#1d4ed8", "#a21caf", "#0e7490", "#52525b",
-                  "#71717a", "#b91c1c", "#166534", "#854d0e", "#1e40af", "#86198f", "#155e75", "#a1a1aa"],
-        ui: UI(panel: "#fafafa", chrome: "#f4f4f5", separator: "#e4e4e7", hover: "#ededf0",
-               selection: "#e4e4e7", text: "#27272a", secondaryText: "#52525b",
+        background: "#ffffff", foreground: "#282725", cursor: "#a16207",
+        selectionBackground: "#fae8ff", selectionForeground: "#191816",
+        palette: ["#282725", "#dc2626", "#15803d", "#a16207", "#1d4ed8", "#a21caf", "#0e7490", "#55534e",
+                  "#74716b", "#b91c1c", "#166534", "#854d0e", "#1e40af", "#86198f", "#155e75", "#a4a29b"],
+        ui: UI(panel: "#fafaf9", chrome: "#f5f4f3", separator: "#e5e4e2", hover: "#eeedeb",
+               selection: "#e4e3e0", text: "#282725", secondaryText: "#55534e",
                accent: "#a16207", accent2: "#a21caf"))
 
     /// Follows the system appearance: carTerm dark or light.

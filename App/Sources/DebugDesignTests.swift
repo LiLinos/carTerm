@@ -22,6 +22,7 @@ enum DebugDesignTests {
         "lines": lines,
         "menus": menus,
         "look": look,
+        "design": design,
         "ports": ports,
         "promptWidth": promptWidth,
         "blocks": blocks,
@@ -962,6 +963,69 @@ enum DebugDesignTests {
         first?.surfaceForTests?.runBindingAction("scroll_to_top")
         await pause(0.5)
         log("at the top: \(first?.marksForTests ?? "-")")
+    }
+
+    /// The day's work in focus mode, then the three columns: what a change of colours and
+    /// spacing is judged by. `-selfTestRepo <dir>` holds the demo project.
+    static func design(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1180, height: 740)), center = c.centerForTests
+        let repo = UserDefaults.standard.string(forKey: "selfTestRepo") ?? NSHomeDirectory()
+        if center.sessions.isEmpty { center.openTab(nil) }
+        let first = center.active
+        await pause(1.6)
+        center.openTab(nil, startDirectory: repo + "/src")
+        center.openTab(nil, startDirectory: repo + "/docs")
+        if let first { center.select(first.id) }
+        c.setZoom(.terminal)
+        await pause(0.8)
+        first?.surfaceForTests?.typeText("cd \(repo); clear", pressReturn: true)
+        await pause(0.6)
+        for line in ["git --no-pager log --oneline --decorate -5", "ls -la", "cat logs/api.log", "python3 tests/check.py", "for i in 1 2 3 4 5 6; do printf \"\\e[3${i}m colour $i \\e[9${i}mbright $i \\e[0m\"; done; echo"] {
+            first?.surfaceForTests?.typeText(line, pressReturn: true)
+            await pause(0.6)
+        }
+        first?.surfaceForTests?.typeText("git status", pressReturn: false)
+        await pause(0.3)
+        await picture(w, "design-focus")
+        if UserDefaults.standard.bool(forKey: "selfTestFocus") {
+            // A program that colours the whole screen, with a bar at the bottom like vim's.
+            first?.surfaceForTests?.typeText("\u{15}printf '\\e[?1049h\\e[48;5;236m\\e[2J\\e[HA whole screen of its own'; printf \"\\e[${LINES};1H\\e[48;5;24m%-${COLUMNS}s\" ' NORMAL  main.py'; sleep 3; printf '\\e[?1049l'", pressReturn: true)
+            await pause(1)
+            await picture(w, "design-screen")
+            return
+        }
+        log("grid \(first?.surfaceForTests.map { "\($0.rowMetrics)" } ?? "-")")
+        CommandPalette.shared.show(in: c)
+        CommandPalette.shared.typeForTests("s")
+        await pause(0.35)
+        await picture(w, "design-palette-window")
+        if let x = w.childWindows?.first { await picture(x, "design-palette") }
+        CommandPalette.shared.close()
+        c.zoomFilesPanel(nil)
+        await pause(0.6)
+        await picture(w, "design-peek")
+        c.closePeek()
+        await pause(0.3)
+        showPanels(c)
+        center.showDock(.localShell)
+        await pause(1.4)
+        await picture(w, "design-panels")
+        if let light = TerminalTheme.builtIn.first(where: { $0.id == "carterm-light" }) {
+            let before = Palette.currentTheme
+            Palette.update(theme: light)
+            var config = AppContext.shared.terminalConfig(AppContext.shared.settings.preferences)
+            config.theme = light
+            TerminalEngine.shared.apply(config: config)
+            w.appearance = Palette.current.appearance
+            await pause(0.4)
+            await picture(w, "design-panels-light")
+            c.setZoom(.terminal)
+            await pause(0.4)
+            await picture(w, "design-focus-light")
+            Palette.update(theme: before)
+            TerminalEngine.shared.apply(config: AppContext.shared.terminalConfig(AppContext.shared.settings.preferences))
+            w.appearance = nil
+        }
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

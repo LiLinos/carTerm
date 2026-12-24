@@ -460,16 +460,16 @@ private final class PlaceCell: NSTableCellView {
         let p = Palette.current
         icon.image = NSImage(systemSymbolName: r.symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
-        icon.contentTintColor = r.tint ?? p.secondaryText
+        icon.contentTintColor = r.tint ?? p.inPanel(p.secondaryText)
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail
         let s = NSMutableAttributedString(string: r.title, attributes: [
             .paragraphStyle: para,
             .font: r.emphasized ? NSFont.systemFont(ofSize: Fonts.ui.pointSize, weight: .semibold) : Fonts.ui,
-            .foregroundColor: r.emphasized ? p.accent : p.text,
+            .foregroundColor: r.emphasized ? p.accent : p.inPanel(p.text),
         ])
         if let d = r.detail {
-            s.append(NSAttributedString(string: "  " + d, attributes: [.font: Fonts.uiSmall, .foregroundColor: p.secondaryText, .paragraphStyle: para]))
+            s.append(NSAttributedString(string: "  " + d, attributes: [.font: Fonts.uiSmall, .foregroundColor: p.inPanel(p.secondaryText), .paragraphStyle: para]))
         }
         label.attributedStringValue = s
         toolTip = r.tooltip

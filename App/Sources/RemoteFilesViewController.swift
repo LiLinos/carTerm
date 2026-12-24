@@ -1203,7 +1203,7 @@ final class RemoteFilesViewController: NSViewController {
             }
         }
         crumbPaths = shownPaths
-        let colour = crumbWarning ? Palette.current.warn : Palette.current.text
+        let colour = crumbWarning ? Palette.current.warn : Palette.current.inPanel(Palette.current.text)
         crumbs.pathItems = shownTitles.map { t in
             let item = NSPathControlItem()
             item.attributedTitle = NSAttributedString(string: t, attributes: [.font: font, .foregroundColor: colour])
@@ -2442,23 +2442,23 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
         let id = NSUserInterfaceItemIdentifier("cell-\(col)")
         let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? makeCell(id, withIcon: col == "name")
         let p = Palette.current
-        cell.textField?.textColor = col == "name" ? p.text : p.secondaryText
+        cell.textField?.textColor = p.inPanel(col == "name" ? p.text : p.secondaryText)
         switch col {
         case "name" where n.isParentLink:
             cell.textField?.stringValue = ".."
             cell.imageView?.image = NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: L("上级目录"))
-            cell.imageView?.contentTintColor = p.secondaryText
+            cell.imageView?.contentTintColor = p.inPanel(p.secondaryText)
             cell.toolTip = L("上级目录：\(n.path)（双击进入；把文件拖到这里即移到上级目录）")
         case _ where n.isParentLink:
             cell.textField?.stringValue = ""
         case "name":
             cell.textField?.stringValue = n.display ?? n.name
             cell.imageView?.image = icon(for: n)
-            cell.imageView?.contentTintColor = p.secondaryText
+            cell.imageView?.contentTintColor = p.inPanel(p.secondaryText)
             // Coloured like `ls --color` (§6 文件树着色); dot files dimmed.
             let kind = FileKind.classify(name: n.name, isDirectory: n.attrs.isDirectory, isSymlink: n.attrs.isSymlink,
                                          linkResolved: n.linkTarget != nil, permissions: n.attrs.permissions)
-            var color = kind.ansiIndex.map { p.ansi[$0] } ?? p.text
+            var color = p.inPanel(kind.ansiIndex.map { p.ansi[$0] } ?? p.text)
             if FileKind.isHidden(n.name) { color = color.withAlphaComponent(0.6) }
             cell.textField?.textColor = color
             cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? L("（符号链接）") : "")"

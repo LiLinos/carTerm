@@ -183,7 +183,8 @@ final class TerminalSearchBar: SolidView, NSTextFieldDelegate {
 
     override func updateLayer() {
         super.updateLayer()
-        layer?.borderColor = Palette.current.separator.cgColor
+        // Dark on dark: an edge of light, where the dividers' dark one would not show.
+        layer?.borderColor = Palette.current.text.withAlphaComponent(0.16).cgColor
     }
 
     override func paletteChanged() {

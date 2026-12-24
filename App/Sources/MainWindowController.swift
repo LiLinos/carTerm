@@ -1291,6 +1291,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         center.focusActive()
     }
 
+    func windowDidBecomeMain(_ notification: Notification) { frontChanged() }
+    func windowDidResignMain(_ notification: Notification) { frontChanged() }
+
+    /// What marks the current tab, page and row is yellow in the window in front only (§13).
+    private func frontChanged() {
+        func visit(_ v: NSView) {
+            switch v {
+            case let t as TabBarView: t.frontChanged()
+            case let b as FlatTabButton: b.refresh()
+            case let r as FlatRowView where r.isSelected: r.needsDisplay = true
+            default: v.subviews.forEach(visit)
+            }
+        }
+        window?.contentView.map(visit)
+    }
+
     /// Closing a window with running sessions asks first (preference).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         let n = center.runningCount

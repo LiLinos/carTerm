@@ -324,7 +324,7 @@ public final class TerminalSurface {
         let m = surfaceView.rowMetrics
         let scale = surfaceView.window?.backingScaleFactor ?? 2
         let cw = surfaceView.cellWidthPixels / scale
-        return NSPoint(x: 2 + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - 2 - (CGFloat(row) + 0.5) * m.cellHeight)
+        return NSPoint(x: TerminalConfig.padding.left + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - TerminalConfig.padding.top - (CGFloat(row) + 0.5) * m.cellHeight)
     }
     public var gridForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
     public var isAdoptedForTests: Bool { surfaceView.hostIO.terminal?.isAdopted ?? false }

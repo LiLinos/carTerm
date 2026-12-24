@@ -346,7 +346,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let cw = CGFloat(size.cell_width_px) / scale, ch = CGFloat(size.cell_height_px) / scale
         guard cw > 0, ch > 0 else { return nil }
-        let x = p.x - 2, y = frame.height - p.y - 2
+        let x = p.x - Self.padding.left, y = frame.height - p.y - Self.padding.top
         guard x >= 0, y >= 0 else { return nil }
         let column = Int(x / cw), row = Int(y / ch)
         guard column < Int(size.columns), row < Int(size.rows) else { return nil }
@@ -789,8 +789,8 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
         }
         // Elsewhere first: a click of a moment ago does not count along.
-        click(frame.width - Self.padding - 1, GHOSTTY_MODS_NONE)
-        let x = Self.padding + 1
+        click(frame.width - Self.padding.right - 1, GHOSTTY_MODS_NONE)
+        let x = Self.padding.left + 1
         click(x, GHOSTTY_MODS_NONE)
         click(x, GHOSTTY_MODS_NONE)
         click(x, GHOSTTY_MODS_SUPER)
@@ -854,7 +854,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         guard columns > 0, cw > 0, ch > 0 else { return nil }
         var x = 0.0, y = 0.0, w = 0.0, h = 0.0
         ghostty_surface_ime_point(surface, &x, &y, &w, &h)      // the lower left corner of its cell
-        let column = Int(((x - Self.padding) / cw).rounded()), row = min(max(0, Int(((y - Self.padding) / ch).rounded()) - 1), Int(size.rows) - 1)
+        let column = Int(((x - Self.padding.left) / cw).rounded()), row = min(max(0, Int(((y - Self.padding.top) / ch).rounded()) - 1), Int(size.rows) - 1)
         var first = row
         while first > 0, wraps(GHOSTTY_POINT_ACTIVE, first - 1, columns) { first -= 1 }
         guard column > 0 || first < row else { return ("", row, row) }
@@ -952,7 +952,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         return ScreenText(rows: (0..<rows).map { viewportRow($0) ?? "" },
                           wraps: (0..<rows).map { $0 + 1 < rows && wraps(GHOSTTY_POINT_VIEWPORT, $0, columns) },
                           columns: columns, cell: CGSize(width: CGFloat(size.cell_width_px) / scale, height: CGFloat(size.cell_height_px) / scale),
-                          origin: CGPoint(x: Self.padding, y: Self.padding))
+                          origin: CGPoint(x: Self.padding.left, y: Self.padding.top))
     }
 
     /// The row at the top of the view and how many there are, history included, now: the
@@ -988,16 +988,20 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         return String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self)
     }
 
-    /// Rows, row height (points) and the first row's top (libghostty's default top padding).
+    /// Rows, row height (points) and the first row's top (the padding above it).
     var rowMetrics: (rows: Int, columns: Int, cellHeight: CGFloat, top: CGFloat) {
         guard let surface else { return (0, 0, 0, 0) }
         let size = ghostty_surface_size(surface)
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        return (Int(size.rows), Int(size.columns), CGFloat(size.cell_height_px) / scale, 2)
+        return (Int(size.rows), Int(size.columns), CGFloat(size.cell_height_px) / scale, Self.padding.top)
     }
 
-    /// libghostty's default `window-padding-x/y`, on each side (carTerm's config leaves it).
-    private static let padding: CGFloat = 2
+    private static let padding = TerminalConfig.padding
+    /// Both sides together, in pixels, each rounded as libghostty does.
+    private static func padding(at scale: CGFloat) -> (x: CGFloat, y: CGFloat) {
+        func px(_ v: Double) -> CGFloat { (v * scale).rounded(.down) }
+        return (px(padding.left) + px(padding.right), px(padding.top) + px(padding.bottom))
+    }
 
     /// The grid a view of `size` points would have: what fits between the paddings.
     func grid(for size: NSSize) -> (cols: Int, rows: Int)? {
@@ -1005,8 +1009,8 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         let m = ghostty_surface_size(surface)
         guard m.cell_width_px > 0, m.cell_height_px > 0 else { return nil }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let pad = 2 * (Self.padding * scale).rounded()
-        let w = (size.width * scale).rounded(.down) - pad, h = (size.height * scale).rounded(.down) - pad
+        let pad = Self.padding(at: scale)
+        let w = (size.width * scale).rounded(.down) - pad.x, h = (size.height * scale).rounded(.down) - pad.y
         return (max(1, Int(w / CGFloat(m.cell_width_px))), max(1, Int(h / CGFloat(m.cell_height_px))))
     }
 
@@ -1016,9 +1020,9 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         let m = ghostty_surface_size(surface)
         guard m.cell_width_px > 0, m.cell_height_px > 0 else { return nil }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let pad = 2 * (Self.padding * scale).rounded()
-        return NSSize(width: (CGFloat(cols) * CGFloat(m.cell_width_px) + pad + 1) / scale,
-                      height: (CGFloat(rows) * CGFloat(m.cell_height_px) + pad + 1) / scale)
+        let pad = Self.padding(at: scale)
+        return NSSize(width: (CGFloat(cols) * CGFloat(m.cell_width_px) + pad.x + 1) / scale,
+                      height: (CGFloat(rows) * CGFloat(m.cell_height_px) + pad.y + 1) / scale)
     }
 
     var cellWidthPixels: CGFloat { surface.map { CGFloat(ghostty_surface_size($0).cell_width_px) } ?? 0 }

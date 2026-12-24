@@ -1886,10 +1886,10 @@ final class SessionViewController: NSViewController {
             marks = stamps.primaryMarks(offset: offset, count: m.rows)
             if offset + m.rows < total, QuickPick.current == nil { above = stamps.command(above: offset) }
         }
-        // The terminal view sits 2 pt below the top; libghostty pads 2 pt more.
+        // The terminal view sits 2 pt below the top; its padding is below that.
         gutter.set(marks: marks, cellHeight: m.cellHeight, top: 2 + m.top)
         commandBarHeight?.constant = 2 + m.top + m.cellHeight
-        commandBar.textLeft = 4 + LineGutterView.width + 2
+        commandBar.textLeft = 4 + LineGutterView.width + TerminalConfig.padding.left
         commandBar.show(above, cellWidth: s.cellWidth)
     }
 

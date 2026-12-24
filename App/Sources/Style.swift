@@ -78,6 +78,16 @@ struct Palette {
     }
 
     var appearance: NSAppearance? { NSAppearance(named: isDark ? .darkAqua : .aqua) }
+
+    /// Text and icons of a side panel, a step back from the terminal's: what helps to find
+    /// one's way does not compete with the work (§13 界面外观收拾, 第三批).
+    func inPanel(_ c: NSColor) -> NSColor { c.blended(withFraction: isDark ? 0.17 : 0.12, of: panel) ?? c }
+
+    /// Yellow marks the current thing of the window in front; the other windows' is grey.
+    func accent(in w: NSWindow?) -> NSColor { Self.isInFront(w) ? accent : secondaryText.withAlphaComponent(0.55) }
+
+    /// The window that is being worked in, a palette or sheet over it included.
+    static func isInFront(_ w: NSWindow?) -> Bool { w.map { $0.isMainWindow || $0.isKeyWindow || $0 is NSPanel || $0.sheetParent != nil } ?? true }
 }
 
 @MainActor
@@ -270,7 +280,7 @@ final class FlatRowView: NSTableRowView {
         Palette.current.selection.setFill()
         contentRect.fill()
         // Yellow: the current one, as everywhere.
-        Palette.current.accent.setFill()
+        Palette.current.accent(in: window).setFill()
         NSRect(x: contentRect.minX, y: contentRect.minY, width: 2, height: contentRect.height).fill()
     }
 

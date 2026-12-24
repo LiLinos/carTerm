@@ -246,14 +246,16 @@ final class FlatTabButton: NSView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    private func refresh() {
+    func refresh() {
         let p = Palette.current
         label.textColor = isSelected ? p.text : p.secondaryText
         // Yellow: the current one, here as in the tabs above. Magenta: something wants attention.
-        underline.layer?.backgroundColor = (isSelected ? p.accent : .clear).cgColor
+        underline.layer?.backgroundColor = (isSelected ? p.accent(in: window) : .clear).cgColor
     }
 
     override func mouseDown(with event: NSEvent) { action() }
+    /// Whether the window is in front is known from here on.
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); refresh() }
 }
 
 /// A local login shell, started the first time the page is shown and restartable.

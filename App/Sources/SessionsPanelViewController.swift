@@ -504,14 +504,14 @@ final class HostCell: NSTableCellView {
         name.stringValue = alias
         toolTip = summary.isEmpty ? alias : "\(alias)\n\(summary)"
         let p = Palette.current
-        name.textColor = p.text
+        name.textColor = p.inPanel(p.text)
         // An attributed value replaces the field's own truncation and alignment: set them here.
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingHead
         para.alignment = .right
-        detail.attributedStringValue = NSAttributedString(string: summary, attributes: [.font: Fonts.uiSmall, .foregroundColor: p.secondaryText,
+        detail.attributedStringValue = NSAttributedString(string: summary, attributes: [.font: Fonts.uiSmall, .foregroundColor: p.inPanel(p.secondaryText),
                                                                          .paragraphStyle: para])
-        icon.contentTintColor = color ?? p.secondaryText
+        icon.contentTintColor = color ?? p.inPanel(p.secondaryText)
     }
 }
 
@@ -528,6 +528,19 @@ final class KeyTableView: NSTableView {
 @MainActor
 final class KeyOutlineView: NSOutlineView {
     var onKey: ((NSEvent) -> Bool)?
+
+    /// The arrows in the grey of the icons: AppKit's own are the brightest thing in the panel.
+    override func makeView(withIdentifier id: NSUserInterfaceItemIdentifier, owner: Any?) -> NSView? {
+        let v = super.makeView(withIdentifier: id, owner: owner)
+        if id == NSOutlineView.disclosureButtonIdentifier, let b = v as? NSButton {
+            let size = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+            b.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?.withSymbolConfiguration(size)
+            b.alternateImage = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(size)
+            b.contentTintColor = Palette.current.inPanel(Palette.current.secondaryText)
+        }
+        return v
+    }
+
     /// A drag is over the outline (ours or from Finder). Hovering a folder during a drag
     /// must not spring-load it open; the drop highlight is enough (author, M4).
     private(set) var isDragDestination = false
