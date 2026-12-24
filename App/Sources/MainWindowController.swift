@@ -649,7 +649,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let targets: [SessionViewController]
         switch scope {
         case .current: targets = center.active.map { [$0] } ?? []
-        case .window: targets = center.sessions
+        case .window: targets = center.workspace.sessions
         case .all: targets = (NSApp.delegate as? AppDelegate)?.allSessions ?? center.sessions
         }
         var lines = text.components(separatedBy: "\n")
@@ -669,6 +669,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     var sessionControllers: [SessionViewController] { center.sessions }
     var activeSession: SessionViewController? { center.active }
+    /// While there are several.
+    func workspaceName(of s: SessionViewController) -> String? {
+        center.workspaces.count > 1 ? center.workspaces.first { $0.sessions.contains { $0 === s } }?.title : nil
+    }
 
     // MARK: For programs in local terminals (technical-design.md §14)
 
@@ -680,8 +684,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func select(_ s: SessionViewController) {
-        // Not behind a panel that fills the window.
-        if zoomed == .files || zoomed == .dock { setZoom(nil) }
+        showCenter()
         center.select(s.id)
         window?.makeKeyAndOrderFront(nil)
     }
@@ -1076,13 +1079,37 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⌘W: the focused pane (the tab when it is the last one).
     @objc func closeTab(_ sender: Any?) {
-        if center.sessions.isEmpty { window?.performClose(nil) } else { center.requestClosePane() }
+        if !center.workspace.sessions.isEmpty { center.requestClosePane() } else if center.workspaces.count > 1 { center.closeWorkspace() } else { window?.performClose(nil) }
     }
 
     /// ⇧⌘T (§13 重新打开关闭的标签).
     @objc func reopenClosedTab(_ sender: Any?) {
         if !center.reopenClosedTab() { NSSound.beep() }
     }
+
+    // MARK: Workspaces (§13 工作区)
+
+    @objc func newWorkspace(_ sender: Any?) {
+        center.askWorkspaceName(L("新建工作区"), detail: L("同一个窗口里的另一套标签和分屏。"), name: nil,
+                                standard: Workspace.defaultName(center.nextWorkspaceNumber), ok: L("新建")) { [weak self] n in
+            self?.showCenter()
+            self?.center.addWorkspace(n)
+        }
+    }
+
+    @objc func renameWorkspace(_ sender: Any?) {
+        guard let w = center.workspace else { return }
+        center.askWorkspaceName(L("工作区改名"), detail: L("留空就用编号。"), name: w.name, standard: Workspace.defaultName(w.number), ok: L("改名")) { [weak self] n in
+            self?.center.rename(w, n)
+        }
+    }
+
+    @objc func closeWorkspace(_ sender: Any?) { showCenter(); center.closeWorkspace() }
+    @objc func previousWorkspace(_ sender: Any?) { showCenter(); center.stepWorkspace(by: -1) }
+    @objc func nextWorkspace(_ sender: Any?) { showCenter(); center.stepWorkspace(by: 1) }
+
+    /// Not behind a panel that fills the window.
+    private func showCenter() { if zoomed == .files || zoomed == .dock { setZoom(nil) } }
 
     // MARK: Splits (§13 标签页分屏)
 
@@ -1279,6 +1306,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)): return (center.focusedGroup?.sessions.count ?? 0) > 1
         case #selector(splitRight(_:)), #selector(splitDown(_:)): return center.active != nil
         case #selector(previousPane(_:)), #selector(nextPane(_:)): return center.isSplit
+        case #selector(previousWorkspace(_:)), #selector(nextWorkspace(_:)), #selector(renameWorkspace(_:)), #selector(closeWorkspace(_:)):
+            return center.workspaces.count > 1
         case #selector(toggleEnlarged(_:)):
             item.title = center.hiddenByEnlarging > 0 ? L("显示全部区域") : L("只放大当前区域")
             return center.isSplit || (center.active?.tmuxPanes.count ?? 0) > 1

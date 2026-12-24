@@ -621,7 +621,7 @@ final class TmuxSessionController {
     }
 
     /// The user closed a tab of a session that is not connected: nothing to detach from.
-    private func closeEverything() {
+    func closeEverything() {
         closeTabs()
         state = .over
         if isBuried { disposeGateway() } else { finish() }

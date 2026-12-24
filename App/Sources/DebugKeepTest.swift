@@ -71,6 +71,13 @@ extension DebugDesignTests {
         // Modes: mouse, keyboard protocol, a region that scrolls, an own cursor.
         _ = await open("modes", #"printf '\e[>5u\e[?1002h\e[?1006h\e[?1h\e[3;9r\e[5 q\e[33;1m\e[6;12Hhere'; cat"#)
         if let id = center.active?.id { center.moveToNewGroupForTests(id, widerBy: 40) }
+        // A workspace out of sight, split.
+        let first = center.workspace!
+        center.addWorkspace("第二个")        // l10n: ignore
+        _ = await open("behind", "i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done")
+        center.split(nil, .right); await pause(0.5)
+        center.active?.typeInTerminal("cd /usr/lib")
+        center.go(to: first)
         c.centerForTests.dock.show(.localShell)
         await pause(0.6)
         c.centerForTests.dock.shellForTests.surfaceForTests?.typeText("echo in the dock", pressReturn: true)
@@ -86,7 +93,7 @@ extension DebugDesignTests {
         }
         QuickTerminal.shared.session?.typeInTerminal("echo in the quick terminal")
         await pause(0.8)
-        log("tabs: \(center.sessions.map(\.tabTitle)); groups \(center.groups.map(\.sessions.count)); windows \(windows())")
+        log("tabs: \(center.sessions.map(\.tabTitle)); groups \(center.groups.map(\.sessions.count)); windows \(windows()); \(spaces(center))")
         for (i, s) in center.sessions.enumerated() {
             center.select(s.id); await pause(0.4)
             await picture(w, "keep-\(i)-before")
@@ -248,6 +255,10 @@ extension DebugDesignTests {
         log("\(how): there \(gaps(there))")
     }
 
+    private static func spaces(_ c: CenterViewController) -> String {
+        "workspaces " + c.workspaces.map { ($0 === c.workspace ? "*" : "") + $0.title + " " + $0.groups.map { String($0.sessions.count) }.joined(separator: "|") }.joined(separator: ", ")
+    }
+
     private static func windows() -> String {
         ((NSApp.delegate as? AppDelegate)?.windowsInOrder ?? []).map { w in
             "\(w.window.map { NSStringFromSize($0.frame.size) } ?? "?") with \(w.sessionControllers.count)"
@@ -271,7 +282,12 @@ extension DebugDesignTests {
         TerminalEngine.coveredWindowsDrawForTests = true
         w.orderBack(nil)
         await pause(1)
-        log("tabs: \(center.sessions.map(\.tabTitle)); groups \(center.groups.map(\.sessions.count)); shown \(center.active?.tabTitle ?? "none"); windows \(windows()); folders: \(folders())")
+        log("tabs: \(center.sessions.map(\.tabTitle)); groups \(center.groups.map(\.sessions.count)); shown \(center.active?.tabTitle ?? "none"); windows \(windows()); \(spaces(center)); folders: \(folders())")
+        if let t = center.workspaces.dropFirst().first?.sessions.first {
+            await stopCounting(t)
+            log("workspace out of sight: adopted \(t.surfaceForTests?.isAdoptedForTests ?? false), counted \(gaps(t)), still out of sight \(t.view.isHiddenOrHasHiddenAncestor)")
+            t.typeInTerminal("i=1000; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done", focus: false)
+        }
         if let q = QuickTerminal.shared.session {
             q.typeInTerminal("echo quick again"); await pause(0.4)
             log("quick terminal: adopted \(q.surfaceForTests?.isAdoptedForTests ?? false), \(end(of: q.surfaceForTests, 4))")

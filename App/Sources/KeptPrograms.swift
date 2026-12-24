@@ -96,14 +96,7 @@ final class KeptPrograms {
     /// after a normal quit, `all`, or not at all.
     func windows(all: Bool) -> [SavedWindow] {
         (left?.workspace.windows ?? []).compactMap { w in
-            var w = w
-            w.groups = w.groups.map { g in
-                let tabs = g.tabs.enumerated().filter { _, t in
-                    t.program.map { held[$0.id] != nil } ?? false || (all && t.program?.readOnly != true)
-                }
-                return SavedGroup(tabs: tabs.map(\.element), active: tabs.firstIndex { $0.offset == g.active } ?? 0)
-            }
-            return w.compacted()
+            w.keeping { t in t.program.map { held[$0.id] != nil } ?? false || (all && t.program?.readOnly != true) }
         }
     }
 
@@ -154,7 +147,7 @@ final class KeptPrograms {
         // Not while windows are still being opened from it.
         guard left == nil, !isLeaving else { return }
         let s = state()
-        let shape = s.workspace.windows.flatMap { w in [nil] + w.groups.flatMap { [nil] + $0.tabs.map { $0.program?.id } } + [w.dock?.id] } + [s.quickTerminal?.id]
+        let shape = s.workspace.windows.flatMap { w in w.spaces.flatMap { [nil, nil] + $0.groups.flatMap { [nil] + $0.tabs.map { $0.program?.id } } } + [w.dock?.id] } + [s.quickTerminal?.id]
         if let w = written, w.shape == shape {
             let wait = 10 - Double((ContinuousClock.now - w.at) / .seconds(1))
             if wait > 0.5 { schedule(wait); return }

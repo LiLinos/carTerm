@@ -19,12 +19,21 @@ final class CenterViewController: NSViewController {
     /// The pane the files panel follows changed (its host may be the same).
     var onFollowedChanged: ((SessionViewController?) -> Void)?
 
-    /// Split regions, each with its own tab strip (technical-design.md §13 分屏与标签组).
-    private var tree: GroupTree!
-    var groups: [TabGroup] { tree?.ordered ?? [] }
-    /// Every tab of every group, group by group in reading order.
-    var sessions: [SessionViewController] { groups.flatMap(\.sessions) }
-    private var focusedGroupID: UUID?
+    /// The window's workspaces, and the one in front (technical-design.md §13 工作区).
+    private(set) var workspaces: [Workspace] = []
+    private(set) var workspace: Workspace!
+    /// Closed ones whose programs go on until they can no longer be brought back.
+    private var leaving: [Workspace] = []
+    /// The split regions in front, each with its own tab strip (§13 分屏与标签组).
+    private var tree: GroupTree! { workspace?.tree }
+    var groups: [TabGroup] { workspace?.groups ?? [] }
+    /// Every tab of every workspace, the one in front first, group by group in reading order.
+    var sessions: [SessionViewController] { workspace.map { w in w.sessions + workspaces.filter { $0 !== w }.flatMap(\.sessions) } ?? [] }
+    private var focusedGroupID: UUID? {
+        get { workspace?.focusedGroupID }
+        set { if let newValue { workspace.focusedGroupID = newValue } }
+    }
+    private let workspaceButton = WorkspaceButton()
     private var lastFollowed: SessionViewController?
     /// While a tab is dragged out of its strip: where it would land.
     private enum DropTarget { case strip(TabGroup, Int), into(TabGroup), split(TabGroup, SplitDirection) }
@@ -136,18 +145,11 @@ final class CenterViewController: NSViewController {
         container.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(container)
         // One group to start with; its strip is the title row's tab strip.
-        let first = makeGroup()
-        tree = GroupTree(first)
-        focusedGroupID = first.id
-        tree.root.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(tree.root)
+        workspace = Workspace(makeGroup(), number: 1)
+        put(workspace, at: 0)
         emptyPage.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(emptyPage)
         NSLayoutConstraint.activate([
-            tree.root.topAnchor.constraint(equalTo: container.topAnchor),
-            tree.root.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            tree.root.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            tree.root.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             container.topAnchor.constraint(equalTo: v.topAnchor),
             container.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: v.trailingAnchor),
@@ -165,6 +167,7 @@ final class CenterViewController: NSViewController {
         container.addSubview(dropZone)
         emptyPage.onShowSessions = { [weak self] in self?.onShowSessions?() }
         emptyPage.onOpenLocal = { [weak self] in self?.openTab(nil) }
+        workspaceButton.menuToShow = { [weak self] in self?.workspaceMenu() ?? NSMenu() }
         transferObserver = NotificationCenter.default.addObserver(
             forName: TransferQueue.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.updateTransferSummary() } }
@@ -250,7 +253,102 @@ final class CenterViewController: NSViewController {
         return g
     }
 
-    func group(containing id: UUID) -> TabGroup? { groups.first { $0.contains(id) } }
+    /// In whichever workspace it is.
+    func group(containing id: UUID) -> TabGroup? { workspace(containing: id)?.groups.first { $0.contains(id) } }
+
+    private func workspace(containing id: UUID) -> Workspace? {
+        (workspaces + leaving).first { $0.sessions.contains { $0.id == id } }
+    }
+
+    // MARK: Workspaces (§13 工作区)
+
+    /// Puts `w` among the workspaces, not yet in front.
+    private func put(_ w: Workspace, at place: Int) {
+        workspaces.insert(w, at: min(max(place, 0), workspaces.count))
+        let root = w.tree.root
+        guard root.superview !== container else { return }
+        root.isHidden = w !== workspace
+        root.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(root, positioned: .below, relativeTo: emptyPage.superview === container ? emptyPage : nil)
+        NSLayoutConstraint.activate([
+            root.topAnchor.constraint(equalTo: container.topAnchor),
+            root.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            root.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            root.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+        ])
+    }
+
+    /// Brings `w` to the front, with the keyboard (unless `focus` is off) where it was in it.
+    func go(to w: Workspace, focus: Bool = true) {
+        guard workspaces.contains(where: { $0 === w }) else { return }
+        workspace = w
+        for x in workspaces + leaving { x.tree.root.isHidden = x !== w }
+        container.layoutSubtreeIfNeeded()
+        showActiveTabs(focus: focus)
+        // Nothing in it takes the keyboard: not left in a terminal out of sight.
+        if focus, active == nil { view.window?.makeFirstResponder(nil) }
+        refresh()
+        notifyActiveChanges()
+    }
+
+    /// The next one, or the one before; around at the ends.
+    func stepWorkspace(by n: Int) {
+        guard workspaces.count > 1, let i = workspaces.firstIndex(where: { $0 === workspace }) else { NSSound.beep(); return }
+        go(to: workspaces[(i + n + workspaces.count) % workspaces.count])
+    }
+
+    /// The number a workspace without a name would get.
+    var nextWorkspaceNumber: Int { (1...).first { n in !workspaces.contains { $0.number == n } } ?? 1 }
+
+    /// After the one in front, and in front; with a local terminal as in a new window.
+    func addWorkspace(_ name: String?) {
+        let w = Workspace(makeGroup(), name: name, number: nextWorkspaceNumber)
+        put(w, at: (workspaces.firstIndex { $0 === workspace } ?? 0) + 1)
+        go(to: w)
+        if AppContext.shared.settings.preferences.openLocalOnLaunch { openTab(nil) }
+    }
+
+    func rename(_ w: Workspace, _ name: String?) {
+        w.name = name
+        refresh()
+    }
+
+    /// At once, and undone for a while, like a tab (§13 关标签不再问).
+    func closeWorkspace() {
+        guard workspaces.count > 1, let w = workspace, let i = workspaces.firstIndex(where: { $0 === w }) else { NSSound.beep(); return }
+        if w.sessions.isEmpty { leaveIfEmpty(w); return }
+        let c = ClosedWorkspace(w, saved: saved(w).compacted(), place: i, center: self)
+        Self.remember(c)
+        leaving.append(w)
+        workspaces.remove(at: i)
+        go(to: workspaces[min(i, workspaces.count - 1)])
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.secondsToUndo) { MainActor.assumeIsolated { c.end() } }
+        let short = w.title.count > 24 ? w.title.prefix(24) + "…" : w.title, n = Int(Self.secondsToUndo)
+        say(ShortcutCenter.shared.display("menu.reopenClosedTab:").map { L("已关闭工作区“\(short)”，\(n) 秒内按 \($0) 恢复") }
+            ?? L("已关闭工作区“\(short)”，\(n) 秒内可从“会话”菜单恢复"), for: 5)
+    }
+
+    /// A closed workspace's tabs end.
+    private func finish(_ w: Workspace) {
+        // Its tmux sessions are detached from; what runs in them goes on.
+        for t in tmuxSessions where w.sessions.contains(where: { $0 === t.gateway || $0.tmuxWindow?.controller === t }) || w.buried.contains(where: { $0 === t.gateway }) {
+            t.closeEverything()
+        }
+        for s in w.sessions + w.buried { s.closeSession(); s.removeFromParent() }
+        leaving.removeAll { $0 === w }
+        w.tree.root.removeFromSuperview()
+    }
+
+    /// A workspace goes with its last tab, unless it is the only one.
+    @discardableResult
+    private func leaveIfEmpty(_ w: Workspace, focus: Bool = true) -> Bool {
+        guard w.sessions.isEmpty, w.buried.isEmpty, workspaces.count > 1, let i = workspaces.firstIndex(where: { $0 === w }) else { return false }
+        workspaces.remove(at: i)
+        for g in w.groups { g.bar.status = nil; g.bar.workspace = nil }
+        w.tree.root.removeFromSuperview()
+        if w === workspace { go(to: workspaces[min(i, workspaces.count - 1)], focus: focus) } else { refresh() }
+        return true
+    }
 
     /// The "+" menu of group `gid`: this Mac, SSH hosts (config, then saved), containers, and
     /// "新建连接…". The host a plain click would use is ticked.
@@ -333,7 +431,11 @@ final class CenterViewController: NSViewController {
 
     /// The tab groups, their splits and the focus, for the next launch.
     func savedState(frame: String?, of tab: (SessionViewController) -> SavedTab? = { $0.savedTab }) -> SavedWindow? {
-        let gs = groups
+        SavedWindow(frame: frame, spaces: workspaces.map { saved($0, of: tab) }, front: workspaces.firstIndex { $0 === workspace } ?? 0)
+    }
+
+    private func saved(_ w: Workspace, of tab: (SessionViewController) -> SavedTab? = { $0.savedTab }) -> SavedSpace {
+        let gs = w.groups
         let saved = gs.map { g -> SavedGroup in
             var active = 0, tabs: [SavedTab] = []
             // A tmux session is saved once (§15.11), whichever of its tabs is in front: when
@@ -351,26 +453,29 @@ final class CenterViewController: NSViewController {
             if let selectedSession, let i = entry[selectedSession] { active = i }
             return SavedGroup(tabs: tabs, active: active)
         }
-        let focused = gs.firstIndex { $0.id == focusedGroupID } ?? 0
-        return SavedWindow(frame: frame, groups: saved, layout: tree.layout, focused: focused).compacted()
+        return SavedSpace(groups: saved, layout: w.tree.layout, focused: gs.firstIndex { $0.id == w.focusedGroupID } ?? 0, name: w.name, number: w.number)
     }
 
     /// Opens a saved window's tabs into this (empty) column. Tabs on hosts that no longer
     /// resolve are left out. False when nothing could be opened.
     @discardableResult
     func restore(_ saved: SavedWindow) -> Bool {
-        guard sessions.isEmpty else { return false }
-        let resolvable = SavedWindow(frame: saved.frame, groups: saved.groups.map { g in
-            var tabs: [SavedTab] = [], active = 0
-            for (i, t) in g.tabs.enumerated() where t.host.map({ AppContext.shared.target(for: $0) != nil }) ?? true {
-                if i == g.active { active = tabs.count }
-                tabs.append(t)
-            }
-            return SavedGroup(tabs: tabs, active: active)
-        }, layout: saved.layout, focused: saved.focused)
-        guard let w = resolvable.compacted() else { return false }
-        let gs = [groups[0]] + (1..<max(1, w.groups.count)).map { _ in makeGroup() }
-        tree.rebuild(w.layout, with: gs)
+        guard sessions.isEmpty, let s = saved.keeping(Self.resolves) else { return false }
+        let old = workspaces
+        for (i, space) in s.spaces.enumerated() { put(open(space, number: space.number ?? i + 1), at: old.count + i) }
+        for w in old { workspaces.removeAll { $0 === w }; w.tree.root.removeFromSuperview() }
+        go(to: workspaces[s.front])
+        onLayoutChanged?()
+        return !sessions.isEmpty
+    }
+
+    private static func resolves(_ t: SavedTab) -> Bool { t.host.map { AppContext.shared.target(for: $0) != nil } ?? true }
+
+    /// A saved workspace's tabs, opened.
+    private func open(_ w: SavedSpace, number: Int) -> Workspace {
+        let first = makeGroup(), space = Workspace(first, name: w.name, number: number)
+        let gs = [first] + (1..<max(1, w.groups.count)).map { _ in makeGroup() }
+        space.tree.rebuild(w.layout, with: gs)
         for (g, sg) in zip(gs, w.groups) {
             for t in sg.tabs {
                 guard let s = session(for: t) else { continue }
@@ -381,10 +486,8 @@ final class CenterViewController: NSViewController {
         for (g, sg) in zip(gs, w.groups) where !g.sessions.isEmpty {
             g.activeID = g.sessions[min(sg.active, g.sessions.count - 1)].id
         }
-        focusedGroupID = gs[min(w.focused, gs.count - 1)].id
-        if let a = focusedGroup?.activeID { select(a) } else { refresh() }
-        onLayoutChanged?()
-        return !sessions.isEmpty
+        space.focusedGroupID = gs[min(w.focused, gs.count - 1)].id
+        return space
     }
 
     private func session(for t: SavedTab) -> SessionViewController? {
@@ -445,7 +548,7 @@ final class CenterViewController: NSViewController {
         s.onSplit = { [weak self] d in self?.split(id, d) }
         s.onGotoSplit = { [weak self] t in self?.gotoPane(t) }
         s.onResizeSplit = { [weak self] d, n in
-            guard let self, let g = self.group(containing: id) else { return }
+            guard let self, let g = self.groups.first(where: { $0.contains(id) }) else { return }
             // libghostty's amount is in cells; about 8 pt each is close enough.
             self.tree.resize(g, d, by: CGFloat(n) * 8)
         }
@@ -469,8 +572,6 @@ final class CenterViewController: NSViewController {
 
     /// Attached tmux sessions whose windows are tabs here.
     private(set) var tmuxSessions: [TmuxSessionController] = []
-    /// Their gateway tabs: alive, off the tab strip while the session's windows take their place.
-    private var buried: [SessionViewController] = []
 
     func forget(_ c: TmuxSessionController) { tmuxSessions.removeAll { $0 === c } }
 
@@ -483,10 +584,10 @@ final class CenterViewController: NSViewController {
 
     /// Takes a gateway tab off the tab strip; returns where it was.
     func bury(_ s: SessionViewController) -> (group: UUID, index: Int)? {
-        guard let g = group(containing: s.id), let i = g.sessions.firstIndex(where: { $0 === s }) else { return nil }
+        guard let w = workspace(containing: s.id), let g = group(containing: s.id), let i = g.sessions.firstIndex(where: { $0 === s }) else { return nil }
         s.setActive(false)
         g.remove(s)
-        buried.append(s)
+        w.buried.append(s)
         return (g.id, i)
     }
 
@@ -495,19 +596,26 @@ final class CenterViewController: NSViewController {
     /// `front`: it takes the keyboard (the session's tab it replaces had it); `shown`: it
     /// becomes the tab its group shows; neither: it is back on the strip and nothing else moves.
     func unbury(_ s: SessionViewController, at anchor: (group: UUID, index: Int)?, front: Bool = true, shown: Bool = true) {
-        guard buried.contains(where: { $0 === s }) else { return }
-        buried.removeAll { $0 === s }
-        let g = anchor.flatMap { a in groups.first { $0.id == a.group } } ?? focusedGroup ?? groups[0]
+        guard let w = dig(s) else { return }
+        let g = anchor.flatMap { a in w.groups.first { $0.id == a.group } } ?? w.focusedGroup ?? w.groups[0]
         g.insert(s, at: anchor?.index)
-        if front { select(s.id) } else if shown { show(s.id) } else { tabsChanged() }
+        // In a workspace out of sight it does not come to the front by itself.
+        if front, w === workspace { select(s.id) } else if front || shown { show(s.id) } else { tabsChanged() }
+    }
+
+    /// The workspace it was buried in, and it is there no more.
+    private func dig(_ s: SessionViewController) -> Workspace? {
+        let w = (workspaces + leaving).first { $0.buried.contains { $0 === s } }
+        w?.buried.removeAll { $0 === s }
+        return w
     }
 
     /// Closes a gateway tab that is off the tab strip.
     func disposeBuried(_ s: SessionViewController) {
-        guard buried.contains(where: { $0 === s }) else { return }
-        buried.removeAll { $0 === s }
+        guard let w = dig(s) else { return }
         s.closeSession()
         s.removeFromParent()
+        if leaveIfEmpty(w) { return }
         refresh()
         notifyActiveChanges()
     }
@@ -517,7 +625,7 @@ final class CenterViewController: NSViewController {
         let s = SessionViewController(target: c.gateway.target, tmux: (c, window))
         wire(s)
         s.tmuxWindowName = name
-        let g = group.flatMap { id in groups.first { $0.id == id } } ?? focusedGroup ?? groups[0]
+        let g = group.flatMap { id in (workspaces + leaving).flatMap(\.groups).first { $0.id == id } } ?? focusedGroup ?? groups[0]
         g.insert(s, at: index)
         s.start()
         return s
@@ -544,7 +652,7 @@ final class CenterViewController: NSViewController {
         source.remove(s)
         g.insert(s)
         g.activeID = s.id
-        removeIfEmpty(source)
+        removeIfEmpty(source, in: workspace)
         tree.root.layoutSubtreeIfNeeded()
         select(s.id)
     }
@@ -566,11 +674,12 @@ final class CenterViewController: NSViewController {
         notifyActiveChanges()
     }
 
-    /// Selects tab `id` in its group and focuses that group.
+    /// Selects tab `id` in its group and focuses that group, bringing its workspace forward.
     func select(_ id: UUID) {
-        guard let g = group(containing: id) else { return }
+        guard let w = workspace(containing: id), let g = group(containing: id) else { return }
         g.activeID = id
-        focusedGroupID = g.id
+        w.focusedGroupID = g.id
+        if w !== workspace { go(to: w); return }
         showActiveTabs()
         refresh()
         notifyActiveChanges()
@@ -591,15 +700,17 @@ final class CenterViewController: NSViewController {
 
     /// Each group shows its selected tab; the focused group's takes the keyboard.
     private func showActiveTabs(focus: Bool = true) {
-        for g in groups {
-            let a = g.active
-            for s in g.sessions { s.setActive(s === a, focus: focus && s === a && g.id == focusedGroupID) }
+        for w in workspaces + leaving {
+            for g in w.groups {
+                let a = w === workspace ? g.active : nil
+                for s in g.sessions { s.setActive(s === a, focus: focus && s === a && g.id == focusedGroupID) }
+            }
         }
     }
 
     /// A tab's terminal took the keyboard (click, or focus moved there).
     private func sessionFocused(_ id: UUID) {
-        guard let g = group(containing: id), focusedGroupID != g.id || g.activeID != id else { return }
+        guard let g = groups.first(where: { $0.contains(id) }), focusedGroupID != g.id || g.activeID != id else { return }
         focusedGroupID = g.id
         g.activeID = id
         refresh()
@@ -611,7 +722,7 @@ final class CenterViewController: NSViewController {
     /// A new group next to the one holding `tabID` (default: the focused tab), with a new tab
     /// on the same host (this Mac for a local tab).
     func split(_ tabID: UUID? = nil, _ dir: SplitDirection) {
-        guard let id = tabID ?? active?.id, let g = group(containing: id),
+        guard let id = tabID ?? active?.id, let g = groups.first(where: { $0.contains(id) }),
               let s = g.sessions.first(where: { $0.id == id }) else { return }
         // In a tmux window's tab the split is tmux's: a new pane inside the tab (§15.10).
         if let t = s.tmuxWindow { t.controller.splitPane(s.tmuxPane, dir); return }
@@ -747,16 +858,16 @@ final class CenterViewController: NSViewController {
             target = ng
         }
         target.activeID = s.id
-        removeIfEmpty(source)
+        removeIfEmpty(source, in: workspace)
         tree.root.layoutSubtreeIfNeeded()
         select(s.id)
     }
 
     /// An emptied group leaves the tree (the last group stays, showing the new-session page).
-    private func removeIfEmpty(_ g: TabGroup) {
-        guard g.sessions.isEmpty, tree.isSplit else { return }
-        tree.remove(g)
-        if focusedGroupID == g.id { focusedGroupID = groups.first?.id }
+    private func removeIfEmpty(_ g: TabGroup, in w: Workspace) {
+        guard g.sessions.isEmpty, w.tree.isSplit else { return }
+        w.tree.remove(g)
+        if w.focusedGroupID == g.id, let first = w.groups.first { w.focusedGroupID = first.id }
     }
 
     private var lastActive: SessionViewController?
@@ -792,7 +903,17 @@ final class CenterViewController: NSViewController {
     // MARK: Reopen a closed tab (§13 重新打开关闭的标签)
 
     @MainActor
-    private final class ClosedTab {
+    private protocol Closed: AnyObject {
+        var center: CenterViewController? { get }
+        /// Nothing left to open again once its programs have ended.
+        var isSpent: Bool { get }
+        /// Its programs end; it can still be opened again as it was saved.
+        func end()
+        /// Back where it was, or in `c`; false when there is nothing to open.
+        func reopen(in c: CenterViewController) -> Bool
+    }
+
+    private final class ClosedTab: Closed {
         /// nil: nothing to open again once the program is gone (a file only shown).
         let tab: SavedTab?
         weak var group: TabGroup?
@@ -800,10 +921,14 @@ final class CenterViewController: NSViewController {
         /// The tab itself, off the strip, its program going on, for the first seconds.
         private(set) var live: SessionViewController?
         private(set) weak var center: CenterViewController?
+        /// The workspace that went with it, as its last tab, and where that was.
+        var workspace: (Workspace, place: Int)?
 
         init(tab: SavedTab?, group: TabGroup?, index: Int, live: SessionViewController?, center: CenterViewController) {
             self.tab = tab; self.group = group; self.index = index; self.live = live; self.center = center
         }
+
+        var isSpent: Bool { tab == nil && live == nil }
 
         /// The tab as it was, if its program still runs.
         func takeBack() -> SessionViewController? {
@@ -816,11 +941,68 @@ final class CenterViewController: NSViewController {
             live?.closeSession()
             live = nil
         }
+
+        func reopen(in c: CenterViewController) -> Bool {
+            let live = takeBack()
+            guard let s = live ?? tab.flatMap(c.session(for:)) else { return false }
+            // It may have been another window's.
+            if live != nil { c.wire(s) }
+            if center === c, let (w, place) = workspace { c.put(w, at: place) }
+            let g = group.flatMap { g in c.workspaces.contains { $0.groups.contains { $0 === g } } ? g : nil } ?? c.focusedGroup ?? c.groups[0]
+            g.insert(s, at: min(index, g.sessions.count))
+            c.select(s.id)
+            if live == nil { s.start() } else { c.say(nil, for: nil) }
+            return true
+        }
+    }
+
+    /// A workspace, for the first seconds with its tabs still in it (§13 工作区).
+    private final class ClosedWorkspace: Closed {
+        private var workspace: Workspace?
+        let saved: SavedSpace?
+        let place: Int
+        private(set) weak var center: CenterViewController?
+
+        init(_ w: Workspace, saved: SavedSpace?, place: Int, center: CenterViewController) {
+            workspace = w; self.saved = saved; self.place = place; self.center = center
+        }
+
+        var isSpent: Bool { saved == nil && workspace == nil }
+
+        func end() {
+            guard let w = workspace else { return }
+            workspace = nil
+            center?.finish(w)
+        }
+
+        func reopen(in c: CenterViewController) -> Bool {
+            if let w = workspace, let home = center {
+                workspace = nil
+                home.leaving.removeAll { $0 === w }
+                home.put(w, at: place)
+                home.go(to: w)
+                home.say(nil, for: nil)
+                if home !== c { home.view.window?.makeKeyAndOrderFront(nil) }
+                return true
+            }
+            let known = saved.flatMap { SavedWindow(frame: nil, spaces: [$0], front: 0)?.keeping(CenterViewController.resolves) }
+            guard let s = known?.spaces.first else { return false }
+            let free = s.number.map { n in !c.workspaces.contains { $0.number == n } } ?? false
+            let w = c.open(s, number: free ? s.number! : c.nextWorkspaceNumber)
+            c.put(w, at: center === c ? place : c.workspaces.count)
+            c.go(to: w)
+            return true
+        }
+    }
+
+    private static func remember(_ c: Closed) {
+        closedTabs.append(c)
+        if closedTabs.count > 20 { closedTabs.removeFirst().end() }
     }
     /// How long a closed tab's program goes on.
     static var secondsToUndo = 10.0
     /// The whole app's, newest last; gone at quit.
-    private static var closedTabs: [ClosedTab] = []
+    private static var closedTabs: [any Closed] = []
     static var canReopenClosedTab: Bool { !closedTabs.isEmpty }
 
     /// Kept for ⇧⌘T unless the shell ended by itself (closed on a clean exit) or there is
@@ -828,21 +1010,24 @@ final class CenterViewController: NSViewController {
     private func closeRemembering(_ s: SessionViewController) {
         let live = s.isRunning && !s.closingItself && s.tmuxSession == nil
         let idle = s.isAtPrompt, name = s.tabTitle
+        var closed: ClosedTab?
+        let home = workspace(containing: s.id), place = workspaces.firstIndex { $0 === home }
         if !s.closingItself, s.tmuxSession == nil, live || s.savedTab != nil, let g = group(containing: s.id) {
             let c = ClosedTab(tab: s.savedTab, group: g, index: g.sessions.firstIndex { $0 === s } ?? g.sessions.count, live: live ? s : nil, center: self)
-            Self.closedTabs.append(c)
-            if Self.closedTabs.count > 20 { Self.closedTabs.removeFirst().end() }
+            closed = c
+            Self.remember(c)
             if live {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.secondsToUndo) {
                     MainActor.assumeIsolated {
                         c.end()
-                        if c.tab == nil { Self.closedTabs.removeAll { $0 === c } }
+                        if c.isSpent { Self.closedTabs.removeAll { $0 === c } }
                     }
                 }
             }
         }
         // A shell that ended by itself in another group does not take the keyboard there.
         closeTab(s.id, quietly: s.closingItself, ending: !live)
+        if let home, let place, !workspaces.contains(where: { $0 === home }) { closed?.workspace = (home, place) }
         guard live, !idle else { return }
         let short = name.count > 24 ? name.prefix(24) + "…" : name, n = Int(Self.secondsToUndo)
         say(ShortcutCenter.shared.display("menu.reopenClosedTab:").map { L("已关闭“\(short)”，\(n) 秒内按 \($0) 恢复") }
@@ -854,15 +1039,7 @@ final class CenterViewController: NSViewController {
     @discardableResult
     func reopenClosedTab() -> Bool {
         while let c = Self.closedTabs.popLast() {
-            let live = c.takeBack()
-            guard let s = live ?? c.tab.flatMap(session(for:)) else { continue }
-            // It may have been another window's.
-            if live != nil { wire(s) }
-            let g = c.group.flatMap { g in groups.contains { $0 === g } ? g : nil } ?? focusedGroup ?? groups[0]
-            g.insert(s, at: min(c.index, g.sessions.count))
-            select(s.id)
-            if live == nil { s.start() } else { say(nil, for: nil) }
-            return true
+            if c.reopen(in: self) { return true }
         }
         return false
     }
@@ -880,18 +1057,19 @@ final class CenterViewController: NSViewController {
     /// text field) the tab goes without moving it.
     /// Without `ending`, the session goes on, off the strip, in its `ClosedTab`.
     func closeTab(_ id: UUID? = nil, quietly: Bool = false, ending: Bool = true) {
-        guard let tid = id ?? active?.id, let g = group(containing: tid),
+        guard let tid = id ?? active?.id, let w = workspace(containing: tid), let g = group(containing: tid),
               let s = g.sessions.first(where: { $0.id == tid }) else { return }
         var keyboardOutside = false
         if let w = view.window, let r = w.firstResponder as? NSView, r.window === w, !r.isHiddenOrHasHiddenAncestor {
             keyboardOutside = !r.isDescendant(of: s.view)
         }
-        let elsewhere = quietly && (g.id != focusedGroupID || keyboardOutside)
+        let elsewhere = w !== workspace || quietly && (g.id != focusedGroupID || keyboardOutside)
         if !ending { s.setActive(false) }
         g.remove(s)
         if ending { s.closeSession() }
         s.removeFromParent()
-        removeIfEmpty(g)
+        removeIfEmpty(g, in: w)
+        if leaveIfEmpty(w, focus: !elsewhere) { return }
         if elsewhere, groups.contains(where: { $0.id == focusedGroupID }) {
             tabsChanged()
         } else if let next = (groups.contains { $0 === g } ? g : focusedGroup)?.active {
@@ -904,7 +1082,7 @@ final class CenterViewController: NSViewController {
     }
 
     func closeAll() {
-        for s in sessions + buried { s.closeSession() }
+        for s in sessions + workspaces.flatMap(\.buried) { s.closeSession() }
         for c in Self.closedTabs where c.center === self { c.end() }
         dock.close()
     }
@@ -946,7 +1124,7 @@ final class CenterViewController: NSViewController {
 
     func refresh() {
         KeptPrograms.shared.changed()
-        emptyPage.isHidden = !sessions.isEmpty
+        emptyPage.isHidden = !workspace.sessions.isEmpty
         // The keyboard went to an area behind the enlarged one: all of them again.
         if let e = tree.enlarged, e !== focusedGroup {
             tree.enlarge(nil)
@@ -963,7 +1141,9 @@ final class CenterViewController: NSViewController {
             }, selected: g.activeID)
             for s in g.sessions { s.setSplitState(dimmed: split && g.id != focusedGroupID, mark: .hidden) }
         }
+        nameWorkspace()
         applyTitleInset()
+        dock.sender.setSeveralWorkspaces(workspaces.count > 1)
         if let a = active {
             status.update(last: a.lastCommand)
             status.updateBackground(a.target.flatMap { BackgroundCommands.shared.current(host: $0.value) })
@@ -1012,6 +1192,14 @@ final class CenterViewController: NSViewController {
         applyTitleInset()
     }
 
+    /// The name in the corner, and whether a tab in another workspace waits for the user.
+    private func nameWorkspace() {
+        let others = workspaces.filter { $0 !== workspace }
+        let first = others.compactMap { w in w.waiting.map { (w, $0) } }.min { ($0.1.waiting!.rank, $0.1.waiting!.since) < ($1.1.waiting!.rank, $1.1.waiting!.since) }
+        workspaceButton.set(title: workspace.title, dot: first?.1.waitingColor,
+                            tip: ([workspace.title, L("点一下列出所有工作区")] + (first.map { [L("工作区“\($0.0.title)”里的“\($0.1.tabTitle)”：\($0.1.waitingWords ?? "")")] } ?? [])).joined(separator: "\n"))
+    }
+
     private func applyTitleInset() {
         let end = tree.root.bounds.width
         for g in groups {
@@ -1019,7 +1207,10 @@ final class CenterViewController: NSViewController {
             let left = top && f.minX < 1 ? titleInsets.left : 0, right = top && f.maxX > end - 1 ? titleInsets.right : 0
             if g.bar.leadingInset != left { g.bar.leadingInset = left }
             if g.bar.trailingInset != right { g.bar.trailingInset = right }
+            let name = top && f.minX < 1 && workspaces.count > 1 ? workspaceButton : nil
+            if g.bar.workspace !== name { g.bar.workspace = name }
         }
+        for w in workspaces + leaving where w !== workspace { for g in w.groups { g.bar.workspace = nil; g.bar.status = nil } }
         placeStatus()
     }
 

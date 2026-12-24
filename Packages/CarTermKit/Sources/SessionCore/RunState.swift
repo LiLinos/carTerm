@@ -77,7 +77,7 @@ public struct RunState: Codable, Equatable, Sendable {
     public init(workspace: SavedWorkspace = SavedWorkspace(windows: [])) { self.workspace = workspace }
 
     public var programs: [SavedProgram] {
-        workspace.windows.flatMap { w in w.groups.flatMap { $0.tabs.compactMap(\.program) } + [w.dock].compactMap { $0 } }
+        workspace.windows.flatMap { w in w.tabs.compactMap(\.program) + [w.dock].compactMap { $0 } }
             + [quickTerminal].compactMap { $0 }
     }
 

@@ -343,6 +343,22 @@
         }
       }
     },
+    "%lld 个标签" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个标签"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tabs"
+          }
+        }
+      }
+    },
     "%lld 个结果" : {
       "localizations" : {
         "en" : {
@@ -531,6 +547,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld+ 个结果"
+          }
+        }
+      }
+    },
+    "1 个标签" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个标签"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 tab"
           }
         }
       }
@@ -1303,6 +1335,22 @@
         }
       }
     },
+    "上一个工作区" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一个工作区"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous Workspace"
+          }
+        }
+      }
+    },
     "上一个（⇧⌘G / ⇧↩）" : {
       "localizations" : {
         "en" : {
@@ -1571,6 +1619,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下一个区域"
+          }
+        }
+      }
+    },
+    "下一个工作区" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一个工作区"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Workspace"
           }
         }
       }
@@ -3321,6 +3385,22 @@
         }
       }
     },
+    "关闭工作区" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭工作区"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close Workspace"
+          }
+        }
+      }
+    },
     "关闭标签页" : {
       "localizations" : {
         "en" : {
@@ -4421,6 +4501,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "合并到 ~/.gemini/settings.json 的最外层对象中。"
+          }
+        }
+      }
+    },
+    "同一个窗口里的另一套标签和分屏。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一个窗口里的另一套标签和分屏。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another set of tabs and splits in this window."
           }
         }
       }
@@ -5935,6 +6031,86 @@
         }
       }
     },
+    "工作区 %lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区 %lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace %lld"
+          }
+        }
+      }
+    },
+    "工作区“%@”里的“%@”：%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区“%1$@”里的“%2$@”：%3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@” in workspace “%1$@”: %3$@"
+          }
+        }
+      }
+    },
+    "工作区改名" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区改名"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename Workspace"
+          }
+        }
+      }
+    },
+    "工作区改名…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区改名…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename Workspace…"
+          }
+        }
+      }
+    },
+    "工作区：%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区：%@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace: %@"
+          }
+        }
+      }
+    },
     "已上传" : {
       "localizations" : {
         "en" : {
@@ -6027,6 +6203,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已关闭“%1$@”，%2$lld 秒内按 %3$@ 恢复"
+          }
+        }
+      }
+    },
+    "已关闭工作区“%@”，%lld 秒内可从“会话”菜单恢复" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭工作区“%1$@”，%2$lld 秒内可从“会话”菜单恢复"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed workspace “%1$@”; restore it from the Sessions menu within %2$lld seconds"
+          }
+        }
+      }
+    },
+    "已关闭工作区“%@”，%lld 秒内按 %@ 恢复" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭工作区“%1$@”，%2$lld 秒内按 %3$@ 恢复"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed workspace “%1$@”; %3$@ within %2$lld seconds brings it back"
           }
         }
       }
@@ -7563,6 +7771,38 @@
         }
       }
     },
+    "改名" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改名"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename"
+          }
+        }
+      }
+    },
+    "改名…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改名…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename…"
+          }
+        }
+      }
+    },
     "改给“%@”的话，“%@”就没有快捷键了。" : {
       "localizations" : {
         "en" : {
@@ -7831,6 +8071,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建分支…"
+          }
+        }
+      }
+    },
+    "新建工作区" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建工作区"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Workspace"
+          }
+        }
+      }
+    },
+    "新建工作区…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建工作区…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Workspace…"
           }
         }
       }
@@ -9447,6 +9719,22 @@
         }
       }
     },
+    "本工作区全部标签页" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本工作区全部标签页"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All tabs in this workspace"
+          }
+        }
+      }
+    },
     "本机" : {
       "localizations" : {
         "en" : {
@@ -10723,6 +11011,22 @@
         }
       }
     },
+    "点一下列出所有工作区" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点一下列出所有工作区"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click to list all workspaces"
+          }
+        }
+      }
+    },
     "点按折叠或展开" : {
       "localizations" : {
         "en" : {
@@ -11055,6 +11359,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "留空则自动选择"
+          }
+        }
+      }
+    },
+    "留空就用编号。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空就用编号。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave it empty to use its number."
           }
         }
       }

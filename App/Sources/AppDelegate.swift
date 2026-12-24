@@ -703,7 +703,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard store.preferences.restoreWorkspace else { store.savedWorkspace = nil; return }
         let saved = inOrder.compactMap(\.savedWindow)
         store.savedWorkspace = saved.isEmpty ? nil : SavedWorkspace(windows: saved)
-        appLog.info("workspace saved: \(saved.count) windows, \(saved.reduce(0) { $0 + $1.groups.reduce(0) { $0 + $1.tabs.count } }) tabs")
+        appLog.info("workspace saved: \(saved.count) windows, \(saved.reduce(0) { $0 + $1.tabs.count }) tabs")
     }
 
     /// The front one first.

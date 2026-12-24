@@ -492,6 +492,11 @@ final class SenderView: SolidView {
 
     func focus() { window?.makeFirstResponder(text) }
 
+    /// "This window" is what is in front of the user: of several workspaces, that one (§13 工作区).
+    func setSeveralWorkspaces(_ on: Bool) {
+        scope.item(at: Scope.window.rawValue)?.title = on ? L("本工作区全部标签页") : Scope.window.title
+    }
+
     @objc private func scopeChanged() { UserDefaults.standard.set(scope.indexOfSelectedItem, forKey: "senderScope") }
     @objc private func sendTapped() { send() }
     @objc private func clear() { text.string = ""; result.stringValue = "" }

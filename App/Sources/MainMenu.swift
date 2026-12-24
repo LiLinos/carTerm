@@ -146,6 +146,14 @@ enum MainMenu {
         window.addItem(withTitle: L("均分分屏"), action: #selector(MainWindowController.equalizePanes(_:)), keyEquivalent: "=")
             .keyEquivalentModifierMask = [.command, .control]
         window.addItem(.separator())
+        window.addItem(withTitle: L("新建工作区…"), action: #selector(MainWindowController.newWorkspace(_:)), keyEquivalent: "")
+        window.addItem(withTitle: L("上一个工作区"), action: #selector(MainWindowController.previousWorkspace(_:)), keyEquivalent: "[")
+            .keyEquivalentModifierMask = [.command, .control]
+        window.addItem(withTitle: L("下一个工作区"), action: #selector(MainWindowController.nextWorkspace(_:)), keyEquivalent: "]")
+            .keyEquivalentModifierMask = [.command, .control]
+        window.addItem(withTitle: L("工作区改名…"), action: #selector(MainWindowController.renameWorkspace(_:)), keyEquivalent: "")
+        window.addItem(withTitle: L("关闭工作区"), action: #selector(MainWindowController.closeWorkspace(_:)), keyEquivalent: "")
+        window.addItem(.separator())
         window.addItem(withTitle: L("快速终端"), action: #selector(AppDelegate.toggleQuickTerminal(_:)), keyEquivalent: "")
         window.addItem(.separator())
         window.addItem(withTitle: L("前置全部窗口"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")

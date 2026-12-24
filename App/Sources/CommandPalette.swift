@@ -114,7 +114,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         }
         for (wi, w, s) in tabs.sorted(by: { place($0.2) < place($1.2) }) {
             let window = windows.count > 1 ? [L("窗口 \(wi + 1)")] : []
-            let host = s.tabTitle == s.displayName ? [] : [s.displayName]
+            let host = (w.workspaceName(of: s).map { [$0] } ?? []) + (s.tabTitle == s.displayName ? [] : [s.displayName])
             out.append(Item(kind: .tab, title: s.tabTitle, label: s.programStatus?.words ?? (s.waiting == nil ? L("标签页") : L("有铃声或通知")),
                             detail: (window + host).joined(separator: " · "), id: nil, key: PaletteKey(s.tabTitle + " " + s.displayName),
                             tint: s.waiting == nil ? nil : s.programStatus?.color ?? Palette.current.accent2) { [weak w, weak s] in

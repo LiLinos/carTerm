@@ -144,9 +144,28 @@ final class TabBarView: SolidView {
     /// (a transfer, work in the background), no further.
     private static let comfortableTab: CGFloat = 150, tightTab: CGFloat = 110
 
+    /// The workspace's name, at the left end (§13 工作区).
+    var workspace: WorkspaceButton? {
+        didSet {
+            guard workspace !== oldValue else { return }
+            if let oldValue, oldValue.superview === self { oldValue.removeFromSuperview() }
+            if let workspace {
+                addSubview(workspace)
+                workspace.onWidthChange = { [weak self] in self?.needsLayout = true }
+            }
+            needsLayout = true
+        }
+    }
+    /// Where the tabs begin: after the window's corner and the name.
+    private var start: CGFloat { workspace == nil ? leadingInset : workspaceFrame.maxX + 6 }
+    private var workspaceFrame: NSRect {
+        let x = leadingInset + (leadingInset == 0 ? 4 : 0), most = max(60, (bounds.width - leadingInset - trailingInset) * 0.3)
+        return NSRect(x: x, y: ((bounds.height - WorkspaceButton.height) / 2).rounded(), width: min(workspace?.wantedWidth ?? 0, most), height: WorkspaceButton.height)
+    }
+
     private func placeStatus(y: CGFloat, height: CGFloat) {
         guard let status else { return }
-        let all = max(0, bounds.width - leadingInset - trailingInset - 30), n = CGFloat(tabViews.count)
+        let all = max(0, bounds.width - start - trailingInset - 30), n = CGFloat(tabViews.count)
         let easy = max(0, all - n * Self.comfortableTab), tight = max(0, all - n * Self.tightTab)
         let width = status.fit(easy, tight: tight)
         // A notice lies over the tabs for its moment; they stay where they are.
@@ -159,7 +178,7 @@ final class TabBarView: SolidView {
     }
 
     /// Room for tabs: all but the window's corners, the "+" button and the status line.
-    private var room: CGFloat { max(0, bounds.width - leadingInset - trailingInset - 30 - reserved) }
+    private var room: CGFloat { max(0, bounds.width - start - trailingInset - 30 - reserved) }
 
     /// Below this a title is a few letters: more tabs than that make the row longer.
     private static let minTab: CGFloat = 100
@@ -203,9 +222,10 @@ final class TabBarView: SolidView {
         }
         let line = SeparatorLine.hairline(window)   // the bottom separator
         let h = bounds.height - line
+        workspace?.frame = workspaceFrame
         placeStatus(y: line, height: h)
         let w = tabWidth
-        clip.frame = NSRect(x: leadingInset, y: line, width: min(room, rowWidth), height: h)
+        clip.frame = NSRect(x: start, y: line, width: min(room, rowWidth), height: h)
         row.setFrameSize(NSSize(width: rowWidth, height: h))
         var order = tabViews
         if let d = dragging, let from = order.firstIndex(where: { $0.id == d.id }), let to = dropIndex(for: d.id) {
