@@ -58,6 +58,8 @@ Attach to a tmux session on the server and each of its windows is a carTerm tab,
 
 Drag a tab to an edge of the terminal to split that side. Each pane has its own tab bar and tabs can be dragged between panes; ⌘D / ⇧⌘D split right or down, ⌃⌘ with the arrow keys moves between panes, and ⇧⌘↩ gives the current panel the whole window and ⌥⌘↩ shows only the current pane. While the terminal has the whole window, Files, Sessions, History and the other panels open over it: its rows and columns stay as they are, and Esc puts the panel away.
 
+For several projects at once, give each a workspace (Window → New Workspace…): each has its own splits and tabs, and ⌃⌘[ / ⌃⌘] switches between them as a whole, as does the name at the left end of the tab bar. A dot beside the name means that a program in another workspace is waiting for you.
+
 ![Settings on the left, a deploy script on the right](images/en/split.png)
 
 ## Command palette and shortcuts
