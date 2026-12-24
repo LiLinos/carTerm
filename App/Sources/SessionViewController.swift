@@ -356,7 +356,7 @@ final class SessionViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     var tabTitle: String {
-        fixedTitle ?? terminalTitle.flatMap { $0.isEmpty ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? localName ?? displayName
+        fixedTitle ?? terminalTitle.flatMap { $0.isEmpty || (isLocal && localName != nil && ShellTitle.isOnlyPlace($0)) ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? localName ?? displayName
     }
 
     /// What tells a tab of this Mac from the others: the program that runs in it, or the

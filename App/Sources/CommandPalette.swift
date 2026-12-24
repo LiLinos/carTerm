@@ -203,6 +203,11 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         case "\r": s += "↩"
         case "\u{1b}": s += "⎋"
         case " ": s += "Space"
+        // AppKit's private-use characters for these keys have no glyph of their own.
+        case "\u{F700}": s += "↑"
+        case "\u{F701}": s += "↓"
+        case "\u{F702}": s += "←"
+        case "\u{F703}": s += "→"
         default: s += k.uppercased()
         }
         return s
