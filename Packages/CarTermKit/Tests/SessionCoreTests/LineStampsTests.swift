@@ -173,6 +173,51 @@ import Testing
         #expect(!s.primaryMarks(offset: 0, count: 1)[0].isCommand)
     }
 
+    /// A command and what it printed, for the bands over the terminal.
+    @Test func segmentsOfTheOutput() throws {
+        let s = LineStamps()
+        func read(_ rows: [String], _ wraps: [Bool] = [], offset: Int = 0, total: Int? = nil) {
+            s.updatePrimary(rows: rows, wraps: wraps, columns: 8, offset: offset, total: total ?? rows.count, now: t0)
+        }
+        read(["% make", "", "", "", "", "", "", ""])
+        s.commandTyped("% make", row: 0)
+        s.commandEnded(code: 2, seconds: 1.5)
+        read(["% make", "one", "", "two", "", "% true", "%", ""])
+        s.commandTyped("% true", row: 5)
+        s.commandEnded(code: 0, seconds: 0)
+        // Blank rows in the middle belong to the output, those after it do not; without output
+        // a command stands alone.
+        typealias G = LineStamps.Segment
+        #expect(s.segments(offset: 0, count: 8, prompt: 6) == [G(row: 0, end: 3, code: 2, seconds: 1.5, failed: true), G(row: 5, end: 5, code: 0, seconds: 0)])
+        // The command is further up; with the view below it, nothing of it is left.
+        #expect(s.segments(offset: 2, count: 3, prompt: nil).map(\.end) == [3])
+        #expect(s.segments(offset: 4, count: 1, prompt: nil).isEmpty)
+        // Its output goes on below.
+        #expect(s.segments(offset: 0, count: 2, prompt: nil).first?.end == 2)
+
+        // While it runs, down to what it printed last; its line is cut at the edge.
+        let r = LineStamps()
+        r.updatePrimary(rows: ["% sleep ", "5; ls", "", ""], wraps: [true, false, false, false], columns: 8, offset: 0, total: 4, now: t0)
+        r.commandTyped("% sleep 5; ls", row: 0)
+        r.isRunning = true
+        r.updatePrimary(rows: ["% sleep ", "5; ls", "a", ""], wraps: [true, false, false, false], columns: 8, offset: 0, total: 4, now: t0)
+        #expect(r.segments(offset: 0, count: 4, prompt: nil) == [G(row: 0, end: 2, lines: 2)])
+
+        // The next prompt has two rows: the first is not the output's.
+        let p = LineStamps()
+        p.updatePrimary(rows: ["% ls", "a", "~/dir", "% pwd", ""], columns: 8, offset: 0, total: 5, now: t0)
+        p.commandTyped("% ls", row: 0)
+        p.commandEnded(code: 0, seconds: 1)
+        p.commandTyped("% pwd", row: 3, promptRows: 2, prompt: "%")
+        p.commandEnded(code: 0, seconds: 1)
+        #expect(p.segments(offset: 0, count: 5, prompt: nil).map(\.end) == [1, 3])
+        // They go along when the programs are handed over.
+        let b = LineStamps()
+        b.carry(try JSONDecoder().decode(LineStamps.Saved.self, from: JSONEncoder().encode(p.saved)))
+        b.updatePrimary(rows: ["% ls", "a", "~/dir", "% pwd", ""], columns: 8, offset: 0, total: 5, now: t1)
+        #expect(b.segments(offset: 0, count: 5, prompt: nil) == p.segments(offset: 0, count: 5, prompt: nil))
+    }
+
     /// Sent by the app: when Return went, the line showed only the prompt.
     @Test func commandsSentAtOnce() {
         let s = LineStamps()

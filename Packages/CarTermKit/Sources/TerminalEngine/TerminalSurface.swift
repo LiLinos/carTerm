@@ -442,6 +442,14 @@ public final class TerminalSurface {
     }
     /// A command is running, by the shell's own marks.
     public var isCommandRunning: Bool { surfaceView.commandMarks().running }
+    public var commandMarks: CommandMarks { surfaceView.commandMarks() }
+
+    /// Each frame, as it gets on the screen; only while `isDrawing`.
+    public var onFrame: (() -> Void)? {
+        get { surfaceView.onFrame }
+        set { surfaceView.onFrame = newValue }
+    }
+    public var isDrawing: Bool { surfaceView.rendering }
 
     #if DEBUG
     /// Whether libghostty was told this terminal is on screen (it draws only then).

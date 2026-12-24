@@ -22,7 +22,11 @@ public final class LineStamps {
     /// Where commands were typed, by absolute row: the row as it stood then, and how it ended.
     /// The text tells whether it is still that row (cleared, reflowed, lost count of).
     /// `prompt`: how many characters of the text are the prompt's (nil: not known).
-    struct Command: Codable, Equatable { var text: String; var code: Int?; var prompt: Int? }
+    struct Command: Codable, Equatable {
+        var text: String; var code: Int?; var prompt: Int?
+        /// How long it ran, and the rows of its prompt above the one it was typed on.
+        var seconds: Double?; var above: Int?
+    }
     private var commands: [Int: Command] = [:]
     private struct Typed {
         var row: Int, text: String
@@ -31,6 +35,8 @@ public final class LineStamps {
         var skip: Int?
         /// Looked for again after Return.
         var settled = false
+        /// Rows of the prompt that stay above this one.
+        var above: Int
     }
     private var typed: Typed?
     /// The command typed last is still running.
@@ -38,7 +44,8 @@ public final class LineStamps {
 
     /// Return was pressed at the shell's prompt, on this row.
     public func commandTyped(_ text: String, row: Int, promptRows: Int = 1, prompt: String = "") {
-        typed = Typed(row: row, text: text, rows: min(max(1, promptRows), 20, row + 1), prompt: prompt)
+        let rows = min(max(1, promptRows), 20, row + 1)
+        typed = Typed(row: row, text: text, rows: rows, prompt: prompt, above: rows - 1)
     }
 
     /// The rows the command typed last may stand on: to be read once after Return and given to
@@ -65,7 +72,7 @@ public final class LineStamps {
         } else {
             for (i, line) in rows.enumerated() where !line.isEmpty {
                 guard let skip = Self.prompt(of: line, typed: t.text) else { continue }
-                (t.row, t.text, t.skip) = (first + i, line, skip)
+                (t.row, t.text, t.skip, t.above) = (first + i, line, skip, 0)
                 break
             }
         }
@@ -104,10 +111,10 @@ public final class LineStamps {
         return min(n, line.count)
     }
 
-    public func commandEnded(code: Int?) {
+    public func commandEnded(code: Int?, seconds: Double? = nil) {
         if let t = typed, !t.text.isEmpty {
             let now = texts[t.row] ?? ""
-            commands[t.row] = Command(text: now.hasPrefix(t.text) ? now : t.text, code: code, prompt: t.skip)
+            commands[t.row] = Command(text: now.hasPrefix(t.text) ? now : t.text, code: code, prompt: t.skip, seconds: seconds, above: t.above)
         }
         typed = nil
         if commands.count > 5000 { for r in commands.keys.sorted().prefix(1000) { commands[r] = nil } }
@@ -136,6 +143,51 @@ public final class LineStamps {
         guard let c, at < row, isStill(c.text, at: at), !(1...2).contains(where: { commands[row + $0] != nil }) else { return nil }
         let command = c.text.dropFirst(c.prompt ?? Self.bare(c.text)).drop(while: \.isWhitespace)
         return Line(row: at, command: String(command), number: number(at), time: times[at], code: c.code, failed: Self.failed(c.code))
+    }
+
+    /// A command and what it printed.
+    public struct Segment: Equatable, Sendable {
+        /// Rows from the beginning of the history: where the command stands, and the last one
+        /// with anything it printed (its own, when it printed nothing).
+        public var row: Int, end: Int
+        /// Rows the command itself takes, cut at the terminal's edge.
+        public var lines = 1
+        public var code: Int?, seconds: Double?
+        public var failed = false
+
+        public init(row: Int, end: Int, lines: Int = 1, code: Int? = nil, seconds: Double? = nil, failed: Bool = false) {
+            (self.row, self.end, self.lines, self.code, self.seconds, self.failed) = (row, end, lines, code, seconds, failed)
+        }
+    }
+
+    /// Those that reach into the rows shown. `prompt`: where the prompt begins that waits for
+    /// the next command; nil while one runs.
+    public func segments(offset: Int, count: Int, prompt: Int?) -> [Segment] {
+        func command(_ r: Int) -> Command? {
+            if let c = commands[r], isStill(c.text, at: r) { return c }
+            if isRunning, let t = typed, t.row == r, isStill(t.text, at: r) { return Command(text: t.text, above: t.above) }
+            return nil
+        }
+        let bottom = offset + count
+        var starts = (offset..<bottom).filter { command($0) != nil }
+        // The one before the first of them, or before the view.
+        var before = commands.keys.lazy.filter { $0 < offset }.max()
+        if isRunning, let t = typed, t.row < offset, t.row > before ?? -1 { before = t.row }
+        if let b = before, command(b) != nil { starts.insert(b, at: 0) }
+        // What follows the last one: a command below the view, or the prompt.
+        let next = commands.keys.lazy.filter { $0 >= bottom }.min().flatMap { r in command(r).map { r - ($0.above ?? 0) } }
+            ?? prompt.flatMap { $0 > starts.last ?? 0 ? $0 : nil } ?? (bottom >= lastTotal ? bottom : bottom + 1)
+        return starts.enumerated().compactMap { i, r in
+            guard let c = command(r) else { return nil }
+            var end = min(bottom, next - 1)
+            if i + 1 < starts.count { end = starts[i + 1] - (command(starts[i + 1])?.above ?? 0) - 1 }
+            // Blank rows at the end belong to nobody.
+            while end > r, end < bottom, texts[end]?.isEmpty ?? true { end -= 1 }
+            guard end >= offset else { return nil }
+            var lines = 1
+            while joined.contains(r + lines) { lines += 1 }
+            return Segment(row: r, end: end, lines: lines, code: c.code, seconds: c.seconds, failed: Self.failed(c.code))
+        }
     }
 
     /// The nearest command above row `row` that failed.

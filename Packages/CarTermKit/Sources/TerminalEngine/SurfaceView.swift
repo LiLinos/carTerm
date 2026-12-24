@@ -89,6 +89,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     func free() {
+        onFrame = nil
         if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
         eventMonitor = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -192,6 +193,19 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         rendering = windowVisible && !hiddenByHost && !isHiddenOrHasHiddenAncestor
         ghostty_surface_set_occlusion(surface, rendering)
     }
+    /// Called on the main thread as each frame of the terminal becomes its layer's picture:
+    /// what is moved now is on the screen together with that frame.
+    var onFrame: (() -> Void)? {
+        didSet {
+            guard onFrame != nil else { frames = nil; return }
+            frames = frames ?? layer?.observe(\.contents, options: []) { [weak self] _, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated { self?.onFrame?() }
+            }
+        }
+    }
+    private var frames: NSKeyValueObservation?
+
     /// What libghostty was last told: whether this terminal is on screen.
     private(set) var rendering = false
 

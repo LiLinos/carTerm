@@ -23,6 +23,7 @@ enum DebugDesignTests {
         "menus": menus,
         "look": look,
         "design": design,
+        "segments": segments,
         "ports": ports,
         "promptWidth": promptWidth,
         "blocks": blocks,
@@ -1026,6 +1027,59 @@ enum DebugDesignTests {
             TerminalEngine.shared.apply(config: AppContext.shared.terminalConfig(AppContext.shared.settings.preferences))
             w.appearance = nil
         }
+    }
+
+    /// Each command and its output as one (§4.9 输出分段), and whether the bands stay on their
+    /// lines while the terminal scrolls: pictures taken from another thread meanwhile.
+    static func segments(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1180, height: 740)), repo = UserDefaults.standard.string(forKey: "selfTestRepo") ?? NSHomeDirectory()
+        c.setZoom(.terminal)
+        if c.centerForTests.active == nil { c.centerForTests.openTab(nil) }
+        await pause(2.5)
+        guard let tab = c.centerForTests.active, let s = tab.surfaceForTests else { log("FAILED: no tab"); return }
+        func run(_ t: String, _ wait: Double = 0.35) async { s.typeText(t, pressReturn: false); await pause(0.08); s.typeText("", pressReturn: true); await pause(wait) }
+        await run("cd \(repo); clear")
+        for t in ["git --no-pager log --oneline --decorate -5", "ls -la", "cat logs/api.log", "python3 tests/check.py"] { await run(t) }
+        s.typeText("git status", pressReturn: false)
+        await pause(0.4)
+        await picture(w, "segments")
+        s.typeText("\u{15}", pressReturn: false)
+        // Short ones that print nothing, one cut at the edge, one that failed, one that runs.
+        for t in ["clear", "cd src", "cd ..", "true", "false", "echo 这条命令很长，长到终端的右边放不下，要折到下一行去：$(seq 1 4 | tr '\\n' ' ') and then some more words so that it surely takes two rows of this window or even three", "ls /no/such/dir"] { await run(t) }        // l10n: ignore
+        await run("seq 5; sleep 3; echo later", 0.5)
+        await picture(w, "segments-short")
+        await pause(3)
+        await picture(w, "segments-ended")
+        if !UserDefaults.standard.bool(forKey: "selfTestScroll") {
+            // A mark for each host: the tabs as they would be, and the list.
+            c.setZoom(nil)
+            showPanels(c)
+            await pause(0.4)
+            if let g = c.centerForTests.groups.first, let me = g.sessions.first {
+                func item(_ n: String, _ connected: Bool? = true) -> TabBarView.Item {
+                    .init(id: UUID(), title: n, subtitle: "", connected: connected, mark: AppContext.shared.hostMark(n), color: AppContext.shared.hostColor(try? SSHTarget(n))?.nsColor)
+                }
+                g.bar.update(items: [.init(id: me.id, title: "shop", subtitle: ""), item("web-02"), item("db-prod"), item("gpu-box"), item("nas", false)], selected: me.id)
+            }
+            await picture(w, "marks")
+        }
+        guard UserDefaults.standard.bool(forKey: "selfTestScroll") else { return }
+        s.typeText("\u{15}", pressReturn: false)
+        for i in 0..<26 { await run("seq \(3 + i % 5)", 0.12) }
+        await pause(0.4)
+        let dir = UserDefaults.standard.string(forKey: "selfTestPictures") ?? NSTemporaryDirectory(), number = UInt32(w.windowNumber)
+        typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+        let shots = Task.detached { () -> [CGImage] in
+            let create = unsafeBitCast(f, to: Create.self)
+            return (0..<40).compactMap { _ in usleep(9_000); return create(.null, 1 << 3, number, 1 | 1 << 3)?.takeRetainedValue() }
+        }
+        for i in 0..<120 { s.runBindingAction("scroll_page_lines:\((i / 40) % 2 == 0 ? -2 : 2)"); await pause(0.016) }
+        for (i, image) in await shots.value.enumerated() {
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(String(format: "scroll-%02d.png", i)))
+        }
+        await picture(w, "segments-scrolled")
+        log("done")
     }
 
     /// The three columns and the bottom panel, whatever the last window showed.

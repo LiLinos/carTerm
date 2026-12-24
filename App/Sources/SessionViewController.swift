@@ -190,6 +190,7 @@ final class SessionViewController: NSViewController {
     /// Timestamps and line numbers left of the terminal (technical-design.md §4.9).
     private let gutter = LineGutterView()
     private let commandBar = CommandLineBar()
+    private let segments = SegmentView()
     private var commandBarHeight: NSLayoutConstraint?
     private let stamps = LineStamps()
     private var scroll: (total: Int, offset: Int, length: Int)?
@@ -715,8 +716,18 @@ final class SessionViewController: NSViewController {
         // ZMODEM, and a shell without rz / sz (§6.6).
         s.watchOutput(TerminalTransfers.watch(for: WeakTab(self), remote: target != nil))
         s.isHidden = view.isHidden
+        // Over the terminal's text and the column's edge, under everything else.
+        segments.translatesAutoresizingMaskIntoConstraints = false
+        let below = [tv, gutter].max { (view.subviews.firstIndex(of: $0) ?? 0) < (view.subviews.firstIndex(of: $1) ?? 0) }
+        view.addSubview(segments, positioned: .above, relativeTo: below)
+        NSLayoutConstraint.activate([
+            segments.leadingAnchor.constraint(equalTo: tv.leadingAnchor, constant: TerminalConfig.padding.left - SegmentView.textLeft),
+            segments.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            segments.topAnchor.constraint(equalTo: view.topAnchor),
+            segments.bottomAnchor.constraint(equalTo: tv.bottomAnchor),
+        ])
         // Overlays stay above the terminal.
-        view.addSubview(dim, positioned: .above, relativeTo: tv)
+        view.addSubview(dim, positioned: .above, relativeTo: segments)
         view.addSubview(followMark, positioned: .above, relativeTo: dim)
         search.attach(s)
         attachTriggers(s)
@@ -839,6 +850,7 @@ final class SessionViewController: NSViewController {
         ownPalette = own
         (view as? SolidView)?.color = { own?.terminalBackground ?? $0.terminalBackground }
         gutter.palette = own
+        segments.palette = own
         commandBar.palette = own
         dim.layer?.backgroundColor = (own ?? Palette.current).terminalBackground.withAlphaComponent(0.35).cgColor
     }
@@ -1380,7 +1392,7 @@ final class SessionViewController: NSViewController {
             lastCommand = (code, seconds)
             refreshGutter()
             findTypedCommand()
-            stamps.commandEnded(code: code)
+            stamps.commandEnded(code: code, seconds: seconds)
             refreshGutter()
             // A program that named the tab and left without taking its name along. A shell
             // that names tabs has just done it again.
@@ -1800,7 +1812,7 @@ final class SessionViewController: NSViewController {
         }
         let on = gutterOn
         gutter.isHidden = !on
-        if !on { commandBar.show(nil, cellWidth: 0) }
+        if !on { commandBar.show(nil, cellWidth: 0); segments.set([], cellHeight: 16, top: 0) }
         gutterWidth?.constant = on ? LineGutterView.width : 0
         terminalLeading?.constant = 4 + (on ? LineGutterView.width : 0)
         if on { refreshGutter() }
@@ -1866,6 +1878,7 @@ final class SessionViewController: NSViewController {
             wasAlternate = alt
         }
         let marks: [LineStamps.Mark]
+        var parts: [SegmentView.Segment] = [], current: Int?
         // The command whose output fills the view, when it is further up.
         var above: LineStamps.Line?
         if alt {
@@ -1885,12 +1898,55 @@ final class SessionViewController: NSViewController {
             stamps.updatePrimary(rows: rows, wraps: s.visibleWraps(rows), columns: m.columns, offset: offset, total: total, now: now)
             marks = stamps.primaryMarks(offset: offset, count: m.rows)
             if offset + m.rows < total, QuickPick.current == nil { above = stamps.command(above: offset) }
+            let shell = s.commandMarks
+            var prompt: Int?
+            if shell.known, !shell.running, let c = s.cursorRow {
+                let row = c + total - m.rows
+                prompt = row - max(1, shell.promptRows) + 1
+                // Without its text the prompt came after the rows were read: the next reading has it.
+                if row >= offset, row < offset + m.rows, !rows[row - offset].isEmpty { current = row - offset }
+            }
+            parts = stamps.segments(offset: offset, count: m.rows, prompt: prompt).map { g in
+                let shown = g.row >= offset
+                var note = g.seconds.flatMap { $0 < 0.001 ? nil : CenterViewController.duration($0) } ?? ""
+                if g.failed, let c = g.code { note = L("退出 \(c)") + (note.isEmpty ? "" : " · " + note) }
+                return .init(command: shown ? g.row - offset : nil, lines: g.lines, end: g.end - offset, isOpen: g.end >= offset + m.rows, failed: g.failed, note: note,
+                             textEnd: shown ? CGFloat(TerminalLink.width(of: rows[g.row - offset])) * s.cellWidth : 0)
+            }
         }
         // The terminal view sits 2 pt below the top; its padding is below that.
-        gutter.set(marks: marks, cellHeight: m.cellHeight, top: 2 + m.top)
-        commandBarHeight?.constant = 2 + m.top + m.cellHeight
-        commandBar.textLeft = 4 + LineGutterView.width + TerminalConfig.padding.left
-        commandBar.show(above, cellWidth: s.cellWidth)
+        let cellWidth = s.cellWidth
+        withFrame(at: alt ? 0 : at.top) { [weak self] in
+            guard let self else { return }
+            gutter.set(marks: marks, current: current, cellHeight: m.cellHeight, top: 2 + m.top)
+            segments.set(parts, current: current, cellHeight: m.cellHeight, top: 2 + m.top)
+            commandBarHeight?.constant = 2 + m.top + m.cellHeight
+            commandBar.textLeft = 4 + LineGutterView.width + TerminalConfig.padding.left
+            commandBar.show(above, cellWidth: cellWidth)
+        }
+    }
+
+    /// What goes along with the terminal's lines waits for the frame that shows them where
+    /// they are now: the position is told a frame before the picture (measured: the bands ran
+    /// ahead of their commands in 23 pictures of 40 while scrolling).
+    private var placing: (() -> Void)?
+    private var placedTop = 0, placings = 0
+    private func withFrame(at top: Int, _ place: @escaping () -> Void) {
+        guard let s = surface, s.isDrawing, top != placedTop || placing != nil else { placedTop = top; place(); return }
+        if s.onFrame == nil { s.onFrame = { [weak self] in self?.placeNow() } }
+        placedTop = top
+        placing = place
+        placings += 1
+        let n = placings
+        // The frame was quicker than the word of it, or none comes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated { if let self, n == self.placings { self.placeNow() } }
+        }
+    }
+    private func placeNow() {
+        guard let p = placing else { return }
+        placing = nil
+        p()
     }
 
     /// The prompt may have moved its line on Return (§4.9 命令与结果).
