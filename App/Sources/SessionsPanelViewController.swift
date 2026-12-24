@@ -267,13 +267,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         } else if let c = AppContext.shared.container(named: shown[row]) {
             // Containers (§5.11): name, image and whether it runs.
             cell.configure(alias: c.ref.name, summary: "\(c.summary) · \(c.running ? L("运行中") : L("已停止"))",
-                           symbol: "shippingbox",
-                           color: AppContext.shared.settings.hostSettings(for: shown[row]).color?.nsColor)
+                           mark: AppContext.shared.hostMark(shown[row]))
         } else {
-            let saved = AppContext.shared.settings.savedHosts.contains { $0.name == shown[row] }
-            cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "",
-                           symbol: saved ? "server.rack" : "terminal",
-                           color: AppContext.shared.settings.hostSettings(for: shown[row]).color?.nsColor)
+            cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "", mark: AppContext.shared.hostMark(shown[row]))
         }
         return cell
     }
@@ -471,8 +467,6 @@ final class HostCell: NSTableCellView {
     init(id: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         identifier = id
-        icon.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
         name.font = Fonts.ui
         name.lineBreakMode = .byTruncatingTail
         detail.font = Fonts.uiSmall
@@ -498,9 +492,9 @@ final class HostCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    func configure(alias: String, summary: String, symbol: String = "terminal", color: NSColor? = nil) {
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
+    func configure(alias: String, summary: String, symbol: String? = nil, mark: HostMark? = nil) {
+        icon.image = mark?.image(8, in: NSSize(width: 14, height: 14))
+            ?? symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .regular)) }
         name.stringValue = alias
         toolTip = summary.isEmpty ? alias : "\(alias)\n\(summary)"
         let p = Palette.current
@@ -511,7 +505,7 @@ final class HostCell: NSTableCellView {
         para.alignment = .right
         detail.attributedStringValue = NSAttributedString(string: summary, attributes: [.font: Fonts.uiSmall, .foregroundColor: p.inPanel(p.secondaryText),
                                                                          .paragraphStyle: para])
-        icon.contentTintColor = color ?? p.inPanel(p.secondaryText)
+        icon.contentTintColor = mark == nil ? p.inPanel(p.secondaryText) : nil
     }
 }
 

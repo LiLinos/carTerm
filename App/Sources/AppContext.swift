@@ -247,6 +247,11 @@ final class AppContext {
                              triggers: profile.triggers)
     }
 
+    /// The host's mark on its tabs and in the list (§13 主机记号); nil for this Mac.
+    func hostMark(_ name: String?) -> HostMark? {
+        name.map { HostMark($0, tag: settings.hostSettings(for: $0).color, palette: Palette.current) }
+    }
+
     /// The host's colour tag (nil for local tabs and untagged hosts).
     func hostColor(_ target: SSHTarget?) -> HostColor? {
         target.flatMap { settings.hostSettings(for: $0.value).color }

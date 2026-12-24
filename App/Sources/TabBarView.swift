@@ -12,6 +12,8 @@ final class TabBarView: SolidView {
         var subtitle: String
         /// Connection indicator: nil = none, true = connected, false = disconnected.
         var connected: Bool?
+        /// The host's shape and colour (§13 主机记号); nil on this Mac.
+        var mark: HostMark? = nil
         /// Host colour tag: top strip and a tint.
         var color: NSColor? = nil
         /// Background bell / notification (§5.9).
@@ -468,7 +470,7 @@ private final class TabView: NSControl {
     var onDragEnded: ((UUID, NSPoint) -> Void)?
     private var dragged = false
 
-    private let dot = NonMovingView()
+    private let mark = HostMarkView()
     private let badge = TabBadge()
     /// Drawn by hand, not NSTextField / NSButton: AppKit's controls carry internal subviews
     /// (NSTextFieldSimpleLabel, NSButtonImageView) that count as draggable title bar.
@@ -487,10 +489,8 @@ private final class TabView: NSControl {
         wantsLayer = true
         close.toolTip = L("关闭标签页")
         close.onClick = { [weak self] in self?.closeTapped() }
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3
         underline.wantsLayer = true
-        for v in [dot, title, badge, close, underline] as [NSView] { addSubview(v) }
+        for v in [mark, title, badge, close, underline] as [NSView] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -500,13 +500,13 @@ private final class TabView: NSControl {
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height, mid = (h / 2).rounded()
-        dot.frame = NSRect(x: 10, y: mid - 3, width: 6, height: 6)
+        mark.frame = NSRect(x: 10, y: mid - 6, width: 12, height: 12)
         underline.frame = NSRect(x: 0, y: h - 2, width: w, height: 2)
         close.frame = NSRect(x: w - 24, y: mid - 10, width: 20, height: 20)
         badge.frame = NSRect(x: isSelected ? w - 36 : w - 19, y: mid - 5, width: 10, height: 10)
         var end = close.isHidden ? w - 8 : w - 26
         if badge.isShown { end = min(end, badge.frame.minX - 4) }
-        let start: CGFloat = dot.isHidden ? 12 : 22
+        let start: CGFloat = mark.isHidden ? 12 : 27
         title.frame = NSRect(x: start, y: 0, width: max(0, end - start), height: h)
     }
 
@@ -516,10 +516,9 @@ private final class TabView: NSControl {
         badge.set(attention: item.attention, progress: item.progress, status: item.status)
         title.text = item.title
         toolTip = [item.title, item.subtitle, item.status?.line ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
-        let p = Palette.current
-        // Connected, or on this Mac: as it should be, no mark.
-        dot.isHidden = item.connected != false
-        dot.layer?.backgroundColor = p.warn.cgColor
+        mark.mark = item.mark
+        mark.isHidden = item.mark == nil
+        mark.isHollow = item.connected == false
         needsLayout = true
         refresh()
     }
