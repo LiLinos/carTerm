@@ -52,7 +52,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var openLocalOnLaunch: Bool = true
     /// `unsafe`, `multiline` or `off` (TerminalConfig.PasteProtection).
     public var pasteProtection: String = "unsafe"
-    /// Server load in the status bar (technical-design.md §5.8).
+    /// Server load in the tab strip (technical-design.md §5.8).
     public var showServerLoad: Bool = true
     /// Remote files open with temporary vim/nano conveniences (§13 编辑器临时设置).
     public var editorConveniences: Bool = true
@@ -139,7 +139,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
     public var remoteCommand: String?
     /// Sent as `SetEnv=LANG=…`; nil = don't send. A server whose PAM sets LANG wins.
     public var remoteLang: String? = "C.UTF-8"
-    /// Tab, status bar and session-list colour; nil = none.
+    /// Tab and session-list colour; nil = none.
     public var color: HostColor?
     /// Saved port forwardings (technical-design.md §5.7).
     public var forwards: [SavedForward] = []

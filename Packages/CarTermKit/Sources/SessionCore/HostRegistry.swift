@@ -72,7 +72,7 @@ public final class HostRegistry {
         return f
     }
 
-    /// Managers created so far (status bar count, auto-start on launch).
+    /// Managers created so far (status line count, auto-start on launch).
     public var existingForwards: [PortForwards] { Array(forwardManagers.values) }
 
     /// Every SFTP service created so far (for the app-wide transfer list).

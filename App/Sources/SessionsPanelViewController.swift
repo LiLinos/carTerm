@@ -31,10 +31,12 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     var onEditConfig: ((String, Int) -> Void)?
     private var observers: [NSObjectProtocol] = []
 
+    private(set) var header: PanelHeader!
+
     override func loadView() {
         let v = SolidView()
         v.color = { $0.panel }
-        let header = PanelHeader(title: L("会话"), buttons: [
+        header = PanelHeader(title: L("会话"), buttons: [
             PanelHeader.iconButton("plus", L("新建连接…"), target: self, action: #selector(newConnectionTapped)),
             PanelHeader.iconButton("gearshape", L("会话设置…"), target: self, action: #selector(menuSettings)),
             PanelHeader.iconButton("arrow.clockwise", L("重新读取 ~/.ssh/config"), target: self, action: #selector(reloadTapped)),

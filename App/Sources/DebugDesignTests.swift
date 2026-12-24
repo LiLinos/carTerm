@@ -738,61 +738,94 @@ enum DebugDesignTests {
         log("window closed right after: its program ended \(!d.isRunning)")
     }
 
-    /// Focus mode without a status bar (§13 聚焦模式不留状态栏).
+    /// 12 % CPU, and so much memory and disk in use.
+    static func load(_ mem: Double, _ disk: Int) -> ServerLoad? {
+        ServerSample.parse("@load\n0.52 0.31 0.20 1/200 999\n@mem\nMemTotal: 16000000 kB\nMemAvailable: \(Int(16_000_000 * (1 - mem))) kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n@cpupercent\n12\n").map {
+            var s = $0; s.diskUsedPercent = disk
+            return ServerLoad(s, previous: nil, seconds: 3)
+        }
+    }
+
+    /// The window's top row: the panels' buttons in its corners, what there is to say at the
+    /// end of the tab strip, in focus mode as in three columns (§13 窗口顶上一行).
     static func strip(_ c: MainWindowController) async {
-        let w = place(c, NSSize(width: 1300, height: 760))
+        let w = place(c, NSSize(width: 1180, height: 740))
         let center = c.centerForTests, status = center.statusForTests
         if c.zoomed != nil { c.setZoom(nil) }
+        showPanels(c)
         if center.sessions.isEmpty { center.openTab(nil) }
-        await pause(1.2)
-        guard let t = center.active, let term = t.surfaceForTests else { return }
-        func rows() -> String { "\(term.gridSize.cols)x\(term.gridSize.rows)" }
-        func tabs() -> String { center.tabBarForTests.map { b in "tab \(Int(b.tabWidthForTests)) pt, line \(Int(status.frame.width)) pt “\(center.statusTextForTests)”" } ?? "-" }
-        term.typeText("source '\(Bundle.main.resourcePath ?? "")/ghostty/shell-integration/zsh/carterm-integration'; clear", pressReturn: true)
-        c.setZoom(.terminal)
-        await pause(0.8)
-        let first = rows()
-        center.dock.view.isHidden = true
-        log("focus mode: \(first), at the bottom of the window \(status.superview === w.contentView ? "still a bar" : "nothing"); \(tabs())")
-        await picture(w, "strip-quiet")
-        term.typeText("true", pressReturn: true); await pause(0.4)
-        log("a quick command that went well: \(tabs())")
-        term.typeText("sleep 1.2", pressReturn: true); await pause(1.7)
-        log("a slow one: \(tabs())")
-        term.typeText("sleep 0.3; false", pressReturn: true); await pause(0.8)
-        log("one that failed: \(tabs())")
-        status.updateRight("传输 2 个 · 3.1 MB/s"); status.updateForwards(["8080 → web-02:80", "5432"])        // l10n: ignore
-        await picture(w, "strip-busy")
-        log("with a transfer and forwards: \(tabs())")
-        c.say("快速选取：按字母拷贝，⇧ 加字母打开，esc 取消", for: 1)        // l10n: ignore
-        await picture(w, "strip-notice")
-        log("a notice: \(tabs())")
         await pause(1)
-        for n in [5, 9] {
-            while center.sessions.count < n { center.openTab(nil, atEnd: true, select: false) }
-            await pause(0.6)
-            status.updateRight("传输 2 个 · 3.1 MB/s"); status.updateForwards(["8080 → web-02:80", "5432"])        // l10n: ignore
-            await picture(w, "strip-\(n)-tabs")
-            log("\(n) tabs: \(tabs())")
+        guard let term = center.active?.surfaceForTests else { return }
+        /// Where the buttons are, and whether each is what a click there would meet.
+        func places() -> String {
+            c.switchesForTests.map { b in
+                let r = b.convert(b.bounds, to: nil), hit = w.contentView?.superview?.hitTest(NSPoint(x: r.midX, y: r.midY))
+                return "\(Int(r.midX)),\(Int(w.frame.height - r.midY))" + (hit === b ? "" : " covered by \(hit.map { String(describing: type(of: $0)) } ?? "nothing")")
+            }.joined(separator: " ") + " lit \(c.switchesLitForTests.map { $0 ? "1" : "0" }.joined())"
         }
-        c.say("快速选取：按字母拷贝，⇧ 加字母打开，esc 取消", for: 1)        // l10n: ignore
-        await picture(w, "strip-9-notice")
-        c.splitRight(nil); await pause(0.8)
-        log("split: the line is in area \(center.groupsForTests.firstIndex { $0.bar.status != nil } ?? -1) of \(center.groupsForTests.count)")
+        func keys() -> String { (w.firstResponder as? NSView)?.isDescendant(of: term.view) == true ? "keyboard in the terminal" : "keyboard in \(w.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing")" }
+        func now() -> String { "\(keys()), tab \(Int(center.tabBarForTests?.tabWidthForTests ?? 0)) pt, “\(status.shownForTests)” \(Int(status.frame.width)) pt; \(places())" }
+        func say() { status.updateLoad(load(0.41, 40)); status.updateForwards([]); status.updateRight("") }
+        say(); await pause(0.1)
+        log("a tab's tooltip: \(center.tabBarForTests?.tooltipsForTests.first ?? "none")")
+        log("three columns: \(now())")
+        await picture(w, "strip-columns")
+        let rows = term.gridSize.rows
+        c.switchesForTests[3].performClick(nil); await pause(0.6); say(); await pause(0.1)
+        log("focus mode: \(now()); rows \(rows) → \(term.gridSize.rows)")
+        await picture(w, "strip-focus")
+        /// As the mouse would, through the app's event queue: a press outside a panel that
+        /// lies over the terminal puts it away before the button hears of it.
+        func click(_ b: NSButton) {
+            let r = b.convert(b.bounds, to: nil)
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let e = NSEvent.mouseEvent(with: t, location: NSPoint(x: r.midX, y: r.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: t == .leftMouseDown ? 1 : 0) else { continue }
+                NSApp.postEvent(e, atStart: false)
+            }
+        }
+        // Each button brings its panel over the terminal, and puts it away.
+        for (i, n) in ["files", "dock", "sessions"].enumerated() {
+            click(c.switchesForTests[i]); await pause(0.5)
+            log("\(n) over it: \(c.peek.map { "\($0)" } ?? "none"); \(places())")
+            if i == 0 { await picture(w, "strip-peek") }
+            click(c.switchesForTests[i]); await pause(0.4)
+            log("  again: \(c.peek.map { "\($0)" } ?? "none"), \(keys())")
+        }
+        c.switchesForTests[3].performClick(nil); await pause(0.4)
+        status.updateRight("传输 2 个 · 3.1 MB/s"); status.updateForwards(["8080 → web-02:80", "5432"])        // l10n: ignore
+        for n in [3, 5, 8] {
+            while center.sessions.count < n { center.openTab(nil, atEnd: true, select: false) }
+            await pause(0.4)
+            status.updateLoad(load(0.95, 96)); status.updateRight("传输 2 个 · 3.1 MB/s"); status.updateForwards(["8080 → web-02:80", "5432"])        // l10n: ignore
+            await pause(0.1)
+            log("\(n) tabs: \(now())")
+            await picture(w, "strip-\(n)-tabs")
+        }
+        c.say("快速选取：按字母拷贝，⇧ 加字母打开，esc 取消", for: 0.8)        // l10n: ignore
+        await picture(w, "strip-notice")
+        log("a notice: \(now())")
+        await pause(0.8)
+        // A panel that fills the window has the line in its own row.
+        c.setZoom(.files); await pause(0.4)
+        status.updateRight("传输 2 个 · 3.1 MB/s"); await pause(0.1)        // l10n: ignore
+        log("files alone: \(now())")
+        await picture(w, "strip-files")
+        c.setZoom(.dock); await pause(0.4)
+        status.updateRight("传输 2 个 · 3.1 MB/s"); await pause(0.1)        // l10n: ignore
+        log("dock alone: \(now())")
+        await picture(w, "strip-dock")
+        c.setZoom(nil); await pause(0.3)
+        c.toggleSessionsPanel(nil); c.splitRight(nil); await pause(0.8); say(); await pause(0.1)
+        log("split, no sessions: the line is in area \(center.groupsForTests.firstIndex { $0.bar.status != nil } ?? -1) of \(center.groupsForTests.count); \(now())")
         await picture(w, "strip-split")
         c.toggleEnlarged(nil); await pause(0.4)
-        log("one area alone: the line is in area \(center.groupsForTests.firstIndex { $0.bar.status != nil } ?? -1)")
-        await picture(w, "strip-enlarged")
+        log("one area alone: \(now())")
         c.toggleEnlarged(nil)
-        c.setZoom(nil); await pause(0.4)
-        log("three columns again: a bar \(status.superview === w.contentView), \(Int(status.frame.width)) of \(Int(w.frame.width)) pt, “\(center.statusTextForTests)”")
-        // The bar's own buttons after its time in the strip: the clock's, there and back.
-        let clock = center.statusForTests.layoutButtonsForTests[0]
-        func gutter() -> String { "\(AppContext.shared.settings.preferences.showLineGutter) lit \(center.statusForTests.layoutStateForTests[0]) grid \(center.active?.surfaceForTests?.gridSizeForTests ?? "?")" }
-        var told = [gutter()]
-        for _ in 0..<2 { clock.performClick(nil); await pause(0.5); told.append(gutter()) }
-        log("the clock button: \(told)")
-        await picture(w, "strip-columns")
+        c.toggleSessionsPanel(nil)
+        w.setContentSize(NSSize(width: 700, height: 500)); await pause(0.4)
+        log("a narrow window: \(now())")
+        await picture(w, "strip-narrow")
     }
 
     /// Whole lines picked with the arrow keys (§13 按键盘选整行).
@@ -1042,7 +1075,11 @@ enum DebugDesignTests {
         for t in ["git --no-pager log --oneline --decorate -5", "ls -la", "cat logs/api.log", "python3 tests/check.py"] { await run(t) }
         s.typeText("git status", pressReturn: false)
         await pause(0.4)
+        c.centerForTests.statusForTests.updateLoad(load(0.41, 40))
         await picture(w, "segments")
+        c.toggleFilesPanel(nil); await pause(0.4)
+        await picture(w, "segments-peek")
+        c.toggleFilesPanel(nil); await pause(0.3)
         s.typeText("\u{15}", pressReturn: false)
         // Short ones that print nothing, one cut at the edge, one that failed, one that runs.
         for t in ["clear", "cd src", "cd ..", "true", "false", "echo 这条命令很长，长到终端的右边放不下，要折到下一行去：$(seq 1 4 | tr '\\n' ' ') and then some more words so that it surely takes two rows of this window or even three", "ls /no/such/dir"] { await run(t) }        // l10n: ignore
@@ -1061,6 +1098,7 @@ enum DebugDesignTests {
                 }
                 g.bar.update(items: [.init(id: me.id, title: "shop", subtitle: ""), item("web-02"), item("db-prod"), item("gpu-box"), item("nas", false)], selected: me.id)
             }
+            c.centerForTests.statusForTests.updateLoad(load(0.41, 40))
             await picture(w, "marks")
         }
         guard UserDefaults.standard.bool(forKey: "selfTestScroll") else { return }

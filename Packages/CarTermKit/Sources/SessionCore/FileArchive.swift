@@ -98,7 +98,7 @@ public enum FileArchive {
         return r
     }
 
-    /// A display form of the command, for the status bar's background commands.
+    /// A display form of the command, for the status line's background commands.
     public static func describe(_ verb: String, _ items: [String]) -> String {
         verb + " " + items.map { ($0 as NSString).lastPathComponent }.joined(separator: " ")
     }

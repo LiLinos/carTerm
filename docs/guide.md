@@ -2,7 +2,7 @@
 
 **English** | [简体中文](guide.zh-CN.md) | [Back to the README](../README.md)
 
-Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃⌘B; ⇧⌘↩ leaves only the terminal. The layout is remembered.
+Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃⌘B; ⇧⌘↩ leaves only the terminal. The same buttons are in the top left and top right corners of the window. The layout is remembered.
 
 ## Connecting
 
@@ -12,7 +12,7 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Servers you can't reach directly can be reached through jump hosts or an HTTP / SOCKS proxy, or a proxy command such as Cloudflare Access; proxies and jump hosts work together, and a jump host can be a connection saved in carTerm.
 - Docker containers on this Mac (OrbStack, Docker Desktop, colima) are in the list too: double-click to get in; stopped containers are started for you.
 - Tabs can also be local terminals, and the Files panel then browses this Mac.
-- Tag hosts with a color, for example production in red: tabs and the status bar take the color, so it is harder to mistake one machine for another. Every host also has its own mark, a shape and a color, the same on its tabs and in the list of sessions.
+- Tag hosts with a color, for example production in red: tabs take the color, so it is harder to mistake one machine for another. Every host also has its own mark, a shape and a color, the same on its tabs and in the list of sessions.
 - The tab bar's "+" opens a new tab at the end; right-click it to choose this Mac, a host or a container.
 
 ![Right-click "+" to choose where the new tab opens](images/en/new-tab-menu.png)
@@ -106,9 +106,9 @@ Every shortcut can be changed. **Settings → Shortcuts** lists all menu command
 
 The bottom panel also holds transfers and a local shell.
 
-## Status bar and alerts
+## Status and alerts
 
-- The status bar shows the server's CPU, memory, network and disk use.
+- The right end of the tab bar shows the server's CPU and memory, orange above 90%; hover for load, network and disk. Running transfers and port forwards are shown there too.
 - A command that ran longer than 30 seconds (adjustable) and finished while you were looking elsewhere posts a system notification saying whether it succeeded and how long it took; click it to go back to that tab.
 - A background tab that rings the bell, posts a notification or reports progress gets a mark. Claude Code and other programs that report their status (OSC 7501) show it on their tab: an orange dot while waiting for you, green when finished, red after an error. ⌘U goes to the tab that waits for you, again to the next; ⇧⌘U goes back.
 - After sleep or a lost network, server tabs reconnect on their own, tmux sessions and port forwards included. After other disconnects, one click reconnects.

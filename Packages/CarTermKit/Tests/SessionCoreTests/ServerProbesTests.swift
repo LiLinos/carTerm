@@ -125,9 +125,9 @@ import Testing
         let load = ServerLoad(b, previous: a, seconds: 3)
         #expect(load.cpuPercent == 50)                  // 100 busy of 200 elapsed
         #expect(load.rxRate == 2048 && load.txRate == 512)
-        let text = load.summary.text
-        #expect(text.hasPrefix("CPU 50%  内存 0.6/3.8G  ↓2.0K/s ↑512B/s  磁盘 16%"))
-        #expect(load.summary.hot.isEmpty)
+        // The disk is mentioned when it is nearly full; the rates are in the tooltip.
+        #expect(load.segments == [.init(text: "CPU 50%", isHot: false), .init(text: "内存 15%", isHot: false)])
+        #expect(load.details.contains("enp6s18") && load.details.contains("↓2.0K/s ↑512B/s"))
     }
 
     @Test func nonLinuxOrGarbageIsNil() {
@@ -139,7 +139,9 @@ import Testing
         var s = try #require(ServerSample.parse(Self.sample(cpu: "cpu 0 0 0 0 0 0 0 0 0 0", rx: 0, tx: 0)))
         s.memAvailable = s.memTotal / 20
         s.diskUsedPercent = 95
-        #expect(ServerLoad(s, previous: nil, seconds: 3).summary.hot == ["mem", "disk"])
+        #expect(ServerLoad(s, previous: nil, seconds: 3).segments == [.init(text: "内存 95%", isHot: true), .init(text: "磁盘 95%", isHot: true)])
+        s.diskUsedPercent = 90
+        #expect(ServerLoad(s, previous: nil, seconds: 3).segments.count == 1)
     }
 
     @Test func sizes() {
@@ -150,11 +152,3 @@ import Testing
     }
 }
 
-@Suite struct ServerLoadLevelTests {
-    @Test func levels() {
-        #expect(ServerLoad.level(12) == .normal)
-        #expect(ServerLoad.level(60) == .busy)
-        #expect(ServerLoad.level(90) == .busy)
-        #expect(ServerLoad.level(90.5) == .hot)
-    }
-}

@@ -117,7 +117,7 @@ final class RemoteFilesViewController: NSViewController {
     private(set) var showHidden = UserDefaults.standard.object(forKey: "filesShowHidden") as? Bool ?? true
     private var hiddenButton: NSButton!
     private var zoomButton: NSButton!
-    private var header: PanelHeader!
+    private(set) var header: PanelHeader!
     /// Auto refresh (§6.4): each listed directory's mtime when it was listed, and the
     /// directories to list once more on the next round (changes within the same second).
     private var dirMtimes: [String: UInt32] = [:]
@@ -188,7 +188,7 @@ final class RemoteFilesViewController: NSViewController {
         zoomButton = PanelHeader.iconButton("arrow.up.left.and.arrow.down.right", L("最大化文件面板（⇧⌘↩）"), target: nil,
                                             action: #selector(MainWindowController.zoomFilesPanel(_:)))
         gitButton = PanelHeader.iconButton("arrow.triangle.branch", L("Git：分支、改动和提交历史"), target: self, action: #selector(toggleGit(_:)))
-        let header = PanelHeader(title: L("文件"), buttons: [
+        let header = PanelHeader(title: "", buttons: [
             gitButton,
             backButton,
             forwardButton,
@@ -818,7 +818,10 @@ final class RemoteFilesViewController: NSViewController {
 
     func focus() { view.window?.makeFirstResponder(outline) }
 
-    func setTitleInset(_ x: CGFloat) { if header.leadingInset != x { header.leadingInset = x } }
+    func setTitleInsets(left: CGFloat, right: CGFloat) {
+        if header.leadingInset != left { header.leadingInset = left }
+        if header.trailingInset != right { header.trailingInset = right }
+    }
 
     weak var zoomTarget: AnyObject? { didSet { zoomButton?.target = zoomTarget } }
 
@@ -1043,7 +1046,6 @@ final class RemoteFilesViewController: NSViewController {
         guard on != showingGit, isViewLoaded else { return }
         if on, searchState != nil { leaveSearch() }
         showingGit = on
-        header.title = on ? "Git" : L("文件")
         gitPane.isHidden = !on
         outline.enclosingScrollView?.isHidden = on
         filterField.isHidden = on
@@ -2261,7 +2263,7 @@ final class RemoteFilesViewController: NSViewController {
 
     // MARK: Size, compress, extract (§6.4)
 
-    /// Runs `script` where the files are, shown among the status bar's background commands.
+    /// Runs `script` where the files are, shown among the status line's background commands.
     private func runShown(_ verb: String, _ items: [String], cwd: String?, _ script: String, _ args: [String]) async -> SSHRunResult? {
         guard let c = backend else { return nil }
         let id = BackgroundCommands.shared.begin(host: c.hostLabel, kind: .command, text: FileArchive.describe(verb, items), cwd: cwd)

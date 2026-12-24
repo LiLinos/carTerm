@@ -574,7 +574,7 @@ extension MainWindowController {
         func wait(_ cond: () -> Bool) async { for _ in 0..<50 { if cond() { return }; try? await Task.sleep(for: .milliseconds(100)) } }
         func vis() -> String {
             "files=\(!filesForTests.view.isHidden) sessions=\(!sessionsForTests.view.isHidden) dock=\(!centerForTests.dock.view.isHidden) " +
-            "terminalArea=\(centerForTests.active?.view.isHiddenOrHasHiddenAncestor == false) buttons=\(centerForTests.statusForTests.layoutStateForTests)"
+            "terminalArea=\(centerForTests.active?.view.isHiddenOrHasHiddenAncestor == false) buttons=\(switchesLitForTests)"
         }
         defer {
             for (k, v) in zip(keys, saved) {
@@ -704,7 +704,7 @@ extension MainWindowController {
             let d = UserDefaults.standard
             return "files=\(!files.view.isHidden)(\(Int(files.view.frame.width))) sessions=\(!sessionsForTests.view.isHidden) dock=\(!center.dock.view.isHidden) " +
                 "saved[f,s,d]=\([d.bool(forKey: keys[0]), d.bool(forKey: keys[1]), d.bool(forKey: keys[2])]) " +
-                "center x=\(Int(center.view.frame.minX))..\(Int(center.view.frame.maxX))/\(Int(split.bounds.width)) buttons=\(center.statusForTests.layoutStateForTests)"
+                "center x=\(Int(center.view.frame.minX))..\(Int(center.view.frame.maxX))/\(Int(split.bounds.width)) buttons=\(switchesLitForTests)"
         }
         if files.view.isHidden { toggleFilesPanel(nil) }
         if sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
@@ -785,7 +785,7 @@ extension MainWindowController {
         }
         dump(splitForTests, "split")
         dump(centerForTests.vsplitForTests, "vsplit")
-        let b = centerForTests.statusForTests.layoutButtonsForTests
+        let b = switchesForTests
         let steps: [(String, Int)] = [("start", -1), ("files off", 0), ("sessions off", 2), ("dock off", 1),
                                       ("files on", 0), ("sessions on", 2), ("dock on", 1)]
         for (name, idx) in steps {
@@ -1007,7 +1007,7 @@ extension MainWindowController {
         }
         if let w = window {
             let f = w.frame, top = NSScreen.screens.first?.frame.height ?? 0
-            try? "\(Int(f.minX)),\(Int(top - f.maxY + f.height - 24)),\(Int(f.width)),24".write(toFile: NSTemporaryDirectory() + "carterm-wid", atomically: true, encoding: .utf8)
+            try? "\(Int(f.minX)),\(Int(top - f.maxY)),\(Int(f.width)),32".write(toFile: NSTemporaryDirectory() + "carterm-wid", atomically: true, encoding: .utf8)
         }
         log("done")
     }
@@ -1459,34 +1459,6 @@ extension MainWindowController {
         _ = a.typeInTerminal(command)
         appLog.info("SELFTEST gutterShowcase ready")
         try? await Task.sleep(for: .seconds(13))
-        NSApp.terminate(nil)
-    }
-
-    /// `-selfTest gutterToggle -selfTestOut <json>`: floats the window, writes the status
-    /// bar clock button's centre (global display coordinates) for a real click, then logs
-    /// the column's state and the grid size once a second; quits after 16 s.
-    func selfTestGutterToggle() async {
-        guard let w = window, let screen = w.screen ?? NSScreen.main else { return }
-        w.setFrame(NSRect(x: 80, y: screen.frame.height - 80 - 760, width: 1200, height: 760), display: true)
-        w.level = .floating
-        NSApp.activate()
-        w.makeKeyAndOrderFront(nil)
-        if centerForTests.sessions.isEmpty { openLocal() }
-        try? await Task.sleep(for: .seconds(2.5))
-        let b = centerForTests.statusForTests.layoutButtonsForTests[0]
-        let r = w.convertToScreen(b.convert(b.bounds, to: nil))
-        let centre = [r.midX, screen.frame.height - r.midY]
-        if let out = UserDefaults.standard.string(forKey: "selfTestOut"),
-           let data = try? JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "clock": centre]) {
-            try? data.write(to: URL(fileURLWithPath: out))
-        }
-        for _ in 0..<16 {
-            let on = AppContext.shared.settings.preferences.showLineGutter
-            let lit = centerForTests.statusForTests.layoutStateForTests[0]
-            let grid = centerForTests.active?.surfaceForTests?.gridSizeForTests ?? "?"
-            appLog.info("SELFTEST gutterToggle: on=\(on) lit=\(lit) grid=\(grid, privacy: .public)")
-            try? await Task.sleep(for: .seconds(1))
-        }
         NSApp.terminate(nil)
     }
 }

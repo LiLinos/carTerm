@@ -165,7 +165,7 @@ public enum Docker {
         /// A dev container's project folder on this Mac (`devcontainer.local_folder`).
         public var projectFolder: String?
 
-        /// What the session list and status bar show besides the name.
+        /// What the session list and the tab's tooltip show besides the name.
         public var summary: String {
             if let f = projectFolder { return L("开发容器 ") + (f as NSString).lastPathComponent }
             return image

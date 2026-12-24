@@ -36,6 +36,8 @@ final class TabBarView: SolidView {
     private(set) var items: [Item] = []
     /// Room for the traffic lights when the strip is leftmost in the title row.
     var leadingInset: CGFloat = 0 { didSet { needsLayout = true } }
+    /// Room for the panels' buttons in the window's upper right corner.
+    var trailingInset: CGFloat = 0 { didSet { if trailingInset != oldValue { needsLayout = true } } }
     private(set) var selected: UUID?
     private var tabViews: [TabView] = []
     private let plus: NSButton
@@ -121,7 +123,7 @@ final class TabBarView: SolidView {
     /// is the mouse's way, `scroll` where the row was when the drag began.
     private var dragging: (id: UUID, offset: CGFloat, scroll: CGFloat)?
 
-    /// The status line of focus mode, at the right end (§13 聚焦模式不留状态栏).
+    /// The status line, at the right end (§13 窗口顶上一行).
     var status: StatusBarView? {
         didSet {
             guard status !== oldValue else { return }
@@ -138,25 +140,26 @@ final class TabBarView: SolidView {
     /// What the tabs leave to it: in steps, so that they do not move with every digit.
     private var reserved: CGFloat = 0
     private static let step: CGFloat = 48
-    /// Tabs make room for it down to this width, no further.
-    private static let comfortableTab: CGFloat = 150
+    /// Tabs make room for it down to this width, and to the second for what is going on now
+    /// (a transfer, work in the background), no further.
+    private static let comfortableTab: CGFloat = 150, tightTab: CGFloat = 110
 
     private func placeStatus(y: CGFloat, height: CGFloat) {
         guard let status else { return }
-        let all = max(0, bounds.width - leadingInset - 30)
-        let left = max(0, all - CGFloat(tabViews.count) * Self.comfortableTab)
-        let width = status.fit(left)
+        let all = max(0, bounds.width - leadingInset - trailingInset - 30), n = CGFloat(tabViews.count)
+        let easy = max(0, all - n * Self.comfortableTab), tight = max(0, all - n * Self.tightTab)
+        let width = status.fit(easy, tight: tight)
         // A notice lies over the tabs for its moment; they stay where they are.
         if !status.hasNotice {
             if width > reserved || reserved - width > 2 * Self.step { reserved = (width / Self.step).rounded(.up) * Self.step }
-            reserved = max(width, min(reserved, left))
+            reserved = max(width, min(reserved, width > easy ? tight : easy))
         }
         let w = min(width, all)
-        status.frame = NSRect(x: bounds.width - w, y: y, width: w, height: height)
+        status.frame = NSRect(x: bounds.width - trailingInset - w, y: y, width: w, height: height)
     }
 
-    /// Room for tabs: all but the traffic lights, the "+" button and the status line.
-    private var room: CGFloat { max(0, bounds.width - leadingInset - 30 - reserved) }
+    /// Room for tabs: all but the window's corners, the "+" button and the status line.
+    private var room: CGFloat { max(0, bounds.width - leadingInset - trailingInset - 30 - reserved) }
 
     /// Below this a title is a few letters: more tabs than that make the row longer.
     private static let minTab: CGFloat = 100
@@ -374,6 +377,7 @@ final class TabBarView: SolidView {
 
     #if DEBUG
     var tabWidthForTests: CGFloat { tabWidth }
+    var tooltipsForTests: [String] { tabViews.map { $0.toolTip ?? "" } }
     var overflowForTests: String { [before, after].filter { !$0.isHidden }.map(\.text).joined(separator: " … ") }
     /// A press, drags and a release inside the strip, through the window as the mouse's would go.
     static var buttonHeldForTests = false

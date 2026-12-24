@@ -3,7 +3,7 @@ import SessionCore
 import SSHControl
 import TerminalEngine
 
-/// Tab strip + the selected session. Also owns the dock and the status bar, which the window
+/// Tab strip + the selected session. Also owns the dock and the status line, which the window
 /// places full width below the side panels (WindTerm-style, §13 面板布局): `dockSplit` has
 /// the window's three-column split on top and the dock below. With no tabs the window stays
 /// open on the new-session page (author: closing the last session must not leave the app
@@ -50,7 +50,7 @@ final class CenterViewController: NSViewController {
 
     var focusedGroup: TabGroup? { groups.first { $0.id == focusedGroupID } ?? groups.first }
     var isSplit: Bool { tree?.isSplit ?? false }
-    /// The focused group's selected tab: keyboard, status bar, sender "current".
+    /// The focused group's selected tab: keyboard, status line, sender "current".
     var active: SessionViewController? { focusedGroup?.active }
     /// The tab the files panel follows: the focused group's selected tab (author 2026-11-25:
     /// it follows the region in use; the pointer merely passing does not count).
@@ -113,15 +113,11 @@ final class CenterViewController: NSViewController {
     var focusedGroupForTests: TabGroup? { focusedGroup }
     #endif
 
-    /// The window controller handles the status bar's layout buttons (an explicit target
-    /// rather than the key window's responder chain).
+    /// The window controller handles the layout buttons (an explicit target rather than the
+    /// key window's responder chain).
     func setLayoutTarget(_ t: AnyObject) {
         status.layoutTarget = t
         dock.zoomTarget = t
-    }
-
-    func updateLayoutButtons(files: Bool, sessions: Bool, zoomed: Bool) {
-        status.setLayout(files: files, dock: !dock.view.isHidden, sessions: sessions, zoomed: zoomed)
     }
 
     override func loadView() {
@@ -193,13 +189,13 @@ final class CenterViewController: NSViewController {
         layoutSplit()
     }
 
-    /// Recent background work (all hosts), anchored at the status bar.
+    /// Recent background work (all hosts), under what the strip says about it.
     @objc func showBackgroundHistory(_ sender: Any?) {
         let p = NSPopover()
         p.behavior = .transient
         p.contentViewController = BackgroundCommandsPopover()
-        let anchor: NSView = status.background.isHidden ? status : status.background
-        p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: status.isCompact ? .minY : .maxY)
+        let anchor: NSView = status.background.isHidden ? status.superview ?? view : status.background
+        p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
 
     // MARK: Dock
@@ -312,30 +308,6 @@ final class CenterViewController: NSViewController {
 
     /// A new tab in `group` (default: the focused one), after its selected tab or, with
     /// `atEnd`, after its last.
-    /// A tab of this Mac in the status bar: where it is, and on which branch. The tab above
-    /// says the rest.
-    private func localLine(_ a: SessionViewController) -> String {
-        guard a.isRunning, let dir = a.localDirectory else { return L("本机  ·  \(a.stateText)") }
-        // Not where nobody sees it: looking into a protected folder may make macOS ask.
-        if !status.isCompact { findBranch(dir) }
-        return [SessionViewController.shortPath(dir), branch?.directory == dir ? branch?.name : nil].compactMap { $0 }.joined(separator: "  ·  ")
-    }
-    private var branch: (directory: String, name: String?, at: ContinuousClock.Instant)?
-    private var findingBranch = false
-    private func findBranch(_ dir: String) {
-        if findingBranch { return }
-        if let b = branch, b.directory == dir, ContinuousClock.now - b.at < .milliseconds(500) { return }
-        findingBranch = true
-        Task { [weak self] in
-            let name = await Task.detached { Git.branch(containing: dir) }.value
-            guard let self else { return }
-            let changed = self.branch?.directory != dir || self.branch?.name != name
-            self.findingBranch = false
-            self.branch = (dir, name, .now)
-            if changed { self.refresh() }
-        }
-    }
-
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
@@ -985,8 +957,7 @@ final class CenterViewController: NSViewController {
         for g in groups {
             g.bar.update(items: g.sessions.map { s in
                 let busy = s.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true
-                let host = s.summary ?? s.displayName
-                return .init(id: s.id, title: s.tabTitle, subtitle: s.tmuxLabel.map { "\($0)  ·  \(host)" } ?? host, connected: s.isConnected,
+                return .init(id: s.id, title: s.tabTitle, subtitle: about(s), connected: s.isConnected,
                              mark: AppContext.shared.hostMark(s.target?.value), color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
                              progress: s.progress ?? (busy ? .indeterminate : nil), status: s.programStatus)
             }, selected: g.activeID)
@@ -994,28 +965,28 @@ final class CenterViewController: NSViewController {
         }
         applyTitleInset()
         if let a = active {
-            // A tmux window's tab has no connection of its own: its host is described by the
-            // tab that runs tmux.
-            let summary = a.summary ?? a.tmuxWindow?.controller.gateway.summary
-            var left = a.isLocal ? localLine(a)
-                : [a.displayName, summary ?? "", a.stateText].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-            if let t = a.tmuxLabel { left += "  ·  \(t)" }
-            if let last = a.lastCommand {
-                let code = last.exitCode.map { $0 == 0 ? L("成功") : L("退出 \($0)") } ?? L("结束")
-                left += L("  ·  上一条命令：\(code)，\(Self.duration(last.seconds))")
-            }
-            status.update(left: left, last: a.lastCommand, connected: a.isConnected, tag: AppContext.shared.hostColor(a.target)?.nsColor)
+            status.update(last: a.lastCommand)
             status.updateBackground(a.target.flatMap { BackgroundCommands.shared.current(host: $0.value) })
             onTitleChanged?(a.tabTitle)
         } else {
-            status.update(left: L("未连接"), last: nil, connected: nil, tag: nil)
+            status.update(last: nil)
             status.updateBackground(nil)
             onTitleChanged?("carTerm")
         }
         updateTransferSummary()
     }
 
-    /// Transfer activity of the active host, shown at the right of the status bar.
+    /// A tab's tooltip, under its name: where it is, over which address, and whether it is
+    /// connected.
+    private func about(_ s: SessionViewController) -> String {
+        // A tmux window's tab has no connection of its own: its host is described by the tab
+        // that runs tmux.
+        let parts = s.isLocal ? [s.localDirectory.map(SessionViewController.shortPath) ?? s.stateText]
+            : [s.tabTitle == s.displayName ? nil : s.displayName, s.summary ?? s.tmuxWindow?.controller.gateway.summary, s.stateText]
+        return (parts + [s.tmuxLabel]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+
+    /// Transfer activity of the active host.
     func updateTransferSummary() {
         guard let t = active?.target else { status.updateRight(""); return }
         let q = AppContext.shared.registry.sftp(for: t).queue
@@ -1033,41 +1004,46 @@ final class CenterViewController: NSViewController {
     #if DEBUG
     var statusTextForTests: String { status.leftTextForTests }
     #endif
-    /// Room for the traffic lights, given to the strip in the window's top-left corner.
-    private var titleInset: CGFloat = 0
-    func setTitleInset(_ x: CGFloat) {
-        titleInset = x
+    /// Room for the traffic lights and the panels' buttons, given to the strips in the
+    /// window's upper corners.
+    private var titleInsets: (left: CGFloat, right: CGFloat) = (0, 0)
+    func setTitleInsets(left: CGFloat, right: CGFloat) {
+        titleInsets = (left, right)
         applyTitleInset()
     }
 
     private func applyTitleInset() {
+        let end = tree.root.bounds.width
         for g in groups {
-            let f = tree.frame(of: g)
-            let corner = f.minX < 1 && f.minY < 1 && !g.view.isHiddenOrHasHiddenAncestor    // the tree is flipped: minY 0 is the top
-            let want = corner ? titleInset : 0
-            if g.bar.leadingInset != want { g.bar.leadingInset = want }
+            let f = tree.frame(of: g), top = f.minY < 1 && !g.view.isHiddenOrHasHiddenAncestor    // the tree is flipped: minY 0 is the top
+            let left = top && f.minX < 1 ? titleInsets.left : 0, right = top && f.maxX > end - 1 ? titleInsets.right : 0
+            if g.bar.leadingInset != left { g.bar.leadingInset = left }
+            if g.bar.trailingInset != right { g.bar.trailingInset = right }
         }
-        placeStatusInStrip()
+        placeStatus()
     }
 
-    /// In focus mode the status line is at the end of the strip in the upper right corner
-    /// (§13 聚焦模式不留状态栏); else the window has it at its bottom.
-    private func placeStatusInStrip() {
+    /// The header of a panel that fills the window, while one does: the status line is there.
+    weak var statusHeader: PanelHeader? {
+        didSet {
+            guard statusHeader !== oldValue else { return }
+            oldValue?.status = nil
+            placeStatus()
+        }
+    }
+
+    /// At the end of the strip in the upper right corner (§13 窗口顶上一行).
+    private func placeStatus() {
         let end = tree.root.bounds.width
-        let bar = !status.isCompact ? nil : groups.first { g in
+        let bar = statusHeader != nil ? nil : groups.first { g in
             let f = tree.frame(of: g)
             return f.minY < 1 && f.maxX > end - 1 && !g.view.isHiddenOrHasHiddenAncestor
         }?.bar ?? groups.first { $0.bar.status != nil }?.bar ?? groups.first?.bar
         for g in groups where g.bar !== bar { g.bar.status = nil }
         bar?.status = status
+        statusHeader?.status = status
     }
 
-    func setStatusInStrip(_ on: Bool) {
-        // Out of the strip first: there its height is the strip's.
-        if !on { for g in groups { g.bar.status = nil } }
-        status.isCompact = on
-        placeStatusInStrip()
-    }
     func setRunningForwards(_ f: [String]) { status.updateForwards(f) }
 
     static func duration(_ s: Double) -> String {
@@ -1141,10 +1117,11 @@ extension CenterViewController: NSSplitViewDelegate {
     }
 }
 
-/// Bottom status line: connection dot + host, transfer summary on the right.
+/// What there is to say, at the right end of the tab strip and nothing when there is nothing
+/// (§13 窗口顶上一行): a notice, background work, transfers, forwards, the server's load.
 @MainActor
 final class StatusBarView: SolidView {
-    private let dot = NSView()
+    /// A notice; without one the last command's result, while the column that has it is off.
     private let left = NSTextField(labelWithString: "")
     private let right = NSTextField(labelWithString: "")
     /// Server load (§5.8) and running forwards (§5.7) of the active host.
@@ -1152,141 +1129,74 @@ final class StatusBarView: SolidView {
     private let forwards = NSTextField(labelWithString: "")
     /// Background work on the active host (§14.3); click for the recent list.
     let background = NSButton(title: "", target: nil, action: nil)
-    private var connected: Bool?
-    private let top = SeparatorLine(vertical: false)
-    private var height: NSLayoutConstraint!, dotLeading: NSLayoutConstraint!
-    private var buttons: NSStackView!
-    private var layoutButtons: [NSButton] = []
-    /// Timestamp column, files, dock, sessions, zoom.
-    private var layoutState: [Bool] = [true, true, true, true, false]
-    /// Host colour tag: tints the bar so a production host stands out.
-    private var hostTag: NSColor?
+    /// Lit while one split area is shown alone; a click brings the others back.
+    private let enlarged = PanelHeader.iconButton("rectangle.inset.filled", "", target: nil, action: #selector(MainWindowController.toggleEnlarged(_:)),
+                                                  size: NSSize(width: 26, height: 22))
+    private static let gap: CGFloat = 16, before: CGFloat = 8, after: CGFloat = 10
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         NotificationCenter.default.addObserver(forName: AppContext.gutterSettingDidChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.layoutState[0] = AppContext.shared.settings.preferences.showLineGutter
-                self.paletteChanged()
-            }
+            MainActor.assumeIsolated { self?.showLine() }
         }
-        color = { [weak self] p in
-            guard let tag = self?.hostTag, self?.isCompact == false else { return p.chrome }
-            return p.chrome.blended(withFraction: 0.35, of: tag) ?? p.chrome
-        }
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3.5
+        color = { $0.chrome }
         for l in [left, right] {
             l.font = Fonts.status
             l.lineBreakMode = .byTruncatingTail
         }
-        left.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        // Pane toggles and zoom (§13 面板布局); nil target: the window controller handles them.
-        for (symbol, tip, action) in [
-            ("clock", L("显示/隐藏时间戳与行号（⌃⌘L）"), #selector(MainWindowController.toggleLineGutter(_:))),
-            ("sidebar.left", L("显示/隐藏文件面板（⌃⌘E）"), #selector(MainWindowController.toggleFilesPanel(_:))),
-            ("rectangle.bottomthird.inset.filled", L("显示/隐藏底部面板（⌃⌘B）"), #selector(MainWindowController.toggleBottomDock(_:))),
-            ("sidebar.right", L("显示/隐藏会话面板（⌃⌘S）"), #selector(MainWindowController.toggleSessionsPanel(_:))),
-            ("arrow.up.left.and.arrow.down.right", L("最大化当前面板（⇧⌘↩）"), #selector(MainWindowController.toggleZoom(_:))),
-        ] as [(String, String, Selector)] {
-            let b = PanelHeader.iconButton(symbol, tip, target: nil, action: action, size: NSSize(width: 26, height: 22))
-            layoutButtons.append(b)
-        }
-        enlarged.isHidden = true
-        buttons = NSStackView(views: [enlarged] + layoutButtons)
-        buttons.spacing = 2
         for l in [load, forwards] {
             l.font = Fonts.statusDigits
             l.lineBreakMode = .byClipping
-            l.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
         }
-        right.setContentCompressionResistancePriority(.defaultLow - 2, for: .horizontal)
         background.isBordered = false
         background.font = Fonts.status
-        background.isHidden = true
         background.lineBreakMode = .byTruncatingMiddle
-        background.setContentCompressionResistancePriority(.defaultLow - 3, for: .horizontal)
-        let trailing = NSStackView(views: [background, load, forwards, right])
-        trailing.spacing = 16
-        trailing.detachesHiddenViews = true
-        trailing.setHuggingPriority(.required, for: .horizontal)
-        for v in [top, dot, left, trailing, buttons!] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(v)
-        }
-        height = heightAnchor.constraint(equalToConstant: 28)
-        dotLeading = dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14)
+        let row = NSStackView(views: [left, background, right, forwards, load, enlarged])
+        row.spacing = Self.gap
+        row.detachesHiddenViews = true
+        for v in row.views { v.isHidden = true }
+        left.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
         NSLayoutConstraint.activate([
-            height, dotLeading,
-            top.topAnchor.constraint(equalTo: topAnchor),
-            top.leadingAnchor.constraint(equalTo: leadingAnchor),
-            top.trailingAnchor.constraint(equalTo: trailingAnchor),
-            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
-            dot.widthAnchor.constraint(equalToConstant: 7),
-            dot.heightAnchor.constraint(equalToConstant: 7),
-            left.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 8),
-            left.centerYAnchor.constraint(equalTo: centerYAnchor),
-            left.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -16).yielding(),
-            trailing.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -14),
-            trailing.centerYAnchor.constraint(equalTo: centerYAnchor),
-            buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            buttons.centerYAnchor.constraint(equalTo: centerYAnchor),
+            row.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Self.before).yielding(),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.after),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         paletteChanged()
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    // MARK: In the tab strip (§13 聚焦模式不留状态栏)
-
-    /// At the end of the tab strip: only what has something to say, and the button back.
-    var isCompact = false {
-        didSet {
-            guard isCompact != oldValue else { return }
-            top.isHidden = isCompact
-            dot.isHidden = isCompact
-            height.isActive = !isCompact
-            dotLeading.constant = isCompact ? -7 : 14
-            for b in layoutButtons.dropLast() { b.isHidden = isCompact }
-            if !isCompact {
-                onContentChange = nil
-                for (v, says) in parts { v.isHidden = !says }
-                left.isHidden = false
-            }
-            showLine()
-            paletteChanged()
-        }
-    }
-    /// The strip lays it out again.
+    /// Whoever has it in its row lays it out again.
     var onContentChange: (() -> Void)?
     var hasNotice: Bool { notice != nil }
-    /// The most important first, and whether each has something to say.
-    private var parts: [(NSView, Bool)] {
-        [(left, !left.stringValue.isEmpty), (right, !right.stringValue.isEmpty), (forwards, !forwards.stringValue.isEmpty),
-         (background, !background.title.isEmpty), (load, !load.stringValue.isEmpty)]
-    }
+    private var hiddenAreas = 0
 
-    /// Shows what there is room for, nothing cut in half; returns the width it takes.
-    func fit(_ room: CGFloat) -> CGFloat {
-        // The margins and gaps of the constraints: 8 before the line and 16 after it, empty or
-        // not, 16 between the others, 14 before the buttons, 12 after them.
-        var used = buttons.fittingSize.width + 8 + 16 + 14 + 12, more = false
-        for (v, says) in parts {
-            let w = ceil(v.intrinsicContentSize.width) + (more ? 16 : 0)
+    /// Shows what there is room for, the most important first and nothing cut in half; returns
+    /// the width it takes. `tight`: the room for what is going on now, for which the tabs give
+    /// way further than for the load.
+    func fit(_ room: CGFloat, tight: CGFloat) -> CGFloat {
+        let parts: [(view: NSView, says: Bool, room: CGFloat)] = [
+            (enlarged, hiddenAreas > 0, .infinity), (left, !left.stringValue.isEmpty, tight), (right, !right.stringValue.isEmpty, tight),
+            (background, !background.title.isEmpty, tight), (forwards, !forwards.stringValue.isEmpty, room), (load, !load.stringValue.isEmpty, room),
+        ]
+        var used: CGFloat = 0
+        for p in parts {
+            let w = ceil(p.view === enlarged ? 26 : p.view.intrinsicContentSize.width) + (used == 0 ? Self.before + Self.after : Self.gap)
             // A notice is alone, and there whatever the room.
-            let shown = says && (notice != nil ? v === left : used + w <= room)
-            if v.isHidden == shown { v.isHidden = !shown }
-            if shown { used += w; more = more || v !== left }
+            let shown = p.says && (notice != nil && p.view !== enlarged ? p.view === left : used + w <= p.room)
+            if p.view.isHidden == shown { p.view.isHidden = !shown }
+            if shown { used += w }
         }
-        return ceil(used)
+        return used
     }
 
-    /// The last command, where there is anything to say: it failed (not: was interrupted), or
-    /// took a while.
     private var last: (exitCode: Int?, seconds: Double)?
+    /// The last command, where it is not told beside its line (§4.9 输出自己分段) and there is
+    /// anything to say: it failed (not: was interrupted), or took a while.
     private var brief: NSAttributedString {
-        guard let last, last.exitCode != 130 else { return NSAttributedString() }
+        guard let last, last.exitCode != 130, !AppContext.shared.settings.preferences.showLineGutter else { return NSAttributedString() }
         let time = CenterViewController.duration(last.seconds), p = Palette.current
         func text(_ s: String, _ c: NSColor) -> NSAttributedString { NSAttributedString(string: s, attributes: [.font: Fonts.statusDigits, .foregroundColor: c]) }
         if let code = last.exitCode, code != 0 { return text(L("退出 \(code)") + " · " + time, p.ansi[1]) }
@@ -1294,13 +1204,11 @@ final class StatusBarView: SolidView {
     }
 
     private func showLine() {
-        if let notice { left.stringValue = notice } else if isCompact { left.attributedStringValue = brief } else { left.stringValue = line }
+        if let notice { left.stringValue = notice; left.textColor = Palette.current.text } else { left.attributedStringValue = brief }
         onContentChange?()
     }
 
-    /// The session's line, and what stands in its place for a moment: what a key is about to
-    /// do, or did (§13 快速选取).
-    private var line = ""
+    /// What a key is about to do, or did (§13 快速选取), for a moment.
     private var notice: String?
     private var notices = 0
     func say(_ text: String?, for seconds: TimeInterval?) {
@@ -1314,121 +1222,81 @@ final class StatusBarView: SolidView {
         }
     }
 
-    func update(left text: String, last l: (exitCode: Int?, seconds: Double)?, connected c: Bool?, tag t: NSColor?) {
-        line = text
+    func update(last l: (exitCode: Int?, seconds: Double)?) {
         last = l
-        connected = c
-        hostTag = t
         showLine()
-        paletteChanged()
     }
 
     func updateRight(_ text: String) {
-        guard right.stringValue != text || right.isHidden != text.isEmpty else { return }
+        guard right.stringValue != text else { return }
         right.stringValue = text
-        right.isHidden = text.isEmpty
         onContentChange?()
     }
 
-    /// `nil` hides the load segment.
+    private var serverLoad: ServerLoad?
+    /// `nil` hides the load.
     func updateLoad(_ l: ServerLoad?) {
-        defer { onContentChange?() }
-        guard let l else { load.isHidden = true; load.stringValue = ""; return }
-        let text = l.summary.text
-        let p = Palette.current
-        // Labels dimmed, values in the theme's ANSI colours: green / yellow / red by level,
-        // network rates cyan (§5.8).
-        let label: NSColor = hostTag == nil ? p.secondaryText : p.text
-        let s = NSMutableAttributedString()
-        for (i, seg) in l.segments.enumerated() {
-            if i > 0 { s.append(NSAttributedString(string: "  ", attributes: [.font: Fonts.statusDigits])) }
-            s.append(NSAttributedString(string: seg.label, attributes: [.font: Fonts.statusDigits, .foregroundColor: label]))
-            let value: NSColor = switch seg.level {
-            case .normal?: p.ansi[2]
-            case .busy?: p.ansi[3]
-            case .hot?: p.ansi[1]
-            case nil: p.ansi[6]
-            }
-            s.append(NSAttributedString(string: seg.value, attributes: [.font: Fonts.statusDigits, .foregroundColor: value]))
+        serverLoad = l
+        let p = Palette.current, s = NSMutableAttributedString()
+        for seg in l?.segments ?? [] {
+            s.append(NSAttributedString(string: (s.length > 0 ? "  " : "") + seg.text, attributes: [.font: Fonts.statusDigits, .foregroundColor: seg.isHot ? p.warn : p.secondaryText]))
         }
         load.attributedStringValue = s
-        load.toolTip = l.details
-        load.isHidden = text.isEmpty
+        load.toolTip = l?.details
+        onContentChange?()
     }
 
     func updateBackground(_ e: BackgroundCommands.Entry?) {
         defer { onContentChange?() }
-        guard let e else { background.isHidden = true; background.title = ""; return }
+        guard let e else { background.title = ""; return }
         // One line: a multi-line command piled its lines on top of each other here (§14.3).
         let what = DisplayText.oneLine(e.text, limit: 48)
         let state = e.running ? L("执行中…") : e.cancelled ? L("已取消") : e.timedOut ? L("超时") : e.failed ? L("退出 \(e.status ?? -1)") : L("完成 \(BackgroundCommands.duration(e.seconds))")
         let text = L("后台 · \(e.kind == .command ? "" : e.kind.title + " ")\(what) · \(state)")
         let p = Palette.current
-        let title = NSMutableAttributedString(string: text, attributes: [
-            .font: Fonts.uiSmall, .foregroundColor: e.failed && !e.running ? p.bad : (hostTag == nil ? p.secondaryText : p.text)])
+        let title = NSMutableAttributedString(string: text, attributes: [.font: Fonts.uiSmall, .foregroundColor: e.failed && !e.running ? p.bad : p.secondaryText])
         title.keepOnOneLine(.byTruncatingTail)
         background.attributedTitle = title
         background.toolTip = L("\(e.host)\(e.cwd.map { " · " + $0 } ?? "")\n\(e.text)\n点按查看最近的后台操作")
-        background.isHidden = false
         #if DEBUG
-        appLog.info("status bar background: \(text, privacy: .public)")
+        appLog.info("strip background: \(text, privacy: .public)")
         #endif
     }
 
     /// "⇄ 2" with the forwards in the tooltip; 0 hides it.
     func updateForwards(_ running: [String]) {
         forwards.stringValue = running.isEmpty ? "" : "⇄ \(running.count)"
-        forwards.textColor = Palette.current.ansi[4]
         forwards.toolTip = running.isEmpty ? nil : L("正在运行的端口转发：\n") + running.joined(separator: "\n")
-        forwards.isHidden = running.isEmpty
         onContentChange?()
     }
 
     #if DEBUG
-    var loadTextForTests: String { load.isHidden ? "" : load.stringValue }
+    var loadTextForTests: String { load.stringValue }
     var leftTextForTests: String { left.stringValue }
-    var forwardsTextForTests: String { forwards.isHidden ? "" : forwards.stringValue }
+    var forwardsTextForTests: String { forwards.stringValue }
+    /// What there was room for.
+    var shownForTests: String {
+        [left, right, forwards, load].filter { !$0.isHidden }.map(\.stringValue).joined(separator: " | ") + (background.isHidden ? "" : " | " + background.title) + (enlarged.isHidden ? "" : " | ▣")
+    }
     #endif
 
-    weak var layoutTarget: AnyObject? { didSet { (layoutButtons + [enlarged]).forEach { $0.target = layoutTarget } } }
+    weak var layoutTarget: AnyObject? { didSet { enlarged.target = layoutTarget } }
 
-    /// Lit while one split area is shown alone; a click brings the others back.
-    private let enlarged = PanelHeader.iconButton("rectangle.inset.filled", "", target: nil, action: #selector(MainWindowController.toggleEnlarged(_:)),
-                                                  size: NSSize(width: 26, height: 22))
     func setEnlarged(hiding n: Int) {
-        enlarged.isHidden = n == 0
+        guard n != hiddenAreas else { return }
+        hiddenAreas = n
         enlarged.toolTip = L("只显示着当前区域，另有 \(n) 个没显示。点一下全部显示（⌥⌘↩）")
         onContentChange?()
     }
 
-    /// Lit = shown; the zoom button turns into "restore" while zoomed.
-    func setLayout(files: Bool, dock: Bool, sessions: Bool, zoomed: Bool) {
-        layoutState = [AppContext.shared.settings.preferences.showLineGutter, files, dock, sessions, zoomed]
-        let z = layoutButtons[4]
-        z.image = NSImage(systemSymbolName: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                          accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
-        z.toolTip = zoomed ? L("还原面板布局（⇧⌘↩）") : L("最大化当前面板（⇧⌘↩）")
-        paletteChanged()
-    }
-
-    #if DEBUG
-    var layoutStateForTests: [Bool] { layoutState }
-    var layoutButtonsForTests: [NSButton] { layoutButtons }
-    #endif
-
     override func paletteChanged() {
         super.paletteChanged()
         let p = Palette.current
-        if isCompact, notice == nil { left.attributedStringValue = brief } else { left.textColor = hostTag == nil && !isCompact ? p.secondaryText : p.text }
-        right.textColor = hostTag == nil ? p.secondaryText : p.text
-        forwards.textColor = hostTag == nil ? p.secondaryText : p.text
-        for (b, on) in zip(layoutButtons, layoutState) { b.contentTintColor = on ? p.accent : p.secondaryText }
-        if isCompact { layoutButtons.last?.contentTintColor = p.secondaryText }
+        showLine()
+        right.textColor = p.secondaryText
+        forwards.textColor = p.secondaryText
         enlarged.contentTintColor = p.accent
-        // A local tab has no connection to tell about: the text starts at the edge.
-        dot.isHidden = connected == nil || isCompact
-        if !isCompact { dotLeading.constant = connected == nil ? 1 : 14 }
-        dot.layer?.backgroundColor = (connected == false ? p.warn : p.good).cgColor
+        updateLoad(serverLoad)
     }
 }
 

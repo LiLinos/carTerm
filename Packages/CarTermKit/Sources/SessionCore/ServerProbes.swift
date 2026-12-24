@@ -262,7 +262,7 @@ public struct ServerSample: Equatable, Sendable {
     }
 }
 
-/// What the status bar shows: a sample plus rates against the previous one.
+/// What the status line shows: a sample plus rates against the previous one.
 public struct ServerLoad: Equatable, Sendable {
     public var sample: ServerSample
     /// 0…100; nil until two samples exist.
@@ -297,37 +297,20 @@ public struct ServerLoad: Equatable, Sendable {
         return i == 0 ? "\(Int(v))B" : (v < 10 ? String(format: "%.1f%@", v, units[i]) : String(format: "%.0f%@", v, units[i]))
     }
 
-    /// How full a resource is, for colouring: under 60 %, 60–90 %, above 90 %.
-    public enum Level: Int, Sendable { case normal, busy, hot }
-
-    public static func level(_ percent: Double) -> Level { percent > 90 ? .hot : percent >= 60 ? .busy : .normal }
-
-    /// One status-bar item: `key` is cpu, mem, net or disk; `label` and `value` are drawn
-    /// separately so the value can carry its level's colour.
+    /// One item in the tab strip; hot: above 90 %.
     public struct Segment: Equatable, Sendable {
-        public let key: String
-        public let label: String
-        public let value: String
-        public let level: Level?
+        public let text: String
+        public let isHot: Bool
     }
 
+    /// `CPU 12%  内存 16%`; the disk only when it is nearly full. The rest is in `details`.
     public var segments: [Segment] {
         var out: [Segment] = []
-        if let c = cpuPercent { out.append(.init(key: "cpu", label: "CPU ", value: String(format: "%.0f%%", c), level: Self.level(c))) }
-        if sample.memTotal > 0 {
-            out.append(.init(key: "mem", label: L("内存 "), value: "\(Self.gb(Double(memUsed)))/\(Self.gb(Double(sample.memTotal)))G",
-                             level: Self.level(memPercent)))
-        }
-        if let r = rxRate, let t = txRate { out.append(.init(key: "net", label: "", value: "↓\(Self.size(r))/s ↑\(Self.size(t))/s", level: nil)) }
-        if let d = sample.diskUsedPercent { out.append(.init(key: "disk", label: L("磁盘 "), value: "\(d)%", level: Self.level(Double(d)))) }
+        func add(_ name: String, _ percent: Double) { out.append(.init(text: name + String(format: "%.0f%%", percent), isHot: percent > 90)) }
+        if let c = cpuPercent { add("CPU ", c) }
+        if sample.memTotal > 0 { add(L("内存 "), memPercent) }
+        if let d = sample.diskUsedPercent, d > 90 { add(L("磁盘 "), Double(d)) }
         return out
-    }
-
-    /// `CPU 12%  内存 0.6/3.8G  ↓1.2M/s ↑30K/s  磁盘 16%`; items above 90% are listed in `hot`.
-    public var summary: (text: String, hot: Set<String>) {
-        let segs = segments
-        return (segs.map { $0.label + $0.value }.joined(separator: "  "),
-                Set(segs.filter { $0.level == .hot }.map(\.key)))
     }
 
     public var details: String {
@@ -339,12 +322,13 @@ public struct ServerLoad: Equatable, Sendable {
             let used = sample.swapTotal > sample.swapFree ? sample.swapTotal - sample.swapFree : 0
             l.append(L("Swap：已用 \(Self.size(Double(used))) / 共 \(Self.size(Double(sample.swapTotal)))"))
         }
-        if let i = sample.interface { l.append(L("网络：\(i)（默认路由）")) }
+        if let i = sample.interface {
+            let rates = rxRate.flatMap { r in txRate.map { "  ↓\(Self.size(r))/s ↑\(Self.size($0))/s" } } ?? ""
+            l.append(L("网络：\(i)（默认路由）") + rates)
+        }
         if let m = sample.diskMount, let d = sample.diskUsedPercent {
             l.append(L("磁盘：\(m) 已用 \(Self.size(Double(sample.diskUsed))) / 共 \(Self.size(Double(sample.diskSize)))（\(d)%）"))
         }
         return l.joined(separator: "\n")
     }
-
-    static func gb(_ b: Double) -> String { String(format: "%.1f", b / 1_073_741_824) }
 }

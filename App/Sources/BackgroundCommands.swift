@@ -65,13 +65,13 @@ final class BackgroundCommands {
         entries[i].detail = String(detail.prefix(16_384))
         appLog.info("background done on \(self.entries[i].host, privacy: .public): status \(status)\(timedOut ? " (timed out)" : "")")
         notify()
-        // Let the status bar fall back to idle a little later.
+        // Let the status line fall back to idle a little later.
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { MainActor.assumeIsolated { self.notify() } }
     }
 
     func isRunning(host: String) -> Bool { entries.contains { $0.host == host && $0.running } }
 
-    /// What the status bar shows for `host`: the running entry, or one that ended in the last
+    /// What the status line shows for `host`: the running entry, or one that ended in the last
     /// few seconds.
     func current(host: String) -> Entry? {
         if let r = entries.last(where: { $0.host == host && $0.running }) { return r }
@@ -87,7 +87,7 @@ final class BackgroundCommands {
     }
 }
 
-/// The popover behind the status bar's "后台" segment: recent background work, newest
+/// The popover behind the status line's "后台" segment: recent background work, newest
 /// first, with the selected entry's output below.
 @MainActor
 final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, NSTableViewDelegate {

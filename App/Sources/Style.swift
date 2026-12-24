@@ -10,7 +10,7 @@ struct Palette {
     let terminalBackground: NSColor
     /// Side panels.
     let panel: NSColor
-    /// Tab strip, panel headers, status bar.
+    /// Tab strip, panel headers, status line.
     let chrome: NSColor
     let separator: NSColor
     let text: NSColor
@@ -383,7 +383,6 @@ final class PanelHeader: SolidView {
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: Self.height),
             label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 0.5),
-            self.buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             self.buttons.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 0.5),
             bottom.leadingAnchor.constraint(equalTo: leadingAnchor),
             bottom.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -391,6 +390,8 @@ final class PanelHeader: SolidView {
         ])
         labelLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
         labelLeading?.isActive = true
+        buttonsTrailing = self.buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
+        buttonsTrailing?.isActive = true
         paletteChanged()
     }
 
@@ -405,12 +406,28 @@ final class PanelHeader: SolidView {
         didSet { labelLeading?.constant = 10 + leadingInset; needsLayout = true }
     }
     private var labelLeading: NSLayoutConstraint?
+    /// Room for the panels' buttons when this header is in the window's upper right corner.
+    var trailingInset: CGFloat = 0 { didSet { if trailingInset != oldValue { needsLayout = true } } }
+    private var buttonsTrailing: NSLayoutConstraint?
+    /// The status line, while this panel fills the window (§13 窗口顶上一行).
+    var status: StatusBarView? {
+        didSet {
+            guard status !== oldValue else { return }
+            if let oldValue, oldValue.superview === self { oldValue.removeFromSuperview() }
+            if let status {
+                status.translatesAutoresizingMaskIntoConstraints = true
+                addSubview(status)
+                status.onContentChange = { [weak self] in self?.needsLayout = true }
+            }
+            needsLayout = true
+        }
+    }
 
     // Empty header space behaves like a title bar: drag moves the window, double-click
     // zooms or minimises per the system setting.
     override func mouseDown(with event: NSEvent) { TitleBarBehavior.mouseDown(event, in: window) }
 
-    /// The bar's title (the files panel shows "Git" while its Git view is up).
+    /// Empty: the panel speaks for itself.
     var title: String {
         get { label.stringValue }
         set { label.stringValue = newValue; needsLayout = true }
@@ -427,10 +444,14 @@ final class PanelHeader: SolidView {
     /// Shows as many wanted buttons as fit beside the title, highest priority first; the
     /// rest go into the "⋯" menu, which takes the last slot only when something overflows.
     override func layout() {
+        let said = status?.fit(bounds.width / 2, tight: bounds.width / 2) ?? 0, line = SeparatorLine.hairline(window)
+        status?.frame = NSRect(x: bounds.width - trailingInset - said, y: line, width: said, height: bounds.height - line)
+        let end = 6 + trailingInset + said
+        if buttonsTrailing?.constant != -end { buttonsTrailing?.constant = -end }
         let away = folded.contains { !unwanted.contains(ObjectIdentifier($0)) }
         let wanted = all.filter { !unwanted.contains(ObjectIdentifier($0)) && !folded.contains($0) }
             .sorted { (priority[ObjectIdentifier($0)] ?? 0) > (priority[ObjectIdentifier($1)] ?? 0) }
-        let avail = bounds.width - 10 - leadingInset - label.intrinsicContentSize.width - 8 - 6
+        let avail = bounds.width - leadingInset - end - (title.isEmpty ? 0 : 10 + label.intrinsicContentSize.width + 8)
         let step: CGFloat = 22 + buttons.spacing
         func fitting(_ room: CGFloat) -> Int { max(0, min(wanted.count, Int((room + buttons.spacing) / step))) }
         var n = fitting(avail)

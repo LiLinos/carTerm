@@ -131,7 +131,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let filesNote = NSTextField(wrappingLabelWithString: "")
     private let autoUpdate = NSButton(checkboxWithTitle: L("自动更新：在后台下载，退出 carTerm 时安装"), target: nil, action: nil)
     private let stopContainers = NSButton(checkboxWithTitle: L("关闭容器的最后一个标签页时，停止由 carTerm 启动的容器"), target: nil, action: nil)
-    private let serverLoad = NSButton(checkboxWithTitle: L("显示服务器负载（CPU、内存、网速、磁盘）"), target: nil, action: nil)
+    private let serverLoad = NSButton(checkboxWithTitle: L("显示服务器负载（CPU、内存）"), target: nil, action: nil)
     /// Files (§6.4): the download folder and the per-suffix open rules.
     private let downloadPath = NSTextField(labelWithString: "")
     private let downloadChoose = NSButton(title: L("选择…"), target: nil, action: nil)
@@ -158,7 +158,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         load()
         w.delegate = self
         w.center()
-        // The status bar button and ⌃⌘L switch the column too; keep the box in step so a
+        // ⌃⌘L switches the column too; keep the box in step so a
         // later change here does not switch it back.
         NotificationCenter.default.addObserver(forName: AppContext.gutterSettingDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -308,7 +308,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [label(L("输出：")), outputHighlighting],
             [none, highlightFullScreen],
             [none, lineGutter],
-            [label(L("状态栏：")), serverLoad],
+            [label(L("标签栏：")), serverLoad],
         ]))
         tabs.addTabViewItem(item(L("配置方案"), "square.stack.3d.up", profilesPane))
         tabs.addTabViewItem(page(L("终端"), "terminal", [

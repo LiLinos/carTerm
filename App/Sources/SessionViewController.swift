@@ -361,7 +361,7 @@ final class SessionViewController: NSViewController {
     }
 
     /// What tells a tab of this Mac from the others: the program that runs in it, or the
-    /// folder its shell is in (§13 界面外观收拾). Its directory, for the status bar.
+    /// folder its shell is in (§13 界面外观收拾). Its directory, for the tab's tooltip.
     private(set) var localName: String?
     private(set) var localDirectory: String?
     private var titledAt: Date?
@@ -565,7 +565,7 @@ final class SessionViewController: NSViewController {
             return
         }
         if target.isContainer {
-            // Container (§5.11): the image in the status bar; note whether carTerm starts it.
+            // Container (§5.11): the image in the tab's tooltip; note whether carTerm starts it.
             summary = AppContext.shared.container(named: target.value)?.summary ?? L("容器")
             let n = newStart()
             Task { [weak self, target] in
@@ -578,7 +578,7 @@ final class SessionViewController: NSViewController {
         let n = newStart()
         chooseRoute { [weak self, target] in
             guard let self, self.isCurrent(n) else { return }
-            // After the route: the status bar shows the address actually used (§5.12).
+            // After the route: the tab's tooltip shows the address actually used (§5.12).
             self.showSummary(of: target)
             self.startTerminal()
         }

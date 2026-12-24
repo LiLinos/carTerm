@@ -5,7 +5,7 @@ import SSHControl
 import TerminalEngine
 
 /// One window (§13 面板布局): the files panel full height on the left; to its right the tab
-/// strip + terminal | sessions panel, with the dock and the status bar below those two.
+/// strip + terminal | sessions panel, with the dock below those two.
 @MainActor
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
@@ -13,7 +13,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let root = NSViewController()
     /// files | right side.
     private let split = ThinSplitView()
-    /// Right of the files panel: `inner` above the dock, status bar at the bottom.
+    /// Right of the files panel: `inner` above the dock.
     private let right = NSView()
     /// Terminal column | sessions panel.
     private let inner = ThinSplitView()
@@ -28,6 +28,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var loadUnsupported = Set<SSHTarget>()
     private var loadInFlight = false
     private let rootView = NSView()
+    /// The top row while the bottom panel fills the window.
+    private let dockRow = PanelHeader(title: "", buttons: [])
+    /// Over the top row, whichever panels make it up (§13 窗口顶上一行).
+    private lazy var filesSwitch = PanelSwitches([
+        ("sidebar.left", L("显示/隐藏文件面板（⌃⌘E）"), #selector(toggleFilesPanel(_:))),
+    ], target: self)
+    private lazy var switches = PanelSwitches([
+        ("rectangle.bottomthird.inset.filled", L("显示/隐藏底部面板（⌃⌘B）"), #selector(toggleBottomDock(_:))),
+        ("sidebar.right", L("显示/隐藏会话面板（⌃⌘S）"), #selector(toggleSessionsPanel(_:))),
+        ("arrow.up.left.and.arrow.down.right", L("最大化当前面板（⇧⌘↩）"), #selector(toggleZoom(_:))),
+    ], target: self)
     private var forwardsObserver: (PortForwards, UUID)?
     private var closeConfirmed = false
 
@@ -89,8 +100,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         root.view = rootView
-        // The status bar is the window's bottom line, full width (author 2026-11-27: it is
-        // about the whole app); everything else sits above it.
         split.translatesAutoresizingMaskIntoConstraints = false
         rootView.addSubview(split)
         for vc in [files, center, sessions] as [NSViewController] { root.addChild(vc) }
@@ -103,13 +112,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             inner.addSubview(v)
         }
         // Terminal | sessions above, the dock below them: to the right of the files panel
-        // (author 2026-11-25). The status bar under all of it, window wide (2026-11-27).
+        // (author 2026-11-25).
         center.installDockSplit(top: inner)
-        let dockSplit = center.dockSplit, status = center.status
+        let dockSplit = center.dockSplit
         dockSplit.translatesAutoresizingMaskIntoConstraints = false
         right.addSubview(dockSplit)
-        status.translatesAutoresizingMaskIntoConstraints = false
-        rootView.addSubview(status)
+        dockRow.isHidden = true
+        dockRow.translatesAutoresizingMaskIntoConstraints = false
+        rootView.addSubview(dockRow)
+        for v in [filesSwitch, switches] {
+            v.autoresizingMask = v === filesSwitch ? [.maxXMargin, .minYMargin] : [.minXMargin, .minYMargin]
+            rootView.addSubview(v)
+        }
         peekPanel.onDrag = { [weak self] d in self?.dragPeek(d) }
         rootView.addSubview(peekPanel)
         NSLayoutConstraint.activate([
@@ -120,8 +134,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             split.topAnchor.constraint(equalTo: rootView.topAnchor),
             split.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
             split.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            split.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+            dockRow.topAnchor.constraint(equalTo: rootView.topAnchor),
+            dockRow.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            dockRow.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
         ])
-        setStatusInStrip(false)
         files.view.isHidden = filesCollapsed
         sessions.view.isHidden = sessionsCollapsed
         window.contentViewController = root
@@ -135,7 +152,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         sessions.onEditConfig = { [weak self] path, line in self?.editLocal(path, line: line) }
         sessions.currentHost = { [weak self] in self?.center.active?.target?.value }
         // The files panel follows one pane per tab (top-left by default, §13 标签页分屏);
-        // status bar, load and forwards follow the focused pane.
+        // status line, load and forwards follow the focused pane.
         center.onFollowedChanged = { [weak self] p in self?.followedChanged(to: p) }
         center.onActiveTargetChanged = { [weak self] t in
             // Back from an editor tab: an edited ssh config shows in the list (§5.5).
@@ -440,7 +457,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Port forwarding (§5.7)
 
-    /// The active host's forwards drive the status bar's "⇄ N" and the dock page.
+    /// The active host's forwards drive the status line's "⇄ N" and the dock page.
     private func bindForwards(_ t: SSHTarget?) {
         if let (m, id) = forwardsObserver { m.removeObserver(id) }
         forwardsObserver = nil
@@ -773,19 +790,29 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         updateLayoutIndicators()
     }
 
-    // MARK: Title row (traffic lights)
+    // MARK: Title row (traffic lights, panel buttons)
 
-    /// Whoever is leftmost in the top row makes room for the traffic lights; none in full
-    /// screen, where they are hidden.
+    /// Whoever is leftmost in the top row makes room for the traffic lights (none in full
+    /// screen, where they are hidden) and the files panel's button, whoever is rightmost for
+    /// the other buttons.
     func updateTrafficLightInset() {
         guard let w = window else { return }
         var inset: CGFloat = 0
         if !w.styleMask.contains(.fullScreen), let zoom = w.standardWindowButton(.zoomButton) {
             inset = ceil(zoom.convert(zoom.bounds, to: nil).maxX) + 10
         }
-        let filesLeftmost = filesInPlace && files.view.frame.width > 0
-        files.setTitleInset(filesLeftmost ? inset : 0)
-        center.setTitleInset(filesLeftmost ? 0 : inset)
+        // In line with the headers' own buttons.
+        let y = rootView.bounds.height - (PanelHeader.height + switches.frame.height) / 2 - 0.5
+        filesSwitch.setFrameOrigin(NSPoint(x: max(6, inset - 1), y: y))
+        switches.setFrameOrigin(NSPoint(x: rootView.bounds.width - switches.frame.width - 7, y: y))
+        let left = filesSwitch.frame.maxX + 3, right = switches.frame.width + 7
+        let filesLeftmost = filesInPlace && files.view.frame.width > 0, sessionsRightmost = zoomed != .files && sessionsInPlace && sessions.view.frame.width > 0
+        // A panel's own buttons keep a little more away than the strip's text.
+        files.setTitleInsets(left: filesLeftmost ? left : 0, right: zoomed == .files ? right + 5 : 0)
+        dockRow.trailingInset = right
+        sessions.header.trailingInset = sessionsRightmost ? right + 5 : 0
+        switches.showsDivider = sessionsRightmost
+        center.setTitleInsets(left: filesLeftmost ? 0 : left, right: sessionsRightmost ? 0 : right)
         alignTrafficLights()
     }
 
@@ -813,7 +840,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Pane zoom
 
-    /// ⇧⌘↩ (menu, status bar, or libghostty's toggle_split_zoom): maximise the pane that has
+    /// ⇧⌘↩ (menu, the button in the corner, or libghostty's toggle_split_zoom): maximise the pane that has
     /// the focus, or restore.
     @objc func toggleZoom(_ sender: Any?) {
         if zoomed == .terminal, let looked = peek {
@@ -926,6 +953,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// Whether the event did nothing but put the panel away.
     func endsPeek(_ e: NSEvent) -> Bool {
         if e.type == .leftMouseDown {
+            // The panels' buttons do their own part.
+            if filesSwitch.contains(e.locationInWindow) || switches.contains(e.locationInWindow) { return false }
             let p = split.convert(e.locationInWindow, from: nil)
             if split.bounds.contains(p), !peekPanel.frame.contains(rootView.convert(e.locationInWindow, from: nil)) { closePeek(handingBack: false) }
             return false        // and the click goes where it was meant
@@ -999,37 +1028,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var filesInPlace: Bool { !files.view.isHidden && files.view.superview === split }
     private var sessionsInPlace: Bool { !sessions.view.isHidden && sessions.view.superview === inner }
 
-    private var statusPlace: [NSLayoutConstraint] = []
-
-    /// The status bar is the window's bottom line; in focus mode it is part of the tab strip,
-    /// and the terminal reaches the window's bottom (§13 聚焦模式不留状态栏).
-    private func setStatusInStrip(_ on: Bool) {
-        let status = center.status
-        guard statusPlace.isEmpty || status.isCompact != on else { return }
-        NSLayoutConstraint.deactivate(statusPlace)
-        if on {
-            status.removeFromSuperview()
-            center.setStatusInStrip(true)
-            statusPlace = [split.bottomAnchor.constraint(equalTo: rootView.bottomAnchor)]
-        } else {
-            if status.isCompact { center.setStatusInStrip(false) }
-            status.translatesAutoresizingMaskIntoConstraints = false
-            rootView.addSubview(status)
-            statusPlace = [
-                split.bottomAnchor.constraint(equalTo: status.topAnchor),
-                status.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-                status.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-                status.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
-            ]
-        }
-        NSLayoutConstraint.activate(statusPlace)
-        rootView.layoutSubtreeIfNeeded()
-    }
-
     func setZoom(_ z: ZoomPane?) {
         closePeek(handingBack: false, sliding: false)
         zoomed = z
-        setStatusInStrip(z == .terminal)
+        dockRow.isHidden = z != .dock
+        center.statusHeader = z == .files ? files.header : z == .dock ? dockRow : nil
         switch z {
         case nil:
             right.isHidden = false
@@ -1056,8 +1059,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if z == .files { files.focus() }
     }
 
+    #if DEBUG
+    /// Files, dock, sessions, maximise.
+    var switchesForTests: [NSButton] { filesSwitch.buttonsForTests + switches.buttonsForTests }
+    var switchesLitForTests: [Bool] { filesSwitch.litForTests + switches.litForTests }
+    #endif
+
     private func updateLayoutIndicators() {
-        center.updateLayoutButtons(files: !files.view.isHidden, sessions: !sessions.view.isHidden, zoomed: zoomed != nil)
+        filesSwitch.set([!files.view.isHidden])
+        switches.set([!center.dock.view.isHiddenOrHasHiddenAncestor, !sessions.view.isHidden, false])
+        if zoomed != nil { switches.change(2, symbol: "arrow.down.right.and.arrow.up.left", tip: L("还原面板布局（⇧⌘↩）")) }
+        else { switches.change(2, symbol: "arrow.up.left.and.arrow.down.right", tip: L("最大化当前面板（⇧⌘↩）")) }
     }
 
     // MARK: Menu actions (responder chain)
@@ -1242,7 +1254,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Picking without the mouse (§13 快速选取)
 
-    /// In the status bar, for a moment.
+    /// In the tab strip, for a moment.
     func say(_ text: String?, for seconds: TimeInterval?) { center.say(text, for: seconds) }
 
     /// The keyboard is in no terminal: the tab in front. (A terminal answers these itself.)

@@ -422,11 +422,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestFilesUX() } }
             }
         }
-        if UserDefaults.standard.string(forKey: "selfTest") == "gutterToggle" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestGutterToggle() } }
-            }
-        }
         if UserDefaults.standard.string(forKey: "selfTest") == "gutterShowcase" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestGutterShowcase() } }

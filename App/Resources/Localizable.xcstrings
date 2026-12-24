@@ -33,22 +33,6 @@
         }
       }
     },
-    "  ·  上一条命令：%@，%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "  ·  last command: %@, %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "  ·  上一条命令：%1$@，%2$@"
-          }
-        }
-      }
-    },
     "  提示：tmux < 3.7 不支持应用内同步输出，Claude Code 等高频重绘可能撕裂（§8.1）" : {
       "localizations" : {
         "en" : {
@@ -6667,22 +6651,6 @@
         }
       }
     },
-    "成功" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "succeeded"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "成功"
-          }
-        }
-      }
-    },
     "所有写入与命令都需要确认" : {
       "localizations" : {
         "en" : {
@@ -8603,22 +8571,6 @@
         }
       }
     },
-    "显示/隐藏时间戳与行号（⌃⌘L）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show/Hide Timestamps and Line Numbers (⌃⌘L)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示/隐藏时间戳与行号（⌃⌘L）"
-          }
-        }
-      }
-    },
     "显示上一个标签页" : {
       "localizations" : {
         "en" : {
@@ -8699,18 +8651,18 @@
         }
       }
     },
-    "显示服务器负载（CPU、内存、网速、磁盘）" : {
+    "显示服务器负载（CPU、内存）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show server load (CPU, memory, network, disk)"
+            "value" : "Show server load (CPU, memory)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示服务器负载（CPU、内存、网速、磁盘）"
+            "value" : "显示服务器负载（CPU、内存）"
           }
         }
       }
@@ -9511,22 +9463,6 @@
         }
       }
     },
-    "本机  ·  %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This Mac  ·  %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本机  ·  %@"
-          }
-        }
-      }
-    },
     "本机 SOCKS 代理（-D）" : {
       "localizations" : {
         "en" : {
@@ -9779,6 +9715,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "标签在后台、窗口不在最前或 carTerm 不在前台时，命令结束后发一条系统通知；点通知回到那个标签。"
+          }
+        }
+      }
+    },
+    "标签栏：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab bar:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签栏："
           }
         }
       }
@@ -10783,22 +10735,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "点按折叠或展开"
-          }
-        }
-      }
-    },
-    "状态栏：" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Status bar:"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "状态栏："
           }
         }
       }
@@ -12027,22 +11963,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "经终端下载文件…"
-          }
-        }
-      }
-    },
-    "结束" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ended"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "结束"
           }
         }
       }
