@@ -12,7 +12,7 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Servers you can't reach directly can be reached through jump hosts or an HTTP / SOCKS proxy, or a proxy command such as Cloudflare Access; proxies and jump hosts work together, and a jump host can be a connection saved in carTerm.
 - Docker containers on this Mac (OrbStack, Docker Desktop, colima) are in the list too: double-click to get in; stopped containers are started for you.
 - Tabs can also be local terminals, and the Files panel then browses this Mac.
-- Tag hosts with a color, for example production in red: tabs and the status bar take the color, so it is harder to mistake one machine for another.
+- Tag hosts with a color, for example production in red: tabs and the status bar take the color, so it is harder to mistake one machine for another. Every host also has its own mark, a shape and a color, the same on its tabs and in the list of sessions.
 - The tab bar's "+" opens a new tab at the end; right-click it to choose this Mac, a host or a container.
 
 ![Right-click "+" to choose where the new tab opens](images/en/new-tab-menu.png)
@@ -24,11 +24,11 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Triggers: when output matches a regular expression of yours, carTerm highlights it, posts a notification, marks the tab or rings the bell (**Settings → Profiles → Triggers…**).
 - Git: in a repository the file tree marks modified, added and untracked files, and the Files panel has a Git view with the branch, the changes and a history with coloured branch lines; a click shows a diff or a commit in a tab. Stage, commit, switch or create a branch, pull and push from there.
 - Profiles: a theme, font and size of their own, and their own triggers, for the hosts you assign — production in a light theme, say (**Settings → Profiles**).
-- Each line shows its time and line number on the left; toggle them with ⌃⌘L. Where the shell integration is on, the number of a failed command is red and a thin line sets commands apart.
+- Each line shows its time and line number on the left; toggle them with ⌃⌘L. Where the shell integration is on, commands and their output stand apart: a faint band on the command’s line (red if it failed) with the time it took and its exit code at the right, and a bracket down to the last line it printed. The line you are typing on is magenta.
 - Tabs of this Mac are named after the program that runs in them, or the folder.
 - ⌘-click a file path in the output to open it: `src/main.c:42` in a compiler error, `grep -n` output or a Python traceback opens in the editor at that line; a folder opens in the Files panel, a URL in the browser.
 - The same without the mouse: ⌘J puts a letter on every path, URL, commit ID and address on the screen; the letter copies it, ⇧ and the letter opens it; ↑ selects whole lines instead. ⇧⌘C copies the whole output of the last command, also on hosts where nothing is installed.
-- Commands in the left column: the number of a failed one is red; click a command's number to select everything it printed. Scrolled up in a long output, the top line keeps showing which command it belongs to; click it to go there. ⌥⇧⌘↑ goes to the previous failed command. On servers this needs the integration below.
+- Click a command's number to select everything it printed. Scrolled up in a long output, the top line keeps showing which command it belongs to; click it to go there. ⌥⇧⌘↑ goes to the previous failed command. On servers this needs the integration below.
 - ⌘-click a `http://localhost:…` address a server printed: carTerm forwards the port and opens the page in your browser.
 - Quick Terminal (**Window → Quick Terminal**) slides down from the top of the screen; give it a shortcut in **Settings → Shortcuts** and it opens from any app.
 - Closed a tab by mistake? ⇧⌘T within 10 seconds brings it back with its programs still running; later, it opens again in the same place.
@@ -115,4 +115,4 @@ The bottom panel also holds transfers and a local shell.
 
 ## Server integration (optional)
 
-By default carTerm writes nothing to your servers. For instant directory following, jumping between commands, commands in the left column, and the last command's exit code and duration, turn it on in **Sessions → Server Integration…**: carTerm adds a small piece of shell configuration on the server, backs up what it changes, and can remove it all with one click.
+By default carTerm writes nothing to your servers. For instant directory following, jumping between commands, commands set apart from their output, and the last command's exit code and duration, turn it on in **Sessions → Server Integration…**: carTerm adds a small piece of shell configuration on the server, backs up what it changes, and can remove it all with one click.
