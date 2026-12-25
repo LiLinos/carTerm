@@ -61,12 +61,16 @@ public enum AgentFiles {
     /// without bash) so ~/.profile and /etc/profile set PATH as in the user's terminal; the
     /// outer `/bin/sh -c` makes any login shell (fish, csh) run it with sh's syntax.
     public static func remoteCommand(_ command: String, cwd: String?) -> String {
-        var inner = command
-        if let cwd, !cwd.isEmpty {
-            let dir = cwd == "~" ? "~" : cwd.hasPrefix("~/") ? "~/" + SSHCommandLine.shellQuote(String(cwd.dropFirst(2))) : SSHCommandLine.shellQuote(cwd)
-            inner = "cd -- \(dir) && \(command)"
-        }
-        return "exec /bin/sh -c " + SSHCommandLine.portableQuote(loginScript) + " sh " + SSHCommandLine.portableQuote(inner)
+        "exec /bin/sh -c " + SSHCommandLine.portableQuote(loginScript) + " sh " + SSHCommandLine.portableQuote(inDirectory(command, cwd: cwd))
+    }
+
+    /// `command` in `cwd`, and not at all where that cannot be entered. Not `cd … && command`:
+    /// then only its first part depends on the cd, and with `&` at the end of its first line
+    /// the cd itself goes to the background and the rest runs in the home directory (§14.9).
+    static func inDirectory(_ command: String, cwd: String?) -> String {
+        guard let cwd, !cwd.isEmpty else { return command }
+        let dir = cwd == "~" ? "~" : cwd.hasPrefix("~/") ? "~/" + SSHCommandLine.shellQuote(String(cwd.dropFirst(2))) : SSHCommandLine.shellQuote(cwd)
+        return "cd -- \(dir) || exit; \(command)"
     }
 
     /// Runs `$1` in a login bash (or sh), in a process group of its own where `setsid` exists,

@@ -44,6 +44,11 @@ import Testing
         #expect(SSHCommandLine.terminalArguments(t, controlPath: "/cp/%C", options: .init()).contains("HostName=100.1.2.3"))
         HostRoutes.set(nil, for: t)
         #expect(t.destination == ["--", "route-test-host"])
+        // A connection made in carTerm brings its own address: ssh takes the first it is given.
+        let saved = try SSHTarget("route-test-saved", options: ["-o", "HostName=nas.lan", "-o", "User=me"])
+        HostRoutes.set(AddressChooser.route(1, of: list, host: host), for: saved)
+        #expect(saved.destination == ["-o", "HostName=100.1.2.3", "-o", "HostKeyAlias=nas.lan", "-o", "HostName=nas.lan", "-o", "User=me", "--", "route-test-saved"])
+        HostRoutes.set(nil, for: saved)
     }
 
     @Test func theFirstThatAnswersInOrderIsChosen() async {
@@ -150,8 +155,20 @@ import Testing
         #expect(out.contains("/opt/carterm-marker"))
         #expect(out.contains("/my dir\n") && out.contains("it's\n") && out.contains("bash"))
         // An absolute directory, quoted.
-        #expect(AgentFiles.remoteCommand("ls", cwd: "/srv/it's").hasSuffix(" sh " + SSHCommandLine.portableQuote("cd -- " + SSHCommandLine.shellQuote("/srv/it's") + " && ls")))
+        #expect(AgentFiles.remoteCommand("ls", cwd: "/srv/it's").hasSuffix(" sh " + SSHCommandLine.portableQuote("cd -- " + SSHCommandLine.shellQuote("/srv/it's") + " || exit; ls")))
         #expect(AgentFiles.remoteCommand("ls", cwd: nil).hasSuffix(" sh 'ls'"))
+    }
+
+    /// Nothing runs in the home directory in place of the one asked for (§14.9).
+    @Test func aMissingDirectoryStopsTheWholeCommand() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-cwd-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("work"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        for bad in ["echo ran; echo ran", "echo ran\necho ran", "echo ran || echo ran", "sleep 0 &\necho ran"] {
+            #expect(!(try run(AgentFiles.remoteCommand(bad, cwd: "~/gone"), home: home)).contains("ran"), "\(bad)")
+        }
+        // With the first line in the background, the rest runs there too.
+        #expect(try run(AgentFiles.remoteCommand("sleep 0 &\npwd", cwd: "~/work"), home: home).hasSuffix("/work\n"))
     }
 
     @Test func closingItsInputStopsTheCommand() async throws {

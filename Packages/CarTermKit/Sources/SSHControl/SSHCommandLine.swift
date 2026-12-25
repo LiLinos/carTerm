@@ -40,9 +40,10 @@ public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
 
     public var description: String { value }
 
-    /// `options -- value`: the part of every ssh command line that names the host. With the
-    /// route this connection took to one of the host's addresses (§5.12).
-    public var destination: [String] { options + HostRoutes.options(for: self) + ["--", value] }
+    /// `options -- value`: the part of every ssh command line that names the host. The route
+    /// this connection took to one of the host's addresses (§5.12) comes first: ssh takes the
+    /// first `HostName` it is given, and one made in carTerm brings its own.
+    public var destination: [String] { HostRoutes.options(for: self) + options + ["--", value] }
 }
 
 /// Command lines from technical-design.md §5.1.
