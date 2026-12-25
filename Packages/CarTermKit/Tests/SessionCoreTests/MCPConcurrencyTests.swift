@@ -125,6 +125,38 @@ import Testing
         #expect(!r.ok && r.text.contains("quit or restarted"))
     }
 
+    /// A job goes on without carTerm: the call waits for it to be back and asks again (§14.9).
+    @Test func aJobsCallOutlivesARestart() async throws {
+        let path = NSTemporaryDirectory() + "ctj-\(UUID().uuidString.prefix(6)).sock"
+        let env = [AgentWire.socketVariable: path, AgentWire.tokenVariable: "t"]
+        final class Asked: @unchecked Sendable { private let l = NSLock(); private var a: [String] = []; func add(_ s: String) { l.withLock { a.append(s) } }; var all: [String] { l.withLock { a } } }
+        let asked = Asked()
+        // The first carTerm ends under the call.
+        let s = socket(AF_UNIX, SOCK_STREAM, 0)
+        var a = try AgentSocket.address(path)
+        _ = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        listen(s, 1)
+        Thread {
+            let c = accept(s, nil, nil)
+            _ = try? AgentSocket.readLine(c, limit: 1 << 20)
+            Thread.sleep(forTimeInterval: 1.2)
+            close(c); close(s)
+        }.start()
+        async let answer = withCheckedContinuation { c in
+            Thread { c.resume(returning: MCPStdio.forward("run_command", ["job": "train", "command": "x", "timeout_seconds": 600], environment: env)) }.start()
+        }
+        try await Task.sleep(for: .seconds(2.5))
+        let next = AgentSocketServer(path: path, token: "t") { _, args in
+            asked.add("\(args["job"]?.string ?? "-") \(args["timeout_seconds"]?.int ?? -1)")
+            return .init(ok: true, text: "exit code: 0")
+        }
+        try next.start()
+        defer { next.stop() }
+        #expect(await answer.text == "exit code: 0")
+        let left = try #require(asked.all.first?.split(separator: " ").last.flatMap { Int($0) })
+        #expect(asked.all.count == 1 && asked.all[0].hasPrefix("train ") && (590...599).contains(left), "\(asked.all)")
+    }
+
     @Test func aTimedProcessStopsWhenItsTaskIsCancelled() async {
         let t = Task { await TimedProcess.run("/bin/sleep", ["30"], timeout: 60) }
         try? await Task.sleep(for: .milliseconds(300))

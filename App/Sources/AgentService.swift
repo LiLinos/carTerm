@@ -27,17 +27,26 @@ final class AgentService {
         var tabNames: [UUID: [String]] = [:]
         /// What was in front in a tab when it last read it.
         var tabReads: [UUID: Situation] = [:]
+        /// Hosts it ran commands on: when it began, and the line about the machine (§14.9).
+        var met: [String: Facts] = [:]
         var used = Date()
     }
     /// `writes`: how often a file was written through here; its size and time (in seconds) miss
     /// a quick change to the same length.
     private struct Seen: Equatable { var mtime: UInt32?; var size: UInt64?; var writes: Int }
+    private final class Facts { let asked = Date(); var line: String?; var done = false, told = false }
     private var programs: [String: Program] = [:]
     private var writes: [String: Int] = [:]
     /// Files being read, changed and written back: one at a time each.
     private var writing = Set<String>()
     /// Hosts approved for this run ("本次运行期间对此主机都允许").
     private var approvedHosts = Set<String>()
+    /// Commands approved with their job's name: waiting on asks nothing again (§14.9).
+    private var approvedJobs = Set<String>()
+    /// Jobs being waited for, or left to go on, by host and name.
+    private var jobs: [String: Job] = [:]
+    private final class Job { let entry: UUID; var waiters = 0; init(_ entry: UUID) { self.entry = entry } }
+    private var watching = false
     /// `waiting`: the screen, when nothing had been printed for a while (a question, a prompt).
     private struct Situation { var program: String?; var fullScreen: Bool; var pane: Int?; var waiting: String? }
 
@@ -84,6 +93,35 @@ final class AgentService {
             #endif
         } catch {
             appLog.error("agent socket: \(String(describing: error), privacy: .public)")
+        }
+        if !watching {
+            watching = true
+            for n in [SettingsStore.hostSettingsDidChange, SettingsStore.savedHostsDidChange] {
+                NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { AgentService.shared.shareConnections() }
+                }
+            }
+        }
+        shareConnections()      // without hosts approved only for the last run
+    }
+
+    /// Writes the ssh config file that lends carTerm's connections to the programs' own ssh,
+    /// scp and rsync (§14.9), when it would say something new. Not to hosts where commands need
+    /// the user's word first. It stays when carTerm quits: then ssh logs in by itself.
+    func shareConnections() {
+        let path = AgentWire.sshConfigPath, ctx = AppContext.shared
+        guard ctx.settings.preferences.agentEnabled else { unlink(path); return }
+        var user = "~/.ssh/config"
+        #if DEBUG
+        if let f = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") { user = f }
+        #endif
+        let hosts = ctx.hostAliases().compactMap { ctx.target(for: $0) }.map { SharedSSHConfig.Host($0, shared: !asksFirst($0)) }
+        let text = Data(SharedSSHConfig.text(hosts, controlPath: ctx.controlPath, userConfig: user).utf8)
+        guard FileManager.default.contents(atPath: path) != text else { return }
+        let new = path + ".new"
+        guard FileManager.default.createFile(atPath: new, contents: text, attributes: [.posixPermissions: 0o600]), rename(new, path) == 0 else {
+            appLog.error("cannot write \(path, privacy: .public)")
+            return
         }
     }
 
@@ -247,7 +285,10 @@ final class AgentService {
         switch await ask(L("本地程序请求在 \(t.value) 上\(action)"), info: isProduction(t) ? L("这台主机标记为红色（生产机）。") : "",
                          detail: detail, always: L("本次运行期间对此主机都允许")) {
         case .yes: return true
-        case .always: approvedHosts.insert(t.value); return true
+        case .always:
+            approvedHosts.insert(t.value)
+            shareConnections()
+            return true
         case .no: return false
         }
     }
@@ -306,18 +347,50 @@ final class AgentService {
             if isProduction(t) { line += "\tproduction (writes need the user's approval)" }
             lines.append(line)
         }
-        return lines.isEmpty ? "No hosts in ~/.ssh/config." : lines.joined(separator: "\n")
+        guard !lines.isEmpty else { return "No hosts in ~/.ssh/config." }
+        shareConnections()
+        return lines.joined(separator: "\n") + "\n\nYour own ssh, scp and rsync go over these connections with -F \(AgentWire.sshConfigPath) "
+            + "(e.g. ssh -F \(AgentWire.sshConfigPath) HOST; not to hosts that need the user's approval). To one that is not connected ssh logs in by itself; if it cannot, run_command has carTerm connect it."
+    }
+
+    // MARK: The machine, once (§14.9)
+
+    /// Asks what machine `t` is, the first time in half a day that `p` runs something there.
+    private func meet(_ t: SSHTarget, _ p: Program) -> Facts? {
+        if let f = p.met[t.value], Date().timeIntervalSince(f.asked) < 43_200 { return f.told ? nil : f }
+        let f = Facts()
+        p.met[t.value] = f
+        let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: AgentFiles.remoteCommand(HostFacts.script, cwd: nil))
+        Task {
+            let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 15, holdInput: true)
+            f.line = HostFacts.line(host: t.value, r.stdout)
+            f.done = true
+        }
+        return f
+    }
+
+    /// The line to add to an answer; one that takes long goes with a later one.
+    private func told(_ f: Facts?) async -> String {
+        guard let f else { return "" }
+        for _ in 0..<40 where !f.done { try? await Task.sleep(for: .milliseconds(50)) }
+        guard f.done, !f.told else { return "" }
+        f.told = true
+        return f.line.map { "\n" + $0 } ?? ""
     }
 
     private func runCommand(_ a: JSONValue) async throws -> AgentWire.Reply {
         let t = try target(a)
-        let command = try string(a, "command")
         let cwd = a["cwd"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         let timeout = TimeInterval(min(AgentWire.longestWait, max(1, a["timeout_seconds"]?.int ?? 120)))
+        if let job = a["job"]?.string, !job.isEmpty {
+            return try await runJob(job, command: a["command"]?.string.flatMap { $0.isEmpty ? nil : $0 }, cwd: cwd, timeout: timeout, on: t, a)
+        }
+        let command = try string(a, "command")
         guard await approve(t, action: L("执行命令"), detail: (cwd.map { "cd \($0)\n" } ?? "") + command) else {
             return .error("The user declined to run this command on \(t.value).")
         }
         try await ensureConnected(t)
+        let facts = meet(t, program(a))
         // A login bash, as in the user's terminal, whatever their login shell (§14.5a).
         let remote = AgentFiles.remoteCommand(command, cwd: cwd)
         let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: remote)
@@ -344,7 +417,111 @@ final class AgentService {
         }
         BackgroundCommands.shared.finish(id, status: r.timedOut ? -1 : r.status, timedOut: r.timedOut, cancelled: stopped,
                                          detail: AgentFiles.capped(r.stdout + (r.stderr.isEmpty ? "" : "\n" + r.stderr), limit: 16_384))
-        return .init(ok: !r.timedOut && !stopped, text: text)
+        return .init(ok: !r.timedOut && !stopped, text: text + (await told(facts)))
+    }
+
+    // MARK: Jobs (§14.9)
+
+    /// Seconds before each try to connect again.
+    private static let retries: [Double] = [5, 15, 60, 120, 300]
+
+    /// A command that outlives the connection and carTerm: the script that waits for it starts
+    /// it only when there is none of that name, so after a drop the same script waits on.
+    private func runJob(_ name: String, command: String?, cwd: String?, timeout: TimeInterval, on t: SSHTarget, _ a: JSONValue) async throws -> AgentWire.Reply {
+        guard AgentJobs.isName(name) else { throw ToolError("A job's name is made of letters, digits, . _ - (at most 64, and not . or - first).") }
+        let key = t.value + "\u{0}" + name
+        if let command {
+            let what = [key, cwd ?? "", command].joined(separator: "\u{0}")
+            if !approvedJobs.contains(what) {
+                guard await approve(t, action: L("启动任务“\(name)”（断开连接后继续运行）"), detail: (cwd.map { "cd \($0)\n" } ?? "") + command) else {
+                    return .error("The user declined to run this command on \(t.value).")
+                }
+                approvedJobs.insert(what)
+            }
+        }
+        try await ensureConnected(t)
+        let facts = meet(t, program(a)), list = BackgroundCommands.shared, asked = Date(), end = asked.addingTimeInterval(timeout)
+        // The row it had, while it is waited for elsewhere or was left to go on.
+        let known = jobs[key].flatMap { $0.waiters > 0 || list.reattach($0.entry) ? $0 : nil }
+        let job = known ?? Job(list.begin(host: t.value, kind: .command, text: command ?? name, cwd: cwd, by: source(a)) { [weak self] in self?.stopJob(name, on: t) })
+        jobs[key] = job
+        job.waiters += 1
+        func leave(_ output: String = "") {
+            job.waiters -= 1
+            guard job.waiters == 0 else { return }
+            list.detach(job.entry, detail: L("程序不再等它。任务“\(name)”当时仍在 \(t.value) 上运行，可以在这里停止。") + (output.isEmpty ? "" : "\n\n" + output))
+        }
+        var left = Self.retries, lost = false
+        while true {
+            let began = Date(), wait = max(0, Int(end.timeIntervalSinceNow.rounded()))
+            let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: AgentFiles.remoteCommand(
+                AgentJobs.script(name, command: command, cwd: cwd, wait: wait), cwd: nil))
+            let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: TimeInterval(wait + 60), holdInput: true)
+            if var report = AgentJobs.parse(r.stdout) {
+                report.new = report.new || lost && command != nil
+                // Nothing was started, or it had ended before: that is no work of this call's.
+                let idle = switch report.state { case .running: false; case .other, .none: true; default: known == nil && !report.new && Date().timeIntervalSince(asked) < 1.5 }
+                if report.state == .running || idle && known != nil { leave(report.output) } else {
+                    job.waiters -= 1
+                    if idle, job.waiters == 0 { jobs[key] = nil; list.drop(job.entry) } else { settle(key, job, report) }
+                }
+                if Task.isCancelled { return .error("cancelled") }
+                let ok = switch report.state { case .ended, .running: true; default: false }
+                return .init(ok: ok, text: AgentJobs.text(report, name: name, host: t.value) + (await told(facts)))
+            }
+            if !Task.isCancelled, !r.timedOut, r.status != 255 {
+                job.waiters -= 1
+                if job.waiters == 0 {
+                    jobs[key] = nil
+                    list.finish(job.entry, status: r.status, detail: r.stdout + r.stderr)
+                }
+                throw ToolError("Job \(name) cannot be started or found on \(t.value) (exit code \(r.status)):\n" + AgentFiles.capped(r.stderr + r.stdout, limit: 4096))
+            }
+            // The connection went, the job did not: wait on over a new one.
+            lost = true
+            if Date().timeIntervalSince(began) > 60 { left = Self.retries }
+            var back = false, why = "the connection keeps dropping"
+            while !back, !Task.isCancelled, !left.isEmpty {
+                try? await Task.sleep(for: .seconds(left.removeFirst()))
+                do { try await ensureConnected(t); back = true } catch let e as ToolError { why = e.message } catch {}
+            }
+            guard !Task.isCancelled else { leave(); return .error("cancelled") }
+            guard back else {
+                leave()
+                return .error("The connection to \(t.value) was lost: \(why)\nJob \(name) goes on there without it. The same call again waits on, or returns its result.")
+            }
+        }
+    }
+
+    /// The row says how the job ended.
+    private func settle(_ key: String, _ job: Job, _ r: AgentJobs.Report) {
+        if jobs[key] === job, job.waiters == 0 { jobs[key] = nil }
+        let status: Int32 = switch r.state { case .ended(let s): s; case .stopped: 143; case .none, .running: 0; case .gone, .other: -1 }
+        BackgroundCommands.shared.finish(job.entry, status: status, cancelled: r.state == .stopped,
+                                         detail: r.output.isEmpty ? AgentJobs.text(r, name: key.components(separatedBy: "\u{0}").last ?? "", host: "") : AgentFiles.capped(r.output, limit: 16_384))
+    }
+
+    /// The list's stop button: ends the job itself, on the host.
+    private func stopJob(_ name: String, on t: SSHTarget) {
+        let key = t.value + "\u{0}" + name
+        guard let job = jobs[key] else { return }
+        func run(_ script: String) async -> TimedProcess.Result {
+            let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: AgentFiles.remoteCommand(script, cwd: nil))
+            return await TimedProcess.run(inv.executable, inv.arguments, timeout: 20, holdInput: true)
+        }
+        Task {
+            do {
+                try await ensureConnected(t)
+                let r = await run(AgentJobs.stopScript(name))
+                guard r.status == 0 else { throw ToolError(r.stderr.isEmpty ? "ssh: \(r.status)" : r.stderr) }
+            } catch {
+                BackgroundCommands.shared.couldNotStop(job.entry, L("没能停止：\((error as? ToolError)?.message ?? "\(error)")"))
+                return
+            }
+            // Who waits for it learns it from the host; else how it ended is asked here.
+            guard job.waiters == 0, let r = AgentJobs.parse(await run(AgentJobs.script(name, command: nil, cwd: nil, wait: 5)).stdout), job.waiters == 0 else { return }
+            settle(key, job, r)
+        }
     }
 
     private func key(_ t: SSHTarget, _ path: String) -> String { t.value + "\u{0}" + path }
@@ -481,8 +658,14 @@ final class AgentService {
         let readOnly = a["read_only"]?.bool ?? true
         let raw = try string(a, "path")
         let title = (readOnly ? "" : "✎ ") + (raw as NSString).lastPathComponent
+        let look = readOnly && FileKind.isForLooking(raw)       // §14.9
         if host == "local" {
             let path = AgentFiles.absolute(raw, home: NSHomeDirectory())
+            if look {
+                guard FileManager.default.fileExists(atPath: path) else { throw ToolError("No such file: \(path)") }
+                AgentPreview.shared.show(URL(fileURLWithPath: path), key: "\u{0}" + path)
+                return .init(ok: true, text: "Showing \(path) in Quick Look.")
+            }
             let cmd = readOnly ? RemoteEditor.localPagerCommand(for: path) : RemoteEditor.localCommand(for: path)
             w.openTab(nil, command: cmd, title: title, editing: path, readOnly: readOnly)
             return .init(ok: true, text: "Opened \(path) in a local tab.")
@@ -490,6 +673,20 @@ final class AgentService {
         let t = try target(a)
         let (c, home) = try await sftp(t)
         let path = try await resolve(c, raw, home: home)
+        if look {
+            guard let attrs = try? await c.stat(path) else { throw ToolError("No such file: \(path)") }
+            let most = AppContext.shared.settings.preferences.previewMaxMB
+            guard (attrs.size ?? 0) <= UInt64(max(1, most)) << 20 else {
+                throw ToolError("Not shown: \(path) has \((attrs.size ?? 0) >> 20) MB, and the user's limit for previews of remote files is \(most) MB (carTerm's settings, Files).")
+            }
+            let dir = RemoteFilesViewController.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let job = AppContext.shared.registry.sftp(for: t).queue.download(path, toDirectory: dir, as: (path as NSString).lastPathComponent)
+            await job.wait()
+            guard job.state == .done, let url = job.resultURL else { throw ToolError("Could not fetch \(path): \(job.state)") }
+            AgentPreview.shared.show(url, key: key(t, path))
+            return .init(ok: true, text: "Showing \(path) from \(t.value) in Quick Look.")
+        }
         let cmd = RemoteEditor.command(for: path, conveniences: AppContext.shared.settings.preferences.editorConveniences, readOnly: readOnly)
         w.openTab(t, command: cmd, title: title, editing: path, readOnly: readOnly)
         return .init(ok: true, text: "Opened \(path) on \(t.value) in a new tab\(readOnly ? " (read-only)" : "").")
@@ -737,7 +934,7 @@ final class AgentService {
             let wi = (d.windowControllers.firstIndex { $0 === f } ?? 0) + 1
             lines.append("The user is looking at \(describe(s)) in window \(wi)\(NSApp.isActive ? "" : " (carTerm is not the frontmost app right now)").")
         }
-        lines.append("carTerm's tools work from here. Shell commands you run yourself execute on this Mac; for remote hosts use run_command.")
+        lines.append("carTerm's tools work from here. Shell commands you run yourself execute on this Mac; for remote hosts use run_command, or your own ssh, scp and rsync over the same connections with -F \(AgentWire.sshConfigPath).")
         return lines.joined(separator: "\n")
     }
 

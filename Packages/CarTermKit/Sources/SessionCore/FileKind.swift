@@ -30,6 +30,14 @@ public enum FileKind: Equatable, Sendable {
     static let videos: Set<String> = ["mp4", "m4v", "mkv", "mov", "avi", "webm", "flv", "wmv", "mpg", "mpeg", "ts"]
     static let audios: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "wma", "aiff"]
 
+    /// What there is to look at rather than to read, and Quick Look shows (§14.9): pictures,
+    /// PDF, recordings, Office documents.
+    public static func isForLooking(_ name: String) -> Bool {
+        ["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp", "svg", "ico", "heic", "heif", "avif", "psd", "pdf",
+         "mp4", "m4v", "mov", "mp3", "m4a", "aac", "flac", "wav", "aiff", "doc", "docx", "xls", "xlsx", "ppt", "pptx"]
+            .contains((name as NSString).pathExtension.lowercased())
+    }
+
     /// `permissions` is the full st_mode (or nil when the server did not say).
     public static func classify(name: String, isDirectory: Bool, isSymlink: Bool, linkResolved: Bool,
                                 permissions: UInt32?) -> FileKind {

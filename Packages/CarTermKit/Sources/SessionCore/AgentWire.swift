@@ -79,6 +79,16 @@ public enum AgentWire {
     /// Which `--mcp` process asks, a random word of its own: what one program has read says
     /// nothing about another (§14.5b).
     public static let programArgument = "_program"
+    /// The ssh config file that lends carTerm's connections to the programs' own ssh (§14.9).
+    /// A Debug build has its own: it runs next to the installed app.
+    public static let sshConfigPath: String = {
+        #if DEBUG
+        let name = "ssh_config-dev"
+        #else
+        let name = "ssh_config"
+        #endif
+        return (NSHomeDirectory() as NSString).appendingPathComponent(".carterm/" + name)
+    }()
     /// The longest a call may ask to wait, in seconds.
     public static let longestWait = 86_400
 

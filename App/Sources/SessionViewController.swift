@@ -569,6 +569,7 @@ final class SessionViewController: NSViewController {
             // The session list shows whether a container runs (§5.11).
             if target.isContainer, s == .ready || s == .disconnected { AppContext.shared.refreshContainers() }
             self?.connectionState = s
+            if s == .ready { AgentService.shared.shareConnections() }       // the address it took
             if s == .ready, let me = self, me.surface != nil, me.ended == nil { me.nowConnected() }
             self?.onChange?()
         }

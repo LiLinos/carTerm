@@ -111,6 +111,7 @@ final class AppContext {
         registry.separateTransferConnection = p.separateTransferConnection
         registry.useRsync = p.useRsync
         if p.agentEnabled { AgentService.shared.start() } else { AgentService.shared.stop() }
+        AgentService.shared.shareConnections()
         TerminalEngine.shared.apply(config: terminalConfig(p))
         Palette.update(theme: currentTheme(p))
         applyHighlighting(p)

@@ -71,6 +71,8 @@ claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTe
 
 **Settings → Local Programs → Connect Agents…** does the same with one click, and has the configuration for Codex and Gemini CLI (Gemini CLI is untested). It works for tools started in a carTerm local tab.
 
+Their own `ssh`, `scp` and `rsync` can use carTerm's connections too, with `-F ~/.carterm/ssh_config`; the MCP server tells them so. Hosts you tagged red are left out.
+
 ## Build from source
 
 Requires Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).

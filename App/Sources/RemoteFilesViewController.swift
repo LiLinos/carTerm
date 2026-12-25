@@ -1648,7 +1648,7 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     /// `~/Library/Caches/<bundle id>/Opened`, emptied of copies older than a day.
-    private static func openedCache() -> URL {
+    static func openedCache() -> URL {
         let fm = FileManager.default
         let base = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "dev.carterm.CarTerm", isDirectory: true)
@@ -2051,7 +2051,7 @@ final class RemoteFilesViewController: NSViewController {
     /// While the preview is open it follows the selection (debounced: arrowing through a
     /// remote folder would otherwise download every file passed).
     func outlineViewSelectionDidChange(_ notification: Notification) {
-        guard previewVisible else { return }
+        guard previewVisible, !AgentPreview.shared.isShowing else { return }
         previewWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
@@ -2068,14 +2068,14 @@ final class RemoteFilesViewController: NSViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
-    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { !AgentPreview.shared.isShowing }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
         panel.dataSource = self
     }
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = nil
+        if panel.dataSource === self { panel.dataSource = nil }
     }
 
     // MARK: Search in a folder (§6.4)

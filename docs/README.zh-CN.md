@@ -70,6 +70,8 @@ claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTe
 
 也可以在 **设置 → 本地程序 → 接入 agent…** 里一键添加；那里还有 Codex 和 Gemini CLI 的配置（Gemini CLI 未实测）。在 carTerm 本机标签里启动的工具才能使用。
 
+这些工具自己运行的 `ssh`、`scp`、`rsync` 也能走 carTerm 已有的连接：加上 `-F ~/.carterm/ssh_config`，它们从 MCP 的说明里知道这一点。标成红色的主机除外。
+
 ## 从源码构建
 
 需要 Xcode 26 或更高版本和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）。

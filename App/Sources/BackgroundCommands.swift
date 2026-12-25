@@ -38,6 +38,8 @@ final class BackgroundCommands {
         var cancelled = false
         var stopped = false
         var by: Source?
+        /// Nobody waits for it any more, but it goes on on the host (a job, §14.9).
+        var detached = false
         /// The user can stop it.
         var canStop = false
         /// Output (commands) or the changed lines (edits), capped.
@@ -76,6 +78,8 @@ final class BackgroundCommands {
         entries[i].status = status
         entries[i].timedOut = timedOut
         entries[i].cancelled = cancelled
+        entries[i].detached = false
+        entries[i].canStop = false
         entries[i].detail = String(detail.prefix(16_384))
         appLog.info("background done on \(self.entries[i].host, privacy: .public): status \(status)\(timedOut ? " (timed out)" : "")")
         notify()
@@ -84,12 +88,47 @@ final class BackgroundCommands {
     }
 
     func stop(_ id: UUID) {
-        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].running, let stop = stops.removeValue(forKey: id) else { return }
+        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].canStop, let stop = stops[id] else { return }
         appLog.info("background stopped by the user on \(self.entries[i].host, privacy: .public)")
         entries[i].stopped = true
         entries[i].canStop = false
         stop()
         notify()
+    }
+
+    /// Stopping it did not work: it can be tried again.
+    func couldNotStop(_ id: UUID, _ why: String) {
+        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].stopped, !entries[i].cancelled else { return }
+        entries[i].stopped = false
+        entries[i].canStop = true
+        entries[i].detail = why + (entries[i].detail.isEmpty ? "" : "\n\n" + entries[i].detail)
+        notify()
+    }
+
+    /// Nobody waits for the job any more; it goes on, and can still be stopped (§14.9).
+    func detach(_ id: UUID, detail: String) {
+        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].running else { return }
+        entries[i].finished = Date()
+        entries[i].detached = true
+        entries[i].detail = String(detail.prefix(16_384))
+        notify()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { MainActor.assumeIsolated { self.notify() } }
+    }
+
+    /// It came to nothing that ran: no row for it.
+    func drop(_ id: UUID) {
+        stops[id] = nil
+        entries.removeAll { $0.id == id }
+        notify()
+    }
+
+    /// Waited for again: the same row goes on. False when it is not there any more.
+    func reattach(_ id: UUID) -> Bool {
+        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].detached else { return false }
+        entries[i].finished = nil
+        entries[i].detached = false
+        notify()
+        return true
     }
     func wasStopped(_ id: UUID) -> Bool { entries.first { $0.id == id }?.stopped ?? false }
 
@@ -289,9 +328,10 @@ private final class ResultCell: MiddleCell {
 
     func show(_ e: BackgroundCommands.Entry) {
         id = e.id
-        stop.isHidden = !e.running || !e.canStop
+        stop.isHidden = !e.canStop
         let took = BackgroundCommands.duration(e.seconds)
-        let (text, color): (String, NSColor) = e.running ? (e.stopped ? L("正在停止…") : L("执行中 · \(took)"), .labelColor)
+        let (text, color): (String, NSColor) = e.stopped && (e.running || e.detached) ? (L("正在停止…"), .labelColor)
+            : e.running ? (L("执行中 · \(took)"), .labelColor) : e.detached ? (L("不再等待 · \(took)"), .secondaryLabelColor)
             : e.stopped ? (L("已停止 · \(took)"), .secondaryLabelColor) : e.cancelled ? (L("已取消 · \(took)"), .secondaryLabelColor)
             : e.timedOut ? (L("超时"), Palette.current.bad) : e.failed ? (L("退出 \(e.status ?? -1) · \(took)"), Palette.current.bad)
             : (L("完成 · \(took)"), .secondaryLabelColor)

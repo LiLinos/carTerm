@@ -1496,7 +1496,7 @@ final class StatusBarView: SolidView {
         guard let e else { background.title = ""; return }
         // One line: a multi-line command piled its lines on top of each other here (§14.3).
         let what = e.kind == .command ? DisplayText.command(e.text, limit: 48) : DisplayText.oneLine(e.text, limit: 48)
-        let state = e.running ? L("执行中…") : e.cancelled ? L("已取消") : e.timedOut ? L("超时") : e.failed ? L("退出 \(e.status ?? -1)") : L("完成 \(BackgroundCommands.duration(e.seconds))")
+        let state = e.running ? L("执行中…") : e.detached ? L("仍在服务器上运行") : e.cancelled ? L("已取消") : e.timedOut ? L("超时") : e.failed ? L("退出 \(e.status ?? -1)") : L("完成 \(BackgroundCommands.duration(e.seconds))")
         let text = L("后台 · \(e.kind == .command ? "" : e.kind.title + " ")\(what) · \(state)")
         let p = Palette.current
         let title = NSMutableAttributedString(string: text, attributes: [.font: Fonts.uiSmall, .foregroundColor: e.failed && !e.running ? p.bad : p.secondaryText])

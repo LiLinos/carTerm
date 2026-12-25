@@ -19,10 +19,11 @@ public enum AgentTools {
     public static let catalog: [JSONValue] = [
         tool("list_hosts", "List SSH hosts known to carTerm: alias, user@host, whether carTerm is connected, and a production flag (hosts the user tagged red; writes there need the user's approval).",
              schema([:], required: []), readOnly: true),
-        tool("run_command", "Run a non-interactive shell command on a remote host over carTerm's existing SSH connection (no new login). stdin is empty; use open_terminal for anything interactive. Returns exit code, stdout and stderr (each capped at 64 KB; the middle is elided). If the host is not connected yet, carTerm opens a tab for it and waits for the user to log in. A cancelled or timed-out command is stopped on the host, and so is one whose connection drops: start a long job detached there (nohup, tmux), then wait for its end in one call with a long timeout_seconds (while kill -0 PID; do sleep 5; done; tail LOG) instead of asking again and again.",
+        tool("run_command", "Run a non-interactive shell command on a remote host over carTerm's existing SSH connection (no new login). stdin is empty; use open_terminal for anything interactive. Returns exit code, stdout and stderr (each capped at 64 KB; the middle is elided). If the host is not connected yet, carTerm opens a tab for it and waits for the user to log in. A cancelled or timed-out command is stopped on the host, and so is one whose connection drops: for anything longer than a few minutes give job a name, and wait for its end in one call with a long timeout_seconds instead of asking again and again. To move files, or to feed a local script or data to the host, use your own shell: ssh, scp and rsync go over the same connection with -F \(AgentWire.sshConfigPath)",
              schema(["host": hostArg, "command": str("Shell command line, run by bash (sh where there is no bash) as a login shell: PATH and the like from /etc/profile and ~/.profile, as in the user's terminal. Not an interactive shell: what ~/.bashrc sets only for interactive shells (often conda or nvm) is not there; source it yourself if needed."),
                      "cwd": str("Working directory (absolute or ~/...). Defaults to the remote home."),
-                     "timeout_seconds": int("Default 120, at most 86400 (a day).")], required: ["host", "command"]), upFront: true),
+                     "timeout_seconds": int("Default 120, at most 86400 (a day)."),
+                     "job": str("A name for a long command (letters, digits, . _ -). It then runs detached on the host, and goes on when the connection drops, carTerm restarts or timeout_seconds is over: that only ends the wait. The same call again waits on, or returns its result once it has ended; a name is started only once, so repeating a call is always safe. Without command, only waits for that job. stdout and stderr come together and are kept in a log on the host.")], required: ["host"]), upFront: true),
         tool("read_file", "Read a UTF-8 text file on a remote host (up to 4 MB). Returns numbered lines. Read a file before overwriting it with write_file.",
              schema(["host": hostArg, "path": pathArg,
                      "offset": int("First line to return (1-based). Default 1."),
@@ -36,7 +37,7 @@ public enum AgentTools {
         tool("open_terminal", "Open a terminal tab in carTerm for the user, on a remote host or this Mac (host \"local\"), optionally running a command first (e.g. \"tail -f app.log\"). The tab stays open with a shell afterwards.",
              schema(["host": str("Host alias, or \"local\" for this Mac."), "command": str("Optional command to run in the tab."),
                      "title": str("Optional tab title.")], required: ["host"])),
-        tool("open_file", "Show a file to the user in a new carTerm tab, in their editor (read-only by default).",
+        tool("open_file", "Show a file to the user: text in a new carTerm tab, in their editor (read-only by default); pictures, PDF, audio, video and Office documents in a Quick Look window. No need to copy a remote picture here first.",
              schema(["host": str("Host alias, or \"local\"."), "path": pathArg,
                      "read_only": bool("Default true.")], required: ["host", "path"])),
         tool("show_in_files", "Show a directory or file in carTerm's file panel (selects the host's tab, opens the directory, highlights the file).",
@@ -89,7 +90,10 @@ public enum AgentTools {
     public static let instructions = """
         carTerm is the user's SSH terminal. These tools act through its live, already \
         authenticated connections: develop on remote hosts with run_command (builds, tests, git, \
-        rg/grep searches) and read_file / edit_file / write_file for code. When work is done, use \
+        rg/grep searches) and read_file / edit_file / write_file for code. Rule of thumb: what happens \
+        only on the host goes through run_command; moving files, or mixing local and remote, through \
+        your own shell with ssh, scp or rsync over the same connections: ssh -F \(AgentWire.sshConfigPath) \
+        HOST, scp -F the same, rsync -e "ssh -F …" (tell subagents too). When work is done, use \
         open_file, open_terminal or show_in_files to show the result in carTerm. To see how work \
         in the user's other tabs is going, use list_tabs and read_tab; send_to_tab types there, and \
         the user confirms each time. To know where you \
@@ -298,25 +302,47 @@ public enum MCPStdio {
 
     static func forward(_ tool: String, _ args: JSONValue, environment: [String: String], client: String? = nil, program: String? = nil, call: AgentSocket.Call? = nil) -> AgentWire.Reply {
         if tool == "where_am_i" { return whereAmI(environment: environment) }
-        let args = stamped(args, client: client, program: program, environment: environment)
+        var args = stamped(args, client: client, program: program, environment: environment)
         guard let path = environment[AgentWire.socketVariable], let token = environment[AgentWire.tokenVariable] else {
             return .error("carTerm's tools work only for programs started in a carTerm local terminal tab "
                 + "(\(AgentWire.socketVariable) is not set). Start the agent from a local tab in carTerm.")
         }
-        do {
-            let line = AgentWire.request(token: token, tool: tool, args: args).line
-            // What the call itself asks to wait, and time for a login or the user's answer.
-            let waits = max(args["timeout_seconds"]?.int ?? 0, args["wait_seconds"]?.int ?? 0)
-            let reply = try (call ?? AgentSocket.Call()).exchange(path: path, line: line, timeout: TimeInterval(900 + min(max(0, waits), AgentWire.longestWait)))
-            return JSONValue.parse(reply).flatMap(AgentWire.Reply.init) ?? .error("carTerm sent an unreadable reply")
-        } catch {
-            if call?.isCancelled == true { return .error("cancelled") }
-            if error as? AgentSocket.Failure == .io("no reply") {
-                return .error("carTerm quit or restarted before this was done; a command it ran on a host was stopped with it. Once carTerm is back, its tools work again.")
+        // A job goes on without carTerm, and asking for it again is safe (§14.9): the call
+        // outlives a restart (an update), too.
+        let job = tool == "run_command" ? args["job"]?.string.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let call = call ?? AgentSocket.Call()
+        var back: Date?
+        // What the call itself asks to wait, and time for a login or the user's answer.
+        let waits = min(max(0, args["timeout_seconds"]?.int ?? 0, args["wait_seconds"]?.int ?? 0), AgentWire.longestWait)
+        let end = Date().addingTimeInterval(TimeInterval(waits))
+        while true {
+            do {
+                let line = AgentWire.request(token: token, tool: tool, args: args).line
+                let reply = try call.exchange(path: path, line: line, timeout: TimeInterval(900 + waits))
+                return JSONValue.parse(reply).flatMap(AgentWire.Reply.init) ?? .error("carTerm sent an unreadable reply")
+            } catch {
+                if call.isCancelled { return .error("cancelled") }
+                let quit = error as? AgentSocket.Failure == .io("no reply")
+                if let job {
+                    if quit { back = Date().addingTimeInterval(restartWait) }
+                    if let back, Date() < back {
+                        Thread.sleep(forTimeInterval: 1)
+                        if waits > 0, case .object(var o) = args {
+                            o["timeout_seconds"] = .number(max(1, end.timeIntervalSinceNow.rounded()))
+                            args = .object(o)
+                        }
+                        continue
+                    }
+                    if back != nil { return .error("carTerm quit and has not come back. Job \(job) goes on on the host: once carTerm runs again, the same call waits on or returns its result.") }
+                }
+                return .error(quit ? "carTerm quit or restarted before this was done; a command it ran on a host was stopped with it. Once carTerm is back, its tools work again."
+                    : "Cannot reach carTerm (\(error)). Is it still running?")
             }
-            return .error("Cannot reach carTerm (\(error)). Is it still running?")
         }
     }
+
+    /// How long a call for a job waits for a carTerm that restarts.
+    nonisolated(unsafe) static var restartWait: TimeInterval = 120
 
     /// Answered here when the environment says "not in carTerm" or the app is gone; the app
     /// answers the rest (which tab, directory…).
