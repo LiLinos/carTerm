@@ -112,7 +112,8 @@ The bottom panel also holds transfers and a local shell.
 
 - The right end of the tab bar shows the server's CPU and memory, orange above 90%; hover for load, network and disk. Running transfers and port forwards are shown there too.
 - A command that ran longer than 30 seconds (adjustable) and finished while you were looking elsewhere posts a system notification saying whether it succeeded and how long it took; click it to go back to that tab.
-- A background tab that rings the bell, posts a notification or reports progress gets a mark. Claude Code and other programs that report their status (OSC 7501) show it on their tab: an orange dot while waiting for you, green when finished, red after an error. ⌘U goes to the tab that waits for you, again to the next; ⇧⌘U goes back.
+- A background tab that rings the bell, posts a notification or reports progress gets a mark. Claude Code and other programs that report their status (OSC 7501) show it on their tab: an orange dot while waiting for you, green when finished, red after an error. ⌘U goes to the tab that waits for you, again to the next; ⇧⌘U goes back. When that tab is out of sight, the right end of the tab bar says which one it is and what it waits for; click it to go there.
+- To show an AI something from a terminal, select it and press ⌘L: it goes into the input of the Claude Code (or Codex, and so on) you used last, with the host, directory, command and exit code. It is not sent. With nothing selected, it is the last command's output.
 - After sleep or a lost network, server tabs reconnect on their own, tmux sessions and port forwards included. After other disconnects, one click reconnects.
 
 ## Server integration (optional)

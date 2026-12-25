@@ -87,6 +87,7 @@ enum MainMenu {
         edit.addItem(withTitle: L("快速选取"), action: #selector(SessionViewController.quickPick(_:)), keyEquivalent: "j")
         edit.addItem(withTitle: L("拷贝上一条命令的输出"), action: #selector(SessionViewController.copyLastOutput(_:)), keyEquivalent: "c")
             .keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(withTitle: L("交给 agent"), action: #selector(SessionViewController.handToAgent(_:)), keyEquivalent: "l")
         edit.addItem(.separator())
         // Per terminal (technical-design.md §4.6): the focused terminal's own search bar.
         edit.addItem(withTitle: L("查找…"), action: #selector(SessionViewController.terminalFind(_:)), keyEquivalent: "f")

@@ -42,6 +42,7 @@ With the panels hidden, only the terminal is left. It is drawn on the GPU by Gho
 | ⇧⌘↩ | Terminal only; panels then open over it |
 | ⌘J | Pick a path, URL or commit ID on the screen by letter |
 | ⇧⌘C | Copy the whole output of the last command |
+| ⌘L | Put the selection, or the last output, into your AI agent's input |
 | ⌘U | Go to the tab that waits for you |
 | ⌘D / ⇧⌘D | Split right / down |
 

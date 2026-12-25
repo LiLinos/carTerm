@@ -117,7 +117,12 @@ final class SessionViewController: NSViewController {
     /// OSC 9;4 progress reported by the program, until it removes it.
     private(set) var progress: TerminalProgress?
     /// What the program says it is doing (OSC 7501, §5.9): the record to show.
-    private(set) var programStatus: ProgramReport? { didSet { if programStatus?.state != oldValue?.state { waitingSince = Date() } } }
+    private(set) var programStatus: ProgramReport? {
+        didSet {
+            if programStatus?.state != oldValue?.state { waitingSince = Date() }
+            if programStatus?.state == .blocked || oldValue?.state == .blocked { (NSApp.delegate as? AppDelegate)?.waitingChanged() }
+        }
+    }
     private var waitingSince = Date()
     /// It has something for the user (§13 跳到在等你的标签): how urgent, the lowest first, and
     /// since when.
@@ -140,10 +145,14 @@ final class SessionViewController: NSViewController {
     /// — one stray OSC 7 used to stop it for good (M5) — but stays quiet right after one, so
     /// the probe's physical path does not undo the shell's logical one.
     private var lastOSC7: ContinuousClock.Instant?
+    var reportsDirectory: Bool { lastOSC7 != nil }
     /// The probe's own previous answer: it reports when that changes.
     private var lastProbe: String?
     /// Directory and foreground program last probed, to tell when something changed.
     private var lastProbeAnswer: (path: String?, command: String?) = (nil, nil)
+    /// It was an agent (§14.8). In a tmux pane tmux says so.
+    var lastSeenAgent: Bool { isTmux ? watch.current.map { AgentPrograms.isOne($0.command) } ?? false : probeSawAgent }
+    private var probeSawAgent = false
     /// Marks this tab's remote processes for the zero-install directory probe.
     var sessionMarker: String { id.uuidString.lowercased() }
     /// On a Mac server, the tab's terminal there (`ttys003`): the marker cannot be read on
@@ -358,6 +367,13 @@ final class SessionViewController: NSViewController {
 
     var tabTitle: String {
         fixedTitle ?? terminalTitle.flatMap { $0.isEmpty || (isLocal && localName != nil && ShellTitle.isOnlyPlace($0)) ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? localName ?? displayName
+    }
+
+    /// Its name where it stands alone: without the spinner a program draws in it, and without
+    /// the host, except when that is all there is.
+    var plainTitle: String {
+        let n = AgentTabs.name(host: displayName, title: tabTitle), host = displayName + " · "
+        return n.hasPrefix(host) ? String(n.dropFirst(host.count)) : n
     }
 
     /// What tells a tab of this Mac from the others: the program that runs in it, or the
@@ -1149,6 +1165,7 @@ final class SessionViewController: NSViewController {
                 self.lastProbeChange = .now
             }
             if let r {
+                self.probeSawAgent = r.command.map { AgentPrograms.isOne($0, args: r.args) } ?? false
                 for w in self.work.sample(command: r.command, args: r.args, pid: r.pid, directory: r.path) { self.onWork?(w) }
                 self.consider(self.watch.sample(command: r.command, args: r.args, pid: r.pid))
             }
@@ -1173,6 +1190,9 @@ final class SessionViewController: NSViewController {
         #endif
         return Double(AppContext.shared.settings.preferences.longCommandSeconds)
     }
+
+    /// On the screen, whether or not the keyboard is there or another app in front.
+    var isOnScreen: Bool { view.window.map { $0.isVisible && !$0.isMiniaturized } == true && !view.isHiddenOrHasHiddenAncestor }
 
     /// In front of the user: the active app's key window shows this tab.
     var isSeen: Bool {
@@ -1983,6 +2003,11 @@ final class SessionViewController: NSViewController {
         s.focus()
         refreshGutter()
     }
+
+    /// The command that printed a row, counted from the beginning of the history, and the one
+    /// typed on a line (§14.8).
+    func commandLine(above row: Int) -> LineStamps.Line? { stamps.command(above: row) }
+    func commandLine(on text: String) -> LineStamps.Line? { stamps.command(on: text) }
 
     /// Where `previousFailure` went last; from there on, while the view stays.
     private var failure: (row: Int, top: Int)?

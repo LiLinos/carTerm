@@ -371,6 +371,16 @@ final class LocalShellView: SolidView {
         }
     }
     @objc func copyLastOutput(_ sender: Any?) { if let surface { QuickPick.copyLastOutput(of: surface, Palette.current) } }
+    /// §14.8.
+    @objc func handToAgent(_ sender: Any?) {
+        guard let surface else { return }
+        let sel = surface.selection.flatMap { $0.text.allSatisfy(\.isWhitespace) ? nil : $0.text }, last = sel == nil && !surface.isAlternateScreen ? surface.lastOutput() : nil
+        let what = (sel ?? last?.text).map {
+            Handoff(place: L("本机"), directory: surface.foregroundDirectory.map(SessionViewController.shortPath),
+                    command: last.flatMap { $0.command.isEmpty ? nil : Handoff.withoutPrompt($0.command) }, text: $0)
+        }
+        AgentHandoff.give(what, from: nil, in: surface.view.window)
+    }
 
     @objc func terminalFind(_ sender: Any?) { search.find() }
     @objc func terminalFindSelection(_ sender: Any?) { search.findSelection() }

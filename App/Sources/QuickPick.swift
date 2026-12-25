@@ -320,7 +320,7 @@ final class QuickPick: NSView {
         }, completionHandler: { MainActor.assumeIsolated { f.removeFromSuperview() } })
     }
 
-    private static func copy(_ s: String) {
+    static func copy(_ s: String) {
         board.clearContents()
         board.setString(s, forType: .string)
     }

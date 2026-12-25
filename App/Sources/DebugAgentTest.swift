@@ -105,9 +105,9 @@ extension DebugDesignTests {
         private let process = Process(), input = Pipe(), output = Pipe(), replies = Replies()
         private var last = 0
 
-        init?(_ client: String) {
+        init?(_ client: String, tab: String = "selftest") {
             // This app's own socket, never one inherited from a carTerm that launched it.
-            let own = AgentService.shared.environment(tab: "selftest")
+            let own = AgentService.shared.environment(tab: tab)
             guard own[AgentWire.socketVariable] != nil else { return nil }
             process.executableURL = Bundle.main.executableURL
             process.arguments = ["--mcp"]

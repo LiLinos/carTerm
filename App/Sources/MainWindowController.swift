@@ -669,6 +669,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     var sessionControllers: [SessionViewController] { center.sessions }
     var activeSession: SessionViewController? { center.active }
+    func showWaiting(_ s: [SessionViewController]) { center.showWaiting(s) }
+    /// Those of the workspace in front.
+    var sessionsInFront: [SessionViewController] { center.workspace?.sessions ?? [] }
     /// While there are several.
     func workspaceName(of s: SessionViewController) -> String? {
         center.workspaces.count > 1 ? center.workspaces.first { $0.sessions.contains { $0 === s } }?.title : nil
@@ -1287,10 +1290,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The keyboard is in no terminal: the tab in front. (A terminal answers these itself.)
     @objc func quickPick(_ sender: Any?) { center.active?.quickPick(sender) }
     @objc func copyLastOutput(_ sender: Any?) { center.active?.copyLastOutput(sender) }
+    @objc func handToAgent(_ sender: Any?) { center.active?.handToAgent(sender) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(quickPick(_:)), #selector(copyLastOutput(_:)): return center.active != nil
+        case #selector(quickPick(_:)), #selector(copyLastOutput(_:)), #selector(handToAgent(_:)): return center.active != nil
         case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)), #selector(previousFailure(_:)):
             return center.active != nil

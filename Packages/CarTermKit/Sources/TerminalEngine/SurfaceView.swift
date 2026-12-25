@@ -1041,13 +1041,19 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     var cellWidthPixels: CGFloat { surface.map { CGFloat(ghostty_surface_size($0).cell_width_px) } ?? 0 }
 
-    #if DEBUG
-    var selectedText: String? {
+    /// What is selected, and the row of the view it begins on (nil: it begins elsewhere).
+    var selection: (text: String, row: Int?)? {
         var text = ghostty_text_s()
-        guard let surface, ghostty_surface_read_selection(surface, &text) else { return nil }
+        guard let surface, ghostty_surface_has_selection(surface), ghostty_surface_read_selection(surface, &text) else { return nil }
         defer { ghostty_surface_free_text(surface, &text) }
-        return text.text.map { String(decoding: UnsafeRawBufferPointer(start: $0, count: Int(text.text_len)), as: UTF8.self) }
+        guard let p = text.text, text.text_len > 0 else { return nil }
+        let columns = Int(ghostty_surface_size(surface).columns)
+        return (String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self),
+                text.tl_px_x >= 0 && columns > 0 ? Int(text.offset_start) / columns : nil)
     }
+
+    #if DEBUG
+    var selectedText: String? { selection?.text }
 
     /// The visible screen as text (self-tests only).
     func visibleText() -> String? {

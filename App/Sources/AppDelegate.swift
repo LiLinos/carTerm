@@ -795,12 +795,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if recentTabs.count > 50 { recentTabs.removeLast() }
     }
 
+    /// What the ends of the tab strips say of tabs that wait for the user out of sight (§14.8):
+    /// after the views have settled, once for many changes.
+    func waitingChanged() {
+        guard !waitingPending else { return }
+        waitingPending = true
+        DispatchQueue.main.async { [self] in
+            MainActor.assumeIsolated {
+                waitingPending = false
+                let s = allSessions.filter { $0.programStatus?.state == .blocked && !$0.isOnScreen }.sorted { $0.waiting!.since < $1.waiting!.since }
+                for w in windows { w.showWaiting(s) }
+            }
+        }
+    }
+    private var waitingPending = false
+
     /// How long ago a tab was in front, against the others.
     func recency(of id: UUID) -> Int { recentTabs.firstIndex(of: id) ?? .max }
 
     private var tabInFront: SessionViewController? { windowsInOrder.first?.activeSession }
 
-    private func show(_ s: SessionViewController) {
+    func show(_ s: SessionViewController) {
         windows.first { $0.sessionControllers.contains { $0 === s } }?.select(s)
         // In a tmux window, the pane it is about.
         if let p = s.tmuxPanes.values.filter({ $0.waiting != nil }).min(by: { $0.waiting! < $1.waiting! }) { s.tmuxFocusPane(withID: p.id) }

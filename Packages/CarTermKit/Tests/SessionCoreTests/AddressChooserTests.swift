@@ -163,6 +163,7 @@ import Testing
         #expect(Date().timeIntervalSince(started) < 4, "\(Date().timeIntervalSince(started))")
         #expect(!r.stdout.contains("late"), "\(r.stdout)")
         #expect(r.timedOut, "status \(r.status) out \(r.stdout) err \(r.stderr)")
+        #expect(!r.stderr.contains("Terminated"), "\(r.stderr)")
         // A short one keeps its output, error output and status.
         let ok = await TimedProcess.run("/bin/sh", ["-c", AgentFiles.remoteCommand("echo out; echo err >&2; exit 7", cwd: nil)], timeout: 10,
                                         environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"], holdInput: true)

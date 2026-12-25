@@ -76,8 +76,9 @@ public enum AgentFiles {
     /// master holds the session's descriptors and the command runs on (seen on the test server).
     /// Without setsid (macOS) the shell is stopped, then the children it had (stopping them
     /// first would let it run its next command).
+    /// `wait` is quiet, or sh tells of the stopped command with a line of this script in it.
     /// fd 3 because a background list's input is /dev/null in a non-interactive shell.
-    static let loginScript = #"exec 3<&0; if command -v bash >/dev/null 2>&1; then b=bash; else b=sh; fi; if command -v setsid >/dev/null 2>&1; then setsid "$b" -l -c "$1" </dev/null 3<&- & else "$b" -l -c "$1" </dev/null 3<&- & fi; p=$!; { cat <&3 >/dev/null 2>&1; kill -TERM -"$p" 2>/dev/null || { c=$(pgrep -P "$p" 2>/dev/null); kill -TERM "$p" 2>/dev/null; [ -n "$c" ] && kill -TERM $c 2>/dev/null; }; } & w=$!; exec 3<&-; wait "$p"; s=$?; kill "$w" 2>/dev/null; exit $s"#
+    static let loginScript = #"exec 3<&0; if command -v bash >/dev/null 2>&1; then b=bash; else b=sh; fi; if command -v setsid >/dev/null 2>&1; then setsid "$b" -l -c "$1" </dev/null 3<&- & else "$b" -l -c "$1" </dev/null 3<&- & fi; p=$!; { cat <&3 >/dev/null 2>&1; kill -TERM -"$p" 2>/dev/null || { c=$(pgrep -P "$p" 2>/dev/null); kill -TERM "$p" 2>/dev/null; [ -n "$c" ] && kill -TERM $c 2>/dev/null; }; } & w=$!; exec 3<&-; wait "$p" 2>/dev/null; s=$?; kill "$w" 2>/dev/null; exit $s"#
 
     /// At most `limit` bytes: the head and the tail, with the middle elided.
     public static func capped(_ s: String, limit: Int = 64 * 1024) -> String {

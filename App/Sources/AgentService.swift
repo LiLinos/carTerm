@@ -320,27 +320,31 @@ final class AgentService {
         try await ensureConnected(t)
         // A login bash, as in the user's terminal, whatever their login shell (§14.5a).
         let remote = AgentFiles.remoteCommand(command, cwd: cwd)
-        let id = BackgroundCommands.shared.begin(host: t.value, kind: .command, text: command, cwd: cwd)
         let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: remote)
         let started = Date()
-        // The input held open: closing it is what stops the command on the host (§14.5a).
-        let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: timeout, holdInput: true)
+        // The input held open: closing it is what stops the command on the host (§14.5a). A
+        // task of its own: the user can stop it in carTerm (§14.8), and the program is told.
+        let run = Task { await TimedProcess.run(inv.executable, inv.arguments, timeout: timeout, holdInput: true) }
+        let id = BackgroundCommands.shared.begin(host: t.value, kind: .command, text: command, cwd: cwd, by: source(a)) { run.cancel() }
+        let r = await withTaskCancellationHandler { await run.value } onCancel: { run.cancel() }
         let secs = Date().timeIntervalSince(started)
         // The program called it off (§14.5a): stopped on the host, and nobody waits for this.
         if Task.isCancelled {
             BackgroundCommands.shared.finish(id, status: r.status, cancelled: true, detail: AgentFiles.capped(r.stdout + r.stderr, limit: 16_384))
             return .error("cancelled")
         }
-        var text = r.timedOut ? "Timed out after \(Int(timeout)) s (stopped).\n" : "exit code: \(r.status) (took \(String(format: "%.1f", secs)) s)\n"
+        let stopped = BackgroundCommands.shared.wasStopped(id)
+        var text = stopped ? "The user stopped this command in carTerm after \(String(format: "%.1f", secs)) s. Do not run it again unless they ask for it.\n"
+            : r.timedOut ? "Timed out after \(Int(timeout)) s (stopped).\n" : "exit code: \(r.status) (took \(String(format: "%.1f", secs)) s)\n"
         if !r.stdout.isEmpty { text += "--- stdout ---\n" + AgentFiles.capped(r.stdout) + (r.stdout.hasSuffix("\n") ? "" : "\n") }
         if !r.stderr.isEmpty { text += "--- stderr ---\n" + AgentFiles.capped(r.stderr) }
         // ssh's own 255, or the command's: the connection says which.
-        if r.status == 255, !(await AppContext.shared.registry.connection(for: t).checkOnce()) {
+        if r.status == 255, !stopped, !(await AppContext.shared.registry.connection(for: t).checkOnce()) {
             text += "(The connection to \(t.value) was lost, and the command is stopped with it. The next call connects again.)\n"
         }
-        BackgroundCommands.shared.finish(id, status: r.timedOut ? -1 : r.status, timedOut: r.timedOut,
+        BackgroundCommands.shared.finish(id, status: r.timedOut ? -1 : r.status, timedOut: r.timedOut, cancelled: stopped,
                                          detail: AgentFiles.capped(r.stdout + (r.stderr.isEmpty ? "" : "\n" + r.stderr), limit: 16_384))
-        return .init(ok: !r.timedOut, text: text)
+        return .init(ok: !r.timedOut && !stopped, text: text)
     }
 
     private func key(_ t: SSHTarget, _ path: String) -> String { t.value + "\u{0}" + path }
@@ -386,8 +390,9 @@ final class AgentService {
     }
 
     /// Writes the file, for `p` to know as it now is when it knew what it replaced.
-    private func write(_ c: SFTPClient, _ t: SSHTarget, _ path: String, _ data: Data, kind: BackgroundCommands.Kind, detail: String, by p: Program, knew: Bool) async throws {
-        let key = key(t, path), id = BackgroundCommands.shared.begin(host: t.value, kind: kind, text: path)
+    private func write(_ c: SFTPClient, _ t: SSHTarget, _ path: String, _ data: Data, kind: BackgroundCommands.Kind, detail: String, by p: Program, from: BackgroundCommands.Source?,
+                       knew: Bool) async throws {
+        let key = key(t, path), id = BackgroundCommands.shared.begin(host: t.value, kind: kind, text: path, by: from)
         do { try await c.writeFileAtomically(path, data: data) } catch {
             BackgroundCommands.shared.finish(id, status: 1, detail: "\(error)")
             throw ToolError("Cannot write \(path): \(error)")
@@ -423,7 +428,7 @@ final class AgentService {
         }
         return try await alone(key) {
             let e = try await edited()
-            try await write(c, t, path, Data(e.text.utf8), kind: .edit, detail: snippet, by: p, knew: e.knew)
+            try await write(c, t, path, Data(e.text.utf8), kind: .edit, detail: snippet, by: p, from: source(a), knew: e.knew)
             return .init(ok: true, text: "Edited \(path) (\(e.places) replacement\(e.places == 1 ? "" : "s")).")
         }
     }
@@ -448,7 +453,7 @@ final class AgentService {
         }
         return try await alone(key) {
             let there = try await exists(), size = content.utf8.count
-            try await write(c, t, path, Data(content.utf8), kind: .write, detail: "\(size) bytes", by: p, knew: true)
+            try await write(c, t, path, Data(content.utf8), kind: .write, detail: "\(size) bytes", by: p, from: source(a), knew: true)
             return .init(ok: true, text: "\(there ? "Overwrote" : "Created") \(path) (\(size) bytes).")
         }
     }
@@ -526,6 +531,14 @@ final class AgentService {
     }
 
     // MARK: Reading and typing in tabs (§14.7)
+
+    /// The terminal the asking program runs in, for the list of background work (§14.8).
+    private func source(_ a: JSONValue) -> BackgroundCommands.Source? {
+        guard let own = a[AgentWire.ownTabArgument]?.string else { return nil }
+        if own == "dock" { return .init(tab: nil, name: L("本地 Shell")) }
+        guard let s = allTabs.first(where: { $0.id.uuidString.lowercased() == own.lowercased() }) else { return nil }
+        return .init(tab: s.id, name: s.plainTitle)
+    }
 
     private func shortID(_ s: SessionViewController) -> String { String(s.id.uuidString.prefix(8)) }
 

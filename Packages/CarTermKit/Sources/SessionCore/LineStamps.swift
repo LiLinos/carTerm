@@ -130,6 +130,7 @@ public final class LineStamps {
         public var time: Date?
         public var code: Int?
         public var failed: Bool
+        public var seconds: Double?
     }
 
     /// ⌃C is no failure.
@@ -141,8 +142,20 @@ public final class LineStamps {
         var at = commands.keys.lazy.filter { $0 <= row }.max() ?? -1, c = commands[at]
         if isRunning, let t = typed, t.row <= row, t.row > at { (at, c) = (t.row, Command(text: t.text, prompt: t.skip)) }
         guard let c, at < row, isStill(c.text, at: at), !(1...2).contains(where: { commands[row + $0] != nil }) else { return nil }
+        return line(c, at: at)
+    }
+
+    /// The newest command that stands on a line saying `text` (which may go on over more rows).
+    public func command(on text: String) -> Line? {
+        guard !text.isEmpty, let at = commands.lazy.filter({ !$0.value.text.isEmpty && (text.hasPrefix($0.value.text) || $0.value.text.hasPrefix(text)) }).map(\.key).max(),
+              var c = commands[at] else { return nil }
+        if text.count > c.text.count { c.text = text }
+        return line(c, at: at)
+    }
+
+    private func line(_ c: Command, at: Int) -> Line {
         let command = c.text.dropFirst(c.prompt ?? Self.bare(c.text)).drop(while: \.isWhitespace)
-        return Line(row: at, command: String(command), number: number(at), time: times[at], code: c.code, failed: Self.failed(c.code))
+        return Line(row: at, command: String(command), number: number(at), time: times[at], code: c.code, failed: Self.failed(c.code), seconds: c.seconds)
     }
 
     /// A command and what it printed.

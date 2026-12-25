@@ -387,3 +387,17 @@ import Testing
         #expect(b.primaryMarks(offset: 0, count: 5).map(\.number) == [nil, nil, nil, 4, 5])
     }
 }
+
+@Suite struct CommandOnALineTests {
+    @Test func theNewestOne() {
+        let s = LineStamps(), now = Date()
+        s.updatePrimary(rows: ["$ make", "bad", "$ make", "worse", "$ "], offset: 0, total: 5, now: now)
+        s.commandTyped("$ make", row: 0); s.typedStands(["$ make"], now: now); s.commandEnded(code: 1, seconds: 3)
+        s.commandTyped("$ make", row: 2); s.typedStands(["$ make"], now: now); s.commandEnded(code: 2, seconds: 14)
+        let l = s.command(on: "$ make")
+        #expect(l?.row == 2 && l?.command == "make" && l?.code == 2 && l?.seconds == 14)
+        // The line on the screen goes on where its first row was cut.
+        #expect(s.command(on: "$ make CFLAGS=-O2")?.command == "make CFLAGS=-O2")
+        #expect(s.command(on: "$ ls") == nil && s.command(on: "") == nil)
+    }
+}

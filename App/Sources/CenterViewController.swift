@@ -179,6 +179,8 @@ final class CenterViewController: NSViewController {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         status.background.target = self
         status.background.action = #selector(showBackgroundHistory(_:))
+        status.waiting.target = self
+        status.waiting.action = #selector(goToWaiting(_:))
         refresh()
         dock.dockVisibilityChanged(!dock.view.isHidden)
     }
@@ -1154,6 +1156,17 @@ final class CenterViewController: NSViewController {
             onTitleChanged?("carTerm")
         }
         updateTransferSummary()
+        (NSApp.delegate as? AppDelegate)?.waitingChanged()
+    }
+
+    /// `s`: the tabs of all windows that wait for the user out of sight, the longest first.
+    func showWaiting(_ s: [SessionViewController]) {
+        status.updateWaiting(s.first.map { ($0.plainTitle, $0.programStatus) }, others: s.count - 1)
+        waitingTab = s.first
+    }
+    private weak var waitingTab: SessionViewController?
+    @objc private func goToWaiting(_ sender: Any?) {
+        if let s = waitingTab { (NSApp.delegate as? AppDelegate)?.show(s) }
     }
 
     /// A tab's tooltip, under its name: where it is, over which address, and whether it is
@@ -1309,7 +1322,8 @@ extension CenterViewController: NSSplitViewDelegate {
 }
 
 /// What there is to say, at the right end of the tab strip and nothing when there is nothing
-/// (§13 窗口顶上一行): a notice, background work, transfers, forwards, the server's load.
+/// (§13 窗口顶上一行): a notice, a tab that waits for the user, background work, transfers,
+/// forwards, the server's load.
 @MainActor
 final class StatusBarView: SolidView {
     /// A notice; without one the last command's result, while the column that has it is off.
@@ -1320,6 +1334,9 @@ final class StatusBarView: SolidView {
     private let forwards = NSTextField(labelWithString: "")
     /// Background work on the active host (§14.3); click for the recent list.
     let background = NSButton(title: "", target: nil, action: nil)
+    /// A tab that waits for the user out of sight, and for what (§14.8); a click goes there.
+    let waiting = NSButton(title: "", target: nil, action: nil)
+    private var waitingLong = NSAttributedString(), waitingShort = NSAttributedString()
     /// Lit while one split area is shown alone; a click brings the others back.
     private let enlarged = PanelHeader.iconButton("rectangle.inset.filled", "", target: nil, action: #selector(MainWindowController.toggleEnlarged(_:)),
                                                   size: NSSize(width: 26, height: 22))
@@ -1339,10 +1356,13 @@ final class StatusBarView: SolidView {
             l.font = Fonts.statusDigits
             l.lineBreakMode = .byClipping
         }
-        background.isBordered = false
-        background.font = Fonts.status
+        for b in [background, waiting] {
+            b.isBordered = false
+            b.font = Fonts.status
+        }
         background.lineBreakMode = .byTruncatingMiddle
-        let row = NSStackView(views: [left, background, right, forwards, load, enlarged])
+        waiting.lineBreakMode = .byTruncatingTail
+        let row = NSStackView(views: [left, waiting, background, right, forwards, load, enlarged])
         row.spacing = Self.gap
         row.detachesHiddenViews = true
         for v in row.views { v.isHidden = true }
@@ -1368,8 +1388,12 @@ final class StatusBarView: SolidView {
     /// the width it takes. `tight`: the room for what is going on now, for which the tabs give
     /// way further than for the load.
     func fit(_ room: CGFloat, tight: CGFloat) -> CGFloat {
+        // Who waits is worth more than what for.
+        let ends = Self.before + Self.after + (hiddenAreas > 0 ? 26 + Self.gap : 0)
+        let who = ceil(waitingLong.size().width) + 4 + ends <= tight ? waitingLong : waitingShort
+        if waiting.attributedTitle != who { waiting.attributedTitle = who }
         let parts: [(view: NSView, says: Bool, room: CGFloat)] = [
-            (enlarged, hiddenAreas > 0, .infinity), (left, !left.stringValue.isEmpty, tight), (right, !right.stringValue.isEmpty, tight),
+            (enlarged, hiddenAreas > 0, .infinity), (waiting, waitingLong.length > 0, tight), (left, !left.stringValue.isEmpty, tight), (right, !right.stringValue.isEmpty, tight),
             (background, !background.title.isEmpty, tight), (forwards, !forwards.stringValue.isEmpty, room), (load, !load.stringValue.isEmpty, room),
         ]
         var used: CGFloat = 0
@@ -1437,6 +1461,36 @@ final class StatusBarView: SolidView {
         onContentChange?()
     }
 
+    private var waits: (who: (name: String, status: ProgramReport?), others: Int)?
+    func updateWaiting(_ who: (name: String, status: ProgramReport?)?, others: Int) {
+        if who?.name == waits?.who.name, who?.status == waits?.who.status, who == nil || others == waits?.others { return }
+        waits = who.map { ($0, others) }
+        showWaiting()
+        onContentChange?()
+    }
+
+    private func showWaiting() {
+        guard let w = waits, let words = w.who.status?.words else {
+            (waitingLong, waitingShort) = (NSAttributedString(), NSAttributedString())
+            return
+        }
+        let p = Palette.current
+        func text(_ said: String?) -> NSAttributedString {
+            let t = NSMutableAttributedString(string: "●  ", attributes: [.font: NSFont.systemFont(ofSize: 8), .baselineOffset: 1, .foregroundColor: w.who.status?.color ?? p.warn])
+            t.append(NSAttributedString(string: DisplayText.oneLine(w.who.name, limit: 28), attributes: [.font: Fonts.uiSmall, .foregroundColor: p.text]))
+            t.append(NSAttributedString(string: " " + (said.map { L("\(words)：\($0)") } ?? words) + (w.others > 0 ? "  +\(w.others)" : ""),
+                                        attributes: [.font: Fonts.uiSmall, .foregroundColor: p.secondaryText]))
+            t.keepOnOneLine(.byTruncatingTail)
+            return t
+        }
+        waitingShort = text(nil)
+        waitingLong = (w.who.status?.message ?? w.who.status?.title).map { text(DisplayText.oneLine($0, limit: 48)) } ?? waitingShort
+        waiting.toolTip = L("\(w.who.name)\n\(w.who.status?.line ?? words)\n点一下跳到这个标签")
+        #if DEBUG
+        appLog.info("strip waiting: \(self.waitingLong.string, privacy: .public)")
+        #endif
+    }
+
     func updateBackground(_ e: BackgroundCommands.Entry?) {
         defer { onContentChange?() }
         guard let e else { background.title = ""; return }
@@ -1464,11 +1518,12 @@ final class StatusBarView: SolidView {
     #if DEBUG
     var loadTextForTests: String { load.stringValue }
     var leftTextForTests: String { left.stringValue }
+    var waitingTextForTests: String { waitingLong.string }
     var backgroundTextForTests: String { background.attributedTitle.string }
     var forwardsTextForTests: String { forwards.stringValue }
     /// What there was room for.
     var shownForTests: String {
-        [left, right, forwards, load].filter { !$0.isHidden }.map(\.stringValue).joined(separator: " | ") + (background.isHidden ? "" : " | " + background.title) + (enlarged.isHidden ? "" : " | ▣")
+        (waiting.isHidden ? "" : waiting.attributedTitle.string + " | ") + [left, right, forwards, load].filter { !$0.isHidden }.map(\.stringValue).joined(separator: " | ") + (background.isHidden ? "" : " | " + background.title) + (enlarged.isHidden ? "" : " | ▣")
     }
     #endif
 
@@ -1488,6 +1543,7 @@ final class StatusBarView: SolidView {
         right.textColor = p.secondaryText
         forwards.textColor = p.secondaryText
         enlarged.contentTintColor = p.accent
+        showWaiting()
         updateLoad(serverLoad)
     }
 }
