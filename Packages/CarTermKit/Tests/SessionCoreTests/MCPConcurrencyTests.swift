@@ -68,6 +68,63 @@ import Testing
         #expect(out.reply(9) != nil)
     }
 
+    /// Signs of life for a call that asks for them, none after its answer (§14.5b); and carTerm
+    /// gone in the middle of a call is said, not left hanging.
+    @Test func aLongCallReportsProgress() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctmcp-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let programs = Log()
+        let server = AgentSocketServer(path: dir.appendingPathComponent("a.sock").path, token: "t") { _, args in
+            programs.add(args["_program"]?.string ?? "-")
+            try? await Task.sleep(for: .milliseconds(args["ms"]?.int ?? 0))
+            return .init(ok: true, text: "done")
+        }
+        try server.start()
+        defer { server.stop() }
+        let out = Lines()
+        let env = [AgentWire.socketVariable: server.path, AgentWire.tokenVariable: "t"]
+        let loop = MCPStdio.Loop(version: "test", environment: env, progressEvery: 0.2) { out.add($0) }
+        func call(_ id: Int, _ ms: Int, token: String?) -> String {
+            #"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"run_command","arguments":{"ms":\#(ms)}\#(token.map { #","_meta":{"progressToken":"\#($0)"}"# } ?? "")}}"#
+        }
+        loop.feed(call(1, 1000, token: "p1"))
+        loop.feed(call(2, 1000, token: nil))
+        for _ in 0..<60 where out.reply(1) == nil || out.reply(2) == nil { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(500))
+        let all = out.all.map(\.1)
+        let steps = all.filter { $0["method"]?.string == "notifications/progress" }
+        #expect((2...5).contains(steps.count) && steps.allSatisfy { $0["params"]?["progressToken"]?.string == "p1" })
+        let values = steps.compactMap { v -> Double? in if case .number(let n)? = v["params"]?["progress"] { n } else { nil } }
+        #expect(values.count == steps.count && zip(values, values.dropFirst()).allSatisfy(<))
+        let answered = try #require(all.firstIndex { $0["id"]?.int == 1 })
+        #expect(!all[answered...].contains { $0["method"]?.string == "notifications/progress" })
+        // Each process says who it is, the same every time and not the same as another.
+        let other = MCPStdio.Loop(version: "test", environment: env) { out.add($0) }
+        other.feed(call(3, 0, token: nil))
+        for _ in 0..<60 where out.reply(3) == nil { try await Task.sleep(for: .milliseconds(50)) }
+        let ids = programs.all
+        #expect(ids.count == 3 && ids[0] == ids[1] && ids[0] != ids[2] && !ids.contains("-"))
+    }
+
+    /// carTerm gone in the middle of a call: said at once, whatever the call would have waited.
+    @Test func carTermQuittingUnderACallIsSaid() async throws {
+        let path = NSTemporaryDirectory() + "ctq-\(UUID().uuidString.prefix(6)).sock"
+        defer { unlink(path) }
+        let s = socket(AF_UNIX, SOCK_STREAM, 0)
+        var a = try AgentSocket.address(path)
+        _ = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        listen(s, 1)
+        Thread {
+            let c = accept(s, nil, nil)
+            _ = try? AgentSocket.readLine(c, limit: 1 << 20)
+            close(c); close(s)
+        }.start()
+        let env = [AgentWire.socketVariable: path, AgentWire.tokenVariable: "t"]
+        let r = await withCheckedContinuation { c in Thread { c.resume(returning: MCPStdio.forward("run_command", ["timeout_seconds": 86400], environment: env)) }.start() }
+        #expect(!r.ok && r.text.contains("quit or restarted"))
+    }
+
     @Test func aTimedProcessStopsWhenItsTaskIsCancelled() async {
         let t = Task { await TimedProcess.run("/bin/sleep", ["30"], timeout: 60) }
         try? await Task.sleep(for: .milliseconds(300))

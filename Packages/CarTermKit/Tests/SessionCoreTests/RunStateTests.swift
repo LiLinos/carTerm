@@ -73,7 +73,10 @@ import Testing
         defer { p.terminate() }
         #expect(f != nil)
         f = nil
-        #expect(RunFolder.left(in: base, prefix: "run-").count == 1)
+        // Well within the child's 20 s; another test's child has it from its fork to its exec.
+        var left = RunFolder.left(in: base, prefix: "run-")
+        for _ in 0..<100 where left.isEmpty { usleep(10_000); left = RunFolder.left(in: base, prefix: "run-") }
+        #expect(left.count == 1)
     }
 
     @Test func several() {

@@ -76,6 +76,11 @@ public enum AgentWire {
     /// terminal it runs in.
     public static let clientArgument = "_client"
     public static let ownTabArgument = "_own_tab"
+    /// Which `--mcp` process asks, a random word of its own: what one program has read says
+    /// nothing about another (§14.5b).
+    public static let programArgument = "_program"
+    /// The longest a call may ask to wait, in seconds.
+    public static let longestWait = 86_400
 
     public static func request(token: String, tool: String, args: JSONValue) -> JSONValue {
         ["token": .string(token), "tool": .string(tool), "args": args]

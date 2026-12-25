@@ -6468,7 +6468,7 @@ extension MainWindowController {
         let c = centerForTests
         let own = c.openTab(nil)
         let vars = AgentService.shared.environment(tab: own.id.uuidString.lowercased())
-        guard let sock = vars[AgentWire.socketVariable], sock.contains("agent-\(getpid())") else {
+        guard vars[AgentWire.socketVariable] != nil else {
             log("no agent socket of this app; stopping"); NSApp.terminate(nil); return
         }
         var env = ProcessInfo.processInfo.environment
@@ -6635,7 +6635,7 @@ extension MainWindowController {
         AppContext.shared.updatePreferences(prefs)
         AgentService.shared.start()
         let own = AgentService.shared.environment(tab: "selftest")
-        guard let sock = own[AgentWire.socketVariable], sock.contains("agent-\(getpid())") else {
+        guard own[AgentWire.socketVariable] != nil else {
             log("no agent socket of this app (\(own)); stopping"); NSApp.terminate(nil); return
         }
         var env = ProcessInfo.processInfo.environment

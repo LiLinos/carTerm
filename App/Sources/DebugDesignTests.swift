@@ -16,6 +16,7 @@ enum DebugDesignTests {
         "pick": pick,
         "settingsFiles": settingsFiles,
         "keep": keep,
+        "agents": agents,
         "waiting": waiting,
         "closing": closing,
         "strip": strip,

@@ -142,6 +142,20 @@ import SFTPKit
         #expect(cut.count == 48 && cut.hasSuffix("…") && !cut.contains("\n"))
         #expect(DisplayText.oneLine("short\nmore", limit: 48) == "short ⏎…")
     }
+
+    /// What a program runs, not the way there.
+    @Test func aCommandWithoutItsWayThere() {
+        for start in ["cd /srv/a-long/path && ", "cd /srv/a-long/path; ", "cd /srv/a-long/path\n", "cd -- '/srv/with space' && ", "cd \"$HOME/x y\" &&\n  ",
+                      "cd /srv/with\\ space && ", "cd ~/p || exit 1\n", "set -euo pipefail\ncd ~/p\n", "  cd a && cd b && "] {
+            #expect(DisplayText.command(start + "make -j8 test") == "make -j8 test", "\(start)")
+        }
+        // Nothing else is taken away, and there is always something to see.
+        for whole in ["cd /srv", "cdrecord x && y", "cd /a & make", "cd /a | cat", "echo cd /a && make", "set x y"] {
+            #expect(DisplayText.command(whole) == whole)
+        }
+        #expect(DisplayText.command("cd /a &&\n") == "cd /a &&")
+        #expect(DisplayText.command("cd /srv/x && make\ncd ..", limit: 48) == "make ⏎…")
+    }
 }
 
 /// Editing with sudo (technical-design.md §6.4 用 sudo 编辑): the editor script hands the

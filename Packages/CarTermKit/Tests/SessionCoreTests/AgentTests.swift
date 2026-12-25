@@ -43,6 +43,23 @@ import Testing
         #expect(tools.allSatisfy { $0["inputSchema"]?["type"]?.string == "object" && $0["description"]?.string?.isEmpty == false })
     }
 
+    /// What the client is told beside the schemas (§14.5b): run_command there from the start, but
+    /// only where it works; what only looks may run side by side.
+    @Test func marksForTheClient() throws {
+        func tools(inside: Bool) throws -> [JSONValue] {
+            let s = MCPServer(version: "1", inside: inside) { _, _ in .init(ok: true, text: "") }
+            guard case .array(let t)? = try reply(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)["result"]?["tools"] else { return [] }
+            return t
+        }
+        func named(_ t: [JSONValue], _ on: (JSONValue) -> Bool) -> [String] { t.filter(on).compactMap { $0["name"]?.string }.sorted() }
+        let inside = try tools(inside: true), outside = try tools(inside: false)
+        #expect(named(inside) { $0["_meta"]?["anthropic/alwaysLoad"]?.bool == true } == ["run_command"])
+        #expect(named(outside) { $0["_meta"]?["anthropic/alwaysLoad"] != nil } == [])
+        #expect(named(inside) { $0["annotations"]?["readOnlyHint"]?.bool == true } == ["list_hosts", "list_tabs", "read_file", "read_tab", "where_am_i"])
+        #expect(named(outside) { $0["_meta"]?["anthropic/requiresUserInteraction"]?.bool == true } == ["send_to_tab"])
+        #expect(outside.count == inside.count)
+    }
+
     @Test func toolsCallPassesArgumentsAndReportsErrors() throws {
         let rec = Recorder()
         let s = server(rec)
@@ -173,8 +190,8 @@ import Testing
     }
 
     @Test func instructionsSayWhereTheServerStarted() throws {
-        let inside = MCPServer(version: "1", instructions: AgentTools.instructions) { _, _ in .init(ok: true, text: "") }
-        let outside = MCPServer(version: "1", instructions: AgentTools.outsideInstructions) { _, _ in .init(ok: true, text: "") }
+        let inside = MCPServer(version: "1", inside: true) { _, _ in .init(ok: true, text: "") }
+        let outside = MCPServer(version: "1", inside: false) { _, _ in .init(ok: true, text: "") }
         let req = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#
         let a = try #require(JSONValue.parse(inside.handle(req) ?? ""))["result"]?["instructions"]?.string
         let b = try #require(JSONValue.parse(outside.handle(req) ?? ""))["result"]?["instructions"]?.string

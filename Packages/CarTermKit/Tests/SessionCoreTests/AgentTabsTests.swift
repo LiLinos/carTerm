@@ -65,6 +65,8 @@ import Testing
         let forged: JSONValue = ["id": "x", "_client": "claude-code/9", "_own_tab": "other"]
         #expect(MCPStdio.stamped(forged, client: "codex/1", environment: env) == ["id": "x", "_client": "codex/1", "_own_tab": "T"])
         #expect(MCPStdio.stamped(forged, client: nil, environment: [:]) == ["id": "x"])
+        // Nor which of several programs it is (§14.5b).
+        #expect(MCPStdio.stamped(["id": "x", "_program": "other"], client: nil, program: "me", environment: [:]) == ["id": "x", "_program": "me"])
         let s = MCPServer(version: "1") { _, _ in .init(ok: true, text: "") }
         #expect(s.client == nil)
         _ = s.handle(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code","version":"2.1.341"}}}"#)

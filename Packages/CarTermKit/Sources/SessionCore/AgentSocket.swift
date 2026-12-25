@@ -207,7 +207,8 @@ public final class AgentSocketServer: @unchecked Sendable {
         Task.detached {
             box.set(await work.value)
         }
-        while !box.wait(0.2) {
+        let began = Date()
+        while !box.wait(Date().timeIntervalSince(began) > 60 ? 1 : 0.2) {
             var p = pollfd(fd: c, events: Int16(POLLIN), revents: 0)
             guard poll(&p, 1, 0) > 0 else { continue }
             var b: UInt8 = 0

@@ -25,8 +25,8 @@ extension SFTPClient {
         return out
     }
 
-    /// Replaces `path` atomically: writes `.<name>.carterm-tmp` next to it, then
-    /// posix-renames over it. Keeps the original's permission bits (or uses `mode`).
+    /// Replaces `path` atomically: writes `.<name>.<random>.carterm-tmp` next to it (two writes
+    /// at once each have their own), then moves it over. Keeps the original's permission bits (or uses `mode`).
     /// Writes into the existing file instead when the replacement would not be the same file
     /// to others (technical-design.md §14.5a): the temp file cannot be made (the directory is
     /// not writable though the file is), or it comes out with another owner or group than the
@@ -37,7 +37,7 @@ extension SFTPClient {
         var perms = mode
         let existing = try? await stat(path)
         if let p = existing?.permissions { perms = p & 0o7777 }
-        let tmp = RemotePath.join(RemotePath.parent(path), ".\(RemotePath.name(path)).carterm-tmp")
+        let tmp = Self.sibling(of: path, "carterm-tmp")
         let handle: Data
         do {
             handle = try await open(tmp, [.write, .create, .truncate], attrs: SFTPAttributes(permissions: perms))
@@ -55,16 +55,35 @@ extension SFTPClient {
                 return
             }
             try? await setstat(tmp, SFTPAttributes(permissions: perms))
-            do {
-                try await posixRename(tmp, path)
-            } catch {
-                try? await remove(path)
-                try await rename(tmp, path)
-            }
+            try await moveOver(tmp, path)
         } catch {
             try? await closeHandle(handle)
             try? await remove(tmp)
             throw error
+        }
+    }
+
+    /// `.<name>.<random>.<suffix>` next to `path`; a very long name is cut to stay a valid one.
+    static func sibling(of path: String, _ suffix: String) -> String {
+        RemotePath.join(RemotePath.parent(path), ".\(RemotePath.name(path).prefix(40)).\(String(format: "%08x", UInt32.random(in: .min ... .max))).\(suffix)")
+    }
+
+    /// Moves `new` to `path`, over the file there. A server that cannot rename over a file
+    /// (no posix-rename) gets the old one put aside first, and back if the new one does not
+    /// come: the old is never removed before the new is in its place (§14.5b).
+    func moveOver(_ new: String, _ path: String) async throws {
+        do {
+            try await posixRename(new, path)
+        } catch let SFTPError.status(code, message) {
+            guard let old = try? await lstat(path) else { return try await rename(new, path) }
+            guard !old.isDirectory else { throw SFTPError.status(code: code, message: message) }
+            let aside = Self.sibling(of: path, "carterm-old")
+            try await rename(path, aside)
+            do { try await rename(new, path) } catch {
+                try? await rename(aside, path)
+                throw error
+            }
+            try? await remove(aside)
         }
     }
 

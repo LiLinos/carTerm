@@ -16,4 +16,15 @@ public enum DisplayText {
         }
         return more ? line + " ⏎…" : line
     }
+
+    /// `oneLine` of a shell command, from what it runs: `cd <somewhere>` and `set -e` at its
+    /// start say little and take the room (§14.3).
+    public static func command(_ text: String, limit: Int? = nil) -> String {
+        var rest = Substring(text)
+        while let r = rest.range(of: #"^\s*(cd\s+(--\s+)?("[^"\n]*"|'[^'\n]*'|(\\.|[^\s;&|\\'"])+)+|set\s+-[^\n;&|]*)[ \t]*(\|\|\s*(exit|return)(\s+\d+)?[ \t]*)?(&&|;|\n)\s*"#, options: .regularExpression) {
+            rest = rest[r.upperBound...]
+        }
+        let line = oneLine(String(rest), limit: limit)
+        return line.isEmpty ? oneLine(text, limit: limit) : line
+    }
 }

@@ -17,15 +17,27 @@ final class AgentService {
     private static func random(_ words: Int) -> String {
         (0..<words).map { _ in String(format: "%08x", UInt32.random(in: .min ... .max)) }.joined()
     }
-    /// (host, real path) → file state when the program last read or wrote it.
-    private var known: [String: (mtime: UInt32?, size: UInt64?)] = [:]
+    /// What one program (one `CarTerm --mcp`) has seen: it says nothing about another's view
+    /// (technical-design.md §14.5b).
+    private final class Program {
+        /// (host, real path) → the file as it last read or wrote it.
+        var files: [String: Seen] = [:]
+        /// What each tab was called to it: what it may call the tab when it asks to type there
+        /// (§14.7).
+        var tabNames: [UUID: [String]] = [:]
+        /// What was in front in a tab when it last read it.
+        var tabReads: [UUID: Situation] = [:]
+        var used = Date()
+    }
+    /// `writes`: how often a file was written through here; its size and time (in seconds) miss
+    /// a quick change to the same length.
+    private struct Seen: Equatable { var mtime: UInt32?; var size: UInt64?; var writes: Int }
+    private var programs: [String: Program] = [:]
+    private var writes: [String: Int] = [:]
+    /// Files being read, changed and written back: one at a time each.
+    private var writing = Set<String>()
     /// Hosts approved for this run ("本次运行期间对此主机都允许").
     private var approvedHosts = Set<String>()
-    /// What each tab was called to the program: what it may call the tab when it asks to type
-    /// there (§14.7).
-    private var tabNames: [UUID: [String]] = [:]
-    /// What was in front in a tab when the program last read it.
-    private var tabReads: [UUID: Situation] = [:]
     /// `waiting`: the screen, when nothing had been printed for a while (a question, a prompt).
     private struct Situation { var program: String?; var fullScreen: Bool; var pane: Int?; var waiting: String? }
 
@@ -96,7 +108,7 @@ final class AgentService {
             case "open_terminal": return try openTerminal(a)
             case "open_file": return try await openFile(a)
             case "show_in_files": return try await showInFiles(a)
-            case "list_tabs": return .init(ok: true, text: await listTabs(own: a[AgentWire.ownTabArgument]?.string))
+            case "list_tabs": return .init(ok: true, text: await listTabs(a))
             case "read_tab": return try await readTab(a)
             case "send_to_tab": return try await sendToTab(a)
             case "where_am_i": return .init(ok: true, text: whereAmI(a["tab"]?.string))
@@ -115,6 +127,18 @@ final class AgentService {
     private func string(_ a: JSONValue, _ key: String) throws -> String {
         guard let s = a[key]?.string, !s.isEmpty else { throw ToolError("Missing argument: \(key)") }
         return s
+    }
+
+    /// The program that asks. A `--mcp` from before §14.5b does not say; then it is the one of
+    /// its terminal.
+    private func program(_ a: JSONValue) -> Program {
+        let id = a[AgentWire.programArgument]?.string ?? a[AgentWire.ownTabArgument]?.string ?? ""
+        let p = programs[id] ?? Program()
+        p.used = Date()
+        programs[id] = p
+        // They end without a word: the longest unused makes room.
+        if programs.count > 64, let old = programs.min(by: { $0.value.used < $1.value.used }) { programs[old.key] = nil }
+        return p
     }
 
     /// A host from ~/.ssh/config or one carTerm already has a tab for; anything else is
@@ -213,10 +237,13 @@ final class AgentService {
 
     // MARK: Approval (§14.4)
 
-    private func approve(_ t: SSHTarget, action: String, detail: String) async -> Bool {
+    private func asksFirst(_ t: SSHTarget) -> Bool {
         let policy = AppContext.shared.settings.preferences.agentConfirm
-        let needed = policy == "all" || (policy == "production" && isProduction(t))
-        guard needed, !approvedHosts.contains(t.value) else { return true }
+        return (policy == "all" || (policy == "production" && isProduction(t))) && !approvedHosts.contains(t.value)
+    }
+
+    private func approve(_ t: SSHTarget, action: String, detail: String) async -> Bool {
+        guard asksFirst(t) else { return true }
         switch await ask(L("本地程序请求在 \(t.value) 上\(action)"), info: isProduction(t) ? L("这台主机标记为红色（生产机）。") : "",
                          detail: detail, always: L("本次运行期间对此主机都允许")) {
         case .yes: return true
@@ -286,7 +313,7 @@ final class AgentService {
         let t = try target(a)
         let command = try string(a, "command")
         let cwd = a["cwd"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-        let timeout = TimeInterval(min(600, max(1, a["timeout_seconds"]?.int ?? 120)))
+        let timeout = TimeInterval(min(AgentWire.longestWait, max(1, a["timeout_seconds"]?.int ?? 120)))
         guard await approve(t, action: L("执行命令"), detail: (cwd.map { "cd \($0)\n" } ?? "") + command) else {
             return .error("The user declined to run this command on \(t.value).")
         }
@@ -307,8 +334,9 @@ final class AgentService {
         var text = r.timedOut ? "Timed out after \(Int(timeout)) s (stopped).\n" : "exit code: \(r.status) (took \(String(format: "%.1f", secs)) s)\n"
         if !r.stdout.isEmpty { text += "--- stdout ---\n" + AgentFiles.capped(r.stdout) + (r.stdout.hasSuffix("\n") ? "" : "\n") }
         if !r.stderr.isEmpty { text += "--- stderr ---\n" + AgentFiles.capped(r.stderr) }
-        if r.status == 255 && r.stderr.contains("Control socket") {
-            text += "\n(carTerm's connection to \(t.value) is gone; ask the user to reconnect.)"
+        // ssh's own 255, or the command's: the connection says which.
+        if r.status == 255, !(await AppContext.shared.registry.connection(for: t).checkOnce()) {
+            text += "(The connection to \(t.value) was lost, and the command is stopped with it. The next call connects again.)\n"
         }
         BackgroundCommands.shared.finish(id, status: r.timedOut ? -1 : r.status, timedOut: r.timedOut,
                                          detail: AgentFiles.capped(r.stdout + (r.stderr.isEmpty ? "" : "\n" + r.stderr), limit: 16_384))
@@ -333,48 +361,71 @@ final class AgentService {
         let path = try await resolve(c, try string(a, "path"), home: home)
         guard let attrs = try? await c.stat(path) else { throw ToolError("No such file: \(path)") }
         if attrs.isDirectory { throw ToolError("\(path) is a directory; use run_command with ls") }
+        let now = seen(attrs, key(t, path))      // before reading: a write meanwhile shows
         guard let data = try await c.readFile(path) else { throw ToolError("No such file: \(path)") }
         guard let text = AgentFiles.text(data) else { throw ToolError("\(path) is not UTF-8 text (\(data.count) bytes)") }
-        known[key(t, path)] = (attrs.mtime, attrs.size)
+        program(a).files[key(t, path)] = now
         return .init(ok: true, text: AgentFiles.numbered(text, offset: a["offset"]?.int ?? 1, limit: a["limit"]?.int ?? 2000))
     }
 
-    /// The file must be one the program read (or wrote) and unchanged since.
-    private func checkUnchanged(_ c: SFTPClient, _ t: SSHTarget, _ path: String) async throws {
-        guard let k = known[key(t, path)] else { throw ToolError("Read \(path) with read_file first.") }
+    private func seen(_ attrs: SFTPAttributes?, _ key: String) -> Seen { Seen(mtime: attrs?.mtime, size: attrs?.size, writes: writes[key] ?? 0) }
+
+    /// The file must be one this program read (or wrote) and unchanged since, by anyone.
+    private func checkUnchanged(_ c: SFTPClient, _ p: Program, _ key: String, _ path: String) async throws {
+        guard let k = p.files[key] else { throw ToolError("Read \(path) with read_file first.") }
         let now = try? await c.stat(path)
-        guard now?.mtime == k.mtime, now?.size == k.size else {
-            throw ToolError("\(path) changed since you read it; read it again before changing it.")
+        guard seen(now, key) == k else { throw ToolError("\(path) changed since you read it; read it again before overwriting it.") }
+    }
+
+    /// `body` with nobody else here changing the file meanwhile.
+    private func alone<T>(_ key: String, _ body: () async throws -> T) async throws -> T {
+        while writing.contains(key) { try await Task.sleep(for: .milliseconds(10)) }
+        writing.insert(key)
+        defer { writing.remove(key) }
+        return try await body()
+    }
+
+    /// Writes the file, for `p` to know as it now is when it knew what it replaced.
+    private func write(_ c: SFTPClient, _ t: SSHTarget, _ path: String, _ data: Data, kind: BackgroundCommands.Kind, detail: String, by p: Program, knew: Bool) async throws {
+        let key = key(t, path), id = BackgroundCommands.shared.begin(host: t.value, kind: kind, text: path)
+        do { try await c.writeFileAtomically(path, data: data) } catch {
+            BackgroundCommands.shared.finish(id, status: 1, detail: "\(error)")
+            throw ToolError("Cannot write \(path): \(error)")
         }
+        writes[key, default: 0] += 1
+        if knew { p.files[key] = seen(try? await c.stat(path), key) }
+        BackgroundCommands.shared.finish(id, status: 0, detail: detail)
+        RemoteFileChange.post(host: t.value, path: path)
     }
 
     private func editFile(_ a: JSONValue) async throws -> AgentWire.Reply {
         let t = try target(a)
         let (c, home) = try await sftp(t)
         let path = try await resolve(c, try string(a, "path"), home: home)
-        let old = try string(a, "old_string")
-        let new = a["new_string"]?.string ?? ""
-        try await checkUnchanged(c, t, path)
-        guard let data = try await c.readFile(path), let text = AgentFiles.text(data) else { throw ToolError("Cannot read \(path)") }
-        let (updated, n): (String, Int)
-        switch AgentFiles.applyEdit(text, old: old, new: new, replaceAll: a["replace_all"]?.bool ?? false) {
-        case .success(let r): (updated, n) = r
-        case .failure(let e): throw ToolError(e.description)
+        let old = try string(a, "old_string"), new = a["new_string"]?.string ?? "", all = a["replace_all"]?.bool ?? false
+        let p = program(a), key = key(t, path)
+        /// The file with the change made, and whether this program knows the rest of it.
+        func edited() async throws -> (text: String, places: Int, knew: Bool) {
+            let now = try? await c.stat(path)
+            guard let data = try await c.readFile(path) else { throw ToolError("No such file: \(path)") }
+            guard let text = AgentFiles.text(data) else { throw ToolError("\(path) is not UTF-8 text (\(data.count) bytes)") }
+            switch AgentFiles.applyEdit(text, old: old, new: new, replaceAll: all) {
+            case .success(let r): return (r.0, r.1, p.files[key] == seen(now, key))
+            case .failure(let e): throw ToolError(e.description)
+            }
         }
         let snippet = AgentFiles.snippet(old: old, new: new)
-        guard await approve(t, action: L("修改文件 \(path)"), detail: snippet) else {
-            return .error("The user declined this change to \(path).")
+        if asksFirst(t) {
+            _ = try await edited()      // nobody is asked about a change that cannot be made
+            guard await approve(t, action: L("修改文件 \(path)"), detail: snippet) else {
+                return .error("The user declined this change to \(path).")
+            }
         }
-        let id = BackgroundCommands.shared.begin(host: t.value, kind: .edit, text: path)
-        do { try await c.writeFileAtomically(path, data: Data(updated.utf8)) } catch {
-            BackgroundCommands.shared.finish(id, status: 1, detail: "\(error)")
-            throw error
+        return try await alone(key) {
+            let e = try await edited()
+            try await write(c, t, path, Data(e.text.utf8), kind: .edit, detail: snippet, by: p, knew: e.knew)
+            return .init(ok: true, text: "Edited \(path) (\(e.places) replacement\(e.places == 1 ? "" : "s")).")
         }
-        let after = try? await c.stat(path)
-        known[key(t, path)] = (after?.mtime, after?.size)
-        BackgroundCommands.shared.finish(id, status: 0, detail: snippet)
-        RemoteFileChange.post(host: t.value, path: path)
-        return .init(ok: true, text: "Edited \(path) (\(n) replacement\(n == 1 ? "" : "s")).")
     }
 
     private func writeFile(_ a: JSONValue) async throws -> AgentWire.Reply {
@@ -382,22 +433,24 @@ final class AgentService {
         let (c, home) = try await sftp(t)
         let path = try await resolve(c, try string(a, "path"), home: home)
         guard let content = a["content"]?.string else { throw ToolError("Missing argument: content") }
-        let exists = (try? await c.stat(path)) != nil
-        if exists { try await checkUnchanged(c, t, path) }
-        let preview = AgentFiles.capped(content, limit: 2000)
-        guard await approve(t, action: exists ? L("覆盖文件 \(path)") : L("新建文件 \(path)"), detail: preview) else {
-            return .error("The user declined writing \(path).")
+        let p = program(a), key = key(t, path)
+        /// Whether a file is there, which must then be as this program last saw it.
+        func exists() async throws -> Bool {
+            guard (try? await c.stat(path)) != nil else { return false }
+            try await checkUnchanged(c, p, key, path)
+            return true
         }
-        let id = BackgroundCommands.shared.begin(host: t.value, kind: .write, text: path)
-        do { try await c.writeFileAtomically(path, data: Data(content.utf8)) } catch {
-            BackgroundCommands.shared.finish(id, status: 1, detail: "\(error)")
-            throw ToolError("Cannot write \(path): \(error)")
+        if asksFirst(t) {
+            let there = try await exists()
+            guard await approve(t, action: there ? L("覆盖文件 \(path)") : L("新建文件 \(path)"), detail: AgentFiles.capped(content, limit: 2000)) else {
+                return .error("The user declined writing \(path).")
+            }
         }
-        let after = try? await c.stat(path)
-        known[key(t, path)] = (after?.mtime, after?.size)
-        BackgroundCommands.shared.finish(id, status: 0, detail: "\(content.utf8.count) bytes")
-        RemoteFileChange.post(host: t.value, path: path)
-        return .init(ok: true, text: "\(exists ? "Overwrote" : "Created") \(path) (\(content.utf8.count) bytes).")
+        return try await alone(key) {
+            let there = try await exists(), size = content.utf8.count
+            try await write(c, t, path, Data(content.utf8), kind: .write, detail: "\(size) bytes", by: p, knew: true)
+            return .init(ok: true, text: "\(there ? "Overwrote" : "Created") \(path) (\(size) bytes).")
+        }
     }
 
     private func openTerminal(_ a: JSONValue) throws -> AgentWire.Reply {
@@ -447,7 +500,8 @@ final class AgentService {
         return .init(ok: true, text: "Showing \(path) in carTerm's file panel.")
     }
 
-    private func listTabs(own: String?) async -> String {
+    private func listTabs(_ a: JSONValue) async -> String {
+        let own = a[AgentWire.ownTabArgument]?.string, p = program(a)
         guard let d = NSApp.delegate as? AppDelegate else { return "" }
         let rows = d.windowControllers.enumerated().flatMap { wi, w in w.sessionControllers.map { (wi, w, $0) } }
         guard !rows.isEmpty else { return "No tabs open." }
@@ -466,7 +520,7 @@ final class AgentService {
             if own?.lowercased() == s.id.uuidString.lowercased() { notes.append("the tab you run in") }
             if s.needsAttention { notes.append("has a notification the user has not seen") }
             if readOnly { notes.append("production: read-only for you") }
-            out.append([shortID(s), "\(wi + 1)", name(s), running, directory, lastOutput(s), notes.joined(separator: ", ")].joined(separator: "\t"))
+            out.append([shortID(s), "\(wi + 1)", name(s, to: p), running, directory, lastOutput(s), notes.joined(separator: ", ")].joined(separator: "\t"))
         }
         return out.joined(separator: "\n")
     }
@@ -479,9 +533,9 @@ final class AgentService {
         ((NSApp.delegate as? AppDelegate)?.windowControllers ?? []).flatMap(\.sessionControllers)
     }
 
-    /// What the tab is called here, remembered as one of its names. Tabs that would share one
+    /// What the tab is called to `p`, remembered as one of its names. Tabs that would share one
     /// are numbered.
-    private func name(_ s: SessionViewController) -> String {
+    private func name(_ s: SessionViewController, to p: Program) -> String {
         func plain(_ s: SessionViewController) -> String {
             var title = s.tabTitle
             if title == s.displayName, let p = s.currentDirectory { title = s.isLocal ? (p as NSString).abbreviatingWithTildeInPath : p }
@@ -490,7 +544,7 @@ final class AgentService {
         var n = plain(s)
         let same = allTabs.filter { plain($0) == n }
         if same.count > 1, let i = same.firstIndex(where: { $0 === s }) { n += " #\(i + 1)" }
-        if tabNames[s.id]?.contains(n) != true { tabNames[s.id] = (tabNames[s.id] ?? []).suffix(19) + [n] }
+        if p.tabNames[s.id]?.contains(n) != true { p.tabNames[s.id] = (p.tabNames[s.id] ?? []).suffix(19) + [n] }
         return n
     }
 
@@ -532,7 +586,7 @@ final class AgentService {
 
     private func screen(_ s: SessionViewController) -> String { AgentTabs.tail(s.liveSurface?.text(history: false) ?? "", lines: 1000) }
 
-    private static let waitLimit = 600.0
+    private static let waitLimit = Double(AgentWire.longestWait)
     /// Nothing printed for this long: the tab waits for something.
     private static let quiet = 3.0
 
@@ -547,8 +601,9 @@ final class AgentService {
         while true {
             guard s.isRunning else { return "the session ended" }
             if forPrompt {
-                // A local tab's is in the process table; a remote one's costs a question.
-                if Date().timeIntervalSince(asked) >= (s.isLocal ? 0.5 : 2) {
+                // A local tab's is in the process table; a remote one's costs a question, asked
+                // less often the longer it takes.
+                if Date().timeIntervalSince(asked) >= (s.isLocal ? 0.5 : min(15, max(2, Date().timeIntervalSince(began) / 60))) {
                     let p = await s.foregroundProgram()
                     asked = Date()
                     if p?.atPrompt == true { return "the shell prompt is back" }
@@ -561,17 +616,17 @@ final class AgentService {
             if Date().timeIntervalSince(began) >= limit {
                 return "waited \(Int(limit)) s"
             }
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(for: .milliseconds(Date().timeIntervalSince(began) > 60 ? 1000 : 200))
         }
     }
 
-    /// The tab's state and text, as it is now, which is then what the program has read.
-    private func report(_ s: SessionViewController, lines: Int, waited: String?) async -> String {
+    /// The tab's state and text, as it is now, which is then what `who` has read.
+    private func report(_ s: SessionViewController, to who: Program, lines: Int, waited: String?) async -> String {
         let p = await s.foregroundProgram(), readOnly = await isReadOnly(s, p)
         let text = s.recentText(lines: lines)
-        tabReads[s.id] = Situation(program: p?.name, fullScreen: s.liveSurface?.isAlternateScreen ?? false, pane: s.tmuxActive?.tmuxPaneOf?.pane,
-                                   waiting: silence(s) ?? .infinity >= Self.quiet ? screen(s) : nil)
-        var head = ["\(shortID(s))\t\(name(s))", "running: \(running(s, p))", "last output: \(lastOutput(s))"]
+        who.tabReads[s.id] = Situation(program: p?.name, fullScreen: s.liveSurface?.isAlternateScreen ?? false, pane: s.tmuxActive?.tmuxPaneOf?.pane,
+                                       waiting: silence(s) ?? .infinity >= Self.quiet ? screen(s) : nil)
+        var head = ["\(shortID(s))\t\(name(s, to: who))", "running: \(running(s, p))", "last output: \(lastOutput(s))"]
         if let d = s.currentDirectory ?? p?.directory { head.append("directory: \(d)") }
         if s.tmuxPanes.count > 1 { head.append("the active one of the tmux window's \(s.tmuxPanes.count) panes") }
         if readOnly { head.append("production host: read-only for you") }
@@ -582,7 +637,7 @@ final class AgentService {
     private func readTab(_ a: JSONValue) async throws -> AgentWire.Reply {
         let s = try tab(a)
         let waited = try await settle(s, a, seconds: 0)
-        return .init(ok: true, text: await report(s, lines: min(2000, max(1, a["lines"]?.int ?? 100)), waited: waited))
+        return .init(ok: true, text: await report(s, to: program(a), lines: min(2000, max(1, a["lines"]?.int ?? 100)), waited: waited))
     }
 
     /// Refuses (by throwing) to type in `s`.
@@ -596,7 +651,7 @@ final class AgentService {
         if surface.port.isTakenOver { throw ToolError("A file transfer is running in this tab.") }
         let p = await s.foregroundProgram()
         if await isReadOnly(s, p) { throw ToolError("This tab is on a host the user tagged red (production): you may read it, not type in it.") }
-        guard let was = tabReads[s.id] else { throw ToolError("Read this tab with read_tab first.") }
+        guard let was = program(a).tabReads[s.id] else { throw ToolError("Read this tab with read_tab first.") }
         guard p?.name == was.program, surface.isAlternateScreen == was.fullScreen, s.tmuxActive?.tmuxPaneOf?.pane == was.pane else {
             throw ToolError("Another program has come to the front in this tab since you read it (\(was.program ?? "unknown") → \(p?.name ?? "unknown")); read it again.")
         }
@@ -607,7 +662,7 @@ final class AgentService {
     private func sendToTab(_ a: JSONValue) async throws -> AgentWire.Reply {
         let s = try tab(a)
         let called = try string(a, "tab_name")
-        guard tabNames[s.id]?.contains(called) == true else {
+        guard program(a).tabNames[s.id]?.contains(called) == true else {
             throw ToolError("tab_name is not the name of tab \(shortID(s)); give it exactly as list_tabs does.")
         }
         let text = a["text"]?.string ?? ""
@@ -639,7 +694,7 @@ final class AgentService {
             surface.press(k)
         }
         let waited = try await settle(s, a, seconds: 2, since: Date())
-        return .init(ok: true, text: "Typed.\n" + (await report(s, lines: 60, waited: waited)))
+        return .init(ok: true, text: "Typed.\n" + (await report(s, to: program(a), lines: 60, waited: waited)))
     }
 
     /// The terminal the asking program runs in, by its CARTERM_TAB_ID (§14.2).

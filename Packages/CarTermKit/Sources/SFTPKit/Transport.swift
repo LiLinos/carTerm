@@ -34,8 +34,10 @@ public final class ProcessTransport: SFTPTransport, @unchecked Sendable {
         ProcessTransport(executable: "/usr/bin/ssh", arguments: arguments)
     }
 
-    public static func localServer() -> ProcessTransport {
-        ProcessTransport(executable: "/usr/libexec/sftp-server", arguments: ["-e", "-l", "ERROR"])
+    /// `denied`: requests it refuses and does not offer, as a lesser server would.
+    public static func localServer(denied: [String] = []) -> ProcessTransport {
+        ProcessTransport(executable: "/usr/libexec/sftp-server",
+                         arguments: ["-e", "-l", "ERROR"] + (denied.isEmpty ? [] : ["-P", denied.joined(separator: ",")]))
     }
 
     /// Starts the process and a dedicated thread that blocks on stdout and hands each

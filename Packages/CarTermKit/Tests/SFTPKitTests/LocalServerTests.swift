@@ -138,3 +138,63 @@ import Testing
         await #expect(throws: (any Error).self) { try await c.writeFileAtomically(dir.appendingPathComponent("new.txt").path, data: Data("x".utf8)) }
     }
 }
+
+/// The file there is never gone before the new one is in its place (technical-design.md §14.5b).
+@Suite struct ReplaceTests {
+    func folder() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctrep-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Writes of one file at once shared a temp file: the loser of the rename removed the file.
+    @Test func manyWritesAtOnceLeaveOneOfThem() async throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("f.txt")
+        try "old".write(to: file, atomically: true, encoding: .utf8)
+        let c = try await SFTPClient.connect(ProcessTransport.localServer())
+        defer { c.close() }
+        let texts = (1...20).map { String(repeating: "\($0) ", count: 5000) }
+        try await withThrowingTaskGroup(of: Void.self) { g in
+            for t in texts { g.addTask { try await c.writeFileAtomically(file.path, data: Data(t.utf8)) } }
+            try await g.waitForAll()
+        }
+        #expect(texts.contains(try String(contentsOf: file, encoding: .utf8)))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["f.txt"])
+    }
+
+    /// A server that cannot rename over a file.
+    @Test func withoutPosixRename() async throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("f.txt"), up = dir.appendingPathComponent("up.txt")
+        try "old".write(to: file, atomically: true, encoding: .utf8)
+        try "uploaded".write(to: up, atomically: true, encoding: .utf8)
+        let c = try await SFTPClient.connect(ProcessTransport.localServer(denied: ["posix-rename"]))
+        defer { c.close() }
+        await #expect(throws: SFTPError.self) { try await c.posixRename(up.path, file.path) }
+        try await c.writeFileAtomically(file.path, data: Data("new".utf8))
+        #expect(try String(contentsOf: file, encoding: .utf8) == "new")
+        _ = try await c.upload(up, to: file.path)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "uploaded")
+        try await c.writeFileAtomically(dir.appendingPathComponent("made.txt").path, data: Data("made".utf8))
+        // The new one is not there to take its place: the old one is back.
+        await #expect(throws: (any Error).self) { try await c.moveOver(dir.path + "/nothing", file.path) }
+        #expect(try String(contentsOf: file, encoding: .utf8) == "uploaded")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["f.txt", "made.txt", "up.txt"])
+        // A folder is not a file to replace.
+        await #expect(throws: (any Error).self) { try await c.moveOver(file.path, dir.path) }
+        #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func aVeryLongNameStillGetsATempFile() async throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent(String(repeating: "名", count: 80))        // 240 bytes
+        let c = try await SFTPClient.connect(ProcessTransport.localServer())
+        defer { c.close() }
+        try await c.writeFileAtomically(file.path, data: Data("x".utf8))
+        #expect(try String(contentsOf: file, encoding: .utf8) == "x")
+    }
+}

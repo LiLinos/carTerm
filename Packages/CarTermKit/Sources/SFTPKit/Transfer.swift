@@ -256,12 +256,7 @@ extension SFTPClient {
         }
 
         if let mtime { try? await setstat(tmp, SFTPAttributes(atime: mtime, mtime: mtime)) }
-        do {
-            try await posixRename(tmp, remote)
-        } catch {
-            try? await remove(remote)
-            try await rename(tmp, remote)
-        }
+        try await moveOver(tmp, remote)
         return TransferResult(bytes: size - from, seconds: Date().timeIntervalSince(start), requests: requests)
     }
 

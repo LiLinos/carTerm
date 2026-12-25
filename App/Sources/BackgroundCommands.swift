@@ -171,7 +171,7 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
         case "host": f.stringValue = e.host
         case "what":
             // One line per row; the whole command is in the detail below (§14.3).
-            f.stringValue = "\(e.kind.title)  \(DisplayText.oneLine(e.text))"
+            f.stringValue = "\(e.kind.title)  \(e.kind == .command ? DisplayText.command(e.text) : DisplayText.oneLine(e.text))"
             f.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
             f.toolTip = e.text
         default:
