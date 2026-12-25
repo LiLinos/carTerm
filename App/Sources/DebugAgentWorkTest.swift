@@ -2,17 +2,20 @@
 import AppKit
 import Quartz
 import SessionCore
+import SSHControl
 
 /// `-selfTest agentWork -selfTestAgentSSHFile <config with agents-server and agents-red> -selfTestAgentDir <dir>
 /// -selfTestProductionHost agents-red -selfTestAgentApproval deny` (technical-design.md §14.9): the
 /// programs' own ssh over carTerm's connection, the line about a machine, jobs that outlive the
 /// connection, pictures shown. `-selfTestKeeper YES -selfTestMCPClient <script> -selfTestPhase leave`,
 /// then `back`: a program in a tab waits for a job while carTerm quits and comes back.
+/// `-selfTestPhase host -selfTestHost <alias> -selfTestJob <name>`: one job of 20 s on a real server,
+/// its connection killed on the way; leaves the job's folder there and nothing else.
 extension DebugDesignTests {
     static func agentWork(_ c: MainWindowController) async {
         let w = place(c, NSSize(width: 1100, height: 640)), center = c.centerForTests
         guard let dir = UserDefaults.standard.string(forKey: "selfTestAgentDir") else { log("needs -selfTestAgentDir"); return }
-        if let phase = UserDefaults.standard.string(forKey: "selfTestPhase") { await agentWorkAcrossARestart(c, center, dir, phase); return }
+        if let phase = UserDefaults.standard.string(forKey: "selfTestPhase"), phase != "host" { await agentWorkAcrossARestart(c, center, dir, phase); return }
         AgentPreview.staysBackForTests = true
         var prefs = AppContext.shared.settings.preferences
         prefs.agentEnabled = true
@@ -20,6 +23,7 @@ extension DebugDesignTests {
         AgentService.shared.start()
         guard let a = Program("claude-code"), let b = Program("claude-code") else { log("no agent socket of this app"); return }
         defer { a.end(); b.end(); unlink(AgentWire.sshConfigPath) }
+        if UserDefaults.standard.string(forKey: "selfTestPhase") == "host" { await agentWorkOnAServer(center, a, b); return }
         let host: JSONValue = "agents-server", t = AppContext.shared.target(for: "agents-server")!
         func flat(_ s: String) -> String { s.trimmingCharacters(in: .newlines).replacingOccurrences(of: "\n", with: "⏎").replacingOccurrences(of: NSHomeDirectory(), with: "~") }
         func run(_ cmd: String, by p: Program? = nil, _ more: [String: JSONValue] = [:]) async -> String {
@@ -122,6 +126,37 @@ extension DebugDesignTests {
         prefs.agentEnabled = false
         AppContext.shared.updatePreferences(prefs)
         log("1 turned off: file there \(FileManager.default.fileExists(atPath: conf))")
+        log("done")
+    }
+
+    private static func agentWorkOnAServer(_ center: CenterViewController, _ a: Program, _ b: Program) async {
+        let d = UserDefaults.standard
+        guard let name = d.string(forKey: "selfTestHost"), let job = d.string(forKey: "selfTestJob"), AgentJobs.isName(job),
+              let t = AppContext.shared.target(for: name) else { log("needs -selfTestHost and -selfTestJob"); return }
+        let host: JSONValue = .string(name)
+        func flat(_ s: String) -> String { s.trimmingCharacters(in: .newlines).replacingOccurrences(of: "\n", with: "⏎") }
+        center.openTab(t)
+        await pause(3)
+        let first = flat(await a.call("run_command", ["host": host, "command": "echo $SSH_CONNECTION"]))
+        log("first: \(first)")
+        let shared = await TimedProcess.run("/usr/bin/ssh", ["-F", AgentWire.sshConfigPath, name, "echo $SSH_CONNECTION"], timeout: 20)
+        log("own ssh over the same connection: \(shared.status == 0 && first.contains(flat(shared.stdout)))")
+
+        let ps = "ps -o pid=,ppid=,sid=,tty= -p $$"
+        let work = "\(ps); for i in $(seq 1 20); do echo step $i; sleep 1; done; \(ps); echo x >> ${XDG_CACHE_HOME:-$HOME/.cache}/carterm/jobs/\(job)/count"
+        let began = Date()
+        async let one = a.call("run_command", ["host": host, "command": .string(work), "job": .string(job), "timeout_seconds": 300])
+        await pause(6)
+        // As a network that goes: the connection's own process is killed, nothing says goodbye.
+        let check = await ProcessSSHRunner().run(SSHCommandLine.check(t, controlPath: AppContext.shared.controlPath))
+        if let r = (check.stderr + check.stdout).firstMatch(of: /pid=([0-9]+)/), let pid = pid_t(r.1) {
+            log("killed the connection \(pid): \(kill(pid, SIGKILL) == 0), after \(Int(Date().timeIntervalSince(began))) s")
+        } else { log("no connection found: \(flat(check.stderr))") }
+        await pause(1)
+        log("the strip: \(center.statusForTests.backgroundTextForTests)")
+        log("after the drop: \(flat(await one)); \(Int(Date().timeIntervalSince(began))) s in all")
+        log("sent again: \(flat(await b.call("run_command", ["host": host, "command": .string(work), "job": .string(job)])).prefix(260))")
+        log("ran: \(flat(await a.call("run_command", ["host": host, "command": .string("cd ${XDG_CACHE_HOME:-$HOME/.cache}/carterm/jobs/\(job) && ls -l && wc -l < count")])))")
         log("done")
     }
 
