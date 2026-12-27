@@ -44,6 +44,9 @@ Not in the files, as they belong to each Mac: language, window and panel sizes, 
 | `font` | JetBrains Mono | 字体名 · font family |
 | `chineseFont` | `"Songti SC"` | 中文字体；`""` 由系统选 · font for Chinese; `""`: the system's choice |
 | `fontSize` | `13` | 6–72 |
+| `ligatures` | `true` | 连字：`->`、`!=` 连成一个符号 · signs like `->` and `!=` drawn as one |
+| `cursorShape` | `"block"` | 光标：`block`、`bar`、`underline` · shape of the cursor |
+| `cursorBlink` | `true` | 光标闪烁 · blinking cursor |
 | `outputHighlighting` | `true` | 按内容给输出着色 · colour output by its content |
 | `highlightFullScreen` | `true` | 全屏程序里也着色 · in full-screen programs too |
 | `showLineGutter` | `true` | 时间戳与行号 · time and line number of each line |
@@ -54,6 +57,8 @@ Not in the files, as they belong to each Mac: language, window and panel sizes, 
 | `pasteProtection` | `"unsafe"` | 粘贴多行前确认：`unsafe` 可能直接执行时、`multiline` 总是、`off` 从不 · ask before pasting several lines: when they could run at once, always, never |
 | `swipeBetweenTabs` | `true` | 双指左右滑动切换标签 · swipe to switch tabs |
 | `horizontalScrollToMouseApps` | `false` | 横向滑动交给开启鼠标的程序 · sideways scrolling goes to programs that use the mouse |
+| `bellSound` | `true` | 程序响铃时发出提示音 · a sound when a program rings the bell |
+| `historyMB` | `50` | 每个终端保留多少历史（MB，1–1000；50 约 4 万行），之后打开的终端生效 · history of each terminal, for those opened from now on; 50 MB are some 40,000 rows |
 | `closeTabOnCleanExit` | `true` | `exit` 后自动关闭标签 · close the tab after `exit` |
 | `confirmCloseRunning` | `true` | 有程序在跑时，关窗口或退出前先确认 · ask before closing a window or quitting while programs run |
 | `restoreWorkspace` | `true` | 启动时恢复窗口和标签 · reopen windows and tabs |

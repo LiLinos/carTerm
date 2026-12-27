@@ -99,7 +99,19 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let cjkPopup = NSPopUpButton()
     private let sizeField = NSTextField()
     private let sizeStepper = NSStepper()
+    private let ligatures = NSButton(checkboxWithTitle: L("连字（->、!= 这样的符号连成一个）"), target: nil, action: nil)
     private let themePopup = NSPopUpButton()
+    private let cursorPopup = NSPopUpButton()
+    private let cursorBlink = NSButton(checkboxWithTitle: L("闪烁"), target: nil, action: nil)
+    static let cursorChoices: [(TerminalConfig.CursorShape, String)] = [(.block, L("方块")), (.bar, L("竖线")), (.underline, L("下划线"))]
+    private let bellSound = NSButton(checkboxWithTitle: L("程序响铃时发出提示音"), target: nil, action: nil)
+    /// Titles say the MB, items carry them.
+    private let historyPopup = NSPopUpButton()
+    private static let historyChoices = [10, 50, 100, 250, 500]
+    /// Links whose app opens without asking (§13 终端里的链接); the row is there when there are any.
+    private let schemes = NSTextField(labelWithString: "")
+    private let schemesReset = NSButton(title: L("恢复询问"), target: nil, action: nil)
+    private var schemesRow: (grid: NSGridView, row: Int, page: NSTabViewItem)?
     private let optionPopup = NSPopUpButton()
     private let pastePopup = NSPopUpButton()
     static let themeChoices: [(String, String)] = [(TerminalTheme.automaticID, L("carTerm（跟随系统外观）"))]
@@ -194,6 +206,21 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         sizeStepper.minValue = 6; sizeStepper.maxValue = 72; sizeStepper.increment = 1
         let sizeRow = NSStackView(views: [sizeField, sizeStepper, NSTextField(labelWithString: "pt")])
 
+        cursorBlink.toolTip = L("程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。")
+        for (_, title) in Self.cursorChoices { cursorPopup.addItem(withTitle: title) }
+        let cursorRow = NSStackView(views: [cursorPopup, cursorBlink])
+        bellSound.toolTip = L("关掉后不响，标签上照样标出来。")
+        historyPopup.toolTip = L("屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。")
+        historyPopup.target = self; historyPopup.action = #selector(changed)
+        let historyNote = NSTextField(labelWithString: L("之后打开的终端生效"))
+        historyNote.textColor = .secondaryLabelColor
+        let historyRow = NSStackView(views: [historyPopup, historyNote])
+        schemes.lineBreakMode = .byTruncatingTail
+        schemes.widthAnchor.constraint(lessThanOrEqualToConstant: 320).isActive = true
+        schemesReset.target = self; schemesReset.action = #selector(askAgain)
+        schemesReset.controlSize = .small
+        let schemesLine = NSStackView(views: [schemes, schemesReset])
+
         for (_, title) in Self.themeChoices { themePopup.addItem(withTitle: title) }
         for (_, title) in Self.optionChoices { optionPopup.addItem(withTitle: title) }
         for (_, title) in Self.pasteChoices { pastePopup.addItem(withTitle: title) }
@@ -201,7 +228,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
         for (_, title) in Self.agentConfirmChoices { agentConfirm.addItem(withTitle: title) }
         agentEnabled.toolTip = L("在 carTerm 本地标签里启动的程序（例如 Claude Code，经 MCP：CarTerm --mcp）可以通过已建立的连接在远程主机上执行命令、读写文件，并打开标签页或文件。")
-        for c in [fontPopup, cjkPopup, themePopup, optionPopup, pastePopup, agentConfirm] as [NSControl] { c.target = self; c.action = #selector(changed) }
+        for c in [fontPopup, cjkPopup, themePopup, cursorPopup, optionPopup, pastePopup, agentConfirm] as [NSControl] { c.target = self; c.action = #selector(changed) }
         agentSetup.target = self; agentSetup.action = #selector(showAgentSetup)
         agentSetup.toolTip = L("把 carTerm 添加到 Claude Code、Codex 等 agent")
         downloadPath.lineBreakMode = .byTruncatingMiddle
@@ -235,7 +262,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         self.notifyRow = notifyRow
         restoreTabs.toolTip = L("每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。")
         openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
-        for b in [restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
+        for b in [ligatures, cursorBlink, bellSound, restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
 
         settingsFiles.target = self; settingsFiles.action = #selector(settingsFilesChanged)
         settingsFiles.toolTip = L("在这里改和直接改文件都立刻生效，文件里只写和默认不同的。换台 Mac 时把文件放到同一个位置，carTerm 会自己用上。")
@@ -304,21 +331,28 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [label(L("字体：")), fontPopup],
             [label(L("中文字体：")), cjkPopup],
             [label(L("字号：")), sizeRow],
+            [none, ligatures],
             [label(L("配色：")), themePopup],
+            [label(L("光标：")), cursorRow],
             [label(L("输出：")), outputHighlighting],
             [none, highlightFullScreen],
             [none, lineGutter],
             [label(L("标签栏：")), serverLoad],
         ]))
         tabs.addTabViewItem(item(L("配置方案"), "square.stack.3d.up", profilesPane))
-        tabs.addTabViewItem(page(L("终端"), "terminal", [
+        let terminal = page(L("终端"), "terminal", [
             [label(L("Option 键：")), optionPopup],
             [label(L("鼠标：")), copyOnSelect],
             [none, rightClickPaste],
             [label(L("粘贴多行文本前确认：")), pastePopup],
             [label(L("触控板：")), swipeTabs],
             [none, mouseAppsScroll],
-        ]))
+            [label(L("响铃：")), bellSound],
+            [label(L("历史：")), historyRow],
+            [label(L("链接：")), schemesLine],
+        ])
+        tabs.addTabViewItem(terminal)
+        if let grid = terminal.viewController?.view.subviews.first as? NSGridView { schemesRow = (grid, grid.numberOfRows - 1, terminal) }
         tabs.addTabViewItem(page(L("文件"), "folder", [
             [label(L("下载：")), downloadRow],
             [label(L("打开：")), openRulesButton],
@@ -375,7 +409,18 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         if let f = p.fontFamily, fontPopup.itemTitles.contains(f) { fontPopup.selectItem(withTitle: f) } else { fontPopup.selectItem(at: 0) }
         sizeField.doubleValue = p.fontSize
         sizeStepper.doubleValue = p.fontSize
+        ligatures.state = p.ligatures ? .on : .off
         themePopup.selectItem(at: Self.themeChoices.firstIndex { $0.0 == p.themeID } ?? 0)
+        cursorPopup.selectItem(at: Self.cursorChoices.firstIndex { $0.0.rawValue == p.cursorShape } ?? 0)
+        cursorBlink.state = p.cursorBlink ? .on : .off
+        bellSound.state = p.bellSound ? .on : .off
+        historyPopup.removeAllItems()
+        for mb in Set(Self.historyChoices + [p.historyMB]).sorted() {
+            historyPopup.addItem(withTitle: Self.historyTitle(mb))
+            historyPopup.lastItem?.tag = mb
+        }
+        historyPopup.selectItem(withTag: p.historyMB)
+        showSchemes()
         optionPopup.selectItem(at: Self.optionChoices.firstIndex { $0.0 == p.optionAsAlt } ?? 0)
         closeOnExit.state = p.closeTabOnCleanExit ? .on : .off
         copyOnSelect.state = p.copyOnSelect ? .on : .off
@@ -414,6 +459,33 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         filesNote.toolTip = files.problems.isEmpty ? nil : files.problems.joined(separator: "\n")
         filesNote.textColor = files.problems.isEmpty ? .secondaryLabelColor : .systemRed
     }
+
+    static func historyTitle(_ mb: Int) -> String {
+        let rows = Double(mb * TerminalConfig.historyRowsPerMB), ten = pow(10, floor(log10(max(rows, 1))))
+        return L("\(mb) MB，约 \(Int((rows / ten).rounded() * ten).formatted()) 行")
+    }
+
+    /// The row of what opens without asking, and the page's height with or without it.
+    private func showSchemes() {
+        let open = AppContext.shared.settings.preferences.openedSchemes
+        schemes.stringValue = L("\(open.joined(separator: L("、"))) 链接直接打开，不再询问")
+        schemes.toolTip = schemes.stringValue
+        guard let (grid, i, page) = schemesRow, grid.row(at: i).isHidden != open.isEmpty else { return }
+        grid.row(at: i).isHidden = open.isEmpty
+        guard let tabs, let view = page.viewController?.view, let size = tabs.sizes[page] else { return }
+        tabs.sizes[page] = NSSize(width: size.width, height: view.fittingSize.height)
+        if tabs.tabViewItems[max(0, tabs.selectedTabViewItemIndex)] === page { tabs.fitWindow(animated: false) }
+    }
+
+    @objc private func askAgain() {
+        var p = AppContext.shared.settings.preferences
+        p.openedSchemes = []
+        AppContext.shared.updatePreferences(p)
+        showSchemes()
+    }
+
+    /// A link answered with "always" since the window was made.
+    func windowDidBecomeKey(_ notification: Notification) { showSchemes() }
 
     @objc private func settingsFilesChanged() { SettingsFiles.shared.setOn(settingsFiles.state == .on) }
     @objc private func editSettingsFiles() { SettingsFiles.shared.edit() }
@@ -512,6 +584,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         if let family = cjkPopup.selectedItem?.representedObject as? String { p.cjkFontFamily = family }
         p.fontSize = min(72, max(6, sizeField.doubleValue))
         p.themeID = Self.themeChoices[max(0, themePopup.indexOfSelectedItem)].0
+        p.ligatures = ligatures.state == .on
+        p.cursorShape = Self.cursorChoices[max(0, cursorPopup.indexOfSelectedItem)].0.rawValue
+        p.cursorBlink = cursorBlink.state == .on
+        p.bellSound = bellSound.state == .on
+        p.historyMB = historyPopup.selectedTag()
         p.optionAsAlt = Self.optionChoices[max(0, optionPopup.indexOfSelectedItem)].0
         p.closeTabOnCleanExit = closeOnExit.state == .on
         p.copyOnSelect = copyOnSelect.state == .on

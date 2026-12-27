@@ -177,6 +177,22 @@
         }
       }
     },
+    "%@ 链接直接打开，不再询问" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 链接直接打开，不再询问"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ links open without asking"
+          }
+        }
+      }
+    },
     "%@%@\n%@\n点按查看最近的后台操作" : {
       "localizations" : {
         "en" : {
@@ -371,6 +387,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%h、%p 是要连接的主机和端口。程序不在 /usr/bin 等系统目录时请写完整路径。"
+          }
+        }
+      }
+    },
+    "%lld MB，约 %@ 行" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld MB，约 %2$@ 行"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld MB, about %@ rows"
           }
         }
       }
@@ -1703,6 +1735,22 @@
         }
       }
     },
+    "下划线" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下划线"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Underline"
+          }
+        }
+      }
+    },
     "下移" : {
       "localizations" : {
         "en" : {
@@ -2243,6 +2291,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主目录"
+          }
+        }
+      }
+    },
+    "之后打开的终端生效" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后打开的终端生效"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For terminals opened from now on"
           }
         }
       }
@@ -3261,6 +3325,22 @@
         }
       }
     },
+    "光标：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "光标："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cursor:"
+          }
+        }
+      }
+    },
     "全选" : {
       "localizations" : {
         "en" : {
@@ -3481,6 +3561,22 @@
         }
       }
     },
+    "关掉后不响，标签上照样标出来。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关掉后不响，标签上照样标出来。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silent when off; the tab is still marked."
+          }
+        }
+      }
+    },
     "关闭" : {
       "localizations" : {
         "en" : {
@@ -3499,32 +3595,32 @@
     },
     "关闭其他标签页" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭其他标签页"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Close Other Tabs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭其他标签页"
           }
         }
       }
     },
     "关闭右侧标签页" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭右侧标签页"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Close Tabs to the Right"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭右侧标签页"
           }
         }
       }
@@ -4181,6 +4277,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "历史"
+          }
+        }
+      }
+    },
+    "历史：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History:"
           }
         }
       }
@@ -5225,6 +5337,22 @@
         }
       }
     },
+    "响铃：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响铃："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bell:"
+          }
+        }
+      }
+    },
     "回到刚才的标签页" : {
       "localizations" : {
         "en" : {
@@ -5745,16 +5873,16 @@
     },
     "复制标签页" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "复制标签页"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Duplicate Tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制标签页"
           }
         }
       }
@@ -6239,6 +6367,22 @@
         }
       }
     },
+    "屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How much output each terminal keeps above its screen. The rows are for about 130 columns; a wider terminal keeps fewer."
+          }
+        }
+      }
+    },
     "屏幕是空的，没有可以选取的" : {
       "localizations" : {
         "en" : {
@@ -6417,32 +6561,32 @@
     },
     "已关闭 %lld 个标签页，可从“会话”菜单逐个恢复" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已关闭 %lld 个标签页，可从“会话”菜单逐个恢复"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld tabs closed; bring them back one by one from the Session menu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭 %lld 个标签页，可从“会话”菜单逐个恢复"
           }
         }
       }
     },
     "已关闭 %lld 个标签页，按 %@ 逐个恢复" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已关闭 %1$lld 个标签页，按 %2$@ 逐个恢复"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld tabs closed; press %@ to bring them back one by one"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭 %1$lld 个标签页，按 %2$@ 逐个恢复"
           }
         }
       }
@@ -7149,16 +7293,32 @@
     },
     "恢复自动名称" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name Automatically Again"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复自动名称"
           }
+        }
+      }
+    },
+    "恢复询问" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复询问"
+          }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Name Automatically Again"
+            "value" : "Ask Again"
           }
         }
       }
@@ -8743,6 +8903,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新规则"
+          }
+        }
+      }
+    },
+    "方块" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方块"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block"
           }
         }
       }
@@ -12195,6 +12371,22 @@
         }
       }
     },
+    "程序响铃时发出提示音" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序响铃时发出提示音"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play a sound when a program rings the bell"
+          }
+        }
+      }
+    },
     "程序开了鼠标上报时（vim mouse=a、htop、Claude Code 等），终端上的横向滑动发给程序、不切换标签。多数这类程序不用横向滚动，所以默认关；在标签栏上滑动总是切换标签。" : {
       "localizations" : {
         "en" : {
@@ -12223,6 +12415,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "程序报告了进度"
+          }
+        }
+      }
+    },
+    "程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A program that sets the cursor itself, such as vim in insert mode, has its way."
           }
         }
       }
@@ -12347,6 +12555,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "窗格里运行的程序会被终止，无法恢复。"
+          }
+        }
+      }
+    },
+    "竖线" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "竖线"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bar"
           }
         }
       }
@@ -14603,6 +14827,22 @@
         }
       }
     },
+    "连字（->、!= 这样的符号连成一个）" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连字（->、!= 这样的符号连成一个）"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligatures (signs like -> and != drawn as one)"
+          }
+        }
+      }
+    },
     "连接" : {
       "localizations" : {
         "en" : {
@@ -15309,16 +15549,16 @@
     },
     "重命名标签页…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重命名标签页…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rename Tab…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名标签页…"
           }
         }
       }
@@ -15479,6 +15719,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重试（从中断处接着传）"
+          }
+        }
+      }
+    },
+    "链接：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links:"
+          }
+        }
+      }
+    },
+    "闪烁" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闪烁"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blinking"
           }
         }
       }

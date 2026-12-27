@@ -17,6 +17,16 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     /// Stop a container when its last tab closes, if carTerm started it (§5.11).
     public var stopStartedContainers: Bool = false
     public var fontSize: Double = 13
+    /// Signs like `->` drawn as one, where the font has them.
+    public var ligatures: Bool = true
+    /// `block`, `bar` or `underline` (TerminalConfig.CursorShape).
+    public var cursorShape: String = "block"
+    public var cursorBlink: Bool = true
+    /// A program rang the bell: with a sound (the tab is marked either way).
+    public var bellSound: Bool = true
+    /// How much each terminal keeps above its screen, in MB.
+    public var historyMB: Int = 50
+    public static let historyRange = 1...1000
     /// "carterm" follows the system appearance (carTerm dark / light).
     public var themeID: String = "carterm"
     /// `false`, `true`, `left` or `right` (ghostty `macos-option-as-alt`).
@@ -82,6 +92,11 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         showLineGutter = try c.decodeIfPresent(Bool.self, forKey: .showLineGutter) ?? d.showLineGutter
         stopStartedContainers = try c.decodeIfPresent(Bool.self, forKey: .stopStartedContainers) ?? d.stopStartedContainers
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
+        ligatures = try c.decodeIfPresent(Bool.self, forKey: .ligatures) ?? d.ligatures
+        cursorShape = try c.decodeIfPresent(String.self, forKey: .cursorShape) ?? d.cursorShape
+        cursorBlink = try c.decodeIfPresent(Bool.self, forKey: .cursorBlink) ?? d.cursorBlink
+        bellSound = try c.decodeIfPresent(Bool.self, forKey: .bellSound) ?? d.bellSound
+        historyMB = try c.decodeIfPresent(Int.self, forKey: .historyMB) ?? d.historyMB
         themeID = try c.decodeIfPresent(String.self, forKey: .themeID) ?? d.themeID
         optionAsAlt = try c.decodeIfPresent(String.self, forKey: .optionAsAlt) ?? d.optionAsAlt
         closeTabOnCleanExit = try c.decodeIfPresent(Bool.self, forKey: .closeTabOnCleanExit) ?? d.closeTabOnCleanExit

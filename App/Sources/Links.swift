@@ -222,7 +222,7 @@ struct ClickedPath {
 @MainActor
 enum Bell {
     static func ring() {
-        NSSound.beep()
+        if AppContext.shared.settings.preferences.bellSound { NSSound.beep() }
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
     }
 }

@@ -369,6 +369,18 @@ public final class TerminalSurface {
             + (before.marks == now.marks ? "" : " marks \(before.marks) | \(now.marks)") + (before.typed == now.typed ? "" : " typed \(before.typed.count) | \(now.typed.count)")
     }
     var adoptedForTests: TerminalScreen?
+    /// What an update takes over of this terminal, and how long it takes to get and to show.
+    public func costForTests() async -> (bytes: Int, get: Duration, show: Duration)? {
+        let io = surfaceView.hostIO
+        guard io.hold() else { return nil }
+        defer { io.resume() }
+        let t = ContinuousClock.now
+        guard let s = await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) else { return nil }
+        let u = ContinuousClock.now, size = io.size
+        let d = s.sequences(columns: Int(size.cols), rows: Int(size.rows))
+        await Task.detached { io.replay(d) }.value
+        return (d.count, t.duration(to: u), u.duration(to: .now))
+    }
     public var marksForTests: CommandMarks { surfaceView.commandMarks() }
     /// Whether the terminal itself would act on this key press (a libghostty binding).
     public func isBindingForTests(_ event: NSEvent) -> Bool { surfaceView.isBinding(event) }

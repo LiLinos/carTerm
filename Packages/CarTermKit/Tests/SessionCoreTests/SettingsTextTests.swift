@@ -161,6 +161,9 @@ import Testing
         }
         #expect(v.preferences.fontSize == 13 && v.preferences.themeID == "carterm" && !v.preferences.useRsync && v.preferences.optionAsAlt == "true")
         #expect(v.preferences.agentConfirm == "production" && v.preferences.previewMaxMB == 10_000)
+        #expect(v.read(settings: try object(#"{"cursorShape": "blob", "historyMB": 5000, "cursorBlink": false}"#), home: home, known: known).count == 1)
+        #expect(v.preferences.cursorShape == "block" && v.preferences.historyMB == 1000 && !v.preferences.cursorBlink)
+        _ = v.read(settings: try object(#"{"triggers": [{"pattern": "y"}], "quickCommands": [{"command": "ls"}]}"#), home: home, known: known)
         #expect(v.triggers?.map(\.pattern) == ["y"] && v.quickCommands.map(\.name) == ["ls"])
 
         let hosts = v.read(hosts: try object("""

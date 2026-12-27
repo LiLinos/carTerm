@@ -90,6 +90,10 @@ final class AppContext {
             copyOnSelect: p.copyOnSelect,
             rightClickPaste: p.rightClickPaste,
             pasteProtection: TerminalConfig.PasteProtection(rawValue: p.pasteProtection) ?? .unsafe,
+            cursorShape: TerminalConfig.CursorShape(rawValue: p.cursorShape) ?? .block,
+            cursorBlinks: p.cursorBlink,
+            ligatures: p.ligatures,
+            historyMB: p.historyMB,
             keybinds: ShortcutCenter.shared.keybindLines())
     }
 

@@ -424,5 +424,67 @@ extension DebugDesignTests {
         surface.typeText("less /usr/share/dict/words", pressReturn: true); await pause(0.7); say("in less")
         surface.typeText("q", pressReturn: false); await pause(1.6); say("after it")
     }
+
+    /// Cursor, ligatures, how much history a terminal keeps and what that costs at an
+    /// update, and the settings pages with them (§16.1).
+    static func switches(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1000, height: 640)), center = c.centerForTests, app = AppContext.shared
+        c.setZoom(.terminal)
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        guard let surface = center.active?.surfaceForTests else { log("no tab"); return }
+        func set(_ change: (inout AppPreferences) -> Void) async {
+            var p = app.settings.preferences
+            change(&p)
+            app.updatePreferences(p)
+            await pause(0.4)
+        }
+        func footprint() -> Int {
+            var info = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            _ = withUnsafeMutablePointer(to: &info) { p in
+                p.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) }
+            }
+            return Int(info.phys_footprint) / 1_000_000
+        }
+        surface.typeText("echo '-> != => === >= www'", pressReturn: true); await pause(0.4)
+        await picture(w, "switches-0")
+        await set { $0.ligatures = false; $0.cursorShape = "bar"; $0.cursorBlink = false }
+        await picture(w, "switches-1")
+        await set { $0.ligatures = true; $0.cursorShape = "underline" }
+        await picture(w, "switches-2")
+        await set { $0.cursorShape = "block"; $0.cursorBlink = true }
+        for mb in UserDefaults.standard.bool(forKey: "selfTestLong") ? [1, 50, 250, 500] : [1, 50] {
+            await set { $0.historyMB = mb }
+            center.openTab(nil); await pause(1.2)
+            guard let s = center.active?.surfaceForTests else { log("no tab"); return }
+            let had = footprint(), start = ContinuousClock.now
+            s.typeText("seq -f 'line %.0f of src/components/dashboard/widgets/chart-container.tsx, changed' 1 \(max(3000, mb * 1000))", pressReturn: true)
+            var last = -1
+            // At its limit the count stands still while more comes.
+            while let p = s.position, p.total != last || !(s.visibleTextForTests ?? "").contains("line \(max(3000, mb * 1000)) of"), start.duration(to: .now) < .seconds(40) {
+                last = p.total
+                await pause(0.3)
+            }
+            log("\(mb) MB: \(last) rows at \(s.rowMetrics.columns) columns after \(start.duration(to: .now)), \(footprint() - had) MB more")
+            if let x = await s.costForTests() { log("  an update: \(x.bytes / 1_000_000) MB, \(x.get) to get, \(x.show) to show") }
+            let still = surface.position?.total ?? 0
+            log("  the first tab: \(still) rows")
+        }
+        await set { $0.openedSchemes = [] }
+        let pw = PreferencesWindowController()
+        func page(_ i: Int, _ name: String) async {
+            pw.selectTab(i)
+            guard let win = pw.window else { return }
+            win.setFrameOrigin(w.frame.origin)
+            win.order(.above, relativeTo: w.windowNumber); await pause(0.5)
+            log("\(name): \(win.title) \(Int(win.frame.width))x\(Int(win.frame.height))")
+            await picture(win, name)
+        }
+        await page(1, "settings-looks"); await page(3, "settings-terminal")
+        await set { $0.openedSchemes = ["vscode", "zed"] }
+        pw.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+        await page(3, "settings-links")
+        pw.window?.orderOut(nil)
+    }
 }
 #endif

@@ -14,6 +14,9 @@ import Testing
         }
         #expect(!text.contains("font-family"))
         #expect(!text.contains("palette = 0="))
+        #expect(text.contains("cursor-style = block\n") && text.contains("scrollback-limit-bytes = 50000000\n"))
+        // Said, programs could no longer switch the blinking.
+        #expect(!text.contains("cursor-style-blink") && !text.contains("font-feature"))
     }
 
     @Test func userSettings() {
@@ -23,6 +26,10 @@ import Testing
         #expect(text.contains("macos-option-as-alt = left\n"))
         #expect(text.contains("background = #282a36\n"))
         #expect(text.contains("palette = 15=#ffffff\n"))
+        let more = TerminalConfig(cursorShape: .bar, cursorBlinks: false, ligatures: false, historyMB: 250).render()
+        for line in ["cursor-style = bar", "cursor-style-blink = false", "font-feature = -calt, -liga, -dlig", "scrollback-limit-bytes = 250000000"] {
+            #expect(more.contains(line + "\n"), "missing \(line)")
+        }
     }
 
     @Test func chineseFontFollowsTheTerminalFont() {

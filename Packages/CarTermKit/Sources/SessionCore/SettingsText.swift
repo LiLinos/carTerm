@@ -28,8 +28,9 @@ public struct SettingsValues: Equatable, Sendable {
 
     /// The preferences in the order they are written; every one but those of `ofThisMac`.
     static let order = [
-        "theme", "font", "chineseFont", "fontSize", "outputHighlighting", "highlightFullScreen", "showLineGutter", "showServerLoad",
+        "theme", "font", "chineseFont", "fontSize", "ligatures", "cursorShape", "cursorBlink", "outputHighlighting", "highlightFullScreen", "showLineGutter", "showServerLoad",
         "optionAsAlt", "copyOnSelect", "rightClickPaste", "pasteProtection", "swipeBetweenTabs", "horizontalScrollToMouseApps",
+        "bellSound", "historyMB",
         "closeTabOnCleanExit", "confirmCloseRunning", "restoreWorkspace", "openLocalOnLaunch", "notifyLongCommands", "longCommandSeconds",
         "stopStartedContainers", "downloadDirectory", "openRules", "previewMaxMB", "editorConveniences", "gitMarks", "useRsync",
         "separateTransferConnection",
@@ -43,6 +44,7 @@ public struct SettingsValues: Equatable, Sendable {
     /// Words a preference takes.
     static let choices: [String: Set<String>] = [
         "optionAsAlt": ["false", "true", "left", "right"], "pasteProtection": ["unsafe", "multiline", "off"],
+        "cursorShape": ["block", "bar", "underline"],
     ]
     /// This Mac among the hosts; no alias has a blank.
     static let thisMac = "this Mac"
@@ -174,6 +176,7 @@ public struct SettingsValues: Equatable, Sendable {
             if name == "optionAsAlt", case .bool(let b) = v { v = .string(b ? "true" : "false") }
             if case .number(let n) = v, name == "fontSize" { v = .number(min(72, max(6, n))) }
             if case .number(let n) = v, name == "previewMaxMB" { v = .number(min(10_000, max(1, n))) }
+            if case .number(let n) = v, name == "historyMB" { v = .number(min(Double(AppPreferences.historyRange.upperBound), max(Double(AppPreferences.historyRange.lowerBound), n.rounded()))) }
             if case .string(let s) = v {
                 if let words = Self.choices[name] ?? (name == "theme" ? known.themes : nil), !words.contains(s) { f.wrong(name, v); continue }
                 if name == "downloadDirectory" { v = .string(Self.full(s, home: home)) }

@@ -37,12 +37,23 @@ public struct TerminalConfig: Equatable, Sendable {
     /// Right click pastes (otherwise libghostty's selection behaviour, no menu).
     public var rightClickPaste: Bool
     public var pasteProtection: PasteProtection
+    public enum CursorShape: String, Sendable, CaseIterable { case block, bar, underline }
+    /// Until a program asks for another one (`CSI q`).
+    public var cursorShape: CursorShape
+    public var cursorBlinks: Bool
+    /// `->`, `!=` drawn as one, where the font has it.
+    public var ligatures: Bool
+    /// Of each terminal opened from now on: what is above the screen, in MB.
+    public var historyMB: Int
+    /// Rows in a MB of it, at some 130 columns [measured: 43,500 in 50 MB].
+    public static let historyRowsPerMB = 870
     /// `keybind = …` lines for the shortcuts (technical-design.md §16.2).
     public var keybinds: [String]
 
     public init(fontFamily: String? = nil, cjkFontFamily: String? = nil, fontSize: Double = 13, theme: TerminalTheme = .defaultDark,
                 optionAsAlt: OptionAsAlt = .off, copyOnSelect: Bool = true, rightClickPaste: Bool = true,
-                pasteProtection: PasteProtection = .unsafe, keybinds: [String] = []) {
+                pasteProtection: PasteProtection = .unsafe, cursorShape: CursorShape = .block, cursorBlinks: Bool = true,
+                ligatures: Bool = true, historyMB: Int = 50, keybinds: [String] = []) {
         self.fontFamily = fontFamily
         self.cjkFontFamily = cjkFontFamily
         self.fontSize = fontSize
@@ -51,6 +62,10 @@ public struct TerminalConfig: Equatable, Sendable {
         self.copyOnSelect = copyOnSelect
         self.rightClickPaste = rightClickPaste
         self.pasteProtection = pasteProtection
+        self.cursorShape = cursorShape
+        self.cursorBlinks = cursorBlinks
+        self.ligatures = ligatures
+        self.historyMB = historyMB
         self.keybinds = keybinds
     }
 
@@ -91,6 +106,11 @@ public struct TerminalConfig: Equatable, Sendable {
             lines.append("font-family = \(Self.quote(primary))")
         }
         lines.append("font-size = \(Self.number(fontSize))")
+        if !ligatures { lines.append("font-feature = -calt, -liga, -dlig") }
+        lines.append("cursor-style = \(cursorShape.rawValue)")
+        // Said only when off: once it is said, programs cannot switch it with mode 12.
+        if !cursorBlinks { lines.append("cursor-style-blink = false") }
+        lines.append("scrollback-limit-bytes = \(max(0, historyMB) * 1_000_000)")
         lines.append("macos-option-as-alt = \(optionAsAlt.rawValue)")
         // ghostty 1.4: `clipboard` = system clipboard only (no selection clipboard on macOS).
         lines.append("copy-on-select = \(copyOnSelect ? "clipboard" : "false")")
