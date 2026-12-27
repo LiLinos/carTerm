@@ -203,6 +203,7 @@ final class SessionViewController: NSViewController {
     private var commandBarHeight: NSLayoutConstraint?
     private let stamps = LineStamps()
     private var scroll: (total: Int, offset: Int, length: Int)?
+    private let scrollBar = TerminalScrollBar()
     private var wasAlternate = false
     private var terminalLeading: NSLayoutConstraint?
     /// Moved up while the 以后免密登录 hint shows, so it covers nothing (§5.4).
@@ -764,6 +765,8 @@ final class SessionViewController: NSViewController {
         // Overlays stay above the terminal.
         view.addSubview(dim, positioned: .above, relativeTo: segments)
         view.addSubview(followMark, positioned: .above, relativeTo: dim)
+        scrollBar.install(in: view, over: tv)
+        scrollBar.onScroll = { [weak s] in s?.runBindingAction("scroll_to_row:\($0)") }
         search.attach(s)
         attachTriggers(s)
         // Return pressed: the window probes the directory shortly after (§7.1 按需查询).
@@ -901,6 +904,7 @@ final class SessionViewController: NSViewController {
         ownPalette = own
         (view as? SolidView)?.color = { own?.terminalBackground ?? $0.terminalBackground }
         gutter.palette = own
+        scrollBar.palette = own
         segments.palette = own
         commandBar.palette = own
         dim.layer?.backgroundColor = (own ?? Palette.current).terminalBackground.withAlphaComponent(0.35).cgColor
@@ -1497,6 +1501,7 @@ final class SessionViewController: NSViewController {
             // Of the empty terminal, before it shows what the last one did (§20).
             if surface?.isReplaying == true { return }
             scroll = (total, offset, length)
+            scrollBar.update(total: total, offset: offset, length: length)
             refreshGutter()
         }
     }

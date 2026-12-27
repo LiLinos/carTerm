@@ -269,6 +269,7 @@ final class LocalShellView: SolidView {
     private var visible = false
     /// The dock shell's own search, independent of the tabs' (technical-design.md §4.6).
     let search = TerminalSearch()
+    private let scrollBar = TerminalScrollBar()
     /// A shortcut that is about tabs or windows, which libghostty takes first.
     var onWindowEvent: ((TerminalEvent) -> Void)?
     /// A path clicked in it: the file, on this Mac.
@@ -344,6 +345,8 @@ final class LocalShellView: SolidView {
             tv.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         s.isHidden = !visible
+        scrollBar.install(in: self, over: s.view)
+        scrollBar.onScroll = { [weak s] in s?.runBindingAction("scroll_to_row:\($0)") }
         search.attach(s)
         events = Task { [weak self] in
             for await e in s.events {
@@ -367,6 +370,7 @@ final class LocalShellView: SolidView {
             default: Links.open(s, on: click, in: window) { Links.hand(over: $0) }
             }
         case .linkHovered(let s): LinkHint.show(s, over: self)
+        case .scrollbar(let total, let offset, let length): scrollBar.update(total: total, offset: offset, length: length)
         case .commandClicked(let c):
             let readings = TerminalLink.readings(rows: c.rows, index: c.index, column: c.column, columns: c.columns, reported: c.reported)
             if case .url(let s)? = readings.first { Links.open(s, in: window) { Links.hand(over: $0) } } else { open(readings, at: (c.screenRow, c.column)) }

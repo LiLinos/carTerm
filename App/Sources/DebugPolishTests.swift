@@ -379,5 +379,50 @@ extension DebugDesignTests {
         center.active?.tmuxActive?.surfaceForTests?.typeText("tmux kill-server", pressReturn: true); await pause(0.6)
         log("done")
     }
+
+    /// The scroll bar: not there while output goes on at the end, there while scrolling and
+    /// under the mouse, dragged to both ends, away over a full-screen program (§13 滚动条).
+    static func scrollBar(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1000, height: 640)), center = c.centerForTests
+        c.setZoom(.terminal)
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        guard let s = center.active, let surface = s.surfaceForTests, let bar = views(TerminalScrollBar.self, in: s.view).first else { log("no tab"); return }
+        func say(_ what: String) {
+            let p = surface.position
+            log("\(what): shown \(bar.isShown) alpha \(String(format: "%.1f", bar.alphaValue)), knob \(Int(bar.knobForTests.height)) of \(Int(bar.bounds.height)), first row \(p?.top ?? -1) of \((p?.total ?? 0) - surface.rowMetrics.rows)")
+        }
+        func mouse(_ t: NSEvent.EventType, _ y: CGFloat) {
+            let p = bar.convert(NSPoint(x: bar.bounds.midX, y: y), to: nil)
+            NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map { e in
+                switch t {
+                case .leftMouseDown: bar.mouseDown(with: e)
+                case .leftMouseDragged: bar.mouseDragged(with: e)
+                default: bar.mouseUp(with: e)
+                }
+            }
+        }
+        say("empty")
+        surface.typeText("for i in {1..3000}; do echo line $i; done", pressReturn: true)
+        await pause(0.15); say("while it prints")
+        await pause(1); say("printed")
+        surface.runBindingAction("scroll_page_up"); surface.runBindingAction("scroll_page_up"); await pause(0.25)
+        say("two pages up")
+        await picture(w, "scrollbar")
+        await pause(1.4); say("a moment later")
+        surface.runBindingAction("scroll_page_up"); await pause(0.2)
+        let k = bar.convert(bar.knobForTests, from: nil)
+        mouse(.leftMouseDown, k.midY); mouse(.leftMouseDragged, 40); await pause(0.2)
+        await picture(w, "scrollbar-held")
+        mouse(.leftMouseDragged, -50); await pause(0.2); say("dragged past the top")
+        log("the first line is there: \(screen(s).contains { $0.hasPrefix("line 1 ") || $0 == "line 1" })")
+        mouse(.leftMouseDragged, 5000); mouse(.leftMouseUp, 5000); await pause(0.2); say("dragged past the bottom")
+        surface.typeText("echo the end", pressReturn: true); await pause(0.4)
+        log("the view goes on with the output: \(screen(s).contains { $0.hasPrefix("the end") })")
+        mouse(.leftMouseDown, bar.bounds.midY); mouse(.leftMouseUp, bar.bounds.midY); await pause(0.2); say("a click in the middle")
+        surface.typeText("less /usr/share/dict/words", pressReturn: true); await pause(0.7); say("in less")
+        surface.typeText("q", pressReturn: false); await pause(1.6); say("after it")
+    }
 }
 #endif
