@@ -12,6 +12,8 @@ let package = Package(
         .library(name: "SFTPKit", targets: ["SFTPKit"]),
         .library(name: "SessionCore", targets: ["SessionCore"]),
         .library(name: "Updates", targets: ["Updates"]),
+        // carTerm in a phone's browser (technical-design.md §21).
+        .library(name: "WebRemote", targets: ["WebRemote"]),
         // For the tool that keeps programs while carTerm is away (technical-design.md §20.2).
         .library(name: "CarTermPTY", targets: ["CarTermPTY"]),
     ],
@@ -35,6 +37,7 @@ let package = Package(
         .target(name: "SSHControl", resources: [.process("Resources")]),
         .target(name: "SFTPKit", resources: [.process("Resources")]),
         .target(name: "SessionCore", dependencies: ["SSHControl", "SFTPKit"], resources: [.process("Resources")]),
+        .target(name: "WebRemote"),
         // The only module that imports Sparkle.
         .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
         // Development tool: the app's transfer path from the command line (M2 acceptance).
@@ -43,5 +46,6 @@ let package = Package(
         .testTarget(name: "SSHControlTests", dependencies: ["SSHControl"]),
         .testTarget(name: "SFTPKitTests", dependencies: ["SFTPKit"]),
         .testTarget(name: "SessionCoreTests", dependencies: ["SessionCore", "SFTPKit"]),
+        .testTarget(name: "WebRemoteTests", dependencies: ["WebRemote"]),
     ]
 )

@@ -1,0 +1,268 @@
+import Foundation
+import Testing
+@testable import WebRemote
+
+// Classes around the values under test: `#expect` cannot call what changes a value.
+private final class Requests {
+    var p = HTTPParser()
+    func append(_ d: Data) { p.append(d) }
+    func next() throws -> HTTPRequest? { try p.next() }
+    func rest() -> Data { p.rest() }
+}
+private final class Frames {
+    var p = WebSocket.Parser()
+    func append(_ d: Data) { p.append(d) }
+    func next() throws -> WebSocket.Message? { try p.next() }
+}
+private final class Link {
+    var l = Downlink()
+    func next(now: Double) -> Downlink.Step { l.next(now: now) }
+    func began() -> Int { l.began() }
+    func pictureReady(_ g: Int, bytes: Int, brief: Bool, now: Double) -> Bool { l.pictureReady(g, bytes: bytes, brief: brief, now: now) }
+    func pictureFailed(_ g: Int, now: Double) { l.pictureFailed(g, now: now) }
+    func confirmed(_ n: Int) { l.confirmed(n) }
+    func add(_ d: Data, _ g: Int, now: Double) { l.add(d, g, now: now) }
+    func resized(now: Double) { l.resized(now: now) }
+}
+
+/// technical-design.md §21.5, §21.6.
+@Suite struct WebProtocolTests {
+    private func parse(_ s: String) throws -> HTTPRequest? { let p = Requests(); p.append(Data(s.utf8)); return try p.next() }
+
+    @Test func requests() throws {
+        let p = Requests()
+        p.append(Data("GET /a%20b?x=1 HTTP/1.1\r\nHost: mac.example.ts.net\r\nCook".utf8))
+        #expect(try p.next() == nil)
+        p.append(Data("ie: a=1; carterm=abc\r\n\r\nPOST /api/pair HTTP/1.1\r\nContent-Length: 4\r\n\r\n{\"".utf8))
+        let first = try #require(try p.next())
+        #expect(first.method == "GET" && first.path == "/a b" && first.headers["host"] == "mac.example.ts.net" && first.cookie("carterm") == "abc" && first.cookie("b") == nil)
+        #expect(try p.next() == nil)
+        p.append(Data("}1rest".utf8))
+        #expect(try p.next()?.body == Data("{\"}1".utf8))
+        #expect(p.rest() == Data("rest".utf8))
+    }
+
+    @Test func requestsThatAreNone() {
+        for s in ["GET / HTTP/1.0\r\n\r\n", "GET  HTTP/1.1\r\n\r\n", "GET http://x/ HTTP/1.1\r\n\r\n", "GET / HTTP/1.1\r\nno colon\r\n\r\n", "GET / HTTP/1.1\r\nA: 1\r\n folded\r\n\r\n",
+                  "GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", "POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
+                  "POST / HTTP/1.1\r\nContent-Length: 5000\r\n\r\n", "GET /" + String(repeating: "x", count: 17000)] {
+            #expect(throws: HTTPParser.Failure.self) { try parse(s) }
+        }
+    }
+
+    /// The example of RFC 6455 §1.3 and those of §5.7.
+    @Test func socketFrames() throws {
+        #expect(WebSocket.accept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+        #expect(WebSocket.text(Data("Hello".utf8)) == Data([0x81, 5, 0x48, 0x65, 0x6C, 0x6C, 0x6F]))
+        #expect(WebSocket.binary(Data(count: 256)).prefix(4) == Data([0x82, 126, 1, 0]))
+        #expect(WebSocket.binary(Data(count: 65536)).prefix(10) == Data([0x82, 127, 0, 0, 0, 0, 0, 1, 0, 0]))
+        let hello: [UInt8] = [0x81, 0x85, 0x37, 0xFA, 0x21, 0x3D, 0x7F, 0x9F, 0x4D, 0x51, 0x58]
+        let p = Frames()
+        for b in hello.dropLast() { p.append(Data([b])); #expect(try p.next() == nil) }
+        p.append(Data(hello.suffix(1)) + Data([0x89, 0x80, 1, 2, 3, 4]))
+        #expect(try p.next() == .text("Hello"))
+        #expect(try p.next() == .ping(Data()))
+        // In two parts, a ping between them.
+        p.append(Data([0x01, 0x82, 0, 0, 0, 0, 0x61, 0x62, 0x89, 0x80, 0, 0, 0, 0, 0x80, 0x81, 0, 0, 0, 0, 0x63]))
+        #expect(try p.next() == .ping(Data()))
+        #expect(try p.next() == .text("abc"))
+        #expect(try p.next() == nil)
+    }
+
+    @Test func socketFramesThatAreNone() {
+        for bytes: [UInt8] in [[0x81, 5, 0x48], [0xC1, 0x80, 0, 0, 0, 0], [0x80, 0x80, 0, 0, 0, 0], [0x83, 0x80, 0, 0, 0, 0], [0x09, 0x80, 0, 0, 0, 0], [0x89, 0xFE, 1, 0, 0, 0, 0, 0],
+                               [0x82, 0xFF, 0, 0, 0, 0, 0, 2, 0, 0], [0x82, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0], [0x81, 0x81, 0, 0, 0, 0, 0xFF]] {
+            let p = Frames()
+            p.append(Data(bytes))
+            #expect(throws: WebSocket.Failure.self) { try p.next() }
+        }
+    }
+
+    @Test func whatAPhoneAsks() {
+        let id = UUID()
+        #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","fit":true,"cols":50,"rows":40}"#) == .open(stream: 3, tab: id, fit: true, columns: 50, rows: 40, lines: 2000))
+        #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","cols":1,"rows":99999,"lines":-4}"#) == .open(stream: 3, tab: id, fit: false, columns: 20, rows: 200, lines: 0))
+        #expect(WebRequest(#"{"t":"ack","stream":3,"bytes":12}"#) == .confirmed(stream: 3, bytes: 12))
+        #expect(WebRequest(#"{"t":"ping","n":7}"#) == .ping(7))
+        for s in ["", "[]", #"{"t":"open"}"#, #"{"t":"open","stream":300,"tab":"\#(id)","cols":50,"rows":40}"#, #"{"t":"ack","stream":3,"bytes":-1}"#, #"{"t":"type","text":"rm"}"#] {
+            #expect(WebRequest(s) == nil)
+        }
+    }
+
+    private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000); var saved = Data() }
+
+    @Test func pairing() throws {
+        let c = Clock()
+        let devices = WebDevices(saved: nil, now: { c.now }, save: { c.saved = $0 })
+        func pair(_ s: String) -> WebDevices.Refusal? { if case .failure(let r) = devices.pair(s, name: "x") { r } else { nil } }
+        #expect(pair("000000") == WebDevices.Refusal.none)
+        let code = devices.showCode()
+        #expect(code.digits.count == 6)
+        let wrong = code.digits == "111111" ? "222222" : "111111"
+        #expect(pair(wrong) == .wrong && pair("") == .wrong)
+        guard case .success(let (secret, d)) = devices.pair(code.digits, name: "iPhone\n") else { Issue.record("not paired"); return }
+        #expect(d.name == "iPhone" && secret.count == 64)
+        // Once only.
+        #expect(pair(code.digits) == WebDevices.Refusal.none && devices.shownCode == nil)
+        #expect(devices.device(with: secret)?.id == d.id && devices.device(with: secret.uppercased()) == nil && devices.device(with: nil) == nil && devices.device(with: "") == nil)
+        #expect(!String(decoding: c.saved, as: UTF8.self).contains(secret))
+        // The next launch.
+        let again = WebDevices(saved: c.saved, save: { c.saved = $0 })
+        #expect(again.device(with: secret)?.id == d.id)
+        again.remove(d.id)
+        #expect(again.device(with: secret) == nil && WebDevices(saved: c.saved, save: { _ in }).all.isEmpty)
+        // Too often, too late, taken back.
+        var next = devices.showCode()
+        for _ in 0..<WebDevices.tries { _ = pair(next.digits == "111111" ? "222222" : "111111") }
+        #expect(pair(next.digits) == WebDevices.Refusal.none)
+        next = devices.showCode()
+        c.now += WebDevices.validFor + 1
+        #expect(devices.shownCode == nil && pair(next.digits) == WebDevices.Refusal.none)
+        next = devices.showCode()
+        devices.hideCode()
+        #expect(pair(next.digits) == WebDevices.Refusal.none)
+    }
+}
+
+/// technical-design.md §21.3: what is sent when, and what is left out.
+@Suite struct DownlinkTests {
+    private func bytes(_ n: Int) -> Data { Data(repeating: 0x61, count: n) }
+
+    /// A link whose first picture (1000 bytes) is on the phone.
+    private func open(at t: Double = 10) -> (Link, Int) {
+        let l = Link()
+        #expect(l.next(now: t) == .picture(brief: false))
+        let g = l.began()
+        #expect(l.next(now: t) == .wait(nil))
+        #expect(l.pictureReady(g, bytes: 1000, brief: false, now: t))
+        l.confirmed(1000)
+        return (l, g)
+    }
+
+    @Test func outputGoesAtOnceAndThenInBatches() {
+        let (l, g) = open()
+        #expect(l.next(now: 11) == .wait(nil))
+        l.add(Data("a".utf8), g, now: 11)
+        #expect(l.next(now: 11) == .send(Data("a".utf8)))
+        l.add(Data("b".utf8), g, now: 11.01)
+        guard case .wait(let s?) = l.next(now: 11.01) else { Issue.record("no wait"); return }
+        #expect(abs(s - (1.0 / 30 - 0.01)) < 0.001)
+        l.add(Data("c".utf8), g, now: 11.02)
+        #expect(l.next(now: 11.04) == .send(Data("bc".utf8)))
+    }
+
+    /// What was printed while the picture was taken follows it; what belongs to another does not.
+    @Test func nothingIsLostBesideThePicture() {
+        let l = Link()
+        let old = l.began(), g = l.began()
+        l.add(Data("old".utf8), old, now: 1)
+        l.add(Data("new".utf8), g, now: 1)
+        #expect(l.next(now: 1) == .wait(nil))
+        #expect(!l.pictureReady(old, bytes: 10, brief: false, now: 1))
+        #expect(l.pictureReady(g, bytes: 10, brief: false, now: 1))
+        #expect(l.next(now: 1.1) == .send(Data("new".utf8)))
+    }
+
+    @Test func aPhoneThatDoesNotKeepUp() {
+        let (l, g) = open()
+        l.add(bytes(100_000), g, now: 11)
+        guard case .send = l.next(now: 11) else { Issue.record("not sent"); return }
+        l.add(bytes(100_000), g, now: 11.5)
+        guard case .send = l.next(now: 11.5) else { Issue.record("not sent"); return }
+        // 200 kB unconfirmed: the rest waits, and then is left out.
+        l.add(bytes(100_000), g, now: 12)
+        #expect(l.next(now: 12) == .wait(nil))
+        l.add(bytes(100_000), g, now: 12.1)
+        #expect(l.next(now: 13) == .wait(nil))
+        l.confirmed(200_000)
+        #expect(l.next(now: 13) == .picture(brief: false))
+    }
+
+    /// While output keeps pouring: the screen once a second, and everything once it rests.
+    @Test func aFlood() {
+        var (l, g) = open()
+        l.add(bytes(200_000), g, now: 10.1)
+        guard case .wait(let s?) = l.next(now: 10.1) else { Issue.record("no wait"); return }
+        #expect(abs(s - 0.15) < 0.001)
+        l.add(bytes(1000), g, now: 10.95)
+        guard case .wait = l.next(now: 10.95) else { Issue.record("too early"); return }
+        l.add(bytes(1000), g, now: 11.01)
+        #expect(l.next(now: 11.01) == .picture(brief: true))
+        g = l.began()
+        #expect(l.pictureReady(g, bytes: 5000, brief: true, now: 11.02))
+        l.confirmed(5000)
+        guard case .wait(let r?) = l.next(now: 11.02) else { Issue.record("no wait"); return }
+        #expect(r > 0.1)
+        #expect(l.next(now: 11.2) == .picture(brief: false))
+        g = l.began()
+        #expect(l.pictureReady(g, bytes: 5000, brief: false, now: 11.2))
+        #expect(l.next(now: 12) == .wait(nil))
+    }
+
+    /// Never more than so much on average, however fast the phone is.
+    @Test func theRate() {
+        var (l, g) = open()
+        var sent = 0, t = 11.0
+        while t < 21 {
+            l.add(bytes(3000), g, now: t)
+            switch l.next(now: t) {
+            case .send(let d): sent += d.count; l.confirmed(d.count)
+            case .picture(let brief): g = l.began(); #expect(l.pictureReady(g, bytes: 5000, brief: brief, now: t)); sent += 5000; l.confirmed(5000)
+            case .wait: break
+            }
+            t += 0.005
+        }
+        #expect(sent > 1_500_000 && sent < 2_300_000, "\(sent)")
+    }
+
+    @Test func anotherGrid() {
+        var (l, g) = open()
+        l.resized(now: 11)
+        l.add(Data("cut for the old one".utf8), g, now: 11)
+        l.resized(now: 11.1)
+        guard case .wait(let s?) = l.next(now: 11.1) else { Issue.record("no wait"); return }
+        #expect(abs(s - 0.15) < 0.001)
+        #expect(l.next(now: 11.3) == .picture(brief: false))
+        g = l.began()
+        // Again, while that one is being taken.
+        l.resized(now: 11.31)
+        #expect(!l.pictureReady(g, bytes: 10, brief: false, now: 11.32))
+        #expect(l.next(now: 11.5) == .picture(brief: false))
+        g = l.began()
+        l.pictureFailed(g, now: 11.5)
+        #expect(l.next(now: 11.7) == .picture(brief: false))
+    }
+}
+
+@Suite struct WebStreamTests {
+    private final class Wire: @unchecked Sendable {
+        private let lock = NSLock()
+        private var frames: [Data] = []
+        func add(_ d: Data) { lock.withLock { frames.append(d) } }
+        /// Without the frame's head: text, or the bytes after kind and stream.
+        var all: [String] {
+            lock.withLock { frames.map { f in
+                let n = f[f.startIndex + 1] < 126 ? 2 : 4
+                return f[f.startIndex] == 0x81 ? String(decoding: f.dropFirst(n), as: UTF8.self) : "\(f[f.startIndex + n])" + String(decoding: f.dropFirst(n + 2), as: UTF8.self)
+            } }
+        }
+    }
+
+    @Test func thePictureComesFirst() async throws {
+        let wire = Wire(), q = DispatchQueue(label: "test")
+        nonisolated(unsafe) var stream: WebStream!
+        stream = WebStream(number: 7, queue: q, send: { wire.add($0) }, picture: { g, brief in
+            q.async {
+                stream.output(Data("after".utf8), g)
+                stream.ready(g, Data("picture".utf8), brief: brief, first: Data("{}".utf8))
+            }
+        })
+        stream.start()
+        for _ in 0..<200 where wire.all.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(wire.all == ["{}", "1picture", "0after"])
+        stream.stop()
+        stream.output(Data("x".utf8), 1)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(wire.all.count == 3)
+    }
+}
