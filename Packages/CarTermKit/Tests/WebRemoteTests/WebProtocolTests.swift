@@ -81,11 +81,11 @@ private final class Link {
 
     @Test func whatAPhoneAsks() {
         let id = UUID()
-        #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","fit":true,"cols":50,"rows":40}"#) == .open(stream: 3, tab: id, fit: true, columns: 50, rows: 40, lines: 2000))
-        #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","cols":1,"rows":99999,"lines":-4}"#) == .open(stream: 3, tab: id, fit: false, columns: 20, rows: 200, lines: 0))
+        #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","fit":true,"cols":50,"rows":40}"#) == .open(stream: 3, tab: id, lines: 2000)) // a page of 0.10.0
+        #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","lines":-4}"#) == .open(stream: 3, tab: id, lines: 0))
         #expect(WebRequest(#"{"t":"ack","stream":3,"bytes":12}"#) == .confirmed(stream: 3, bytes: 12))
         #expect(WebRequest(#"{"t":"ping","n":7}"#) == .ping(7))
-        for s in ["", "[]", #"{"t":"open"}"#, #"{"t":"open","stream":300,"tab":"\#(id)","cols":50,"rows":40}"#, #"{"t":"ack","stream":3,"bytes":-1}"#, #"{"t":"type","text":"rm"}"#] {
+        for s in ["", "[]", #"{"t":"open"}"#, #"{"t":"open","stream":300,"tab":"\#(id)"}"#, #"{"t":"ack","stream":3,"bytes":-1}"#, #"{"t":"type","text":"rm"}"#] {
             #expect(WebRequest(s) == nil)
         }
     }
@@ -97,7 +97,6 @@ private final class Link {
         #expect(WebRequest(#"{"t":"text","stream":3,"n":5,"text":"a\r\nb\rc\td\u001b[201~\u0007\u007f\u009b"}"#) == .text(stream: 3, n: 5, text: "a\nb\nc\td[201~", enter: false))
         #expect(WebRequest(#"{"t":"text","stream":3,"n":5,"text":"\u001b"}"#) == nil && WebRequest(#"{"t":"text","n":5,"text":"a"}"#) == nil)
         #expect(WebRequest(#"{"t":"key","stream":3,"key":"ctrl+c"}"#) == .key(stream: 3, name: "ctrl+c"))
-        #expect(WebRequest(#"{"t":"wheel","stream":3,"lines":-100000}"#) == .wheel(stream: 3, lines: -200) && WebRequest(#"{"t":"wheel","stream":3,"lines":0}"#) == nil)
         #expect(WebRequest(#"{"t":"new"}"#) == .new(host: nil) && WebRequest(#"{"t":"new","host":"nas"}"#) == .new(host: "nas"))
         #expect(WebRequest(#"{"t":"rename","tab":"\#(id)","name":"训练"}"#) == .rename(tab: id, name: "训练"))
         #expect(WebRequest(#"{"t":"shut","tab":"\#(id)"}"#) == .shut(tab: id) && WebRequest(#"{"t":"reconnect","tab":"\#(id)"}"#) == .reconnect(tab: id))

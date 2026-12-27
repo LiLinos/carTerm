@@ -137,13 +137,14 @@ Remove a device you no longer use on the same page; it is disconnected at once. 
 
 **Typing.** The row at the bottom has the keys a phone lacks: Escape, Tab, Control, Shift, arrows, Return. Tap ⌃ and then a letter for a Control combination. Hold the arrows key and drag to one side for that direction; it repeats until you let go. The keyboard button on the right opens a box to write in with the phone's own keyboard: the yellow button sends the text with Return, the small icon in the box types it without Return. What could not be sent because the connection dropped goes back into the box.
 
-**Viewing.** On an iPhone the text is laid out for the phone's width. The tab on the Mac becomes narrower too, and goes back when the phone leaves. On an iPad it has the same size as on the Mac. Change this, and the text size, under **⋯**. Tap a web address to open it on the phone, hold it to copy it.
+**Viewing.** Looking from the phone changes nothing on the Mac: not the window's size, where it is scrolled to, or its current tab. On an iPhone long lines are folded, on an iPad they are laid out as on the Mac; switch under **⋯**, where you can also set the text size for folded lines. While you read further up, the view stays still; back at the bottom, it shows the latest. Tap a web address to open it on the phone, hold it to copy it.
 
 **Managing tabs.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. Rename, reconnect and close are under the tab's **⋯**.
 
 - Hosts tagged red can only be viewed from the phone.
 - While a phone is connected, the Mac does not go to sleep from being idle. To reach it after a long while too, turn on “Keep this Mac from going to sleep while it is plugged in” on the same page. A Mac with its lid closed cannot be reached.
-- Tabs of the tmux integration show the current pane, as wide as on the Mac.
+- Tabs of the tmux integration show the current pane.
+- Swiping does not turn pages in full-screen programs such as vim and less; use the arrows key.
 
 ## Server integration (optional)
 

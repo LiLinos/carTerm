@@ -7755,22 +7755,6 @@
         }
       }
     },
-    "恢复" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restore"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复"
-          }
-        }
-      }
-    },
     "恢复自动名称" : {
       "localizations" : {
         "en" : {
@@ -8717,16 +8701,16 @@
     },
     "插着电源时不让这台 Mac 自动睡眠" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "插着电源时不让这台 Mac 自动睡眠"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep this Mac from going to sleep while it is plugged in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插着电源时不让这台 Mac 自动睡眠"
           }
         }
       }
@@ -11359,22 +11343,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正则："
-          }
-        }
-      }
-    },
-    "正在 %@ 上看，按 %lld 列排版。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Being viewed on %@, laid out in %lld columns."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在 %1$@ 上看，按 %2$lld 列排版。"
           }
         }
       }
@@ -16525,16 +16493,16 @@
     },
     "闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Once the Mac has gone to sleep, the phone cannot reach it. The display still turns off, and closing the lid still puts the Mac to sleep."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。"
           }
         }
       }

@@ -2,8 +2,8 @@ import Foundation
 
 /// What a phone asks for (technical-design.md §21.6). Whatever does not fit is dropped.
 public enum WebRequest: Equatable, Sendable {
-    /// Look at a tab. `fit`: with the phone's own grid; `lines` of history.
-    case open(stream: UInt8, tab: UUID, fit: Bool, columns: Int, rows: Int, lines: Int)
+    /// Look at a tab, with so many lines of history.
+    case open(stream: UInt8, tab: UUID, lines: Int)
     case close
     /// So many bytes of the stream are on its screen.
     case confirmed(stream: UInt8, bytes: Int)
@@ -11,15 +11,13 @@ public enum WebRequest: Equatable, Sendable {
     /// Typed in the tab being looked at (§21.9); `enter`: and Return after it. `n` is answered.
     case text(stream: UInt8, n: Int, text: String, enter: Bool)
     case key(stream: UInt8, name: String)
-    /// Up when positive.
-    case wheel(stream: UInt8, lines: Int)
     /// A new tab, on this Mac or on a host.
     case new(host: String?)
     case rename(tab: UUID, name: String)
     case shut(tab: UUID)
     case reconnect(tab: UUID)
 
-    public static let columns = 20...400, rows = 5...200, lines = 0...50_000, wheel = -200...200
+    public static let lines = 0...50_000
 
     /// What may be typed: the text, its lines ending as Unix has them, without the control
     /// characters that would do something in a terminal.
@@ -30,18 +28,17 @@ public enum WebRequest: Equatable, Sendable {
 
     private struct Raw: Decodable {
         var t: String
-        var stream: UInt8?, tab: String?, fit: Bool?, cols: Int?, rows: Int?, lines: Int?, bytes: Int?, n: Int?
+        var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, name: String?
     }
 
     init?(_ text: String) {
         guard let r = try? JSONDecoder().decode(Raw.self, from: Data(text.utf8)) else { return nil }
         let id = r.tab.flatMap(UUID.init(uuidString:))
-        func clamp(_ v: Int, _ to: ClosedRange<Int>) -> Int { min(max(v, to.lowerBound), to.upperBound) }
         switch r.t {
         case "open":
-            guard let s = r.stream, let id, let c = r.cols, let n = r.rows else { return nil }
-            self = .open(stream: s, tab: id, fit: r.fit ?? false, columns: clamp(c, Self.columns), rows: clamp(n, Self.rows), lines: clamp(r.lines ?? 2000, Self.lines))
+            guard let s = r.stream, let id else { return nil }
+            self = .open(stream: s, tab: id, lines: min(max(r.lines ?? 2000, Self.lines.lowerBound), Self.lines.upperBound))
         case "close": self = .close
         case "ack":
             guard let s = r.stream, let b = r.bytes, b >= 0 else { return nil }
@@ -53,9 +50,6 @@ public enum WebRequest: Equatable, Sendable {
         case "key":
             guard let s = r.stream, let k = r.key else { return nil }
             self = .key(stream: s, name: k)
-        case "wheel":
-            guard let s = r.stream, let l = r.lines, l != 0 else { return nil }
-            self = .wheel(stream: s, lines: clamp(l, Self.wheel))
         case "new": self = .new(host: r.host)
         case "rename":
             guard let id else { return nil }
@@ -133,8 +127,8 @@ public struct WebColors: Codable, Equatable, Sendable {
 
 public enum WebReply: Sendable {
     case tabs(mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors)
-    /// `fit`: in the phone's own grid; `fixed`: this tab cannot be. `colors`: this host's own.
-    case screen(stream: UInt8, columns: Int, rows: Int, fit: Bool, fixed: Bool, more: Bool, colors: WebColors.Terminal?)
+    /// `more`: there is earlier history. `colors`: this host's own.
+    case screen(stream: UInt8, columns: Int, rows: Int, more: Bool, colors: WebColors.Terminal?)
     case gone(stream: UInt8)
     case pong(Int)
     /// Whether a text has gone into the terminal.
@@ -143,7 +137,7 @@ public enum WebReply: Sendable {
     case opened(UUID)
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
-    private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, fit: Bool, fixed: Bool, more: Bool, colors: WebColors.Terminal? }
+    private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal? }
     private struct Gone: Encodable { var t = "gone", stream: UInt8 }
     private struct Pong: Encodable { var t = "pong", n: Int }
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
@@ -155,8 +149,8 @@ public enum WebReply: Sendable {
         let d: Data?
         switch self {
         case .tabs(let mac, let tabs, let hosts, let colors): d = try? e.encode(Tabs(mac: mac, tabs: tabs, hosts: hosts, colors: colors))
-        case .screen(let s, let c, let r, let fit, let fixed, let more, let colors):
-            d = try? e.encode(Screen(stream: s, cols: c, rows: r, fit: fit, fixed: fixed, more: more, colors: colors))
+        case .screen(let s, let c, let r, let more, let colors):
+            d = try? e.encode(Screen(stream: s, cols: c, rows: r, more: more, colors: colors))
         case .gone(let s): d = try? e.encode(Gone(stream: s))
         case .pong(let n): d = try? e.encode(Pong(n: n))
         case .typed(let n, let ok): d = try? e.encode(Typed(n: n, ok: ok))

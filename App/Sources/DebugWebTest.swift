@@ -30,13 +30,12 @@ extension DebugDesignTests {
             case "press": if let k = TerminalKey(f[2]) { surface?.press(k) } else { answer = "?" }
             case "text": answer = surface?.text(history: f.count > 2) ?? ""
             case "screen": answer = surface?.visibleTextForTests ?? ""
-            case "grid": answer = "\(surface?.gridForTests ?? "") phone \(s?.phoneGrid.map { "\($0.cols)x\($0.rows)" } ?? "-") view \(Int(surface?.view.frame.width ?? 0))x\(Int(surface?.view.frame.height ?? 0)) of \(Int(s?.view.bounds.width ?? 0))x\(Int(s?.view.bounds.height ?? 0))"
+            case "grid": answer = "\(surface?.gridForTests ?? "") view \(Int(surface?.view.frame.width ?? 0))x\(Int(surface?.view.frame.height ?? 0)) of \(Int(s?.view.bounds.width ?? 0))x\(Int(s?.view.bounds.height ?? 0))"
             case "select": if let s { center.select(s.id) }
             case "new": center.openTab(nil)
             case "close": if let s { center.closeTab(s.id, quietly: true) }
             case "rename": s?.rename(f[2])
             case "larger": surface?.runBindingAction("increase_font_size:2")
-            case "restore": s?.restoreFromPhoneForTests()
             case "size": w.setContentSize(NSSize(width: Double(f[1]) ?? 1240, height: Double(f[2]) ?? 780))
             case "forget": WebAccess.shared.devices.all.forEach(WebAccess.shared.remove)
             case "off": WebAccess.shared.isOn = false

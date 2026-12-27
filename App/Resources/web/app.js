@@ -8,7 +8,7 @@ const words = {
     tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', readOnly: '只读', ms: n => `${n} ms`,
     reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
     pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
-    width: '每行多少字', fitPhone: '按手机宽度重排', fitPad: '按这台设备重排', likeMac: '和 Mac 一样', tmux: 'tmux 的标签页只能和 Mac 一样', size: '字号',
+    width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号',
     hosts: '主机', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
     closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', leads: '打开这个网址？', really: (said, to) => `文字写的是：${said}\n实际通向：${to}`, openIt: '打开', cancel: '取消', done: '完成', closeIt: '关闭',
     write: '输入，写好再发送', send: '发送并回车', only: '只打进去，不回车', paste: '粘贴', keyboard: '键盘', hideKeyboard: '收起键盘',
@@ -22,7 +22,7 @@ const words = {
     tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', readOnly: 'view only', ms: n => `${n} ms`,
     reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
     pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
-    width: 'Line width', fitPhone: 'Fit this phone', fitPad: 'Fit this device', likeMac: 'Same as on the Mac', tmux: 'tmux tabs are always as on the Mac', size: 'Text size',
+    width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size',
     hosts: 'Hosts', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
     closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', leads: 'Open this address?', really: (said, to) => `The text says: ${said}\nIt leads to: ${to}`, openIt: 'Open', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
     write: 'Write here, then send', send: 'Send, with Return', only: 'Type it, without Return', paste: 'Paste', keyboard: 'Keyboard', hideKeyboard: 'Hide keyboard',
@@ -49,10 +49,11 @@ const kept = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window */ } },
 };
 
-const screen_ = new Screen($('scroll'), $('sheet'), $('full'));
+const screen_ = new Screen($('scroll'), $('sheet'));
 const state = {
   tabs: [], hosts: [], mac: '', tab: null, latency: null, online: false,
-  fit: kept.get('fit', Math.min(screen.width, screen.height) < 600), size: kept.get('size', 12),
+  // Lines longer than this screen: folded, or all as on the Mac, in small letters (§21.4).
+  view: kept.get('view', Math.min(screen.width, screen.height) < 600 ? 'fold' : 'mac'), size: kept.get('size', 12),
 };
 const HISTORY = 2000;
 
@@ -65,7 +66,6 @@ const typing = new Typing({
   say: m => { screen_.follow(); return say({ stream, ...m }); },
   words: () => W, wide, lost: () => ws?.close(), moved: () => screen_.later(),
 });
-screen_.onWheel = n => { if (!$('app').classList.contains('only')) say({ t: 'wheel', stream, lines: n }); };
 
 function connect() {
   clearTimeout(retry);
@@ -144,14 +144,16 @@ async function bytes(b, s) {
   if (!p || s !== ws || b[1] !== stream) return;
   own = !!p.colors;
   if (p.colors) screen_.setColors(p.colors);
-  // Its width was taken back on the Mac: not asked for again until chosen here.
-  if (wanted && !p.fit && !p.fixed) released.add(state.tab);
-  state.fitted = p.fit; state.fixed = p.fixed;
   grid = { cols: p.cols, rows: p.rows };
-  screen_.setSize(p.fit ? state.size : fitting(p.cols));
-  screen_.more = p.more;
+  place();
   screen_.earlier.textContent = W.earlier;
-  screen_.show(data, p.cols, p.rows, lines, () => { $('none').textContent = ''; $('view').classList.remove('old'); done(); showMenu(false); });
+  screen_.show(data, p.cols, p.rows, p.more, lines, () => { $('none').textContent = ''; $('view').classList.remove('old'); done(); showMenu(false); });
+}
+
+function place() {
+  const folds = state.view === 'fold';
+  screen_.wide = folds ? screen_.columnsAt(state.size) : 0;
+  screen_.setSize(folds ? state.size : fitting(grid.cols));
 }
 
 // The Mac's lines, in letters small enough for this width; what is too small to read is scrolled
@@ -165,20 +167,14 @@ function fitting(cols) {
 
 function open() {
   if (!state.tab) return;
-  const g = screen_.grid(state.size);
-  if (g.cols < 10 || g.rows < 3) return;
   stream = (stream + 1) & 255; picture = null;
-  asked = JSON.stringify(g);
-  wanted = state.fit && !released.has(state.tab);
-  say({ t: 'open', stream, tab: state.tab, fit: wanted, cols: g.cols, rows: g.rows, lines });
+  say({ t: 'open', stream, tab: state.tab, lines });
 }
-let asked = '', wanted = false;
-const released = new Set();
 
 function choose(id) {
   if (state.tab === id && !wide.matches) return;
   if (!wide.matches && !$('app').classList.contains('showing')) history.pushState({ tab: id }, '');
-  state.tab = id; lines = HISTORY; own = false; state.fitted = state.fixed = undefined;
+  state.tab = id; lines = HISTORY; own = false; grid = null;
   screen_.clear();
   $('none').textContent = W.loading;
   $('app').classList.add('showing');
@@ -207,22 +203,20 @@ let edge = null;
 $('view').addEventListener('touchstart', e => { const t = e.touches[0]; edge = e.touches.length === 1 && t.clientX < 24 && !wide.matches ? t : null; }, { passive: true });
 $('view').addEventListener('touchcancel', () => { edge = null; });
 $('view').addEventListener('touchend', e => { const t = e.changedTouches[0], from = edge; edge = null; if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) $('back').click(); });
-screen_.onEarlier = () => { screen_.earlier.textContent = W.fetching; screen_.stick = false; lines = Math.min(50000, lines * 5); open(); };
+screen_.onEarlier = () => { screen_.earlier.textContent = W.fetching; screen_.stick = false; screen_.asked = true; lines = Math.min(50000, lines * 5); open(); };
 
-// Turned, or a keyboard, or another font size: only the grid that fits matters.
+// Turned, or a keyboard has come.
 let turning = 0;
 new ResizeObserver(() => {
   clearTimeout(turning);
   turning = setTimeout(() => {
-    if (!state.tab || !state.online) return;
-    if (!wanted || state.fitted === false) { if (grid) screen_.setSize(fitting(grid.cols)); return; }
-    if (JSON.stringify(screen_.grid(state.size)) !== asked) open(); else screen_.later();
+    if (state.tab && grid) place();
   }, 200);
 }).observe($('scroll'));
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    // The Mac gets its width back at once; iOS cuts the line soon after anyway.
+    // iOS cuts the line soon after anyway.
     say({ t: 'close' });
     clearInterval(pinger);
     const s = ws; ws = null; state.online = false; s?.close();
@@ -324,12 +318,11 @@ function showMenu(on) {
   if (!t) { m.hidden = true; return; }
   const first = [item(W.rename, false, () => { showMenu(false); rename(t); })];
   if (t.over && !t.readOnly) first.push(item(W.again, false, () => { showMenu(false); $('again').click(); }));
-  const fixed = state.fixed, fits = wanted && !fixed;
-  const set = v => { state.fit = v; released.delete(state.tab); kept.set('fit', v); lines = HISTORY; open(); showMenu(false); };
-  m.replaceChildren(...first, el('h3', '', fixed ? W.tmux : W.width),
-    item(wide.matches ? W.fitPad : W.fitPhone, fits, () => set(true), fixed), item(W.likeMac, !fits, () => set(false)));
-  if (fits) {
-    const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(20, state.size + d)); kept.set('size', state.size); n.textContent = state.size; clearTimeout(turning); turning = setTimeout(open, 350); };
+  const folds = state.view === 'fold', set = v => { state.view = v; kept.set('view', v); if (grid) place(); showMenu(false); };
+  m.replaceChildren(...first, el('h3', '', W.width),
+    item(W.fold, folds, () => set('fold')), item(W.likeMac, !folds, () => set('mac')));
+  if (folds) {
+    const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(20, state.size + d)); kept.set('size', state.size); n.textContent = state.size; if (grid) place(); };
     const less = el('button', '', '−'), n = el('b', '', state.size), more = el('button', '', '+');
     less.onclick = () => step(-1); more.onclick = () => step(1);
     r.append(el('span', '', W.size), less, n, more);

@@ -119,7 +119,7 @@ final class WebAccess {
     func stop() {
         tailscale.stop()
         devices.hideCode()
-        for v in viewers.values { v.close(later: false) }
+        for v in viewers.values { v.end() }
         viewers = [:]
         server?.stop()
         server = nil
@@ -170,7 +170,7 @@ final class WebAccess {
             changed()
         case .request(let p, let r): viewers[ObjectIdentifier(p)]?.handle(r)
         case .disconnected(let p):
-            viewers.removeValue(forKey: ObjectIdentifier(p))?.close(later: true)
+            viewers.removeValue(forKey: ObjectIdentifier(p))?.end()
             phonesChanged()
             changed()
         }
@@ -234,7 +234,7 @@ enum WebPage {
                  "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
                  "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
                  "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "links.js", "typing.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
+        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
         for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
         return f
     }()
@@ -266,15 +266,14 @@ final class WebViewer {
 
     func handle(_ r: WebRequest) {
         switch r {
-        case .open(let stream, let id, let fit, let columns, let rows, let lines): open(stream, id, fit ? (columns, rows) : nil, lines)
-        case .close: close(later: true)
+        case .open(let stream, let id, let lines): open(stream, id, lines)
+        case .close: end()
         case .confirmed(let n, let bytes): if looking?.stream.number == n { looking?.stream.confirmed(bytes) }
         case .ping(let n): peer.send(.pong(n))
         case .text(let s, let n, let text, let enter): type(s, n, text, enter)
         case .key(let s, let name):
             guard let k = TerminalKey(name), let t = terminal(s) else { return }
             inOrder { t.press(k) }
-        case .wheel(let s, let lines): terminal(s)?.wheel(lines: lines)
         case .new(let host):
             let ctx = AppContext.shared, target = host.flatMap { ctx.hostAliases().contains($0) ? ctx.target(for: $0) : nil }
             guard host == nil || target.map({ !AgentService.shared.isProduction($0) }) == true, let app = NSApp.delegate as? AppDelegate else { return }
@@ -322,34 +321,20 @@ final class WebViewer {
         }
     }
 
-    private func open(_ number: UInt8, _ id: UUID, _ grid: (cols: Int, rows: Int)?, _ lines: Int) {
-        let last = looking?.tab
+    /// Looking changes nothing here: the tab keeps its size and its place (§21.4).
+    private func open(_ number: UInt8, _ id: UUID, _ lines: Int) {
         end()
-        guard let tab = WebAccess.tabs.first(where: { $0.id == id }) else {
-            last?.leavePhoneGrid(self, later: false)
-            peer.send(.gone(stream: number))
-            return
-        }
-        if last !== tab { last?.leavePhoneGrid(self, later: false) }
+        guard let tab = tab(id) else { peer.send(.gone(stream: number)); return }
         Self.mirrors += 1
         let mirror = Self.mirrors
         let stream = WebStream(number: number, queue: peer.queue, send: { [peer] in peer.send(frame: $0) }, picture: { [weak self] g, brief in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.takePicture(mirror, g, brief) } }
         })
         looking = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines)
-        if let grid { tab.takePhoneGrid(self, grid.cols, grid.rows, device: peer.device.name) } else { tab.leavePhoneGrid(self, later: false) }
-        // The program draws for the new width before the picture is taken.
-        if tab.phoneGrid != nil { stream.resized() } else { stream.start() }
+        stream.start()
     }
 
-    /// `later`: the phone may be back in a moment, and the width would change twice.
-    func close(later: Bool) {
-        let tab = looking?.tab
-        end()
-        tab?.leavePhoneGrid(self, later: later)
-    }
-
-    private func end() {
+    func end() {
         guard let l = looking else { return }
         l.stream.stop()
         l.surface?.endMirror(l.mirror)
@@ -366,21 +351,19 @@ final class WebViewer {
         // tmux took it over (§15): its windows are the tabs now.
         if let c = l.tab.tmuxSession, l.tab.tmuxWindow == nil, !l.tab.isClosed {
             guard let first = c.allTabs.first else { return }
-            close(later: false)
+            end()
             peer.send(.opened(first.id))
             return
         }
         if l.tab.isClosed || !WebAccess.tabs.contains(where: { $0 === l.tab }) {
             let n = l.stream.number
-            close(later: false)
+            end()
             peer.send(.gone(stream: n))
         } else if l.tab.liveSurface !== l.surface {
             // Reconnected, or another pane of the tmux window.
             l.surface?.endMirror(l.mirror)
             looking?.surface = l.tab.liveSurface
             l.stream.resized()
-        } else {
-            l.tab.keepPhoneGrid()
         }
     }
 
@@ -403,9 +386,7 @@ final class WebViewer {
                 return
             }
             if p.isFullScreen { main.isLeftOut() }
-            let fit = l.tab.phoneGrid != nil
-            let head = WebReply.screen(stream: stream.number, columns: p.columns, rows: p.rows, fit: fit, fixed: !l.tab.canTakePhoneGrid,
-                                       more: p.hasMore && !brief && l.lines < WebRequest.lines.upperBound, colors: l.tab.ownColors.map { WebColors.Terminal($0.0, $0.1) })
+            let head = WebReply.screen(stream: stream.number, columns: p.columns, rows: p.rows, more: p.hasMore && !brief && l.lines < WebRequest.lines.upperBound, colors: l.tab.ownColors.map { WebColors.Terminal($0.0, $0.1) })
             stream.ready(generation, p.data, brief: brief && p.hasMore, first: head.json)
         }
     }
