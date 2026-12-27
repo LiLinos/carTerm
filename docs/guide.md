@@ -120,6 +120,31 @@ The bottom panel also holds transfers and a local shell.
 - To show an AI something from a terminal, select it and press ⌘L: it goes into the input of the Claude Code (or Codex, and so on) you used last, with the host, directory, command and exit code. It is not sent. With nothing selected, it is the last command's output.
 - After sleep or a lost network, server tabs reconnect on their own, tmux sessions and port forwards included. After other disconnects, one click reconnects.
 
+## On a phone or tablet
+
+See this Mac's tabs in the browser of an iPhone or iPad, and type in them: answer Claude Code, look how far a training run is, or run a few commands on a server while you are away from the desk. The programs stay on the Mac and the page only shows them and takes what you type, so the Mac has to be awake with carTerm open.
+
+<img src="images/en/phone.png" width="560" alt="Left: the list of tabs, those waiting for you first. Right: Claude Code waiting for an approval">
+
+**Setting it up**
+
+1. Install [Tailscale](https://tailscale.com/download) on the Mac and on the phone, with the same account. The phone reaches the Mac through your own Tailscale network; nothing is open to the internet.
+2. On the Mac, open **Settings → Web Access** and tick “Let phones and tablets view and use carTerm in a browser”. If an option in Tailscale is still off, the “Address” line says which, with a button that takes you there.
+3. Scan the code with the phone's camera and open it in the browser. Tap Share, then “Add to Home Screen”, and open that icon from now on: it has no address bar or tab bar.
+4. Click “Pair New Device” on the Mac, open the page from the icon and enter the 6 digits. The icon and the browser are paired separately.
+
+Remove a device you no longer use on the same page; it is disconnected at once. Tailscale requests a certificate for the Mac's address, so the Mac's name in Tailscale appears in public certificate logs.
+
+**Typing.** The row at the bottom has the keys a phone lacks: Escape, Tab, Control, Shift, arrows, Return. Tap ⌃ and then a letter for a Control combination. Hold the arrows key and drag to one side for that direction; it repeats until you let go. The keyboard button on the right opens a box to write in with the phone's own keyboard: the yellow button sends the text with Return, the small icon in the box types it without Return. What could not be sent because the connection dropped goes back into the box.
+
+**Viewing.** On an iPhone the text is laid out for the phone's width. The tab on the Mac becomes narrower too, and goes back when the phone leaves. On an iPad it has the same size as on the Mac. Change this, and the text size, under **⋯**. Tap a web address to open it on the phone, hold it to copy it.
+
+**Managing tabs.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. Rename, reconnect and close are under the tab's **⋯**.
+
+- Hosts tagged red can only be viewed from the phone.
+- While a phone is connected, the Mac does not go to sleep from being idle. To reach it after a long while too, turn on “Keep this Mac from going to sleep while it is plugged in” on the same page. A Mac with its lid closed cannot be reached.
+- Tabs of the tmux integration show the current pane, as wide as on the Mac.
+
 ## Server integration (optional)
 
 By default carTerm writes nothing to your servers. For instant directory following, jumping between commands, commands set apart from their output, and the last command's exit code and duration, turn it on in **Sessions → Server Integration…**: carTerm adds a small piece of shell configuration on the server, backs up what it changes, and can remove it all with one click.
