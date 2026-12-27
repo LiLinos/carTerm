@@ -17,7 +17,7 @@ enum SessionSettingsSheet {
         lang.placeholderString = L("留空则不发送")
         // §5.12: other addresses of the same machine, tried when connecting.
         let alternates = NSTextField(string: s.alternates.joined(separator: " "))
-        alternates.placeholderString = L("例如 192.168.1.20 100.64.0.5 nas.example.com:2222")
+        alternates.placeholderString = L("例如 192.168.1.20 nas.example.com:2222")
         for f in [command, lang, alternates] { f.widthAnchor.constraint(equalToConstant: 320).isActive = true }
         // tmux integration (§15): the session's windows become tabs; replaces the command.
         let tmux = NSButton(checkboxWithTitle: L("用 tmux 集成接入，会话名："), target: nil, action: nil)

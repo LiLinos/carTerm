@@ -2973,18 +2973,18 @@
         }
       }
     },
-    "例如 192.168.1.20 100.64.0.5 nas.example.com:2222" : {
+    "例如 192.168.1.20 nas.example.com:2222" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "e.g. 192.168.1.20 100.64.0.5 nas.example.com:2222"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "例如 192.168.1.20 100.64.0.5 nas.example.com:2222"
+            "value" : "例如 192.168.1.20 nas.example.com:2222"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "e.g. 192.168.1.20 nas.example.com:2222"
           }
         }
       }
@@ -3135,16 +3135,16 @@
     },
     "保存到会话列表的连接才能存密码" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存到会话列表的连接才能存密码"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only saved connections can keep a password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存到会话列表的连接才能存密码"
           }
         }
       }
@@ -3183,16 +3183,16 @@
     },
     "保存后删除" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存后删除"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deleted when you save"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存后删除"
           }
         }
       }
@@ -4779,16 +4779,16 @@
     },
     "可选，留空则连接时在终端里输入" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可选，留空则连接时在终端里输入"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Optional; if empty, typed in the terminal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选，留空则连接时在终端里输入"
           }
         }
       }
@@ -6113,32 +6113,32 @@
     },
     "存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saved in carTerm's own settings, not in ~/.ssh/config; the password in the keychain."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。"
           }
         }
       }
     },
     "存在这台 Mac 的登录钥匙串里，连接时自动填上。你运行的其他程序也能向钥匙串要到它；用“会话 ▸ 以后免密登录…”改用密钥更稳妥。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "存在这台 Mac 的登录钥匙串里，连接时自动填上。你运行的其他程序也能向钥匙串要到它；用“会话 ▸ 以后免密登录…”改用密钥更稳妥。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kept in this Mac's login keychain and filled in when connecting. Other programs you run can get it from the keychain too; a key is safer: Session ▸ Log In Without a Password…."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存在这台 Mac 的登录钥匙串里，连接时自动填上。你运行的其他程序也能向钥匙串要到它；用“会话 ▸ 以后免密登录…”改用密钥更稳妥。"
           }
         }
       }
@@ -6177,16 +6177,16 @@
     },
     "它的颜色标记、会话设置、端口转发、收藏目录和存下的密码也会一并删除。已打开的标签页不受影响。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它的颜色标记、会话设置、端口转发、收藏目录和存下的密码也会一并删除。已打开的标签页不受影响。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Its color tag, session settings, port forwards, bookmarked folders and saved password are deleted too. Open tabs are not affected."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它的颜色标记、会话设置、端口转发、收藏目录和存下的密码也会一并删除。已打开的标签页不受影响。"
           }
         }
       }
@@ -6465,48 +6465,48 @@
     },
     "密码存在这台 Mac 的登录钥匙串里，连接时自动填上。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密码存在这台 Mac 的登录钥匙串里，连接时自动填上。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The password is kept in this Mac's login keychain and filled in when connecting."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码存在这台 Mac 的登录钥匙串里，连接时自动填上。"
           }
         }
       }
     },
     "密码没有存下" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密码没有存下"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The password was not saved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码没有存下"
           }
         }
       }
     },
     "密码：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密码："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Password:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码："
           }
         }
       }
@@ -6925,16 +6925,16 @@
     },
     "已存，留空则不变" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已存，留空则不变"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saved; leave empty to keep it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已存，留空则不变"
           }
         }
       }
