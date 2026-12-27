@@ -16,6 +16,24 @@ public enum WebRequest: Equatable, Sendable {
     case rename(tab: UUID, name: String)
     case shut(tab: UUID)
     case reconnect(tab: UUID)
+    /// The picture whose path was tapped (§21.10). `n` is answered.
+    case picture(n: Int, tab: UUID, at: Place)
+
+    /// A cell of the terminal, and the text around it.
+    public struct Place: Codable, Equatable, Sendable {
+        public var rows: [String]
+        /// The tapped one of `rows`; its row on the screen; the cell; the terminal's width.
+        public var index, row, column, columns: Int
+        /// Where the program's own link leads.
+        public var link: String?
+        public init(rows: [String], index: Int, row: Int, column: Int, columns: Int, link: String? = nil) {
+            self.rows = rows; self.index = index; self.row = row; self.column = column; self.columns = columns; self.link = link
+        }
+        var isSound: Bool {
+            rows.indices.contains(index) && rows.count <= 40 && rows.allSatisfy { $0.utf16.count <= 4000 } && 0..<4000 ~= column && 1...4000 ~= columns
+                && (link?.utf16.count ?? 0) <= 8000
+        }
+    }
 
     public static let lines = 0...50_000
 
@@ -29,7 +47,7 @@ public enum WebRequest: Equatable, Sendable {
     private struct Raw: Decodable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
-        var text: String?, enter: Bool?, key: String?, host: String?, name: String?
+        var text: String?, enter: Bool?, key: String?, host: String?, name: String?, at: Place?
     }
 
     init?(_ text: String) {
@@ -60,6 +78,9 @@ public enum WebRequest: Equatable, Sendable {
         case "reconnect":
             guard let id else { return nil }
             self = .reconnect(tab: id)
+        case "picture":
+            guard let id, let n = r.n, let at = r.at, at.isSound else { return nil }
+            self = .picture(n: n, tab: id, at: at)
         default: return nil
         }
     }
@@ -135,6 +156,8 @@ public enum WebReply: Sendable {
     case typed(Int, Bool)
     /// Look at this tab: it was asked for, or has taken the other's place.
     case opened(UUID)
+    /// The picture asked for, by name; nil: it is not there, or no picture.
+    case picture(Int, String?)
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
     private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal? }
@@ -142,6 +165,7 @@ public enum WebReply: Sendable {
     private struct Pong: Encodable { var t = "pong", n: Int }
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
     private struct Opened: Encodable { var t = "opened", tab: String }
+    private struct Picture: Encodable { var t = "picture", n: Int, name: String? }
 
     public var json: Data {
         let e = JSONEncoder()
@@ -155,6 +179,7 @@ public enum WebReply: Sendable {
         case .pong(let n): d = try? e.encode(Pong(n: n))
         case .typed(let n, let ok): d = try? e.encode(Typed(n: n, ok: ok))
         case .opened(let id): d = try? e.encode(Opened(tab: id.uuidString))
+        case .picture(let n, let name): d = try? e.encode(Picture(n: n, name: name))
         }
         return d ?? Data("{}".utf8)
     }

@@ -1357,12 +1357,23 @@ final class SessionViewController: NSViewController {
     /// The first reading of the path that exists on this tab's host, relative to the shell's
     /// directory now (in tmux on this Mac: the directory of the pane at `cell`).
     private func openPath(_ links: [TerminalLink], at cell: (row: Int, column: Int)? = nil) async {
+        guard let (p, _) = await locate(links, at: cell) else {
+            if let m = ClickedPath.missing(links), isLocal || isConnected == true { HintBar.notFound(m, in: view) }
+            return
+        }
+        appLog.info("cmd-click \(self.displayName, privacy: .public): \(p.path, privacy: .public)\(p.line.map { ":\($0)" } ?? "", privacy: .public)")
+        HintBar.notFound(nil, in: view)
+        onOpenPath?(p.path, p.isDirectory, p.isBinary, p.line)
+    }
+
+    /// The file or folder a word in this terminal means, and where it is.
+    func locate(_ links: [TerminalLink], at cell: (row: Int, column: Int)?) async -> (ClickedPath, FileBackend)? {
         let backend: FileBackend, bases: [String?]
         if isLocal {
             backend = LocalBackend()
             bases = await ClickedPath.localBases(surface, editingFile.map(RemotePath.parent) ?? currentDirectory, links, at: cell)
         } else {
-            guard let t = target, isConnected == true else { return }
+            guard let t = target, isConnected == true else { return nil }
             backend = RemoteBackend(service: AppContext.shared.registry.sftp(for: t), controlPath: AppContext.shared.controlPath)
             // A remote shell may have moved since the last report: ask (one command over the master).
             if editingFile == nil, ClickedPath.isRelative(links), let r = await remoteProbe(t).result { bases = [r.path] }
@@ -1370,12 +1381,9 @@ final class SessionViewController: NSViewController {
         }
         guard let p = await ClickedPath.find(links, in: backend, from: bases) else {
             appLog.info("cmd-click \(self.displayName, privacy: .public): nothing at \(ClickedPath.candidates(links).map(\.path).joined(separator: " | "), privacy: .public) (from \(bases.map { $0 ?? "?" }.joined(separator: " | "), privacy: .public))")
-            if let m = ClickedPath.missing(links) { HintBar.notFound(m, in: view) }
-            return
+            return nil
         }
-        appLog.info("cmd-click \(self.displayName, privacy: .public): \(p.path, privacy: .public)\(p.line.map { ":\($0)" } ?? "", privacy: .public)")
-        HintBar.notFound(nil, in: view)
-        onOpenPath?(p.path, p.isDirectory, p.isBinary, p.line)
+        return (p, backend)
     }
 
     var notFoundShownForTests: Bool { HintBar.notFoundBar(in: view) != nil }

@@ -1,6 +1,7 @@
 // carTerm on a phone (technical-design.md §21): the Mac's tabs, and what one of them shows.
 import { Screen } from './screen.js';
 import { Typing } from './typing.js';
+import { Viewer } from './pictures.js';
 
 const words = {
   zh: {
@@ -8,6 +9,7 @@ const words = {
     tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', readOnly: '只读', ms: n => `${n} ms`,
     reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
     pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
+    loadingPicture: '正在取图片…', noPicture: '取不到这张图片',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号',
     hosts: '主机', list: '标签页列表', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
     closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', leads: '打开这个网址？', really: (said, to) => `文字写的是：${said}\n实际通向：${to}`, openIt: '打开', cancel: '取消', done: '完成', closeIt: '关闭',
@@ -22,6 +24,7 @@ const words = {
     tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', readOnly: 'view only', ms: n => `${n} ms`,
     reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
     pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
+    loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size',
     hosts: 'Hosts', list: 'List of tabs', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
     closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', leads: 'Open this address?', really: (said, to) => `The text says: ${said}\nIt leads to: ${to}`, openIt: 'Open', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
@@ -133,6 +136,7 @@ function heard(m, s) {
     case 'screen': order = order.then(() => { if (s === ws) picture = m; }); break;
     case 'gone': if (m.stream === stream) leave(state.tab === shut ? undefined : W.gone); break;
     case 'opened': choose(m.tab); break;
+    case 'picture': if (m.n === asked && $('picture').open) m.name ? viewer.show('/api/picture/' + m.name, W.noPicture) : viewer.failed(W.noPicture); break;
     case 'typed': typing.answered(m.n, m.ok); break;
     case 'pong': if (m.n === number) { state.latency = Math.round(performance.now() - sent); showLatency(); } break;
   }
@@ -381,11 +385,15 @@ function ask({ title, text, value, hint, ok, bad, act }) {
   return new Promise(done => { d.onclose = () => done(d.returnValue === 'yes' ? field.value : null); });
 }
 $('sheet').addEventListener('click', e => {
-  const a = e.target.closest?.('a');
-  if (!a?.said) return;
+  const small = e.target.src, a = small ? screen_.named(e.target) : e.target.closest?.('a'), n = ++asked;
+  if (small) { viewer.open(W.loadingPicture); viewer.show(small, W.noPicture); }
+  if (a?.file && say({ t: 'picture', n, tab: state.tab, at: screen_.around(...a.file.at, a.file.link) }) && !small) viewer.open(W.loadingPicture);
+  if (small || !a?.said) return;
   e.preventDefault();
   ask({ title: W.leads, text: W.really(a.said, a.to), ok: W.openIt, act: () => window.open(a.to, '_blank', 'noopener,noreferrer') });
 });
+const viewer = new Viewer($('picture'));
+let asked = 0;
 $('more').onclick = e => { e.stopPropagation(); showMenu($('menu').hidden); };
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('menu').contains(e.target) && !$('more').contains(e.target)) showMenu(false); });
 
@@ -430,7 +438,7 @@ async function start() {
   $('pair').querySelector('form').hidden = false;
   W = words[s.lang === 'zh' ? 'zh' : 'en'];
   document.documentElement.lang = s.lang === 'zh' ? 'zh-CN' : 'en';
-  typing.name(); $('add').ariaLabel = W.add; $('side').ariaLabel = W.list; $('again').textContent = W.again;
+  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('side').ariaLabel = W.list; $('again').textContent = W.again;
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
   if (!s.paired) return askToPair();

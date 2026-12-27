@@ -1,8 +1,10 @@
 import AppKit
+import ImageIO
 import IOKit.ps
 import SessionCore
 import SSHControl
 import TerminalEngine
+import UniformTypeIdentifiers
 import WebRemote
 
 /// carTerm in the browser of the user's phone (technical-design.md §21): off until switched on
@@ -94,10 +96,11 @@ final class WebAccess {
     private func start() {
         guard server == nil else { return }
         failure = nil
-        let s = WebServer(devices: devices, language: { Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en" }, files: WebPage.file, event: { e in
+        let s = WebServer(devices: devices, language: { Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en" }, files: WebPage.file, pictures: WebPicture.file, event: { e in
             DispatchQueue.main.async { MainActor.assumeIsolated { WebAccess.shared.handle(e) } }
         })
         server = s
+        TerminalPictures.shared.isOn = true
         Task {
             do {
                 let p = try await s.start(port: 0)
@@ -108,6 +111,7 @@ final class WebAccess {
             } catch {
                 guard server === s else { return }
                 server = nil
+                TerminalPictures.shared.isOn = false
                 failure = error.localizedDescription
                 appLog.error("web access: \(error.localizedDescription, privacy: .public)")
             }
@@ -123,6 +127,7 @@ final class WebAccess {
         viewers = [:]
         server?.stop()
         server = nil
+        TerminalPictures.shared.isOn = false
         port = nil
         keepAwake()
         phonesChanged()
@@ -234,7 +239,7 @@ enum WebPage {
                  "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
                  "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
                  "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
+        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
         for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
         return f
     }()
@@ -242,6 +247,45 @@ enum WebPage {
     static let file: @Sendable (String) -> WebFile? = { path in
         guard let f = files[path], let d = try? Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/" + f.name)) else { return nil }
         return WebFile(data: d, type: f.type)
+    }
+}
+
+/// Pictures on their way to a phone (§21.10).
+enum WebPicture {
+    /// What browsers show as it is.
+    private static func type(_ d: Data) -> String? {
+        let b = [UInt8](d.prefix(12))
+        if b.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "image/png" }
+        if b.starts(with: [0xFF, 0xD8, 0xFF]) { return "image/jpeg" }
+        if b.starts(with: Array("GIF8".utf8)) { return "image/gif" }
+        if b.count == 12, b.starts(with: Array("RIFF".utf8)), b[8...].elementsEqual("WEBP".utf8) { return "image/webp" }
+        return nil
+    }
+
+    static let file: @Sendable (String) -> WebFile? = { name in
+        guard let d = TerminalPictures.shared.data(name), let t = type(d) else { return nil }
+        return WebFile(data: d, type: t)
+    }
+
+    private static let most = 40 << 20, light = 1_500_000, side = 2560
+
+    @MainActor
+    static func read(_ path: String, _ backend: FileBackend) async -> Data? {
+        guard let size = try? await backend.stat(path).size, size <= most, let d = try? await backend.readPrefix(path, length: Int(size)) else { return nil }
+        return await Task.detached { prepared(d) }.value
+    }
+
+    /// nil: no picture. Large ones, and those only a Mac can read, are made smaller first.
+    static func prepared(_ d: Data) -> Data? {
+        guard let s = CGImageSourceCreateWithData(d as CFData, nil), CGImageSourceGetCount(s) > 0,
+              CGImageSourceCopyPropertiesAtIndex(s, 0, nil) != nil else { return nil }
+        if type(d) != nil, d.count <= light || CGImageSourceGetCount(s) > 1 { return d }
+        let small = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side] as [CFString: Any]
+        guard let i = CGImageSourceCreateThumbnailAtIndex(s, 0, small as CFDictionary) else { return nil }
+        let clear = ![.none, .noneSkipFirst, .noneSkipLast].contains(i.alphaInfo), out = NSMutableData()
+        guard let to = CGImageDestinationCreateWithData(out, (clear ? UTType.png : .jpeg).identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(to, i, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)
+        return CGImageDestinationFinalize(to) ? out as Data : nil
     }
 }
 
@@ -283,6 +327,14 @@ final class WebViewer {
             guard let t = tab(id), !WebAccess.shared.isReadOnly(t) else { return }
             (NSApp.delegate as? AppDelegate)?.windowControllers.first { $0.sessionControllers.contains { $0 === t } }?.close(t)
             WebAccess.shared.look()
+        case .picture(let n, let id, let at):
+            guard let t = tab(id) else { return }
+            Task {
+                let l = at.link.map { [TerminalLink.parse($0)].compactMap(\.self) } ?? TerminalLink.readings(rows: at.rows, index: at.index, column: at.column, columns: at.columns)
+                var name: String?
+                if let (p, files) = await t.locate(l, at: (at.row, at.column)), !p.isDirectory, let d = await WebPicture.read(p.path, files) { name = TerminalPictures.shared.add(d) }
+                peer.send(.picture(n, name))
+            }
         case .reconnect(let id): if let t = tab(id), t.canReconnect, !WebAccess.shared.isReadOnly(t) { t.reconnect() }
         }
     }

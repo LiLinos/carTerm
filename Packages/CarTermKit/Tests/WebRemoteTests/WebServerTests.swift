@@ -25,7 +25,8 @@ import Testing
 
     private func server(_ log: Log) async throws -> (WebServer, String) {
         let s = WebServer(devices: WebDevices(saved: nil, save: { _ in }), language: { "zh" },
-                          files: { $0 == "/" ? WebFile(data: Data("<!doctype html>".utf8), type: "text/html; charset=utf-8") : nil }, event: { log.add($0) })
+                          files: { $0 == "/" ? WebFile(data: Data("<!doctype html>".utf8), type: "text/html; charset=utf-8") : nil },
+                          pictures: { $0 == "abc" ? WebFile(data: Data("PNG".utf8), type: "image/png") : nil }, event: { log.add($0) })
         let port = try await s.start(port: 0)
         s.serve(under: ["mac.example.ts.net"])
         return (s, "127.0.0.1:\(port)")
@@ -71,6 +72,12 @@ import Testing
         let paired = try await ask(a, "/api/pair", own, post: #"{"code":"\#(code)","name":"iPhone"}"#)
         #expect(paired.0 == 200)
         let cookie = try #require(paired.2.value(forHTTPHeaderField: "Set-Cookie"))
+        // What a terminal shows is for paired devices.
+        let allowed = ["Cookie": String(cookie.prefix { $0 != ";" })]
+        #expect(try await ask(a, "/api/picture/abc").0 == 401)
+        let picture = try await ask(a, "/api/picture/abc", allowed)
+        #expect(picture.0 == 200 && picture.1 == "PNG" && picture.2.value(forHTTPHeaderField: "Content-Type") == "image/png")
+        #expect(try await ask(a, "/api/picture/abd", allowed).0 == 404)
         #expect(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict") && !cookie.contains("Secure"))
         let mine = String(cookie.prefix { $0 != ";" })
         #expect(try await ask(a, "/api/session", ["Cookie": mine]).1 == #"{"lang":"zh","paired":true}"#)

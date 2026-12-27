@@ -463,7 +463,7 @@ public final class TerminalSurface {
         defer { io.resume(.picture) }
         guard let p = await surfaceView.picture(lines: lines, palette: TerminalEngine.shared.palette(of: self)), !isClosed else { return nil }
         io.setMirror(id, mirror)
-        return TerminalPicture(columns: p.screen.columns, rows: p.screen.rows, data: p.screen.sequences(columns: p.screen.columns, rows: p.screen.rows),
+        return TerminalPicture(columns: p.screen.columns, rows: p.screen.rows, data: p.screen.sequences(columns: p.screen.columns, rows: p.screen.rows) + io.pictureNotes,
                                isFullScreen: p.screen.full != nil, hasMore: p.more)
     }
     private var takesPicture = false

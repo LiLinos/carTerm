@@ -16,6 +16,7 @@ const cube = [0, 95, 135, 175, 215, 255];
 
 import { links, open as openable, disguise } from './links.js';
 import { fold } from './fold.js';
+import { isPlace, place, note, shrink, narrow, files, isFile } from './pictures.js';
 
 export class Screen {
   constructor(scroll, sheet) {
@@ -90,6 +91,12 @@ export class Screen {
     t.hidden = false;
     t.parser.registerCsiHandler({ prefix: '?', final: 'h' }, p => { if (p.includes(25)) t.hidden = false; return false; });
     t.parser.registerCsiHandler({ prefix: '?', final: 'l' }, p => { if (p.includes(25)) t.hidden = true; return false; });
+    t.pictures = new Map();
+    t.parser.registerOscHandler(7599, s => {
+      const p = note(s);
+      if (p) { t.pictures.delete(p.id); t.pictures.set(p.id, p); if (t.pictures.size > 500) t.pictures.delete(t.pictures.keys().next().value); }
+      return true;
+    });
     this.coming = t;
     t.write(data, () => {
       if (this.coming !== t) { t.dispose(); return; }
@@ -212,6 +219,8 @@ export class Screen {
       if (this.spare(b, i + r)) cells[cells.length - 1] = null;
     }
     while (cells.length > cursor + 1 && cells[cells.length - 1] === ' ') cells.pop();
+    x.by = shrink(cells, wide);
+    if (x.by < 1) narrow(cells, x.by);
     if (cells.length > wide || x.rows > 1) { x.pieces = fold(cells, wide, cursor); x.size = x.pieces.length; }
     return x;
   }
@@ -262,7 +271,7 @@ export class Screen {
     // Looked for a little beyond the rows drawn: a long address may begin above them.
     let found;
     const from = Math.max(0, this.groups[k].at - this.trimmed - 12);
-    const linksOf = i => (found ??= this.addresses(b, from, Math.min(n, z.at + z.rows - this.trimmed + 12)))[i - from] ?? [];
+    const linksOf = i => (found ??= this.linksIn(b, from, Math.min(n, z.at + z.rows - this.trimmed + 12)))[i - from] ?? [];
     let before = null;
     for (let i = first; i < last; i++) {
       const d = i + base;
@@ -299,14 +308,15 @@ export class Screen {
     e.preventDefault();
   }
 
-  // For each row its web addresses.
-  addresses(b, from, to) {
+  // For each row its web addresses, and the pictures it names.
+  linksIn(b, from, to) {
     const rows = [];
     for (let i = from; i < to; i++) {
       const line = b.getLine(i), goesOn = i + 1 < to && !!b.getLine(i + 1)?.isWrapped;
       rows.push({ line, goesOn, text: line?.translateToString(!goesOn) ?? '' });
     }
-    if (!rows.map(r => r.text).join('').includes('://')) return [];
+    const named = rows.map(r => files(r.text)), all = rows.map(r => r.text).join('').includes('://');
+    if (!all && !named.some(n => n.length)) return [];
     const cell = this.cell ??= b.getNullCell();
     for (const r of rows) {
       const length = r.text.length;
@@ -319,15 +329,39 @@ export class Screen {
         for (let k = 0; k < s.length; k++) r.at.push([x, w]);
       }
     }
-    return links(rows, this.columns);
+    const out = links(rows, this.columns);
+    rows.forEach((r, i) => {
+      for (const [a, z] of named[i]) {
+        const from = r.at[a]?.[0], last = r.at[z - 1], to = last && last[0] + last[1];
+        if (last && !out[i].some(l => l.from < to && l.to > from)) out[i].push({ from, to, url: 'picture:' });
+      }
+    });
+    return out;
   }
-  // Where a link the program made itself leads (OSC 8).
+  // Claude Code draws a picture small, under a line that leads to its file.
+  named(e) {
+    let r = e.closest('.row');
+    const part = r => [...r.querySelectorAll('.picture')].some(p => p.src === e.src);
+    while (r.previousElementSibling && part(r.previousElementSibling)) r = r.previousElementSibling;
+    for (let k = 0; k < 3 && (r = r.previousElementSibling); k++) {
+      const a = [...r.querySelectorAll('a')].find(a => a.file?.link);
+      if (a) return a;
+    }
+    return null;
+  }
+  // The text around a cell, for the Mac to find the file it means.
+  around(row, x, link) {
+    const b = this.term.buffer.active, r = row - this.trimmed, first = Math.max(0, r - 3), rows = [];
+    for (let i = first; i <= Math.min(b.length - 1, r + 3); i++) rows.push(b.getLine(i).translateToString(true).slice(0, 4000));
+    return { rows, index: r - first, row: r - b.baseY, column: x, columns: this.columns, link };
+  }
+  // Where a link the program made itself leads (OSC 8); `picture:` a file to be shown here.
   target(cell) {
     const id = cell.hasExtendedAttrs?.() ? cell.extended?.urlId : 0;
     if (!id) return '';
     const known = this.targets ??= new Map();
     const said = this.term._core?._oscLinkService?.getLinkData(id)?.uri ?? '';
-    if (!known.has(said)) { if (known.size > 500) known.clear(); known.set(said, openable(said)); }
+    if (!known.has(said)) { if (known.size > 500) known.clear(); known.set(said, isFile(said) ? 'picture:' + said : openable(said)); }
     return known.get(said);
   }
 
@@ -358,7 +392,7 @@ export class Screen {
     const runs = [], cell = this.cell ??= this.term.buffer.active.getNullCell();
     let run = null, f0 = -1, b0 = -1, a0 = -1, k0 = -1, l0 = '';
     if (row.indent) runs.push({ s: ' '.repeat(row.indent), kind: 0, a: 0, fg: '', bg: '' });
-    let line = null, at = -1, found = [];
+    let line = null, at = -1, found = [], shows = null, end0 = -1;
     for (const [from, to] of spans) for (let o = from; o < to; o++) {
       const x = o % columns, r = start + (o - x) / columns;
       if (r !== at) { at = r; line = b.getLine(r); found = linksOf(r); }
@@ -366,6 +400,20 @@ export class Screen {
       const w = cell.getWidth();
       if (w === 0 || x === columns - 1 && this.spare(b, r)) continue;
       let s = cell.getChars() || ' ';
+      if (isPlace(s)) {
+        // A piece of a picture for as many cells as go on from each other.
+        // Its number is the colour; the Mac's copy may say it as one of the 256.
+        let number = parseInt(this.color(cell, true).slice(1) || '0', 16);
+        if (cell.isFgPalette() && !this.term.pictures.has(number)) number = cell.getFgColor();
+        const q = shows = place(s, number, end0 === o ? shows : null);
+        end0 = o + 1;
+        if (run?.kind === 4 && run.q.id === q.id && run.q.row === q.row && run.q.column + run.n === q.column) { run.n++; continue; }
+        const known = this.term.pictures.get(q.id);
+        run = { s: `${known?.src} ${q.row} ${q.column}`, kind: 4, a: 0, fg: '', bg: '', q, n: 1, known };
+        runs.push(run);
+        k0 = 4;
+        continue;
+      }
       const c = s.codePointAt(0), one = s.length === (c > 0xFFFF ? 2 : 1);
       const kind = w === 2 ? (one && even(c) ? 1 : 2) : one && plain(c) ? 0 : 3;
       if (kind === 3 && one && picture.test(s) && !always.test(s)) s += '\uFE0E';
@@ -374,7 +422,7 @@ export class Screen {
         | (cell.isInvisible() ? 32 : 0) | (cell.isStrikethrough() ? 64 : 0) | (o === cursor ? 128 : 0);
       const own = this.target(cell), l = own || (found.length && found.find(l => x >= l.from && x < l.to)?.url) || '';
       if (run && kind < 2 && kind === k0 && f === f0 && g === b0 && a === a0 && l === l0) { run.s += s; continue; }
-      run = { s, kind, a, l, own: !!own, fg: this.color(cell, true), bg: this.color(cell, false) };
+      run = { s, kind, a, l, own: !!own, at: l.startsWith('picture:') ? [r + this.trimmed, x] : null, fg: this.color(cell, true), bg: this.color(cell, false) };
       runs.push(run);
       f0 = f; b0 = g; a0 = a; k0 = kind; l0 = l;
     }
@@ -386,25 +434,41 @@ export class Screen {
       if (r.s) break;
       runs.pop();
     }
-    const sign = runs.map(r => `${r.kind}${r.a},${r.fg},${r.bg},${r.l ?? ''},${r.s}`).join('\n');
+    const sign = runs.map(r => `${r.kind}${r.a},${r.fg},${r.bg},${r.l ?? ''},${r.s},${r.n ?? ''}`).join('\n') + (g.by ?? 1);
     if (row.sign === sign && row.size === this.fontSize && row.colors === this.colors) return;
     row.sign = sign; row.size = this.fontSize; row.colors = this.colors;
     const parts = [];
     let link = null, text = '';
     for (const r of runs) {
-      if (!r.l) { link = null; parts.push(this.element(r)); continue; }
+      if (!r.l) { link = null; parts.push(r.kind === 4 ? this.part(r, g.by ?? 1) : this.element(r)); continue; }
       if (link?.to !== r.l) {
         link = document.createElement('a');
-        link.to = link.href = r.l; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.to = r.l;
+        if (r.at) { link.role = 'link'; link.file = { at: r.at, link: r.l.slice(8) || undefined }; }
+        else { link.href = r.l; link.target = '_blank'; link.rel = 'noopener noreferrer'; }
         text = '';
         parts.push(link);
       }
       link.append(this.element(r));
       text += r.s;
       // It says one site and leads to another: asked first.
-      if (r.own) link.said = disguise(text, r.l, r === runs[runs.length - 1]);
+      if (r.own && !r.at) link.said = disguise(text, r.l, r === runs[runs.length - 1]);
     }
     row.replaceChildren(...parts);
+  }
+
+  // One row of a picture, or of a part of it. Whole, and in the middle of its cells, as on the Mac.
+  part(r, by) {
+    const e = document.createElement('i'), p = r.known, cw = this.cw * by;
+    e.className = 'picture';
+    e.style.width = r.n * this.cw + 'px'; e.style.height = this.ch + 'px';
+    if (!p) return e;
+    const k = Math.min(p.columns * cw / p.width, p.rows * this.ch / p.height), w = p.width * k, h = p.height * k;
+    e.style.backgroundImage = `url(${p.src})`;
+    e.style.backgroundSize = `${w}px ${h}px`;
+    e.style.backgroundPosition = `${(p.columns * cw - w) / 2 - r.q.column * cw}px ${(p.rows * this.ch - h) / 2 - r.q.row * this.ch}px`;
+    e.src = p.src;
+    return e;
   }
 
   element(r) {

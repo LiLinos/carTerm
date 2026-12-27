@@ -443,11 +443,17 @@ final class HostIOBridge: @unchecked Sendable {
             return (memory, self.mirrors)
         }
         endsInCharacter = Self.endsInCharacter(bytes)
+        // For a phone that may come later as well: a picture is sent once.
+        let left = pictureLock.withLock { () -> Data? in
+            guard TerminalPictures.shared.isOn else { pictures = nil; return nil }
+            if pictures == nil { pictures = PictureFilter() }
+            return pictures!.take(bytes)
+        }
         if !mirrors.isEmpty {
-            let copy = Data(bytes), full = modesNow?().full ?? false
+            let copy = left ?? Data(bytes), full = modesNow?().full ?? false
             let back = savedCursors?().back
             for m in mirrors.values {
-                m.mirror(.output(copy, fullScreen: full))
+                if !copy.isEmpty { m.mirror(.output(copy, fullScreen: full)) }
                 // To a place that no picture tells of.
                 if let back, back <= m.saved { m.mirror(.outdated) }
             }
@@ -458,6 +464,11 @@ final class HostIOBridge: @unchecked Sendable {
     }
 
     // MARK: For a phone (technical-design.md §21.3)
+
+    private let pictureLock = NSLock()
+    private var pictures: PictureFilter?
+    /// The pictures shown now, as the phone is told of them. While the output is held.
+    var pictureNotes: Data { pictureLock.withLock { pictures?.allNotes ?? Data() } }
 
     /// Each gets a copy of all that is written into the terminal.
     private var mirrors: [Int: (mirror: TerminalMirror, saved: Int)] = [:]

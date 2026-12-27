@@ -38,6 +38,7 @@ public final class WebServer: @unchecked Sendable {
 
     public let devices: WebDevices
     private let files: @Sendable (String) -> WebFile?
+    private let pictures: @Sendable (String) -> WebFile?
     private let language: @Sendable () -> String
     /// In the order things happen, on the server's queue.
     private let event: @Sendable (Event) -> Void
@@ -51,11 +52,14 @@ public final class WebServer: @unchecked Sendable {
     /// A phone that says nothing for so long is gone.
     static let silence = 20.0
     private static let most = 64
+    static let picturePath = "/api/picture/"
 
-    public init(devices: WebDevices, language: @escaping @Sendable () -> String, files: @escaping @Sendable (String) -> WebFile?, event: @escaping @Sendable (Event) -> Void) {
+    public init(devices: WebDevices, language: @escaping @Sendable () -> String, files: @escaping @Sendable (String) -> WebFile?,
+                pictures: @escaping @Sendable (String) -> WebFile? = { _ in nil }, event: @escaping @Sendable (Event) -> Void) {
         self.devices = devices
         self.language = language
         self.files = files
+        self.pictures = pictures
         self.event = event
     }
 
@@ -148,6 +152,11 @@ public final class WebServer: @unchecked Sendable {
                 let cookie = "carterm=\(secret); Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict" + (from.isLocal ? "" : "; Secure")
                 return .json(200, ["paired": true], [("Set-Cookie", cookie)])
             }
+        case ("GET", let path) where path.hasPrefix(Self.picturePath):
+            // What a terminal shows: for paired devices only. The name tells the content.
+            guard devices.device(with: r.cookie("carterm")) != nil else { return HTTPResponse(status: 401) }
+            guard let f = pictures(String(path.dropFirst(Self.picturePath.count))) else { return HTTPResponse(status: 404, headers: [("Cache-Control", "no-store")]) }
+            return HTTPResponse(status: 200, headers: [("Content-Type", f.type), ("Cache-Control", "private, max-age=86400, immutable")], body: f.data)
         case ("GET", let path), ("HEAD", let path):
             guard let f = files(path) else { return HTTPResponse(status: 404) }
             // The page asks each time whether it is still the one; fonts stay.

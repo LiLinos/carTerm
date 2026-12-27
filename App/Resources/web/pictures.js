@@ -1,0 +1,109 @@
+// Pictures in a terminal's text, and those it only names (technical-design.md §21.10).
+
+// Which row or column of a picture a cell shows: a combining character for each number, in the
+// order of the kitty graphics protocol (rowcolumn-diacritics.txt).
+const marks = new Map();
+for (const r of ('305 30d-30e 310 312 33d-33f 346 34a-34c 350-352 357 35b 363-36f 483-487 592-595 597-599 59c-5a1 5a8-5a9 5ab-5ac 5af 5c4 610-617 657-65b 65d-65e '
+  + '6d6-6dc 6df-6e2 6e4 6e7-6e8 6eb-6ec 730 732-733 735-736 73a 73d 73f-741 743 745 747 749-74a 7eb-7f1 7f3 816-819 81b-823 825-827 829-82d 951 953-954 f82-f83 '
+  + 'f86-f87 135d-135f 17dd 193a 1a17 1a75-1a7c 1b6b 1b6d-1b73 1cd0-1cd2 1cda-1cdb 1ce0 1dc0-1dc1 1dc3-1dc9 1dcb-1dcc 1dd1-1de6 1dfe 20d0-20d1 20d4-20d7 20db-20dc '
+  + '20e1 20e7 20e9 20f0 2cef-2cf1 2de0-2dff a66f a67c-a67d a6f0-a6f1 a8e0-a8f1 aab0 aab2-aab3 aab7-aab8 aabe-aabf aac1 fe20-fe26 10a0f 10a38 1d185-1d189 1d1aa-1d1ad '
+  + '1d242-1d244').split(' ')) {
+  const [a, z = a] = r.split('-').map(s => parseInt(s, 16));
+  for (let c = a; c <= z; c++) marks.set(c, marks.size);
+}
+
+export const isPlace = s => s.codePointAt(0) === 0x10EEEE;
+
+// s: the characters of a cell, color: its text colour as a number; before: what the cell to the
+// left of it showed. What is not said goes on from there.
+export function place(s, color, before) {
+  const [row, column, high] = [...s].slice(1).map(c => marks.get(c.codePointAt(0))), goesOn = before?.low === color && (row ?? before.row) === before.row;
+  return { low: color, id: (high ?? (goesOn ? before.high : 0)) * 0x1000000 + color, high: high ?? (goesOn ? before.high : 0),
+    row: row ?? (goesOn ? before.row : 0), column: column ?? (goesOn ? before.column + 1 : 0) };
+}
+
+// OSC 7599: number ; name ; columns ; rows ; width ; height.
+export function note(s) {
+  const m = /^(\d+);([0-9a-f]{32});(\d+);(\d+);(\d+);(\d+)$/.exec(s);
+  return m && { id: +m[1], src: '/api/picture/' + m[2], columns: +m[3], rows: +m[4], width: +m[5], height: +m[6] };
+}
+
+// By how much the pictures of a line give way so that it fits: all of its rows alike.
+export function shrink(cells, wide) {
+  let n = 0, last = 0;
+  cells.forEach((s, i) => { if (s && isPlace(s)) { n++; last = i + 1; } });
+  return !n || last <= wide ? 1 : Math.max(.1, Math.min(1, (wide - (last - n)) / n));
+}
+// Leaves out the cells at the end of each picture that are not needed any more.
+export function narrow(cells, by) {
+  for (let i = 0, j; i < cells.length; i = j) {
+    j = i + 1;
+    if (!cells[i] || !isPlace(cells[i])) continue;
+    while (j < cells.length && cells[j] && isPlace(cells[j]) && !(rowStart(cells[j]) && !rowStart(cells[j - 1]))) j++;
+    for (let k = i + Math.max(1, Math.floor((j - i) * by)); k < j; k++) cells[k] = null;
+  }
+}
+const rowStart = s => marks.get([...s][2]?.codePointAt(0)) === 0;
+
+// Files whose names say that they are pictures.
+const name = /[^\s"'<>`│┃║“”‘’()\[\]{}，。、；：？！（）《》「」『』]*[^\s"'<>`│┃║“”‘’()\[\]{}，。、；：？！（）《》「」『』.:/]\.(?:png|jpe?g|gif|webp|heic|avif|bmp|tiff?|icns)(?![\w/.-]*\w)/gi;
+export const isFile = s => /^file:.*\.(?:png|jpe?g|gif|webp|heic|avif|bmp|tiff?|icns)$/i.test(s);
+const ending = /\.(?:png|jpe?g|gif|webp|heic|avif|bmp|tiff?|icns)/i;
+export function files(text) { return ending.test(text) ? [...text.matchAll(name)].filter(m => !m[0].includes('://')).map(m => [m.index, m.index + m[0].length]) : []; }
+
+// MARK: One picture, large
+
+// box: a <dialog> with a scrolled <div> and a button to close it.
+export class Viewer {
+  constructor(box) {
+    this.box = box; this.room = box.querySelector('div'); this.words = box.querySelector('p');
+    box.querySelector('button').onclick = () => box.close();
+    this.room.onclick = e => { if (e.target.tagName !== 'IMG') box.close(); };
+    box.addEventListener('close', () => { this.asked = null; this.picture?.remove(); this.picture = null; });
+    // Two fingers: larger and smaller, about the point between them. One finger scrolls by itself.
+    let from = null;
+    const between = t => ({ d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY), x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+    this.room.addEventListener('touchstart', e => { from = e.touches.length === 2 && this.picture ? { ...between(e.touches), by: this.by } : null; }, { passive: true });
+    this.room.addEventListener('touchmove', e => {
+      if (e.touches.length !== 2 || !from) return;
+      e.preventDefault();
+      const now = between(e.touches);
+      this.scale(from.by * now.d / from.d, now.x, now.y);
+    }, { passive: false });
+    // A trackpad does the same with ⌃ and the wheel.
+    this.room.addEventListener('wheel', e => { if (e.ctrlKey && this.picture) { e.preventDefault(); this.scale(this.by * Math.exp(-e.deltaY / 100), e.clientX, e.clientY); } }, { passive: false });
+    new ResizeObserver(() => { if (this.picture) this.scale(this.by); }).observe(this.room);
+  }
+  open(words) {
+    this.picture?.remove(); this.picture = null; this.by = 1;
+    this.words.textContent = words;
+    if (!this.box.open) this.box.showModal();
+  }
+  // Takes the place of one that is shown, as large as that.
+  show(src, failed) {
+    const i = new Image();
+    this.asked = i;
+    i.onload = () => {
+      if (this.asked !== i || !this.box.open) return;
+      const old = this.picture;
+      this.words.textContent = '';
+      this.picture = i;
+      if (old) { i.style.cssText = old.style.cssText; old.replaceWith(i); } else this.room.append(i);
+      this.scale(this.by);
+    };
+    i.onerror = () => { if (this.asked === i) this.failed(failed); };
+    i.src = src;
+  }
+  failed(words) { if (!this.picture) this.words.textContent = words; }
+  // 1: all of it.
+  scale(by, x = this.room.clientWidth / 2, y = this.room.clientHeight / 2) {
+    const i = this.picture, r = this.room, old = i.getBoundingClientRect();
+    const whole = Math.min(r.clientWidth / i.naturalWidth, r.clientHeight / i.naturalHeight, 1), most = Math.max(4, 2 / whole);
+    this.by = Math.max(1, Math.min(most, by));
+    const w = i.naturalWidth * whole * this.by, h = i.naturalHeight * whole * this.by;
+    const px = old.width ? (x - old.left) / old.width : .5, py = old.height ? (y - old.top) / old.height : .5;
+    i.style.width = w + 'px'; i.style.height = h + 'px';
+    const now = i.getBoundingClientRect();
+    r.scrollLeft += now.left + px * w - x; r.scrollTop += now.top + py * h - y;
+  }
+}
