@@ -211,6 +211,8 @@ final class SessionViewController: NSViewController {
     private let keyHint = HintBar.keyLogin()
     /// After `rz` / `sz` was not found (§6.6); closed, it does not come back in this tab.
     private let transferHint = HintBar()
+    /// A phone reads this tab in its own width (§21.4).
+    private let phoneHint = HintBar()
     private var transferHintClosed = false
     private var gutterWidth: NSLayoutConstraint?
     private var gutterObserver: NSObjectProtocol?
@@ -484,6 +486,16 @@ final class SessionViewController: NSViewController {
             transferHint.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             transferHint.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
+        phoneHint.translatesAutoresizingMaskIntoConstraints = false
+        phoneHint.isHidden = true
+        v.addSubview(phoneHint)
+        NSLayoutConstraint.activate([
+            phoneHint.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            phoneHint.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            phoneHint.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
+        phoneHint.onGo = { [weak self] in self?.endPhoneGrid() }
+        phoneHint.onClose = phoneHint.onGo
         transferHint.onClose = { [weak self] in
             self?.transferHintClosed = true
             self?.hideTransferHint()
@@ -753,14 +765,13 @@ final class SessionViewController: NSViewController {
         view.addSubview(tv, positioned: .below, relativeTo: bar)
         let lead = tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4 + (gutterOn ? LineGutterView.width : 0))
         terminalLeading = lead
-        NSLayoutConstraint.activate([
-            lead,
-            tv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
-        ])
-        let bottom = tv.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: keyHint.isHidden ? 0 : -keyHint.fittingSize.height)
-        bottom.isActive = true
+        let bottom = tv.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -stripHeight)
         terminalBottom = bottom
+        terminalFills = [tv.trailingAnchor.constraint(equalTo: view.trailingAnchor), tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2), bottom]
+        phoneConstraints = nil
+        lead.isActive = true
+        NSLayoutConstraint.activate(terminalFills)
+        placeForPhone()
         if !isTmux, editingFile == nil { watchForTmux(s) }
         // ZMODEM, and a shell without rz / sz (§6.6).
         s.watchOutput(TerminalTransfers.watch(for: WeakTab(self), remote: target != nil))
@@ -2080,15 +2091,102 @@ final class SessionViewController: NSViewController {
         KeyLoginFlow.hinted(t)
         hideTransferHint()
         keyHint.isHidden = false
-        terminalBottom?.constant = -keyHint.fittingSize.height
+        placeAboveStrips()
         appLog.info("key login hint for \(t.value, privacy: .public)")
     }
 
     func hideKeyHint() {
         guard !keyHint.isHidden else { return }
         keyHint.isHidden = true
-        terminalBottom?.constant = 0
+        placeAboveStrips()
     }
+
+    /// The strips under the terminal lie on one another; the lowest is seen.
+    private var stripHeight: CGFloat { [phoneHint, transferHint, keyHint].first { !$0.isHidden }?.fittingSize.height ?? 0 }
+    private func placeAboveStrips() {
+        terminalBottom?.constant = -stripHeight
+        phoneConstraints?.bottom.constant = -stripHeight
+    }
+
+    // MARK: On a phone (technical-design.md §21.4)
+
+    /// The grid a phone reads this tab in: the terminal has it here too, as far as there is room
+    /// for it, and the program draws for it. nil: as big as the tab.
+    private(set) var phoneGrid: (cols: Int, rows: Int)?
+    private weak var phone: WebViewer?
+    private var phoneGoes: DispatchWorkItem?
+    private var terminalFills: [NSLayoutConstraint] = []
+    private var phoneConstraints: (width: NSLayoutConstraint, height: NSLayoutConstraint, bottom: NSLayoutConstraint, others: [NSLayoutConstraint])?
+
+    /// tmux decides how big its windows are (§15.3).
+    var canTakePhoneGrid: Bool { !isTmux && surface != nil }
+
+    func takePhoneGrid(_ who: WebViewer, _ cols: Int, _ rows: Int, device: String) {
+        guard canTakePhoneGrid else { return }
+        phoneGoes?.cancel()
+        phone = who
+        phoneGrid = (cols, rows)
+        phoneHint.set(symbol: "iphone", text: L("正在 \(device) 上看，按 \(cols) 列排版。"), go: L("恢复"), never: false)
+        phoneHint.isHidden = false
+        placeForPhone()
+        view.layoutSubtreeIfNeeded()
+    }
+
+    /// `later`: unless it comes back within a few seconds.
+    func leavePhoneGrid(_ who: WebViewer, later: Bool) {
+        guard phoneGrid != nil, phone === who || phone == nil else { return }
+        phoneGoes?.cancel()
+        guard later else { endPhoneGrid(); return }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.endPhoneGrid() } }
+        phoneGoes = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: w)
+    }
+
+    private func endPhoneGrid() {
+        phoneGoes?.cancel()
+        phoneGoes = nil
+        guard phoneGrid != nil else { return }
+        phoneGrid = nil
+        phone = nil
+        phoneHint.isHidden = true
+        placeForPhone()
+        view.layoutSubtreeIfNeeded()
+    }
+
+    #if DEBUG
+    func restoreFromPhoneForTests() { phoneHint.onGo?() }
+    #endif
+
+    /// The text may have become larger or smaller here (⌘+).
+    func keepPhoneGrid() {
+        guard let g = phoneGrid, let c = phoneConstraints, let size = surface?.viewSize(cols: g.cols, rows: g.rows), c.width.constant != size.width || c.height.constant != size.height else { return }
+        c.width.constant = size.width
+        c.height.constant = size.height
+    }
+
+    private func placeForPhone() {
+        guard let tv = surface?.view else { return }
+        if let c = phoneConstraints { NSLayoutConstraint.deactivate([c.width, c.height, c.bottom] + c.others) }
+        phoneConstraints = nil
+        placeAboveStrips()
+        guard let g = phoneGrid, let size = surface?.viewSize(cols: g.cols, rows: g.rows) else {
+            NSLayoutConstraint.activate(terminalFills)
+            return
+        }
+        NSLayoutConstraint.deactivate(terminalFills)
+        // Never larger than the tab: nothing is cut off here, and the phone fills its screen with
+        // the lines before.
+        let c = (width: tv.widthAnchor.constraint(equalToConstant: size.width), height: tv.heightAnchor.constraint(equalToConstant: size.height),
+                 bottom: tv.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -stripHeight),
+                 others: [tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2), tv.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor)])
+        c.width.priority = .defaultHigh
+        c.height.priority = .defaultHigh
+        NSLayoutConstraint.activate([c.width, c.height, c.bottom] + c.others)
+        phoneConstraints = c
+    }
+
+    /// The terminal's colours where they are this host's own (§18.2).
+    var ownColors: (Palette, TerminalTheme)? { ownPalette.map { ($0, AppContext.shared.style(for: target).config?.theme ?? Palette.currentTheme) } }
 
     // MARK: Files through the terminal (§6.6)
 
@@ -2107,13 +2205,13 @@ final class SessionViewController: NSViewController {
             transferHint.onGo = { [weak self] in self?.hideTransferHint(); self?.downloadThroughTerminal() }
         }
         transferHint.isHidden = false
-        terminalBottom?.constant = -transferHint.fittingSize.height
+        placeAboveStrips()
     }
 
     private func hideTransferHint() {
         guard !transferHint.isHidden else { return }
         transferHint.isHidden = true
-        terminalBottom?.constant = 0
+        placeAboveStrips()
     }
 
     var transferHintShownForTests: Bool { !transferHint.isHidden }

@@ -385,6 +385,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [none, agentConfirm],
             [none, agentSetup],
         ]))
+        tabs.addTabViewItem(item(L("网页访问"), "iphone", WebAccessPane()))
         self.tabs = tabs
         tabs.useOneWidth()
         window?.contentViewController = tabs

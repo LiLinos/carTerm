@@ -49,6 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Nothing to restore: the shared panel settings, and maximised if it quit that way.
             windows.last?.applyLaunchZoom()
         }
+        // The tabs are there: a phone that looks at one of them finds it again (§21).
+        WebAccess.shared.startIfOn()
         // `open -a CarTerm --args -connect <alias>` connects the first window right away.
         if let alias = connectArg, let t = AppContext.shared.target(for: alias) {
             windows.last?.connect(to: t)
@@ -660,6 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for w in windows { w.closeAllSessions() }
         appLog.info("quit: sessions closed after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
         AgentService.shared.stop()
+        WebAccess.shared.stop()
         AppContext.shared.stopContainerEvents()
         let r = AppContext.shared.registry.closeAllMastersForQuit()
         appLog.info("quit: \(r.finished)/\(r.total) masters closed, terminating after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")

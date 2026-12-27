@@ -59,7 +59,7 @@ function connect() {
   const patience = setTimeout(() => s.readyState === 0 && s.close(), 6000);
   s.onopen = () => {
     clearTimeout(patience);
-    tries = 0; state.online = true;
+    tries = 0; state.online = true; lastHeard = performance.now();
     ping(); clearInterval(pinger); pinger = setInterval(ping, 5000);
     if (state.tab) open();
     show();
@@ -124,7 +124,9 @@ async function bytes(b, s) {
   if (!p || s !== ws || b[1] !== stream) return;
   own = !!p.colors;
   if (p.colors) screen_.setColors(p.colors);
-  state.fitted = p.fit;
+  // Its width was taken back on the Mac: not asked for again until chosen here.
+  if (wanted && !p.fit && !p.fixed) released.add(state.tab);
+  state.fitted = p.fit; state.fixed = p.fixed;
   grid = { cols: p.cols, rows: p.rows };
   screen_.setSize(p.fit ? state.size : fitting(p.cols));
   screen_.more = p.more;
@@ -147,14 +149,16 @@ function open() {
   if (g.cols < 10 || g.rows < 3) return;
   stream = (stream + 1) & 255; picture = null;
   asked = JSON.stringify(g);
-  say({ t: 'open', stream, tab: state.tab, fit: state.fit, cols: g.cols, rows: g.rows, lines });
+  wanted = state.fit && !released.has(state.tab);
+  say({ t: 'open', stream, tab: state.tab, fit: wanted, cols: g.cols, rows: g.rows, lines });
 }
-let asked = '';
+let asked = '', wanted = false;
+const released = new Set();
 
 function choose(id) {
   if (state.tab === id && !wide.matches) return;
   if (!wide.matches && !$('app').classList.contains('showing')) history.pushState({ tab: id }, '');
-  state.tab = id; lines = HISTORY; own = false;
+  state.tab = id; lines = HISTORY; own = false; state.fitted = state.fixed = undefined;
   screen_.clear();
   $('none').textContent = W.loading;
   $('app').classList.add('showing');
@@ -185,7 +189,7 @@ new ResizeObserver(() => {
   clearTimeout(turning);
   turning = setTimeout(() => {
     if (!state.tab || !state.online) return;
-    if (!state.fit || state.fitted === false) { if (grid) screen_.setSize(fitting(grid.cols)); return; }
+    if (!wanted || state.fitted === false) { if (grid) screen_.setSize(fitting(grid.cols)); return; }
     if (JSON.stringify(screen_.grid(state.size)) !== asked) open(); else screen_.later();
   }, 200);
 }).observe($('scroll'));
@@ -275,11 +279,11 @@ function showMenu(on) {
   m.hidden = !on;
   if (!on) return;
   const item = (text, checked, act, off) => { const b = el('button', checked ? 'on' : '', text); b.disabled = !!off; b.onclick = act; return b; };
-  const fixed = state.fit && state.fitted === false;
-  const set = v => { state.fit = v; kept.set('fit', v); lines = HISTORY; open(); showMenu(false); };
+  const fixed = state.fixed, fits = wanted && !fixed;
+  const set = v => { state.fit = v; released.delete(state.tab); kept.set('fit', v); lines = HISTORY; open(); showMenu(false); };
   m.replaceChildren(el('h3', '', fixed ? W.tmux : W.width),
-    item(wide.matches ? W.fitPad : W.fitPhone, state.fit && !fixed, () => set(true), fixed), item(W.likeMac, !state.fit || fixed, () => set(false)));
-  if (state.fit && !fixed) {
+    item(wide.matches ? W.fitPad : W.fitPhone, fits, () => set(true), fixed), item(W.likeMac, !fits, () => set(false)));
+  if (fits) {
     const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(20, state.size + d)); kept.set('size', state.size); n.textContent = state.size; clearTimeout(turning); turning = setTimeout(open, 350); };
     const less = el('button', '', '−'), n = el('b', '', state.size), more = el('button', '', '+');
     less.onclick = () => step(-1); more.onclick = () => step(1);
@@ -293,7 +297,7 @@ document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('men
 // MARK: Pairing
 
 function askToPair() {
-  $('app').hidden = true; $('pair').hidden = false;
+  $('app').hidden = true; $('pair').hidden = false; $('pair').querySelector('form').hidden = false;
   $('pair').querySelector('h1').textContent = W.pair;
   $('how').textContent = W.how; $('wrong').textContent = '';
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;

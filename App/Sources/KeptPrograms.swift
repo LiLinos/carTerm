@@ -211,6 +211,8 @@ final class KeptPrograms {
     }
 
     private func handOver() async {
+        // The phones come back to the next carTerm by themselves.
+        WebAccess.shared.stop()
         TerminalEngine.shared.stopReading()
         let windows = (NSApp.delegate as? AppDelegate)?.windowControllers ?? []
         let sessions = windows.flatMap(\.sessionControllers) + [QuickTerminal.shared.session].compactMap { $0 }

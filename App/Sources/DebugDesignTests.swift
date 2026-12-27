@@ -44,6 +44,7 @@ enum DebugDesignTests {
         "switches": switches,
         "fromOutside": fromOutside,
         "passwords": passwords,
+        "web": web,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.

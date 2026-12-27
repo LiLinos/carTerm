@@ -72,6 +72,7 @@ targets:
         excludes:
           - "ghostty/**"
           - "fonts/**"
+          - "web/**"
           - "AppIcon.icon/**"
       # The app icon as an Icon Composer document (technical-design.md §13 图标): one file to
       # Xcode, not a folder of resources.
@@ -84,6 +85,10 @@ targets:
         buildPhase: resources
       # JetBrains Mono 2.304 (OFL), registered per process for the font-family list (§4.4).
       - path: App/Resources/fonts
+        type: folder
+        buildPhase: resources
+      # The page for a phone's browser (§21).
+      - path: App/Resources/web
         type: folder
         buildPhase: resources
       # Shipped inside the app; the About window links to them.
@@ -104,6 +109,8 @@ targets:
         product: SFTPKit
       - package: CarTermKit
         product: Updates
+      - package: CarTermKit
+        product: WebRemote
       # Contents/Helpers: signed with the app (codesign --deep), found by its path.
       - target: carterm-keeper
         embed: true

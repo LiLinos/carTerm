@@ -16,7 +16,7 @@ const cube = [0, 95, 135, 175, 215, 255];
 
 export class Screen {
   constructor(scroll, sheet) {
-    this.scroll = scroll; this.sheet = sheet;
+    this.scroll = scroll; this.sheet = sheet; sheet.screen = this;
     this.rows = new Map();
     this.term = null; this.version = 0; this.trimmed = 0;
     this.columns = 80; this.lines = 24;
@@ -175,6 +175,7 @@ export class Screen {
     if (!(fg ? cell.isFgPalette() : cell.isBgPalette())) return '';
     const n = fg ? cell.getFgColor() : cell.getBgColor();
     if (n < 16) return this.colors.ansi[n];
+    if (this.colors.others[n]) return this.colors.others[n];
     if (n < 232) { const c = n - 16; return hex(cube[Math.floor(c / 36)] << 16 | cube[Math.floor(c / 6) % 6] << 8 | cube[c % 6]); }
     const g = 8 + (n - 232) * 10;
     return hex(g << 16 | g << 8 | g);

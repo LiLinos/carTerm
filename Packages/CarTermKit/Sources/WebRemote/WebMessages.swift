@@ -61,8 +61,10 @@ public struct WebColors: Codable, Equatable, Sendable {
     public struct Terminal: Codable, Equatable, Sendable {
         public var background, text, cursor, selection: String
         public var ansi: [String]
-        public init(background: String, text: String, cursor: String, selection: String, ansi: [String]) {
-            self.background = background; self.text = text; self.cursor = cursor; self.selection = selection; self.ansi = ansi
+        /// Those of the 256 that the theme sets as well, by number.
+        public var others: [String: String]
+        public init(background: String, text: String, cursor: String, selection: String, ansi: [String], others: [String: String]) {
+            self.background = background; self.text = text; self.cursor = cursor; self.selection = selection; self.ansi = ansi; self.others = others
         }
     }
     public var terminal: Terminal
