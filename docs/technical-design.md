@@ -2258,7 +2258,7 @@ WebSocket 里，文字消息是 JSON，二进制消息是终端的字节。
 | | `rename {tab, name}`、`shut {tab}`、`reconnect {tab}` | |
 | Mac → 手机 | `typed {n, ok}` | 第 n 段字打进去了没有 |
 | | `opened {tab}` | 看这个标签页：刚新建的，或 tmux 接管后的 |
-| | `tabs` 增加 `hosts`；标签页增加 `busy`（关闭会打断程序）、`secret`（正在问密码） | |
+| | `tabs` 增加 `hosts`；标签页增加 `busy`（关闭会打断程序）、`secret`（正在问密码）、`over`（已断开，可以重新连接） | |
 
 ## 13. 确认记录与未决项
 

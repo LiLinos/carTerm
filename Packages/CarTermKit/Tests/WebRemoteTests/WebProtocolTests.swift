@@ -72,7 +72,7 @@ private final class Link {
 
     @Test func socketFramesThatAreNone() {
         for bytes: [UInt8] in [[0x81, 5, 0x48], [0xC1, 0x80, 0, 0, 0, 0], [0x80, 0x80, 0, 0, 0, 0], [0x83, 0x80, 0, 0, 0, 0], [0x09, 0x80, 0, 0, 0, 0], [0x89, 0xFE, 1, 0, 0, 0, 0, 0],
-                               [0x82, 0xFF, 0, 0, 0, 0, 0, 2, 0, 0], [0x82, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0], [0x81, 0x81, 0, 0, 0, 0, 0xFF]] {
+                               [0x82, 0xFF, 0, 0, 0, 0, 0, 0x20, 0, 0], [0x82, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0], [0x81, 0x81, 0, 0, 0, 0, 0xFF]] {
             let p = Frames()
             p.append(Data(bytes))
             #expect(throws: WebSocket.Failure.self) { try p.next() }
@@ -88,6 +88,20 @@ private final class Link {
         for s in ["", "[]", #"{"t":"open"}"#, #"{"t":"open","stream":300,"tab":"\#(id)","cols":50,"rows":40}"#, #"{"t":"ack","stream":3,"bytes":-1}"#, #"{"t":"type","text":"rm"}"#] {
             #expect(WebRequest(s) == nil)
         }
+    }
+
+    @Test func whatAPhoneTypes() {
+        let id = UUID()
+        #expect(WebRequest(#"{"t":"text","stream":3,"n":5,"text":"ls 中文","enter":true}"#) == .text(stream: 3, n: 5, text: "ls 中文", enter: true))
+        // Nothing that ends the paste, moves the cursor or rings.
+        #expect(WebRequest(#"{"t":"text","stream":3,"n":5,"text":"a\r\nb\rc\td\u001b[201~\u0007\u007f\u009b"}"#) == .text(stream: 3, n: 5, text: "a\nb\nc\td[201~", enter: false))
+        #expect(WebRequest(#"{"t":"text","stream":3,"n":5,"text":"\u001b"}"#) == nil && WebRequest(#"{"t":"text","n":5,"text":"a"}"#) == nil)
+        #expect(WebRequest(#"{"t":"key","stream":3,"key":"ctrl+c"}"#) == .key(stream: 3, name: "ctrl+c"))
+        #expect(WebRequest(#"{"t":"wheel","stream":3,"lines":-100000}"#) == .wheel(stream: 3, lines: -200) && WebRequest(#"{"t":"wheel","stream":3,"lines":0}"#) == nil)
+        #expect(WebRequest(#"{"t":"new"}"#) == .new(host: nil) && WebRequest(#"{"t":"new","host":"nas"}"#) == .new(host: "nas"))
+        #expect(WebRequest(#"{"t":"rename","tab":"\#(id)","name":"训练"}"#) == .rename(tab: id, name: "训练"))
+        #expect(WebRequest(#"{"t":"shut","tab":"\#(id)"}"#) == .shut(tab: id) && WebRequest(#"{"t":"reconnect","tab":"\#(id)"}"#) == .reconnect(tab: id))
+        #expect(WebRequest(#"{"t":"shut"}"#) == nil && WebRequest(#"{"t":"rename","tab":"x"}"#) == nil)
     }
 
     private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000); var saved = Data() }

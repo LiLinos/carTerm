@@ -36,8 +36,8 @@ public struct TerminalKey: Equatable, Sendable {
             }
         }
         if let (code, character) = Self.named[last] {
-            // Plain, or the two ⇧ ones programs use.
-            guard !control, !shift || ["tab", "enter", "return"].contains(last) else { return nil }
+            // Plain, or the two ⇧ ones programs use; the arrows with either.
+            guard ["up", "down", "left", "right"].contains(last) || !control && (!shift || ["tab", "enter", "return"].contains(last)) else { return nil }
             self.code = UInt32(code)
             self.character = character
         } else if last.count == 1, let letter = last.first, let code = Self.letters[letter], control, !shift {

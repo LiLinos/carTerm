@@ -19,6 +19,9 @@ final class WebAccess {
     private var server: WebServer?
     private var viewers: [ObjectIdentifier: WebViewer] = [:]
     private var timer: Timer?
+    /// The Mac does not go to sleep by itself under a phone that is connected (§21.9), nor is
+    /// carTerm slowed down for being in the background.
+    private var awake: NSObjectProtocol?
     private static let defaults: UserDefaults = {
         #if DEBUG
         // Tests do not switch it on for the author, nor see the author's devices.
@@ -81,9 +84,28 @@ final class WebAccess {
         server?.stop()
         server = nil
         port = nil
-        timer?.invalidate()
-        timer = nil
+        phonesChanged()
         changed()
+    }
+
+    #if DEBUG
+    var isAwakeForTests: Bool { awake != nil }
+    #endif
+
+    private func phonesChanged() {
+        if viewers.isEmpty {
+            timer?.invalidate()
+            timer = nil
+            if let a = awake { ProcessInfo.processInfo.endActivity(a) }
+            awake = nil
+        } else if timer == nil {
+            // What tabs are called and how they are changes in many places; twice a second is enough.
+            let t = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { WebAccess.shared.look() } }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+            awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "A phone looks at carTerm")
+            (looks, summaries) = (0, [:])
+        }
     }
 
     private func changed() { NotificationCenter.default.post(name: Self.didChange, object: nil) }
@@ -102,26 +124,62 @@ final class WebAccess {
         case .paired: changed()
         case .connected(let p):
             viewers[ObjectIdentifier(p)] = WebViewer(p)
-            if timer == nil {
-                // What tabs are called and how they are changes in many places; twice a second is enough.
-                let t = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { WebAccess.shared.look() } }
-                RunLoop.main.add(t, forMode: .common)
-                timer = t
-            }
+            phonesChanged()
             look()
             changed()
         case .request(let p, let r): viewers[ObjectIdentifier(p)]?.handle(r)
         case .disconnected(let p):
             viewers.removeValue(forKey: ObjectIdentifier(p))?.close(later: true)
-            if viewers.isEmpty { timer?.invalidate(); timer = nil }
+            phonesChanged()
             changed()
         }
     }
 
-    private func look() {
+    fileprivate func look() {
         guard !viewers.isEmpty else { return }
+        if looks % 20 == 0 { lookAtHosts() }
+        looks += 1
         let tabs = Self.tabs.map(WebTab.init), colors = WebColors(Palette.current, Palette.currentTheme)
-        for v in viewers.values { v.look(tabs, colors) }
+        let hosts = hosts.map { var h = $0; h.detail = summaries[h.name] ?? ""; return h }
+        for v in viewers.values { v.look(tabs, hosts, colors) }
+    }
+
+    // MARK: Hosts, and what may only be looked at (§21.9)
+
+    private var looks = 0
+    private var hosts: [WebHost] = []
+    private var summaries: [String: String] = [:]
+
+    private func lookAtHosts() {
+        let ctx = AppContext.shared, registry = ctx.registry!
+        hosts = ctx.hostAliases().filter { !$0.hasPrefix(ContainerRef.namePrefix) }.compactMap { name in
+            guard let t = ctx.target(for: name), let m = ctx.hostMark(name) else { return nil }
+            if summaries[name] == nil {
+                let known = DemoMode.summary(name)
+                summaries[name] = known ?? ""
+                if known == nil { Task { summaries[name] = await registry.effectiveConfig(for: t)?.summary ?? "" } }
+            }
+            return WebHost(name: name, detail: "", shape: "\(m.shape)", color: m.color.webHex, readOnly: AgentService.shared.isProduction(t) ? true : nil)
+        }
+    }
+
+    /// `ssh` command lines in tabs of this Mac: whether they go to a host tagged red.
+    private var destinations: [String: (red: Bool, asked: Date)] = [:]
+
+    /// A tab of a host tagged red, or of this Mac with `ssh` to one in front.
+    func isReadOnly(_ s: SessionViewController) -> Bool {
+        if let t = s.target, AgentService.shared.isProduction(t) { return true }
+        guard s.isLocal, !s.isTmux, let p = s.liveSurface?.foregroundProcess, p.name == "ssh" else { return false }
+        let line = p.args.joined(separator: "\n"), known = destinations[line]
+        if known.map({ Date().timeIntervalSince($0.asked) > 10 }) ?? true {
+            // Until it is known: not to be typed in.
+            destinations[line] = (known?.red ?? true, Date())
+            Task {
+                let red = await AgentService.shared.isReadOnly(s, .init(name: p.name, args: p.args, atPrompt: false))
+                destinations[line] = (red, Date())
+            }
+        }
+        return destinations[line]?.red ?? true
     }
 
     /// In the order of the windows and their tab strips.
@@ -135,7 +193,7 @@ enum WebPage {
                  "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
                  "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
                  "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
+        for s in ["app.js", "screen.js", "typing.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
         for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
         return f
     }()
@@ -160,7 +218,7 @@ final class WebViewer {
         var lines: Int
     }
     private var looking: Look?
-    private var shown: ([WebTab], WebColors)?
+    private var shown: ([WebTab], [WebHost], WebColors)?
     private static var mirrors = 0
 
     init(_ p: WebServer.Peer) { peer = p }
@@ -171,6 +229,55 @@ final class WebViewer {
         case .close: close(later: true)
         case .confirmed(let n, let bytes): if looking?.stream.number == n { looking?.stream.confirmed(bytes) }
         case .ping(let n): peer.send(.pong(n))
+        case .text(let s, let n, let text, let enter): type(s, n, text, enter)
+        case .key(let s, let name):
+            guard let k = TerminalKey(name), let t = terminal(s) else { return }
+            inOrder { t.press(k) }
+        case .wheel(let s, let lines): terminal(s)?.wheel(lines: lines)
+        case .new(let host):
+            let ctx = AppContext.shared, target = host.flatMap { ctx.hostAliases().contains($0) ? ctx.target(for: $0) : nil }
+            guard host == nil || target.map({ !AgentService.shared.isProduction($0) }) == true, let app = NSApp.delegate as? AppDelegate else { return }
+            show(app.windowToOpenIn().connectInBackground(to: target))
+        case .rename(let id, let name): tab(id)?.rename(name.isEmpty ? nil : name)
+        case .shut(let id):
+            guard let t = tab(id), !WebAccess.shared.isReadOnly(t) else { return }
+            (NSApp.delegate as? AppDelegate)?.windowControllers.first { $0.sessionControllers.contains { $0 === t } }?.close(t)
+            WebAccess.shared.look()
+        case .reconnect(let id): if let t = tab(id), t.canReconnect, !WebAccess.shared.isReadOnly(t) { t.reconnect() }
+        }
+    }
+
+    private func tab(_ id: UUID) -> SessionViewController? { WebAccess.tabs.first { $0.id == id } }
+    private func show(_ t: SessionViewController) {
+        // In the phone's list first.
+        WebAccess.shared.look()
+        peer.send(.opened(t.id))
+    }
+
+    // MARK: Typing (§21.9)
+
+    /// The terminal this phone looks at, if it may type there.
+    private func terminal(_ stream: UInt8) -> TerminalSurface? {
+        guard let l = looking, l.stream.number == stream, l.tab.isRunning, !WebAccess.shared.isReadOnly(l.tab),
+              let s = l.tab.liveSurface, !s.port.isTakenOver else { return nil }
+        return s
+    }
+
+    private var typing: Task<Void, Never>?
+    private func inOrder(_ act: @escaping @MainActor () async -> Void) {
+        let before = typing
+        typing = Task { await before?.value; await act() }
+    }
+
+    private func type(_ stream: UInt8, _ n: Int, _ text: String, _ enter: Bool) {
+        guard let t = terminal(stream) else { peer.send(.typed(n, false)); return }
+        inOrder { [peer] in
+            if text.contains(where: { $0 == "\n" || $0 == "\t" }) { t.paste(text) } else { t.typeText(text) }
+            peer.send(.typed(n, true))
+            guard enter, let k = TerminalKey("enter") else { return }
+            // A program that gets the text and Return at once may take both for a paste.
+            try? await Task.sleep(for: .milliseconds(200))
+            t.press(k)
         }
     }
 
@@ -208,13 +315,20 @@ final class WebViewer {
         looking = nil
     }
 
-    func look(_ tabs: [WebTab], _ colors: WebColors) {
-        if shown?.0 != tabs || shown?.1 != colors {
-            if let old = shown?.1, old != colors { looking?.stream.resized() }
-            shown = (tabs, colors)
-            peer.send(.tabs(mac: DemoMode.localName, tabs: tabs, colors: colors))
+    func look(_ tabs: [WebTab], _ hosts: [WebHost], _ colors: WebColors) {
+        if shown?.0 != tabs || shown?.1 != hosts || shown?.2 != colors {
+            if let old = shown?.2, old != colors { looking?.stream.resized() }
+            shown = (tabs, hosts, colors)
+            peer.send(.tabs(mac: DemoMode.localName, tabs: tabs, hosts: hosts, colors: colors))
         }
         guard let l = looking else { return }
+        // tmux took it over (§15): its windows are the tabs now.
+        if let c = l.tab.tmuxSession, l.tab.tmuxWindow == nil, !l.tab.isClosed {
+            guard let first = c.allTabs.first else { return }
+            close(later: false)
+            peer.send(.opened(first.id))
+            return
+        }
         if l.tab.isClosed || !WebAccess.tabs.contains(where: { $0 === l.tab }) {
             let n = l.stream.number
             close(later: false)
@@ -303,7 +417,10 @@ extension WebTab {
         if let m = AppContext.shared.hostMark(s.target?.value) { (shape, color) = ("\(m.shape)", m.color.webHex) }
         if title == where_, let d = s.currentDirectory { place = s.isLocal ? (d as NSString).abbreviatingWithTildeInPath : d }
         if s.isConnected == false || !s.isRunning { broken = s.stateText }
-        if AppContext.shared.hostColor(s.target) == .red { readOnly = true }
+        if s.canReconnect { over = true }
+        if WebAccess.shared.isReadOnly(s) { readOnly = true }
+        if s.isRunning, s.tmuxWindow == nil, !s.isAtPrompt { busy = true }
+        if s.liveSurface?.readsSecret == true { secret = true }
         let r = s.programStatus
         switch r?.state {
         case .blocked?: state = "blocked"

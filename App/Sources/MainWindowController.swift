@@ -484,8 +484,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func connect(typed: String) { sessions.quickConnect(typed) }
 
     /// A tab for `target` that does not take the place of the one the user is looking at (an
-    /// agent's connection, §14).
-    func connectInBackground(to target: SSHTarget) -> SessionViewController { center.openTab(target, select: false) }
+    /// agent's connection, §14; asked for on a phone, §21.9). nil: this Mac.
+    func connectInBackground(to target: SSHTarget?) -> SessionViewController { center.openTab(target, select: false) }
+
+    /// As ⌘W on it: undone for a while with ⇧⌘T.
+    func close(_ s: SessionViewController) { center.requestCloseTab(s.id) }
 
     // MARK: Command palette (§13 命令面板)
 

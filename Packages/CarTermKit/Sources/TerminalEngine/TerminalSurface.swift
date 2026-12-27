@@ -262,6 +262,14 @@ public final class TerminalSurface {
     /// Presses a key for a program (technical-design.md §14.7).
     public func press(_ key: TerminalKey) { surfaceView.press(key) }
 
+    /// Turns the mouse wheel over the middle of the terminal, up when positive (§21.9): the
+    /// program gets it as it asked for, or as arrow keys.
+    public func wheel(lines: Int) { surfaceView.wheel(lines: lines) }
+
+    /// A program reads a line without showing it: a password (§21.9). Only one of this Mac's
+    /// programs, ssh among them, can be seen to.
+    public var readsSecret: Bool { surfaceView.hostIO.readsSecret }
+
     /// The live screen, wherever the view is scrolled to, with all of the history above it or
     /// without: soft-wrapped rows are one line.
     public func text(history: Bool) -> String? { surfaceView.text(history: history) }

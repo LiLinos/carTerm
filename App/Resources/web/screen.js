@@ -15,8 +15,9 @@ const hex = n => '#' + (n & 0xFFFFFF).toString(16).padStart(6, '0');
 const cube = [0, 95, 135, 175, 215, 255];
 
 export class Screen {
-  constructor(scroll, sheet) {
-    this.scroll = scroll; this.sheet = sheet; sheet.screen = this;
+  // full: as high as the terminal is without a keyboard.
+  constructor(scroll, sheet, full) {
+    this.scroll = scroll; this.sheet = sheet; this.full = full; sheet.screen = this;
     this.rows = new Map();
     this.term = null; this.version = 0; this.trimmed = 0;
     this.columns = 80; this.lines = 24;
@@ -30,10 +31,32 @@ export class Screen {
     this.earlier.onclick = () => this.onEarlier?.();
     scroll.addEventListener('scroll', () => {
       if (this.settling) return;
-      this.stick = this.atEnd();
+      // Not a finger, when the view has just become lower: the keyboard has come.
+      if (this.scroll.clientHeight === this.tall) this.stick = this.atEnd();
       this.later();
     }, { passive: true });
+    this.pulled();
   }
+
+  // A full-screen program has no lines above: pulling at it turns the wheel for it, once there is
+  // nothing more to see here.
+  pulled() {
+    const s = this.scroll;
+    let at = null, rest = 0;
+    const by = d => {
+      const room = d > 0 ? s.scrollTop > 0 : s.scrollHeight - s.scrollTop - s.clientHeight > 1;
+      if (this.term?.buffer.active.type !== 'alternate' || room) { rest = 0; return; }
+      rest += d;
+      const n = Math.trunc(rest / this.ch);
+      if (n) { rest -= n * this.ch; this.onWheel?.(n); }
+    };
+    s.addEventListener('touchstart', e => { at = e.touches.length === 1 ? e.touches[0].clientY : null; rest = 0; }, { passive: true });
+    s.addEventListener('touchmove', e => { if (at === null) return; const y = e.touches[0].clientY; by(y - at); at = y; }, { passive: true });
+    s.addEventListener('wheel', e => by(-e.deltaY), { passive: true });
+  }
+
+  // Back to where the program is.
+  follow() { this.stick = true; this.later(); }
 
   // Cells of a font size, in CSS pixels.
   measure(size) {
@@ -45,10 +68,12 @@ export class Screen {
   }
   // What fits at a font size.
   grid(size) {
-    const c = this.measure(size), s = getComputedStyle(this.scroll);
+    const c = this.measure(size);
     return {
       cols: Math.floor((this.scroll.clientWidth - 2 * Screen.margin) / c.w),
-      rows: Math.floor((this.scroll.clientHeight - parseFloat(s.paddingBottom) - 4) / c.h),
+      // Without what the keyboard covers: that comes and goes, and the program would have to draw
+      // everything twice each time (§21.9).
+      rows: Math.floor((this.full.clientHeight - 4) / c.h),
     };
   }
   static margin = 5;
@@ -149,8 +174,13 @@ export class Screen {
     if (this.head) { if (!this.earlier.isConnected) this.sheet.append(this.earlier); } else this.earlier.remove();
     this.sheet.style.height = this.head + n * this.ch + 4 + 'px';
     this.sheet.style.width = this.columns * this.cw + 2 * Screen.margin + 'px';
-    if (this.stick && !this.atEnd()) this.scrollTo(this.scroll.scrollHeight);
-    if (this.stick) this.scroll.scrollTop = this.scroll.scrollHeight;
+    this.tall = this.scroll.clientHeight;
+    if (this.stick) {
+      // To the end; with a keyboard over a full-screen program, to where its cursor is.
+      const end = this.scroll.scrollHeight - this.scroll.clientHeight, cursorTop = b.cursorY * this.ch - 2 * this.ch;
+      const y = Math.max(0, b.type === 'alternate' && !t.hidden ? Math.min(end, cursorTop) : end);
+      if (Math.abs(this.scroll.scrollTop - y) >= 1) this.scrollTo(y);
+    }
     const top = this.scroll.scrollTop - this.head;
     const first = Math.max(0, Math.floor(top / this.ch) - over), last = Math.min(n, Math.ceil((top + this.scroll.clientHeight) / this.ch) + over);
     for (const [k, r] of this.rows) if (k - this.trimmed < first || k - this.trimmed >= last) { r.remove(); this.rows.delete(k); }

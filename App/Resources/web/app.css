@@ -12,6 +12,9 @@
   --faint: color-mix(in srgb, var(--dim) 68%, var(--panel));
   --top: env(safe-area-inset-top); --bottom: env(safe-area-inset-bottom);
   --left: env(safe-area-inset-left); --right: env(safe-area-inset-right);
+  /* The bar above the terminal, the row of keys under it, and what is left free below that. */
+  --bar: 38px; --keys: 44px; --low: calc(var(--bottom) * .62); --under: calc(var(--keys) + var(--low));
+  --key: color-mix(in srgb, var(--dim) 15%, var(--chrome));
 }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
@@ -30,7 +33,9 @@ h1, h2 { font-weight: 600; }
 .showing #view { display: flex; }
 
 /* The list */
-#list header { flex: none; padding: 10px calc(16px + var(--right)) 6px calc(16px + var(--left)); }
+#list header { flex: none; display: flex; padding: 10px calc(6px + var(--right)) 6px calc(16px + var(--left)); }
+#list .names { flex: 1; min-width: 0; }
+#add { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; } #add svg { width: 20px; height: 20px; stroke-width: 1.7; } #add:active { opacity: .5; }
 #list h1 { font-size: 20px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #count { font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #tabs { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(12px + var(--bottom)); }
@@ -45,6 +50,9 @@ h1, h2 { font-weight: 600; }
 .tab .name { font-size: 16px; line-height: 21px; }
 .tab .sub { font-size: 13px; line-height: 18px; color: var(--dim); }
 .tab .sub b { font-weight: 400; color: var(--warn); }
+.tab.host { min-height: 46px; } .tab.host .name { flex: 0 1 auto; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15.5px; }
+.tab.host .side { flex: 1; min-width: 0; justify-content: flex-end; display: block; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab.host[disabled] .name { color: var(--faint); }
 .tab .side { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .dot { width: 9px; height: 9px; border-radius: 5px; }
 .ring { width: 15px; height: 15px; stroke-width: 1.9; }
@@ -54,15 +62,20 @@ h1, h2 { font-weight: 600; }
 @keyframes turn { to { transform: rotate(360deg); } }
 
 /* A tab */
-#bar { flex: none; display: flex; align-items: center; gap: 8px; height: calc(38px + var(--top)); padding: var(--top) var(--right) 0 calc(4px + var(--left)); background: var(--panel); border-bottom: 1px solid var(--line); }
-#bar button { height: 38px; width: 40px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text); }
+#bar { flex: none; display: flex; align-items: center; gap: 8px; height: calc(var(--bar) + var(--top)); padding: var(--top) var(--right) 0 calc(4px + var(--left)); background: var(--panel); border-bottom: 1px solid var(--line); }
+#bar button { height: var(--bar); width: 40px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text); }
 #bar button:active { opacity: .5; }
 #back { width: 30px !important; } #back svg { width: 10px; height: 17px; }
 .dots { width: 20px; height: 6px; fill: var(--dim); stroke: none; }
 #title { font-size: 15px; flex: 0 1 auto; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #place { flex: 1 1 0; font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 #place b { font-weight: 400; color: var(--warn); }
-#scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 0 var(--right) 0 var(--left); padding-bottom: var(--bottom); position: relative; scrollbar-width: thin; }
+#stage { flex: 1; min-height: 0; position: relative; }
+#scroll { position: absolute; inset: 0 var(--right) 0 var(--left); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.only #scroll { padding-bottom: var(--bottom); }
+/* As high as the terminal is without a keyboard, whatever is on the screen. */
+#full { position: fixed; visibility: hidden; width: 0; top: calc(var(--bar) + var(--top)); bottom: var(--under); }
+#app.only ~ #full { bottom: var(--bottom); }
 #sheet { position: relative; font-family: Term, Symbols, "PingFang SC", "Apple Symbols", monospace; font-variant-ligatures: none; font-kerning: none; letter-spacing: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; contain: layout style; }
 #sheet ::selection { background: var(--marked, #555); }
 .row { position: absolute; left: 0; top: 0; white-space: pre; contain: layout style; }
@@ -85,6 +98,47 @@ h1, h2 { font-weight: 600; }
 #menu .size span { flex: 1; } #menu .size b { width: 34px; text-align: center; font-weight: 500; font-variant-numeric: tabular-nums; }
 #menu .size button { width: 44px; padding: 0; justify-content: center; font-size: 20px; border-radius: 8px; }
 
+/* Typing */
+#under { flex: none; display: flex; flex-direction: column; background: var(--chrome); padding: 0 var(--right) var(--low) var(--left); touch-action: manipulation; }
+.up #under { padding-bottom: 0; }
+.only #under, .over #typing, .over #strip, #again { display: none; }
+.over #again { display: block; flex: none; width: calc(100% - 20px); height: 34px; margin: 5px 10px; border-radius: 8px; background: var(--key); text-align: center; font-size: 15px; }
+/* The box, the row that belongs to a key, the keys. */
+#typing { display: contents; } #compose { order: 1; } #strip { order: 2; } #keys { order: 3; }
+#keys, #strip { display: flex; align-items: center; gap: 6px; height: var(--keys); padding: 0 10px; }
+#keys button, #strip button, #compose button { flex: none; display: flex; align-items: center; justify-content: center; }
+#keys button, #strip button { width: 40px; height: 34px; border-radius: 8px; background: var(--key); }
+#keys button svg, #strip button svg { width: 22px; height: 22px; stroke-width: 1.7; }
+#keys button.plain { background: none; color: var(--dim); width: 38px; }
+#keys .gap { flex: 1; }
+#keys button.down, #strip button.down, #strip button:active { background: color-mix(in srgb, var(--dim) 42%, var(--chrome)); }
+#keys button.plain:active { color: var(--text); }
+#keys button.lit { color: var(--accent); background: color-mix(in srgb, var(--accent) 17%, var(--chrome)); }
+[data-key=arrows] { touch-action: none; }
+#strip { overflow-x: auto; scrollbar-width: none; font-size: 15px; }
+#strip::-webkit-scrollbar { display: none; }
+#compose { display: flex; align-items: flex-end; gap: 8px; padding: 6px 10px 2px; }
+#compose .box { flex: 1; min-width: 0; display: flex; align-items: flex-end; border-radius: 10px; background: var(--bg); border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--chrome)); }
+#text { flex: 1; min-width: 0; display: block; height: 37px; padding: 8px 0 8px 12px; border: 0; background: none; color: var(--text); font: 16px/21px -apple-system, "PingFang SC", sans-serif; resize: none; outline: none; caret-color: var(--accent); -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+#text::placeholder { color: var(--faint); }
+#text.secret { -webkit-text-security: disc; }
+#only { width: 38px; height: 37px; color: var(--dim); visibility: hidden; } #only svg { width: 20px; height: 20px; stroke-width: 1.6; }
+.full #only { visibility: visible; }
+#send { width: 39px; height: 39px; border-radius: 20px; background: var(--key); color: var(--dim); } #send svg { width: 20px; height: 20px; stroke-width: 2.4; }
+#aside { position: fixed; top: 40%; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; pointer-events: none; }
+.full #send { background: var(--accent); color: var(--bg); }
+.offline #keys, .offline #compose { opacity: .45; }
+
+#ask { margin: 18vh auto 0; width: min(320px, calc(100vw - 48px)); padding: 0; border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--selected)); border-radius: 14px; background: var(--selected); color: var(--text); box-shadow: 0 14px 40px rgb(0 0 0 / .45); }
+#ask::backdrop { background: rgb(0 0 0 / .4); }
+#ask form { padding: 18px 16px 14px; } #ask h3 { font-size: 16px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+#ask p { font-size: 14px; line-height: 20px; color: var(--dim); } #ask p:empty { display: none; }
+#ask input { width: 100%; height: 40px; margin-top: 12px; padding: 0 11px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--dim) 34%, var(--selected)); background: var(--bg); color: var(--text); font: 16px -apple-system, "PingFang SC", sans-serif; outline: none; -webkit-user-select: text; user-select: text; }
+#ask input:focus { border-color: var(--accent); }
+#ask div { display: flex; gap: 10px; margin-top: 16px; }
+#ask button { flex: 1; height: 40px; border-radius: 9px; background: color-mix(in srgb, var(--dim) 18%, var(--selected)); text-align: center; font-size: 15px; } #ask button:last-child { font-weight: 600; }
+.bad { color: var(--bad) !important; }
+
 /* Pairing */
 #pair { position: absolute; inset: 0; background: var(--panel); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: calc(12vh + var(--top)) 28px 0; overflow: auto; }
 #pair img { border-radius: 16px; }
@@ -95,17 +149,32 @@ h1, h2 { font-weight: 600; }
 #code:focus { border-color: var(--accent); }
 #pair #wrong { color: var(--bad); min-height: 22px; }
 
+/* A phone or a tablet on its side: the box beside the keys. */
+@media (min-width: 700px) and (max-height: 499px), (min-width: 1000px) {
+  #typing { display: flex; align-items: flex-end; order: 3; } #compose { order: 3; }
+  #keys { flex: none; } #keys .gap { flex: none; width: 10px; }
+  #typing:has(#compose[hidden]) #keys { flex: 1; } #typing:has(#compose[hidden]) .gap { flex: 1; }
+  #compose { flex: 1; min-width: 0; padding: 2px 10px 2px 0; }
+}
 /* A tablet: both side by side. */
 @media (min-width: 700px) and (min-height: 500px) {
+  :root { --bar: 44px; --keys: 54px; }
   #list { width: 306px; flex: none; border-right: 1px solid var(--line); }
   .showing #list { display: flex; }
   #view { display: flex; }
   #back { display: none !important; }
-  #bar { background: var(--chrome); padding-left: 14px; height: calc(44px + var(--top)); }
-  #scroll { margin-left: 0; }
+  #bar { background: var(--chrome); padding-left: 14px; }
+  #scroll { left: 0; }
+  #under { padding-left: 0; }
   .tab { padding-right: 14px; }
   .tab.current { background: var(--selected); }
   .tab.current .in { border-color: transparent; }
 }
 /* On its side a phone has no room to give away. */
-@media (max-height: 499px) { #bar { height: calc(32px + var(--top)); } #bar button { height: 32px; } }
+@media (max-height: 499px) { :root { --bar: 32px; } }
+@media (min-width: 1000px) and (min-height: 500px) { #compose { padding-bottom: 7px; } }
+/* A tablet held upright: the box, always there, on a line of its own. */
+@media (min-width: 700px) and (max-width: 999px) and (min-height: 500px) {
+  :root { --under: calc(var(--keys) + var(--low) + 47px); }
+  #compose { padding: 8px 10px 0; }
+}

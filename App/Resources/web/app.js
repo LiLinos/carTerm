@@ -1,5 +1,6 @@
 // carTerm on a phone (technical-design.md §21): the Mac's tabs, and what one of them shows.
 import { Screen } from './screen.js';
+import { Typing } from './typing.js';
 
 const words = {
   zh: {
@@ -8,6 +9,10 @@ const words = {
     reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
     pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
     width: '每行多少字', fitPhone: '按手机宽度重排', fitPad: '按这台设备重排', likeMac: '和 Mac 一样', tmux: 'tmux 的标签页只能和 Mac 一样', size: '字号',
+    hosts: '主机', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
+    closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', cancel: '取消', done: '完成', closeIt: '关闭',
+    write: '输入，写好再发送', send: '发送并回车', only: '只打进去，不回车', paste: '粘贴', keyboard: '键盘', hideKeyboard: '收起键盘',
+    keys: { escape: '退出', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: '方向键', enter: '回车' },
     pair: '配对这台设备', how: '在 Mac 上打开 carTerm 的 设置 ▸ 网页访问，点“配对新设备”，把那里显示的 6 位数字输入到这里。',
     wrong: '数字不对，再看一下', none: '这组数字已经失效，请在 Mac 上再点一次“配对新设备”', failed: '没有连上 Mac，请再试一次',
     home: '想要没有地址栏的整屏画面：先点分享按钮，选“添加到主屏幕”，再从主屏幕的图标打开并配对。图标和浏览器要各配对一次。',
@@ -18,6 +23,10 @@ const words = {
     reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
     pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
     width: 'Line width', fitPhone: 'Fit this phone', fitPad: 'Fit this device', likeMac: 'Same as on the Mac', tmux: 'tmux tabs are always as on the Mac', size: 'Text size',
+    hosts: 'Hosts', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
+    closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
+    write: 'Write here, then send', send: 'Send, with Return', only: 'Type it, without Return', paste: 'Paste', keyboard: 'Keyboard', hideKeyboard: 'Hide keyboard',
+    keys: { escape: 'Escape', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: 'Arrow keys', enter: 'Return' },
     pair: 'Pair this device', how: 'On the Mac, open carTerm’s Settings ▸ Web Access, click “Pair New Device”, and enter the 6 digits shown there.',
     wrong: 'Those are not the digits', none: 'These digits are no longer valid: click “Pair New Device” on the Mac again', failed: 'The Mac could not be reached; try again',
     home: 'For a full screen without the address bar: tap Share, choose “Add to Home Screen”, then open and pair from the icon. The icon and the browser are paired separately.',
@@ -40,9 +49,9 @@ const kept = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window */ } },
 };
 
-const screen_ = new Screen($('scroll'), $('sheet'));
+const screen_ = new Screen($('scroll'), $('sheet'), $('full'));
 const state = {
-  tabs: [], mac: '', tab: null, latency: null, online: false,
+  tabs: [], hosts: [], mac: '', tab: null, latency: null, online: false,
   fit: kept.get('fit', Math.min(screen.width, screen.height) < 600), size: kept.get('size', 12),
 };
 const HISTORY = 2000;
@@ -50,7 +59,13 @@ const HISTORY = 2000;
 // MARK: The connection
 
 let ws = null, tries = 0, retry = 0, pinger = 0, stream = 0, picture = null, order = Promise.resolve(), lines = HISTORY, grid = null;
-const say = m => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+const say = m => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
+const typing = new Typing({
+  // For the tab on the screen; the view goes to where it is typed.
+  say: m => { screen_.follow(); return say({ stream, ...m }); },
+  words: () => W, wide, lost: () => ws?.close(), moved: () => screen_.later(),
+});
+screen_.onWheel = n => { if (!$('app').classList.contains('only')) say({ t: 'wheel', stream, lines: n }); };
 
 function connect() {
   clearTimeout(retry);
@@ -75,6 +90,7 @@ function connect() {
     clearTimeout(patience);
     if (s !== ws) return;
     ws = null; state.online = false; state.latency = null; clearInterval(pinger);
+    typing.cut();
     if (document.hidden) return;
     // Not let in any more? Refused and unreachable look the same from here.
     const known = await session();
@@ -103,19 +119,21 @@ async function session() {
 function heard(m, s) {
   switch (m.t) {
     case 'tabs':
-      state.tabs = m.tabs; state.mac = m.mac;
+      state.tabs = m.tabs; state.hosts = m.hosts; state.mac = m.mac;
       paintPage(m.colors);
       if (!own) screen_.setColors(m.colors.terminal);
       $('app').hidden = false; $('pair').hidden = true;
       show();
       break;
     case 'screen': order = order.then(() => { if (s === ws) picture = m; }); break;
-    case 'gone': if (m.stream === stream) leave(W.gone); break;
+    case 'gone': if (m.stream === stream) leave(state.tab === shut ? undefined : W.gone); break;
+    case 'opened': choose(m.tab); break;
+    case 'typed': typing.answered(m.n, m.ok); break;
     case 'pong': if (m.n === number) { state.latency = Math.round(performance.now() - sent); showLatency(); } break;
   }
 }
 
-let own = false;
+let own = false, shut = null;
 async function bytes(b, s) {
   if (s !== ws || b[1] !== stream) return;
   let data = b.subarray(2);
@@ -208,6 +226,7 @@ document.addEventListener('visibilitychange', () => {
     say({ t: 'close' });
     clearInterval(pinger);
     const s = ws; ws = null; state.online = false; s?.close();
+    typing.cut();
   } else { tries = 0; $('view').classList.toggle('old', !!state.tab); show(); connect(); }
 });
 addEventListener('online', () => { tries = 0; connect(); });
@@ -229,10 +248,12 @@ function show() {
   if (waiting.length) parts.push(el('h3', '', W.waiting), ...waiting.map((t, i) => row(t, i === waiting.length - 1)));
   if (others.length) parts.push(el('h3', '', waiting.length ? W.others : W.all), ...others.map((t, i) => row(t, i === others.length - 1)));
   if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs));
-  const sign = JSON.stringify([state.tabs, state.tab, W === words.zh]);
+  if (state.hosts.length) parts.push(el('h3', '', W.hosts), ...state.hosts.map((h, i) => host(h, i === state.hosts.length - 1)));
+  const sign = JSON.stringify([state.tabs, state.hosts, state.tab, W === words.zh]);
   if (sign !== shown) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
   const t = state.tabs.find(t => t.id === state.tab);
   if (t) $('title').textContent = t.title;
+  typing.look(t, state.online);
   $('bar').style.visibility = state.tab ? '' : 'hidden';
   if (!state.tab && !$('none').textContent) $('none').textContent = W.pick;
 }
@@ -275,6 +296,18 @@ function row(t, last) {
   b.onclick = () => choose(t.id);
   return b;
 }
+// A tap opens a tab there, on the Mac.
+function host(h, last) {
+  const b = el('button', 'tab host' + (last ? ' last' : '')), mark = el('span', 'sign'), inside = el('div', 'in');
+  mark.append(sign(h));
+  inside.append(el('div', 'name', h.name), el('div', 'side', h.readOnly ? W.readOnly : h.detail));
+  b.append(mark, inside);
+  b.disabled = !!h.readOnly;
+  b.onclick = () => say({ t: 'new', host: h.name });
+  return b;
+}
+$('add').onclick = () => say({ t: 'new' });
+$('again').onclick = () => say({ t: 'reconnect', tab: state.tab });
 function ring(n) {
   return svg('0 0 15 15', 'ring' + (n == null ? ' busy' : ''), ['circle', { cx: 7.5, cy: 7.5, r: 5.6, class: 'track' }],
     ['circle', { cx: 7.5, cy: 7.5, r: 5.6, class: 'done', pathLength: 100, 'stroke-dasharray': `${Math.max(1, n ?? 28)} 100`, transform: 'rotate(-90 7.5 7.5)' }]);
@@ -287,9 +320,13 @@ function showMenu(on) {
   m.hidden = !on;
   if (!on) return;
   const item = (text, checked, act, off) => { const b = el('button', checked ? 'on' : '', text); b.disabled = !!off; b.onclick = act; return b; };
+  const t = state.tabs.find(t => t.id === state.tab);
+  if (!t) { m.hidden = true; return; }
+  const first = [item(W.rename, false, () => { showMenu(false); rename(t); })];
+  if (t.over && !t.readOnly) first.push(item(W.again, false, () => { showMenu(false); $('again').click(); }));
   const fixed = state.fixed, fits = wanted && !fixed;
   const set = v => { state.fit = v; released.delete(state.tab); kept.set('fit', v); lines = HISTORY; open(); showMenu(false); };
-  m.replaceChildren(el('h3', '', fixed ? W.tmux : W.width),
+  m.replaceChildren(...first, el('h3', '', fixed ? W.tmux : W.width),
     item(wide.matches ? W.fitPad : W.fitPhone, fits, () => set(true), fixed), item(W.likeMac, !fits, () => set(false)));
   if (fits) {
     const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(20, state.size + d)); kept.set('size', state.size); n.textContent = state.size; clearTimeout(turning); turning = setTimeout(open, 350); };
@@ -298,6 +335,32 @@ function showMenu(on) {
     r.append(el('span', '', W.size), less, n, more);
     m.append(r);
   }
+  if (!t.readOnly) { const b = item(W.close, false, () => { showMenu(false); close(t); }); b.classList.add('bad'); m.append(b); }
+}
+
+async function rename(t) {
+  const name = await ask({ title: W.renameTitle, value: t.title, hint: W.automatic, ok: W.done });
+  // Left as it was: it goes on being named automatically.
+  if (name !== null && name !== t.title) say({ t: 'rename', tab: t.id, name: name.trim() });
+}
+async function close(t) {
+  if (t.busy && await ask({ title: W.closing(t.title), text: W.ends, ok: W.closeIt, bad: true }) === null) return;
+  shut = t.id;
+  say({ t: 'shut', tab: t.id });
+}
+
+// What was written, '' without a field; null: cancelled.
+function ask({ title, text, value, hint, ok, bad }) {
+  const d = $('ask'), field = d.querySelector('input'), [no, yes] = d.querySelectorAll('button');
+  d.querySelector('h3').textContent = title;
+  d.querySelector('p').textContent = text ?? '';
+  field.hidden = value == null; field.value = value ?? ''; field.placeholder = hint ?? '';
+  no.textContent = W.cancel; yes.textContent = ok; yes.className = bad ? 'bad' : '';
+  no.onclick = () => d.close('');
+  d.returnValue = '';
+  d.showModal();
+  if (value != null) { field.focus(); field.select(); }
+  return new Promise(done => { d.onclose = () => done(d.returnValue === 'yes' ? field.value : null); });
 }
 $('more').onclick = e => { e.stopPropagation(); showMenu($('menu').hidden); };
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('menu').contains(e.target) && !$('more').contains(e.target)) showMenu(false); });
@@ -343,6 +406,7 @@ async function start() {
   $('pair').querySelector('form').hidden = false;
   W = words[s.lang === 'zh' ? 'zh' : 'en'];
   document.documentElement.lang = s.lang === 'zh' ? 'zh-CN' : 'en';
+  typing.name(); $('add').ariaLabel = W.add; $('again').textContent = W.again;
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
   if (!s.paired) return askToPair();

@@ -27,8 +27,8 @@ enum WebSocket {
     static func binary(_ d: Data) -> Data { frame(2, d) }
 
     struct Parser {
-        /// A phone sends short messages only.
-        static let limit = 64 << 10
+        /// A phone sends short messages, and now and then a long text to paste.
+        static let limit = 1 << 20
         private var buffer = Data()
         private var parts: (opcode: UInt8, data: Data)?
 

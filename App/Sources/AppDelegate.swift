@@ -781,9 +781,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     var windowControllers: [MainWindowController] { windows }
 
+    func windowToOpenIn() -> MainWindowController {
+        frontWindowController ?? { let w = makeWindow(); w.showWindow(nil); return w }()
+    }
+
     /// Does something in the window in front, or a new one, and shows that window.
     func windowInFront(_ act: (MainWindowController) -> Void) {
-        let w = frontWindowController ?? { let w = makeWindow(); w.showWindow(nil); return w }()
+        let w = windowToOpenIn()
         act(w)
         #if DEBUG
         // Self-tests stay behind the author's windows.

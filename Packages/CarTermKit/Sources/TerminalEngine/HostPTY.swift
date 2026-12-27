@@ -335,6 +335,14 @@ final class HostPTY: @unchecked Sendable {
         }
     }
 
+    /// The terminal takes whole lines and does not show them.
+    var readsSecret: Bool {
+        lock.withLock {
+            var t = termios()
+            return masterOpen && tcgetattr(master, &t) == 0 && t.c_lflag & tcflag_t(ICANON) != 0 && t.c_lflag & tcflag_t(ECHO) == 0
+        }
+    }
+
     /// At a shell prompt: the foreground process group is the shell alone (§4.10).
     var atShellPrompt: Bool { foregroundPID.map(SchemeReport.isLoneShell) ?? false }
     /// Its command is over; it may be running what its prompt needs.
@@ -602,6 +610,7 @@ final class HostIOBridge: @unchecked Sendable {
 
     var foregroundPID: pid_t? { stateLock.withLock { pty }?.foregroundPID }
     var atShellPrompt: Bool { stateLock.withLock { pty }?.atShellPrompt ?? false }
+    var readsSecret: Bool { stateLock.withLock { pty }?.readsSecret ?? false }
 
     /// Light/dark reports (technical-design.md §4.10) say what the terminal's colours are.
     private var dark = true

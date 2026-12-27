@@ -7,7 +7,7 @@ import WebRemote
 /// and the devices that may look.
 @MainActor
 final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-    private let on = NSButton(checkboxWithTitle: L("允许用手机和平板的浏览器查看 carTerm"), target: nil, action: nil)
+    private let on = NSButton(checkboxWithTitle: L("允许用手机和平板的浏览器查看和操作 carTerm"), target: nil, action: nil)
     private let address = NSTextField(labelWithString: "")
     private let act = NSButton(title: "", target: nil, action: nil)
     private let qr = NSImageView()
@@ -97,7 +97,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         let none = NSGridCell.emptyContentView
         let grid = NSGridView(views: [
             [label(L("手机网页：")), on],
-            [none, small(L("手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看，目前只能看，不能输入。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"))],
+            [none, small(L("手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"))],
             [label(L("地址：")), addressRow],
             [none, codeRow],
             [label(L("设备：")), list],

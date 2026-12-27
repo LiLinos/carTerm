@@ -196,7 +196,7 @@ final class AgentService {
         return d?.keyWindowController ?? d?.frontWindowController
     }
 
-    private func isProduction(_ t: SSHTarget) -> Bool {
+    func isProduction(_ t: SSHTarget) -> Bool {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "selfTestProductionHost") == t.value { return true }
         #endif
@@ -780,7 +780,7 @@ final class AgentService {
     }
 
     /// The tab of a host the user tagged red (§14.4), or one with `ssh` to such a host in front.
-    private func isReadOnly(_ s: SessionViewController, _ p: SessionViewController.Program?) async -> Bool {
+    func isReadOnly(_ s: SessionViewController, _ p: SessionViewController.Program?) async -> Bool {
         if let t = s.target, isProduction(t) { return true }
         guard p?.name == "ssh" else { return false }
         let ctx = AppContext.shared

@@ -89,6 +89,23 @@ import Testing
         #expect(code == 0)
     }
 
+    /// As ssh and sudo ask for a password.
+    @Test func aPasswordIsBeingAskedFor() async {
+        guard let pty = HostPTY.spawn(argv: ["/bin/sh", "-c", "read a; stty -echo; read b; stty raw; sleep 5"], environment: ["PATH": "/usr/bin:/bin"],
+                                      cwd: "/tmp", cols: 80, rows: 24) else { Issue.record("spawn failed"); return }
+        pty.start(output: { _ in }, exit: { _, _ in })
+        defer { pty.terminate() }
+        func becomes(_ v: Bool) async -> Bool {
+            for _ in 0..<200 where pty.readsSecret != v { try? await Task.sleep(for: .milliseconds(10)) }
+            return pty.readsSecret == v
+        }
+        #expect(!pty.readsSecret)
+        pty.write(Data("x\n".utf8))
+        #expect(await becomes(true))
+        pty.write(Data("secret\n".utf8))
+        #expect(await becomes(false))
+    }
+
     @Test func killedChildReports128PlusSignal() async {
         let (_, code) = await run("kill -TERM $$")
         #expect(code == Int32(143))   // 128 + SIGTERM

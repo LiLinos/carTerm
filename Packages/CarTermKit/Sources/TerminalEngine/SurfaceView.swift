@@ -522,6 +522,14 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         ghostty_surface_mouse_scroll(surface, x, y, mods)
     }
 
+    /// Not by the user's hand: the pointer is somewhere else, and stays there.
+    func wheel(lines: Int) {
+        guard let surface else { return }
+        ghostty_surface_mouse_pos(surface, frame.width / 2, frame.height / 2, GHOSTTY_MODS_NONE)
+        ghostty_surface_mouse_scroll(surface, 0, Double(lines) * rowMetrics.cellHeight * (window?.backingScaleFactor ?? 2), 1)
+        ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
+    }
+
     override func pressureChange(with event: NSEvent) {
         guard let surface else { return }
         ghostty_surface_mouse_pressure(surface, UInt32(event.stage), Double(event.pressure))

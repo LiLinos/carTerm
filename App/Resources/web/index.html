@@ -15,6 +15,7 @@
 <link rel="icon" href="/icon-180.png">
 <link rel="stylesheet" href="/app.css">
 <link rel="modulepreload" href="/screen.js">
+<link rel="modulepreload" href="/typing.js">
 <link rel="modulepreload" href="/lib/xterm-headless.js">
 <link rel="modulepreload" href="/lib/addon-unicode11.js">
 <script type="module" src="/app.js"></script>
@@ -22,7 +23,7 @@
 <body>
 <div id="app" hidden>
   <nav id="list">
-    <header><div class="names"><h1 id="mac">carTerm</h1><p id="count"></p></div></header>
+    <header><div class="names"><h1 id="mac">carTerm</h1><p id="count"></p></div><button id="add"><svg viewBox="0 0 20 20"><path d="M10 2.5v15M2.5 10h15"/></svg></button></header>
     <div id="tabs"></div>
   </nav>
   <main id="view">
@@ -31,11 +32,24 @@
       <h2 id="title"></h2><p id="place"></p>
       <button id="more" aria-label="Menu"><svg viewBox="0 0 22 6" class="dots"><circle cx="3" cy="3" r="2"/><circle cx="11" cy="3" r="2"/><circle cx="19" cy="3" r="2"/></svg></button>
     </header>
-    <div id="scroll"><div id="sheet"></div></div>
-    <p id="none"></p>
+    <div id="stage"><div id="scroll"><div id="sheet"></div></div><p id="none"></p></div>
+    <div id="under">
+      <div id="strip" hidden></div>
+      <div id="typing">
+        <div id="keys"></div>
+        <div id="compose" hidden>
+          <div class="box"><textarea id="text" rows="1" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="send"></textarea><button id="only"></button></div>
+          <button id="send"></button>
+          <input id="aside" tabindex="-1" aria-hidden="true" autocapitalize="off" autocorrect="off">
+        </div>
+      </div>
+      <button id="again"></button>
+    </div>
     <div id="menu" hidden></div>
   </main>
 </div>
+<div id="full"></div>
+<dialog id="ask"><form method="dialog"><h3></h3><p></p><input type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done"><div><button value="" type="button"></button><button value="yes"></button></div></form></dialog>
 <section id="pair" hidden>
   <img src="/icon-180.png" alt="" width="72" height="72">
   <h1></h1>

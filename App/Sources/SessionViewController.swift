@@ -813,6 +813,9 @@ final class SessionViewController: NSViewController {
         }
     }
 
+    /// Its session has ended, and another can take its place.
+    var canReconnect: Bool { ended != nil || tmuxWindow?.controller.state == .lost }
+
     func reconnect() {
         if let t = tmuxWindow { t.controller.reconnect(); return }
         if holdsKeyboard { wantKeyboard() }
