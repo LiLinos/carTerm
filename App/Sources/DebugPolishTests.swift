@@ -486,5 +486,46 @@ extension DebugDesignTests {
         await page(3, "settings-links")
         pw.window?.orderOut(nil)
     }
+
+    /// What other apps and the Finder hand over, and the help menu (§13 与系统配合).
+    static func fromOutside(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1000, height: 640)), center = c.centerForTests
+        guard let app = NSApp.delegate as? AppDelegate else { return }
+        await pause(1)
+        func say(_ what: String) async {
+            await pause(1.2)
+            log("\(what): \(center.sessions.map { $0.isLocal ? $0.currentDirectory ?? "-" : $0.displayName }) asked \(Links.askedForTests)")
+            Links.askedForTests = []
+        }
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("carterm outside \(ProcessInfo.processInfo.processIdentifier)")
+        let folder = base.appendingPathComponent("实验 记录/第 3 轮's"), file = folder.appendingPathComponent("train.log")   // l10n: ignore
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? Data("x\n".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: base) }
+        Links.answerForTests = false
+        await say("before")
+        app.application(NSApp, open: [folder]); await say("a folder")
+        app.application(NSApp, open: [file, folder, base.appendingPathComponent("gone")]); await say("a file, its folder and one that is gone")
+        app.application(NSApp, open: [URL(string: "ssh://root@10.0.0.9:2222")!, URL(string: "ssh://other")!]); await say("two ssh:// links, refused")
+        app.application(NSApp, open: [URL(string: "ssh://-oProxyCommand=x/")!, URL(string: "https://example.com")!]); await say("a bad one and a web page")
+        // As the Finder calls it.
+        let board = NSPasteboard(name: NSPasteboard.Name("dev.carterm.selftest"))
+        board.clearContents()
+        board.writeObjects([URL(fileURLWithPath: "/usr/share/dict") as NSURL])
+        let how = NSSelectorFromString("openInCarTerm:userData:error:")
+        log("the Finder's service: provider \(NSApp.servicesProvider is AppDelegate) answers \((NSApp.servicesProvider as? NSObject)?.responds(to: how) ?? false)")
+        var none = NSString()
+        app.openInCarTerm(board, userData: "", error: &none); await say("the Finder's service")
+        board.releaseGlobally()
+
+        log("help menu: \(NSApp.helpMenu?.items.map(\.title) ?? []) of \(NSApp.mainMenu?.items.map { $0.submenu?.title ?? "-" } ?? [])")
+        Links.openedForTests = []
+        app.showGuide(nil); app.showReleases(nil); app.reportProblem(nil)
+        log("they lead to \(Links.openedForTests.map(\.absoluteString))")
+        app.showShortcuts(nil); await pause(0.4)
+        log("shortcuts: \(app.preferences?.window?.title ?? "-") page \(app.preferences?.pageForTests ?? "-")")
+        app.preferences?.selectTab(0); await pause(0.5)
+        if let p = app.preferences?.window { p.setFrameOrigin(w.frame.origin); p.order(.above, relativeTo: w.windowNumber); await pause(0.3); await picture(p, "settings-general"); p.orderOut(nil) }
+    }
 }
 #endif

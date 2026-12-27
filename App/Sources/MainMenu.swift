@@ -165,6 +165,15 @@ enum MainMenu {
         window.addItem(withTitle: L("前置全部窗口"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
 
+        // With macOS's own field that finds a command by its name.
+        let help = submenu(main, L("帮助"))
+        help.addItem(withTitle: L("使用手册"), action: #selector(AppDelegate.showGuide(_:)), keyEquivalent: "")
+        help.addItem(withTitle: L("快捷键"), action: #selector(AppDelegate.showShortcuts(_:)), keyEquivalent: "")
+        help.addItem(.separator())
+        help.addItem(withTitle: L("各版本的更新内容"), action: #selector(AppDelegate.showReleases(_:)), keyEquivalent: "")
+        help.addItem(withTitle: L("反馈问题…"), action: #selector(AppDelegate.reportProblem(_:)), keyEquivalent: "")
+        NSApp.helpMenu = help
+
         return main
     }
 

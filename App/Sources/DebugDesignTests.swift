@@ -42,6 +42,7 @@ enum DebugDesignTests {
         "tabNames": tabNames,
         "scrollBar": scrollBar,
         "switches": switches,
+        "fromOutside": fromOutside,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.

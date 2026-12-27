@@ -142,6 +142,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let editFiles = NSButton(title: L("编辑"), target: nil, action: nil)
     private let filesNote = NSTextField(wrappingLabelWithString: "")
     private let autoUpdate = NSButton(checkboxWithTitle: L("自动更新：在后台下载，退出 carTerm 时安装"), target: nil, action: nil)
+    /// ssh:// links of other apps (§13 与系统配合): macOS keeps who opens them.
+    private let sshLinks = NSButton(checkboxWithTitle: L("用 carTerm 打开"), target: nil, action: nil)
     private let stopContainers = NSButton(checkboxWithTitle: L("关闭容器的最后一个标签页时，停止由 carTerm 启动的容器"), target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: L("显示服务器负载（CPU、内存）"), target: nil, action: nil)
     /// Files (§6.4): the download folder and the per-suffix open rules.
@@ -264,6 +266,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
         for b in [ligatures, cursorBlink, bellSound, restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
 
+        sshLinks.target = self; sshLinks.action = #selector(sshLinksChanged)
+        sshLinks.toolTip = L("网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。")
         settingsFiles.target = self; settingsFiles.action = #selector(settingsFilesChanged)
         settingsFiles.toolTip = L("在这里改和直接改文件都立刻生效，文件里只写和默认不同的。换台 Mac 时把文件放到同一个位置，carTerm 会自己用上。")
         editFiles.target = self; editFiles.action = #selector(editSettingsFiles)
@@ -323,6 +327,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [none, restoreTabs],
             [none, openLocal],
             [label(L("通知：")), notifyRow ?? NSView()],
+            [label(L("ssh:// 链接：")), sshLinks],
             [label(L("容器：")), stopContainers],
             [label(L("设置文件：")), filesRow],
             [none, filesNote],
@@ -392,6 +397,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         tabs.selectedTabViewItemIndex = index
     }
 
+    #if DEBUG
+    var pageForTests: String { tabs.map { $0.tabViewItems[$0.selectedTabViewItemIndex].label } ?? "-" }
+    #endif
+    func showShortcuts() { selectTab(tabTitles.firstIndex(of: L("快捷键")) ?? 0) }
+
     var tabTitles: [String] { tabs?.tabViewItems.map(\.label) ?? [] }
 
     /// Remembers the page for next time.
@@ -440,6 +450,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         highlightFullScreen.state = p.highlightFullScreen ? .on : .off
         lineGutter.state = p.showLineGutter ? .on : .off
         stopContainers.state = p.stopStartedContainers ? .on : .off
+        sshLinks.state = AppDelegate.opensSSHLinks ? .on : .off
         autoUpdate.state = AppContext.shared.updater?.isAutomatic == true ? .on : .off
         highlightFullScreen.isEnabled = p.outputHighlighting
         editorConveniences.state = p.editorConveniences ? .on : .off
@@ -484,8 +495,20 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         showSchemes()
     }
 
-    /// A link answered with "always" since the window was made.
-    func windowDidBecomeKey(_ notification: Notification) { showSchemes() }
+    @objc private func sshLinksChanged() {
+        let on = sshLinks.state == .on
+        Task {
+            do { try await AppDelegate.openSSHLinks(on) } catch { if let window { NSAlert(error: error).beginSheetModal(for: window) { _ in } } }
+            sshLinks.state = AppDelegate.opensSSHLinks ? .on : .off
+        }
+    }
+
+    /// What changes outside this window: a link answered with "always", another app that
+    /// took the ssh:// links.
+    func windowDidBecomeKey(_ notification: Notification) {
+        showSchemes()
+        sshLinks.state = AppDelegate.opensSSHLinks ? .on : .off
+    }
 
     @objc private func settingsFilesChanged() { SettingsFiles.shared.setOn(settingsFiles.state == .on) }
     @objc private func editSettingsFiles() { SettingsFiles.shared.edit() }

@@ -8,6 +8,10 @@ import UserNotifications
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windows: [MainWindowController] = []
     private var preferencesWindow: PreferencesWindowController?
+    var preferences: PreferencesWindowController? { preferencesWindow }
+    /// What other apps asked for before this launch had a window (FromOutside.swift).
+    var fromOutside: [URL] = []
+    private(set) var hasStarted = false
     private var isTerminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -41,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let connectArg = UserDefaults.standard.string(forKey: "connect")
         if !restoreWorkspace(connecting: connectArg != nil) {
-            openWindow(withLocalTab: connectArg == nil)
+            openWindow(withLocalTab: connectArg == nil && fromOutside.isEmpty)
             // Nothing to restore: the shared panel settings, and maximised if it quit that way.
             windows.last?.applyLaunchZoom()
         }
@@ -87,6 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        NSApp.servicesProvider = self
+        hasStarted = true
+        take(fromOutside)
+        fromOutside = []
         if UserDefaults.standard.bool(forKey: "diag") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 MainActor.assumeIsolated { self.diagnoseLayout() }
@@ -774,6 +782,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func windowInFront(_ act: (MainWindowController) -> Void) {
         let w = frontWindowController ?? { let w = makeWindow(); w.showWindow(nil); return w }()
         act(w)
+        #if DEBUG
+        // Self-tests stay behind the author's windows.
+        if UserDefaults.standard.string(forKey: "selfTest") != nil { return }
+        #endif
         w.window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }

@@ -179,16 +179,16 @@
     },
     "%@ 链接直接打开，不再询问" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 链接直接打开，不再询问"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ links open without asking"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 链接直接打开，不再询问"
           }
         }
       }
@@ -393,16 +393,16 @@
     },
     "%lld MB，约 %@ 行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld MB，约 %2$@ 行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld MB, about %@ rows"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld MB，约 %2$@ 行"
           }
         }
       }
@@ -1079,6 +1079,22 @@
         }
       }
     },
+    "ssh:// 链接：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh:// 链接："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh:// links:"
+          }
+        }
+      }
+    },
     "su 会在标签里问 root 的密码。" : {
       "localizations" : {
         "en" : {
@@ -1737,16 +1753,16 @@
     },
     "下划线" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下划线"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Underline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下划线"
           }
         }
       }
@@ -2297,16 +2313,16 @@
     },
     "之后打开的终端生效" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "之后打开的终端生效"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "For terminals opened from now on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后打开的终端生效"
           }
         }
       }
@@ -2893,6 +2909,22 @@
         }
       }
     },
+    "使用手册" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用手册"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User Guide"
+          }
+        }
+      }
+    },
     "例如 /opt/homebrew/bin/cloudflared access ssh --hostname %h" : {
       "localizations" : {
         "en" : {
@@ -3327,16 +3359,16 @@
     },
     "光标：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "光标："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cursor:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "光标："
           }
         }
       }
@@ -3563,16 +3595,16 @@
     },
     "关掉后不响，标签上照样标出来。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关掉后不响，标签上照样标出来。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Silent when off; the tab is still marked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关掉后不响，标签上照样标出来。"
           }
         }
       }
@@ -4283,16 +4315,16 @@
     },
     "历史：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "历史："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "History:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史："
           }
         }
       }
@@ -4389,6 +4421,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "反向"
+          }
+        }
+      }
+    },
+    "反馈问题…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "反馈问题…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report a Problem…"
           }
         }
       }
@@ -4757,6 +4805,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "右键粘贴"
+          }
+        }
+      }
+    },
+    "各版本的更新内容" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各版本的更新内容"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's New in Each Version"
           }
         }
       }
@@ -5339,16 +5403,16 @@
     },
     "响铃：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "响铃："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bell:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响铃："
           }
         }
       }
@@ -6369,16 +6433,16 @@
     },
     "屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "How much output each terminal keeps above its screen. The rows are for about 130 columns; a wider terminal keeps fewer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。"
           }
         }
       }
@@ -7115,6 +7179,22 @@
         }
       }
     },
+    "帮助" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帮助"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help"
+          }
+        }
+      }
+    },
     "常见原因：服务器不允许公钥登录、AuthorizedKeysFile 设在别处、~/.ssh 的权限过宽、钥匙有口令而没有存进钥匙串，或者经跳板机而跳板机还要密码。" : {
       "localizations" : {
         "en" : {
@@ -7309,16 +7389,16 @@
     },
     "恢复询问" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复询问"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ask Again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复询问"
           }
         }
       }
@@ -8909,16 +8989,16 @@
     },
     "方块" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "方块"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Block"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方块"
           }
         }
       }
@@ -11731,6 +11811,22 @@
         }
       }
     },
+    "用 carTerm 打开" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 carTerm 打开"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open with carTerm"
+          }
+        }
+      }
+    },
     "用 macOS 自带的 nc 连接，不支持需要用户名和口令的代理。" : {
       "localizations" : {
         "en" : {
@@ -12373,16 +12469,16 @@
     },
     "程序响铃时发出提示音" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "程序响铃时发出提示音"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Play a sound when a program rings the bell"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序响铃时发出提示音"
           }
         }
       }
@@ -12421,16 +12517,16 @@
     },
     "程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "A program that sets the cursor itself, such as vim in insert mode, has its way."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。"
           }
         }
       }
@@ -12561,16 +12657,16 @@
     },
     "竖线" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "竖线"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "竖线"
           }
         }
       }
@@ -13291,6 +13387,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缩放"
+          }
+        }
+      }
+    },
+    "网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh:// links on web pages and in other apps come to carTerm, which asks before connecting. Turned off, they go back to the system's Terminal."
           }
         }
       }
@@ -14829,16 +14941,16 @@
     },
     "连字（->、!= 这样的符号连成一个）" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连字（->、!= 这样的符号连成一个）"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ligatures (signs like -> and != drawn as one)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连字（->、!= 这样的符号连成一个）"
           }
         }
       }
@@ -15725,32 +15837,32 @@
     },
     "链接：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "链接："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Links:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接："
           }
         }
       }
     },
     "闪烁" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "闪烁"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blinking"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闪烁"
           }
         }
       }

@@ -505,7 +505,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if send(q.command, scope: .current, perLine: q.pressReturn) == 0 { NSSound.beep() }
     }
 
-    func openLocal() { center.openTab(nil) }
+    func openLocal(in directory: String? = nil) { center.openTab(nil, startDirectory: directory) }
 
     /// This window for the next launch (§13 恢复窗口和标签), with its panels as they are now.
     var savedWindow: SavedWindow? {
