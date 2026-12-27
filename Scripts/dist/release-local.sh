@@ -20,15 +20,23 @@ out=$root/build/dist/$version
 stop() { echo "$1" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$1"; }
 cd "$root"
+. Scripts/dist/again.sh
+
+# What GitHub has under this tag: nothing, "draft" or "published".
+state() { gh api --paginate "repos/$repo/releases" --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end"; }
+offline="连不上 GitHub，试了 10 次。先看看网络，再运行一次。"
 
 for f in carTerm-signing.p12 sparkle-ed25519.key; do [ -r "$keys/$f" ] || stop "没有 $keys/$f"; done
 command -v xcodegen > /dev/null || stop "缺少 xcodegen：brew install xcodegen"
 commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || stop "本地没有标签 ${tag}"
-remote=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)
+remote=$(again git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}") || stop "$offline"
+remote=$(printf '%s\n' "$remote" | tail -1 | cut -f1)
 [ "$remote" = "$commit" ] || stop "GitHub 上的 $tag 与本地的不是同一个提交，先推送标签。"
 if [ -n "$publish" ]; then
-  gh auth status > /dev/null 2>&1 || stop "gh 没有登录：gh auth login"
-  if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then stop "$tag 已经发布过了，不覆盖。"; fi
+  # Asks nobody: "gh auth status" calls a lost connection a missing login.
+  gh auth token > /dev/null 2>&1 || stop "gh 没有登录：gh auth login"
+  there=$(again state) || stop "$offline"
+  case $there in *published*) stop "$tag 已经发布过了，不覆盖。" ;; esac
 fi
 
 # Checked here: a typing mistake should ask again, not end the run.
@@ -74,7 +82,7 @@ app=build/DerivedData/Build/Products/Release/CarTerm.app
 Scripts/dist/check-identity.sh "$app"
 
 step "增量更新"
-Scripts/dist/previous-archives.sh "$version" "$repo" "$work/previous"
+ARCHIVES=$root/build/dist "$root/Scripts/dist/previous-archives.sh" "$version" "$repo" "$work/previous"
 SPARKLE_ED_KEY=$(cat "$keys/sparkle-ed25519.key") \
   Scripts/dist/make-updates.sh "$app" "$version" "$work/previous" "$repo" "$tag" build/dist/updates > /dev/null
 
@@ -87,4 +95,19 @@ ls -l "$out" | awk 'NR>1 {print $5, $9}'
 
 read -rp "发布到 https://github.com/$repo/releases ？输入 y 发布：" answer
 [ "$answer" = y ] || stop "没有发布。文件留在 $out"
-gh release create "$tag" "$out"/* -R "$repo" --verify-tag --title "carTerm $version" --notes-file "$out.notes.md"
+# A draft first, which nobody sees until every file is there: carTerm must never find a version
+# whose files are missing. One left by a run that broke off is used again.
+failed="没有发布成：还是一份草稿，别人看不见。网络好了再运行一次，会接着用它。"
+draft() {
+  local there; there=$(state) || return 1
+  [ -z "$there" ] || return 0
+  gh release create "$tag" -R "$repo" --draft --verify-tag --title "carTerm $version" --notes-file "$out.notes.md"
+}
+step "上传"
+again draft > /dev/null || stop "$failed"
+for f in "$out"/*; do
+  again gh release upload "$tag" "$f" -R "$repo" --clobber > /dev/null || stop "$failed"
+  echo "${f##*/}"
+done
+again gh release edit "$tag" -R "$repo" --title "carTerm $version" --notes-file "$out.notes.md" --draft=false --latest > /dev/null || stop "$failed"
+step "已发布：https://github.com/$repo/releases/tag/$tag"
