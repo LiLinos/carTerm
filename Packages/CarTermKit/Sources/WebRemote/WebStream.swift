@@ -31,7 +31,7 @@ public final class WebStream: @unchecked Sendable {
     public func output(_ d: Data, _ generation: Int) { change { $0.add(d, generation, now: $1) } }
     public func resized() { change { $0.resized(now: $1) } }
     public func mainScreenMissing() { change { $0.mainScreenMissing(now: $1) } }
-    public func confirmed(_ bytes: Int) { change { l, _ in l.confirmed(bytes) } }
+    public func confirmed(_ bytes: Int) { change { $0.confirmed(bytes, now: $1) } }
     public func failed(_ generation: Int) { change { $0.pictureFailed(generation, now: $1) } }
 
     /// `first` goes out right before the picture.

@@ -20,7 +20,8 @@ private final class Link {
     func began() -> Int { l.began() }
     func pictureReady(_ g: Int, bytes: Int, brief: Bool, now: Double) -> Bool { l.pictureReady(g, bytes: bytes, brief: brief, now: now) }
     func pictureFailed(_ g: Int, now: Double) { l.pictureFailed(g, now: now) }
-    func confirmed(_ n: Int) { l.confirmed(n) }
+    func confirmed(_ n: Int, now: Double = 10) { l.confirmed(n, now: now) }
+    var window: Int { l.window }
     func add(_ d: Data, _ g: Int, now: Double) { l.add(d, g, now: now) }
     func resized(now: Double) { l.resized(now: now) }
 }
@@ -128,6 +129,39 @@ private final class Link {
 @Suite struct DownlinkTests {
     private func bytes(_ n: Int) -> Data { Data(repeating: 0x61, count: n) }
 
+    /// Output that never ends over a line of `rate` bytes a second and `trip` seconds there and
+    /// back: how late the phone sees things once that has settled, and how much of the line is used.
+    private func pour(rate: Double, trip: Double) -> (late: Double, used: Double, window: Int) {
+        let l = Link()
+        var line: [(bytes: Int, at: Double, sent: Double)] = [], free = 0.0, late = 0.0, sent = 0, g = 0, brief = false
+        var t = 0.0
+        while t < 30 {
+            line.removeAll { if $0.at <= t { l.confirmed($0.bytes, now: t); if t > 10 { late = max(late, t - $0.sent) }; return true }; return false }
+            func put(_ n: Int) { free = max(free, t) + Double(n) / rate; line.append((n, free + trip, t)); if t > 10 { sent += n } }
+            if g > 0 { l.add(bytes(3000), g, now: t) }
+            while true {
+                switch l.next(now: t) {
+                case .send(let d): put(d.count); continue
+                case .picture(let b): g = l.began(); brief = b; if l.pictureReady(g, bytes: 3000, brief: brief, now: t) { put(3000) }; continue
+                case .wait: break
+                }
+                break
+            }
+            t += 0.004
+        }
+        return (late, Double(sent) / 20 / rate, l.window)
+    }
+
+    /// A slow line is not filled with what would be late, a fast one is not held back.
+    @Test func latency() {
+        for (rate, trip) in [(20_000.0, 0.15), (60_000, 0.12), (60_000, 0.03), (150_000, 0.3)] {
+            let r = pour(rate: rate, trip: trip)
+            #expect(r.late < trip + 0.8 && r.used > 0.4, "\(rate) \(trip): \(r)")
+        }
+        let fast = pour(rate: 5_000_000, trip: 0.03)
+        #expect(fast.late < 0.1 && fast.window == 128 << 10, "\(fast)")
+    }
+
     /// A link whose first picture (1000 bytes) is on the phone.
     private func open(at t: Double = 10) -> (Link, Int) {
         let l = Link()
@@ -165,16 +199,16 @@ private final class Link {
 
     @Test func aPhoneThatDoesNotKeepUp() {
         let (l, g) = open()
-        l.add(bytes(100_000), g, now: 11)
-        guard case .send = l.next(now: 11) else { Issue.record("not sent"); return }
-        l.add(bytes(100_000), g, now: 11.5)
-        guard case .send = l.next(now: 11.5) else { Issue.record("not sent"); return }
-        // 200 kB unconfirmed: the rest waits, and then is left out.
-        l.add(bytes(100_000), g, now: 12)
+        l.add(bytes(60_000), g, now: 11)
+        #expect(l.next(now: 11) == .send(bytes(60_000)))
+        l.add(bytes(60_000), g, now: 11.5)
+        #expect(l.next(now: 11.5) == .send(bytes(6536)))
+        // 64 kB unconfirmed: the rest waits, and then is left out.
+        l.add(bytes(60_000), g, now: 12)
         #expect(l.next(now: 12) == .wait(nil))
-        l.add(bytes(100_000), g, now: 12.1)
+        l.add(bytes(60_000), g, now: 12.1)
         #expect(l.next(now: 13) == .wait(nil))
-        l.confirmed(200_000)
+        l.confirmed(66536)
         #expect(l.next(now: 13) == .picture(brief: false))
     }
 

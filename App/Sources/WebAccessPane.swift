@@ -48,7 +48,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         qr.layer?.cornerRadius = 8
         qr.setAccessibilityLabel(L("地址的二维码"))
         steps.stringValue = [L("1. 手机装上 Tailscale，登录和这台 Mac 相同的账号"), L("2. 用相机扫左边的码，在浏览器里打开"),
-                             L("3. 点分享按钮，选“添加到主屏幕”，再从主屏幕的图标打开"), L("4. 点下面的“配对新设备”，把数字输入到手机上")].joined(separator: "\n")
+                             L("3. 点分享，选“添加到主屏幕”，以后从图标打开"), L("4. 点下面的“配对新设备”，把数字输入到手机上")].joined(separator: "\n")
         steps.font = .systemFont(ofSize: 12)
         steps.isSelectable = false
         let p = NSMutableParagraphStyle()
