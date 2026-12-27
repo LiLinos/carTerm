@@ -165,38 +165,58 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
         return (export[r.lowerBound..<i] + export[from...], true)
     }
 
-    /// libghostty's export, made to follow the theme again: it begins by fixing the default
-    /// colours (OSC 10, 11), and says the colours of the table (`palette`: colour to index)
-    /// directly.
+    /// libghostty's export, made to follow the theme again and to wrap as it did. It
+    /// - fixes the default colours (OSC 10, 11) at the beginning, and now and then once more
+    ///   inside a long history: left out;
+    /// - says the colours of the table (`palette`: colour to index) directly;
+    /// - steps over cells nothing was written in (`CSI n C`). A line that goes on in the next
+    ///   row with such cells would lose its last character: the step stops at the edge, and
+    ///   what follows is written over it. Spaces go on in the next row.
     static func following(_ export: Data, palette: [UInt32: Int]) -> Data {
         let b = [UInt8](export)
-        var i = 0
-        while i + 4 < b.count, b[i] == 0x1B, b[i + 1] == 0x5D, b[i + 2] == 0x31, (0x30...0x39).contains(b[i + 3]) {
-            guard let end = b[i...].firstIndex(of: 0x07) ?? b[(i + 1)...].firstIndex(of: 0x1B) else { break }
-            i = b[end] == 0x07 ? end + 1 : end + 2
-        }
-        var out = Data(capacity: b.count)
-        var from = min(i, b.count)
-        i = from
-        while i < b.count {
-            // ESC [ 3 8 ; 2 ; r ; g ; b m      (4 8: background, 5 8: underline)
-            guard b[i] == 0x1B, i + 7 < b.count, b[i + 1] == 0x5B, [0x33, 0x34, 0x35].contains(b[i + 2]), b[i + 3] == 0x38,
-                  b[i + 4] == 0x3B, b[i + 5] == 0x32, b[i + 6] == 0x3B else { i += 1; continue }
-            var j = i + 7, n = 0, colour: UInt32 = 0, value: UInt32 = 0
-            while j < b.count, n < 3 {
-                if (0x30...0x39).contains(b[j]) { value = value * 10 + UInt32(b[j] - 0x30) }
-                else if b[j] == 0x3B || b[j] == 0x6D { colour = colour << 8 | (value & 0xFF); value = 0; n += 1; if b[j] == 0x6D { break } }
-                else { n = 0; break }
-                j += 1
+        var out = Data(capacity: b.count + b.count / 8)
+        // What the text has now, as it was said: a reset, then all there is.
+        var style = Data()
+        var from = 0, i = 0
+        while let esc = b[i...].firstIndex(of: 0x1B), esc + 1 < b.count {
+            i = esc + 2
+            if b[esc + 1] == 0x5D {
+                guard i + 2 < b.count, b[i] == 0x31, (0x30...0x39).contains(b[i + 1]),
+                      let end = b[i...].firstIndex(where: { $0 == 0x07 || $0 == 0x1B }) else { continue }
+                out.append(contentsOf: b[from..<esc])
+                i = min(b[end] == 0x07 ? end + 1 : end + 2, b.count)
+                from = i
+            } else if b[esc + 1] == 0x5B {
+                guard let end = b[i...].firstIndex(where: { !(0x30...0x3F).contains($0) }) else { break }
+                let said = b[i..<end]
+                if b[end] == 0x6D {
+                    var new = Data("\u{1B}[".utf8)
+                    if let known = tableColour(said, palette) { new.append(contentsOf: known.utf8) } else { new.append(contentsOf: said) }
+                    new.append(0x6D)
+                    if said.elementsEqual([0x30]) || said.isEmpty { style = Data() } else { style.append(new) }
+                    out.append(contentsOf: b[from..<esc])
+                    out.append(new)
+                } else if b[end] == 0x43 {
+                    out.append(contentsOf: b[from..<esc])
+                    // Nothing was written there: no background, no underline.
+                    if !style.isEmpty { out.append(contentsOf: "\u{1B}[0m".utf8) }
+                    out.append(contentsOf: repeatElement(0x20, count: min(Int(String(decoding: said, as: UTF8.self)) ?? 1, 2000)))
+                    out.append(style)
+                } else { i = end + 1; continue }
+                i = end + 1
+                from = i
             }
-            guard n == 3, j < b.count, b[j] == 0x6D, let index = palette[colour] else { i += 2; continue }
-            out.append(contentsOf: b[from..<i])
-            out.append(contentsOf: "\u{1B}[\(UnicodeScalar(b[i + 2]))8;5;\(index)m".utf8)
-            i = j + 1
-            from = i
         }
         out.append(contentsOf: b[from...])
         return out
+    }
+
+    /// `38;2;r;g;b` of a colour of the table: `38;5;n`      (48: background, 58: underline)
+    private static func tableColour(_ said: ArraySlice<UInt8>, _ palette: [UInt32: Int]) -> String? {
+        guard said.count >= 10, said.dropFirst().starts(with: "8;2;".utf8), let kind = said.first, (0x33...0x35).contains(kind) else { return nil }
+        let rgb = said.dropFirst(5).split(separator: 0x3B, omittingEmptySubsequences: false).map { UInt32(String(decoding: $0, as: UTF8.self)) ?? 256 }
+        guard rgb.count == 3, rgb.allSatisfy({ $0 < 256 }), let index = palette[rgb[0] << 16 | rgb[1] << 8 | rgb[2]] else { return nil }
+        return "\(UnicodeScalar(kind))8;5;\(index)"
     }
 
     // MARK: What the terminal answers

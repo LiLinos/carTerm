@@ -14,6 +14,12 @@ struct TerminalScreenTests {
         // Text that only looks like it, and one cut off at the end.
         #expect(s(TerminalScreen.following(d("a^[38;2;34;197mb^[38;2;34;1"), palette: [0x22C55E: 2])) == "a^[38;2;34;197mb^[38;2;34;1")
         #expect(TerminalScreen.following(Data(), palette: [:]).isEmpty)
+        // Cells nothing was written in: spaces, which go on in the next row, and look like nothing.
+        #expect(s(TerminalScreen.following(d("43/tcp^[1C   whois^[C."), palette: [:])) == "43/tcp    whois .")
+        #expect(s(TerminalScreen.following(d("^[0m^[4m^[48;2;34;197;94mon^[3Con^[0m^[2Coff"), palette: [0x22C55E: 2]))
+            == "^[0m^[4m^[48;5;2mon^[0m   ^[4m^[48;5;2mon^[0m  off")
+        // Once more in the middle of a long history.
+        #expect(s(TerminalScreen.following(d("^]10;rgb:e5/e4/e2^\\^]11;rgb:0a/0a/09^\\one\r\n#^]10;rgb:e5/e4/e2^\\^]11;rgb:0a/0a/09^\\  two^]10;x"), palette: [:])) == "one\r\n#  two^]10;x")
         #expect(s(TerminalScreen.following(d("^]8;;https://x.dev^\\link^]8;;^\\"), palette: [:])) == "^]8;;https://x.dev^\\link^]8;;^\\")
     }
 
