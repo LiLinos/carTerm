@@ -3,6 +3,7 @@ import { Screen } from './screen.js';
 
 const words = {
   zh: {
+    colon: '：',
     tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', readOnly: '只读', ms: n => `${n} ms`,
     reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
     pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
@@ -12,6 +13,7 @@ const words = {
     home: '想要没有地址栏的整屏画面：先点分享按钮，选“添加到主屏幕”，再从主屏幕的图标打开并配对。图标和浏览器要各配对一次。',
   },
   en: {
+    colon: ': ',
     tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', readOnly: 'view only', ms: n => `${n} ms`,
     reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
     pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
@@ -260,7 +262,7 @@ function row(t, last) {
   const b = el('button', 'tab' + (last ? ' last' : '') + (t.id === state.tab ? ' current' : ''));
   const mark = el('span', 'sign'); mark.append(sign(t));
   const what = el('div', 'what'), sub = el('div', 'sub'), side = el('div', 'side');
-  if (t.state === 'blocked') sub.append(warning(t.words + (t.detail ? '：' : '')), t.detail ?? '');
+  if (t.state === 'blocked') sub.append(warning(t.words + (t.detail ? W.colon : '')), t.detail ?? '');
   else sub.textContent = t.broken ? `${t.place} · ${t.broken}` : t.words && t.state !== 'working' ? `${t.place} · ${t.words}` : t.place;
   what.append(el('div', 'name', t.title), sub);
   if (t.progress >= 0) side.append(t.progress + '%', ring(t.progress));

@@ -50,6 +50,10 @@ extension DebugDesignTests {
                 for _ in 0..<60 where center.active?.tmuxWindow == nil { await pause(0.1) }
                 await pause(0.6)
                 answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle) \($0.element.tmuxWindow == nil ? "shell" : "window")" }.joined(separator: ", ")
+            case "theme":
+                var p = AppContext.shared.settings.preferences
+                p.themeID = f[1]
+                AppContext.shared.updatePreferences(p)
             case "tabs": answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle)" }.joined(separator: ", ")
             case "live": answer = s?.liveSurface?.visibleTextForTests ?? ""
             case "code": answer = WebAccess.shared.devices.showCode().digits

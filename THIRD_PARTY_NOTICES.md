@@ -211,6 +211,35 @@ POSSIBILITY OF SUCH DAMAGE.
 The same release libghostty embeds, registered for carTerm's process only so the terminal's
 font list can name it ahead of the Chinese font. Not modified.
 
+## The page for phones
+
+In `Contents/Resources/web/lib`, sent to the phone's browser (docs/technical-design.md §21).
+
+| Component | License | Source |
+|---|---|---|
+| `@xterm/headless` 6.0.0 (`xterm-headless.js`) and `@xterm/addon-unicode11` 0.9.0 (`addon-unicode11.js`), not modified — Copyright (c) 2014-2024 The xterm.js authors; Copyright (c) 2012-2013, Christopher Jeffrey; Copyright (c) 2011 Fabrice Bellard; Copyright (c) Microsoft Corporation | MIT (below) | https://github.com/xtermjs/xterm.js |
+| Symbols Nerd Font Mono 3.5.1 (`symbols.woff2`, `symbols-md.woff2`: its glyphs in two WOFF2 files) — Copyright (c) 2014 Ryan L McIntyre | MIT (below) | https://github.com/ryanoasis/nerd-fonts |
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
 ## Components bundled in libghostty
 
 | Component | License | Source |
