@@ -617,16 +617,16 @@
     },
     "%lld:%@ 后失效" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld:%2$@ 后失效"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Expires in %lld:%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld:%2$@ 后失效"
           }
         }
       }
@@ -649,48 +649,48 @@
     },
     "1. 手机装上 Tailscale，登录和这台 Mac 相同的账号" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1. 手机装上 Tailscale，登录和这台 Mac 相同的账号"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "1. Install Tailscale on the phone, with the same account as on this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. 手机装上 Tailscale，登录和这台 Mac 相同的账号"
           }
         }
       }
     },
     "2. 用相机扫左边的码，在浏览器里打开" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2. 用相机扫左边的码，在浏览器里打开"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "2. Scan the code with the camera and open it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. 用相机扫左边的码，在浏览器里打开"
           }
         }
       }
     },
     "3. 点分享，选“添加到主屏幕”，以后从图标打开" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "3. 点分享，选“添加到主屏幕”，以后从图标打开"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "3. Tap Share, “Add to Home Screen”; open that icon from now on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. 点分享，选“添加到主屏幕”，以后从图标打开"
           }
         }
       }
@@ -713,32 +713,32 @@
     },
     "4. 点下面的“配对新设备”，把数字输入到手机上" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "4. 点下面的“配对新设备”，把数字输入到手机上"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "4. Click “Pair New Device” below and enter the digits there"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4. 点下面的“配对新设备”，把数字输入到手机上"
           }
         }
       }
     },
     "443、8443、10443 都已经被别的服务占用" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "443、8443、10443 都已经被别的服务占用"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ports 443, 8443 and 10443 are all in use by other services"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "443、8443、10443 都已经被别的服务占用"
           }
         }
       }
@@ -937,48 +937,48 @@
     },
     "Tailscale 没有说明原因" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tailscale 没有说明原因"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale gave no reason"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 没有说明原因"
           }
         }
       }
     },
     "Tailscale 没有连接，请在菜单栏里打开它" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tailscale 没有连接，请在菜单栏里打开它"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale is not connected; turn it on in the menu bar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 没有连接，请在菜单栏里打开它"
           }
         }
       }
     },
     "Tailscale 没能转发：%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tailscale 没能转发：%@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale could not forward: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 没能转发：%@"
           }
         }
       }
@@ -3469,18 +3469,18 @@
         }
       }
     },
-    "允许用手机和平板的浏览器查看 carTerm" : {
+    "允许用手机和平板的浏览器查看和操作 carTerm" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允许用手机和平板的浏览器查看 carTerm"
+            "value" : "允许用手机和平板的浏览器查看和操作 carTerm"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Let phones and tablets view carTerm in a browser"
+            "value" : "Let phones and tablets view and use carTerm in a browser"
           }
         }
       }
@@ -4155,16 +4155,16 @@
     },
     "刚刚用过" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刚刚用过"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "used just now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刚刚用过"
           }
         }
       }
@@ -4603,48 +4603,48 @@
     },
     "去下载" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "去下载"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Download"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去下载"
           }
         }
       }
     },
     "去允许" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "去允许"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Allow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去允许"
           }
         }
       }
     },
     "去打开" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "去打开"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn On"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去打开"
           }
         }
       }
@@ -6129,32 +6129,32 @@
     },
     "地址的二维码" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "地址的二维码"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "QR code of the address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址的二维码"
           }
         }
       }
     },
     "地址：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "地址："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Address:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址："
           }
         }
       }
@@ -7757,16 +7757,16 @@
     },
     "恢复" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restore"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复"
           }
         }
       }
@@ -7867,34 +7867,34 @@
         }
       }
     },
-    "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看，目前只能看，不能输入。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。" : {
+    "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看，目前只能看，不能输入。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"
+            "value" : "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The phone reaches this Mac through your own Tailscale network, never the open internet. Only devices paired here can look; typing is not possible yet. This Mac’s Tailscale name appears in the public record of certificates."
+            "value" : "The phone reaches this Mac through your own Tailscale network; nothing is open to the internet. Only devices paired here can view and type; hosts tagged red can only be viewed. This Mac’s name in Tailscale appears in public certificate logs."
           }
         }
       }
     },
     "手机网页：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手机网页："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Web page:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机网页："
           }
         }
       }
@@ -7949,16 +7949,16 @@
     },
     "打开后显示在这里" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开后显示在这里"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shown here once it is on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后显示在这里"
           }
         }
       }
@@ -10237,16 +10237,16 @@
     },
     "最近使用：%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近使用：%@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "last used %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近使用：%@"
           }
         }
       }
@@ -11349,16 +11349,16 @@
     },
     "正在 %@ 上看，按 %lld 列排版。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在 %1$@ 上看，按 %2$lld 列排版。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Being viewed on %@, laid out in %lld columns."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在 %1$@ 上看，按 %2$lld 列排版。"
           }
         }
       }
@@ -11397,16 +11397,16 @@
     },
     "正在准备…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在准备…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Getting ready…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备…"
           }
         }
       }
@@ -11509,16 +11509,16 @@
     },
     "正在看" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在看"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "viewing now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在看"
           }
         }
       }
@@ -11797,16 +11797,16 @@
     },
     "没有找到 Tailscale：Mac 和手机都要装上它" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有找到 Tailscale：Mac 和手机都要装上它"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale was not found; install it on both"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有找到 Tailscale：Mac 和手机都要装上它"
           }
         }
       }
@@ -12037,16 +12037,16 @@
     },
     "没能启动：%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没能启动：%@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Could not start: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能启动：%@"
           }
         }
       }
@@ -13953,16 +13953,16 @@
     },
     "网页访问" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网页访问"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Web Access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页访问"
           }
         }
       }
@@ -14097,32 +14097,32 @@
     },
     "要先在 Tailscale 的 DNS 页面打开 HTTPS Certificates" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要先在 Tailscale 的 DNS 页面打开 HTTPS Certificates"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn on HTTPS Certificates on Tailscale’s DNS page first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要先在 Tailscale 的 DNS 页面打开 HTTPS Certificates"
           }
         }
       }
     },
     "要先在 Tailscale 网页上允许一次 Serve" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要先在 Tailscale 网页上允许一次 Serve"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Allow Serve once on Tailscale’s web page first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要先在 Tailscale 网页上允许一次 Serve"
           }
         }
       }
@@ -14429,16 +14429,16 @@
     },
     "设备：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设备："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Devices:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备："
           }
         }
       }
@@ -15117,16 +15117,16 @@
     },
     "还没有配对过的设备" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还没有配对过的设备"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No devices paired yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有配对过的设备"
           }
         }
       }
@@ -16109,16 +16109,16 @@
     },
     "配对新设备" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配对新设备"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pair New Device"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对新设备"
           }
         }
       }
