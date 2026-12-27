@@ -1223,6 +1223,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     /// Presses a key for a program (§14.7), encoded as the terminal's program asked for.
     func press(_ key: TerminalKey) {
         guard let surface else { return }
+        if let c = key.meta { _ = bindingAction("esc:\(c)"); return }
         if key.code == 0x24 { noteCommandLine() }
         hostIO.keyPressed(isBinding: false)
         for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
@@ -1232,6 +1233,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             var m = GHOSTTY_MODS_NONE.rawValue
             if key.control { m |= GHOSTTY_MODS_CTRL.rawValue }
             if key.shift { m |= GHOSTTY_MODS_SHIFT.rawValue }
+            if key.option { m |= GHOSTTY_MODS_ALT.rawValue }
             k.mods = ghostty_input_mods_e(m)
             k.consumed_mods = GHOSTTY_MODS_NONE
             k.composing = false

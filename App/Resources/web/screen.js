@@ -75,6 +75,7 @@ export class Screen {
     const s = document.documentElement.style;
     s.setProperty('--bg', c.background);
     s.setProperty('--marked', c.selection);
+    s.setProperty('--cursor', c.cursor);
     this.sheet.style.color = c.text;
     this.version++;
     this.later();
@@ -139,7 +140,7 @@ export class Screen {
 
   later() {
     if (this.frame) return;
-    this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
+    this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); this.onDraw?.(); });
   }
 
   atEnd() { return this.scroll.scrollHeight - this.scroll.scrollTop - this.scroll.clientHeight < this.ch; }
@@ -178,6 +179,16 @@ export class Screen {
     const p = g[a].pieces?.findLastIndex(p => p.spans.length && p.spans[0][0] <= o) ?? 0;
     return g[a].top + Math.max(0, p);
   }
+
+  // Where the program's cursor is, shown or not.
+  spot() {
+    const b = this.term?.buffer.active;
+    if (!b || !this.groups.length) return null;
+    const row = this.trimmed + b.baseY + b.cursorY, x = Math.min(b.cursorX, this.columns - 1), d = this.placeOf(row, x), g = this.groups[this.groupAt(d)], p = g.pieces?.[d - g.top];
+    const o = (row - g.at) * this.columns + x, cells = p ? p.spans.reduce((n, [from, to]) => n + Math.max(0, Math.min(o, to) - from), p.indent) : x;
+    return { x: Screen.margin + cells * this.cw, y: this.head + (d - this.base) * this.ch + 2 };
+  }
+  page(way) { this.scroll.scrollBy(0, way * (this.scroll.clientHeight - 2 * this.ch)); }
 
   // Only lines on the terminal's screen change: those above keep their place.
   arrange(b, n) {
@@ -482,7 +493,7 @@ export class Screen {
     if (r.a & 128) { fg = c.background; bg = c.cursor; }
     if (fg !== c.text) e.style.color = fg;
     if (bg) e.style.backgroundColor = bg;
-    const names = (r.a & 1 ? ' b' : '') + (r.a & 4 ? ' t' : '') + (r.a & 8 ? ' u' : '') + (r.a & 64 ? ' s' : '');
+    const names = (r.a & 1 ? ' b' : '') + (r.a & 4 ? ' t' : '') + (r.a & 8 ? ' u' : '') + (r.a & 64 ? ' s' : '') + (r.a & 128 ? ' cursor' : '');
     if (names) e.className = names.trim();
     if (r.kind === 1) e.style.letterSpacing = 2 * this.cw - this.fontSize + 'px';
     if (r.kind > 1) { e.style.width = (r.kind === 2 ? 2 : 1) * this.cw + 'px'; e.style.height = this.ch + 'px'; }

@@ -2,6 +2,7 @@
 import { Screen } from './screen.js';
 import { Typing } from './typing.js';
 import { Viewer } from './pictures.js';
+import { Keyboard } from './keyboard.js';
 
 const words = {
   zh: {
@@ -11,7 +12,7 @@ const words = {
     pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
     loadingPicture: '正在取图片…', noPicture: '取不到这张图片',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号',
-    hosts: '主机', list: '标签页列表', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
+    hosts: '主机', list: '标签页列表', terminal: '终端', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
     closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', leads: '打开这个网址？', really: (said, to) => `文字写的是：${said}\n实际通向：${to}`, openIt: '打开', cancel: '取消', done: '完成', closeIt: '关闭',
     write: '输入，写好再发送', send: '发送并回车', only: '只打进去，不回车', paste: '粘贴', keyboard: '键盘', hideKeyboard: '收起键盘',
     keys: { escape: '退出', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: '方向键', enter: '回车', detach: '断开 tmux 会话' },
@@ -26,7 +27,7 @@ const words = {
     pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size',
-    hosts: 'Hosts', list: 'List of tabs', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
+    hosts: 'Hosts', list: 'List of tabs', terminal: 'Terminal', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
     closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', leads: 'Open this address?', really: (said, to) => `The text says: ${said}\nIt leads to: ${to}`, openIt: 'Open', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
     write: 'Write here, then send', send: 'Send, with Return', only: 'Type it, without Return', paste: 'Paste', keyboard: 'Keyboard', hideKeyboard: 'Hide keyboard',
     keys: { escape: 'Escape', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: 'Arrow keys', enter: 'Return', detach: 'Detach tmux Session' },
@@ -72,8 +73,13 @@ const say = m => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringif
 const typing = new Typing({
   // For the tab on the screen; the view goes to where it is typed.
   say: m => { screen_.follow(); return say({ stream, ...m }); },
-  words: () => W, wide, lost: () => ws?.close(), moved: () => screen_.later(),
+  words: () => W, wide, lost: () => ws?.close(), moved: () => screen_.later(), risen: () => keyboard.gone(),
 });
+const keyboard = new Keyboard({
+  screen: screen_, kept: kept, key: k => typing.say({ t: 'key', key: k }), text: t => typing.direct(t),
+  may: () => { const t = state.tabs.find(t => t.id === state.tab); return !!t && !t.readOnly && !t.over && !$('app').hidden && !document.querySelector('dialog[open]'); },
+});
+screen_.onDraw = () => keyboard.place();
 
 function connect() {
   clearTimeout(retry);
@@ -190,6 +196,7 @@ function choose(id) {
   $('app').classList.add('showing');
   show();
   open();
+  keyboard.take();
 }
 
 function leave(why) {
@@ -395,6 +402,7 @@ $('sheet').addEventListener('click', e => {
 });
 const viewer = new Viewer($('picture'));
 let asked = 0;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { e.preventDefault(); e.stopPropagation(); showMenu(false); } }, true);
 $('more').onclick = e => { e.stopPropagation(); showMenu($('menu').hidden); };
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('menu').contains(e.target) && !$('more').contains(e.target)) showMenu(false); });
 
@@ -439,7 +447,7 @@ async function start() {
   $('pair').querySelector('form').hidden = false;
   W = words[s.lang === 'zh' ? 'zh' : 'en'];
   document.documentElement.lang = s.lang === 'zh' ? 'zh-CN' : 'en';
-  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('side').ariaLabel = W.list; $('again').textContent = W.again;
+  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
   if (!s.paired) return askToPair();

@@ -7,6 +7,9 @@ public struct TerminalKey: Equatable, Sendable {
     let code: UInt32
     var control = false
     var shift = false
+    var option = false
+    /// ⌥ with a letter or a sign, as the meta key: ESC and then this, whatever ⌥ does on this Mac.
+    var meta: Character?
     /// What the key types by itself (a letter, a space); nil for the others.
     var character: Character?
 
@@ -23,28 +26,43 @@ public struct TerminalKey: Equatable, Sendable {
         "v": kVK_ANSI_V, "w": kVK_ANSI_W, "x": kVK_ANSI_X, "y": kVK_ANSI_Y, "z": kVK_ANSI_Z,
     ]
 
-    /// nil for anything else: a letter alone is text, and ⌘ and ⌥ are the Mac's.
-    public init?(_ name: String) {
+    /// Only on a keyboard (§21.12).
+    private static let others: [String: Int] = [
+        "insert": kVK_Help, "f1": kVK_F1, "f2": kVK_F2, "f3": kVK_F3, "f4": kVK_F4, "f5": kVK_F5, "f6": kVK_F6, "f7": kVK_F7, "f8": kVK_F8, "f9": kVK_F9, "f10": kVK_F10,
+    ]
+    private static let signs: [Character: Int] = ["[": kVK_ANSI_LeftBracket, "]": kVK_ANSI_RightBracket, "\\": kVK_ANSI_Backslash, "/": kVK_ANSI_Slash]
+
+    /// nil for anything else: a letter alone is text, and ⌘ and ⌥ are the Mac's. `typed`: by the
+    /// user on another device's keyboard (§21.12), which has more keys, each with ⌃, ⇧ and ⌥.
+    public init?(_ name: String, typed: Bool = false) {
+        if typed, name.hasPrefix("alt+"), name.count == 5, let c = name.last, c.isASCII, c > " " {
+            (code, meta) = (0, c)
+            return
+        }
         let parts = name.lowercased().split(separator: "+").map(String.init)
         guard let last = parts.last else { return nil }
-        var (control, shift) = (false, false)
+        var (control, shift, option) = (false, false, false)
         for m in parts.dropLast() {
             switch m {
             case "ctrl", "control": control = true
             case "shift": shift = true
+            case "alt" where typed: option = true
             default: return nil
             }
         }
         if let (code, character) = Self.named[last] {
             // Plain, or the two ⇧ ones programs use; the arrows with either.
-            guard ["up", "down", "left", "right"].contains(last) || !control && (!shift || ["tab", "enter", "return"].contains(last)) else { return nil }
+            guard typed || ["up", "down", "left", "right"].contains(last) || !control && (!shift || ["tab", "enter", "return"].contains(last)) else { return nil }
             self.code = UInt32(code)
             self.character = character
-        } else if last.count == 1, let letter = last.first, let code = Self.letters[letter], control, !shift {
+        } else if typed, let code = Self.others[last] {
+            self.code = UInt32(code)
+        } else if last.count == 1, let letter = last.first, let code = Self.letters[letter] ?? (typed ? Self.signs[letter] : nil), control, !shift, !option {
             self.code = UInt32(code)
             self.character = letter
         } else { return nil }
         self.control = control
         self.shift = shift
+        self.option = option
     }
 }

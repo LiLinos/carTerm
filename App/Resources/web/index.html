@@ -19,6 +19,7 @@
 <link rel="modulepreload" href="/fold.js">
 <link rel="modulepreload" href="/typing.js">
 <link rel="modulepreload" href="/pictures.js">
+<link rel="modulepreload" href="/keyboard.js">
 <link rel="modulepreload" href="/lib/xterm-headless.js">
 <link rel="modulepreload" href="/lib/addon-unicode11.js">
 <script type="module" src="/app.js"></script>
@@ -37,13 +38,13 @@
       <h2 id="title"></h2><p id="place"></p>
       <button id="more" aria-label="Menu"><svg viewBox="0 0 22 6" class="dots"><circle cx="3" cy="3" r="2"/><circle cx="11" cy="3" r="2"/><circle cx="19" cy="3" r="2"/></svg></button>
     </header>
-    <div id="stage"><div id="scroll"><div id="sheet"></div></div><p id="none"></p></div>
+    <div id="stage"><div id="scroll"><div id="sheet"></div><textarea id="direct" rows="1" tabindex="-1" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea></div><p id="none"></p></div>
     <div id="under">
       <div id="strip" hidden></div>
       <div id="typing">
         <div id="keys"></div>
         <div id="compose" hidden>
-          <div class="box"><textarea id="text" rows="1" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="send"></textarea><button id="only"></button></div>
+          <div class="box"><textarea id="text" rows="1" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="enter"></textarea><button id="only"></button></div>
           <button id="send"></button>
           <input id="aside" tabindex="-1" aria-hidden="true" autocapitalize="off" autocorrect="off">
         </div>

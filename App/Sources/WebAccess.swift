@@ -268,7 +268,7 @@ enum WebPage {
                  "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
                  "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
                  "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
+        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "keyboard.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
         for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
         return f
     }()
@@ -346,7 +346,7 @@ final class WebViewer {
         case .ping(let n): peer.send(.pong(n))
         case .text(let s, let n, let text, let enter): type(s, n, text, enter)
         case .key(let s, let name):
-            guard let k = TerminalKey(name), let t = terminal(s) else { return }
+            guard let k = TerminalKey(name, typed: true), let t = terminal(s) else { return }
             inOrder { t.press(k) }
         case .new(let host):
             let ctx = AppContext.shared, target = host.flatMap { ctx.hostAliases().contains($0) ? ctx.target(for: $0) : nil }

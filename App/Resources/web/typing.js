@@ -30,9 +30,9 @@ const arrows = ['left', 'down', 'up', 'right'];
 
 export class Typing {
   // say(message): to the Mac, false when there is no line. words(): the page's texts.
-  // lost(): the line is dead. moved(): the view has another height.
-  constructor({ say, words, wide, lost, moved }) {
-    Object.assign(this, { say, words, wide, lost, moved });
+  // lost(): the line is dead. moved(): the view has another height. risen(): a keyboard is on the screen.
+  constructor({ say, words, wide, lost, moved, risen }) {
+    Object.assign(this, { say, words, wide, lost, moved, risen });
     const $ = id => document.getElementById(id);
     this.app = $('app'); this.row = $('keys'); this.strip = $('strip'); this.compose = $('compose'); this.box = $('text'); this.under = $('under');
     this.tab = null; this.drafts = new Map(); this.waiting = new Map(); this.number = 0;
@@ -188,7 +188,7 @@ export class Typing {
   grow() {
     const b = this.box;
     b.style.height = 'auto';
-    b.style.height = b.scrollHeight ? Math.min(b.scrollHeight, 21 * 5 + 16) + 'px' : '';
+    b.style.height = b.scrollHeight ? Math.min(b.scrollHeight, Math.max(21 * 5 + 16, this.app.clientHeight * .4)) + 'px' : '';
     this.compose.classList.toggle('full', !!b.value);
   }
 
@@ -204,14 +204,22 @@ export class Typing {
 
   put(enter) {
     this.settle();
-    const text = this.box.value, n = ++this.number;
-    if (!text || !this.say({ t: 'text', n, text, enter })) return;
-    this.waiting.set(n, { text, tab: this.tab });
+    const text = this.box.value;
+    if (!text || !this.post(text, enter, true)) return;
     this.box.value = '';
     this.grow();
     this.moved();
-    setTimeout(() => { if (this.waiting.has(n)) this.lost(); }, 5000);
   }
+  // keeps: it is not lost when the line is.
+  post(text, enter, keeps) {
+    const n = ++this.number;
+    if (!this.say({ t: 'text', n, text, enter })) return false;
+    this.waiting.set(n, keeps ? { text, tab: this.tab } : null);
+    setTimeout(() => { if (this.waiting.has(n)) this.lost(); }, 5000);
+    return true;
+  }
+  // Typed straight into the terminal (§21.12), also after the ⌃ on the screen.
+  direct(text) { if (this.ctrl && /^[a-z]$/i.test(text)) { this.control(text); this.light('ctrl', false); } else this.post(text, false, false); }
   // An input method in the middle of a word keeps its letters when the box is emptied under it,
   // and what is typed next no longer shows. It starts afresh in another field; back in this
   // one at once, iOS does not notice.
@@ -237,7 +245,7 @@ export class Typing {
   }
   // The line is gone: what nobody has confirmed is in the box again.
   cut() {
-    const all = [...this.waiting.values()];
+    const all = [...this.waiting.values()].filter(Boolean);
     this.waiting.clear();
     all.reverse().forEach(w => this.back(w));
   }
@@ -263,7 +271,8 @@ export class Typing {
     b.addEventListener('keydown', e => {
       // 229: the input method is still at it, and takes this Return for itself.
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send('enter'); }
+      // On the screen's keyboard Return begins a new line, and the button sends; a real one sends.
+      if (e.key === 'Enter' && !e.shiftKey && (!b.value || this.app.classList.contains('hard'))) { e.preventDefault(); this.send('enter'); }
       // Nothing here to take away: from the terminal, then.
       else if (e.key === 'Backspace' && !b.value) { e.preventDefault(); this.say({ t: 'key', key: 'backspace' }); }
     });
@@ -283,6 +292,7 @@ export class Typing {
       s.height = up ? v.height + 'px' : '';
       s.top = up ? v.offsetTop + 'px' : '';
       if (up && v.offsetTop) scrollTo(0, 0);
+      if (up) this.risen();
     };
     v.addEventListener('resize', fit);
     v.addEventListener('scroll', fit);

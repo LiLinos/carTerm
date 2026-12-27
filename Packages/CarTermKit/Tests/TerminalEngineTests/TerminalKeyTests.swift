@@ -13,4 +13,14 @@ import Testing
             #expect(TerminalKey(bad) == nil, "\(bad)")
         }
     }
+
+    /// On the keyboard of another device (§21.12).
+    @Test func typedKeys() {
+        func key(_ s: String) -> TerminalKey? { TerminalKey(s, typed: true) }
+        #expect(key("alt+B").map { $0.meta == "B" } == true && key("alt+.")?.meta == "." && key("alt+b") != key("alt+B"))
+        #expect(key("ctrl+[").map { $0.control && $0.code == 0x21 } == true && key("ctrl+\\")?.code == 0x2A && key("ctrl+space")?.control == true)
+        #expect(key("f5")?.code == 0x60 && key("insert")?.code == 0x72 && key("shift+home")?.shift == true)
+        #expect(key("ctrl+alt+shift+left").map { $0.control && $0.option && $0.shift && $0.code == 0x7B } == true && key("alt+backspace")?.option == true)
+        for bad in ["", "c", "cmd+c", "alt+", "alt+é", "ctrl+", "ctrl+1", "shift+c", "ctrl+shift+c", "f11", "+", "alt+ab"] { #expect(key(bad) == nil, "\(bad)") }
+    }
 }
