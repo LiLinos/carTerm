@@ -51,7 +51,7 @@ import Testing
             lock.withLock {
                 switch e {
                 case .output(let d, let full): got.append(String(decoding: d, as: UTF8.self) + (full ? "*" : ""))
-                case .resized: got.append("resized")
+                case .outdated: got.append("outdated")
                 }
             }
         }
@@ -75,10 +75,43 @@ import Testing
         bridge.resized(cols: 100, rows: 30, pxWidth: 801, pxHeight: 600)        // the same grid
         bridge.setMirror(1, nil)
         out("after")
-        #expect(seen.all == ["A", "more 中", "中", "resized"])
+        #expect(seen.all == ["A", "more 中", "中", "outdated"])
         // Two of the three bytes of 中.
         [UInt8(0x20), 0xE4, 0xB8].withUnsafeBytes { bridge.output($0) { _, _ in } }
         #expect(bridge.endsMidway)
+    }
+
+    /// Powerlevel10k saves the cursor, draws a first prompt, and a second later goes back to draw
+    /// the real one: a picture taken in between does not know where to.
+    @Test func backToASavedCursor() {
+        let bridge = HostIOBridge(), seen = Seen(), highlighter = OutputHighlighter()
+        let dummy = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+        defer { dummy.deallocate() }
+        bridge.attach(surface: dummy)
+        bridge.transform = { highlighter.process($0, colours: false) }
+        bridge.savedCursors = { highlighter.savedCursors }
+        func out(_ x: String) { Array(d(x)).withUnsafeBytes { bridge.output($0) { _, _ in } } }
+        func outdated() -> Int { seen.all.count { $0 == "outdated" } }
+        bridge.setMirror(1) { seen.add($0) }
+        out("^8never saved")
+        out("^7first^8")
+        #expect(outdated() == 0)
+        out("^7")
+        bridge.setMirror(1) { seen.add($0) }
+        out("other text ^[31m")
+        #expect(outdated() == 0)
+        out("^8^[Jprompt")
+        #expect(outdated() == 1)
+        // Saved since: known.
+        bridge.setMirror(1) { seen.add($0) }
+        out("^[sbar^[u^[?5u^[>1u")
+        #expect(outdated() == 1)
+        out("^7a^8b^8")
+        #expect(outdated() == 1)
+        // Saved once, gone back to again and again.
+        bridge.setMirror(1) { seen.add($0) }
+        out("50%^8")
+        #expect(outdated() == 2)
     }
 
     /// The picture taken while something is picked on the screen (§13 快速选取) does not end the pick.

@@ -239,7 +239,7 @@ final class WebViewer {
                 case .output(let d, let full):
                     stream.output(d, generation)
                     if !full, main.isMissing() { stream.mainScreenMissing() }
-                case .resized: stream.resized()
+                case .outdated: stream.resized()
                 }
             }
             guard looking?.mirror == mirror, let p else {

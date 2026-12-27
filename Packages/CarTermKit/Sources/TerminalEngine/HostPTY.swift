@@ -418,6 +418,7 @@ final class HostIOBridge: @unchecked Sendable {
     /// The modes after the last chunk (from the highlighter; reader thread).
     var modesNow: (@Sendable () -> TerminalOutput.State)?
     var isMidway: (@Sendable () -> Bool)?
+    var savedCursors: (@Sendable () -> (saved: Int, back: Int?))?
 
     /// Only between two reads (or before the first).
     func remember(in m: TerminalMemory?) {
@@ -429,14 +430,19 @@ final class HostIOBridge: @unchecked Sendable {
     }
 
     private func remember(_ bytes: UnsafeRawBufferPointer) {
-        let (memory, mirrors) = stateLock.withLock { () -> (TerminalMemory?, [Int: TerminalMirror]) in
+        let (memory, mirrors) = stateLock.withLock { () -> (TerminalMemory?, [Int: (mirror: TerminalMirror, saved: Int)]) in
             outputAt = DispatchTime.now().uptimeNanoseconds
             return (memory, self.mirrors)
         }
         endsInCharacter = Self.endsInCharacter(bytes)
         if !mirrors.isEmpty {
             let copy = Data(bytes), full = modesNow?().full ?? false
-            for m in mirrors.values { m(.output(copy, fullScreen: full)) }
+            let back = savedCursors?().back
+            for m in mirrors.values {
+                m.mirror(.output(copy, fullScreen: full))
+                // To a place that no picture tells of.
+                if let back, back <= m.saved { m.mirror(.outdated) }
+            }
         }
         guard let memory else { return }
         memory.append(bytes)
@@ -446,8 +452,12 @@ final class HostIOBridge: @unchecked Sendable {
     // MARK: For a phone (technical-design.md §21.3)
 
     /// Each gets a copy of all that is written into the terminal.
-    private var mirrors: [Int: TerminalMirror] = [:]
-    func setMirror(_ id: Int, _ m: TerminalMirror?) { stateLock.withLock { mirrors[id] = m } }
+    private var mirrors: [Int: (mirror: TerminalMirror, saved: Int)] = [:]
+    /// While the output is held, or to end it.
+    func setMirror(_ id: Int, _ m: TerminalMirror?) {
+        let saved = m == nil ? 0 : savedCursors?().saved ?? 0
+        stateLock.withLock { mirrors[id] = m.map { ($0, saved) } }
+    }
 
     /// What was written last ends within a character or a sequence: a question put to the
     /// terminal there would be taken for its rest. While the output is held.
@@ -697,14 +707,14 @@ final class HostIOBridge: @unchecked Sendable {
 
     /// On libghostty's IO thread.
     func resized(cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) {
-        let (p, m, mirrors) = stateLock.withLock { () -> (HostPTY?, TerminalMemory?, [Int: TerminalMirror]) in
+        let (p, m, mirrors) = stateLock.withLock { () -> (HostPTY?, TerminalMemory?, [Int: (mirror: TerminalMirror, saved: Int)]) in
             let new = _size.cols != cols || _size.rows != rows
             _size = (cols, rows, pxWidth, pxHeight)
             resize += 1
             redraw = .asked
             return (pty, memory, new ? self.mirrors : [:])
         }
-        for m in mirrors.values { m(.resized) }
+        for m in mirrors.values { m.mirror(.outdated) }
         let n = stateLock.withLock { resize }
         p?.resize(cols: cols, rows: rows, pxWidth: pxWidth, pxHeight: pxHeight)
         m?.set(columns: Int(cols), rows: Int(rows))

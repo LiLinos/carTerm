@@ -315,6 +315,7 @@ public final class TerminalEngine {
         }
         bridge.modesNow = { highlighter.outputState }
         bridge.isMidway = { highlighter.isMidway }
+        bridge.savedCursors = { highlighter.savedCursors }
         bridge.promptBegins = { highlighter.promptBegins() }
         bridge.promptEnd = { highlighter.promptEnd }
         highlighter.shellInFront = { [weak bridge] in bridge?.terminal?.shellInFront ?? false }

@@ -181,6 +181,12 @@ function leave(why) {
 
 addEventListener('popstate', () => { if (state.tab && !wide.matches && !history.state?.tab) leave(); });
 $('back').onclick = () => (history.state?.tab ? history.back() : leave());
+// From the left edge to the right: back. iOS does so itself in Safari, and then ends the touch;
+// not in a page opened from the home screen.
+let edge = null;
+$('view').addEventListener('touchstart', e => { const t = e.touches[0]; edge = e.touches.length === 1 && t.clientX < 24 && !wide.matches ? t : null; }, { passive: true });
+$('view').addEventListener('touchcancel', () => { edge = null; });
+$('view').addEventListener('touchend', e => { const t = e.changedTouches[0], from = edge; edge = null; if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) $('back').click(); });
 screen_.onEarlier = () => { screen_.earlier.textContent = W.fetching; screen_.stick = false; lines = Math.min(50000, lines * 5); open(); };
 
 // Turned, or a keyboard, or another font size: only the grid that fits matters.

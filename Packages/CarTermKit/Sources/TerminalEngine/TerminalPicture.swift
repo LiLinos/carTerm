@@ -16,8 +16,9 @@ public struct TerminalPicture: Sendable {
 public enum TerminalMirrorEvent: Sendable {
     /// Bytes the terminal has just been given; whether a full-screen program shows after them.
     case output(Data, fullScreen: Bool)
-    /// Another grid: the lines are cut anew.
-    case resized
+    /// The picture and what came after it do not tell any more what the terminal shows: another
+    /// grid, or the program went back to where it had saved the cursor before the picture.
+    case outdated
 }
 
 /// Called on the thread that feeds the terminal, or libghostty's: only to note it and go on.

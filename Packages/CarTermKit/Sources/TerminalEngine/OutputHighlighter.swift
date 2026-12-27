@@ -235,6 +235,12 @@ public final class OutputHighlighter: @unchecked Sendable {
     /// The modes in force, for a carTerm that has to go on after a crash (§20.5). Reader thread.
     private(set) var outputState = TerminalOutput.State()
 
+    /// How often the program has saved the cursor, and the oldest of these places the last chunk
+    /// went back to (nil: none). Reader thread.
+    private(set) var savedCursors: (saved: Int, back: Int?) = (0, nil)
+    private func cursorSaved() { savedCursors.saved += 1 }
+    private func cursorBack() { if savedCursors.saved > 0 { savedCursors.back = min(savedCursors.back ?? .max, savedCursors.saved) } }
+
     /// A private mode, or the keyboard protocol, as the program asks for it.
     private func noteMode(_ text: String, _ final: UInt8) {
         switch final {
@@ -426,6 +432,7 @@ public final class OutputHighlighter: @unchecked Sendable {
     public func process(_ input: UnsafeRawBufferPointer, colours: Bool,
                         fullScreen: Bool = HighlightSettings.fullScreen,
                         triggers: (highlights: [UserHighlight], lines: Bool, partial: Bool)? = nil) -> Data? {
+        savedCursors.back = nil
         let fast = isBulk(input.count)
         let bulk = fast || input.count > Self.maxChunk
         let colour = colours && !bulk
@@ -530,6 +537,8 @@ public final class OutputHighlighter: @unchecked Sendable {
                 case 0x20...0x2F: state = .escIntermediate
                 // The terminal is as new.
                 case UInt8(ascii: "c"): state = .ground; outputState = .init(); altScreen = false
+                case UInt8(ascii: "7"): state = .ground; cursorSaved()
+                case UInt8(ascii: "8"): state = .ground; cursorBack()
                 default: state = .ground
                 }
             case .escIntermediate:
@@ -643,6 +652,7 @@ public final class OutputHighlighter: @unchecked Sendable {
             historyErased = text == "3"
         }
         if final == UInt8(ascii: "h") || final == UInt8(ascii: "l") || final == UInt8(ascii: "u") { noteMode(text, final) }
+        if text.isEmpty { if final == UInt8(ascii: "s") { cursorSaved() } else if final == UInt8(ascii: "u") { cursorBack() } }
         if (final == UInt8(ascii: "h") || final == UInt8(ascii: "l")), text.hasPrefix("?") {
             let modes = text.dropFirst().split(separator: ";")
             if let how = modes.first(where: { $0 == "1049" || $0 == "1047" || $0 == "47" }) {

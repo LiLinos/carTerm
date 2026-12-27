@@ -45,6 +45,13 @@ extension DebugDesignTests {
                 for _ in 0..<100 where WebAccess.shared.port == nil { await pause(0.05) }
                 answer = "\(WebAccess.shared.port ?? 0)"
             case "devices": answer = WebAccess.shared.devices.all.map { "\($0.name) \(WebAccess.shared.isConnected($0))" }.joined(separator: ", ")
+            case "tmux":
+                c.attachTmux(session: f[1], on: nil)
+                for _ in 0..<60 where center.active?.tmuxWindow == nil { await pause(0.1) }
+                await pause(0.6)
+                answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle) \($0.element.tmuxWindow == nil ? "shell" : "window")" }.joined(separator: ", ")
+            case "tabs": answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle)" }.joined(separator: ", ")
+            case "live": answer = s?.liveSurface?.visibleTextForTests ?? ""
             case "code": answer = WebAccess.shared.devices.showCode().digits
             case "picture": await picture(w, f[1])
             case "settings":
