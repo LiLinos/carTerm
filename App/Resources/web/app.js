@@ -9,7 +9,7 @@ const words = {
     reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
     pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号',
-    hosts: '主机', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
+    hosts: '主机', list: '标签页列表', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
     closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', leads: '打开这个网址？', really: (said, to) => `文字写的是：${said}\n实际通向：${to}`, openIt: '打开', cancel: '取消', done: '完成', closeIt: '关闭',
     write: '输入，写好再发送', send: '发送并回车', only: '只打进去，不回车', paste: '粘贴', keyboard: '键盘', hideKeyboard: '收起键盘',
     keys: { escape: '退出', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: '方向键', enter: '回车' },
@@ -23,7 +23,7 @@ const words = {
     reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
     pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size',
-    hosts: 'Hosts', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
+    hosts: 'Hosts', list: 'List of tabs', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
     closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', leads: 'Open this address?', really: (said, to) => `The text says: ${said}\nIt leads to: ${to}`, openIt: 'Open', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
     write: 'Write here, then send', send: 'Send, with Return', only: 'Type it, without Return', paste: 'Paste', keyboard: 'Keyboard', hideKeyboard: 'Hide keyboard',
     keys: { escape: 'Escape', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: 'Arrow keys', enter: 'Return' },
@@ -44,6 +44,9 @@ const svg = (box, name, ...shapes) => {
 };
 
 const wide = matchMedia('(min-width: 700px) and (min-height: 500px)');
+const short = Math.min(screen.width, screen.height), phone = short < 600;
+// A tablet held upright: too narrow for the list and a terminal beside each other.
+const upright = matchMedia('(min-width: 700px) and (max-width: 999px) and (min-height: 500px)');
 const kept = {
   get(k, or) { try { return JSON.parse(localStorage.getItem(k)) ?? or; } catch { return or; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window */ } },
@@ -53,7 +56,9 @@ const screen_ = new Screen($('scroll'), $('sheet'));
 const state = {
   tabs: [], hosts: [], mac: '', tab: null, latency: null, online: false,
   // Lines longer than this screen: folded, or all as on the Mac, in small letters (§21.4).
-  view: kept.get('view', Math.min(screen.width, screen.height) < 600 ? 'fold' : 'mac'), size: kept.get('size', 12),
+  view: kept.get('view', 'fold'), size: kept.get('size', phone ? 12 : short < 800 ? 16 : 15),  // A point is smaller on an iPad mini.
+  // The list on a tablet: beside the terminal, as it was left; upright over it, only to choose.
+  beside: kept.get('list', true), over: false,
 };
 const HISTORY = 2000;
 
@@ -160,7 +165,7 @@ function place() {
 // sideways instead.
 function fitting(cols) {
   const room = $('scroll').clientWidth - 2 * Screen.margin, w = screen_.measure(20).w / 20;
-  return Math.max(7, Math.min(16, Math.floor(room / cols / w * 4) / 4));
+  return Math.max(phone ? 7 : 11, Math.min(16, Math.floor(room / cols / w * 4) / 4));
 }
 
 // MARK: A tab
@@ -172,7 +177,8 @@ function open() {
 }
 
 function choose(id) {
-  if (state.tab === id && !wide.matches) return;
+  state.over = false;
+  if (state.tab === id) return showList();
   if (!wide.matches && !$('app').classList.contains('showing')) history.pushState({ tab: id }, '');
   state.tab = id; lines = HISTORY; own = false; grid = null;
   screen_.clear();
@@ -189,20 +195,36 @@ function leave(why) {
   screen_.clear();
   showMenu(false);
   $('none').textContent = why ?? W.pick;
-  if (wide.matches) return show();
   $('app').classList.remove('showing');
+  if (wide.matches) return show();
   if (history.state?.tab) history.back();
   show();
 }
 
 addEventListener('popstate', () => { if (state.tab && !wide.matches && !history.state?.tab) leave(); });
 $('back').onclick = () => (history.state?.tab ? history.back() : leave());
-// From the left edge to the right: back. iOS does so itself in Safari, and then ends the touch;
+
+// Without a tab there is nothing but the list.
+function showList(on) {
+  if (on != null && upright.matches) state.over = on;
+  else if (on != null) { state.beside = on; kept.set('list', on); }
+  const away = !!state.tab && !(upright.matches ? state.over : state.beside);
+  $('app').classList.toggle('away', away);
+  $('side').ariaExpanded = !away;
+  $('side').classList.toggle('waits', state.tabs.some(t => t.state === 'blocked' && t.id !== state.tab));
+}
+$('side').onclick = () => showList($('app').classList.contains('away'));
+$('shade').onclick = () => showList(false);
+upright.addEventListener('change', () => { state.over = false; showList(); });
+// At once in the new width, not after the wait below.
+$('list').addEventListener('transitionend', e => { if (e.target === $('list') && state.tab && grid) place(); });
+
+// From the left edge to the right: back, on a tablet the list. iOS does so itself in Safari, and then ends the touch;
 // not in a page opened from the home screen.
 let edge = null;
-$('view').addEventListener('touchstart', e => { const t = e.touches[0]; edge = e.touches.length === 1 && t.clientX < 24 && !wide.matches ? t : null; }, { passive: true });
+$('view').addEventListener('touchstart', e => { const t = e.touches[0]; edge = e.touches.length === 1 && t.clientX < 24 && (!wide.matches || $('app').classList.contains('away')) ? t : null; }, { passive: true });
 $('view').addEventListener('touchcancel', () => { edge = null; });
-$('view').addEventListener('touchend', e => { const t = e.changedTouches[0], from = edge; edge = null; if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) $('back').click(); });
+$('view').addEventListener('touchend', e => { const t = e.changedTouches[0], from = edge; edge = null; if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) wide.matches ? showList(true) : $('back').click(); });
 screen_.onEarlier = () => { screen_.earlier.textContent = W.fetching; screen_.stick = false; screen_.asked = true; lines = Math.min(50000, lines * 5); open(); };
 
 // Turned, or a keyboard has come.
@@ -247,6 +269,7 @@ function show() {
   if (sign !== shown) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
   const t = state.tabs.find(t => t.id === state.tab);
   if (t) $('title').textContent = t.title;
+  showList();
   typing.look(t, state.online);
   $('bar').style.visibility = state.tab ? '' : 'hidden';
   if (!state.tab && !$('none').textContent) $('none').textContent = W.pick;
@@ -322,7 +345,7 @@ function showMenu(on) {
   m.replaceChildren(...first, el('h3', '', W.width),
     item(W.fold, folds, () => set('fold')), item(W.likeMac, !folds, () => set('mac')));
   if (folds) {
-    const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(20, state.size + d)); kept.set('size', state.size); n.textContent = state.size; if (grid) place(); };
+    const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(28, state.size + d)); kept.set('size', state.size); n.textContent = state.size; if (grid) place(); };
     const less = el('button', '', '−'), n = el('b', '', state.size), more = el('button', '', '+');
     less.onclick = () => step(-1); more.onclick = () => step(1);
     r.append(el('span', '', W.size), less, n, more);
@@ -407,7 +430,7 @@ async function start() {
   $('pair').querySelector('form').hidden = false;
   W = words[s.lang === 'zh' ? 'zh' : 'en'];
   document.documentElement.lang = s.lang === 'zh' ? 'zh-CN' : 'en';
-  typing.name(); $('add').ariaLabel = W.add; $('again').textContent = W.again;
+  typing.name(); $('add').ariaLabel = W.add; $('side').ariaLabel = W.list; $('again').textContent = W.again;
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
   if (!s.paired) return askToPair();

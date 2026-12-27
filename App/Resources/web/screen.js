@@ -209,10 +209,17 @@ export class Screen {
     for (let r = 0; r < x.rows; r++) {
       const line = b.getLine(i + r);
       for (let c = 0; c < columns; c++) cells.push(line?.getCell(c, cell) && !cell.getWidth() ? '' : cell.getChars() || ' ');
+      if (this.spare(b, i + r)) cells[cells.length - 1] = null;
     }
     while (cells.length > cursor + 1 && cells[cells.length - 1] === ' ') cells.pop();
     if (cells.length > wide || x.rows > 1) { x.pieces = fold(cells, wide, cursor); x.size = x.pieces.length; }
     return x;
+  }
+
+  // Left free at the end of a row, because the wide character after it had no room there.
+  spare(b, i) {
+    const next = b.getLine(i + 1), cell = this.other ??= b.getNullCell();
+    return !!next?.isWrapped && next.getCell(0, cell)?.getWidth() === 2 && !b.getLine(i)?.getCell(this.columns - 1, cell)?.getChars() && cell.getWidth() === 1;
   }
 
   draw() {
@@ -357,7 +364,7 @@ export class Screen {
       if (r !== at) { at = r; line = b.getLine(r); found = linksOf(r); }
       if (!line?.getCell(x, cell)) continue;
       const w = cell.getWidth();
-      if (w === 0) continue;
+      if (w === 0 || x === columns - 1 && this.spare(b, r)) continue;
       let s = cell.getChars() || ' ';
       const c = s.codePointAt(0), one = s.length === (c > 0xFFFF ? 2 : 1);
       const kind = w === 2 ? (one && even(c) ? 1 : 2) : one && plain(c) ? 0 : 3;

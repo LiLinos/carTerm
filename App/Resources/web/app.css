@@ -66,6 +66,7 @@ h1, h2 { font-weight: 600; }
 #bar button { height: var(--bar); width: 40px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text); }
 #bar button:active { opacity: .5; }
 #back { width: 30px !important; } #back svg { width: 10px; height: 17px; }
+#bar #side, #shade { display: none; } #side svg { width: 22px; height: 18px; stroke-width: 1.6; }
 .dots { width: 20px; height: 6px; fill: var(--dim); stroke: none; }
 #title { font-size: 15px; flex: 0 1 auto; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #place { flex: 1 1 0; font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -157,14 +158,18 @@ h1, h2 { font-weight: 600; }
 /* A tablet: both side by side. */
 @media (min-width: 700px) and (min-height: 500px) {
   :root { --bar: 44px; --keys: 54px; }
-  #list { width: 306px; flex: none; border-right: 1px solid var(--line); }
+  #list { width: 306px; flex: none; border-right: 1px solid var(--line); transition: margin-left .22s ease-out; }
   .showing #list { display: flex; }
+  .away #list { margin-left: -306px; visibility: hidden; transition: margin-left .22s ease-out, visibility 0s .22s; }
   #view { display: flex; }
   #back { display: none !important; }
-  #bar { background: var(--chrome); padding-left: 14px; }
+  #bar #side { display: flex; position: relative; width: 46px; color: var(--dim); }
+  .away #side.waits::after { content: ""; position: absolute; right: 7px; top: 9px; width: 9px; height: 9px; border-radius: 5px; background: var(--warn); box-shadow: 0 0 0 2px var(--chrome); }
+  #bar { background: var(--chrome); }
   #scroll { left: 0; }
   #under { padding-left: 0; }
   .tab { padding-right: 14px; }
+  .tab .sub, #count { font-size: 14px; } .tab .side, #tabs h3, #place { font-size: 13.5px; } #title { font-size: 16px; }
   .tab.current { background: var(--selected); }
   .tab.current .in { border-color: transparent; }
 }
@@ -174,4 +179,9 @@ h1, h2 { font-weight: 600; }
 /* A tablet held upright: the box, always there, on a line of its own. */
 @media (min-width: 700px) and (max-width: 999px) and (min-height: 500px) {
   #compose { padding: 8px 10px 0; }
+  /* And the list over the terminal, until a tab is chosen. */
+  .showing #list { position: absolute; inset: 0 auto 0 0; z-index: 5; }
+  .showing #shade { display: block; position: absolute; inset: 0; z-index: 4; background: rgb(0 0 0 / .4); transition: opacity .22s ease-out; }
+  .away #shade { opacity: 0; pointer-events: none; }
 }
+@media (prefers-reduced-motion: reduce) { #list, #shade { transition: none !important; } }
