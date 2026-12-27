@@ -130,18 +130,12 @@ final class HistoryView: SolidView, NSTableViewDataSource, NSTableViewDelegate, 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { FlatRowView() }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let id = NSUserInterfaceItemIdentifier("cmd")
-        let tf = tableView.makeView(withIdentifier: id, owner: nil) as? NSTextField ?? {
-            let t = NSTextField(labelWithString: "")
-            t.identifier = id
-            t.font = Fonts.mono
-            t.lineBreakMode = .byTruncatingTail
-            return t
-        }()
-        tf.stringValue = shown[row].replacingOccurrences(of: "\n", with: " ⏎ ")
-        tf.textColor = Palette.current.text
-        tf.toolTip = shown[row]
-        return tf
+        let cell = TextCell.reused(in: tableView, "cmd")
+        cell.label.font = Fonts.mono
+        cell.label.stringValue = shown[row].replacingOccurrences(of: "\n", with: " ⏎ ")
+        cell.label.textColor = Palette.current.text
+        cell.toolTip = shown[row]
+        return cell
     }
 
     private var selected: String? {

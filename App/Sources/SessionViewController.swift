@@ -210,7 +210,6 @@ final class SessionViewController: NSViewController {
     private let keyHint = HintBar.keyLogin()
     /// After `rz` / `sz` was not found (§6.6); closed, it does not come back in this tab.
     private let transferHint = HintBar()
-    private var notFoundBar: HintBar?
     private var transferHintClosed = false
     private var gutterWidth: NSLayoutConstraint?
     private var gutterObserver: NSObjectProtocol?
@@ -850,6 +849,22 @@ final class SessionViewController: NSViewController {
             }
         }
         applyStyle()
+        if textSizeChange != 0 { s.setFontSize(configuredTextSize + textSizeChange) }
+    }
+
+    /// How much ⌘+ and ⌘− have changed the size of the text here. A terminal that takes the
+    /// place of this one (a reconnect) or is opened from it starts with the same (§13 字号).
+    private var textSizeChange = 0.0
+    private var configuredTextSize: Double {
+        AppContext.shared.style(for: target).config?.fontSize ?? AppContext.shared.settings.preferences.fontSize
+    }
+    private func noteTextSize() { if let s = surface { textSizeChange = s.fontSize - configuredTextSize } }
+
+    func takeTextSize(of other: SessionViewController?) {
+        guard let other else { return }
+        let o = other.tmuxActive ?? other
+        o.noteTextSize()
+        textSizeChange = o.textSizeChange
     }
 
     /// Puts the host's profile on this terminal: its colours and font, the colours of what
@@ -891,6 +906,7 @@ final class SessionViewController: NSViewController {
         eventsTask?.cancel()
         eventsTask = nil
         if let s = surface {
+            noteTextSize()
             // An open control stream ends with its terminal.
             s.tapOutput(nil)
             tmuxGateway?.close()
@@ -1272,126 +1288,63 @@ final class SessionViewController: NSViewController {
 
     // MARK: ⌘-click (§13 ⌘ 点击路径)
 
-    private func open(_ link: TerminalLink?, raw: String? = nil) {
-        switch link {
-        case .url(let s)?:
-            openURL(s)
-        case .path?:
-            Task { await openPath([link!]) }
-        case nil:
-            if let raw, let u = URL(string: raw), u.scheme != nil { openURL(raw) }
+    /// In a server's tab, a page on the server's own loopback goes through a forward to this
+    /// Mac first (§5.7 ⌘ 点击服务器上的本机网址).
+    private func openPage(_ u: URL) {
+        guard let t = target, !t.isContainer, let port = LoopbackURL.remotePort(u.absoluteString) else { return Links.hand(over: u) }
+        Task {
+            switch await AppContext.shared.registry.forwards(for: t).localPort(reaching: port) {
+            case .success(let local):
+                if let u = LoopbackURL.throughLocal(u.absoluteString, port: local) { Links.hand(over: u) }
+            case .failure(let f):
+                let a = NSAlert()
+                a.messageText = L("无法把服务器的端口 \(port) 转发到本机")
+                a.informativeText = f.message
+                if let w = view.window { a.beginSheetModal(for: w, completionHandler: nil) } else { a.runModal() }
+            }
         }
     }
 
-    /// In a server's tab, a URL on the server's own loopback goes through a forward to this
-    /// Mac first (§5.7 ⌘ 点击服务器上的本机网址).
-    private func openURL(_ s: String) {
-        if let t = target, !t.isContainer, let port = LoopbackURL.remotePort(s) {
-            Task {
-                switch await AppContext.shared.registry.forwards(for: t).localPort(reaching: port) {
-                case .success(let local):
-                    if let u = LoopbackURL.throughLocal(s, port: local) { showInBrowser(u) }
-                case .failure(let f):
-                    let a = NSAlert()
-                    a.messageText = L("无法把服务器的端口 \(port) 转发到本机")
-                    a.informativeText = f.message
-                    if let w = view.window { a.beginSheetModal(for: w, completionHandler: nil) } else { a.runModal() }
-                }
-            }
-            return
-        }
-        if let u = URL(string: s) { showInBrowser(u) }
+    private func openURL(_ s: String, on click: CommandClick? = nil) {
+        Links.open(s, on: click, in: view.window) { [weak self] in self?.openPage($0) }
     }
 
     #if DEBUG
-    static var openedForTests: [URL] = []
     func openURLForTests(_ s: String) { openURL(s) }
     #endif
-
-    private func showInBrowser(_ u: URL) {
-        #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest") != nil {
-            Self.openedForTests.append(u)
-            appLog.info("SELFTEST open url (not opened): \(u.absoluteString, privacy: .public)"); return
-        }
-        #endif
-        NSWorkspace.shared.open(u)
-    }
 
     private func open(_ click: CommandClick) {
         let readings = TerminalLink.readings(rows: click.rows, index: click.index, column: click.column,
                                              columns: click.columns, reported: click.reported)
-        if case .url? = readings.first { open(readings.first) }
+        if case .url(let s)? = readings.first { openURL(s) }
         else if !readings.isEmpty { Task { await openPath(readings, at: (click.screenRow, click.column)) } }
     }
 
     /// The first reading of the path that exists on this tab's host, relative to the shell's
     /// directory now (in tmux on this Mac: the directory of the pane at `cell`).
     private func openPath(_ links: [TerminalLink], at cell: (row: Int, column: Int)? = nil) async {
-        var readings: [(path: String, line: Int?)] = []
-        for case .path(let candidates, let line, _) in links { readings += candidates.map { ($0, line) } }
-        let relative = readings.contains { !$0.path.hasPrefix("/") && !$0.path.hasPrefix("~") }
-        let backend: FileBackend
-        if isLocal { backend = LocalBackend() }
-        else {
+        let backend: FileBackend, bases: [String?]
+        if isLocal {
+            backend = LocalBackend()
+            bases = await ClickedPath.localBases(surface, editingFile.map(RemotePath.parent) ?? currentDirectory, links, at: cell)
+        } else {
             guard let t = target, isConnected == true else { return }
             backend = RemoteBackend(service: AppContext.shared.registry.sftp(for: t), controlPath: AppContext.shared.controlPath)
+            // A remote shell may have moved since the last report: ask (one command over the master).
+            if editingFile == nil, ClickedPath.isRelative(links), let r = await remoteProbe(t).result { bases = [r.path] }
+            else { bases = [editingFile.map(RemotePath.parent) ?? currentDirectory] }
         }
-        var base = editingFile.map(RemotePath.parent) ?? currentDirectory
-        // A remote shell may have moved since the last report: ask (one command over the master).
-        if !isLocal, editingFile == nil, relative, let t = target, let r = await remoteProbe(t).result {
-            base = r.path
-        }
-        var bases = [base]
-        if isLocal, relative, let cell, let client = surface?.tmuxClient {
-            let r = await TimedProcess.run(client.executable, TmuxClientPanes.arguments(client: client.args), timeout: 2)
-            if let d = TmuxClientPanes.directory(in: r.stdout, client: client.pid, row: cell.row, column: cell.column) { bases.insert(d, at: 0) }
-        }
-        var tried: Set<String> = []
-        for (c, line, base) in readings.flatMap({ r in bases.map { (r.path, r.line, $0) } }) {
-            guard let p = TerminalLink.resolve(c, base: base, home: backend.home), tried.insert(p).inserted,
-                  let a = try? await backend.stat(p) else { continue }
-            var binary = false
-            if !a.isDirectory, line == nil, let head = try? await backend.readPrefix(p, length: FileSniff.prefixLength) {
-                binary = FileSniff.isBinary(head)
-            }
-            appLog.info("cmd-click \(self.displayName, privacy: .public): \(p, privacy: .public)\(line.map { ":\($0)" } ?? "", privacy: .public)")
-            hideNotFound()
-            onOpenPath?(p, a.isDirectory, binary, line)
+        guard let p = await ClickedPath.find(links, in: backend, from: bases) else {
+            appLog.info("cmd-click \(self.displayName, privacy: .public): nothing at \(ClickedPath.candidates(links).map(\.path).joined(separator: " | "), privacy: .public) (from \(bases.map { $0 ?? "?" }.joined(separator: " | "), privacy: .public))")
+            if let m = ClickedPath.missing(links) { HintBar.notFound(m, in: view) }
             return
         }
-        appLog.info("cmd-click \(self.displayName, privacy: .public): nothing at \(readings.map(\.path).joined(separator: " | "), privacy: .public) (from \(bases.map { $0 ?? "?" }.joined(separator: " | "), privacy: .public))")
-        if let r = readings.first(where: { $0.path.contains("/") || $0.line != nil || $0.path.range(of: #"\w\.[A-Za-z]\w{0,7}$"#, options: .regularExpression) != nil }) {
-            showNotFound(r.path)
-        }
+        appLog.info("cmd-click \(self.displayName, privacy: .public): \(p.path, privacy: .public)\(p.line.map { ":\($0)" } ?? "", privacy: .public)")
+        HintBar.notFound(nil, in: view)
+        onOpenPath?(p.path, p.isDirectory, p.isBinary, p.line)
     }
 
-    /// Says for a moment that a clicked path is not there. Over the terminal's last rows: a
-    /// terminal made smaller would have the program in it draw everything again.
-    private func showNotFound(_ path: String) {
-        hideNotFound()
-        let b = HintBar(frame: .zero)
-        b.set(symbol: "questionmark.folder", text: L("找不到 \(path)"), go: "", never: false)
-        b.onClose = { [weak self] in self?.hideNotFound() }
-        b.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(b)
-        NSLayoutConstraint.activate([
-            b.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            b.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            b.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-        ])
-        notFoundBar = b
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak b] in
-            MainActor.assumeIsolated { if let b, self?.notFoundBar === b { self?.hideNotFound() } }
-        }
-    }
-
-    private func hideNotFound() {
-        notFoundBar?.removeFromSuperview()
-        notFoundBar = nil
-    }
-
-    var notFoundShownForTests: Bool { notFoundBar != nil }
+    var notFoundShownForTests: Bool { HintBar.notFoundBar(in: view) != nil }
 
     // MARK: Terminal events
 
@@ -1464,8 +1417,7 @@ final class SessionViewController: NSViewController {
             if end == .connectionLost, everConnected { AutoReconnect.shared.connectionDropped(self) }
             onChange?()
         case .bell:
-            NSSound.beep()
-            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+            Bell.ring()
             markAttention()
         case .progress(let p):
             progress = p == .remove ? nil : p
@@ -1477,8 +1429,13 @@ final class SessionViewController: NSViewController {
             }
         case .commandPaletteRequested:
             NSApp.sendAction(#selector(MainWindowController.showCommandPalette(_:)), to: nil, from: self)
-        case .openLink(let s):
-            open(TerminalLink.parse(s), raw: s)
+        case .openLink(let s, let click):
+            switch TerminalLink.reported(s) {
+            case .path(let c, let line, let column)?: Task { await openPath([.path(candidates: c, line: line, column: column)]) }
+            case .url?, nil: openURL(s, on: click)
+            }
+        case .linkHovered(let s):
+            LinkHint.show(s, over: view)
         case .commandClicked(let click):
             open(click)
         case .closeRequested, .closeTabRequested:
@@ -1636,6 +1593,7 @@ final class SessionViewController: NSViewController {
             if let old = tmuxPanes[p.id] { c = old } else {
                 c = SessionViewController(target: target, tmuxPane: (t.controller, p.id))
                 c.tmuxHost = self
+                c.takeTextSize(of: tmuxActive ?? self)
                 addChild(c)
                 tmuxWire(c, pane: p.id)
                 // Placed by frame (tmuxPlacePanes), below the dividing lines.

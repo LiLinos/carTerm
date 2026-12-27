@@ -8,6 +8,8 @@ public enum TerminalLink: Equatable, Sendable {
     /// `candidates`: the path as printed, then other readings (git's `a/`, `b/` dropped).
     case path(candidates: [String], line: Int?, column: Int?)
 
+    public var isPath: Bool { if case .path = self { true } else { false } }
+
     /// The link at a cell of one terminal row. `column` counts cells: wide characters take two.
     public static func at(column: Int, in row: String) -> TerminalLink? {
         let chars = Array(row)
@@ -99,6 +101,35 @@ public enum TerminalLink: Equatable, Sendable {
 
     /// Blank or a box's side (a bordered table or panel), between a row's edge and its text.
     static func isFrame(_ c: Character) -> Bool { c.isWhitespace || "│┃║|".contains(c) }
+
+    /// What libghostty hands over: one a program made itself (OSC 8) may have any scheme.
+    public static func reported(_ s: String) -> TerminalLink? {
+        s.range(of: #"^(?!file:)[A-Za-z][A-Za-z0-9+.\-]+:(?!\d)"#, options: [.regularExpression, .caseInsensitive]) == nil ? parse(s) : .url(s)
+    }
+
+    /// The address the text of a link shows, where the link leads to another server than that:
+    /// the text can say anything (technical-design.md §13 终端里的链接).
+    public static func disguise(of link: String, on rows: [String], index: Int, column: Int, columns: Int) -> String? {
+        guard rows.indices.contains(index), let real = server(link) else { return nil }
+        let shown: String
+        switch at(column: column, in: rows[index]) {
+        case .url(let s)?: shown = s
+        case .path(let c, _, _)? where c[0].lowercased().hasPrefix("www."): shown = c[0]
+        default: return nil
+        }
+        guard let said = server(shown.contains("://") ? shown : "http://" + shown), said != real else { return nil }
+        // Cut in the middle of the name at the right edge.
+        let row = rows[index]
+        if row.hasSuffix(shown), width(of: row) >= columns - 1, real.hasPrefix(said) { return nil }
+        return shown
+    }
+
+    private static func server(_ url: String) -> String? {
+        URLComponents(string: url)?.host.map { h in
+            let h = h.lowercased()
+            return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+        }
+    }
 
     /// A path as libghostty's own link detection hands it over (`/x/y`, `./z`, `file://…`),
     /// or a word: with `:line:column` and the like taken apart.

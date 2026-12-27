@@ -455,8 +455,13 @@ public final class TerminalEngine {
             view?.cellSizeChanged(width: a.cell_size.width, height: a.cell_size.height)
             return true
 
-        case GHOSTTY_ACTION_INITIAL_SIZE, GHOSTTY_ACTION_SIZE_LIMIT, GHOSTTY_ACTION_MOUSE_OVER_LINK,
-             GHOSTTY_ACTION_CONFIG_CHANGE, GHOSTTY_ACTION_COLOR_CHANGE:
+        case GHOSTTY_ACTION_INITIAL_SIZE, GHOSTTY_ACTION_SIZE_LIMIT, GHOSTTY_ACTION_CONFIG_CHANGE, GHOSTTY_ACTION_COLOR_CHANGE:
+            return true
+
+        case GHOSTTY_ACTION_MOUSE_OVER_LINK:
+            let l = a.mouse_over_link
+            let url = String(decoding: UnsafeRawBufferPointer(start: l.url, count: Int(l.len)), as: UTF8.self)
+            view?.linkHovered(url.isEmpty ? nil : url)
             return true
 
         case GHOSTTY_ACTION_MOUSE_SHAPE:
@@ -470,12 +475,10 @@ public final class TerminalEngine {
         case GHOSTTY_ACTION_OPEN_URL:
             let u = a.open_url
             let str = String(decoding: UnsafeRawBufferPointer(start: u.url, count: Int(u.len)), as: UTF8.self)
-            view?.linkOpenedAt = ProcessInfo.processInfo.systemUptime
-            // A path is read again with the rows around it, once this click is over.
-            if view?.deferLinkToClick(str) == true { return true }
-            // The owner knows the host: a path means a file there, not on this Mac.
-            if emit(.openLink(str)) { return true }
-            if let url = URL(string: str), url.scheme != nil { NSWorkspace.shared.open(url) }
+            // The owner knows the host: a path means a file there, not on this Mac. It asks
+            // before anything but a web page is opened, too. Always taken: libghostty would
+            // open the link itself.
+            view?.linkOpened(str)
             return true
 
         case GHOSTTY_ACTION_SECURE_INPUT:

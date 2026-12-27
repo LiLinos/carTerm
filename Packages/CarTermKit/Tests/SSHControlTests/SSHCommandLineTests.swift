@@ -31,7 +31,7 @@ import Testing
         #expect(args == [
             "-o", "ControlMaster=auto", "-o", "ControlPath=/Users/me/.carterm/cm/%C",
             "-o", "ControlPersist=600", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-            "-o", "SetEnv=LANG=C.UTF-8", "-t", "--", "debian_NAS",
+            "-o", "SetEnv=LANG=C.UTF-8", "-o", "SendEnv=COLORTERM", "-t", "--", "debian_NAS",
         ])
     }
 

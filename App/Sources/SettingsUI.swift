@@ -595,13 +595,21 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, S
 /// "Close the window?", "Quit?" while programs run (closing a tab can be undone, §13), with a "don't ask again" checkbox that turns the preference off.
 @MainActor
 enum CloseConfirmation {
-    static func ask(_ title: String, detail: String, in window: NSWindow?, _ done: @escaping (Bool) -> Void) {
+    /// `s`, and the tabs it is about, those with a program at work first.
+    static func detail(_ s: String, of tabs: [SessionViewController]) -> String {
+        let running = tabs.filter { $0.isRunning && !$0.isAtPrompt } + tabs.filter { $0.isRunning && $0.isAtPrompt }
+        let names = running.prefix(6).map { "• " + $0.displayName + ($0.plainTitle == $0.displayName ? "" : " · " + $0.plainTitle) }
+        return ([s, ""] + names + (running.count > 6 ? [L("…以及另外 \(running.count - 6) 个")] : [])).joined(separator: "\n")
+    }
+
+    /// `go`: what the button does.
+    static func ask(_ title: String, _ go: String, detail: String, in window: NSWindow?, _ done: @escaping (Bool) -> Void) {
         guard AppContext.shared.settings.preferences.confirmCloseRunning else { done(true); return }
         let a = NSAlert()
         a.messageText = title
         a.informativeText = detail
         a.alertStyle = .warning
-        a.addButton(withTitle: L("关闭")).hasDestructiveAction = true
+        a.addButton(withTitle: go).hasDestructiveAction = true
         a.addButton(withTitle: L("取消"))
         a.showsSuppressionButton = true
         a.suppressionButton?.title = L("不再询问")

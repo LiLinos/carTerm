@@ -113,6 +113,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     private var pointer = NSCursor.iBeam
 
     func setCursorShape(_ shape: ghostty_action_mouse_shape_e) {
+        saidShape = true
         switch shape {
         case GHOSTTY_MOUSE_SHAPE_DEFAULT: pointer = .arrow
         case GHOSTTY_MOUSE_SHAPE_TEXT: pointer = .iBeam
@@ -295,7 +296,17 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     /// ⌘ held when the left button went down: where and when (technical-design.md §13 ⌘ 点击路径).
     private var commandDown: (point: NSPoint, time: TimeInterval)?
     /// When libghostty last opened a link here (its own ⌘-click handling).
-    var linkOpenedAt: TimeInterval = 0
+    private var linkOpenedAt: TimeInterval = 0
+    /// What it opened with the click going on.
+    private var openedLink: String?
+
+    func linkOpened(_ s: String) {
+        linkOpenedAt = ProcessInfo.processInfo.systemUptime
+        // A path is read again with the rows around it, once this click is over. So is the
+        // text of a link: libghostty holds the terminal's lock while it calls this.
+        if deferLinkToClick(s) { return }
+        if commandDown == nil { emit?(.openLink(s, on: nil)) } else { openedLink = s }
+    }
 
     override func mouseDown(with event: NSEvent) {
         commandDown = event.modifierFlags.contains(.command) && event.clickCount == 1
@@ -322,7 +333,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     /// During a ⌘-click: keeps a path (not a URL) for `commandClicked`.
-    func deferLinkToClick(_ s: String) -> Bool {
+    private func deferLinkToClick(_ s: String) -> Bool {
         guard commandDown != nil, !s.contains("://"),
               s.hasPrefix("/") || s.hasPrefix("~") || s.hasPrefix(".") || s.prefix(while: { $0 != ":" }).contains("/")
         else { return false }
@@ -335,6 +346,10 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         guard let surface else { return }
         ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mouseMods(event.modifierFlags))
         ghostty_surface_mouse_pressure(surface, 0, 0)
+        if let s = openedLink {
+            openedLink = nil
+            emit?(.openLink(s, on: commandDown.flatMap { click(at: $0.point) }))
+        }
         // A ⌘-click (not a drag): after libghostty had its chance to open a URL, look at the
         // text under it.
         if let down = commandDown, event.modifierFlags.contains(.command) {
@@ -389,12 +404,17 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     }
 
     func commandClicked(at p: NSPoint, since time: TimeInterval) {
-        guard linkOpenedAt < time || reportedPath != nil, let surface, let (row, column) = cell(at: p) else { return }
+        guard linkOpenedAt < time || reportedPath != nil, let click = click(at: p) else { return }
+        emit?(.commandClicked(click))
+        reportedPath = nil
+    }
+
+    private func click(at p: NSPoint) -> CommandClick? {
+        guard let surface, let (row, column) = cell(at: p) else { return nil }
         let size = ghostty_surface_size(surface)
         let first = max(0, row - 3), last = min(Int(size.rows) - 1, row + 3)
-        emit?(.commandClicked(CommandClick(rows: (first...last).map { viewportRow($0) ?? "" }, index: row - first, screenRow: row,
-                                           column: column, columns: Int(size.columns), reported: reportedPath)))
-        reportedPath = nil
+        return CommandClick(rows: (first...last).map { viewportRow($0) ?? "" }, index: row - first, screenRow: row,
+                            column: column, columns: Int(size.columns), reported: reportedPath)
     }
 
     /// Row and column (cells, 0-based) under a point in this view; libghostty's default
@@ -474,8 +494,22 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     private func sendMousePos(_ event: NSEvent) {
         guard let surface else { return }
         let pos = convert(event.locationInWindow, from: nil)
+        saidLink = false
+        saidShape = false
         ghostty_surface_mouse_pos(surface, pos.x, frame.height - pos.y, mouseMods(event.modifierFlags))
+        // Straight from a link it announces onto one it does not, only the pointer's shape
+        // tells that the first is left.
+        if saidShape, !saidLink { linkHovered(nil) }
     }
+
+    /// The link under the mouse whose address its text does not say (⌘ held), nil: none.
+    func linkHovered(_ url: String?) {
+        saidLink = true
+        guard url != hoveredLink else { return }
+        hoveredLink = url
+        emit?(.linkHovered(url))
+    }
+    private var hoveredLink: String?, saidLink = false, saidShape = false
 
     override func scrollWheel(with event: NSEvent) {
         guard let surface else { return }
@@ -1124,6 +1158,10 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         return String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self)
     }
     #endif
+
+    /// Asked as for a new window: for a tab libghostty would also hand over a directory that
+    /// nobody frees.
+    var fontSize: Double { surface.map { Double(ghostty_surface_inherited_config($0, GHOSTTY_SURFACE_CONTEXT_WINDOW).font_size) } ?? 0 }
 
     @discardableResult
     func bindingAction(_ name: String) -> Bool {

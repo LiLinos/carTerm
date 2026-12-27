@@ -643,7 +643,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if running > 0 && confirm {
             // No window: the alert runs modally and answers synchronously.
             var ok = false
-            CloseConfirmation.ask(L("退出 carTerm？"), detail: L("有 \(running) 个会话仍在运行，退出后都会断开。"), in: nil) { ok = $0 }
+            CloseConfirmation.ask(L("退出 carTerm？"), L("退出"), detail: CloseConfirmation.detail(L("有 \(running) 个会话仍在运行，退出后都会断开。"), of: allSessions), in: nil) { ok = $0 }
             if !ok { return .terminateCancel }
         }
         isTerminating = true
@@ -674,7 +674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             + allSessions.filter(\.isTransferring).count
         guard n > 0 else { return true }
         var ok = false
-        CloseConfirmation.ask(L("现在重启 carTerm？"), detail: L("标签里的程序继续运行，正在进行的 \(n) 个传输会中断。"), in: nil) { ok = $0 }
+        CloseConfirmation.ask(L("现在重启 carTerm？"), L("重启"), detail: L("标签里的程序继续运行，正在进行的 \(n) 个传输会中断。"), in: nil) { ok = $0 }
         return ok
     }
 
@@ -770,8 +770,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     var windowControllers: [MainWindowController] { windows }
 
+    /// Does something in the window in front, or a new one, and shows that window.
+    func windowInFront(_ act: (MainWindowController) -> Void) {
+        let w = frontWindowController ?? { let w = makeWindow(); w.showWindow(nil); return w }()
+        act(w)
+        w.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
     /// A notification was clicked: that tab, in front.
     func showSession(_ id: UUID, activate: Bool = true) {
+        if let w = windows.first(where: { $0.showsInDock(id) }) {
+            w.showLocalShell(nil)
+            w.window?.makeKeyAndOrderFront(nil)
+            if activate { NSApp.activate() }
+            return
+        }
         guard let w = windows.first(where: { $0.tab(showing: id) != nil }) else { return }
         w.reveal(id, bringForward: activate)
         if activate { NSApp.activate() }

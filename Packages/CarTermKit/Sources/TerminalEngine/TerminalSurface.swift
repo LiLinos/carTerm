@@ -37,8 +37,11 @@ public enum TerminalEvent: Sendable, Equatable {
     case commandFinished(exitCode: Int?, seconds: Double)
     /// libghostty's ⇧⌘P binding: carTerm's command palette (§13 命令面板).
     case commandPaletteRequested
-    /// ⌘-click on a link libghostty found itself (a URL, or a path it recognises).
-    case openLink(String)
+    /// ⌘-click on a link libghostty found itself (a URL, or a path it recognises), and the
+    /// text it was on: a program can make any text a link.
+    case openLink(String, on: CommandClick?)
+    /// ⌘ held over text that is a link to somewhere it does not say (OSC 8); nil: no more.
+    case linkHovered(String?)
     /// ⌘-click on anything else (technical-design.md §13 ⌘ 点击路径).
     case commandClicked(CommandClick)
     /// A binding asked to show this terminal's search (⌘F, or ⌘E with the selection as
@@ -270,6 +273,11 @@ public final class TerminalSurface {
     public func runBindingAction(_ name: String) {
         surfaceView.bindingAction(name)
     }
+
+    /// The size of the text now, in points: the configuration's, or what ⌘+ and ⌘− made of it.
+    public var fontSize: Double { surfaceView.fontSize }
+    /// Another size than the configuration's, as ⌘+ sets it: ⌘0 goes back.
+    public func setFontSize(_ points: Double) { surfaceView.bindingAction("set_font_size:\(points)") }
 
     // MARK: Search (technical-design.md §4.6). Each surface searches its own scrollback.
 

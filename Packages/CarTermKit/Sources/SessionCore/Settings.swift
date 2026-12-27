@@ -62,6 +62,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var agentConfirm: String = "production"
     /// How double-click opens files with these suffixes (technical-design.md §6.4).
     public var openRules: [OpenRule] = []
+    /// Links of these schemes open in their app without asking (§13 终端里的链接).
+    public var openedSchemes: [String] = []
     /// Where downloads go; nil = ~/Downloads (§6.4).
     public var downloadDirectory: String?
     /// Remote files larger than this are not downloaded for a quick preview (§6.4).
@@ -101,6 +103,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         agentEnabled = try c.decodeIfPresent(Bool.self, forKey: .agentEnabled) ?? d.agentEnabled
         agentConfirm = try c.decodeIfPresent(String.self, forKey: .agentConfirm) ?? d.agentConfirm
         openRules = try c.decodeIfPresent([OpenRule].self, forKey: .openRules) ?? d.openRules
+        openedSchemes = try c.decodeIfPresent([String].self, forKey: .openedSchemes) ?? d.openedSchemes
         downloadDirectory = try c.decodeIfPresent(String.self, forKey: .downloadDirectory)
         previewMaxMB = try c.decodeIfPresent(Int.self, forKey: .previewMaxMB) ?? d.previewMaxMB
     }

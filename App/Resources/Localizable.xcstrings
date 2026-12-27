@@ -1319,18 +1319,18 @@
         }
       }
     },
-    "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌃⌘E / ⌃⌘S 显示或隐藏两侧面板" : {
+    "…以及另外 %lld 个" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "⌘T new tab · ⌘W close tab · ⌘1…9 switch tabs · ⌃⌘E / ⌃⌘S show or hide the side panels"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌃⌘E / ⌃⌘S 显示或隐藏两侧面板"
+            "value" : "…以及另外 %lld 个"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "…and %lld more"
           }
         }
       }
@@ -2327,6 +2327,22 @@
         }
       }
     },
+    "仍然打开" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍然打开"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Anyway"
+          }
+        }
+      }
+    },
     "从不" : {
       "localizations" : {
         "en" : {
@@ -2531,6 +2547,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以后免密登录…"
+          }
+        }
+      }
+    },
+    "以后直接打开 %@: 链接" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后直接打开 %@: 链接"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always open %@: links without asking"
           }
         }
       }
@@ -5097,6 +5129,22 @@
         }
       }
     },
+    "命令面板" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令面板"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "command palette"
+          }
+        }
+      }
+    },
     "命令面板…" : {
       "localizations" : {
         "en" : {
@@ -7163,18 +7211,18 @@
         }
       }
     },
-    "打开本地终端，或在右侧「会话」列表中双击主机" : {
+    "打开本地终端，或选择一台主机连接" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open a local terminal, or double-click a host in the Sessions list on the right"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开本地终端，或在右侧「会话」列表中双击主机"
+            "value" : "打开本地终端，或选择一台主机连接"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a local terminal, or choose a host to connect to"
           }
         }
       }
@@ -7895,6 +7943,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索命令或快捷键"
+          }
+        }
+      }
+    },
+    "撤销" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
           }
         }
       }
@@ -8811,6 +8875,22 @@
         }
       }
     },
+    "无法识别这个 ssh:// 链接" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法识别这个 ssh:// 链接"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "carTerm does not understand this ssh:// link"
+          }
+        }
+      }
+    },
     "无法读取 %@ 的 SSH 配置" : {
       "localizations" : {
         "en" : {
@@ -9111,6 +9191,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示服务器负载（CPU、内存）"
+          }
+        }
+      }
+    },
+    "显示的是：%@\n实际打开：%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示的是：%1$@\n实际打开：%2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It says: %@\nIt opens: %@"
           }
         }
       }
@@ -10803,6 +10899,22 @@
         }
       }
     },
+    "没有应用能打开这个链接" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有应用能打开这个链接"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No app can open this link"
+          }
+        }
+      }
+    },
     "没有成功。按回车关闭。" : {
       "localizations" : {
         "en" : {
@@ -11391,6 +11503,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用 tmux 集成接入，会话名："
+          }
+        }
+      }
+    },
+    "用“%@”打开这个链接？" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用“%@”打开这个链接？"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open this link with “%@”?"
           }
         }
       }
@@ -13963,6 +14091,22 @@
         }
       }
     },
+    "这个地址来自一个链接，确认是你要连的服务器再继续。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个地址来自一个链接，确认是你要连的服务器再继续。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This address comes from a link. Go on only if it is the server you mean."
+          }
+        }
+      }
+    },
     "这个标签已经关闭" : {
       "localizations" : {
         "en" : {
@@ -13975,6 +14119,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这个标签已经关闭"
+          }
+        }
+      }
+    },
+    "这个链接和显示的地址不是同一个网站" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个链接和显示的地址不是同一个网站"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This link does not lead to the site its text says"
           }
         }
       }
@@ -14395,6 +14555,22 @@
         }
       }
     },
+    "连接到 %@？" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接到 %@？"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to %@?"
+          }
+        }
+      }
+    },
     "连接到主机…" : {
       "localizations" : {
         "en" : {
@@ -14455,6 +14631,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接（新标签页）"
+          }
+        }
+      }
+    },
+    "退出" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit"
           }
         }
       }
@@ -14647,6 +14839,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择主机"
+          }
+        }
+      }
+    },
+    "选择主机…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择主机…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Host…"
           }
         }
       }
@@ -14855,6 +15063,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "配色："
+          }
+        }
+      }
+    },
+    "重做" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重做"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redo"
+          }
+        }
+      }
+    },
+    "重启" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart"
           }
         }
       }

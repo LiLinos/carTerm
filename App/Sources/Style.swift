@@ -259,6 +259,35 @@ private final class FlatSearchCell: NSTextFieldCell {
     }
 }
 
+/// One line of text in a list, in the middle of its row (a bare text field sits at the top).
+final class TextCell: NSTableCellView {
+    let label = NSTextField(labelWithString: "")
+
+    /// The reused or new cell of a list's column.
+    static func reused(in table: NSTableView, _ id: String) -> TextCell {
+        let id = NSUserInterfaceItemIdentifier(id)
+        if let c = table.makeView(withIdentifier: id, owner: nil) as? TextCell { return c }
+        let c = TextCell()
+        c.identifier = id
+        return c
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        label.lineBreakMode = .byTruncatingTail
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        textField = label
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+}
+
 /// Flat selection/hover for table rows.
 @MainActor
 final class FlatRowView: NSTableRowView {

@@ -134,6 +134,27 @@ final class HintBar: SolidView {
         return b
     }
 
+    /// Says for a moment that a clicked path is not there; nil: no more. Over the terminal's
+    /// last rows: a terminal made smaller would have the program in it draw everything again.
+    static func notFound(_ path: String?, in view: NSView) {
+        notFoundBar(in: view)?.removeFromSuperview()
+        guard let path else { return }
+        let b = HintBar(frame: .zero)
+        b.identifier = notFoundID
+        b.set(symbol: "questionmark.folder", text: L("找不到 \(path)"), go: "", never: false)
+        b.onClose = { [weak b] in b?.removeFromSuperview() }
+        b.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(b)
+        NSLayoutConstraint.activate([
+            b.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            b.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            b.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak b] in MainActor.assumeIsolated { b?.removeFromSuperview() } }
+    }
+    static func notFoundBar(in view: NSView) -> HintBar? { view.subviews.lazy.compactMap { $0 as? HintBar }.first { $0.identifier == notFoundID } }
+    private static let notFoundID = NSUserInterfaceItemIdentifier("notFound")
+
     func set(symbol: String, text: String, go title: String, never: Bool) {
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         label.stringValue = text

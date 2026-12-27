@@ -129,13 +129,7 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let isName = tableColumn?.identifier.rawValue == "name"
-        let id = NSUserInterfaceItemIdentifier(isName ? "qname" : "qcmd")
-        let field = tableView.makeView(withIdentifier: id, owner: nil) as? NSTextField ?? {
-            let f = NSTextField(labelWithString: "")
-            f.identifier = id
-            f.lineBreakMode = .byTruncatingTail
-            return f
-        }()
+        let cell = TextCell.reused(in: tableView, isName ? "qname" : "qcmd"), field = cell.label
         let c = commands[row]
         if isName {
             field.stringValue = c.name
@@ -147,8 +141,8 @@ final class QuickCommandsView: SolidView, NSTableViewDataSource, NSTableViewDele
             field.font = Fonts.mono
             field.textColor = Palette.current.secondaryText
         }
-        field.toolTip = c.command
-        return field
+        cell.toolTip = c.command
+        return cell
     }
 
     // MARK: Actions

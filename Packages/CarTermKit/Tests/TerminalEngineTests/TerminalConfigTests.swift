@@ -7,7 +7,7 @@ import Testing
     @Test func defaultsMatchDesign() {
         let text = TerminalConfig().render()
         for line in ["term = xterm-256color", "shell-integration = detect", "window-inherit-working-directory = false",
-                     "confirm-close-surface = false", "clipboard-write = allow", "clipboard-read = ask",
+                     "confirm-close-surface = false", "clipboard-write = allow", "clipboard-read = ask", "link-previews = osc8",
                      "font-size = 13", "macos-option-as-alt = false",
                      "copy-on-select = clipboard", "right-click-action = paste"] {
             #expect(text.contains(line + "\n"), "missing \(line)")

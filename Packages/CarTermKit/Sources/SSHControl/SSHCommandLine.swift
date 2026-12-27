@@ -90,6 +90,8 @@ public enum SSHCommandLine {
         // ssh process environment (TerminalLaunch.environment).
         if let lang = options.remoteLang, !lang.isEmpty { args += ["-o", "SetEnv=LANG=\(lang)"] }
         if let m = options.sessionMarker, !m.isEmpty { args += ["-o", "SendEnv=\(sessionMarkerVariable)"] }
+        // 24-bit colours, where the server takes it (Debian 13 does as installed).
+        args += ["-o", "SendEnv=COLORTERM"]
         let cmd = options.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         // carTerm's own command wins over a RemoteCommand in the user's config, which ssh would
         // refuse to combine with it (§5.1); without one, the user's RemoteCommand stays.

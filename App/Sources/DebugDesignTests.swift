@@ -37,6 +37,8 @@ enum DebugDesignTests {
         "filesWidth": filesWidth,
         "cleared": cleared,
         "clicks": clicks,
+        "links": links,
+        "smallThings": smallThings,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.
@@ -1173,7 +1175,7 @@ enum DebugDesignTests {
         // ⇧ opens (a URL is only noted in a self-test).
         tab.quickPick(nil)
         if let q = QuickPick.current, let l = two?.label { for ch in l { _ = q.choose(ch, opening: true) } }
-        log("opened: \(SessionViewController.openedForTests.map(\.absoluteString))")
+        log("opened: \(Links.openedForTests.map(\.absoluteString))")
         tab.quickPick(nil)
         let esc = QuickPick.current?.keyForTests(key(53, "\u{1b}")) ?? false
         log("esc: taken \(esc), gone \(QuickPick.current == nil); cursor moved \(term.cursorRow != row)")

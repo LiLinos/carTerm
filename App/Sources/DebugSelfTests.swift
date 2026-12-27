@@ -2830,8 +2830,8 @@ extension MainWindowController {
         let pf = AppContext.shared.registry.forwards(for: t)
         let before = pf.items.map(\.forward)
         func opened(after n: Int) async -> URL? {
-            for _ in 0..<50 where SessionViewController.openedForTests.count <= n { try? await Task.sleep(for: .milliseconds(100)) }
-            return SessionViewController.openedForTests.count > n ? SessionViewController.openedForTests.last : nil
+            for _ in 0..<50 where Links.openedForTests.count <= n { try? await Task.sleep(for: .milliseconds(100)) }
+            return Links.openedForTests.count > n ? Links.openedForTests.last : nil
         }
         func fetch(_ u: URL?) async -> String {
             guard let u else { return "-" }
@@ -2839,20 +2839,20 @@ extension MainWindowController {
             return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         log("1 connected=\(r.isConnected == true) forwards before=\(before.map { "\($0.listenPort)->\($0.host):\($0.hostPort)" })")
-        var n = SessionViewController.openedForTests.count
+        var n = Links.openedForTests.count
         r.openURLForTests("http://127.0.0.1:5173/index.html?q=1#top")
         let u1 = await opened(after: n)
         log("2 opened \(u1?.absoluteString ?? "-") body=\(await fetch(u1)) forwards=\(pf.items.map { "\($0.forward.listenPort)->\($0.forward.host):\($0.forward.hostPort) \($0.state)" })")
-        n = SessionViewController.openedForTests.count
+        n = Links.openedForTests.count
         r.openURLForTests("http://0.0.0.0:5173/")
         let u2 = await opened(after: n)
         log("3 again \(u2?.absoluteString ?? "-") forwards=\(pf.items.count - before.count) new")
-        n = SessionViewController.openedForTests.count
+        n = Links.openedForTests.count
         r.openURLForTests("https://example.com:5173/")
         log("4 not loopback: \(await opened(after: n)?.absoluteString ?? "-")")
         let local = c.openTab(nil)
         try? await Task.sleep(for: .seconds(1))
-        n = SessionViewController.openedForTests.count
+        n = Links.openedForTests.count
         local.openURLForTests("http://localhost:5173/")
         log("5 local tab: \(await opened(after: n)?.absoluteString ?? "-")")
         for f in pf.items.map(\.forward) where !before.contains(f) { await pf.remove(f) }

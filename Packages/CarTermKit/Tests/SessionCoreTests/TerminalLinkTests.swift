@@ -87,6 +87,32 @@ import Testing
         #expect(link("ok ... done", at: "...") == nil)
     }
 
+    @Test func linksThatProgramsMake() {
+        #expect(TerminalLink.reported("mailto:me@example.com") == .url("mailto:me@example.com"))
+        #expect(TerminalLink.reported("vscode://file/srv/a.c") == .url("vscode://file/srv/a.c"))
+        #expect(TerminalLink.reported("HTTPS://example.com") == .url("HTTPS://example.com"))
+        #expect(TerminalLink.reported("file:///tmp/x%20y.txt") == path("/tmp/x y.txt"))
+        #expect(TerminalLink.reported("main.c:12:3") == path("main.c", 12, 3))
+        #expect(TerminalLink.reported("./src/a.c") == path("./src/a.c"))
+    }
+
+    /// The text of a link is an address, and the link leads to another server.
+    @Test func linksInDisguise() {
+        func shown(_ row: String, at text: String, link: String, columns: Int = 80) -> String? {
+            let c = TerminalLink.width(of: String(row[..<row.range(of: text)!.lowerBound]))
+            return TerminalLink.disguise(of: link, on: [row], index: 0, column: c, columns: columns)
+        }
+        #expect(shown("登录 https://github.com/login 完成", at: "github", link: "https://github.com.evil.example/login") == "https://github.com/login")
+        #expect(shown("see www.example.com", at: "www", link: "https://evil.example") == "www.example.com")
+        // The same server, whatever the page; and text that is no address.
+        #expect(shown("see https://github.com/a", at: "github", link: "https://www.GitHub.com/b?utm=1") == nil)
+        #expect(shown("PR #12 merged", at: "#12", link: "https://github.com/a/pull/12") == nil)
+        #expect(shown("docs/a.md:3", at: "docs", link: "https://example.com") == nil)
+        // Cut at the right edge.
+        #expect(shown("at https://git", at: "https", link: "https://github.com/a", columns: 14) == nil)
+        #expect(shown("at https://git", at: "https", link: "https://github.com/a") == "https://git")
+    }
+
     @Test func resolvingOnTheHost() {
         #expect(TerminalLink.resolve("src/../lib/./a.c", base: "/srv/app", home: "/home/me") == "/srv/app/lib/a.c")
         #expect(TerminalLink.resolve("~/notes", base: nil, home: "/home/me") == "/home/me/notes")

@@ -162,5 +162,134 @@ extension DebugDesignTests {
         await pause(0.3)
         try? FileManager.default.removeItem(at: script)
     }
+
+    /// The mouse on the `n`th cell from where `text` last stands in a terminal: the events a
+    /// click there is, or a movement.
+    static func mouse(_ surface: TerminalSurface, _ text: String, _ cells: Int = 0, flags: NSEvent.ModifierFlags = [], move: Bool = false) async {
+        let rows = (surface.visibleTextForTests ?? "").components(separatedBy: "\n")
+        guard let w = surface.view.window, let y = rows.lastIndex(where: { $0.contains(text) }), let r = rows[y].range(of: text) else { log("not on screen: \(text)"); return }
+        let column = rows[y][..<r.lowerBound].reduce(0) { $0 + TerminalLink.cellWidth($1) } + cells
+        let p = surface.view.convert(surface.pointForTests(row: y, column: column), to: nil)
+        let steps: [(NSEvent.EventType, (NSEvent) -> Void)] = [(.mouseMoved, surface.view.mouseMoved)] + (move ? [] : [(.leftMouseDown, surface.view.mouseDown), (.leftMouseUp, surface.view.mouseUp)])
+        for (t, f) in steps {
+            if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                          context: nil, eventNumber: 0, clickCount: move ? 0 : 1, pressure: move ? 0 : 1) { f(e) }
+            await pause(0.15)
+        }
+    }
+
+    /// Links that programs make (OSC 8), in a tab and in the dock's shell (§13 终端里的链接).
+    static func links(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1100, height: 700)), center = c.centerForTests
+        Links.answerForTests = false
+        defer { Links.answerForTests = nil }
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        c.setZoom(nil)
+        center.showDock(.localShell)
+        await pause(1.2)
+        guard let tab = center.active?.surfaceForTests, let dock = center.dock.shellForTests.surfaceForTests else { log("no terminals"); return }
+        let made = [("https://github.com.evil.example/login", "https://github.com/login"), ("https://github.com/ghostty-org/ghostty/pull/12", "PR #12"),
+                    ("mailto:someone@example.com", "write"), ("vscode://file/srv/a.c:3", "editor"), ("nobody-has-this://x", "nothing"),
+                    ("ssh://deploy@web.example.com:2222", "server"), ("ssh://git@github.com/a/b.git", "repository"), ("file:///usr/share", "folder")]
+        for (name, surface) in [("tab", tab), ("dock", dock)] {
+            surface.typeText("clear; " + made.map { "printf '\\033]8;;%s\\033\\\\%s\\033]8;;\\033\\\\\\n' '\($0.0)' '\($0.1)'" }.joined(separator: "; ") + "; echo https://example.com/plain; echo /usr/share/dict; echo /no/such/file.txt", pressReturn: true)
+            await pause(0.8)
+            await mouse(surface, "PR #12", 2, flags: .command, move: true)
+            log("\(name), ⌘ over a link: \(views(LinkHint.self, in: w.contentView).map(\.textForTests))")
+            await picture(w, "links-\(name)")
+            await mouse(surface, "/usr/share/dict", 3, flags: .command, move: true)
+            log("\(name), ⌘ over a plain path: \(views(LinkHint.self, in: w.contentView).map(\.textForTests))")
+            for (_, text) in made + [("", "example.com/plain"), ("", "/usr/share/dict"), ("", "/no/such/file.txt")] {
+                Links.askedForTests = []; Links.openedForTests = []
+                await mouse(surface, text, 1, flags: .command)
+                await pause(0.35)
+                let files = c.filesForTests.currentDirForTests ?? "-"
+                log("\(name) \(text): opened \(Links.openedForTests.map(\.absoluteString)) asked \(Links.askedForTests.map { $0.replacingOccurrences(of: "\n", with: " / ") }) files at \(files) not found: \(HintBar.notFoundBar(in: surface.view.superview ?? surface.view) != nil)")
+            }
+            surface.typeText("clear", pressReturn: true)
+        }
+        Links.answerForTests = true
+        let n = center.sessions.count
+        Links.open("ssh://nobody@127.0.0.1:1", in: w) { _ in }
+        await pause(0.5)
+        log("ssh:// confirmed: \(center.sessions.count - n) more tab, “\(center.active?.tabTitle ?? "-")”")
+    }
+
+    /// Undo in text fields, the dock shell's shortcuts, the text's size in new tabs, lists,
+    /// the empty page, what quitting says (§13 小毛病一轮).
+    static func smallThings(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1100, height: 700)), center = c.centerForTests
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1.2)
+        c.setZoom(nil)
+        // Undo where libghostty is not in front.
+        if let field = views(NSSearchField.self, in: w.contentView).first ?? views(NSTextField.self, in: w.contentView).first(where: \.isEditable) {
+            w.makeFirstResponder(field)
+            if let e = field.currentEditor() as? NSTextView {
+                e.insertText("abc", replacementRange: e.selectedRange())
+                e.breakUndoCoalescing()
+                e.insertText(" def", replacementRange: e.selectedRange())
+                var seen = [e.string]
+                for s in ["undo:", "undo:", "redo:"] { _ = w.firstResponder?.tryToPerform(Selector((s)), with: nil); await pause(0.1); seen.append(e.string) }
+                log("undo in a text field: \(seen) allowed \(e.allowsUndo)")
+                e.string = ""
+                field.stringValue = ""
+            }
+        }
+        // The size of the text.
+        guard let first = center.active, let surface = first.surfaceForTests else { log("no terminal"); return }
+        let usual = surface.fontSize
+        surface.runBindingAction("increase_font_size:3")
+        await pause(0.2)
+        center.openTab(nil)
+        await pause(0.6)
+        let second = center.active?.surfaceForTests?.fontSize ?? 0
+        center.split(nil, .right)
+        await pause(0.6)
+        let third = center.active?.surfaceForTests?.fontSize ?? 0
+        center.active?.reconnect()
+        await pause(0.6)
+        let again = center.active?.surfaceForTests?.fontSize ?? 0
+        center.active?.surfaceForTests?.runBindingAction("reset_font_size")
+        await pause(0.2)
+        log("text size: usual \(usual), larger \(surface.fontSize), new tab \(second), split \(third), reconnected \(again), ⌘0 \(center.active?.surfaceForTests?.fontSize ?? 0)")
+        // Shortcuts in the dock's shell.
+        center.showDock(.localShell)
+        await pause(1)
+        guard let dock = center.dock.shellForTests.surfaceForTests else { log("no dock"); return }
+        func press(_ s: String, _ code: UInt16, _ mods: NSEvent.ModifierFlags) async -> String {
+            w.makeFirstResponder(dock.view)
+            let tabs = center.sessions.count
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                           context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code) else { return "" }
+            let taken = w.performKeyEquivalent(with: e)
+            await pause(0.5)
+            let r = w.firstResponder as? NSView
+            let at = r.map { $0.isDescendant(of: dock.view) ? "dock" : $0 is NSTextView ? "text" : center.active.map { s in r!.isDescendant(of: s.view) } == true ? "tab" : "elsewhere" } ?? "-"
+            return "\(taken ? "taken" : "not taken"), \(center.sessions.count - tabs) tabs, front \(center.sessions.firstIndex { $0 === center.active } ?? -1), dock \(center.dock.view.isHidden ? "folded" : "shown"), keyboard \(at)"
+        }
+        log("dock ⌘T: \(await press("t", 17, .command))")
+        log("dock ⌘1: \(await press("1", 18, .command))")
+        log("dock ⌘D: \(await press("d", 2, .command))")
+        log("dock ⌘]: \(await press("]", 30, .command))")
+        log("dock ⌘W: \(await press("w", 13, .command)); the shell goes on: \(center.dock.shellForTests.surfaceForTests === dock)")
+        center.showDock(.localShell)
+        await pause(0.4)
+        log("dock ⇧⌘P: \(await press("p", 35, [.command, .shift])), palette \(NSApp.windows.contains { $0 is NSPanel && $0.isVisible })")
+        CommandPalette.shared.close()
+        // Lists and words.
+        for page in [BottomDockViewController.Page.sender, .history] {
+            center.showDock(page)
+            await pause(0.4)
+            let cells = views(TextCell.self, in: center.dock.view).prefix(2).map { "\(Int($0.label.frame.midY * 2))/\(Int($0.bounds.height))" }
+            log("\(page): middle of the text ×2 / row height \(cells)")
+            await picture(w, "small-\(page)")
+        }
+        log("quit: \(CloseConfirmation.detail("…", of: center.sessions).replacingOccurrences(of: "\n", with: " | "))")
+        for s in center.sessions { center.closeTab(s.id) }
+        await pause(0.6)
+        await picture(w, "small-empty")
+    }
 }
 #endif

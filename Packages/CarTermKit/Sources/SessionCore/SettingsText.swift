@@ -37,8 +37,9 @@ public struct SettingsValues: Equatable, Sendable {
     /// A preference's name in the file, where it differs from the one in `AppPreferences`.
     static let internalNames = ["theme": "themeID", "font": "fontFamily", "chineseFont": "cjkFontFamily"]
     /// Decided on each Mac itself: whether programs may act on servers through carTerm, and
-    /// what they must ask for (§14.4). A program could otherwise write itself a permission.
-    static let ofThisMac: Set<String> = ["agentEnabled", "agentConfirm"]
+    /// what they must ask for (§14.4), and which links open without asking. A program could
+    /// otherwise write itself a permission.
+    static let ofThisMac: Set<String> = ["agentEnabled", "agentConfirm", "openedSchemes"]
     /// Words a preference takes.
     static let choices: [String: Set<String>] = [
         "optionAsAlt": ["false", "true", "left", "right"], "pasteProtection": ["unsafe", "multiline", "off"],
@@ -182,6 +183,7 @@ public struct SettingsValues: Equatable, Sendable {
         var next = (try? JSON.object(p).decode(AppPreferences.self)) ?? AppPreferences()
         next.agentEnabled = preferences.agentEnabled
         next.agentConfirm = preferences.agentConfirm
+        next.openedSchemes = preferences.openedSchemes
 
         var rules = preferences.openRules
         next.openRules = f.list("openRules") { r in

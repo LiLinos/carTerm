@@ -219,6 +219,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         files.zoomTarget = self
         center.onLayoutChanged = { [weak self] in self?.updateLayoutIndicators() }
         center.onOpenPath = { [weak self] p, dir, bin, line in self?.openClicked(p, isDirectory: dir, binary: bin, line: line) }
+        center.dock.localShell.onOpenPath = { [weak self] in self?.openOnThisMac($0) }
         updateLayoutIndicators()
 
         applyPalette()
@@ -590,6 +591,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard isDirectory || binary else { edit(path, line: line); return }
         showFiles()
         Task { await files.reveal(path, isDirectory: isDirectory) }
+    }
+
+    /// A path clicked in a shell of this Mac that is no tab (the dock's, the quick terminal's),
+    /// whatever host the files panel shows.
+    func openOnThisMac(_ p: ClickedPath) {
+        if !p.isDirectory, !p.isBinary { editLocal(p.path, line: p.line) }
+        else if center.followed.map(\.isLocal) ?? false { openClicked(p.path, isDirectory: p.isDirectory, binary: p.isBinary, line: nil) }
+        else if p.isDirectory { NSWorkspace.shared.open(URL(fileURLWithPath: p.path, isDirectory: true)) }
+        else { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
     }
 
     private func edit(_ path: String, line: Int? = nil, sudo: Bool = false) {
@@ -1272,6 +1282,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
     @objc func showTransfers(_ sender: Any?) { center.showDock(.transfers) }
     @objc func showLocalShell(_ sender: Any?) { center.showDock(.localShell) }
+    /// The shell of the dock here is the one called `id`.
+    func showsInDock(_ id: UUID) -> Bool { center.dock.localShell.id == id }
     @objc func showSender(_ sender: Any?) { center.showDock(.sender) }
     @objc func showHistory(_ sender: Any?) { center.showDock(.history) }
     @objc func showForwards(_ sender: Any?) { center.showDock(.forwards) }
@@ -1356,7 +1368,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         let n = center.runningCount
         guard n > 0, !closeConfirmed, AppContext.shared.settings.preferences.confirmCloseRunning else { return true }
-        CloseConfirmation.ask(L("关闭窗口？"), detail: L("窗口中有 \(n) 个会话仍在运行，关闭后都会断开。"), in: sender) { [weak self] ok in
+        CloseConfirmation.ask(L("关闭窗口？"), L("关闭"), detail: CloseConfirmation.detail(L("窗口中有 \(n) 个会话仍在运行，关闭后都会断开。"), of: center.sessions), in: sender) { [weak self] ok in
             guard ok, let self else { return }
             self.closeConfirmed = true
             sender.close()

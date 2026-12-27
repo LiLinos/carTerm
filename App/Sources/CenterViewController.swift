@@ -141,6 +141,7 @@ final class CenterViewController: NSViewController {
         dock.view.translatesAutoresizingMaskIntoConstraints = true
         dock.view.isHidden = dockPreferredHidden
         dock.onCollapse = { [weak self] in self?.toggleDock() }
+        dock.localShell.onWindowEvent = { [weak self] e in self?.askedInDock(e) }
         dock.forwards.onEscape = { [weak self] in self?.focusActive() }
         container.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(container)
@@ -224,6 +225,24 @@ final class CenterViewController: NSViewController {
         dock.dockVisibilityChanged(!hidden)
         if hidden { focusActive() }
         onLayoutChanged?()
+    }
+
+    /// A shortcut pressed in the dock's shell does what it does in the tab in front; what
+    /// closes a tab folds the dock, and the shell goes on.
+    private func askedInDock(_ e: TerminalEvent) {
+        switch e {
+        case .newTabRequested: newTabForCurrentHost()
+        case .newWindowRequested: (NSApp.delegate as? AppDelegate)?.newWindow(nil)
+        case .gotoTab(let t): goto(t); focusActive()
+        case .newSplit(let d): split(nil, d)
+        case .gotoSplit(let t): if isSplit { gotoPane(t) } else { focusActive() }
+        case .resizeSplit(let d, let n): if let g = focusedGroup { tree.resize(g, d, by: CGFloat(n) * 8) }
+        case .equalizeSplits: equalizeSplits()
+        case .closeRequested, .closeTabRequested: toggleDock()
+        case .closeWindowRequested: view.window?.performClose(nil)
+        case .commandPaletteRequested: (view.window?.windowController as? MainWindowController)?.showCommandPalette(nil)
+        default: break
+        }
     }
 
     func showDock(_ page: BottomDockViewController.Page) {
@@ -529,6 +548,7 @@ final class CenterViewController: NSViewController {
                              editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil) -> SessionViewController {
         let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title, editing: editing,
                                       readOnly: readOnly, startDirectory: startDirectory)
+        s.takeTextSize(of: active)
         wire(s)
         return s
     }
@@ -625,6 +645,7 @@ final class CenterViewController: NSViewController {
     /// A tab for a window of `c`'s session, in `group` at `index` (default: the focused group's end).
     func addTmuxTab(_ c: TmuxSessionController, window: Int, name: String, group: UUID?, index: Int?) -> SessionViewController {
         let s = SessionViewController(target: c.gateway.target, tmux: (c, window))
+        s.takeTextSize(of: active)
         wire(s)
         s.tmuxWindowName = name
         let g = group.flatMap { id in (workspaces + leaving).flatMap(\.groups).first { $0.id == id } } ?? focusedGroup ?? groups[0]
@@ -1554,8 +1575,9 @@ final class NewSessionPage: SolidView {
     var onShowSessions: (() -> Void)?
     var onOpenLocal: (() -> Void)?
     private let title = NSTextField(labelWithString: L("新建会话"))
-    private let hint = NSTextField(labelWithString: L("打开本地终端，或在右侧「会话」列表中双击主机"))
-    private let shortcut = NSTextField(labelWithString: L("⌘T 新建标签页 · ⌘W 关闭标签页 · ⌘1…9 切换标签页 · ⌃⌘E / ⌃⌘S 显示或隐藏两侧面板"))
+    private let hint = NSTextField(labelWithString: L("打开本地终端，或选择一台主机连接"))
+    /// What can be done from here, with the keys in effect.
+    private let shortcut = NSTextField(labelWithString: "")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1566,7 +1588,7 @@ final class NewSessionPage: SolidView {
         let local = NSButton(title: L("打开本地终端"), target: self, action: #selector(openLocal))
         local.controlSize = .small
         local.keyEquivalent = "\r"
-        let button = NSButton(title: L("选择主机"), target: self, action: #selector(show))
+        let button = NSButton(title: L("选择主机…"), target: self, action: #selector(show))
         button.controlSize = .small
         let buttons = NSStackView(views: [local, button])
         let stack = NSStackView(views: [title, hint, buttons, shortcut])
@@ -1589,6 +1611,12 @@ final class NewSessionPage: SolidView {
         title.textColor = Palette.current.text
         hint.textColor = Palette.current.secondaryText
         shortcut.textColor = Palette.current.secondaryText
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        let keys = [("newTab:", L("新建标签页")), ("focusSessions:", L("选择主机")), ("reopenClosedTab:", L("重新打开关闭的标签页")), ("showCommandPalette:", L("命令面板"))]
+        shortcut.stringValue = keys.compactMap { a, name in ShortcutCenter.shared.display("menu." + a).map { "\($0) \(name)" } }.joined(separator: " · ")
     }
 
     @objc private func show() { onShowSessions?() }

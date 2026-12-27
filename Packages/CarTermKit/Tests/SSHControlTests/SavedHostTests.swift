@@ -86,6 +86,30 @@ import Testing
         }
     }
 
+    /// ssh:// links: what a web page or a program wrote (§13 与系统配合).
+    @Test func sshLinks() {
+        #expect(SSHLink.parse("ssh://deploy@web.example.com:2222") == SavedHost(name: "deploy@web.example.com:2222", hostName: "web.example.com", user: "deploy", port: 2222))
+        #expect(SSHLink.parse("SSH://nas/")?.name == "nas")
+        #expect(SSHLink.parse("ssh://me;fingerprint=ab:cd@nas")?.user == "me")
+        #expect(SSHLink.parse("ssh://me:secret@nas")?.name == "me@nas")
+        #expect(SSHLink.parse("ssh://[fe80::1]:22")?.hostName == "[fe80::1]")
+        for s in ["ssh://git@github.com/a/b.git", "ssh://-oProxyCommand=open%20x/", "ssh://a%20b", "ssh://a$(id)", "ssh://x%0ay@h", "ssh://", "http://nas", "nas", "ssh:nas"] {
+            #expect(SSHLink.parse(s) == nil, "\(s)")
+        }
+    }
+
+    @Test func sshLinksToTheUsersOwnHosts() throws {
+        let saved = [SavedHost(name: "生产", hostName: "10.0.0.8", user: "deploy", port: 2222), SavedHost(name: "web", hostName: "web.example.com")]
+        func known(_ s: String) throws -> String? { SSHLink.known(try #require(SSHLink.parse(s)), saved: saved, aliases: ["nas", "web"]) }
+        #expect(try known("ssh://nas") == "nas")
+        #expect(try known("ssh://deploy@10.0.0.8:2222") == "生产")
+        #expect(try known("ssh://10.0.0.8:2222") == "生产")
+        #expect(try known("ssh://root@10.0.0.8:2222") == nil)
+        #expect(try known("ssh://deploy@10.0.0.8") == nil)
+        #expect(try known("ssh://WEB.example.com:22") == "web")
+        #expect(try known("ssh://me@nas") == nil)
+    }
+
     @Test func configAliasesKeepTheirCommandLines() throws {
         let t = try SSHTarget("debian_NAS")
         #expect(t.options.isEmpty)

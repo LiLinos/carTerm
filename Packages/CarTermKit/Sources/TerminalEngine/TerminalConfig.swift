@@ -68,6 +68,8 @@ public struct TerminalConfig: Equatable, Sendable {
             "confirm-close-surface = false",
             "clipboard-write = allow",
             "clipboard-read = ask",
+            // Only a link whose text says something else has its address shown (§13 终端里的链接).
+            "link-previews = osc8",
             // Text keeps off the tab strip, the window's edge and its round corners (§4.4
             // 四周留白). A program that colours the whole screen colours this too.
             "window-padding-x = \(Self.number(Self.padding.left)),\(Self.number(Self.padding.right))",

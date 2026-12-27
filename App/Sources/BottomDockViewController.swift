@@ -174,6 +174,8 @@ final class BottomDockViewController: NSViewController {
         }
     }
 
+    var localShell: LocalShellView { shell }
+
     /// The dock became visible or hidden (the local shell stops rendering when hidden).
     func dockVisibilityChanged(_ visible: Bool) {
         shell.setVisible(visible && page == .localShell)
@@ -267,6 +269,10 @@ final class LocalShellView: SolidView {
     private var visible = false
     /// The dock shell's own search, independent of the tabs' (technical-design.md §4.6).
     let search = TerminalSearch()
+    /// A shortcut that is about tabs or windows, which libghostty takes first.
+    var onWindowEvent: ((TerminalEvent) -> Void)?
+    /// A path clicked in it: the file, on this Mac.
+    var onOpenPath: ((ClickedPath) -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -306,7 +312,7 @@ final class LocalShellView: SolidView {
 
     // MARK: Over to the next run (technical-design.md §20)
 
-    private var id = UUID()
+    private(set) var id = UUID()
     var savedProgram: SavedProgram? { surface == nil ? nil : SavedProgram(id: id) }
     func handOver() async { _ = await surface?.handOver(reports: []) }
     func adopt(_ p: SavedProgram, _ held: ProgramKeeper.Held) {
@@ -341,12 +347,42 @@ final class LocalShellView: SolidView {
         search.attach(s)
         events = Task { [weak self] in
             for await e in s.events {
-                switch e {
-                case .childExited: self?.stop()
-                case .zoomRequested: (self?.window?.windowController as? MainWindowController)?.toggleZoom(nil)
-                default: self?.search.handle(e)
-                }
+                self?.handle(e)
             }
+        }
+    }
+
+    private func handle(_ e: TerminalEvent) {
+        switch e {
+        case .childExited: stop()
+        case .zoomRequested: (window?.windowController as? MainWindowController)?.toggleZoom(nil)
+        case .bell: Bell.ring()
+        case .desktopNotification(let title, let body):
+            if !NSApp.isActive || !visible || window?.isKeyWindow != true {
+                NotificationPresenter.shared.post(title: title.isEmpty ? L("本地 Shell") : title, body: body, session: id)
+            }
+        case .openLink(let s, let click):
+            switch TerminalLink.reported(s) {
+            case let path? where path.isPath: open([path], at: nil)
+            default: Links.open(s, on: click, in: window) { Links.hand(over: $0) }
+            }
+        case .linkHovered(let s): LinkHint.show(s, over: self)
+        case .commandClicked(let c):
+            let readings = TerminalLink.readings(rows: c.rows, index: c.index, column: c.column, columns: c.columns, reported: c.reported)
+            if case .url(let s)? = readings.first { Links.open(s, in: window) { Links.hand(over: $0) } } else { open(readings, at: (c.screenRow, c.column)) }
+        case .newTabRequested, .newWindowRequested, .closeRequested, .closeTabRequested, .closeWindowRequested, .gotoTab, .commandPaletteRequested,
+             .newSplit, .gotoSplit, .resizeSplit, .equalizeSplits: onWindowEvent?(e)
+        default: search.handle(e)
+        }
+    }
+
+    private func open(_ links: [TerminalLink], at cell: (row: Int, column: Int)?) {
+        guard !links.isEmpty else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let bases = await ClickedPath.localBases(surface, surface?.foregroundDirectory, links, at: cell)
+            if let p = await ClickedPath.find(links, in: LocalBackend(), from: bases) { onOpenPath?(p) }
+            else if let m = ClickedPath.missing(links) { HintBar.notFound(m, in: self) }
         }
     }
 
@@ -365,9 +401,13 @@ final class LocalShellView: SolidView {
 
     @objc func quickPick(_ sender: Any?) {
         guard let surface else { return }
-        QuickPick.start(on: surface, cursor: surface.cursorRow, palette: Palette.current) { p in
-            guard p.kind == .url, let u = URL(string: p.text) else { return false }
-            return NSWorkspace.shared.open(u)
+        QuickPick.start(on: surface, cursor: surface.cursorRow, palette: Palette.current) { [weak self] p in
+            switch p.kind {
+            case .url: Links.open(p.text, in: self?.window) { Links.hand(over: $0) }
+            case .path: self?.open([.path(candidates: [p.text], line: p.line, column: p.column)], at: p.spans.first.map { ($0.row, $0.column) })
+            default: return false
+            }
+            return true
         }
     }
     @objc func copyLastOutput(_ sender: Any?) { if let surface { QuickPick.copyLastOutput(of: surface, Palette.current) } }
