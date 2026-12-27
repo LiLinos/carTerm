@@ -1,5 +1,9 @@
 import AppKit
 import SessionCore
+import SSHControl
+
+// Started by ssh to ask for a password (technical-design.md §5.4): answer and be gone.
+if let status = Askpass.answerIfAsked() { exit(status) }
 
 // `CarTerm --mcp`: an MCP server on stdio for agents started in carTerm's local tabs
 // (technical-design.md §14.1). No window, no libghostty; it talks to the running app.

@@ -8,8 +8,8 @@ Turn on **Settings → General → Settings files** and carTerm keeps its settin
 | `~/.config/carterm/settings.json` | 外观、终端、快捷键、触发器、配置方案、快捷命令 · looks, terminal, shortcuts, triggers, profiles, quick commands |
 | `~/.config/carterm/hosts.json` | 连接、每台主机的设置和收藏 · connections, settings and bookmarks of each host |
 
-分成两个，是因为 dotfiles 仓库常常是公开的：`hosts.json` 里有主机地址和用户名，可以不放进去。密码从来不存。
-Two files, because dotfiles are often public: `hosts.json` has addresses and user names and can stay out. Passwords are never stored.
+分成两个，是因为 dotfiles 仓库常常是公开的：`hosts.json` 里有主机地址和用户名，可以不放进去。密码不在这里：存下的密码在这台 Mac 的登录钥匙串里。
+Two files, because dotfiles are often public: `hosts.json` has addresses and user names and can stay out. Passwords are not in them: the ones you keep are in this Mac's login keychain.
 
 - **两边改都立刻生效。** 在设置窗口里改一项，文件里只动那一行，你写的注释和顺序都保留；直接改文件、`git pull`，carTerm 马上跟着变。
   **Either side can change them.** A change in the settings window touches only its line and keeps your comments and order; an edit or a `git pull` takes effect at once.

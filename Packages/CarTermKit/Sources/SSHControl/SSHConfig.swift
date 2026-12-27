@@ -132,6 +132,9 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
     public var port: Int?
     public var proxyJump: String?
     public var proxyCommand: String?
+    public var hostKeyAlias: String?
+    /// How ssh names this login when it asks for the password.
+    public var account: String? { user.flatMap { u in (hostKeyAlias ?? hostname).map { "\(u)@\($0)" } } }
     /// The keys ssh tries, in order (`identityfile`), as ssh prints them (`~` unexpanded).
     public var identityFiles: [String] = []
 
@@ -152,10 +155,14 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
             case "proxyjump": proxyJump = parts[1] == "none" ? nil : parts[1]
             case "proxycommand": proxyCommand = parts[1] == "none" ? nil : parts[1]
             case "identityfile": identityFiles.append(parts[1])
+            case "hostkeyalias": hostKeyAlias = parts[1]
             default: break
             }
         }
     }
+
+    /// The jump hosts on the way, in the order they are crossed.
+    var jumps: [SSHProxy.Hop] { proxyJump.flatMap(SSHProxy.hops) ?? proxyCommand.map { SSHProxy.parse($0).jumps } ?? [] }
 
     /// `user@hostname:port`, with the default port omitted, then jump hosts and proxy.
     public var summary: String {

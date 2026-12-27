@@ -394,12 +394,13 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         guard let a = selectedAlias, isSaved(a), let window = view.window else { return }
         let alert = NSAlert()
         alert.messageText = L("删除连接“\(a)”？")
-        alert.informativeText = L("它的颜色标记、会话设置、端口转发和收藏目录也会一并删除。已打开的标签页不受影响。")
+        alert.informativeText = L("它的颜色标记、会话设置、端口转发、收藏目录和存下的密码也会一并删除。已打开的标签页不受影响。")
         alert.addButton(withTitle: L("删除")).hasDestructiveAction = true
         alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { resp in
             guard resp == .alertFirstButtonReturn else { return }
             AppContext.shared.settings.removeHost(named: a)
+            AppContext.shared.passwords.remove(a)
         }
     }
     @objc private func menuConnect() { if let a = selectedAlias { connect(a) } }

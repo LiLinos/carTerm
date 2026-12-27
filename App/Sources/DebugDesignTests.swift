@@ -43,6 +43,7 @@ enum DebugDesignTests {
         "scrollBar": scrollBar,
         "switches": switches,
         "fromOutside": fromOutside,
+        "passwords": passwords,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.

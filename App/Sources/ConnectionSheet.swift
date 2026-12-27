@@ -25,6 +25,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     private let host = NSTextField()
     private let user = NSTextField()
     private let port = NSTextField()
+    private let password: PasswordRow
     private let identity = NSTextField()
     private let jump = NSTextField()
     /// Adds a carTerm connection or ~/.ssh/config host to the jump list (§5.10).
@@ -47,6 +48,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     private init(editing: SavedHost?, prefill: SavedHost?, done: @escaping Done) {
         self.editing = editing
         self.done = done
+        password = PasswordRow(name: editing?.name, width: 300)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
         super.init(window: w)
         build()
@@ -82,8 +84,10 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
             row.widthAnchor.constraint(equalToConstant: 300).isActive = true
             field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         }
+        password.field.delegate = self
         save.state = .on
-        save.isHidden = editing != nil
+        save.target = self
+        save.action = #selector(saveToggled)
         problem.textColor = .systemRed
         problem.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         problem.preferredMaxLayoutWidth = 400
@@ -91,7 +95,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
 
         let title = NSTextField(labelWithString: editing == nil ? L("新建连接") : L("编辑连接"))
         title.font = .boldSystemFont(ofSize: 13)
-        let note = NSTextField(wrappingLabelWithString: L("保存在 carTerm 自己的设置里，不修改 ~/.ssh/config。口令在连接后的终端里输入。"))
+        let note = NSTextField(wrappingLabelWithString: L("存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。"))
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.preferredMaxLayoutWidth = 420
@@ -101,6 +105,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
             [NSTextField(labelWithString: L("主机：")), host],
             [NSTextField(labelWithString: L("用户：")), user],
             [NSTextField(labelWithString: L("端口：")), port],
+            [NSTextField(labelWithString: L("密码：")), password],
             [NSTextField(labelWithString: L("私钥文件：")), identityRow],
             [NSTextField(labelWithString: L("跳板机：")), jumpRow],
             [NSTextField(labelWithString: L("代理：")), proxyKind],
@@ -110,7 +115,11 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
             [NSGridCell.emptyContentView, save],
         ])
         self.grid = grid
+        // The row, not the button: the grid shows what is in its visible rows.
+        grid.cell(for: save)?.row?.isHidden = editing != nil
         grid.column(at: 0).xPlacement = .trailing
+        // The fields end where the buttons do, whichever rows are shown.
+        grid.column(at: 1).width = 300
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
 
@@ -137,11 +146,14 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
             stack.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -20),
             stack.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -16),
             buttons.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+            grid.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
         ])
         window?.contentView = v
         updateNamePlaceholder()
         updateProxyRows()
     }
+
+    @objc private func saveToggled() { password.isEnabled = save.state == .on }
 
     // MARK: 跳板机
 
@@ -211,7 +223,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
 
     private func updateProxyRows() {
         let kind = selectedProxyKind
-        for row in 6...7 { grid.row(at: row).isHidden = kind == nil }
+        for v in [proxyValue, proxyHint] { grid.cell(for: v)?.row?.isHidden = kind == nil }
         showingCommand = kind == .command
         proxyValueLabel.stringValue = kind == .command ? L("代理命令：") : L("代理地址：")
         proxyValue.placeholderString = switch kind {
@@ -342,6 +354,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         if h.name != editing?.name, ctx.settings.savedHosts.contains(where: { $0.name == h.name }) {
             show(L("已有名为“\(h.name)”的连接，请换一个名称。")); return
         }
+        do { try password.save(as: h.name) } catch { show(error.description); return }
         if let editing {
             ctx.settings.saveHost(h, replacing: editing.name)
         } else if save.state == .on {
@@ -377,6 +390,9 @@ extension ConnectionSheet {
     func pickJumpForTests(_ name: String) {
         if let item = jumpPicker.menu?.items.first(where: { $0.representedObject as? String == name }) { addJump(item) }
     }
+
+    var passwordForTests: PasswordRow { password }
+    func setSavedForTests(_ on: Bool) { if (save.state == .on) != on { save.performClick(nil) } }
 
     func setFieldsForTests(host h: String? = nil, jump j: String? = nil, name n: String? = nil) {
         if let n { name.stringValue = n }

@@ -49,6 +49,22 @@
         }
       }
     },
+    "carTerm：钥匙串里存的密码没有通过。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "carTerm：钥匙串里存的密码没有通过。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "carTerm: the password saved in the keychain was not accepted."
+          }
+        }
+      }
+    },
     "主机只能包含字母、数字和 . - : [ ] %。" : {
       "localizations" : {
         "en" : {
@@ -129,6 +145,22 @@
         }
       }
     },
+    "密码不能为空、不能有换行，最长 1000 个字节。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码不能为空、不能有换行，最长 1000 个字节。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A password cannot be empty or contain line breaks, and is at most 1000 bytes long."
+          }
+        }
+      }
+    },
     "开发容器 " : {
       "localizations" : {
         "en" : {
@@ -189,6 +221,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本机 %1$lld → %2$@:%3$lld"
+          }
+        }
+      }
+    },
+    "没能存进钥匙串：%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能存进钥匙串：%@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not be saved in the keychain: %@"
           }
         }
       }

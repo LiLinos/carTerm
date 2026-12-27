@@ -7,13 +7,14 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 ## Connecting
 
 - Use the hosts in `~/.ssh/config` as they are, create connections in carTerm (host, user, port, key, jump hosts), or type `user@host:port` into the session list's search box and press Return for a one-off connection.
-- Public keys, passwords, ssh-agent, ProxyJump and Tailscale SSH all work. After a login with a password, **Sessions → Log In Without a Password…** adds this Mac's key to the server.
-- `user@host` typed into the command palette connects too.
+- Public keys, passwords, ssh-agent, ProxyJump and Tailscale SSH all work.
+- Passwords can be saved ahead of time in this Mac's keychain: in the connection itself, or in **Session Settings…** for hosts from `~/.ssh/config`. They are then filled in when you connect, reconnect or pass through a jump host. A key is safer still: after a login with a password, **Sessions → Log In Without a Password…** adds this Mac's key to the server.
+- `user@host` typed into the command palette connects too. carTerm can also open the `ssh://` links of web pages (**Settings → General**); it asks before connecting.
 - Servers you can't reach directly can be reached through jump hosts or an HTTP / SOCKS proxy, or a proxy command such as Cloudflare Access; proxies and jump hosts work together, and a jump host can be a connection saved in carTerm.
 - Docker containers on this Mac (OrbStack, Docker Desktop, colima) are in the list too: double-click to get in; stopped containers are started for you.
-- Tabs can also be local terminals, and the Files panel then browses this Mac.
+- Tabs can also be local terminals, and the Files panel then browses this Mac. Right-click a folder in the Finder and choose **Services → Open in carTerm**, or drop it on the Dock icon, for a tab in that folder.
 - Tag hosts with a color, for example production in red: tabs take the color, so it is harder to mistake one machine for another. Every host also has its own mark, a shape and a color, the same on its tabs and in the list of sessions.
-- The tab bar's "+" opens a new tab at the end; right-click it to choose this Mac, a host or a container.
+- The tab bar's "+" opens a new tab at the end; right-click it to choose this Mac, a host or a container. Double-click the current tab to rename it (in a tmux session this renames the tmux window too); right-click a tab to duplicate it or close the others.
 
 ![Right-click "+" to choose where the new tab opens](images/en/new-tab-menu.png)
 
@@ -32,7 +33,10 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - ⌘-click a `http://localhost:…` address a server printed: carTerm forwards the port and opens the page in your browser.
 - Quick Terminal (**Window → Quick Terminal**) slides down from the top of the screen; give it a shortcut in **Settings → Shortcuts** and it opens from any app.
 - Closed a tab by mistake? ⇧⌘T within 10 seconds brings it back with its programs still running; later, it opens again in the same place.
-- Every terminal has its own search bar (⌘F); pasting several lines asks first, so nothing runs by accident.
+- Every terminal has its own search bar (⌘F); pasting several lines asks first, so nothing runs by accident. A scroll bar appears at the right edge while you scroll, and can be dragged.
+- Click a word of the command you are typing and the cursor goes there. On servers this needs the integration below.
+- Hold ⌘ over a link a program made and the bottom left corner shows where it really leads; when its text names one site and it opens another, carTerm asks first.
+- The cursor's shape and blinking, ligatures, the bell's sound and how much history a terminal keeps are in **Settings**.
 - Swipe left or right with two fingers on the trackpad to switch tabs.
 - Reopening carTerm brings back the windows, tabs and split panes you quit with; remote tabs reconnect on their own.
 - Installing an update, or a crash, does not end what runs in your tabs. ssh sessions, an unsaved vim, a build, Claude Code go on, and are back in their tabs with their screen and scrollback when carTerm opens again. Quitting with ⌘Q still ends them.
@@ -68,7 +72,7 @@ For several projects at once, give each a workspace (Window → New Workspace…
 
 ![The command palette](images/en/palette.png)
 
-Every shortcut can be changed. **Settings → Shortcuts** lists all menu commands and a few terminal actions: select one and record the new keys. If another command already uses them, carTerm asks first.
+Every shortcut can be changed. **Settings → Shortcuts** lists all menu commands and a few terminal actions: select one and record the new keys. If another command already uses them, carTerm asks first. The **Help** menu finds commands by name as well.
 
 ![Settings → Shortcuts](images/en/settings-shortcuts.png)
 

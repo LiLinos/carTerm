@@ -499,7 +499,8 @@ final class SessionViewController: NSViewController {
         }
         search.install(in: v)
         gutter.translatesAutoresizingMaskIntoConstraints = false
-        v.addSubview(gutter)
+        // Under the strips along the bottom: it covered their first words.
+        v.addSubview(gutter, positioned: .below, relativeTo: bar)
         let gw = gutter.widthAnchor.constraint(equalToConstant: gutterOn ? LineGutterView.width : 0)
         gutterWidth = gw
         NSLayoutConstraint.activate([
@@ -680,11 +681,21 @@ final class SessionViewController: NSViewController {
         }
     }
 
-    private func startTerminal() {
+    /// `logins`: the kept passwords this connection may need (§5.4), looked up first where
+    /// there are any at all.
+    private func startTerminal(_ logins: [Askpass.Login]? = nil) {
         if surface != nil { tearDownSurface() }
         recentOutput.clear()
         guard let target else { startLocalTerminal(); return }
         guard let connection else { return }
+        if logins == nil, !target.isContainer, !AppContext.shared.passwords.names().isEmpty {
+            let n = starts
+            Task { [weak self] in
+                let found = await AppContext.shared.keptLogins(for: target)
+                if let self, self.isCurrent(n) { self.startTerminal(found) }
+            }
+            return
+        }
         var settings = AppContext.shared.settings.hostSettings(for: target.value)
         if let remoteCommandOverride { settings.remoteCommand = remoteCommandOverride } else { settings.remoteCommand = settings.launchCommand }
         settings.remoteCommand = claimTmux(settings.remoteCommand)
@@ -694,8 +705,10 @@ final class SessionViewController: NSViewController {
         remoteTTYAsked = 0
         let statusFile = Self.newExitStatusPath()
         exitStatusFile = statusFile
-        let launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
+        var launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
                                     settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker)
+        launch.environment.merge(Askpass.environment(for: logins ?? [], answered: statusFile + Self.answeredSuffix, store: AppContext.shared.passwords,
+                                                     program: Bundle.main.executablePath ?? CommandLine.arguments[0])) { $1 }
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
         guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment, id: id) else {
             showBar(message: L("无法创建终端"))
@@ -940,7 +953,7 @@ final class SessionViewController: NSViewController {
             s.close()
         }
         surface = nil
-        if let f = exitStatusFile { try? FileManager.default.removeItem(atPath: f) }
+        if let f = exitStatusFile { for p in [f, f + Self.answeredSuffix] { try? FileManager.default.removeItem(atPath: p) } }
         exitStatusFile = nil
         statusBoard = ProgramStatusBoard()
     }
@@ -2045,6 +2058,9 @@ final class SessionViewController: NSViewController {
         needsAttention = true
         onChange?()
     }
+
+    /// Beside a launch's exit status: which kept passwords it has been given.
+    private static let answeredSuffix = ".asked"
 
     private static func newExitStatusPath() -> String {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carTerm-exit", isDirectory: true)

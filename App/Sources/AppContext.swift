@@ -15,6 +15,14 @@ final class AppContext {
     let updater = Updater()
 
     let settings = SettingsStore(defaults: DemoMode.defaults ?? .standard)
+    /// The passwords of connections (§5.4). Demo mode and self-tests never see the user's:
+    /// they are given a keychain file of their own, or one that is not there.
+    let passwords: PasswordStore = {
+        #if DEBUG
+        if let k = UserDefaults.standard.string(forKey: "selfTestKeychain") { return PasswordStore(keychain: k) }
+        #endif
+        return PasswordStore(keychain: DemoMode.isOn ? "/var/empty/none.keychain-db" : nil)
+    }()
     private(set) var registry: HostRegistry!
     private(set) var controlPath = ""
 
@@ -471,6 +479,12 @@ final class AppContext {
     /// The saved or transient connection called `name`, if any.
     func savedHost(named name: String) -> SavedHost? {
         settings.savedHosts.first { $0.name == name } ?? transientHosts[name]
+    }
+
+    /// The kept passwords a connection to `target` takes along (§5.4).
+    func keptLogins(for target: SSHTarget) async -> [Askpass.Login] {
+        let kept = passwords.names().sorted().compactMap { self.target(for: $0) }
+        return await Askpass.logins(to: target, kept: kept) { await registry.effectiveConfig(for: $0) }
     }
 
     /// The ssh target for a session-list name: a saved connection with its options, or a

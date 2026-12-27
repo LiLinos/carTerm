@@ -527,5 +527,87 @@ extension DebugDesignTests {
         app.preferences?.selectTab(0); await pause(0.5)
         if let p = app.preferences?.window { p.setFrameOrigin(w.frame.origin); p.order(.above, relativeTo: w.windowNumber); await pause(0.3); await picture(p, "settings-general"); p.orderOut(nil) }
     }
+
+    /// Kept passwords (§5.4): from both sheets, following a connection's name, and given when
+    /// ssh asks. `-selfTestKeychain <file> -selfTestAgentSSHFile <config>`: a keychain and a
+    /// server made for the test.
+    static func passwords(_ c: MainWindowController) async {
+        let ctx = AppContext.shared, store = ctx.passwords
+        guard UserDefaults.standard.string(forKey: "selfTestKeychain") != nil else { log("needs -selfTestKeychain"); return }
+        let w = place(c, NSSize(width: 1000, height: 640)), center = c.centerForTests
+        await pause(0.8)
+        func sheet(_ editing: String?, _ name: String, _ change: (ConnectionSheet) -> Void) async {
+            ConnectionSheet.present(in: w, editing: editing.flatMap { ctx.savedHost(named: $0) }) { _, _ in }
+            await pause(0.5)
+            guard let s = ConnectionSheet.currentForTests, let sw = s.window else { log("no sheet"); return }
+            change(s)
+            await pause(0.2)
+            await picture(sw, "pw-" + name)
+            log("\(name): password field “\(s.passwordForTests.field.placeholderString ?? "")” enabled \(s.passwordForTests.field.isEnabled)")
+            s.pressOKForTests()
+            await pause(0.4)
+            log("  kept \(store.names().sorted().map { "\($0)=\(store.password(for: $0) ?? "?")" }); sheet \(ConnectionSheet.currentForTests?.stateForTests ?? "closed")")
+            ConnectionSheet.currentForTests?.cancelForTests()
+            await pause(0.3)
+        }
+        await sheet(nil, "new") { $0.setFieldsForTests(host: "root@10.0.1.31:2222", name: "gpu-1"); $0.passwordForTests.field.stringValue = "first 密码" }   // l10n: ignore
+        await sheet("gpu-1", "rename") { $0.setFieldsForTests(name: "gpu-one") }
+        await sheet("gpu-one", "replace") { $0.passwordForTests.field.stringValue = "second" }
+        await sheet("gpu-one", "delete") { views(NSButton.self, in: $0.passwordForTests).first?.performClick(nil) }
+        await sheet(nil, "unsaved") { $0.setFieldsForTests(host: "root@10.0.1.32", name: "gpu-2"); $0.passwordForTests.field.stringValue = "x"; $0.setSavedForTests(false) }
+
+        func settings(_ alias: String, _ password: String?) async {
+            SessionSettingsSheet.present(alias: alias, in: w) {}
+            await pause(0.6)
+            guard let sw = w.attachedSheet, let row = views(PasswordRow.self, in: sw.contentView).first else { log("no sheet"); return }
+            log("settings of \(alias): “\(row.field.placeholderString ?? "")” shown \(!row.isHiddenOrHasHiddenAncestor)")
+            if let password { row.field.stringValue = password }
+            // The window server gives no picture of an alert: drawn again from its views.
+            if let v = sw.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds), let dir = UserDefaults.standard.string(forKey: "selfTestPictures") {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/pw-settings-\(alias.replacingOccurrences(of: ":", with: "-")).png"))
+            }
+            views(NSButton.self, in: sw.contentView).first { $0.title == L("保存") }?.performClick(nil)
+            await pause(0.6)
+        }
+        await settings("pw-first", "S3cret 密码\\\"1")   // l10n: ignore
+        await settings("pw-first", nil)
+        await settings("docker:web", nil)
+        for (n, p) in [("pw-hop", "hop pass"), ("pw-through", "S3cret 密码\\\"1"), ("pw-otp", "otp pass"), ("pw-wrong", "an old one")] { try? store.save(p, for: n) }   // l10n: ignore
+        log("kept: \(store.names().sorted())")
+
+        func login(_ name: String, _ typed: [(String, String)] = []) async {
+            guard let t = ctx.target(for: name) else { return }
+            let began = Date()
+            center.openTab(t)
+            guard let s = center.active else { return }
+            var typed = typed
+            for _ in 0..<80 {
+                await pause(0.1)
+                let text = screen(s).joined(separator: "\n")
+                if let (q, a) = typed.first, text.contains(q) { typed.removeFirst(); s.surfaceForTests?.typeText(a, pressReturn: true) }
+                if typed.isEmpty, text.contains("$ "), s.connectionState == .ready { break }
+            }
+            let took = Date().timeIntervalSince(began)
+            await pause(0.4)
+            log("\(name): \(s.connectionState) after \(String(format: "%.1f", took)) s; hint shown \(s.keyHintShownForTests); \(screen(s).filter { !$0.allSatisfy(\.isWhitespace) })")
+        }
+        await login("pw-first", [("(yes/no", "yes")])
+        await login("pw-through")
+        await login("pw-otp", [("Verification code:", "123456")])
+        await login("pw-wrong", [("password:", "right-one")])
+        await picture(w, "pw-refused")
+        await login("pw-plain", [("password:", "plain-one")])
+        // The server hangs up; the tab again, nothing to type.
+        if let s = center.sessions.first(where: { $0.displayName == "pw-through" }) {
+            s.surfaceForTests?.typeText("drop", pressReturn: true)
+            await pause(1.5)
+            log("hung up: \(s.connectionState), over \(s.ended.map { "\($0)" } ?? "no")")
+            center.select(s.id); await pause(0.4); await picture(w, "pw-over")
+            s.reconnect()
+            await pause(1.5)
+            log("reconnected: \(s.connectionState), over \(s.ended.map { "\($0)" } ?? "no"); \(screen(s).filter { !$0.allSatisfy(\.isWhitespace) })")
+        }
+    }
 }
 #endif

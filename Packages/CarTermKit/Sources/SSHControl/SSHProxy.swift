@@ -100,7 +100,7 @@ public struct SSHProxy: Codable, Equatable, Sendable {
         }
 
         /// ssh options for this hop, before `-W`.
-        var arguments: [String] {
+        public var arguments: [String] {
             var a: [String] = []
             if let user { a += ["-l", user] }
             if let port { a += ["-p", String(port)] }

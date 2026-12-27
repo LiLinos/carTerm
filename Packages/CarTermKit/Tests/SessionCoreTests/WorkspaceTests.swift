@@ -112,4 +112,17 @@ import Testing
         #expect(k?.groups[0].active == 1 && k?.panels == w.panels)
         #expect(w.keeping { $0.host != "c" }?.groups[0].active == 0)
     }
+
+    /// A tab's own name (§13 标签改名): one short line, kept with the tab; absent in what
+    /// earlier versions wrote.
+    @Test func tabNames() throws {
+        #expect(SavedTab.cleanedName("  训练 第 3 轮\n") == "训练 第 3 轮")
+        #expect(SavedTab.cleanedName("a\tb\r\nc\u{1b}[31m") == "a b c[31m")
+        #expect(SavedTab.cleanedName(" \n\t ") == nil && SavedTab.cleanedName("") == nil)
+        #expect(SavedTab.cleanedName(String(repeating: "长", count: 200))?.count == 80)
+        var tab = SavedTab(host: "nas", directory: "/srv")
+        tab.name = "日志"
+        #expect(try JSONDecoder().decode(SavedTab.self, from: JSONEncoder().encode(tab)).name == "日志")
+        #expect(try JSONDecoder().decode(SavedTab.self, from: Data(#"{"host":"nas","directory":"/srv"}"#.utf8)).name == nil)
+    }
 }

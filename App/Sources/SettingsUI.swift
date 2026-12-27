@@ -33,24 +33,29 @@ enum SessionSettingsSheet {
 
         let note = NSTextField(wrappingLabelWithString:
             L("设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。")
-            + "\n" + L("备用地址：同一台机器的其他地址，空格分隔，可带端口。连接时先试主地址，连不上再依次用能连上的备用地址；主机指纹按主地址核对。"))
+            + "\n" + L("备用地址：同一台机器的其他地址，空格分隔，可带端口。连接时先试主地址，连不上再依次用能连上的备用地址；主机指纹按主地址核对。")
+            + "\n" + L("密码存在这台 Mac 的登录钥匙串里，连接时自动填上。"))
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.preferredMaxLayoutWidth = 420
 
+        let password = PasswordRow(name: alias, width: 320)
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: L("自动执行命令：")), command],
             [NSGridCell.emptyContentView, tmuxRow],
             [NSTextField(labelWithString: L("远端 LANG：")), lang],
             [NSTextField(labelWithString: L("备用地址：")), alternates],
+            [NSTextField(labelWithString: L("密码：")), password],
         ])
+        // A container is entered without logging in.
+        if alias.hasPrefix(ContainerRef.namePrefix) { grid.row(at: 4).isHidden = true }
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
         let stack = NSStackView(views: [grid, note])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.frame = NSRect(x: 0, y: 0, width: 440, height: 190)
+        stack.frame = NSRect(x: 0, y: 0, width: 440, height: stack.fittingSize.height)
 
         let alert = NSAlert()
         alert.messageText = L("会话设置：\(alias)")
@@ -70,6 +75,12 @@ enum SessionSettingsSheet {
             s.alternates = parsed.addresses.map(\.description)
             store.setHostSettings(s, for: alias)
             onSave()
+            do throws(PasswordStore.Problem) { try password.save(as: alias) } catch {
+                let a = NSAlert()
+                a.messageText = L("密码没有存下")
+                a.informativeText = error.description
+                a.beginSheetModal(for: window)
+            }
             // What could not be read as an address is not kept: say which.
             if !parsed.invalid.isEmpty {
                 let a = NSAlert()

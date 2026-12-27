@@ -1081,16 +1081,16 @@
     },
     "ssh:// 链接：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ssh:// 链接："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ssh:// links:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh:// 链接："
           }
         }
       }
@@ -2911,16 +2911,16 @@
     },
     "使用手册" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用手册"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "User Guide"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用手册"
           }
         }
       }
@@ -3133,6 +3133,22 @@
         }
       }
     },
+    "保存到会话列表的连接才能存密码" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存到会话列表的连接才能存密码"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only saved connections can keep a password"
+          }
+        }
+      }
+    },
     "保存后上传" : {
       "localizations" : {
         "en" : {
@@ -3165,18 +3181,18 @@
         }
       }
     },
-    "保存在 carTerm 自己的设置里，不修改 ~/.ssh/config。口令在连接后的终端里输入。" : {
+    "保存后删除" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved in carTerm's own settings; ~/.ssh/config is not changed. Passwords are typed in the terminal after connecting."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存在 carTerm 自己的设置里，不修改 ~/.ssh/config。口令在连接后的终端里输入。"
+            "value" : "保存后删除"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted when you save"
           }
         }
       }
@@ -4427,16 +4443,16 @@
     },
     "反馈问题…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "反馈问题…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Report a Problem…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "反馈问题…"
           }
         }
       }
@@ -4750,13 +4766,29 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Optional; separate several with commas"
+            "value" : "Optional, comma-separated"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "可选，多台用逗号隔开"
+          }
+        }
+      }
+    },
+    "可选，留空则连接时在终端里输入" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选，留空则连接时在终端里输入"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional; if empty, typed in the terminal"
           }
         }
       }
@@ -4811,16 +4843,16 @@
     },
     "各版本的更新内容" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "各版本的更新内容"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "What's New in Each Version"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各版本的更新内容"
           }
         }
       }
@@ -6079,6 +6111,38 @@
         }
       }
     },
+    "存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved in carTerm's own settings, not in ~/.ssh/config; the password in the keychain."
+          }
+        }
+      }
+    },
+    "存在这台 Mac 的登录钥匙串里，连接时自动填上。你运行的其他程序也能向钥匙串要到它；用“会话 ▸ 以后免密登录…”改用密钥更稳妥。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存在这台 Mac 的登录钥匙串里，连接时自动填上。你运行的其他程序也能向钥匙串要到它；用“会话 ▸ 以后免密登录…”改用密钥更稳妥。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept in this Mac's login keychain and filled in when connecting. Other programs you run can get it from the keychain too; a key is safer: Session ▸ Log In Without a Password…."
+          }
+        }
+      }
+    },
     "它在等你回答。内容已拷贝，答完后按 ⌘V 粘贴" : {
       "localizations" : {
         "en" : {
@@ -6111,18 +6175,18 @@
         }
       }
     },
-    "它的颜色标记、会话设置、端口转发和收藏目录也会一并删除。已打开的标签页不受影响。" : {
+    "它的颜色标记、会话设置、端口转发、收藏目录和存下的密码也会一并删除。已打开的标签页不受影响。" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Its color tag, session settings, port forwards and bookmarked folders are deleted too. Open tabs are not affected."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "它的颜色标记、会话设置、端口转发和收藏目录也会一并删除。已打开的标签页不受影响。"
+            "value" : "它的颜色标记、会话设置、端口转发、收藏目录和存下的密码也会一并删除。已打开的标签页不受影响。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its color tag, session settings, port forwards, bookmarked folders and saved password are deleted too. Open tabs are not affected."
           }
         }
       }
@@ -6395,6 +6459,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "容器："
+          }
+        }
+      }
+    },
+    "密码存在这台 Mac 的登录钥匙串里，连接时自动填上。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码存在这台 Mac 的登录钥匙串里，连接时自动填上。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The password is kept in this Mac's login keychain and filled in when connecting."
+          }
+        }
+      }
+    },
+    "密码没有存下" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码没有存下"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The password was not saved"
+          }
+        }
+      }
+    },
+    "密码：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password:"
           }
         }
       }
@@ -6811,6 +6923,22 @@
         }
       }
     },
+    "已存，留空则不变" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已存，留空则不变"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved; leave empty to keep it"
+          }
+        }
+      }
+    },
     "已安装（v%@，可更新到 v%lld）" : {
       "localizations" : {
         "en" : {
@@ -7181,16 +7309,16 @@
     },
     "帮助" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "帮助"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Help"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帮助"
           }
         }
       }
@@ -11813,16 +11941,16 @@
     },
     "用 carTerm 打开" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用 carTerm 打开"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open with carTerm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 carTerm 打开"
           }
         }
       }
@@ -11864,7 +11992,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect through tmux integration, session:"
+            "value" : "tmux integration, session:"
           }
         },
         "zh-Hans" : {
@@ -13393,16 +13521,16 @@
     },
     "网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ssh:// links on web pages and in other apps come to carTerm, which asks before connecting. Turned off, they go back to the system's Terminal."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。"
           }
         }
       }
