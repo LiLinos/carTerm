@@ -1,0 +1,234 @@
+// A terminal on the phone: xterm.js reads the bytes, this draws its lines as ordinary text.
+// Scrolling and selecting are the browser's own (technical-design.md §21.2).
+import { Terminal } from './lib/xterm-headless.js';
+import { Unicode11Addon } from './lib/addon-unicode11.js';
+
+// What JetBrains Mono has in one cell: Latin, Greek, Cyrillic, punctuation, lines and blocks.
+// Anything else from another font gets its cells by force.
+const plain = c => c < 0x530 || (c >= 0x2010 && c <= 0x2027) || (c >= 0x2500 && c <= 0x259F);
+// One em wide in every Chinese font: a run of them needs one element.
+const even = c => (c >= 0x3000 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF01 && c <= 0xFF60);
+// iOS draws these as pictures unless told that they are text.
+const picture = /^\p{Extended_Pictographic}$/u, always = /^\p{Emoji_Presentation}$/u;
+
+const hex = n => '#' + (n & 0xFFFFFF).toString(16).padStart(6, '0');
+const cube = [0, 95, 135, 175, 215, 255];
+
+export class Screen {
+  constructor(scroll, sheet) {
+    this.scroll = scroll; this.sheet = sheet;
+    this.rows = new Map();
+    this.term = null; this.version = 0; this.trimmed = 0;
+    this.columns = 80; this.lines = 24;
+    this.fontSize = 12; this.cw = 7.2; this.ch = 15;
+    this.colors = null; this.head = 0; this.stick = true;
+    this.probe = document.createElement('span');
+    this.probe.className = 'row'; this.probe.style.visibility = 'hidden';
+    this.probe.textContent = 'M'.repeat(100);
+    this.earlier = document.createElement('button');
+    this.earlier.className = 'earlier';
+    this.earlier.onclick = () => this.onEarlier?.();
+    scroll.addEventListener('scroll', () => {
+      if (this.settling) return;
+      this.stick = this.atEnd();
+      this.later();
+    }, { passive: true });
+  }
+
+  // Cells of a font size, in CSS pixels.
+  measure(size) {
+    this.sheet.style.fontSize = size + 'px';
+    this.sheet.append(this.probe);
+    const w = this.probe.getBoundingClientRect().width / 100;
+    this.probe.remove();
+    return { w, h: Math.max(8, Math.floor(size * 1.3)) };
+  }
+  // What fits at a font size.
+  grid(size) {
+    const c = this.measure(size), s = getComputedStyle(this.scroll);
+    return {
+      cols: Math.floor((this.scroll.clientWidth - 2 * Screen.margin) / c.w),
+      rows: Math.floor((this.scroll.clientHeight - parseFloat(s.paddingBottom) - 4) / c.h),
+    };
+  }
+  static margin = 5;
+
+  setSize(size) {
+    const c = this.measure(size);
+    this.fontSize = size; this.cw = c.w; this.ch = c.h;
+    this.sheet.style.lineHeight = c.h + 'px';
+    this.version++;
+    this.later();
+  }
+
+  setColors(c) {
+    this.colors = c;
+    const s = document.documentElement.style;
+    s.setProperty('--bg', c.background);
+    s.setProperty('--marked', c.selection);
+    this.sheet.style.color = c.text;
+    this.version++;
+    this.later();
+  }
+
+  // A new picture: a new terminal, shown once it has read all of it. The view stays as far from
+  // the end as it was.
+  show(data, columns, lines, history, done) {
+    const t = new Terminal({ cols: columns, rows: lines, scrollback: history + 3000, allowProposedApi: true });
+    t.loadAddon(new Unicode11Addon());
+    t.unicode.activeVersion = '11';
+    t.hidden = false;
+    t.parser.registerCsiHandler({ prefix: '?', final: 'h' }, p => { if (p.includes(25)) t.hidden = false; return false; });
+    t.parser.registerCsiHandler({ prefix: '?', final: 'l' }, p => { if (p.includes(25)) t.hidden = true; return false; });
+    this.coming = t;
+    t.write(data, () => {
+      if (this.coming !== t) { t.dispose(); return; }
+      const fromEnd = this.scroll.scrollHeight - this.scroll.scrollTop;
+      this.term?.dispose();
+      this.term = t; this.coming = null; this.trimmed = 0; this.columns = columns; this.lines = lines;
+      this.clearRows();
+      this.version++;
+      this.draw();
+      if (!this.stick) { this.scrollTo(this.scroll.scrollHeight - fromEnd); this.draw(); }
+      done();
+    });
+  }
+
+  write(data, done) {
+    const t = this.coming ?? this.term;
+    if (!t) return done();
+    // Lines that fall off the top move all others up.
+    const b = t.buffer.active, full = b.type === 'normal' && b.length >= t.options.scrollback + t.rows;
+    const m = full ? t.registerMarker(0) : null, at = m?.line;
+    t.write(data, () => {
+      if (m) {
+        const gone = m.line >= 0 ? at - m.line : b.length;
+        m.dispose();
+        if (gone > 0 && t === this.term) {
+          this.trimmed += gone;
+          if (!this.stick) this.scrollTo(this.scroll.scrollTop - gone * this.ch);
+        }
+      }
+      if (t === this.term) { this.version++; this.later(); }
+      done();
+    });
+  }
+
+  clear() {
+    this.term?.dispose(); this.term = null; this.coming = null; this.stick = true;
+    this.clearRows();
+    this.sheet.style.height = '0';
+  }
+  clearRows() { for (const r of this.rows.values()) r.remove(); this.rows.clear(); }
+
+  later() {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
+  }
+
+  atEnd() { return this.scroll.scrollHeight - this.scroll.scrollTop - this.scroll.clientHeight < this.ch; }
+  scrollTo(y) {
+    this.settling = true;
+    this.scroll.scrollTop = y;
+    requestAnimationFrame(() => { this.settling = false; });
+  }
+
+  // Down to the last line with something on it, or the cursor.
+  used(b) {
+    let n = b.length;
+    const cursor = b.baseY + b.cursorY + 1;
+    while (n > cursor && !b.getLine(n - 1)?.translateToString(true)) n--;
+    return n;
+  }
+
+  draw() {
+    const t = this.term;
+    if (!t) return;
+    const b = t.buffer.active, n = this.used(b), over = 24;
+    this.head = this.more && b.type === 'normal' ? 40 : 0;
+    if (this.head) { if (!this.earlier.isConnected) this.sheet.append(this.earlier); } else this.earlier.remove();
+    this.sheet.style.height = this.head + n * this.ch + 4 + 'px';
+    this.sheet.style.width = this.columns * this.cw + 2 * Screen.margin + 'px';
+    if (this.stick && !this.atEnd()) this.scrollTo(this.scroll.scrollHeight);
+    if (this.stick) this.scroll.scrollTop = this.scroll.scrollHeight;
+    const top = this.scroll.scrollTop - this.head;
+    const first = Math.max(0, Math.floor(top / this.ch) - over), last = Math.min(n, Math.ceil((top + this.scroll.clientHeight) / this.ch) + over);
+    for (const [k, r] of this.rows) if (k - this.trimmed < first || k - this.trimmed >= last) { r.remove(); this.rows.delete(k); }
+    const cursor = t.hidden ? -1 : b.baseY + b.cursorY;
+    for (let i = first; i < last; i++) {
+      const k = i + this.trimmed;
+      let r = this.rows.get(k);
+      if (!r) {
+        r = document.createElement('div');
+        r.className = 'row';
+        this.rows.set(k, r);
+        this.sheet.append(r);
+      }
+      const y = this.head + i * this.ch + 2;
+      if (r.y !== y) { r.y = y; r.style.transform = `translate(${Screen.margin}px,${y}px)`; }
+      if (r.version !== this.version) { r.version = this.version; this.paint(r, b.getLine(i), i === cursor ? b.cursorX : -1); }
+    }
+  }
+
+  color(cell, fg) {
+    if (fg ? cell.isFgRGB() : cell.isBgRGB()) return hex(fg ? cell.getFgColor() : cell.getBgColor());
+    if (!(fg ? cell.isFgPalette() : cell.isBgPalette())) return '';
+    const n = fg ? cell.getFgColor() : cell.getBgColor();
+    if (n < 16) return this.colors.ansi[n];
+    if (n < 232) { const c = n - 16; return hex(cube[Math.floor(c / 36)] << 16 | cube[Math.floor(c / 6) % 6] << 8 | cube[c % 6]); }
+    const g = 8 + (n - 232) * 10;
+    return hex(g << 16 | g << 8 | g);
+  }
+
+  paint(row, line, cursor) {
+    const runs = [], cell = this.cell ??= this.term.buffer.active.getNullCell();
+    let run = null, f0 = -1, b0 = -1, a0 = -1, k0 = -1;
+    for (let x = 0; line && x < line.length; x++) {
+      line.getCell(x, cell);
+      const w = cell.getWidth();
+      if (w === 0) continue;
+      let s = cell.getChars() || ' ';
+      const c = s.codePointAt(0), one = s.length === (c > 0xFFFF ? 2 : 1);
+      const kind = w === 2 ? (one && even(c) ? 1 : 2) : one && plain(c) ? 0 : 3;
+      if (kind === 3 && one && picture.test(s) && !always.test(s)) s += '\uFE0E';
+      const f = cell.getFgColorMode() + cell.getFgColor(), g = cell.getBgColorMode() + cell.getBgColor();
+      const a = (cell.isBold() ? 1 : 0) | (cell.isDim() ? 2 : 0) | (cell.isItalic() ? 4 : 0) | (cell.isUnderline() ? 8 : 0) | (cell.isInverse() ? 16 : 0)
+        | (cell.isInvisible() ? 32 : 0) | (cell.isStrikethrough() ? 64 : 0) | (x === cursor ? 128 : 0);
+      if (run && kind < 2 && kind === k0 && f === f0 && g === b0 && a === a0) { run.s += s; continue; }
+      run = { s, kind, a, fg: this.color(cell, true), bg: this.color(cell, false) };
+      runs.push(run);
+      f0 = f; b0 = g; a0 = a; k0 = kind;
+    }
+    if (cursor >= 0 && (!line || cursor >= line.length)) runs.push({ s: ' ', kind: 0, a: 128, fg: '', bg: '' });
+    // Blank to the end.
+    while (runs.length) {
+      const r = runs[runs.length - 1];
+      if (r.bg || r.a & ~7 || r.kind) break;
+      r.s = r.s.trimEnd();
+      if (r.s) break;
+      runs.pop();
+    }
+    const sign = runs.map(r => `${r.kind}${r.a},${r.fg},${r.bg},${r.s}`).join('\n');
+    if (row.sign === sign && row.size === this.fontSize && row.colors === this.colors) return;
+    row.sign = sign; row.size = this.fontSize; row.colors = this.colors;
+    row.replaceChildren(...runs.map(r => this.element(r)));
+  }
+
+  element(r) {
+    if (r.kind === 0 && !r.a && !r.fg && !r.bg) return document.createTextNode(r.s);
+    const e = document.createElement(r.kind > 1 ? 'i' : 'span'), c = this.colors;
+    e.textContent = r.s;
+    let fg = r.fg || c.text, bg = r.bg;
+    if (r.a & 16) [fg, bg] = [bg || c.background, fg];
+    if (r.a & 2) fg = `color-mix(in srgb, ${fg} 58%, ${bg || c.background})`;
+    if (r.a & 32) fg = 'transparent';
+    if (r.a & 128) { fg = c.background; bg = c.cursor; }
+    if (fg !== c.text) e.style.color = fg;
+    if (bg) e.style.backgroundColor = bg;
+    const names = (r.a & 1 ? ' b' : '') + (r.a & 4 ? ' t' : '') + (r.a & 8 ? ' u' : '') + (r.a & 64 ? ' s' : '');
+    if (names) e.className = names.trim();
+    if (r.kind === 1) e.style.letterSpacing = 2 * this.cw - this.fontSize + 'px';
+    if (r.kind > 1) { e.style.width = (r.kind === 2 ? 2 : 1) * this.cw + 'px'; e.style.height = this.ch + 'px'; }
+    return e;
+  }
+}

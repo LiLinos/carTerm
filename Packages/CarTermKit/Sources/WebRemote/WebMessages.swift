@@ -56,34 +56,42 @@ public struct WebTab: Codable, Equatable, Sendable {
     public init(id: UUID, title: String, place: String) { self.id = id.uuidString; self.title = title; self.place = place }
 }
 
-/// The terminal's colours, as #rrggbb.
+/// The Mac's colours, as #rrggbb.
 public struct WebColors: Codable, Equatable, Sendable {
-    public var background, text, cursor, selection: String
-    public var ansi: [String]
-    public var dark: Bool
-    public init(background: String, text: String, cursor: String, selection: String, ansi: [String], dark: Bool) {
-        self.background = background; self.text = text; self.cursor = cursor; self.selection = selection; self.ansi = ansi; self.dark = dark
+    public struct Terminal: Codable, Equatable, Sendable {
+        public var background, text, cursor, selection: String
+        public var ansi: [String]
+        public init(background: String, text: String, cursor: String, selection: String, ansi: [String]) {
+            self.background = background; self.text = text; self.cursor = cursor; self.selection = selection; self.ansi = ansi
+        }
     }
+    public var terminal: Terminal
+    /// By the names of the page's style sheet.
+    public var ui: [String: String]
+    public var dark: Bool
+    public init(terminal: Terminal, ui: [String: String], dark: Bool) { self.terminal = terminal; self.ui = ui; self.dark = dark }
 }
 
 public enum WebReply: Sendable {
     case tabs(mac: String, tabs: [WebTab], colors: WebColors)
-    case screen(stream: UInt8, columns: Int, rows: Int, fit: Bool, more: Bool)
+    /// `fit`: in the phone's own grid; `fixed`: this tab cannot be. `colors`: this host's own.
+    case screen(stream: UInt8, columns: Int, rows: Int, fit: Bool, fixed: Bool, more: Bool, colors: WebColors.Terminal?)
     case gone(stream: UInt8)
     case pong(Int)
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], colors: WebColors }
-    private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, fit: Bool, more: Bool }
+    private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, fit: Bool, fixed: Bool, more: Bool, colors: WebColors.Terminal? }
     private struct Gone: Encodable { var t = "gone", stream: UInt8 }
     private struct Pong: Encodable { var t = "pong", n: Int }
 
-    var json: Data {
+    public var json: Data {
         let e = JSONEncoder()
-        e.outputFormatting = .withoutEscapingSlashes
+        e.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
         let d: Data?
         switch self {
         case .tabs(let mac, let tabs, let colors): d = try? e.encode(Tabs(mac: mac, tabs: tabs, colors: colors))
-        case .screen(let s, let c, let r, let fit, let more): d = try? e.encode(Screen(stream: s, cols: c, rows: r, fit: fit, more: more))
+        case .screen(let s, let c, let r, let fit, let fixed, let more, let colors):
+            d = try? e.encode(Screen(stream: s, cols: c, rows: r, fit: fit, fixed: fixed, more: more, colors: colors))
         case .gone(let s): d = try? e.encode(Gone(stream: s))
         case .pong(let n): d = try? e.encode(Pong(n: n))
         }

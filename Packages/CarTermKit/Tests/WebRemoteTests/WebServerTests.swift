@@ -108,7 +108,7 @@ import Testing
         p.send(.pong(3))
         p.send(frame: WebSocket.binary(Data(count: 70_000)))
         guard case .string(let pong) = try await t.receive(), case .data(let d) = try await t.receive() else { Issue.record("no answer"); return }
-        #expect(pong == #"{"t":"pong","n":3}"# && d.count == 70_000)
+        #expect(pong == #"{"n":3,"t":"pong"}"# && d.count == 70_000)
         // Taken off the list: cut off at once.
         s.remove(device: device.id)
         await log.wait(3)

@@ -441,6 +441,10 @@ public final class TerminalSurface {
     /// nil: the terminal does not come to rest just now.
     public func picture(lines: Int, id: Int, mirror: @escaping @Sendable (TerminalMirrorEvent) -> Void) async -> TerminalPicture? {
         let io = surfaceView.hostIO
+        // One at a time: two phones may look at the same tab.
+        guard !takesPicture else { return nil }
+        takesPicture = true
+        defer { takesPicture = false }
         io.setMirror(id, nil)
         var rests = false
         for _ in 0..<30 {
@@ -458,6 +462,7 @@ public final class TerminalSurface {
         return TerminalPicture(columns: p.screen.columns, rows: p.screen.rows, data: p.screen.sequences(columns: p.screen.columns, rows: p.screen.rows),
                                isFullScreen: p.screen.full != nil, hasMore: p.more)
     }
+    private var takesPicture = false
     public func endMirror(_ id: Int) { surfaceView.hostIO.setMirror(id, nil) }
 
     /// The output of the last command that printed something (technical-design.md §13).

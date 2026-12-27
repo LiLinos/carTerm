@@ -1,0 +1,342 @@
+// carTerm on a phone (technical-design.md §21): the Mac's tabs, and what one of them shows.
+import { Screen } from './screen.js';
+
+const words = {
+  zh: {
+    tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', readOnly: '只读', ms: n => `${n} ms`,
+    reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
+    pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
+    width: '每行多少字', fitPhone: '按手机宽度重排', fitPad: '按这台设备重排', likeMac: '和 Mac 一样', tmux: 'tmux 的标签页只能和 Mac 一样', size: '字号',
+    pair: '配对这台设备', how: '在 Mac 上打开 carTerm 的 设置 ▸ 网页访问，点“配对新设备”，把那里显示的 6 位数字输入到这里。',
+    wrong: '数字不对，再看一下', none: '这组数字已经失效，请在 Mac 上再点一次“配对新设备”', failed: '没有连上 Mac，请再试一次',
+    home: '想要没有地址栏的整屏画面：先点分享按钮，选“添加到主屏幕”，再从主屏幕的图标打开并配对。图标和浏览器要各配对一次。',
+  },
+  en: {
+    tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', readOnly: 'view only', ms: n => `${n} ms`,
+    reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
+    pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
+    width: 'Line width', fitPhone: 'Fit this phone', fitPad: 'Fit this device', likeMac: 'Same as on the Mac', tmux: 'tmux tabs are always as on the Mac', size: 'Text size',
+    pair: 'Pair this device', how: 'On the Mac, open carTerm’s Settings ▸ Web Access, click “Pair New Device”, and enter the 6 digits shown there.',
+    wrong: 'Those are not the digits', none: 'These digits are no longer valid: click “Pair New Device” on the Mac again', failed: 'The Mac could not be reached; try again',
+    home: 'For a full screen without the address bar: tap Share, choose “Add to Home Screen”, then open and pair from the icon. The icon and the browser are paired separately.',
+  },
+};
+let W = words[navigator.language.startsWith('zh') ? 'zh' : 'en'];
+
+const $ = id => document.getElementById(id);
+const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text != null) e.textContent = text; return e; };
+const svg = (box, name, ...shapes) => {
+  const make = (tag, a) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const s = make('svg', { viewBox: box, class: name });
+  s.append(...shapes.map(([tag, a]) => make(tag, a)));
+  return s;
+};
+
+const wide = matchMedia('(min-width: 700px) and (min-height: 500px)');
+const kept = {
+  get(k, or) { try { return JSON.parse(localStorage.getItem(k)) ?? or; } catch { return or; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window */ } },
+};
+
+const screen_ = new Screen($('scroll'), $('sheet'));
+const state = {
+  tabs: [], mac: '', tab: null, latency: null, online: false,
+  fit: kept.get('fit', Math.min(screen.width, screen.height) < 600), size: kept.get('size', 12),
+};
+const HISTORY = 2000;
+
+// MARK: The connection
+
+let ws = null, tries = 0, retry = 0, pinger = 0, stream = 0, picture = null, order = Promise.resolve(), lines = HISTORY, grid = null;
+const say = m => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+function connect() {
+  clearTimeout(retry);
+  if (document.hidden || (ws && ws.readyState < 2)) return;
+  const s = ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
+  s.binaryType = 'arraybuffer';
+  // A phone that has just woken may wait long for an old network.
+  const patience = setTimeout(() => s.readyState === 0 && s.close(), 6000);
+  s.onopen = () => {
+    clearTimeout(patience);
+    tries = 0; state.online = true;
+    ping(); clearInterval(pinger); pinger = setInterval(ping, 5000);
+    if (state.tab) open();
+    show();
+  };
+  s.onmessage = m => {
+    if (s !== ws) return;
+    lastHeard = performance.now();
+    if (typeof m.data === 'string') heard(JSON.parse(m.data), s); else order = order.then(() => bytes(new Uint8Array(m.data), s)).catch(e => console.error(e));
+  };
+  s.onclose = async () => {
+    clearTimeout(patience);
+    if (s !== ws) return;
+    ws = null; state.online = false; state.latency = null; clearInterval(pinger);
+    if (document.hidden) return;
+    // Not let in any more? Refused and unreachable look the same from here.
+    const known = await session();
+    if (known && !known.paired) return askToPair();
+    show();
+    clearTimeout(retry);
+    retry = setTimeout(connect, Math.min(8000, 300 * 2 ** tries++));
+    if (tries > 3 && !state.tabs.length) offline();
+  };
+}
+
+let sent = 0, number = 0, lastHeard = 0;
+function ping() {
+  // Nothing heard since the last but one: this connection is dead, whatever the browser thinks.
+  if (sent && performance.now() - lastHeard > 11000) { ws?.close(); return; }
+  sent = performance.now(); say({ t: 'ping', n: ++number });
+}
+
+async function session() {
+  try {
+    const a = await fetch('/api/session', { cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
+    return a.ok ? await a.json() : null;
+  } catch { return null; }
+}
+
+function heard(m, s) {
+  switch (m.t) {
+    case 'tabs':
+      state.tabs = m.tabs; state.mac = m.mac;
+      paintPage(m.colors);
+      if (!own) screen_.setColors(m.colors.terminal);
+      $('app').hidden = false; $('pair').hidden = true;
+      show();
+      break;
+    case 'screen': order = order.then(() => { if (s === ws) picture = m; }); break;
+    case 'gone': if (m.stream === stream) leave(W.gone); break;
+    case 'pong': if (m.n === number) { state.latency = Math.round(performance.now() - sent); showLatency(); } break;
+  }
+}
+
+let own = false;
+async function bytes(b, s) {
+  if (s !== ws || b[1] !== stream) return;
+  let data = b.subarray(2);
+  const done = () => { if (s === ws) say({ t: 'ack', stream: b[1], bytes: b.length - 2 }); };
+  if (b[0] === 0) return screen_.write(data, done);
+  if (b[0] === 2) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  const p = picture;
+  if (!p || s !== ws || b[1] !== stream) return;
+  own = !!p.colors;
+  if (p.colors) screen_.setColors(p.colors);
+  state.fitted = p.fit;
+  grid = { cols: p.cols, rows: p.rows };
+  screen_.setSize(p.fit ? state.size : fitting(p.cols));
+  screen_.more = p.more;
+  screen_.earlier.textContent = W.earlier;
+  screen_.show(data, p.cols, p.rows, lines, () => { $('none').textContent = ''; $('view').classList.remove('old'); done(); showMenu(false); });
+}
+
+// The Mac's lines, in letters small enough for this width; what is too small to read is scrolled
+// sideways instead.
+function fitting(cols) {
+  const room = $('scroll').clientWidth - 2 * Screen.margin, w = screen_.measure(20).w / 20;
+  return Math.max(7, Math.min(16, Math.floor(room / cols / w * 4) / 4));
+}
+
+// MARK: A tab
+
+function open() {
+  if (!state.tab) return;
+  const g = screen_.grid(state.size);
+  if (g.cols < 10 || g.rows < 3) return;
+  stream = (stream + 1) & 255; picture = null;
+  asked = JSON.stringify(g);
+  say({ t: 'open', stream, tab: state.tab, fit: state.fit, cols: g.cols, rows: g.rows, lines });
+}
+let asked = '';
+
+function choose(id) {
+  if (state.tab === id && !wide.matches) return;
+  if (!wide.matches && !$('app').classList.contains('showing')) history.pushState({ tab: id }, '');
+  state.tab = id; lines = HISTORY; own = false;
+  screen_.clear();
+  $('none').textContent = W.loading;
+  $('app').classList.add('showing');
+  show();
+  open();
+}
+
+function leave(why) {
+  say({ t: 'close' });
+  stream = (stream + 1) & 255;
+  state.tab = null; own = false;
+  screen_.clear();
+  showMenu(false);
+  $('none').textContent = why ?? W.pick;
+  if (wide.matches) return show();
+  $('app').classList.remove('showing');
+  if (history.state?.tab) history.back();
+  show();
+}
+
+addEventListener('popstate', () => { if (state.tab && !wide.matches && !history.state?.tab) leave(); });
+$('back').onclick = () => (history.state?.tab ? history.back() : leave());
+screen_.onEarlier = () => { screen_.earlier.textContent = W.fetching; screen_.stick = false; lines = Math.min(50000, lines * 5); open(); };
+
+// Turned, or a keyboard, or another font size: only the grid that fits matters.
+let turning = 0;
+new ResizeObserver(() => {
+  clearTimeout(turning);
+  turning = setTimeout(() => {
+    if (!state.tab || !state.online) return;
+    if (!state.fit || state.fitted === false) { if (grid) screen_.setSize(fitting(grid.cols)); return; }
+    if (JSON.stringify(screen_.grid(state.size)) !== asked) open(); else screen_.later();
+  }, 200);
+}).observe($('scroll'));
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    // The Mac gets its width back at once; iOS cuts the line soon after anyway.
+    say({ t: 'close' });
+    clearInterval(pinger);
+    const s = ws; ws = null; state.online = false; s?.close();
+  } else { tries = 0; $('view').classList.toggle('old', !!state.tab); show(); connect(); }
+});
+addEventListener('online', () => { tries = 0; connect(); });
+
+// MARK: What is shown
+
+function paintPage(c) {
+  const s = document.documentElement.style, ui = c.ui;
+  for (const k in ui) s.setProperty('--' + k, ui[k]);
+  document.querySelector('meta[name=theme-color]').content = ui.panel;
+  s.colorScheme = c.dark ? 'dark' : 'light';
+}
+
+function show() {
+  const waiting = state.tabs.filter(t => t.state === 'blocked'), others = state.tabs.filter(t => t.state !== 'blocked');
+  $('mac').textContent = state.mac || 'carTerm';
+  showLatency();
+  const parts = [];
+  if (waiting.length) parts.push(el('h3', '', W.waiting), ...waiting.map((t, i) => row(t, i === waiting.length - 1)));
+  if (others.length) parts.push(el('h3', '', waiting.length ? W.others : W.all), ...others.map((t, i) => row(t, i === others.length - 1)));
+  if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs));
+  const sign = JSON.stringify([state.tabs, state.tab, W === words.zh]);
+  if (sign !== shown) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
+  const t = state.tabs.find(t => t.id === state.tab);
+  if (t) $('title').textContent = t.title;
+  $('bar').style.visibility = state.tab ? '' : 'hidden';
+  if (!state.tab && !$('none').textContent) $('none').textContent = W.pick;
+}
+let shown = '';
+
+function showLatency() {
+  const now = state.latency != null ? ' · ' + W.ms(state.latency) : '';
+  $('count').replaceChildren(state.online || !state.mac ? W.tabs(state.tabs.length) + now : warning(W.reconnecting));
+  const t = state.tabs.find(t => t.id === state.tab);
+  if (!t) return;
+  $('place').replaceChildren(...(state.online ? [t.broken ? warning(t.broken) : t.place, (t.readOnly ? ' · ' + W.readOnly : '') + now] : [warning(W.reconnecting)]));
+}
+const warning = s => el('b', '', s);
+
+const shapes = {
+  circle: ['circle', { cx: 6, cy: 6, r: 4.8 }], square: ['rect', { x: 1.6, y: 1.6, width: 8.8, height: 8.8, rx: 1.2 }],
+  diamond: ['path', { d: 'M6 .6 11.4 6 6 11.4 .6 6z' }], triangle: ['path', { d: 'M6 1 11.4 10.6H.6z' }],
+};
+function sign(t) {
+  if (!t.shape) { const s = svg('0 0 15 12', '', ['rect', { x: 2.4, y: 1, width: 10.2, height: 7.4, rx: 1.2 }], ['path', { d: 'M.6 10.6h13.8' }]); s.style.width = '15px'; s.style.strokeWidth = 1.2; return s; }
+  const s = svg('0 0 12 12', '', shapes[t.shape]);
+  s.style.width = '12px'; s.style.fill = t.color; s.style.stroke = 'none';
+  return s;
+}
+
+function row(t, last) {
+  const b = el('button', 'tab' + (last ? ' last' : '') + (t.id === state.tab ? ' current' : ''));
+  const mark = el('span', 'sign'); mark.append(sign(t));
+  const what = el('div', 'what'), sub = el('div', 'sub'), side = el('div', 'side');
+  if (t.state === 'blocked') sub.append(warning(t.words + (t.detail ? '：' : '')), t.detail ?? '');
+  else sub.textContent = t.broken ? `${t.place} · ${t.broken}` : t.words && t.state !== 'working' ? `${t.place} · ${t.words}` : t.place;
+  what.append(el('div', 'name', t.title), sub);
+  if (t.progress >= 0) side.append(t.progress + '%', ring(t.progress));
+  else if (t.progress === -1 || t.state === 'working') side.append(ring(null));
+  if (t.readOnly) side.append(W.readOnly);
+  const color = { blocked: '--warn', error: '--bad', done: '--good', attention: '--mark' }[t.state];
+  if (color) { const d = el('span', 'dot'); d.style.background = `var(${color})`; side.append(d); }
+  const inside = el('div', 'in'); inside.append(what, side);
+  b.append(mark, inside);
+  b.onclick = () => choose(t.id);
+  return b;
+}
+function ring(n) {
+  return svg('0 0 15 15', 'ring' + (n == null ? ' busy' : ''), ['circle', { cx: 7.5, cy: 7.5, r: 5.6, class: 'track' }],
+    ['circle', { cx: 7.5, cy: 7.5, r: 5.6, class: 'done', pathLength: 100, 'stroke-dasharray': `${Math.max(1, n ?? 28)} 100`, transform: 'rotate(-90 7.5 7.5)' }]);
+}
+
+// MARK: The menu
+
+function showMenu(on) {
+  const m = $('menu');
+  m.hidden = !on;
+  if (!on) return;
+  const item = (text, checked, act, off) => { const b = el('button', checked ? 'on' : '', text); b.disabled = !!off; b.onclick = act; return b; };
+  const fixed = state.fit && state.fitted === false;
+  const set = v => { state.fit = v; kept.set('fit', v); lines = HISTORY; open(); showMenu(false); };
+  m.replaceChildren(el('h3', '', fixed ? W.tmux : W.width),
+    item(wide.matches ? W.fitPad : W.fitPhone, state.fit && !fixed, () => set(true), fixed), item(W.likeMac, !state.fit || fixed, () => set(false)));
+  if (state.fit && !fixed) {
+    const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(20, state.size + d)); kept.set('size', state.size); n.textContent = state.size; clearTimeout(turning); turning = setTimeout(open, 350); };
+    const less = el('button', '', '−'), n = el('b', '', state.size), more = el('button', '', '+');
+    less.onclick = () => step(-1); more.onclick = () => step(1);
+    r.append(el('span', '', W.size), less, n, more);
+    m.append(r);
+  }
+}
+$('more').onclick = e => { e.stopPropagation(); showMenu($('menu').hidden); };
+document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('menu').contains(e.target) && !$('more').contains(e.target)) showMenu(false); });
+
+// MARK: Pairing
+
+function askToPair() {
+  $('app').hidden = true; $('pair').hidden = false;
+  $('pair').querySelector('h1').textContent = W.pair;
+  $('how').textContent = W.how; $('wrong').textContent = '';
+  const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  $('home').textContent = installed ? '' : W.home;
+}
+function offline() {
+  $('app').hidden = true; $('pair').hidden = false;
+  $('pair').querySelector('h1').textContent = 'carTerm';
+  $('pair').querySelector('form').hidden = true;
+  $('how').textContent = W.offline; $('home').textContent = ''; $('wrong').textContent = '';
+}
+
+const deviceName = () => /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad'
+  : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : /Macintosh/.test(navigator.userAgent) ? 'Mac' : 'Browser';
+
+let pairing = false;
+async function pair() {
+  const code = $('code').value.replace(/\D/g, '');
+  if (code.length !== 6 || pairing) return;
+  pairing = true;
+  try {
+    const a = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ code, name: deviceName() }) });
+    if (a.ok) { $('code').blur(); $('pair').hidden = true; connect(); return; }
+    $('wrong').textContent = (await a.json().catch(() => ({}))).error === 'wrong' ? W.wrong : W.none;
+  } catch { $('wrong').textContent = W.failed; } finally { pairing = false; $('code').value = ''; }
+}
+$('code').addEventListener('input', () => { $('wrong').textContent = ''; pair(); });
+$('pair').querySelector('form').addEventListener('submit', e => { e.preventDefault(); pair(); });
+
+// MARK: Start
+
+async function start() {
+  const s = await session();
+  if (!s) { offline(); clearTimeout(retry); retry = setTimeout(start, 3000); return; }
+  $('pair').querySelector('form').hidden = false;
+  W = words[s.lang === 'zh' ? 'zh' : 'en'];
+  document.documentElement.lang = s.lang === 'zh' ? 'zh-CN' : 'en';
+  // The width of a cell is that of the font.
+  await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
+  if (!s.paired) return askToPair();
+  $('pair').hidden = true;
+  connect();
+}
+addEventListener('pageshow', e => { if (e.persisted) connect(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+start();

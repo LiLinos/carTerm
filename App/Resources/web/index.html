@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>carTerm</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="carTerm">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
+<meta name="theme-color" content="#121110">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-180.png">
+<link rel="stylesheet" href="/app.css">
+<link rel="modulepreload" href="/screen.js">
+<link rel="modulepreload" href="/lib/xterm-headless.js">
+<link rel="modulepreload" href="/lib/addon-unicode11.js">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div id="app" hidden>
+  <nav id="list">
+    <header><div class="names"><h1 id="mac">carTerm</h1><p id="count"></p></div></header>
+    <div id="tabs"></div>
+  </nav>
+  <main id="view">
+    <header id="bar">
+      <button id="back" aria-label="Back"><svg viewBox="0 0 12 20"><path d="M10 2 2 10l8 8"/></svg></button>
+      <h2 id="title"></h2><p id="place"></p>
+      <button id="more" aria-label="Menu"><svg viewBox="0 0 22 6" class="dots"><circle cx="3" cy="3" r="2"/><circle cx="11" cy="3" r="2"/><circle cx="19" cy="3" r="2"/></svg></button>
+    </header>
+    <div id="scroll"><div id="sheet"></div></div>
+    <p id="none"></p>
+    <div id="menu" hidden></div>
+  </main>
+</div>
+<section id="pair" hidden>
+  <img src="/icon-180.png" alt="" width="72" height="72">
+  <h1></h1>
+  <p id="how"></p>
+  <form><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" enterkeyhint="done"></form>
+  <p id="wrong" role="alert"></p>
+  <p id="home"></p>
+</section>
+</body>
+</html>
