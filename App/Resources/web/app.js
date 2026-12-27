@@ -10,7 +10,7 @@ const words = {
     pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
     width: '每行多少字', fitPhone: '按手机宽度重排', fitPad: '按这台设备重排', likeMac: '和 Mac 一样', tmux: 'tmux 的标签页只能和 Mac 一样', size: '字号',
     hosts: '主机', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
-    closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', cancel: '取消', done: '完成', closeIt: '关闭',
+    closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', leads: '打开这个网址？', really: (said, to) => `文字写的是：${said}\n实际通向：${to}`, openIt: '打开', cancel: '取消', done: '完成', closeIt: '关闭',
     write: '输入，写好再发送', send: '发送并回车', only: '只打进去，不回车', paste: '粘贴', keyboard: '键盘', hideKeyboard: '收起键盘',
     keys: { escape: '退出', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: '方向键', enter: '回车' },
     pair: '配对这台设备', how: '在 Mac 上打开 carTerm 的 设置 ▸ 网页访问，点“配对新设备”，把那里显示的 6 位数字输入到这里。',
@@ -24,7 +24,7 @@ const words = {
     pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
     width: 'Line width', fitPhone: 'Fit this phone', fitPad: 'Fit this device', likeMac: 'Same as on the Mac', tmux: 'tmux tabs are always as on the Mac', size: 'Text size',
     hosts: 'Hosts', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
-    closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
+    closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', leads: 'Open this address?', really: (said, to) => `The text says: ${said}\nIt leads to: ${to}`, openIt: 'Open', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
     write: 'Write here, then send', send: 'Send, with Return', only: 'Type it, without Return', paste: 'Paste', keyboard: 'Keyboard', hideKeyboard: 'Hide keyboard',
     keys: { escape: 'Escape', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: 'Arrow keys', enter: 'Return' },
     pair: 'Pair this device', how: 'On the Mac, open carTerm’s Settings ▸ Web Access, click “Pair New Device”, and enter the 6 digits shown there.',
@@ -350,18 +350,26 @@ async function close(t) {
 }
 
 // What was written, '' without a field; null: cancelled.
-function ask({ title, text, value, hint, ok, bad }) {
+// act: in the tap itself, for what a browser allows only then.
+function ask({ title, text, value, hint, ok, bad, act }) {
   const d = $('ask'), field = d.querySelector('input'), [no, yes] = d.querySelectorAll('button');
   d.querySelector('h3').textContent = title;
   d.querySelector('p').textContent = text ?? '';
   field.hidden = value == null; field.value = value ?? ''; field.placeholder = hint ?? '';
   no.textContent = W.cancel; yes.textContent = ok; yes.className = bad ? 'bad' : '';
   no.onclick = () => d.close('');
+  yes.onclick = act ?? null;
   d.returnValue = '';
   d.showModal();
   if (value != null) { field.focus(); field.select(); }
   return new Promise(done => { d.onclose = () => done(d.returnValue === 'yes' ? field.value : null); });
 }
+$('sheet').addEventListener('click', e => {
+  const a = e.target.closest?.('a');
+  if (!a?.said) return;
+  e.preventDefault();
+  ask({ title: W.leads, text: W.really(a.said, a.to), ok: W.openIt, act: () => window.open(a.to, '_blank', 'noopener,noreferrer') });
+});
 $('more').onclick = e => { e.stopPropagation(); showMenu($('menu').hidden); };
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('menu').contains(e.target) && !$('more').contains(e.target)) showMenu(false); });
 

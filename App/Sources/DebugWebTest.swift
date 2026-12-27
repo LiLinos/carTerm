@@ -55,6 +55,10 @@ extension DebugDesignTests {
                 p.themeID = f[1]
                 AppContext.shared.updatePreferences(p)
             case "awake": answer = "\(WebAccess.shared.isAwakeForTests)"
+            // reach on|off, power plug|battery|real
+            case "reach": WebAccess.shared.staysAwake = f[1] == "on"
+            case "power": WebAccess.shared.isPluggedInForTests = f[1] == "real" ? nil : f[1] == "plug"
+            case "pid": answer = "\(getpid())"
             case "active": answer = center.active?.plainTitle ?? ""
             case "tabs": answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle)" }.joined(separator: ", ")
             case "live": answer = s?.liveSurface?.visibleTextForTests ?? ""

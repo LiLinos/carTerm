@@ -3471,16 +3471,16 @@
     },
     "允许用手机和平板的浏览器查看和操作 carTerm" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允许用手机和平板的浏览器查看和操作 carTerm"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Let phones and tablets view and use carTerm in a browser"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许用手机和平板的浏览器查看和操作 carTerm"
           }
         }
       }
@@ -7869,16 +7869,16 @@
     },
     "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The phone reaches this Mac through your own Tailscale network; nothing is open to the internet. Only devices paired here can view and type; hosts tagged red can only be viewed. This Mac’s name in Tailscale appears in public certificate logs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"
           }
         }
       }
@@ -8711,6 +8711,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "插入到终端"
+          }
+        }
+      }
+    },
+    "插着电源时不让这台 Mac 自动睡眠" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插着电源时不让这台 Mac 自动睡眠"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep this Mac from going to sleep while it is plugged in"
           }
         }
       }
@@ -16503,6 +16519,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "闪烁"
+          }
+        }
+      }
+    },
+    "闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once the Mac has gone to sleep, the phone cannot reach it. The display still turns off, and closing the lid still puts the Mac to sleep."
           }
         }
       }

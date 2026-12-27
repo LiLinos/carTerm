@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.ps
 import SessionCore
 import SSHControl
 import TerminalEngine
@@ -49,6 +50,44 @@ final class WebAccess {
         }
     }
 
+    // MARK: Within reach while it charges (§21.9)
+
+    /// While this Mac is plugged in it does not go to sleep by itself: a phone that comes back
+    /// after an hour would find nobody.
+    var staysAwake: Bool {
+        get { Self.defaults.bool(forKey: "webStaysAwake") }
+        set { Self.defaults.set(newValue, forKey: "webStaysAwake"); keepAwake() }
+    }
+    private var reachable: NSObjectProtocol?
+    private var powerChanges: CFRunLoopSource?
+    private var isPluggedIn: Bool {
+        #if DEBUG
+        if let p = isPluggedInForTests { return p }
+        #endif
+        let now = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        return IOPSGetProvidingPowerSourceType(now)?.takeUnretainedValue() as String? == kIOPSACPowerValue
+    }
+    #if DEBUG
+    var isPluggedInForTests: Bool? { didSet { keepAwake() } }
+    #endif
+
+    private func keepAwake() {
+        let wanted = port != nil && staysAwake
+        if wanted, powerChanges == nil, let s = IOPSNotificationCreateRunLoopSource({ _ in MainActor.assumeIsolated { WebAccess.shared.keepAwake() } }, nil)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), s, .commonModes)
+            powerChanges = s
+        } else if !wanted, let s = powerChanges {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes)
+            powerChanges = nil
+        }
+        if wanted, isPluggedIn {
+            if reachable == nil { reachable = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "carTerm can be reached from a phone") }
+        } else if let a = reachable {
+            ProcessInfo.processInfo.endActivity(a)
+            reachable = nil
+        }
+    }
+
     /// At launch: only when it is switched on.
     func startIfOn() { if isOn { start() } }
 
@@ -64,6 +103,7 @@ final class WebAccess {
                 let p = try await s.start(port: 0)
                 guard server === s else { s.stop(); return }
                 port = p
+                keepAwake()
                 tailscale.start(port: p)
             } catch {
                 guard server === s else { return }
@@ -84,6 +124,7 @@ final class WebAccess {
         server?.stop()
         server = nil
         port = nil
+        keepAwake()
         phonesChanged()
         changed()
     }
@@ -193,7 +234,7 @@ enum WebPage {
                  "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
                  "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
                  "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "typing.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
+        for s in ["app.js", "screen.js", "links.js", "typing.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
         for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
         return f
     }()

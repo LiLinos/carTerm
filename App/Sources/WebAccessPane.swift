@@ -8,6 +8,7 @@ import WebRemote
 @MainActor
 final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private let on = NSButton(checkboxWithTitle: L("允许用手机和平板的浏览器查看和操作 carTerm"), target: nil, action: nil)
+    private let awake = NSButton(checkboxWithTitle: L("插着电源时不让这台 Mac 自动睡眠"), target: nil, action: nil)
     private let address = NSTextField(labelWithString: "")
     private let act = NSButton(title: "", target: nil, action: nil)
     private let qr = NSImageView()
@@ -34,6 +35,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
             return t
         }
         on.target = self; on.action = #selector(toggle)
+        awake.target = self; awake.action = #selector(toggleAwake)
         act.target = self; act.action = #selector(doAct)
         pair.target = self; pair.action = #selector(startPairing)
         for b in [act, pair] { b.bezelStyle = .rounded; b.controlSize = .small }
@@ -98,6 +100,8 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         let grid = NSGridView(views: [
             [label(L("手机网页：")), on],
             [none, small(L("手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"))],
+            [none, awake],
+            [none, small(L("闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。"))],
             [label(L("地址：")), addressRow],
             [none, codeRow],
             [label(L("设备：")), list],
@@ -106,8 +110,8 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 10
-        for i in [3, 4, 5] { grid.row(at: i).rowAlignment = .none }
-        grid.cell(atColumnIndex: 0, rowIndex: 4).yPlacement = .top
+        for i in [5, 6, 7] { grid.row(at: i).rowAlignment = .none }
+        grid.cell(atColumnIndex: 0, rowIndex: 6).yPlacement = .top
         grid.translatesAutoresizingMaskIntoConstraints = false
         let v = NSView()
         v.addSubview(grid)
@@ -143,6 +147,8 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
 
     private func update() {
         on.state = web.isOn ? .on : .off
+        awake.state = web.staysAwake ? .on : .off
+        awake.isEnabled = web.isOn
         var url: URL?
         func say(_ s: String, _ title: String = "", _ go: (() -> Void)? = nil) {
             if address.stringValue != s { address.stringValue = s; address.toolTip = s }
@@ -188,6 +194,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     private var connected: [Bool] = []
 
     @objc private func toggle() { web.isOn = on.state == .on; update() }
+    @objc private func toggleAwake() { web.staysAwake = awake.state == .on }
     @objc private func doAct() { action?() }
     @objc private func startPairing() { _ = web.devices.showCode(); update() }
 

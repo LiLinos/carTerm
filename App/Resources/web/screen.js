@@ -14,6 +14,8 @@ const picture = /^\p{Extended_Pictographic}$/u, always = /^\p{Emoji_Presentation
 const hex = n => '#' + (n & 0xFFFFFF).toString(16).padStart(6, '0');
 const cube = [0, 95, 135, 175, 215, 255];
 
+import { links, open as openable, disguise } from './links.js';
+
 export class Screen {
   // full: as high as the terminal is without a keyboard.
   constructor(scroll, sheet, full) {
@@ -185,6 +187,10 @@ export class Screen {
     const first = Math.max(0, Math.floor(top / this.ch) - over), last = Math.min(n, Math.ceil((top + this.scroll.clientHeight) / this.ch) + over);
     for (const [k, r] of this.rows) if (k - this.trimmed < first || k - this.trimmed >= last) { r.remove(); this.rows.delete(k); }
     const cursor = t.hidden ? -1 : b.baseY + b.cursorY;
+    // Looked for a little beyond the rows drawn: a long address may begin above them.
+    let found;
+    const from = Math.max(0, first - 12);
+    const linksOf = i => (found ??= this.addresses(b, from, Math.min(n, last + 12)))[i - from];
     for (let i = first; i < last; i++) {
       const k = i + this.trimmed;
       let r = this.rows.get(k);
@@ -196,8 +202,40 @@ export class Screen {
       }
       const y = this.head + i * this.ch + 2;
       if (r.y !== y) { r.y = y; r.style.transform = `translate(${Screen.margin}px,${y}px)`; }
-      if (r.version !== this.version) { r.version = this.version; this.paint(r, b.getLine(i), i === cursor ? b.cursorX : -1); }
+      if (r.version !== this.version) { r.version = this.version; this.paint(r, b.getLine(i), i === cursor ? b.cursorX : -1, linksOf(i)); }
     }
+  }
+
+  // For each row its web addresses.
+  addresses(b, from, to) {
+    const rows = [];
+    for (let i = from; i < to; i++) {
+      const line = b.getLine(i), goesOn = i + 1 < to && !!b.getLine(i + 1)?.isWrapped;
+      rows.push({ line, goesOn, text: line?.translateToString(!goesOn) ?? '' });
+    }
+    if (!rows.map(r => r.text).join('').includes('://')) return [];
+    const cell = this.cell ??= b.getNullCell();
+    for (const r of rows) {
+      const length = r.text.length;
+      r.text = ''; r.at = [];
+      for (let x = 0; r.line && x < r.line.length && r.text.length < length; x++) {
+        r.line.getCell(x, cell);
+        const w = cell.getWidth(), s = cell.getChars() || ' ';
+        if (!w) continue;
+        r.text += s;
+        for (let k = 0; k < s.length; k++) r.at.push([x, w]);
+      }
+    }
+    return links(rows, this.columns);
+  }
+  // Where a link the program made itself leads (OSC 8).
+  target(cell) {
+    const id = cell.hasExtendedAttrs?.() ? cell.extended?.urlId : 0;
+    if (!id) return '';
+    const known = this.targets ??= new Map();
+    const said = this.term._core?._oscLinkService?.getLinkData(id)?.uri ?? '';
+    if (!known.has(said)) { if (known.size > 500) known.clear(); known.set(said, openable(said)); }
+    return known.get(said);
   }
 
   color(cell, fg) {
@@ -211,9 +249,9 @@ export class Screen {
     return hex(g << 16 | g << 8 | g);
   }
 
-  paint(row, line, cursor) {
+  paint(row, line, cursor, found = []) {
     const runs = [], cell = this.cell ??= this.term.buffer.active.getNullCell();
-    let run = null, f0 = -1, b0 = -1, a0 = -1, k0 = -1;
+    let run = null, f0 = -1, b0 = -1, a0 = -1, k0 = -1, l0 = '';
     for (let x = 0; line && x < line.length; x++) {
       line.getCell(x, cell);
       const w = cell.getWidth();
@@ -225,10 +263,11 @@ export class Screen {
       const f = cell.getFgColorMode() + cell.getFgColor(), g = cell.getBgColorMode() + cell.getBgColor();
       const a = (cell.isBold() ? 1 : 0) | (cell.isDim() ? 2 : 0) | (cell.isItalic() ? 4 : 0) | (cell.isUnderline() ? 8 : 0) | (cell.isInverse() ? 16 : 0)
         | (cell.isInvisible() ? 32 : 0) | (cell.isStrikethrough() ? 64 : 0) | (x === cursor ? 128 : 0);
-      if (run && kind < 2 && kind === k0 && f === f0 && g === b0 && a === a0) { run.s += s; continue; }
-      run = { s, kind, a, fg: this.color(cell, true), bg: this.color(cell, false) };
+      const own = this.target(cell), l = own || (found.length && found.find(l => x >= l.from && x < l.to)?.url) || '';
+      if (run && kind < 2 && kind === k0 && f === f0 && g === b0 && a === a0 && l === l0) { run.s += s; continue; }
+      run = { s, kind, a, l, own: !!own, fg: this.color(cell, true), bg: this.color(cell, false) };
       runs.push(run);
-      f0 = f; b0 = g; a0 = a; k0 = kind;
+      f0 = f; b0 = g; a0 = a; k0 = kind; l0 = l;
     }
     if (cursor >= 0 && (!line || cursor >= line.length)) runs.push({ s: ' ', kind: 0, a: 128, fg: '', bg: '' });
     // Blank to the end.
@@ -239,10 +278,25 @@ export class Screen {
       if (r.s) break;
       runs.pop();
     }
-    const sign = runs.map(r => `${r.kind}${r.a},${r.fg},${r.bg},${r.s}`).join('\n');
+    const sign = runs.map(r => `${r.kind}${r.a},${r.fg},${r.bg},${r.l ?? ''},${r.s}`).join('\n');
     if (row.sign === sign && row.size === this.fontSize && row.colors === this.colors) return;
     row.sign = sign; row.size = this.fontSize; row.colors = this.colors;
-    row.replaceChildren(...runs.map(r => this.element(r)));
+    const parts = [];
+    let link = null, text = '';
+    for (const r of runs) {
+      if (!r.l) { link = null; parts.push(this.element(r)); continue; }
+      if (link?.to !== r.l) {
+        link = document.createElement('a');
+        link.to = link.href = r.l; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        text = '';
+        parts.push(link);
+      }
+      link.append(this.element(r));
+      text += r.s;
+      // It says one site and leads to another: asked first.
+      if (r.own) link.said = disguise(text, r.l, r === runs[runs.length - 1]);
+    }
+    row.replaceChildren(...parts);
   }
 
   element(r) {
