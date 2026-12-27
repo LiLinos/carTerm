@@ -429,9 +429,48 @@ final class HostIOBridge: @unchecked Sendable {
     }
 
     private func remember(_ bytes: UnsafeRawBufferPointer) {
-        guard let memory = stateLock.withLock({ () -> TerminalMemory? in outputAt = DispatchTime.now().uptimeNanoseconds; return memory }) else { return }
+        let (memory, mirrors) = stateLock.withLock { () -> (TerminalMemory?, [Int: TerminalMirror]) in
+            outputAt = DispatchTime.now().uptimeNanoseconds
+            return (memory, self.mirrors)
+        }
+        endsInCharacter = Self.endsInCharacter(bytes)
+        if !mirrors.isEmpty {
+            let copy = Data(bytes), full = modesNow?().full ?? false
+            for m in mirrors.values { m(.output(copy, fullScreen: full)) }
+        }
+        guard let memory else { return }
         memory.append(bytes)
         if let now = modesNow?(), now != noted { noted = now; memory.set(now) }
+    }
+
+    // MARK: For a phone (technical-design.md §21.3)
+
+    /// Each gets a copy of all that is written into the terminal.
+    private var mirrors: [Int: TerminalMirror] = [:]
+    func setMirror(_ id: Int, _ m: TerminalMirror?) { stateLock.withLock { mirrors[id] = m } }
+
+    /// What was written last ends within a character or a sequence: a question put to the
+    /// terminal there would be taken for its rest. While the output is held.
+    var endsMidway: Bool { endsInCharacter || isMidway?() ?? false }
+    private var endsInCharacter = false
+    static func endsInCharacter(_ b: UnsafeRawBufferPointer) -> Bool {
+        for back in 1...3 where back <= b.count {
+            let c = b[b.count - back]
+            if c & 0xC0 == 0x80 { continue }
+            return (c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1) > back
+        }
+        return false
+    }
+
+    /// The terminal is being asked: its answers go to the question, the rest where it always goes.
+    private var question: TerminalQuestion?
+    /// false: the answers to the last one are still on their way.
+    func ask(_ q: TerminalQuestion) -> Bool {
+        stateLock.withLock {
+            if let old = question, !old.isComplete, !old.isOld { return false }
+            question = q
+            return true
+        }
     }
 
     private var outputAt: UInt64 = 0
@@ -493,21 +532,31 @@ final class HostIOBridge: @unchecked Sendable {
     /// While something is picked on the screen, what is on it stays: the reader thread waits
     /// before it goes on, and the program with it once the kernel's buffer is full.
     private let gate = NSCondition()
-    private var held = false
+    /// Each on its own: a picture for a phone taken during a pick does not let the output go.
+    enum Holder { case pick, picture }
+    private var holders = Set<Holder>()
+    private var held: Bool { !holders.isEmpty }
     private var writing = false
 
     /// False: output is on its way in right now and does not end soon.
-    func hold() -> Bool {
+    func hold(_ who: Holder = .pick) -> Bool {
         gate.lock()
         defer { gate.unlock() }
-        held = true
+        holders.insert(who)
         let limit = Date(timeIntervalSinceNow: 0.2)
-        while writing { if !gate.wait(until: limit) { held = false; gate.broadcast(); return false } }
+        while writing { if !gate.wait(until: limit) { holders.remove(who); gate.broadcast(); return false } }
         return true
     }
-    func resume() {
+    func resume(_ who: Holder = .pick) {
         gate.lock()
-        held = false
+        holders.remove(who)
+        gate.broadcast()
+        gate.unlock()
+    }
+    /// The terminal is going: whoever holds its output.
+    func resumeAll() {
+        gate.lock()
+        holders = []
         gate.broadcast()
         gate.unlock()
     }
@@ -532,7 +581,8 @@ final class HostIOBridge: @unchecked Sendable {
     /// Before the surface is freed: no more output (waits for a write in progress); returns
     /// the pty to hang up.
     func detach() -> HostPTY? {
-        resume()
+        resumeAll()
+        stateLock.withLock { mirrors = [:]; question = nil }
         writeLock.withLock { surface = nil }
         return stateLock.withLock {
             defer { pty = nil; takeover = nil; watch = nil }
@@ -620,6 +670,16 @@ final class HostIOBridge: @unchecked Sendable {
     /// libghostty → child (keys, paste, replies). On libghostty's IO thread.
     func received(_ bytes: UnsafeRawBufferPointer) {
         guard bytes.count > 0 else { return }
+        if let q = stateLock.withLock({ question }) {
+            let others = q.take(bytes)
+            if q.isComplete { stateLock.withLock { if question === q { question = nil } } }
+            if !others.isEmpty { others.withUnsafeBytes { passOn($0) } }
+            return
+        }
+        passOn(bytes)
+    }
+
+    private func passOn(_ bytes: UnsafeRawBufferPointer) {
         if let t = stateLock.withLock({ takeover }) {
             t.input(bytes)
             return
@@ -637,12 +697,14 @@ final class HostIOBridge: @unchecked Sendable {
 
     /// On libghostty's IO thread.
     func resized(cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) {
-        let (p, m) = stateLock.withLock { () -> (HostPTY?, TerminalMemory?) in
+        let (p, m, mirrors) = stateLock.withLock { () -> (HostPTY?, TerminalMemory?, [Int: TerminalMirror]) in
+            let new = _size.cols != cols || _size.rows != rows
             _size = (cols, rows, pxWidth, pxHeight)
             resize += 1
             redraw = .asked
-            return (pty, memory)
+            return (pty, memory, new ? self.mirrors : [:])
         }
+        for m in mirrors.values { m(.resized) }
         let n = stateLock.withLock { resize }
         p?.resize(cols: cols, rows: rows, pxWidth: pxWidth, pxHeight: pxHeight)
         m?.set(columns: Int(cols), rows: Int(rows))

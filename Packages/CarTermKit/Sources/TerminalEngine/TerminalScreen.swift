@@ -150,6 +150,21 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
 
     // MARK: The export
 
+    /// The last `lines` lines of an export, in the colours they have there: a style that began
+    /// above them goes on. `more`: something is above.
+    static func tail(_ export: Data, lines: Int) -> (text: Data, more: Bool) {
+        var at = export.endIndex, left = lines
+        while left > 0, let i = export[..<at].lastIndex(of: 0x0A) { at = i; left -= 1 }
+        guard left == 0 else { return (export, false) }
+        let from = at + 1
+        // Styles are said from scratch: a reset, and then all there is.
+        guard let r = export.range(of: Data("\u{1B}[0m".utf8), options: .backwards, in: export.startIndex..<from) else { return (export[from...], true) }
+        var i = r.upperBound
+        while i + 1 < from, export[i] == 0x1B, export[i + 1] == 0x5B,
+              let end = export[(i + 2)..<from].firstIndex(where: { !(0x30...0x3B).contains($0) }), export[end] == 0x6D { i = end + 1 }
+        return (export[r.lowerBound..<i] + export[from...], true)
+    }
+
     /// libghostty's export, made to follow the theme again: it begins by fixing the default
     /// colours (OSC 10, 11), and says the colours of the table (`palette`: colour to index)
     /// directly.
@@ -186,9 +201,10 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
 
     // MARK: What the terminal answers
 
-    /// Asks for everything the export leaves out; the last answer is `end`.
+    /// Asks for everything the export leaves out; the first and the last answer are `end`: what
+    /// comes before the first was on its way to the program already.
     static let questions: Data = {
-        var q = ""
+        var q = "\u{1B}[5n"
         for m in TerminalModes.known + [47, 1047, 1049] { q += "\u{1B}[?\(m)$p" }
         for m in TerminalModes.knownANSI { q += "\u{1B}[\(m)$p" }
         q += "\u{1B}[?u\u{1B}[6n"

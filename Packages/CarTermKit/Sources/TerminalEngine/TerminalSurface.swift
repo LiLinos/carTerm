@@ -434,6 +434,32 @@ public final class TerminalSurface {
     /// The same while the output is held, after scrolling.
     public func heldScreen() -> ScreenText? { surfaceView.screenText() }
 
+    // MARK: On a phone (technical-design.md §21.3)
+
+    /// What the terminal shows, with up to `lines` lines, and from there on every change, to
+    /// `mirror` (one for each `id`): nothing is missing between the two, and nothing comes twice.
+    /// nil: the terminal does not come to rest just now.
+    public func picture(lines: Int, id: Int, mirror: @escaping @Sendable (TerminalMirrorEvent) -> Void) async -> TerminalPicture? {
+        let io = surfaceView.hostIO
+        io.setMirror(id, nil)
+        var rests = false
+        for _ in 0..<30 {
+            if isClosed { return nil }
+            if io.hold(.picture) {
+                if !io.endsMidway { rests = true; break }
+                io.resume(.picture)
+            }
+            try? await Task.sleep(for: .milliseconds(3))
+        }
+        guard rests else { return nil }
+        defer { io.resume(.picture) }
+        guard let p = await surfaceView.picture(lines: lines, palette: TerminalEngine.shared.palette(of: self)), !isClosed else { return nil }
+        io.setMirror(id, mirror)
+        return TerminalPicture(columns: p.screen.columns, rows: p.screen.rows, data: p.screen.sequences(columns: p.screen.columns, rows: p.screen.rows),
+                               isFullScreen: p.screen.full != nil, hasMore: p.more)
+    }
+    public func endMirror(_ id: Int) { surfaceView.hostIO.setMirror(id, nil) }
+
     /// The output of the last command that printed something (technical-design.md §13).
     public func lastOutput() -> LastOutput.Found? {
         LastOutput.find(lines: surfaceView.linesToCursor(), typed: surfaceView.typedLines, marks: surfaceView.commandMarks())
@@ -486,7 +512,7 @@ public final class TerminalSurface {
     public func handOver(reports: [ProgramReport]) async -> Bool {
         let io = surfaceView.hostIO
         // A picker (§13 快速选取) may hold the output back.
-        io.resume()
+        io.resumeAll()
         guard let pty = io.terminal else { return false }
         for _ in 0..<500 where pty.atRest == nil && !pty.isOver { try? await Task.sleep(for: .milliseconds(2)) }
         guard let rest = pty.atRest, var s = await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) else { return false }

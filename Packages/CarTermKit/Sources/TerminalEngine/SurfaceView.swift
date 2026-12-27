@@ -977,7 +977,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     /// its main screen, for a carTerm that is about to go. nil: it does not answer (a file is
     /// being sent through it).
     func screen(palette: [UInt32: Int]) async -> TerminalScreen? {
-        guard let first = await ask(), let shown = export() else { return nil }
+        guard !hostIO.isTakenOver, let first = await ask(), let shown = export() else { return nil }
         let size = hostIO.size
         var side = first.side
         side.text = TerminalScreen.following(shown, palette: palette)
@@ -995,6 +995,21 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             s.main.text = TerminalScreen.following(below, palette: palette)
         }
         return s
+    }
+
+    /// What it shows, for a phone (technical-design.md §21.3): the terminal stays as it is, so
+    /// under a full-screen program the main screen is left out. While the output is held.
+    /// `more`: there is history above these lines.
+    func picture(lines: Int, palette: [UInt32: Int]) async -> (screen: TerminalScreen, more: Bool)? {
+        guard let a = await ask(), let shown = export() else { return nil }
+        let size = hostIO.size, rows = Int(size.rows)
+        let tail = TerminalScreen.tail(shown, lines: max(lines, rows))
+        var s = TerminalScreen(columns: Int(size.cols), rows: rows, main: a.side)
+        s.main.text = TerminalScreen.following(tail.text, palette: palette)
+        s.modes = a.modes
+        if let r = a.region, r != "1;\(rows)" { s.region = r }
+        if a.full != nil { s.full = s.main; s.main = .init() }
+        return (s, tail.more)
     }
 
     /// libghostty writes a file of its own and copies its path: neither stays, and the
@@ -1017,26 +1032,17 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         d.withUnsafeBytes { TerminalEngine.write(surface, $0) }
     }
 
-    /// What the export leaves out. The program does not see the answers.
+    /// What the export leaves out. The program does not see the answers, and gets what is not
+    /// one of them.
     private func ask() async -> TerminalScreen.Answers? {
-        let t = Answers()
-        guard surface != nil, hostIO.take(t) else { return nil }
-        defer { hostIO.release(t) }
+        let q = TerminalQuestion()
+        guard surface != nil, hostIO.ask(q) else { return nil }
         feed(TerminalScreen.questions)
-        for _ in 0..<250 where !t.isComplete { try? await Task.sleep(for: .milliseconds(2)) }
-        return t.isComplete ? TerminalScreen.answers(t.data, fresh: Self.fresh) : nil
+        for _ in 0..<250 where !q.isComplete { try? await Task.sleep(for: .milliseconds(2)) }
+        return q.isComplete ? TerminalScreen.answers(q.answers, fresh: Self.fresh) : nil
     }
     /// Modes that are on in a new terminal: these need no mention, nor do the others when off.
     private static let fresh = TerminalModes(on: TerminalModes.onAtFirst, off: TerminalModes.known.filter { !TerminalModes.onAtFirst.contains($0) })
-
-    private final class Answers: TerminalTakeover, @unchecked Sendable {
-        private let lock = NSLock()
-        private var got = Data()
-        var data: Data { lock.withLock { got } }
-        var isComplete: Bool { data.suffix(TerminalScreen.end.count) == TerminalScreen.end }
-        func output(_ bytes: UnsafeRawBufferPointer) {}
-        func input(_ bytes: UnsafeRawBufferPointer) { lock.withLock { got.append(contentsOf: bytes) } }
-    }
 
     /// All text down to the cursor, line by line, the cursor's own last.
     func linesToCursor() -> [String] {
