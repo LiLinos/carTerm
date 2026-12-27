@@ -577,6 +577,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func newLocalTab(_ sender: Any?) { openLocal() }
+    @objc func renameTab(_ sender: Any?) { showCenter(); center.editName() }
+    @objc func duplicateTab(_ sender: Any?) { if let s = center.active { center.duplicate(s) } }
 
     /// Debug aid (`-editFile <path>` with `-connect`): open a remote file in an editor tab.
     func debugEdit(_ path: String) { edit(path) }

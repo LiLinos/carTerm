@@ -128,6 +128,12 @@ final class TmuxSessionController {
         case .windowRenamed(let w, let name):
             windows[w]?.name = name
             tabs[w]?.tmuxWindowName = name
+            // A window with a name of its own is not named by tmux: someone renamed it there.
+            if let tab = tabs[w], let given = tab.givenName, let new = SavedTab.cleanedName(name), new != given {
+                tab.takeName(new)
+                link.channel.send(TmuxWindowInfo.keep(w, new))
+                tab.onChange?()
+            }
         case .activePaneChanged(let w, let p):
             windows[w]?.pane = p
             // The echo of a pane selected here a moment ago: the tab is there already, or has
@@ -239,6 +245,7 @@ final class TmuxSessionController {
                     place = (g.id, i + 1)
                 }
                 let tab = center.addTmuxTab(self, window: w.id, name: w.name, group: place.group, index: place.index)
+                tab.takeName(w.given)
                 tabs[w.id] = tab
                 created.append(tab)
             }
@@ -495,6 +502,11 @@ final class TmuxSessionController {
     func zoomPane(_ pane: Int) {
         guard state == .attached else { return }
         link.channel.send("resize-pane -Z -t %\(pane)")
+    }
+
+    func rename(_ window: Int, _ name: String?) {
+        guard state == .attached else { return }
+        for c in TmuxWindowInfo.rename(window, name) { link.channel.send(c) }
     }
 
     /// Spreads the window's panes evenly.

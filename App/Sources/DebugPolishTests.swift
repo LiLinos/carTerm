@@ -291,5 +291,93 @@ extension DebugDesignTests {
         await pause(0.6)
         await picture(w, "small-empty")
     }
+
+    /// A tab's own name: a double click, Return, Esc, a click elsewhere, the menu; closed and
+    /// opened again, saved, and in a tmux session's window (§13 标签改名).
+    static func tabNames(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 1100, height: 600)), center = c.centerForTests
+        c.setZoom(.terminal)
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(1)
+        guard let first = center.active, let bar = center.groups.first?.bar else { log("no tab"); return }
+        let i = { center.sessions.firstIndex { $0 === first } ?? 0 }
+        func click(_ p: NSPoint, twice: Bool = false) async {
+            for n in 1...(twice ? 2 : 1) {
+                for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: n, pressure: 1).map { w.sendEvent($0) }
+                }
+            }
+            await pause(0.25)
+        }
+        func key(_ s: String, _ code: UInt16) async {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                             context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code).map { w.sendEvent($0) }
+            await pause(0.25)
+        }
+        func write(_ s: String) { (bar.editorForTests?.currentEditor() as? NSTextView).map { $0.insertText(s, replacementRange: $0.selectedRange()) } }
+        func say(_ what: String) {
+            let r = w.firstResponder as? NSView
+            log("\(what): “\(first.tabTitle)” editing \(bar.editorForTests != nil) keyboard \(r.map { v in center.sessions.contains { v.isDescendant(of: $0.view) } } == true ? "terminal" : "\(r.map { String(describing: type(of: $0)) } ?? "-")") window “\(w.title)”")
+        }
+        say("before")
+        await click(bar.tabCentreForTests(i())!, twice: true)
+        // What AppKit leaves out of the title bar's drag region (a drag there selects text).
+        let free = ([bar.editorForTests, bar.editorForTests?.currentEditor()] as [NSView?]).compactMap { $0 }.map { (v: NSView) -> String in
+            "\(type(of: v)) \((v.value(forKey: "_opaqueRectForWindowMoveWhenInTitlebar") as? NSValue)?.rectValue.size ?? .zero) movable \(v.mouseDownCanMoveWindow)"
+        }
+        log("the field: \(free) selected \(bar.editorForTests?.currentEditor()?.selectedRange.length ?? 0) of \(bar.editorForTests?.stringValue.count ?? 0)")
+        write("训练 A：resnet50 第三轮")  // l10n: ignore
+        await picture(w, "name-editing")
+        await key("\r", 36)
+        say("Return")
+        await click(bar.tabCentreForTests(i())!, twice: true); write("something else"); await key("\u{1B}", 53)
+        say("Esc")
+        await click(bar.tabCentreForTests(i())!, twice: true); write("by a click"); first.focus(); await pause(0.2)
+        say("a click in the terminal")
+        log("menu: \((bar.menuForTests(i())?.items ?? []).map { $0.isSeparatorItem ? "—" : $0.title + ($0.isEnabled ? "" : " (off)") })")
+        first.surfaceForTests?.typeText("cd /usr/share/dict", pressReturn: true)
+        await pause(0.5)
+        center.openTab(nil, atEnd: true); await pause(0.4)
+        center.duplicate(first); await pause(1.2)
+        log("duplicated: \(center.sessions.map(\.tabTitle)) in \(center.active?.currentDirectory ?? "-")")
+        // From another tab, a double click only goes there.
+        await click(bar.tabCentreForTests(i())!, twice: true)
+        say("a double click from another tab")
+        log("saved: \(center.savedState(frame: nil)?.spaces.flatMap(\.tabs).map { $0.name ?? "-" } ?? [])")
+        center.requestCloseTab(first.id); await pause(0.3)
+        center.reopenClosedTab(); await pause(0.3)
+        log("closed and back: \(center.sessions.map(\.tabTitle))")
+        let others = bar.menuForTests(i())?.items.first { $0.title == L("关闭其他标签页") }
+        _ = others?.target?.perform(others!.action, with: others)
+        await pause(0.4)
+        log("others closed: \(center.sessions.map(\.tabTitle)) says “\(center.statusTextForTests)”")
+        await click(bar.tabCentreForTests(i())!, twice: true); write(""); bar.editorForTests?.currentEditor()?.string = ""; await key("\r", 36)
+        say("emptied")
+        guard MainWindowController.tmuxSocket != nil else { log("no tmux socket: that part left out"); return }
+        c.attachTmux(session: "names", on: nil)
+        for _ in 0..<60 where center.active?.tmuxWindow == nil { await pause(0.1) }
+        guard let t = center.active, let controller = t.tmuxWindow?.controller else { log("not attached"); return }
+        await pause(0.6)
+        func names() async -> String {
+            let r = await TimedProcess.run("/bin/sh", ["-c", "PATH=/opt/homebrew/bin:$PATH \(MainWindowController.tmuxBinary) -L '\(MainWindowController.tmuxSocket!)' list-windows -F '#{window_name} / #{@carterm-name} / #{automatic-rename}'"], timeout: 2)
+            return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        log("tmux, before: “\(t.tabTitle)”, there \(await names())")
+        t.rename("日志 #1 it's"); await pause(0.5)  // l10n: ignore
+        log("tmux, named: “\(t.tabTitle)”, there \(await names())")
+        t.tmuxActive?.surfaceForTests?.typeText("tmux rename-window other", pressReturn: true); await pause(0.6)
+        log("tmux, renamed in tmux: “\(t.tabTitle)”, there \(await names())")
+        controller.detach(); await pause(1)
+        log("tmux, left: \(center.sessions.map(\.tabTitle))")
+        c.attachTmux(session: "names", on: nil)
+        for _ in 0..<60 where center.active?.tmuxWindow == nil { await pause(0.1) }
+        await pause(0.5)
+        log("tmux, attached again: \(center.sessions.map(\.tabTitle)) in front a window \(center.active?.tmuxWindow != nil)")
+        center.active?.rename(nil); await pause(1.2)
+        log("tmux, automatic again: “\(center.active?.tabTitle ?? "-")”, there \(await names())")
+        center.active?.tmuxActive?.surfaceForTests?.typeText("tmux kill-server", pressReturn: true); await pause(0.6)
+        log("done")
+    }
 }
 #endif

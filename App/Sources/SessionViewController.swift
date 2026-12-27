@@ -266,8 +266,12 @@ final class SessionViewController: NSViewController {
     /// Watches this tab's own terminal for `tmux -CC`; the session it then becomes the gateway of.
     private var tmuxGateway: TmuxGateway?
     var tmuxSession: TmuxSessionController? {
-        // Back at a shell.
-        didSet { if tmuxSession == nil, oldValue != nil { surface?.keepAgain() } }
+        // Back at a shell: another tab may enter the session now.
+        didSet {
+            guard tmuxSession == nil, oldValue != nil else { return }
+            surface?.keepAgain()
+            Self.tmuxClaims = Self.tmuxClaims.filter { $0.value != id }
+        }
     }
     var onTmuxSession: ((TmuxSessionController) -> Void)?
     /// Why tmux refused to attach, for the bar shown when its command exits.
@@ -305,8 +309,9 @@ final class SessionViewController: NSViewController {
     var savedTab: SavedTab? {
         if let t = tmuxWindow { return t.controller.savedTab(for: self) }
         if editingReadOnly { return nil }
-        if let f = editingFile { return SavedTab(host: target?.value, editing: f) }
-        return SavedTab(host: target?.value, directory: currentDirectory)
+        var t = SavedTab(host: target?.value, directory: editingFile == nil ? currentDirectory : nil, editing: editingFile)
+        t.name = givenName
+        return t
     }
 
     // MARK: Over to the next run (technical-design.md §20)
@@ -319,6 +324,7 @@ final class SessionViewController: NSViewController {
     func savedRun(times: Bool) -> SavedTab? {
         guard !isTmux, tmuxSession == nil, surface != nil, ended == nil else { return savedTab }
         var t = SavedTab(host: target?.value, directory: currentDirectory, editing: editingFile)
+        t.name = givenName
         t.program = SavedProgram(id: id, title: terminalTitle, fixedTitle: fixedTitle, readOnly: editingReadOnly ? true : nil,
                                  command: launchCommand, exitStatusFile: exitStatusFile, times: times ? stamps.saved : nil)
         return t
@@ -364,13 +370,26 @@ final class SessionViewController: NSViewController {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
+    /// The name the user gave this tab (§13 标签改名): it stays whatever runs here.
+    private(set) var givenName: String?
+
+    /// nil: named by what runs in it again. In a tmux session the window has the name.
+    func rename(_ name: String?) {
+        givenName = name.flatMap(SavedTab.cleanedName)
+        if let t = tmuxWindow { t.controller.rename(t.window, givenName) }
+        onChange?()
+    }
+    /// The name it had before, or that its tmux window has.
+    func takeName(_ name: String?) { givenName = name }
+
     var tabTitle: String {
-        fixedTitle ?? terminalTitle.flatMap { $0.isEmpty || (isLocal && localName != nil && ShellTitle.isOnlyPlace($0)) ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? localName ?? displayName
+        givenName ?? fixedTitle ?? terminalTitle.flatMap { $0.isEmpty || (isLocal && localName != nil && ShellTitle.isOnlyPlace($0)) ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? localName ?? displayName
     }
 
     /// Its name where it stands alone: without the spinner a program draws in it, and without
     /// the host, except when that is all there is.
     var plainTitle: String {
+        if let givenName { return givenName }
         let n = AgentTabs.name(host: displayName, title: tabTitle), host = displayName + " · "
         return n.hasPrefix(host) ? String(n.dropFirst(host.count)) : n
     }

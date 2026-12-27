@@ -27,6 +27,11 @@ final class TabBarView: SolidView {
     var onClose: ((UUID) -> Void)?
     var onNew: (() -> Void)?
     var onMove: ((UUID, Int) -> Void)?
+    /// A double click on the tab in front: its name is to be edited, with `edit`. When that is
+    /// over: the name (nil: given up), and whether Return or Esc ended it.
+    var onEdit: ((UUID) -> Void)?
+    var onEdited: ((UUID, String?, Bool) -> Void)?
+    var onMenu: ((UUID) -> NSMenu?)?
     /// A tab dragged out of this strip (window coordinates): over another group's strip or
     /// a terminal (§13 分屏与标签组); nil when it comes back into this strip.
     var onDragOutside: ((UUID, NSPoint?) -> Void)?
@@ -102,11 +107,14 @@ final class TabBarView: SolidView {
         selected = sel
         // Against the views' order: after a drop they are already in the new order.
         if new.map(\.id) != tabViews.map(\.id) {
-            tabViews.forEach { $0.removeFromSuperview() }
+            tabViews.forEach { $0.endEditing(keeping: false, byKey: true); $0.removeFromSuperview() }
             tabViews = new.map { item in
                 let v = TabView(id: item.id)
                 v.onSelect = { [weak self] id in self?.onSelect?(id) }
                 v.onClose = { [weak self] id in self?.onClose?(id) }
+                v.onEdit = { [weak self] id in self?.onEdit?(id) }
+                v.onEdited = { [weak self] id, name, byKey in self?.onEdited?(id, name, byKey) }
+                v.onMenu = { [weak self] id in self?.onMenu?(id) }
                 v.onDrag = { [weak self] id, dx, p in self?.drag(id, by: dx, at: p) }
                 v.onDragEnded = { [weak self] id, p in self?.dragEnded(id, at: p) }
                 row.addSubview(v)
@@ -117,6 +125,12 @@ final class TabBarView: SolidView {
         items = new
         for (v, item) in zip(tabViews, new) { v.configure(item, selected: item.id == sel) }
         if !reveal.due, laidOut.count == new.count { markEnds() }
+    }
+
+    /// The tab's name is typed in its place.
+    func edit(_ id: UUID, _ name: String) {
+        layoutSubtreeIfNeeded()
+        tabViews.first { $0.id == id }?.edit(name)
     }
 
     /// A tab being dragged: it follows the mouse, the others make room (§13 标签页). `offset`
@@ -398,6 +412,9 @@ final class TabBarView: SolidView {
     #if DEBUG
     var tabWidthForTests: CGFloat { tabWidth }
     var tooltipsForTests: [String] { tabViews.map { $0.toolTip ?? "" } }
+    /// The field a tab's name is being typed in.
+    var editorForTests: NSTextField? { tabViews.lazy.compactMap(\.editorForTests).first }
+    func menuForTests(_ index: Int) -> NSMenu? { onMenu?(tabViews[index].id) }
     var overflowForTests: String { [before, after].filter { !$0.isHidden }.map(\.text).joined(separator: " … ") }
     /// A press, drags and a release inside the strip, through the window as the mouse's would go.
     static var buttonHeldForTests = false
@@ -489,6 +506,9 @@ private final class TabView: NSControl {
     let id: UUID
     var onSelect: ((UUID) -> Void)?
     var onClose: ((UUID) -> Void)?
+    var onEdit: ((UUID) -> Void)?
+    var onEdited: ((UUID, String?, Bool) -> Void)?
+    var onMenu: ((UUID) -> NSMenu?)?
     /// Horizontal distance from where the drag started, and the mouse (window coordinates).
     var onDrag: ((UUID, CGFloat, NSPoint) -> Void)?
     var onDragEnded: ((UUID, NSPoint) -> Void)?
@@ -532,6 +552,45 @@ private final class TabView: NSControl {
         if badge.isShown { end = min(end, badge.frame.minX - 4) }
         let start: CGFloat = mark.isHidden ? 12 : 27
         title.frame = NSRect(x: start, y: 0, width: max(0, end - start), height: h)
+        if let editor {
+            let line = editor.intrinsicContentSize.height
+            editor.frame = NSRect(x: start - 4, y: ((h - line) / 2).rounded(), width: max(0, w - start - 2), height: line)
+        }
+    }
+
+    // MARK: Its name (§13 标签改名)
+
+    private var editor: NSTextField?
+    #if DEBUG
+    var editorForTests: NSTextField? { editor }
+    #endif
+
+    func edit(_ name: String) {
+        guard editor == nil else { return }
+        let f = NSTextField(string: name)
+        f.font = Fonts.ui
+        f.isBordered = false
+        f.focusRingType = .none
+        f.backgroundColor = Palette.current.terminalBackground
+        f.textColor = Palette.current.text
+        f.usesSingleLineMode = true
+        f.cell?.isScrollable = true
+        f.delegate = self
+        addSubview(f)
+        editor = f
+        refresh()
+        layoutSubtreeIfNeeded()
+        window?.makeFirstResponder(f)
+    }
+
+    func endEditing(keeping: Bool, byKey: Bool) {
+        guard let f = editor else { return }
+        editor = nil
+        let name = f.stringValue
+        f.delegate = nil
+        f.removeFromSuperview()
+        refresh()
+        onEdited?(id, keeping ? name : nil, byKey)
     }
 
     func configure(_ item: TabBarView.Item, selected: Bool) {
@@ -556,8 +615,9 @@ private final class TabView: NSControl {
         let strip: NSColor = tagColor.map { isSelected ? $0 : $0.withAlphaComponent(0.6) } ?? (isSelected ? p.accent(in: window) : .clear)
         underline.layer?.backgroundColor = strip.cgColor
         close.needsDisplay = true
-        close.isHidden = !(isSelected || isHovered)
-        badge.isHidden = !badge.isShown || (isHovered && !isSelected)
+        close.isHidden = !(isSelected || isHovered) || editor != nil
+        badge.isHidden = !badge.isShown || (isHovered && !isSelected) || editor != nil
+        title.isHidden = editor != nil
         needsLayout = true
     }
 
@@ -584,10 +644,17 @@ private final class TabView: NSControl {
         let p = convert(point, from: superview)
         guard bounds.contains(p) else { return nil }
         if !close.isHidden, close.frame.contains(p) { return close }
+        if let editor, editor.frame.contains(p) { return editor.hitTest(p) }
         return self
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? { onMenu?(id) }
+
+    /// It was in front before the first of two clicks: they are not on the way to it.
+    private var wasSelected = false
+
     override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 1 { wasSelected = isSelected }
         dragStart = event.locationInWindow
         dragged = false
         onSelect?(id)
@@ -603,7 +670,7 @@ private final class TabView: NSControl {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if dragged { onDragEnded?(id, event.locationInWindow) }
+        if dragged { onDragEnded?(id, event.locationInWindow) } else if event.clickCount == 2, wasSelected { onEdit?(id) }
         dragStart = nil
         dragged = false
     }
@@ -613,6 +680,19 @@ private final class TabView: NSControl {
     }
 
     private func closeTapped() { onClose?(id) }
+}
+
+extension TabView: NSTextFieldDelegate {
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)): endEditing(keeping: true, byKey: true)
+        case #selector(NSResponder.cancelOperation(_:)): endEditing(keeping: false, byKey: true)
+        default: return false
+        }
+        return true
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) { endEditing(keeping: true, byKey: false) }
 }
 
 /// "‹ 5" or "5 ›": that many tabs lie beyond this end of the strip. In the colour of the most

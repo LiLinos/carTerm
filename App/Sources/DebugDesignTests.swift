@@ -39,6 +39,7 @@ enum DebugDesignTests {
         "clicks": clicks,
         "links": links,
         "smallThings": smallThings,
+        "tabNames": tabNames,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.

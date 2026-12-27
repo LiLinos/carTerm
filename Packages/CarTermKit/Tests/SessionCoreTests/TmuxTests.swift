@@ -94,12 +94,15 @@ import Testing
     }
 
     @Test func listings() {
-        #expect(TmuxWindowInfo.parse("@3\t1\t%7\tb69e,90x25,0,0,1\tb69e,90x25,0,0,1\tvim notes") ==
+        #expect(TmuxWindowInfo.parse("@3\t1\t%7\tb69e,90x25,0,0,1\tb69e,90x25,0,0,1\t\tvim notes") ==
                 TmuxWindowInfo(id: 3, active: true, pane: 7, layout: "b69e,90x25,0,0,1", visible: "b69e,90x25,0,0,1", name: "vim notes"))
         // A zoomed pane; a tmux without that variable; a name with a tab in it.
-        let zoomed = TmuxWindowInfo.parse("@0\t1\t%2\taa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}\tb25f,70x20,0,0,2\ta\tb")
+        let zoomed = TmuxWindowInfo.parse("@0\t1\t%2\taa55,70x20,0,0{35x20,0,0,0,34x20,36,0,2}\tb25f,70x20,0,0,2\t训练 A\ta\tb")
+        #expect(zoomed?.given == "训练 A" && zoomed?.name == "a\tb")
         #expect(zoomed?.visible == "b25f,70x20,0,0,2" && zoomed?.name == "a\tb")
-        #expect(TmuxWindowInfo.parse("@3\t1\t%7\tb69e,90x25,0,0,1\t\tsh")?.visible == "b69e,90x25,0,0,1")
+        #expect(TmuxWindowInfo.parse("@3\t1\t%7\tb69e,90x25,0,0,1\t\t\tsh")?.visible == "b69e,90x25,0,0,1")
+        #expect(TmuxWindowInfo.rename(3, "it's -n") == ["rename-window -t @3 -- 'it'\\''s -n'", "set-option -w -t @3 @carterm-name 'it'\\''s -n'"])
+        #expect(TmuxWindowInfo.rename(0, "#1 #(id)").first == "rename-window -t @0 -- '##1 ##(id)'")
         #expect(TmuxWindowInfo.parse("garbage") == nil)
         let s = TmuxSessionInfo.parseList("spike\t1\t1\t1795763361\nmain\t3\t0\t1795000000\nbad line\n")
         #expect(s.map(\.name) == ["spike", "main"])

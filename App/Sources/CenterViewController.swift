@@ -269,6 +269,9 @@ final class CenterViewController: NSViewController {
             self?.groups.first { $0.id == gid }?.move(id, to: to)
             self?.refresh()
         }
+        g.bar.onEdit = { [weak self] id in self?.editName(id) }
+        g.bar.onEdited = { [weak self] id, name, byKey in self?.nameEdited(id, name, byKey: byKey) }
+        g.bar.onMenu = { [weak self] id in self?.tabMenu(id) }
         g.bar.onDragOutside = { [weak self] id, p in self?.tabDragged(id, over: p) }
         g.bar.onDropOutside = { [weak self] id, p in self?.tabDropped(id, at: p) }
         return g
@@ -430,7 +433,7 @@ final class CenterViewController: NSViewController {
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
-                 in group: TabGroup? = nil, atEnd: Bool = false, select selecting: Bool = true) -> SessionViewController {
+                 in group: TabGroup? = nil, after: UUID? = nil, atEnd: Bool = false, select selecting: Bool = true) -> SessionViewController {
         // A host that connects through tmux and is attached already: a new window of that
         // session, not a second client showing the same windows (§15).
         if remoteCommand == nil, editing == nil, startDirectory == nil, let c = tmuxSession(for: target),
@@ -441,7 +444,7 @@ final class CenterViewController: NSViewController {
         let s = makeSession(target, remoteCommand: remoteCommand, title: title, editing: editing, readOnly: readOnly,
                             startDirectory: startDirectory)
         let g = group ?? focusedGroup ?? groups[0]
-        let i = atEnd ? nil : g.sessions.firstIndex { $0.id == g.activeID }.map { $0 + 1 }
+        let i = atEnd ? nil : g.sessions.firstIndex { $0.id == after ?? g.activeID }.map { $0 + 1 }
         g.insert(s, at: i)
         if selecting { select(s.id) } else { refresh() }
         s.start()
@@ -512,6 +515,12 @@ final class CenterViewController: NSViewController {
     }
 
     private func session(for t: SavedTab) -> SessionViewController? {
+        let s = unnamedSession(for: t)
+        if t.tmux == nil { s?.takeName(t.name) }
+        return s
+    }
+
+    private func unnamedSession(for t: SavedTab) -> SessionViewController? {
         // Its program went on (technical-design.md §20).
         if let p = t.program, let h = KeptPrograms.shared.take(p) {
             let x = t.host.flatMap { AppContext.shared.target(for: $0) }
@@ -921,6 +930,57 @@ final class CenterViewController: NSViewController {
         // detached from; either way everything keeps running on the server (§15.1).
         if let t = s.tmuxWindow { t.controller.close(s); return }
         closeRemembering(s)
+    }
+
+    // MARK: A tab's name and menu (§13 标签改名)
+
+    /// In its place on the strip.
+    func editName(_ id: UUID? = nil) {
+        guard let id = id ?? active?.id, let g = group(containing: id), let s = g.sessions.first(where: { $0.id == id }) else { NSSound.beep(); return }
+        if g.activeID != id { select(id) }
+        g.bar.edit(id, s.plainTitle)
+    }
+
+    /// `name` nil: given up. `byKey`: with Return or Esc, and not by going elsewhere.
+    private func nameEdited(_ id: UUID, _ name: String?, byKey: Bool) {
+        if byKey { focusActive() }
+        guard let name, let s = sessions.first(where: { $0.id == id }), name != s.plainTitle else { return }
+        s.rename(name)
+    }
+
+    private func tabMenu(_ id: UUID) -> NSMenu? {
+        guard let g = group(containing: id), let i = g.sessions.firstIndex(where: { $0.id == id }) else { return nil }
+        let s = g.sessions[i], menu = NSMenu()
+        menu.autoenablesItems = false
+        func add(_ title: String, _ enabled: Bool = true, _ act: @escaping () -> Void) {
+            let item = BlockMenuItem(title: title, act)
+            item.isEnabled = enabled
+            menu.addItem(item)
+        }
+        add(L("重命名…")) { [weak self] in self?.editName(id) }
+        if s.givenName != nil { add(L("恢复自动名称")) { s.rename(nil) } }
+        menu.addItem(.separator())
+        add(L("复制标签页"), s.editingFile == nil) { [weak self] in self?.duplicate(s) }
+        if !s.isLocal { add(L("重新连接")) { s.reconnect() } }
+        menu.addItem(.separator())
+        add(L("关闭标签页")) { [weak self] in self?.requestCloseTab(id) }
+        add(L("关闭其他标签页"), g.sessions.count > 1) { [weak self] in self?.closeTabs(g.sessions.filter { $0 !== s }) }
+        add(L("关闭右侧标签页"), i + 1 < g.sessions.count) { [weak self] in self?.closeTabs(Array(g.sessions[(i + 1)...])) }
+        return menu
+    }
+
+    /// Another tab beside it, on the same host in the same directory.
+    func duplicate(_ s: SessionViewController) {
+        if let t = s.tmuxWindow { t.controller.newWindow(after: s); return }
+        openTab(s.target, startDirectory: s.currentDirectory, in: group(containing: s.id), after: s.id)
+    }
+
+    private func closeTabs(_ list: [SessionViewController]) {
+        for s in list { requestCloseTab(s.id) }
+        if list.count > 1 {
+            say(ShortcutCenter.shared.display("menu.reopenClosedTab:").map { L("已关闭 \(list.count) 个标签页，按 \($0) 逐个恢复") }
+                ?? L("已关闭 \(list.count) 个标签页，可从“会话”菜单逐个恢复"), for: 5)
+        }
     }
 
     // MARK: Reopen a closed tab (§13 重新打开关闭的标签)

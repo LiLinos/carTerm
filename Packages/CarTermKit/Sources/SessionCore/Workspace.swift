@@ -141,10 +141,19 @@ public struct SavedTab: Codable, Equatable, Sendable {
     /// A tmux session attached through integration (§15.11): reopened by attaching again; the
     /// session's windows become tabs from here.
     public var tmux: String?
+    /// The name the user gave the tab (§13 标签改名).
+    public var name: String?
     /// The program in it, for the next run only (§20).
     public var program: SavedProgram?
     public init(host: String?, directory: String? = nil, editing: String? = nil, tmux: String? = nil) {
         self.host = host; self.directory = directory; self.editing = editing; self.tmux = tmux
+    }
+
+    /// What was typed as a tab's name, as it is kept: one short line; nil when nothing is left.
+    public static func cleanedName(_ s: String) -> String? {
+        let one = String(s.map { $0.isNewline || $0 == "\t" ? " " : $0 })
+        let t = String(String.UnicodeScalarView(one.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })).trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : String(t.prefix(80)).trimmingCharacters(in: .whitespaces)
     }
 }
 

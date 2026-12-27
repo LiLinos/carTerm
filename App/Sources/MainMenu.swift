@@ -71,6 +71,8 @@ enum MainMenu {
         shell.addItem(withTitle: L("向下分屏（新区域）"), action: #selector(MainWindowController.splitDown(_:)), keyEquivalent: "d")
             .keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(.separator())
+        shell.addItem(withTitle: L("重命名标签页…"), action: #selector(MainWindowController.renameTab(_:)), keyEquivalent: "")
+        shell.addItem(withTitle: L("复制标签页"), action: #selector(MainWindowController.duplicateTab(_:)), keyEquivalent: "")
         shell.addItem(withTitle: L("关闭标签页"), action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
         shell.addItem(withTitle: L("关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
             .keyEquivalentModifierMask = [.command, .shift]

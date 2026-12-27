@@ -275,17 +275,29 @@ public struct TmuxWindowInfo: Equatable, Sendable {
     public var layout: String
     /// What shows of the layout: one pane alone while that is zoomed.
     public var visible: String
+    /// The name given to it in carTerm (§13 标签改名), kept with the window.
+    public var given: String?
     public var name: String
 
-    public static let format = "#{window_id}\t#{window_active}\t#{pane_id}\t#{window_layout}\t#{window_visible_layout}\t#{window_name}"
+    public static let nameOption = "@carterm-name"
+    public static let format = "#{window_id}\t#{window_active}\t#{pane_id}\t#{window_layout}\t#{window_visible_layout}\t#{\(nameOption)}\t#{window_name}"
 
     public static func parse(_ line: String) -> TmuxWindowInfo? {
-        let p = line.split(separator: "\t", maxSplits: 5, omittingEmptySubsequences: false)
-        guard p.count == 6, p[0].first == "@", let id = Int(p[0].dropFirst()),
+        let p = line.split(separator: "\t", maxSplits: 6, omittingEmptySubsequences: false)
+        guard p.count == 7, p[0].first == "@", let id = Int(p[0].dropFirst()),
               p[2].first == "%", let pane = Int(p[2].dropFirst()) else { return nil }
         return TmuxWindowInfo(id: id, active: p[1] == "1", pane: pane, layout: String(p[3]),
-                              visible: String(p[4].isEmpty ? p[3] : p[4]), name: String(p[5]))
+                              visible: String(p[4].isEmpty ? p[3] : p[4]), given: SavedTab.cleanedName(String(p[5])), name: String(p[6]))
     }
+
+    /// The commands that give window `id` a name (seen in plain tmux, too), or have tmux name it again.
+    public static func rename(_ id: Int, _ name: String?) -> [String] {
+        guard let name else { return ["set-option -wu -t @\(id) \(nameOption)", "set-option -wu -t @\(id) automatic-rename"] }
+        // rename-window expands formats, and `#(…)` in one runs a command.
+        return ["rename-window -t @\(id) -- \(TmuxCommand.quote(name.replacingOccurrences(of: "#", with: "##")))", keep(id, name)]
+    }
+    /// It was renamed elsewhere.
+    public static func keep(_ id: Int, _ name: String) -> String { "set-option -w -t @\(id) \(nameOption) \(TmuxCommand.quote(name))" }
 }
 
 /// A session on the server, from `list-sessions`.
