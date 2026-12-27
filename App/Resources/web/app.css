@@ -109,7 +109,9 @@ h1, h2 { font-weight: 600; }
 #keys button, #strip button, #compose button { flex: none; display: flex; align-items: center; justify-content: center; }
 #keys button, #strip button { width: 40px; height: 34px; border-radius: 8px; background: var(--key); }
 #keys button svg, #strip button svg { width: 22px; height: 22px; stroke-width: 1.7; }
+#keys button { flex: 0 1 auto; min-width: 30px; }
 #keys button.plain { background: none; color: var(--dim); width: 38px; }
+#app:not(.tmux) [data-key=detach] { display: none; }
 #keys .gap { flex: 1; }
 #keys button.down, #strip button.down, #strip button:active { background: color-mix(in srgb, var(--dim) 42%, var(--chrome)); }
 #keys button.plain:active { color: var(--text); }

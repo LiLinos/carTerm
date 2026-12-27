@@ -14,7 +14,7 @@ const words = {
     hosts: '主机', list: '标签页列表', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
     closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', leads: '打开这个网址？', really: (said, to) => `文字写的是：${said}\n实际通向：${to}`, openIt: '打开', cancel: '取消', done: '完成', closeIt: '关闭',
     write: '输入，写好再发送', send: '发送并回车', only: '只打进去，不回车', paste: '粘贴', keyboard: '键盘', hideKeyboard: '收起键盘',
-    keys: { escape: '退出', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: '方向键', enter: '回车' },
+    keys: { escape: '退出', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: '方向键', enter: '回车', detach: '断开 tmux 会话' },
     pair: '配对这台设备', how: '在 Mac 上打开 carTerm 的 设置 ▸ 网页访问，点“配对新设备”，把那里显示的 6 位数字输入到这里。',
     wrong: '数字不对，再看一下', none: '这组数字已经失效，请在 Mac 上再点一次“配对新设备”', failed: '没有连上 Mac，请再试一次',
     home: '想要没有地址栏的整屏画面：先点分享按钮，选“添加到主屏幕”，再从主屏幕的图标打开并配对。图标和浏览器要各配对一次。',
@@ -29,7 +29,7 @@ const words = {
     hosts: 'Hosts', list: 'List of tabs', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
     closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', leads: 'Open this address?', really: (said, to) => `The text says: ${said}\nIt leads to: ${to}`, openIt: 'Open', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
     write: 'Write here, then send', send: 'Send, with Return', only: 'Type it, without Return', paste: 'Paste', keyboard: 'Keyboard', hideKeyboard: 'Hide keyboard',
-    keys: { escape: 'Escape', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: 'Arrow keys', enter: 'Return' },
+    keys: { escape: 'Escape', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: 'Arrow keys', enter: 'Return', detach: 'Detach tmux Session' },
     pair: 'Pair this device', how: 'On the Mac, open carTerm’s Settings ▸ Web Access, click “Pair New Device”, and enter the 6 digits shown there.',
     wrong: 'Those are not the digits', none: 'These digits are no longer valid: click “Pair New Device” on the Mac again', failed: 'The Mac could not be reached; try again',
     home: 'For a full screen without the address bar: tap Share, choose “Add to Home Screen”, then open and pair from the icon. The icon and the browser are paired separately.',
@@ -345,6 +345,7 @@ function showMenu(on) {
   if (!t) { m.hidden = true; return; }
   const first = [item(W.rename, false, () => { showMenu(false); rename(t); })];
   if (t.over && !t.readOnly) first.push(item(W.again, false, () => { showMenu(false); $('again').click(); }));
+  if (t.tmux && !t.readOnly) first.push(item(W.keys.detach, false, () => { showMenu(false); typing.detach(); }));
   const folds = state.view === 'fold', set = v => { state.view = v; kept.set('view', v); if (grid) place(); showMenu(false); };
   m.replaceChildren(...first, el('h3', '', W.width),
     item(W.fold, folds, () => set('fold')), item(W.likeMac, !folds, () => set('mac')));

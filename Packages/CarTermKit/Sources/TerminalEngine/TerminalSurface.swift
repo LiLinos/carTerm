@@ -197,7 +197,7 @@ public final class TerminalSurface {
     /// The tmux client drawing in this terminal: the foreground process, or one below it that
     /// runs tmux in a terminal of its own and passes it through (agent-deck). Control-mode
     /// clients draw nothing.
-    public var tmuxClient: (pid: Int32, executable: String, args: [String])? {
+    public var tmuxClient: (pid: Int32, tty: String, executable: String, args: [String])? {
         guard let first = surfaceView.foregroundPID else { return nil }
         var queue = [first], seen = 0
         while !queue.isEmpty, seen < 200 {
@@ -208,7 +208,7 @@ public final class TerminalSurface {
                 let executable = String(cString: path)
                 if (executable as NSString).lastPathComponent == "tmux" {
                     let args = Self.arguments(of: pid)
-                    if !args.contains(where: { $0.hasPrefix("-C") }) { return (pid, executable, args) }
+                    if !args.contains(where: { $0.hasPrefix("-C") }), let tty = Self.terminal(of: pid) { return (pid, tty, executable, args) }
                 }
             }
             var children = [pid_t](repeating: 0, count: 256)
@@ -216,6 +216,13 @@ public final class TerminalSurface {
             queue += children.prefix(max(0, min(Int(n), children.count))).filter { $0 > 0 }
         }
         return nil
+    }
+
+    private static func terminal(of pid: Int32) -> String? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return nil }
+        return "/dev/" + String(cString: name)
     }
 
     /// A process's argv (`KERN_PROCARGS2`: argc, the executable path, padding, then argv),

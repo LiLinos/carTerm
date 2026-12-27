@@ -16,6 +16,8 @@ public enum WebRequest: Equatable, Sendable {
     case rename(tab: UUID, name: String)
     case shut(tab: UUID)
     case reconnect(tab: UUID)
+    /// Leave the tmux session it shows; that goes on (§21.11).
+    case detach(tab: UUID)
     /// The picture whose path was tapped (§21.10). `n` is answered.
     case picture(n: Int, tab: UUID, at: Place)
 
@@ -78,6 +80,9 @@ public enum WebRequest: Equatable, Sendable {
         case "reconnect":
             guard let id else { return nil }
             self = .reconnect(tab: id)
+        case "detach":
+            guard let id else { return nil }
+            self = .detach(tab: id)
         case "picture":
             guard let id, let n = r.n, let at = r.at, at.isSound else { return nil }
             self = .picture(n: n, tab: id, at: at)
@@ -111,6 +116,8 @@ public struct WebTab: Codable, Equatable, Sendable {
     public var busy: Bool?
     /// It asks for a password: what is typed is not shown.
     public var secret: Bool?
+    /// It shows a tmux session, which can be left. Told of the tab looked at only.
+    public var tmux: Bool?
 
     public init(id: UUID, title: String, place: String) { self.id = id.uuidString; self.title = title; self.place = place }
 }

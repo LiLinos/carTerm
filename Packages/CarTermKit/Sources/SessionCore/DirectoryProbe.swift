@@ -15,6 +15,8 @@ public enum DirectoryProbe {
         public var pid: Int32?
         /// The foreground process's command line (empty inside tmux).
         public var args: [String] = []
+        /// The answer came from tmux.
+        public var isInTmux: Bool { command != nil && pid == nil }
     }
 
     /// `path<TAB>command<TAB>pid<TAB>args` (args separated by 0x1F; any may be empty).
@@ -28,8 +30,16 @@ public enum DirectoryProbe {
         return Result(path: path, command: command, pid: pid, args: args)
     }
 
+    /// What tmux is told once this tab's client is found: where its pane is, or to end this
+    /// client (§21.11). `-u`: where the login has no UTF-8, tmux would print `_` for the tabs
+    /// and for Chinese.
+    private static func tmux(_ client: String, leave: Bool) -> String {
+        leave ? "tmux detach-client -t \"\(client)\" 2>/dev/null && exit 0"
+            : "tmux -u display-message -p -c \"\(client)\" '#{pane_current_path}\t#{pane_current_command}\t' 2>/dev/null && exit 0"
+    }
+
     /// `tty`: the tab's terminal on a Mac server, once known (§7.7).
-    public static func script(marker: String, tty: String? = nil) -> String {
+    public static func script(marker: String, tty: String? = nil, leavesTmux: Bool = false) -> String {
         // The marker is a UUID; validated so it can be embedded literally.
         precondition(marker.allSatisfy { $0.isHexDigit || $0 == "-" })
         return """
@@ -37,7 +47,7 @@ public enum DirectoryProbe {
         \(SSHCommandLine.findTmux)
         if [ ! -d /proc/self ]; then
         [ "$(uname)" = Darwin ] || exit 2
-        \(macScript(tty: tty))
+        \(macScript(tty: tty, leavesTmux: leavesTmux))
         fi
         pids=$(grep -lsF -- "$m" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3)
         [ -n "$pids" ] || exit 3
@@ -45,7 +55,7 @@ public enum DirectoryProbe {
           case "$(cat /proc/$p/comm 2>/dev/null)" in
             tmux*client*)
               t=$(readlink /proc/$p/fd/0)
-              tmux display-message -p -c "$t" '#{pane_current_path}	#{pane_current_command}	' 2>/dev/null && exit 0 ;;
+              \(tmux("$t", leave: leavesTmux)) ;;
           esac
         done
         for p in $pids; do
@@ -69,7 +79,7 @@ public enum DirectoryProbe {
     /// The part for a Mac (§7.7). This shell and the host's tabs are children of the same
     /// sshd: its children on a terminal are the tabs. Not knowing which is ours, it sends
     /// each a mark the tab hears (`TerminalMark`).
-    private static func macScript(tty: String?) -> String {
+    private static func macScript(tty: String?, leavesTmux: Bool) -> String {
         precondition(tty.map(TerminalMark.isValid) ?? true)
         return """
         t='\(tty ?? "")'
@@ -95,7 +105,7 @@ public enum DirectoryProbe {
         set -- $r
         fg=$1; sh=$2; shift 2; c="$*"; c=${c##*/}; c=${c#-}
         case $c in
-          tmux*) tmux display-message -p -c "/dev/$t" '#{pane_current_path}	#{pane_current_command}	' 2>/dev/null && exit 0 ;;
+          tmux*) \(tmux("/dev/$t", leave: leavesTmux)) ;;
         esac
         d=
         for p in $fg $sh; do

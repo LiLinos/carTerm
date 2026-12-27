@@ -384,7 +384,7 @@ import Testing
         #expect(!TmuxLaunch.entersControlMode("vim -CC"))
         #expect(!TmuxLaunch.entersControlMode(nil))
         #expect(TmuxLaunch.listCommand() == SSHCommandLine.shCommand(
-            find + "tmux list-sessions -F '\(TmuxSessionInfo.format)' 2>/dev/null; true"))
+            find + "tmux -u list-sessions -F '\(TmuxSessionInfo.format)' 2>/dev/null; true"))
         let local = TmuxLaunch.invocation(nil, controlPath: "/x", command: "exec tmux", localShell: "/bin/zsh")
         #expect(local == Invocation("/bin/zsh", ["-l", "-c", "exec tmux"]))
     }

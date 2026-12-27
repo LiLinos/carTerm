@@ -14,6 +14,8 @@ const icons = {
   arrows: ['M11 1.6v5.2M8.9 3.7 11 1.6l2.1 2.1', 'M11 20.4v-5.2M8.9 18.3l2.1 2.1 2.1-2.1', 'M1.6 11h5.2M3.7 8.9 1.6 11l2.1 2.1', 'M20.4 11h-5.2M18.3 8.9l2.1 2.1-2.1 2.1'],
   enter: ['M18.4 5v5.4a2 2 0 0 1-2 2H4M8.2 8 3.8 12.4l4.4 4.4'],
   paste: ['M8 4.4H6.6a2.2 2.2 0 0 0-2.2 2.2v10.6a2.2 2.2 0 0 0 2.2 2.2h8.8a2.2 2.2 0 0 0 2.2-2.2V6.6a2.2 2.2 0 0 0-2.2-2.2H14', 'M9 2.6h4a1 1 0 0 1 1 1v1a1.4 1.4 0 0 1-1.4 1.4H9.4A1.4 1.4 0 0 1 8 4.6v-1a1 1 0 0 1 1-1z', 'M8 10.6h6M8 14.2h4'],
+  // Out of the tmux session, which goes on.
+  detach: ['M11 4.2 4.2 12.2h13.6z', 'M4.2 16.8h13.6'],
   keyboard: ['M4 4.6h14a2.2 2.2 0 0 1 2.2 2.2v8.4a2.2 2.2 0 0 1-2.2 2.2H4a2.2 2.2 0 0 1-2.2-2.2V6.8A2.2 2.2 0 0 1 4 4.6z', 'M5.4 8.4h.01M8.2 8.4h.01M11 8.4h.01M13.8 8.4h.01M16.6 8.4h.01M5.4 11.2h.01M8.2 11.2h.01M11 11.2h.01M13.8 11.2h.01M16.6 11.2h.01M7.6 14.2h6.8'],
   down: ['M4 2.6h14a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2H4a2.2 2.2 0 0 1-2.2-2.2V4.8A2.2 2.2 0 0 1 4 2.6z', 'M5.4 6.2h.01M8.2 6.2h.01M11 6.2h.01M13.8 6.2h.01M16.6 6.2h.01M7.6 11h6.8M8.6 17.8l2.4 2 2.4-2'],
   left: ['M18 11H4.4M9.6 5.6 4.2 11l5.4 5.4'], right: ['M4 11h13.6M12.4 5.6l5.4 5.4-5.4 5.4'],
@@ -43,11 +45,13 @@ export class Typing {
     this.press(this.keys.ctrl, () => this.light('ctrl', !this.ctrl));
     this.press(this.keys.shift, () => this.light('shift', !this.shift));
     this.drag(this.keys.arrows);
-    const gap = document.createElement('span'), paste = this.key('paste', 'plain'), board = this.keys.keyboard = this.key('keyboard', 'plain');
+    const gap = document.createElement('span'), paste = this.key('paste', 'plain'), out = this.keys.detach = this.key('detach', 'plain'), board = this.keys.keyboard = this.key('keyboard', 'plain');
     gap.className = 'gap';
-    this.row.append(gap, paste, board);
+    this.row.append(gap, paste, out, board);
     // A click, not the touch: only then does iOS show the keyboard, or hand over the clipboard.
     paste.onclick = () => this.paste();
+    // When the finger is lifted: this one takes the program off the screen.
+    out.onclick = () => this.detach();
     board.onclick = () => (document.activeElement === this.box ? this.box.blur() : this.write());
     $('send').append(icon(icons.send)); $('only').append(icon(icons.only));
     $('send').onclick = () => { this.put(true); this.stay(); };
@@ -158,6 +162,8 @@ export class Typing {
     if (this.shift && !keeps) this.light('shift', false);
     if (this.ctrl && !arrow) this.light('ctrl', false);
   }
+
+  detach() { this.say({ t: 'detach', tab: this.tab }); }
 
   // MARK: The box
 
@@ -302,6 +308,7 @@ export class Typing {
     this.app.classList.toggle('only', only);
     this.app.classList.toggle('over', !only && !!t.over);
     this.app.classList.toggle('offline', !online);
+    this.app.classList.toggle('tmux', !!t?.tmux);
     this.box.classList.toggle('secret', !!t?.secret);
     if (only && document.activeElement === this.box) this.box.blur();
   }

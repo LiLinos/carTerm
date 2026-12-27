@@ -77,6 +77,7 @@ import Testing
         #expect(TmuxClientPanes.directory(in: out, client: 43, row: 1, column: 3) == "/zoomed")
         #expect(TmuxClientPanes.directory(in: out, client: 1, row: 1, column: 3) == nil)
         #expect(TmuxClientPanes.arguments(client: ["tmux", "-u", "-L", "x", "-f", "/c", "attach", "-t", "-S"]).prefix(4) == ["-u", "-L", "x", "list-clients"])
+        #expect(TmuxClientPanes.detach(client: ["tmux", "-S", "/s", "attach"], tty: "/dev/ttys005") == ["-S", "/s", "detach-client", "-t", "/dev/ttys005"])
     }
 
     @Test func notLinks() {

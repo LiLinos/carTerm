@@ -185,7 +185,14 @@ final class WebAccess {
         guard !viewers.isEmpty else { return }
         if looks % 20 == 0 { lookAtHosts() }
         looks += 1
-        let tabs = Self.tabs.map(WebTab.init), colors = WebColors(Palette.current, Palette.currentTheme)
+        let seen = viewers.values.compactMap(\.tab)
+        inTmux = inTmux.filter { k, _ in seen.contains { $0.id == k } }
+        let tabs = Self.tabs.map { s in
+            var t = WebTab(s)
+            if seen.contains(where: { $0 === s }), isInTmux(s) { t.tmux = true }
+            return t
+        }
+        let colors = WebColors(Palette.current, Palette.currentTheme)
         let hosts = hosts.map { var h = $0; h.detail = summaries[h.name] ?? ""; return h }
         for v in viewers.values { v.look(tabs, hosts, colors) }
     }
@@ -207,6 +214,28 @@ final class WebAccess {
             }
             return WebHost(name: name, detail: "", shape: "\(m.shape)", color: m.color.webHex, readOnly: AgentService.shared.isProduction(t) ? true : nil)
         }
+    }
+
+    /// Tabs phones look at: whether there is a tmux session to leave (§21.11).
+    private var inTmux: [UUID: (Bool, asked: Date)] = [:]
+
+    private func isInTmux(_ s: SessionViewController) -> Bool {
+        if s.isLocal || s.isTmux { return s.showsTmuxHere }
+        guard s.liveSurface?.isAlternateScreen == true else { inTmux[s.id] = nil; return false }
+        let known = inTmux[s.id]
+        if known.map({ Date().timeIntervalSince($0.asked) > 4 }) ?? true {
+            inTmux[s.id] = (known?.0 ?? false, Date())
+            Task {
+                let yes = await s.isInTmuxThere()
+                if inTmux[s.id] != nil { inTmux[s.id] = (yes, Date()) }
+            }
+        }
+        return known?.0 ?? false
+    }
+
+    fileprivate func hasLeftTmux(_ s: SessionViewController) {
+        inTmux[s.id] = nil
+        look()
     }
 
     /// `ssh` command lines in tabs of this Mac: whether they go to a host tagged red.
@@ -303,6 +332,7 @@ final class WebViewer {
         var lines: Int
     }
     private var looking: Look?
+    var tab: SessionViewController? { looking?.tab }
     private var shown: ([WebTab], [WebHost], WebColors)?
     private static var mirrors = 0
 
@@ -327,6 +357,12 @@ final class WebViewer {
             guard let t = tab(id), !WebAccess.shared.isReadOnly(t) else { return }
             (NSApp.delegate as? AppDelegate)?.windowControllers.first { $0.sessionControllers.contains { $0 === t } }?.close(t)
             WebAccess.shared.look()
+        case .detach(let id):
+            guard let t = tab(id), !WebAccess.shared.isReadOnly(t) else { return }
+            Task {
+                await t.leaveTmux()
+                WebAccess.shared.hasLeftTmux(t)
+            }
         case .picture(let n, let id, let at):
             guard let t = tab(id) else { return }
             Task {
@@ -410,7 +446,8 @@ final class WebViewer {
         if l.tab.isClosed || !WebAccess.tabs.contains(where: { $0 === l.tab }) {
             let n = l.stream.number
             end()
-            peer.send(.gone(stream: n))
+            // Its tmux session was left: the tab that had entered it is back.
+            if let g = l.tab.tmuxWindow?.controller.gateway, WebAccess.tabs.contains(where: { $0 === g }) { peer.send(.opened(g.id)) } else { peer.send(.gone(stream: n)) }
         } else if l.tab.liveSurface !== l.surface {
             // Reconnected, or another pane of the tmux window.
             l.surface?.endMirror(l.mirror)

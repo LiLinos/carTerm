@@ -7,8 +7,13 @@ public enum TmuxClientPanes {
     static let format = "#{client_pid}\t#{window_zoomed_flag}\t#{status}\t#{status-position}"
         + "#{P:\t#{pane_active} #{pane_left} #{pane_top} #{pane_right} #{pane_bottom} #{pane_current_path}}"
 
-    /// Arguments for the client's own tmux: same socket (`-L`, `-S`) as the client's command.
-    public static func arguments(client args: [String]) -> [String] {
+    public static func arguments(client args: [String]) -> [String] { ["-u"] + socket(of: args) + ["list-clients", "-F", format] }
+
+    /// Ends this client only; the session goes on (§21.11).
+    public static func detach(client args: [String], tty: String) -> [String] { socket(of: args) + ["detach-client", "-t", tty] }
+
+    /// The client's own tmux: the socket (`-L`, `-S`) of its command.
+    private static func socket(of args: [String]) -> [String] {
         var socket: [String] = []
         var i = 1
         while i < args.count, args[i].hasPrefix("-") {
@@ -18,7 +23,7 @@ public enum TmuxClientPanes {
             else if ["-c", "-f", "-T"].contains(a) { i += 1 }
             i += 1
         }
-        return ["-u"] + socket + ["list-clients", "-F", format]
+        return socket
     }
 
     /// The directory of the pane at a cell of the client's terminal; of the active pane when

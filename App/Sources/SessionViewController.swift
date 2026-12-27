@@ -1090,6 +1090,28 @@ final class SessionViewController: NSViewController {
                        directory: found.path)
     }
 
+    // MARK: Leaving tmux from a phone (technical-design.md §21.11)
+
+    /// A tab of this Mac, or a tmux window's.
+    var showsTmuxHere: Bool { tmuxWindow != nil ? tmuxWindow?.controller.state == .attached : isRunning && surface?.tmuxClient != nil }
+    /// A host's tab: asks the host.
+    func isInTmuxThere() async -> Bool {
+        guard isConnected == true, let target else { return false }
+        return await remoteProbe(target, runner: ImpatientRunner()).result?.isInTmux == true
+    }
+
+    /// Ends this terminal's tmux client, and no other; the session goes on.
+    func leaveTmux() async {
+        if let w = tmuxWindow { return w.controller.detach() }
+        if isLocal {
+            guard let c = surface?.tmuxClient else { return }
+            _ = await TimedProcess.run(c.executable, TmuxClientPanes.detach(client: c.args, tty: c.tty), timeout: 3)
+        } else if isConnected == true, let target {
+            let script = DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, leavesTmux: true)
+            _ = await ImpatientRunner().run(SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: SSHCommandLine.shCommand(script)))
+        }
+    }
+
     /// One run of the directory probe over the host's connection. On a Mac server the first
     /// one only finds out which terminal is this tab's (§7.7), and it is run again.
     private func remoteProbe(_ target: SSHTarget, sampleDir: String? = nil,

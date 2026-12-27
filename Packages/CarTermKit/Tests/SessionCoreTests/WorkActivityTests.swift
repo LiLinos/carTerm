@@ -86,6 +86,10 @@ import Testing
         #expect(DirectoryProbe.parse("/srv\tclaude\t\n") == .init(path: "/srv", command: "claude", pid: nil))   // tmux
         #expect(DirectoryProbe.parse("/root\n") == .init(path: "/root", command: nil, pid: nil))
         #expect(DirectoryProbe.parse("not a path") == nil)
+        #expect(DirectoryProbe.parse("/srv\tclaude\t\n")?.isInTmux == true && DirectoryProbe.parse("/srv\tvim\t42\tvim\n")?.isInTmux == false && DirectoryProbe.parse("/root\n")?.isInTmux == false)
+        let ask = DirectoryProbe.script(marker: "0a", tty: "ttys001"), leave = DirectoryProbe.script(marker: "0a", tty: "ttys001", leavesTmux: true)
+        #expect(ask.components(separatedBy: "tmux -u display-message -p -c").count == 3 && !ask.contains("detach-client"))
+        #expect(leave.components(separatedBy: "tmux detach-client -t").count == 3 && !leave.contains("display-message"))
     }
 
     @Test func homeCountsAQuarter() {

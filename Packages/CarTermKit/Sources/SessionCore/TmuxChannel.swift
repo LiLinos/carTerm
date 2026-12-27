@@ -51,8 +51,9 @@ public enum TmuxLaunch {
     }
 
     /// The sessions on the host, one per line in `TmuxSessionInfo.format`; no server is no sessions.
+    /// `-u`: where the login has no UTF-8, tmux would print `_` for the tabs between the fields.
     public static func listCommand(socket: String? = nil, binary: String = "tmux") -> String {
-        SSHCommandLine.shCommand("\(SSHCommandLine.findTmux); \(binary)\(option(socket)) list-sessions -F \(SSHCommandLine.shellQuote(TmuxSessionInfo.format)) 2>/dev/null; true")
+        SSHCommandLine.shCommand("\(SSHCommandLine.findTmux); \(binary)\(option(socket)) -u list-sessions -F \(SSHCommandLine.shellQuote(TmuxSessionInfo.format)) 2>/dev/null; true")
     }
 
     private static func option(_ socket: String?) -> String {
