@@ -317,9 +317,11 @@ public final class TerminalEngine {
         bridge.isMidway = { highlighter.isMidway }
         bridge.promptBegins = { highlighter.promptBegins() }
         bridge.promptEnd = { highlighter.promptEnd }
+        highlighter.shellInFront = { [weak bridge] in bridge?.terminal?.shellInFront ?? false }
         let surface = TerminalSurface(surfaceView: view)
         surface.highlighter = highlighter
         view.commandMarks = { highlighter.commandMarks }
+        view.isFullScreen = { highlighter.isAlternateScreen }
         surface.outputStyleBox = style
         let viewRef = MainThreadRef(view)
         // "output" for the timestamp column (§4.9): at most every 100 ms.

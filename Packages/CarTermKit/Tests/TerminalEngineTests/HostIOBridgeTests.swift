@@ -44,4 +44,27 @@ import Testing
         if !ok { _ = calledBack.wait(timeout: .now() + 5) }
         #expect(bridge.size.cols == 100)
     }
+
+    /// ⌘K at a prompt: libghostty's form feed to the shell, whose prompt then comes after the
+    /// history was emptied once more. ⌃L sends the same byte and keeps it.
+    @Test func theHistoryGoesWithTheScreen() {
+        let bridge = HostIOBridge()
+        let dummy = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+        defer { dummy.deallocate() }
+        bridge.attach(surface: dummy)
+        nonisolated(unsafe) var shown = ""
+        func prompt() -> String {
+            shown = ""
+            Array("\u{1B}[H\u{1B}[2J$ ".utf8).withUnsafeBytes { bridge.output($0) { _, b in shown += String(decoding: b, as: UTF8.self) } }
+            return shown
+        }
+        func formFeed() { [UInt8(0x0C)].withUnsafeBytes { bridge.received($0) } }
+        bridge.keyPressed(isBinding: true)
+        formFeed()
+        #expect(prompt() == "\u{1B}[3J\u{1B}[H\u{1B}[2J$ ")
+        #expect(prompt() == "\u{1B}[H\u{1B}[2J$ ")
+        bridge.keyPressed(isBinding: false)
+        formFeed()
+        #expect(prompt() == "\u{1B}[H\u{1B}[2J$ ")
+    }
 }

@@ -38,9 +38,12 @@ enum SchemeReport {
     static func isLoneShell(_ pgid: pid_t) -> Bool {
         var pids = [pid_t](repeating: 0, count: 16)
         _ = pids.withUnsafeMutableBytes { proc_listpgrppids(pgid, $0.baseAddress, Int32($0.count)) }
-        guard pids.filter({ $0 > 0 }).count == 1 else { return false }
+        return pids.filter({ $0 > 0 }).count == 1 && isShell(pgid)
+    }
+
+    static func isShell(_ pid: pid_t) -> Bool {
         var name = [CChar](repeating: 0, count: 64)
-        guard proc_name(pgid, &name, UInt32(name.count)) > 0 else { return false }
+        guard proc_name(pid, &name, UInt32(name.count)) > 0 else { return false }
         return shells.contains(String(cString: name))
     }
 }

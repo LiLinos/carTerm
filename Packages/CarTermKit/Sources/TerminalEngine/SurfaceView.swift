@@ -266,9 +266,11 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     override func becomeFirstResponder() -> Bool {
         let r = super.becomeFirstResponder()
-        if r { focusDidChange(true) }
+        if r { focusDidChange(true); focusedAt = NSApp.currentEvent?.timestamp ?? 0 }
         return r
     }
+    /// The event that gave this terminal the keyboard.
+    private var focusedAt: TimeInterval = 0
 
     override func resignFirstResponder() -> Bool {
         let r = super.resignFirstResponder()
@@ -300,6 +302,9 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             ? (convert(event.locationInWindow, from: nil), event.timestamp) : nil
         reportedPath = nil
         guard let surface else { return }
+        // Neither the click that chooses this pane, nor one that takes a selection away.
+        plainDown = event.clickCount == 1 && event.modifierFlags.isDisjoint(with: [.command, .shift, .option, .control])
+            && focusedAt != event.timestamp && !ghostty_surface_has_selection(surface) ? convert(event.locationInWindow, from: nil) : nil
         // ⌘ may have gone down with the pointer at rest: libghostty looks for a link now.
         if commandDown != nil { sendMousePos(event) }
         ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mouseMods(event.modifierFlags))
@@ -341,6 +346,46 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             }
         }
         commandDown = nil
+        if let down = plainDown {
+            let p = convert(event.locationInWindow, from: nil)
+            if hypot(p.x - down.x, p.y - down.y) < 4, !ghostty_surface_has_selection(surface) { moveShellCursor(to: p) }
+        }
+        plainDown = nil
+    }
+
+    // MARK: A click moves the shell's cursor (technical-design.md §13 点击移动光标)
+
+    private var plainDown: NSPoint?
+    /// A full-screen program is showing (set by the engine).
+    var isFullScreen: () -> Bool = { false }
+
+    /// Characters are counted here, not cells as libghostty does: a Chinese one is two cells
+    /// and one press of an arrow key.
+    private func moveShellCursor(to p: NSPoint) {
+        let marks = commandMarks()
+        guard marks.known, !marks.running, let way = marks.click, let surface, !isFullScreen(), !isMouseCaptured,
+              let view = position, view.top + Int(ghostty_surface_size(surface).rows) >= view.total,
+              let click = cell(at: p), let cursor = cursorCell() else { return }
+        let here = click.row * cursor.columns + click.column, there = cursor.row * cursor.columns + cursor.column
+        guard here != there else { return }
+        func text(_ from: Int, _ to: Int) -> String {
+            read(Self.point(GHOSTTY_POINT_ACTIVE, x: from % cursor.columns, y: from / cursor.columns),
+                 Self.point(GHOSTTY_POINT_ACTIVE, x: (to - 1) % cursor.columns, y: (to - 1) / cursor.columns)) ?? ""
+        }
+        let right = here > there, between = right ? text(there, here) : text(here, there)
+        switch way {
+        case .click:
+            hostIO.send(Data("\u{1B}[7502;\(right ? 1 : 0);\(between.count);\(between.count(where: \.isNewline))~".utf8), wait: false)
+        case .keys:
+            // Only the line the cursor is on, and there not into the prompt.
+            var n = between.prefix { !$0.isNewline }.count
+            if !right {
+                guard n == between.count, let line = cursorLine()?.text, line.hasPrefix(marks.prompt) else { return }
+                n = min(n, line.count - marks.prompt.count)
+            }
+            guard n > 0, let key = TerminalKey(right ? "right" : "left") else { return }
+            for _ in 0..<n { press(key) }
+        }
     }
 
     func commandClicked(at p: NSPoint, since time: TimeInterval) {
@@ -627,13 +672,20 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         if action == GHOSTTY_ACTION_PRESS, !composing, event.keyCode == 0x24 || event.keyCode == 0x4C, !event.modifierFlags.contains(.command) { noteCommandLine() }
         var kev = Self.keyEvent(event, action, translationMods: translationEvent?.modifierFlags)
         kev.composing = composing
+        func send() -> Bool {
+            if action != GHOSTTY_ACTION_RELEASE {
+                var flags = ghostty_binding_flags_e(0)
+                hostIO.keyPressed(isBinding: ghostty_surface_key_is_binding(surface, kev, &flags))
+            }
+            return userAction { ghostty_surface_key(surface, kev) }
+        }
         if let text = Self.keyEventText(text) {
             return text.withCString { ptr in
                 kev.text = ptr
-                return userAction { ghostty_surface_key(surface, kev) }
+                return send()
             }
         }
-        return userAction { ghostty_surface_key(surface, kev) }
+        return send()
     }
 
     private func shouldReplayCommittedPreeditKey(_ event: NSEvent) -> Bool {
@@ -861,19 +913,24 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     /// The cursor's line up to the cursor, and the rows it covers (of the live screen,
     /// wherever the view is scrolled to).
     func cursorLine() -> (text: String, first: Int, last: Int)? {
+        guard let (row, column, columns) = cursorCell() else { return nil }
+        var first = row
+        while first > 0, wraps(GHOSTTY_POINT_ACTIVE, first - 1, columns) { first -= 1 }
+        guard column > 0 || first < row else { return ("", row, row) }
+        let end = column > 0 ? Self.point(GHOSTTY_POINT_ACTIVE, x: min(column, columns) - 1, y: row) : Self.point(GHOSTTY_POINT_ACTIVE, x: columns - 1, y: row - 1)
+        return (read(Self.point(GHOSTTY_POINT_ACTIVE, x: 0, y: first), end) ?? "", first, row)
+    }
+
+    /// The cursor's place on the live screen, and how many columns that has.
+    private func cursorCell() -> (row: Int, column: Int, columns: Int)? {
         guard let surface else { return nil }
         let size = ghostty_surface_size(surface), columns = Int(size.columns)
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let cw = CGFloat(size.cell_width_px) / scale, ch = CGFloat(size.cell_height_px) / scale
         guard columns > 0, cw > 0, ch > 0 else { return nil }
         var x = 0.0, y = 0.0, w = 0.0, h = 0.0
-        ghostty_surface_ime_point(surface, &x, &y, &w, &h)      // the lower left corner of its cell
-        let column = Int(((x - Self.padding.left) / cw).rounded()), row = min(max(0, Int(((y - Self.padding.top) / ch).rounded()) - 1), Int(size.rows) - 1)
-        var first = row
-        while first > 0, wraps(GHOSTTY_POINT_ACTIVE, first - 1, columns) { first -= 1 }
-        guard column > 0 || first < row else { return ("", row, row) }
-        let end = column > 0 ? Self.point(GHOSTTY_POINT_ACTIVE, x: min(column, columns) - 1, y: row) : Self.point(GHOSTTY_POINT_ACTIVE, x: columns - 1, y: row - 1)
-        return (read(Self.point(GHOSTTY_POINT_ACTIVE, x: 0, y: first), end) ?? "", first, row)
+        ghostty_surface_ime_point(surface, &x, &y, &w, &h)      // the middle of its cell's lower edge
+        return (min(max(0, Int(((y - Self.padding.top) / ch).rounded()) - 1), Int(size.rows) - 1), max(0, Int((x - Self.padding.left) / cw)), columns)
     }
 
     // MARK: For the next run (technical-design.md §20.4)
@@ -1071,6 +1128,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     @discardableResult
     func bindingAction(_ name: String) -> Bool {
         guard let surface else { return false }
+        hostIO.keyPressed(isBinding: true)
         return name.withCString { ghostty_surface_binding_action(surface, $0, UInt(name.utf8.count)) }
     }
 
@@ -1122,6 +1180,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     func press(_ key: TerminalKey) {
         guard let surface else { return }
         if key.code == 0x24 { noteCommandLine() }
+        hostIO.keyPressed(isBinding: false)
         for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
             var k = ghostty_input_key_s()
             k.action = action

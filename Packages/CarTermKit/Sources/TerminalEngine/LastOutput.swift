@@ -17,6 +17,10 @@ public struct CommandMarks: Codable, Equatable, Sendable {
     public var unfinished = false
     /// Lines the last command printed.
     public var lines = 0
+    /// How the shell at this prompt lets a click move its cursor (§13 点击移动光标), as its
+    /// integration says in the prompt's mark: it moves the cursor itself, or takes arrow keys.
+    enum Click: String, Codable, Sendable { case click, keys }
+    var click: Click?
 
     public init() {}
 }

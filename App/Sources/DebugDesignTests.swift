@@ -35,6 +35,8 @@ enum DebugDesignTests {
         "blocks": blocks,
         "motion": motion,
         "filesWidth": filesWidth,
+        "cleared": cleared,
+        "clicks": clicks,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.

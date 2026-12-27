@@ -72,7 +72,7 @@ import Testing
         let out = try run(shell, args, "cd '\(logical)'; \(calls)", in: dir)
         let encoded = logical.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._~-"))!
         #expect(out.contains("\u{1b}]7;file://localhost\(encoded)\u{1b}\\"), "\(out.debugDescription)")
-        #expect(out.contains("\u{1b}]133;A\u{07}"))
+        #expect(out.contains("\u{1b}]133;A;carterm=\(shell.hasSuffix("zsh") ? "click" : "keys")\u{07}"))
         // The first prompt does not report a finished command; the second reports status 1.
         #expect(out.components(separatedBy: "\u{1b}]133;D;").count == 2)
         #expect(out.contains("\u{1b}]133;D;1\u{07}"))
@@ -82,6 +82,64 @@ import Testing
         let dir = try tempDir()
         let out = try run("/bin/bash", ["--norc"], ". '\(dir.path)/integration'; echo \"$PROMPT_COMMAND\"", in: dir)
         #expect(out.components(separatedBy: "__carterm_prompt").count == 2)
+    }
+}
+
+/// What a click on the command line does (§13 点击移动光标), in a zsh on a terminal of its
+/// own: the script for servers, and the one local tabs get.
+@Suite struct ClickedCommandLineTests {
+    @Test(arguments: [true, false]) func movesByCharacters(server: Bool) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("click-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("integration"), out = dir.appendingPathComponent("out")
+        let root = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { u, _ in u.deletingLastPathComponent() }
+        try (server ? ServerIntegration.script(for: .zsh)
+             : String(contentsOf: root.appendingPathComponent("App/Resources/ghostty/shell-integration/zsh/carterm-integration"), encoding: .utf8))
+            .write(to: file, atomically: true, encoding: .utf8)
+        let line = ">>out print -r -- abc 你好 def"
+        let typed = [
+            "PS1='> '; . \(file.path)\r",
+            line + "\u{1B}[7502;0;3;0~X\r",
+            line + "\u{1B}[7502;0;6;0~X\r",
+            // Beyond the end; above the first line, which is not meant for the command.
+            line + "\u{1B}[7502;0;6;0~\u{1B}[7502;1;99;0~X\r",
+            line + "\u{1B}[7502;0;40;2~X\r",
+            // The first of two lines (⌃V makes the line end a part of the command).
+            ">>out print one\u{16}\n>>out print two\u{1B}[7502;0;19;1~X\r",
+        ]
+        try Data(typed.joined(separator: "\0").utf8).write(to: dir.appendingPathComponent("typed"))
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.currentDirectoryURL = dir
+        p.environment = ["PATH": "/usr/bin:/bin", "HOME": dir.path, "LANG": "en_US.UTF-8", "TERM": "xterm-256color"]
+        p.arguments = ["-f", "-c", """
+        zmodload zsh/zpty; : > out
+        zpty -b z /bin/zsh -f -i
+        for keys in "${(@0)$(< typed)}"; do
+          zpty -wn z "$keys"
+          # Until the next prompt is there: before that the terminal itself takes some keys.
+          shown=
+          repeat 200; do
+            while zpty -rt z part; do shown+=$part; done
+            [[ $shown == *'133;B'* ]] && break
+            sleep 0.02
+          done
+        done
+        """]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run(); p.waitUntilExit()
+        let printed = try String(contentsOf: out, encoding: .utf8)
+        #expect(printed == """
+        abc 你好 Xdef
+        abc X你好 def
+        abc 你好 defX
+        abc 你好 defX
+        Xone
+        two
+
+        """)
     }
 }
 

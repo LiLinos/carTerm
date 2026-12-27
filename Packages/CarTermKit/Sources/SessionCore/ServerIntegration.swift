@@ -4,7 +4,7 @@ import Foundation
 /// working directory (OSC 7) and command boundaries (OSC 133), and tmux options that forward
 /// them. Files live in `~/.config/carterm/`; rc files only get a marked, removable block.
 public enum ServerIntegration {
-    public static let version = 1
+    public static let version = 2
     public static let beginMarker = "# >>> carTerm >>>"
     public static let endMarker = "# <<< carTerm <<<"
     public static let directory = ".config/carterm"
@@ -59,7 +59,7 @@ public enum ServerIntegration {
       if [[ -n $__carterm_started ]]; then printf '\\033]133;D;%s\\007' "$status"; fi
       __carterm_started=1
       __carterm_osc7
-      printf '\\033]133;A\\007'
+      printf '\\033]133;A;carterm=keys\\007'
       history -a 2>/dev/null
       return $status
     }
@@ -99,7 +99,28 @@ public enum ServerIntegration {
       if [[ -n $__carterm_ran ]]; then printf '\\033]133;D;%s\\007' "$ret"; fi
       __carterm_ran=
       __carterm_osc7
-      printf '\\033]133;A\\007'
+      printf '\\033]133;A;carterm=click\\007'
+      if [[ -z $__carterm_click_bound && -o zle ]]; then
+        __carterm_click_bound=1
+        local map
+        zle -N __carterm_click
+        for map in emacs viins vicmd; do bindkey -M $map '\\e[7502;' __carterm_click; done
+      fi
+    }
+
+    # A click on the command line: ESC [ 7502 ; <1 right, 0 left> ; <characters> ; <line ends among them> ~
+    __carterm_click() {
+      emulate -L zsh
+      local key text
+      while read -rsk 1 -t 1 key && [[ $key == [0-9\\;] ]]; do text+=$key; done
+      local -a move=(${(s:;:)text})
+      (( $#move == 3 )) || return 0
+      if (( move[1] )); then
+        (( CURSOR += move[2] ))
+      elif (( ${#LBUFFER//[^$'\\n']} >= move[3] )); then
+        (( CURSOR -= move[2] ))
+      fi
+      return 0
     }
 
     __carterm_preexec() {

@@ -60,6 +60,14 @@ import Testing
         #expect(!marks("\u{1B}[?1049h\u{1B}]133;A\u{07}").known)
     }
 
+    /// How a click may move the shell's cursor (§13 点击移动光标).
+    @Test func clicks() {
+        #expect(marks("\u{1B}]133;A;carterm=click\u{07}% ").click == .click)
+        #expect(marks("\u{1B}]133;A;aid=7;carterm=keys;redraw=0\u{1B}\\$ ").click == .keys)
+        #expect(marks("\u{1B}]133;A;carterm=click\u{07}% \u{1B}]133;C\u{07}\u{1B}]133;D;0\u{07}\u{1B}]133;A\u{07}$ ").click == nil)
+        #expect(marks("\u{1B}]133;A;carterm=later\u{07}% ").click == nil)
+    }
+
     /// Output that does not end its line: `curl` of some JSON.
     @Test func unfinishedLines() {
         let bash = marks("\u{1B}]133;C\u{07}{\"ok\":true}\u{1B}]133;D;0\u{07}\u{1B}]133;A\u{07}me@web:~$ \u{1B}]133;B\u{07}")

@@ -337,6 +337,8 @@ final class HostPTY: @unchecked Sendable {
 
     /// At a shell prompt: the foreground process group is the shell alone (§4.10).
     var atShellPrompt: Bool { foregroundPID.map(SchemeReport.isLoneShell) ?? false }
+    /// Its command is over; it may be running what its prompt needs.
+    var shellInFront: Bool { foregroundPID.map(SchemeReport.isShell) ?? false }
 
     /// Hangs up on the child's session like closing a terminal window; kills it if it is
     /// still there a second later. The reader thread then finishes on its own.
@@ -394,6 +396,16 @@ final class HostIOBridge: @unchecked Sendable {
 
     /// Types into the child (commands for tmux in control mode); nothing without a pty.
     func writeToChild(_ data: Data) { stateLock.withLock { pty }?.write(data) }
+
+    // MARK: ⌘K (technical-design.md §4.4 清屏)
+
+    /// The key just pressed runs one of libghostty's bindings, or is on its way to the program.
+    func keyPressed(isBinding: Bool) { stateLock.withLock { inBinding = isBinding } }
+    private var inBinding = false
+    /// libghostty's `clear_screen` empties the history, moves the rows of the screen into it
+    /// and asks the shell to draw its prompt (a form feed, which ⌃L sends as well). They came
+    /// back as soon as the terminal got narrower: out of the history before that prompt.
+    private var clearing = false
 
     func attach(surface: UnsafeMutableRawPointer) { writeLock.withLock { self.surface = surface } }
     func attach(pty: HostPTY) { stateLock.withLock { self.pty = pty } }
@@ -613,6 +625,7 @@ final class HostIOBridge: @unchecked Sendable {
             return
         }
         if bytes.contains(0x0D), let r = onReturn { r() }
+        if bytes.count == 1, bytes[0] == 0x0C { stateLock.withLock { clearing = inBinding } }
         let (p, quiet, dark) = stateLock.withLock { (pty, DispatchTime.now().uptimeNanoseconds < quietUntil, self.dark) }
         var data = Data(bytes)
         if SchemeReport.contains(data) {
@@ -718,18 +731,22 @@ final class HostIOBridge: @unchecked Sendable {
             onProgramReport?(report)
         }
         if stateLock.withLock({ () -> Bool in defer { if redraw == .asked { redraw = .coming } }; return redraw == .asked }) { promptBegins?() }
+        let clears = stateLock.withLock { defer { clearing = false }; return clearing } && isMidway?() != true
         passing {
             let coloured = transform?(bytes)
             writeLock.withLock {
                 guard let s = surface else { return }
+                if clears { Self.eraseHistory.withUnsafeBytes { write(s, $0) } }
                 if let coloured {
                     coloured.withUnsafeBytes { write(s, $0) }
                 } else {
                     write(s, bytes)
                 }
             }
+            if clears { Self.eraseHistory.withUnsafeBytes { remember($0) } }
             if let coloured { coloured.withUnsafeBytes { remember($0) } } else { remember(bytes) }
         }
         afterOutput?()
     }
+    private static let eraseHistory = Data("\u{1B}[3J".utf8)
 }

@@ -223,8 +223,11 @@ public final class OutputHighlighter: @unchecked Sendable {
     private var altScreen = false {
         didSet { if altScreen != oldValue { flagLock.withLock { altFlag = altScreen } } }
     }
+    private var altMode = "1049"
     private let flagLock = NSLock()
     private var altFlag = false
+    /// `CSI 3 J` came, and no text since.
+    private var historyErased = false
 
     /// The last chunk ended inside a sequence. Reader thread.
     var isMidway: Bool { state != .ground }
@@ -292,7 +295,7 @@ public final class OutputHighlighter: @unchecked Sendable {
 
     // MARK: Where commands begin and end (§13 拷贝上一条命令的输出)
 
-    /// The first bytes of the OSC being read: enough for `133;C`.
+    /// The first bytes of the OSC being read: enough for `133;A;carterm=click`.
     private var oscHead: [UInt8] = []
     /// Something was printed on this line.
     private var lineHasText = false
@@ -305,11 +308,16 @@ public final class OutputHighlighter: @unchecked Sendable {
     public var commandMarks: CommandMarks { flagLock.withLock { shownMarks } }
 
     private func finishOSC() {
-        guard oscHead.count >= 5, oscHead.starts(with: [0x31, 0x33, 0x33, 0x3B]), !altScreen else { return }
+        guard oscHead.count >= 5, oscHead.starts(with: [0x31, 0x33, 0x33, 0x3B]) else { return }
+        // A full-screen program may show a shell of its own (mc): only when the shell itself
+        // is in front has the program gone without taking its screen along.
+        guard !altScreen || (oscHead[4] == UInt8(ascii: "D") && shellInFront?() == true) else { return }
         switch oscHead[4] {
         case UInt8(ascii: "A"):
             inPrompt = true
             (marks.known, marks.running, marks.promptRows, marks.prompt, marks.rowsCounted) = (true, false, 1, "", true)
+            marks.click = String(decoding: oscHead, as: UTF8.self).split(separator: ";").lazy
+                .first { $0.hasPrefix("carterm=") }.flatMap { .init(rawValue: String($0.dropFirst(8))) }
         case UInt8(ascii: "B"):
             inPrompt = false
             promptEnded = true
@@ -317,12 +325,49 @@ public final class OutputHighlighter: @unchecked Sendable {
             inPrompt = false
             (marks.known, marks.running, marks.unfinished, marks.lines) = (true, true, false, 0)
             (lineHasText, lineEndTold) = (false, false)
+            atStart = outputState
         case UInt8(ascii: "D"):
             if !lineEndTold { marks.unfinished = lineHasText }
             marks.running = false
+            following += putBack()
         default: return
         }
         flagLock.withLock { shownMarks = marks }
+    }
+
+    // MARK: What a program left behind (technical-design.md §4.7 程序没收拾就走了)
+
+    /// For the terminal right after the sequence being read.
+    private var following = ""
+    /// The modes as the command began.
+    private var atStart = TerminalOutput.State()
+    /// Whether the program in front of a pseudo-terminal is a shell. Reader thread.
+    var shellInFront: (@Sendable () -> Bool)?
+    /// Changes what keys and the mouse send, hides the cursor or cuts long lines. A program
+    /// that was killed, or whose connection went away, leaves such a mode on, and every move of
+    /// the mouse types `35;11;5M` into the shell.
+    static let programModes = [1, 7, 9, 25, 66, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 2004, 2031, 2048]
+
+    /// The command is over: what it changed and did not change back. What was on before it is
+    /// the shell's (fish asks for light/dark reports once and for all) and stays.
+    private func putBack() -> String {
+        var s = ""
+        if altScreen {
+            s = "\u{1B}[?\(altMode)l"
+            (altScreen, outputState.full, outputState.fullKeys) = (false, false, [])
+        }
+        for m in Self.programModes {
+            let on = atStart.modes.isOn(m)
+            guard outputState.modes.isOn(m) != on else { continue }
+            s += "\u{1B}[?\(m)\(on ? "h" : "l")"
+            outputState.modes.set(m, on)
+        }
+        let keys = outputState.keys.count - atStart.keys.count
+        if keys > 0 {
+            s += "\u{1B}[<\(keys)u"
+            outputState.keys = outputState.keys.dropLast(keys)
+        }
+        return s
     }
 
     /// The shell draws its prompt again for another size (technical-design.md §4.4). Reader thread.
@@ -401,6 +446,7 @@ public final class OutputHighlighter: @unchecked Sendable {
             guard runStart >= 0 else { return }
             let run = UnsafeRawBufferPointer(rebasing: input[runStart..<end])
             runStart = -1
+            historyErased = false
             if !altScreen { noteText(run) }
             // Triggers see output, not a full-screen program's redraws.
             if lineSink != nil, !altScreen {
@@ -438,6 +484,12 @@ public final class OutputHighlighter: @unchecked Sendable {
                 word.append(contentsOf: run)
                 if word.count > Self.maxWord { word.removeFirst(word.count - Self.maxWord) }
             }
+        }
+        func follow() {
+            guard !following.isEmpty else { return }
+            out.append(contentsOf: following.utf8)
+            following = ""
+            changed = true
         }
         func control(_ b: UInt8) {
             if b == 0x0A, !altScreen { noteLineFeed() }
@@ -491,16 +543,18 @@ public final class OutputHighlighter: @unchecked Sendable {
                         changed = true
                     }
                     state = .ground
+                    follow()
                 } else {
                     csiParams.append(b)
                 }
             case .osc:
                 out.append(b)
-                if b == 0x07 { state = .ground; finishOSC() } else if b == 0x1B { state = .oscEsc; finishOSC() }
-                else if oscHead.count < 5 { oscHead.append(b) }
+                if b == 0x07 { state = .ground; finishOSC(); follow() } else if b == 0x1B { state = .oscEsc; finishOSC() }
+                else if oscHead.count < 32 { oscHead.append(b) }
             case .oscEsc:
                 out.append(b)
                 state = b == UInt8(ascii: "\\") ? .ground : .osc
+                if state == .ground { follow() }
             case .string:
                 out.append(b)
                 if b == 0x1B { state = .stringEsc }
@@ -581,11 +635,19 @@ public final class OutputHighlighter: @unchecked Sendable {
             applySGR(text)
             return Self.inFull(text)
         }
+        // `clear` empties the history and then the screen, and at that libghostty, which takes
+        // it for ⌃L at a prompt, moves the screen's rows into the history: they came back as
+        // soon as the terminal got narrower. The history once more, then.
+        if final == UInt8(ascii: "J"), !altScreen {
+            if text == "2", historyErased { following = "\u{1B}[3J" }
+            historyErased = text == "3"
+        }
         if final == UInt8(ascii: "h") || final == UInt8(ascii: "l") || final == UInt8(ascii: "u") { noteMode(text, final) }
         if (final == UInt8(ascii: "h") || final == UInt8(ascii: "l")), text.hasPrefix("?") {
             let modes = text.dropFirst().split(separator: ";")
-            if modes.contains(where: { $0 == "1049" || $0 == "1047" || $0 == "47" }) {
+            if let how = modes.first(where: { $0 == "1049" || $0 == "1047" || $0 == "47" }) {
                 altScreen = final == UInt8(ascii: "h")
+                altMode = String(how)
                 outputState.full = altScreen
                 line.removeAll(keepingCapacity: true)
                 pendingCR = false
@@ -665,8 +727,8 @@ public final class OutputHighlighter: @unchecked Sendable {
 
     // MARK: Rules
 
-    enum Rule: Int, CaseIterable, Sendable {
-        case permissions = 1, error, warn, success, info, url, datetime, address, path, option, string, number
+    enum Rule: Sendable {
+        case permissions, error, warn, success, info, url, datetime, address, path, option, string, number
 
         var role: HighlightPalette.Role {
             switch self {
@@ -688,40 +750,70 @@ public final class OutputHighlighter: @unchecked Sendable {
     /// colour so far.
     struct Before { var word = ""; var rule: Rule? }
 
-    /// One regex, one capture group per rule in priority order: at a given position the
-    /// earliest alternative wins, and the leftmost match overall.
-    private static let regex: NSRegularExpression = {
-        let words = { (list: String) in "(?i:\\b(?:\(list))\\b)" }
-        let parts: [String] = [
-            // 1 drwxr-xr-x (after whitespace or at the start)
-            "(?<!\\S)[-bcCdDlMnpPs?][-r][-w][-xsStT][-r][-w][-xsStT][-r][-w][-xsStT][.+@]?(?=\\s|$)",
-            // 2 errors: the strongest colour, so not in names (error.log, payment-failed) nor
-            // where there are none ("0 errors", "no errors")
-            "(?i:(?<![\\w./-])(?<!\\b(?:0|no|zero|without)\\s)(?:errors?|err!|fail(?:ed|ure|ures|s)?|fatal|denied|refused|invalid|cannot|can't|couldn't|unable|not found|no such [a-z]+(?: or directory)?|unsupported|unknown|panic|segmentation fault|aborted|forbidden|unauthorized|exception|traceback|killed)(?![\\w/-]|\\.\\w))",
-            // 3 warnings
-            words("warn(?:ing|ings)?|deprecated|caution|skipped|stopped|exited|terminated|disconnected|closed|retrying|timeout|timed out|debug"),
-            // 4 success
-            words("ok|okay|success|successful(?:ly)?|succeeded|passed|done|completed?|ready|enabled|active|running|true|yes"),
-            // 5 info
-            words("info|notice|note|connected|listening|started|starting|loading|login|logged in|password|permission|authentication"),
-            // 6 URLs
-            "\\b(?:https?|ftp|ssh|sftp|file)://[^\\s\"'<>]+",
-            // 7 dates and times (Dec 20 09:12 and 12月 20 2025 as ls writes them, too), month
-            // and weekday names
-            "\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\\s+\\d{1,2}(?:,?\\s+(?:\\d{4}|\\d{1,2}:\\d{2}(?::\\d{2})?))?\\b|(?<!\\d)\\d{1,2}月\\s*\\d{1,2}(?:日|(?=\\s))(?:\\s+(?:\\d{1,2}:\\d{2}(?::\\d{2})?|\\d{4})(?!\\d))?|\\b\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}(?:[ T]\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?Z?)?\\b|\\b\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?\\b|\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\\b|\\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\b",  // l10n: ignore
-            // 8 IPv4 (with /prefix or :port), MAC
-            "\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:/\\d{1,2}|:\\d{1,5})?\\b|\\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\\b",
-            // 9 paths: /x, ~/x, ./x, ../x
-            "(?<![\\w./~-])(?:~|\\.\\.?)?/[\\w.@+%=,-]+(?:/[\\w.@+%=,-]*)*",
-            // 10 options after whitespace: -x, --name[=value]
-            "(?<!\\S)--?[A-Za-z][\\w-]*(?:=[^\\s]*)?",
-            // 11 quoted strings
-            "\"[^\"\\n]*\"|'[^'\\n]*'",
-            // 12 numbers, but not those in names (web-01, fastapi-0.115.0)
-            "(?<![\\w.])(?<![A-Za-z]-)(?:0x[0-9A-Fa-f]+|\\d+(?:\\.\\d+)*%?)(?![\\w.])",
-        ]
-        return try! NSRegularExpression(pattern: parts.map { "(\($0))" }.joined(separator: "|"))
+    /// Chinese, Japanese and Korean text and its punctuation. Written without spaces, it ends a
+    /// word like a space does (technical-design.md §4.8 中文旁边).
+    private static let cjk = #"\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF"#
+
+    /// One regex for all rules; `groups` says which rule each capture group is. At a given
+    /// position the earliest alternative wins, and the leftmost match overall. Arranged by
+    /// what a match begins with: one look at that character rules out most of them (half the
+    /// time of one alternative per rule, §4.8).
+    private static let (regex, groups): (NSRegularExpression, [Rule]) = {
+        // `\w` and `\b` take Chinese for letters: these do not.
+        let w = "[\\w&&[^\(cjk)]]", from = "(?<!\(w))", to = "(?!\(w))", han = "(?<=[\(cjk)])"
+        let month = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)", clock = #"\d{1,2}:\d{2}(?::\d{2})?"#
+        let mac = "(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\(to)"
+        // Up to Chinese text or a closing quote stuck to it.
+        let inURL = #"[^\s"'<>“”‘’—…\#(cjk)]"#
+        let inPath = "[A-Za-z0-9_.@+%=,-]"
+        var groups: [Rule] = []
+        // In the order in which they stand in the pattern.
+        func rule(_ r: Rule, _ p: String...) -> String { groups.append(r); return "(\(p.joined(separator: "|")))" }
+
+        // drwxr-xr-x (after whitespace or at the start)
+        var p = rule(.permissions, #"(?<!\S)[-bcCdDlMnpPs?][-r][-w][-xsStT][-r][-w][-xsStT][-r][-w][-xsStT][.+@]?(?=\s|$)"#)
+        p += "|\(from)(?:(?=[A-Za-z])(?:(?i:"
+        // Errors are the strongest colour, so not in names (error.log, payment-failed) nor
+        // where there are none ("0 errors", "no errors").
+        p += #"(?<![./-])(?<!\#(from)(?:0|no|zero|without)\s)\#(chineseNone)"#
+            + rule(.error, "errors?|err!|fail(?:ed|ure|ures|s)?|fatal|denied|refused|invalid|cannot|can't|couldn't|unable|not found|no such [a-z]+(?: or directory)?|unsupported|unknown|panic|segmentation fault|aborted|forbidden|unauthorized|exception|traceback|killed")
+            + #"(?!\#(w)|[/-]|\.\w)|"#
+        p += rule(.warn, "warn(?:ing|ings)?|deprecated|caution|skipped|stopped|exited|terminated|disconnected|closed|retrying|timeout|timed out|debug") + to + "|"
+        p += rule(.success, "ok|okay|success|successful(?:ly)?|succeeded|passed|done|completed?|ready|enabled|active|running|true|yes") + to + "|"
+        p += rule(.info, "info|notice|note|connected|listening|started|starting|loading|login|logged in|password|permission|authentication") + to + ")|"
+        p += rule(.url, "(?:https?|ftp|ssh|sftp|file)://\(inURL)+") + "|"
+        // Dec 20 09:12 and Dec 20  2025 as ls writes them; month and weekday names.
+        p += rule(.datetime, #"\#(month)\s+\d{1,2}(?:,?\s+(?:\d{4}|\#(clock)))?\#(to)"#, month + to, "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\(to)") + "|"
+        p += rule(.address, mac) + ")"
+        p += "|(?=[0-9])(?:"
+        // 12月 20 09:12 as ls writes it, 2026年12月20日; 2026-11-25 04:46:24; 04:46:24.
+        p += rule(.datetime, #"(?:\d{4}年\s?)?\d{1,2}月\s*\d{1,2}(?:日|(?=\s))(?:\s+(?:\#(clock)|\d{4})(?!\d))?"#,  // l10n: ignore
+                  #"\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[ T]\#(clock)(?:\.\d+)?Z?)?\#(to)"#, #"\#(clock)(?:\.\d+)?\#(to)"#) + "|"
+        // IPv4 (with /prefix or :port), MAC.
+        p += rule(.address, #"(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:/\d{1,2}|:\d{1,5})?\#(to)"#, mac) + "|"
+        // Numbers, but not those in names (web-01, fastapi-0.115.0).
+        p += #"(?<!\.)(?<![A-Za-z]-)"# + rule(.number, #"(?:0x[0-9A-Fa-f]+|\d+(?:\.\d+)*%?)(?!\#(w)|\.)"#) + "))"
+        p += "|(?=[错致严语失权没未命不拒连段设无])" + rule(.error, chineseErrors)  // l10n: ignore
+        p += "|(?=[警连操请已])" + rule(.warn, chineseWarnings)  // l10n: ignore
+        // Paths: /x, ~/x, ./x, ../x. Right after Chinese text only what cannot mean "or" (A/B),
+        // and no further than the Latin of it.
+        p += "|(?=[~./])" + rule(.path, #"(?<![\w./~-])(?:~|\.\.?)?/[\w.@+%=,-]+(?:/[\w.@+%=,-]*)*"#,
+                                 "\(han)(?:(?:~|\\.\\.?)/\(inPath)+|/\(inPath)+/\(inPath)+)(?:/\(inPath)*)*")
+        // Options after whitespace: -x, --name[=value].
+        p += "|(?=-)" + rule(.option, #"(?:(?<!\S)--?|\#(han)--)[A-Za-z](?:\#(w)|-)*(?:=[^\s，。；、）]*)?"#)  // l10n: ignore
+        p += #"|(?=["'])"# + rule(.string, #""[^"\n]*"|'[^'\n]*'"#)
+        return (try! NSRegularExpression(pattern: p), groups)
     }()
+
+    /// What the shell, the C library, git and make say in a Chinese locale. A word that prose
+    /// uses as well (错误, 失败, 无法) only where a message has it: before a colon or a number,
+    /// at the end of the line, after the program's name.
+    private static let chineseErrors = #"(?:致命|严重|语法)?错误(?=\s?[:：\]】]|\s\d)|\#(chineseNone)失败(?=\s?[:：]|\s*$)"#  // l10n: ignore
+        + "|权限不够|没有那个文件或目录|未找到命令|命令未找到|不允许的操作|拒绝连接|连接被拒绝|段错误|设备上没有空间|没有到主机的路由"  // l10n: ignore
+        + #"|(?<=[:：]\s?)无法(?:访问|打开|创建|删除|移动|复制|读取|写入|执行|连接|获取|解析|启动)(?:普通文件|文件|目录)?"#  // l10n: ignore
+    private static let chineseWarnings = #"警告(?=\s?[:：\]】])|(?:连接|操作|请求)超时|已弃用"#  // l10n: ignore
+    /// 没有 error, 0 个失败.
+    private static let chineseNone = #"(?<!没有\s?)(?<!(?<!\d)0\s?个\s?)"#  // l10n: ignore
 
     /// The name column of an `ls -l` line for a directory or link: what follows the date, in
     /// each way ls writes one. (A directory's size is often 4096, which is no year.)
@@ -794,7 +886,7 @@ public final class OutputHighlighter: @unchecked Sendable {
         // Directory and link names in `ls -l` output (WindTerm shows them in blue).
         let name = start == 0 ? lsDirName.firstMatch(in: text, range: all).map { $0.range(at: 1) } : nil
         var matches = regex.matches(in: ns as String, range: all).compactMap { m -> (NSRange, Rule)? in
-            guard let rule = Rule.allCases.first(where: { m.range(at: $0.rawValue).location != NSNotFound }) else { return nil }
+            guard let rule = groups.indices.first(where: { m.range(at: $0 + 1).location != NSNotFound }).map({ groups[$0] }) else { return nil }
             if let name, NSIntersectionRange(name, m.range).length > 0 { return nil }
             let end = m.range.location + m.range.length
             guard end > start else { return nil }

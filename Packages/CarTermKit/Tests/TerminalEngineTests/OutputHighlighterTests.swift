@@ -184,6 +184,95 @@ import Testing
         #expect(hl("于 12月20日发布").contains(c(.datetime, "12月20日") + "发布"))
     }
 
+    /// Chinese is written without spaces: it ends a word, a URL and a path like one would.
+    @Test func nextToChinese() {
+        #expect(hl("发生error了") == "发生" + c(.error, "error") + "了")
+        #expect(hl("共3个文件，监听127.0.0.1，端口8080") == "共" + c(.number, "3") + "个文件，监听" + c(.datetime, "127.0.0.1") + "，端口" + c(.number, "8080"))
+        #expect(hl("见https://example.com/a?b=1，然后继续") == "见" + c(.info, "https://example.com/a?b=1") + "，然后继续")
+        #expect(hl("打开 https://example.com/x看看") == "打开 " + c(.info, "https://example.com/x") + "看看")
+        #expect(hl("“https://example.com/x”。") == "“" + c(.info, "https://example.com/x") + "”。")
+        #expect(hl("完成100%，用时2.5秒") == "完成" + c(.number, "100%") + "，用时" + c(.number, "2.5") + "秒")
+        #expect(hl("修改/etc/hosts即可") == "修改" + c(.path, "/etc/hosts") + "即可")
+        #expect(hl("放在~/.config里") == "放在" + c(.path, "~/.config") + "里")
+        #expect(hl("加--force强制") == "加" + c(.option, "--force") + "强制")
+        #expect(hl("于2026年12月20日发布") == "于" + c(.datetime, "2026年12月20日") + "发布")
+        #expect(hl("在10:30开始") == "在" + c(.datetime, "10:30") + "开始")
+        // A path of Chinese names as before; "or" is no path; words of Latin letters are whole.
+        #expect(hl("cat /data/报告/第1章.txt") == "cat " + c(.path, "/data/报告/第1章.txt"))
+        for s in ["前端/backend", "是/否", "errorless的v2版", "变量名abc123不变", "naïf éerror"] { #expect(hl(s) == s, "\(s)") }
+    }
+
+    /// What programs say in a Chinese locale has the colours of its English counterpart; the
+    /// same words in a sentence have none.
+    @Test func chineseMessages() {
+        #expect(hl("ls: 无法访问 'x': 没有那个文件或目录\n") == "ls: " + c(.error, "无法访问") + " " + c(.string, "'x'") + ": " + c(.error, "没有那个文件或目录") + "\n")
+        #expect(hl("bash: /root: 权限不够").hasSuffix(c(.error, "权限不够")))
+        #expect(hl("bash: foo：未找到命令").hasSuffix(c(.error, "未找到命令")))
+        #expect(hl("make: *** [all] 错误 1") == "make: *** [all] " + c(.error, "错误") + " " + c(.number, "1"))
+        #expect(hl("a.c:3:1: 致命错误：x.h：没有那个文件或目录").contains(c(.error, "致命错误") + "："))
+        #expect(hl("警告：已弃用") == c(.warn, "警告") + "：" + c(.warn, "已弃用"))
+        #expect(hl("连接超时\r\n") == c(.warn, "连接超时") + "\r\n")
+        #expect(hl("构建失败\r\n") == "构建" + c(.error, "失败") + "\r\n")
+        #expect(hl("登录失败：3 次").contains(c(.error, "失败") + "："))
+        for s in ["这样就无法打开了。", "如果失败，会再试", "常见的错误有几种", "检查完了，没有失败", "0 个失败", "没有error", "给出警告信息"] { #expect(hl(s) == s.replacingOccurrences(of: "0 个", with: c(.number, "0") + " 个"), "\(s)") }
+        #expect(hl("10 个失败").contains(c(.error, "失败")))
+    }
+
+    // MARK: What a program left behind (technical-design.md §4.7)
+
+    let start = "\u{1B}]133;C\u{07}", done = "\u{1B}]133;D;137\u{07}"
+
+    @Test func aKilledProgramsModesAreTakenBack() {
+        let h = OutputHighlighter()
+        _ = run(h, start)
+        _ = run(h, "\u{1B}[?1000h\u{1B}[?1002h\u{1B}[?1003h\u{1B}[?1006h\u{1B}[?1004h\u{1B}[?2004h\u{1B}[?25l\u{1B}[>1u")
+        #expect(run(h, done) == done + "\u{1B}[?25h" + [1000, 1002, 1003, 1004, 1006, 2004].map { "\u{1B}[?\($0)l" }.joined() + "\u{1B}[<1u")
+        #expect(h.outputState.modes.on == [25] && h.outputState.keys.isEmpty)
+        // Once: the next command has nothing to take back.
+        #expect(run(h, start) == start)
+        #expect(run(h, done) == done)
+        // Ended with ESC \\, that comes first.
+        _ = run(h, start + "\u{1B}[?1003h")
+        #expect(run(h, "\u{1B}]133;D\u{1B}\\$ ") == "\u{1B}]133;D\u{1B}\\\u{1B}[?1003l$ ")
+    }
+
+    /// A program that tidies up, and what the shell had on before the command.
+    @Test func modesOfTheShellStay() {
+        let h = OutputHighlighter()
+        _ = run(h, "\u{1B}[?2031h\u{1B}[=5u" + start)
+        _ = run(h, "\u{1B}[?1049h\u{1B}[?1003h\u{1B}[?25l x \u{1B}[?25h\u{1B}[?1003l\u{1B}[?1049l")
+        #expect(run(h, done) == done)
+        #expect(h.outputState.modes.on == [2031, 25])
+        // What a program is not known to leave by accident is left to the user.
+        _ = run(h, start + "\u{1B}[?5h")
+        #expect(run(h, done) == done)
+    }
+
+    @Test func aDeadFullScreenProgramsScreenGoes() {
+        let h = OutputHighlighter()
+        _ = run(h, start + "\u{1B}[?1049h\u{1B}[?1002h\u{1B}[>5u")
+        // A shell inside it says so (mc): not the end of it.
+        #expect(run(h, done) == done)
+        #expect(h.isAlternateScreen)
+        h.shellInFront = { true }
+        #expect(run(h, done) == done + "\u{1B}[?1049l\u{1B}[?1002l")
+        #expect(!h.isAlternateScreen && !h.outputState.full && h.outputState.keys.isEmpty)
+        #expect(run(h, "error") == c(.error, "error"))
+        // The way it came.
+        _ = run(h, start + "\u{1B}[?47h")
+        #expect(run(h, done) == done + "\u{1B}[?47l")
+    }
+
+    /// `clear` empties the history before the screen, whose rows go into it.
+    @Test func clearEmptiesTheHistoryAsWell() {
+        let h = OutputHighlighter()
+        #expect(run(h, "\u{1B}[3J\u{1B}[H\u{1B}[2J") == "\u{1B}[3J\u{1B}[H\u{1B}[2J\u{1B}[3J")
+        // ⌃L keeps it; so does a program that empties it, writes, and clears the screen later.
+        #expect(run(h, "\u{1B}[H\u{1B}[2J") == "\u{1B}[H\u{1B}[2J")
+        #expect(run(h, "\u{1B}[3Jx\u{1B}[2J") == "\u{1B}[3Jx\u{1B}[2J")
+        #expect(run(h, "\u{1B}[2J\u{1B}[3J\u{1B}[H") == "\u{1B}[2J\u{1B}[3J\u{1B}[H")
+    }
+
     @Test func numbersInNamesStayPlain() {
         for s in ["demo@web-01 x", "retry-3 of node-07", "shop-db-1", "fastapi-0.115.0-py3-none-any.whl"] { #expect(hl(s) == s) }
         #expect(hl("exit -1") == "exit -" + c(.number, "1"))

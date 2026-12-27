@@ -23,6 +23,8 @@ struct TerminalModes: Codable, Equatable, Sendable {
         if isOn { on.append(mode) } else { off.append(mode) }
     }
 
+    func isOn(_ mode: Int) -> Bool { on.contains(mode) || Self.onAtFirst.contains(mode) && !off.contains(mode) }
+
     /// Off first: switching one mouse mode off switches the others off too.
     var sequences: String {
         off.map { "\u{1B}[?\($0)l" }.joined() + on.map { "\u{1B}[?\($0)h" }.joined() + ansi.map { "\u{1B}[\($0)h" }.joined()
