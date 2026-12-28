@@ -56,6 +56,49 @@ import Testing
         #expect(m.map(\.time) == [t1, t2, nil, nil, nil])
     }
 
+    /// A window that becomes much lower takes the blank rows below the prompt away: nothing was
+    /// cleared.
+    @Test func aLowerScreen() {
+        let s = LineStamps()
+        s.updatePrimary(rows: ["$ ls"] + Array(repeating: "", count: 9), offset: 0, total: 10, now: t0)
+        s.commandTyped("$ ls", row: 0); s.typedStands(["$ ls"], now: t0); s.commandEnded(code: 0, seconds: 1)
+        s.updatePrimary(rows: ["$ ls", "a", "$ "] + Array(repeating: "", count: 7), offset: 0, total: 10, now: t0)
+        s.updatePrimary(rows: ["$ ls", "a", "$ ", ""], offset: 0, total: 4, now: t1)
+        #expect(s.primaryMarks(offset: 0, count: 4).map(\.time) == [t0, t0, t0, nil])
+        #expect(s.commandMarks(from: 0).map(\.row) == [0])
+        // The history is cleared: as many rows as the screen has.
+        s.updatePrimary(rows: ["6", "7", "8", "9"], offset: 6, total: 10, now: t1)
+        s.updatePrimary(rows: ["$ ", "", "", ""], offset: 0, total: 4, now: t2)
+        #expect(s.primaryMarks(offset: 0, count: 4).map(\.time) == [t2, nil, nil, nil])
+    }
+
+    /// What another screen is told that shows the same lines (§22.10).
+    @Test func marksForAnotherScreen() {
+        let s = LineStamps()
+        func read(_ rows: [String], _ wraps: [Bool] = [], offset: Int = 0, total: Int? = nil, at now: Date? = nil) {
+            s.updatePrimary(rows: rows, wraps: wraps, columns: 8, offset: offset, total: total ?? rows.count, now: now ?? t0)
+        }
+        read(["~/p", "$ make a", "ll", ""], [false, true, false, false])
+        s.commandTyped("$ make all", row: 2, promptRows: 2); s.isRunning = true
+        #expect(s.commandMarks(from: 0).isEmpty)          // not looked for again yet
+        s.typedStands(["$ make a", "ll"], now: t0)
+        s.isRunning = false; s.commandEnded(code: 2, seconds: 3)
+        read(["~/p", "$ make a", "ll", "bad", "$ ls", ""], [false, true, false, false, false, false], at: t1)
+        s.commandTyped("$ ls", row: 4); s.typedStands(["$ ls"], now: t1); s.isRunning = true
+        let all = s.commandMarks(from: 0)
+        #expect(all.last == .init(id: 4, row: 4, text: "$ ls", isRunning: true))
+        #expect(s.commandMarks(from: 4) == [all.last!] && s.commandMarks(from: 5).isEmpty)
+        let w = s.written(from: 0, to: 6)
+        #expect(w.runs == [[0, 3, Int(t0.timeIntervalSince1970)], [3, 2, Int(t1.timeIntervalSince1970)]])
+        #expect(w.last?.row == 4 && w.last?.number == 4)      // one of them only goes on
+        #expect(s.written(from: 5, to: 6).runs.isEmpty && s.written(from: 5, to: 2).last == nil)
+        // The history is full and moves on: the same command, by its number.
+        read(["ll", "bad", "$ ls", "x"], offset: 2, total: 6, at: t2)
+        s.isRunning = false; s.commandEnded(code: 0, seconds: 1)
+        read(["bad", "$ ls", "x", "y"], offset: 2, total: 6, at: t2)
+        #expect(s.commandMarks(from: 0).last == .init(id: 4, row: 3, text: "$ ls", code: 0, seconds: 1))
+    }
+
     @Test func historyLimitShiftsRecords() {
         let s = LineStamps()
         s.updatePrimary(rows: ["1", "2", "3", "4"], offset: 2, total: 6, now: t0)

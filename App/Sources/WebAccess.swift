@@ -131,13 +131,18 @@ final class WebAccess {
         port = nil
         keepAwake()
         phonesChanged()
-        DeviceTabs.shared.seen([])
+        nobodyLooks()
         changed()
     }
 
     #if DEBUG
     var isAwakeForTests: Bool { awake != nil }
     #endif
+
+    private func nobodyLooks() {
+        DeviceTabs.shared.seen([])
+        for s in Self.tabs where s.marksWanted { s.marksWanted = false }
+    }
 
     private func phonesChanged() {
         if viewers.isEmpty {
@@ -178,10 +183,13 @@ final class WebAccess {
         case .disconnected(let p):
             viewers.removeValue(forKey: ObjectIdentifier(p))?.end()
             phonesChanged()
-            DeviceTabs.shared.seen(Set(viewers.values.flatMap(\.tabs).map(\.id)))
+            if viewers.isEmpty { nobodyLooks() } else { look() }
             changed()
         }
     }
+
+    /// What stands beside the lines of a tab has been read anew (§22.10).
+    func marksChanged(_ s: SessionViewController) { for v in viewers.values { v.tellMarks(of: s) } }
 
     fileprivate func look() {
         guard !viewers.isEmpty else { return }
@@ -189,6 +197,8 @@ final class WebAccess {
         looks += 1
         let seen = Set(viewers.values.flatMap(\.tabs).map(\.id)), all = Self.tabs
         DeviceTabs.shared.seen(seen)
+        let marked = viewers.values.flatMap(\.marked)
+        for s in all { let m = marked.contains { $0 === s }; if s.marksWanted != m { s.marksWanted = m } }
         inFront = inFront.filter { k, _ in all.contains { $0.id == k } }
         let tabs = all.map { s in
             var t = WebTab(s)
@@ -282,7 +292,7 @@ enum WebPage {
                  "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
                  "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
                  "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "keyboard.js", "talk.js", "hand.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
+        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "keyboard.js", "talk.js", "hand.js", "lines.js", "find.js", "pane.js", "desk.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
         for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
         return f
     }()
@@ -346,10 +356,15 @@ final class WebViewer {
         var lines: Int
         /// What the device has room for.
         var grid: TerminalGrid?
+        /// The commands it was told of; nil: it shows no marks, or has no picture yet.
+        var marks: (wanted: Bool, told: [Int: LineStamps.CommandMark]?, waiting: Int?)
+        /// Whose lines it shows: of a tmux window, the active pane's.
+        @MainActor var liner: SessionViewController { tab.tmuxActive ?? tab }
     }
     /// By the stream's number.
     private var looking: [UInt8: Look] = [:]
     var tabs: [SessionViewController] { looking.values.map(\.tab) }
+    fileprivate var marked: [SessionViewController] { looking.values.filter(\.marks.wanted).map(\.liner) }
     private var shown: ([WebTab], [WebHost], WebColors)?
     private static var mirrors = 0
 
@@ -357,7 +372,7 @@ final class WebViewer {
 
     func handle(_ r: WebRequest) {
         switch r {
-        case .open(let stream, let id, let lines, let beside, let g): open(stream, id, lines, beside, g.map(TerminalGrid.init))
+        case .open(let stream, let id, let lines, let beside, let g, let marks): open(stream, id, lines, beside, g.map(TerminalGrid.init), marks)
         case .size(let s, let g):
             looking[s]?.grid = TerminalGrid(g)
             goBy(s)
@@ -458,7 +473,7 @@ final class WebViewer {
     }
 
     /// Looking changes nothing here: a tab of a window keeps its size and its place (§21.4).
-    private func open(_ number: UInt8, _ id: UUID, _ lines: Int, _ beside: Bool, _ grid: TerminalGrid?) {
+    private func open(_ number: UInt8, _ id: UUID, _ lines: Int, _ beside: Bool, _ grid: TerminalGrid?, _ marks: Bool) {
         if beside { end(number) } else { end() }
         guard let tab = tab(id) else { peer.send(.gone(stream: number)); return }
         Self.mirrors += 1
@@ -466,7 +481,7 @@ final class WebViewer {
         let stream = WebStream(number: number, queue: peer.queue, send: { [peer] in peer.send($0) }, picture: { [weak self] g, brief in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.takePicture(number, mirror, g, brief) } }
         })
-        looking[number] = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines, grid: grid)
+        looking[number] = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines, grid: grid, marks: (marks, nil, nil))
         goBy(number)
         stream.start()
     }
@@ -493,13 +508,13 @@ final class WebViewer {
         if let c = l.tab.tmuxSession, l.tab.tmuxWindow == nil, !l.tab.isClosed {
             guard let first = c.allTabs.first else { return }
             end(n)
-            peer.send(.opened(first.id))
+            peer.send(.opened(first.id, stream: n))
             return
         }
         if l.tab.isClosed || !WebAccess.tabs.contains(where: { $0 === l.tab }) {
             end(n)
             // Its tmux session was left: the tab that had entered it is back.
-            if let g = l.tab.tmuxWindow?.controller.gateway, WebAccess.tabs.contains(where: { $0 === g }) { peer.send(.opened(g.id)) } else { peer.send(.gone(stream: n)) }
+            if let g = l.tab.tmuxWindow?.controller.gateway, WebAccess.tabs.contains(where: { $0 === g }) { peer.send(.opened(g.id, stream: n)) } else { peer.send(.gone(stream: n)) }
         } else if l.tab.liveSurface !== l.surface {
             // Reconnected, or another pane of the tmux window.
             l.surface?.endMirror(l.mirror)
@@ -529,8 +544,34 @@ final class WebViewer {
                 return
             }
             if p.isFullScreen { main.isLeftOut() }
-            let head = WebReply.screen(stream: stream.number, columns: p.columns, rows: p.rows, more: p.hasMore && !brief && l.lines < WebRequest.lines.upperBound, colors: l.tab.ownColors.map { WebColors.Terminal($0.0, $0.1) })
+            let head = WebReply.screen(stream: stream.number, columns: p.columns, rows: p.rows, more: p.hasMore && !brief && l.lines < WebRequest.lines.upperBound, colors: l.tab.ownColors.map { WebColors.Terminal($0.0, $0.1) }, marks: marks(number, p))
             stream.ready(generation, p.data, brief: brief && p.hasMore, first: head.json)
+        }
+    }
+
+    // MARK: Beside the lines (§22.10)
+
+    private func marks(_ number: UInt8, _ p: TerminalPicture) -> WebMarks? {
+        guard let l = looking[number], l.marks.wanted, let total = p.total, !p.isFullScreen else { return nil }
+        // Nothing is told while they are read: it would come before the picture.
+        looking[number]?.marks.told = nil
+        let s = l.liner, first = max(0, total - max(l.lines, p.rows)), m = s.marks(from: first, total: total), c = s.commandMarks(from: first)
+        looking[number]?.marks = (true, Dictionary(uniqueKeysWithValues: c.commands.map { ($0.id, $0) }), c.waiting)
+        return m
+    }
+
+    /// Only what is new or has ended.
+    func tellMarks(of s: SessionViewController) {
+        for (n, l) in looking where l.marks.wanted && l.liner === s {
+            guard let told = l.marks.told, let total = s.liveSurface?.position?.total else { continue }
+            let c = s.commandMarks(from: max(0, total - l.lines)), new = c.commands.filter { m in
+                var old = told[m.id]
+                old?.row = m.row
+                return old != m
+            }
+            guard !new.isEmpty || c.waiting != l.marks.waiting else { continue }
+            looking[n]?.marks = (true, Dictionary(uniqueKeysWithValues: c.commands.map { ($0.id, $0) }), c.waiting)
+            peer.send(.commands(stream: n, WebMarks(commands: new.map { .init($0, total: total) }, waiting: c.waiting)))
         }
     }
 
@@ -541,6 +582,12 @@ final class WebViewer {
         private var missing = false
         func isLeftOut() { lock.withLock { missing = true } }
         func isMissing() -> Bool { lock.withLock { defer { missing = false }; return missing } }
+    }
+}
+
+extension WebMarks.Command {
+    init(_ m: LineStamps.CommandMark, total: Int) {
+        self.init(id: m.id, back: total - m.row, text: m.text, code: m.code, secs: m.seconds, above: m.above > 0 ? m.above : nil, runs: m.isRunning ? true : nil)
     }
 }
 

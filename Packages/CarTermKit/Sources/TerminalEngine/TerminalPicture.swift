@@ -11,6 +11,8 @@ public struct TerminalPicture: Sendable {
     public var isFullScreen: Bool
     /// There is history above what is in here.
     public var hasMore: Bool
+    /// Rows there were with the whole history (`TerminalSurface.position`); nil: not known.
+    public var total: Int?
 }
 
 public enum TerminalMirrorEvent: Sendable {

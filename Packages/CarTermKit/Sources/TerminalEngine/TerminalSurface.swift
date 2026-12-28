@@ -501,7 +501,7 @@ public final class TerminalSurface {
         guard let p = await surfaceView.picture(lines: lines, palette: TerminalEngine.shared.palette(of: self)), !isClosed else { return nil }
         io.setMirror(id, mirror)
         return TerminalPicture(columns: p.screen.columns, rows: p.screen.rows, data: p.screen.sequences(columns: p.screen.columns, rows: p.screen.rows) + io.pictureNotes,
-                               isFullScreen: p.screen.full != nil, hasMore: p.more)
+                               isFullScreen: p.screen.full != nil, hasMore: p.more, total: surfaceView.position?.total)
     }
     private var takesPicture = false
     public func endMirror(_ id: Int) { surfaceView.hostIO.setMirror(id, nil) }

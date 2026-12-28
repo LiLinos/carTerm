@@ -4,7 +4,8 @@ import Foundation
 public enum WebRequest: Equatable, Sendable {
     /// Look at a tab, with so many lines of history; `beside` those it looks at already, or in
     /// their place. `grid`: what the device has room for, for tabs that go by it (§22.5).
-    case open(stream: UInt8, tab: UUID, lines: Int, beside: Bool = false, grid: Grid? = nil)
+    /// `marks`: it shows the times and the numbers of the lines as well (§22.10).
+    case open(stream: UInt8, tab: UUID, lines: Int, beside: Bool = false, grid: Grid? = nil, marks: Bool = false)
     /// It has room for another number of cells now.
     case size(stream: UInt8, grid: Grid)
     /// nil: at none of them any more.
@@ -68,7 +69,7 @@ public enum WebRequest: Equatable, Sendable {
     private struct Raw: Decodable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
-        var beside: Bool?, before: Int?, after: Int?
+        var beside: Bool?, marks: Bool?, before: Int?, after: Int?
         var cols: Int?, rows: Int?, col: Int?, row: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
     }
@@ -79,7 +80,7 @@ public enum WebRequest: Equatable, Sendable {
         switch r.t {
         case "open":
             guard let s = r.stream, let id else { return nil }
-            self = .open(stream: s, tab: id, lines: min(max(r.lines ?? 2000, Self.lines.lowerBound), Self.lines.upperBound), beside: r.beside ?? false, grid: .init(r.cols, r.rows))
+            self = .open(stream: s, tab: id, lines: min(max(r.lines ?? 2000, Self.lines.lowerBound), Self.lines.upperBound), beside: r.beside ?? false, grid: .init(r.cols, r.rows), marks: r.marks ?? false)
         case "size":
             guard let s = r.stream, let g = Grid(r.cols, r.rows) else { return nil }
             self = .size(stream: s, grid: g)
@@ -194,27 +195,58 @@ public struct WebColors: Codable, Equatable, Sendable {
     public init(terminal: Terminal, ui: [String: String], dark: Bool) { self.terminal = terminal; self.ui = ui; self.dark = dark }
 }
 
+/// What stands beside the lines of a terminal (technical-design.md §22.10). Rows are counted
+/// from the last one, which is 1.
+public struct WebMarks: Codable, Equatable, Sendable {
+    public struct Command: Codable, Equatable, Sendable {
+        /// The same as long as the command is there.
+        public var id: Int
+        public var back: Int
+        /// The line it stands on.
+        public var text: String
+        public var code: Int?, secs: Double?
+        /// Rows of its prompt above it; it is running.
+        public var above: Int?, runs: Bool?
+        public init(id: Int, back: Int, text: String, code: Int?, secs: Double?, above: Int?, runs: Bool?) {
+            self.id = id; self.back = back; self.text = text; self.code = code; self.secs = secs; self.above = above; self.runs = runs
+        }
+    }
+    /// Rows written in the same second: [the first, how many, seconds since 1970].
+    public var times: [[Int]]?
+    /// The last row with a number, and that.
+    public var last: [Int]?
+    public var commands: [Command]
+    /// The rows of the prompt that waits for a command; nil: there is none.
+    public var waiting: Int?
+    public init(times: [[Int]]? = nil, last: [Int]? = nil, commands: [Command], waiting: Int?) {
+        self.times = times; self.last = last; self.commands = commands; self.waiting = waiting
+    }
+}
+
 public enum WebReply: Sendable {
     case tabs(mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors)
     /// `more`: there is earlier history. `colors`: this host's own.
-    case screen(stream: UInt8, columns: Int, rows: Int, more: Bool, colors: WebColors.Terminal?)
+    case screen(stream: UInt8, columns: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? = nil)
+    /// Commands typed or ended since, and whether the shell waits for one.
+    case commands(stream: UInt8, WebMarks)
     case gone(stream: UInt8)
     case pong(Int)
     /// Whether a text has gone into the terminal.
     case typed(Int, Bool)
-    /// Look at this tab: it was asked for, or has taken the other's place.
-    case opened(UUID)
+    /// Look at this tab: it was asked for, or has taken the place of the one in `stream`.
+    case opened(UUID, stream: UInt8? = nil)
     /// The picture asked for, by name; nil: it is not there, or no picture.
     case picture(Int, String?)
     /// The session's name and the part asked for; nil: no Claude Code there.
     case past(Int, String?, Conversation.Piece?)
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
-    private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal? }
+    private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? }
+    private struct Commands: Encodable { var t = "commands", stream: UInt8, commands: [WebMarks.Command], waiting: Int? }
     private struct Gone: Encodable { var t = "gone", stream: UInt8 }
     private struct Pong: Encodable { var t = "pong", n: Int }
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
-    private struct Opened: Encodable { var t = "opened", tab: String }
+    private struct Opened: Encodable { var t = "opened", tab: String, stream: UInt8? }
     private struct Picture: Encodable { var t = "picture", n: Int, name: String? }
     private struct Past: Encodable { var t = "past", n: Int, id: String?, from: Int?, to: Int?, items: [Conversation.Item]? }
 
@@ -224,12 +256,13 @@ public enum WebReply: Sendable {
         let d: Data?
         switch self {
         case .tabs(let mac, let tabs, let hosts, let colors): d = try? e.encode(Tabs(mac: mac, tabs: tabs, hosts: hosts, colors: colors))
-        case .screen(let s, let c, let r, let more, let colors):
-            d = try? e.encode(Screen(stream: s, cols: c, rows: r, more: more, colors: colors))
+        case .screen(let s, let c, let r, let more, let colors, let marks):
+            d = try? e.encode(Screen(stream: s, cols: c, rows: r, more: more, colors: colors, marks: marks))
+        case .commands(let s, let m): d = try? e.encode(Commands(stream: s, commands: m.commands, waiting: m.waiting))
         case .gone(let s): d = try? e.encode(Gone(stream: s))
         case .pong(let n): d = try? e.encode(Pong(n: n))
         case .typed(let n, let ok): d = try? e.encode(Typed(n: n, ok: ok))
-        case .opened(let id): d = try? e.encode(Opened(tab: id.uuidString))
+        case .opened(let id, let s): d = try? e.encode(Opened(tab: id.uuidString, stream: s))
         case .picture(let n, let name): d = try? e.encode(Picture(n: n, name: name))
         case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
         }

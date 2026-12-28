@@ -203,6 +203,43 @@ public final class LineStamps {
         }
     }
 
+    // MARK: For another screen that shows the same lines (technical-design.md §22.10)
+
+    /// Where a command stands. `id`: the same as long as it is there.
+    public struct CommandMark: Equatable, Sendable {
+        public var id: Int, row: Int
+        /// The line it stands on, as far as it is known.
+        public var text: String
+        public var code: Int?, seconds: Double?
+        /// Rows of its prompt above it.
+        public var above = 0
+        public var isRunning = false
+    }
+
+    /// Those from row `row` on, in their order.
+    public func commandMarks(from row: Int) -> [CommandMark] {
+        var out = commands.filter { $0.key >= row && isStill($0.value.text, at: $0.key) }.sorted { $0.key < $1.key }
+            .map { CommandMark(id: $0.key + gone, row: $0.key, text: $0.value.text, code: $0.value.code, seconds: $0.value.seconds, above: $0.value.above ?? 0) }
+        if isRunning, let t = typed, t.settled, t.row >= row, isStill(t.text, at: t.row) {
+            out.removeAll { $0.row >= t.row }
+            out.append(CommandMark(id: t.row + gone, row: t.row, text: t.text, above: t.above, isRunning: true))
+        }
+        return out
+    }
+
+    /// When the rows from `row` up to `end` were written, [row, how many, seconds since 1970]
+    /// for those one after the other; and the last of them with a number.
+    public func written(from row: Int, to end: Int) -> (runs: [[Int]], last: (row: Int, number: Int)?) {
+        var runs: [[Int]] = [], last: (row: Int, number: Int)?
+        for r in max(0, row)..<max(0, row, end) {
+            guard let time = times[r] else { continue }
+            let t = Int(time.timeIntervalSince1970.rounded(.down))
+            if let l = runs.last, l[2] == t, l[0] + l[1] == r { runs[runs.count - 1][1] += 1 } else { runs.append([r, 1, t]) }
+            if !joined.contains(r), let n = number(r) { last = (r, n) }
+        }
+        return (runs, last)
+    }
+
     /// The nearest command above row `row` that failed.
     public func failure(above row: Int) -> Int? {
         commands.lazy.filter { $0.key < row && Self.failed($0.value.code) && self.isStill($0.value.text, at: $0.key) }.map(\.key).max()
@@ -222,9 +259,13 @@ public final class LineStamps {
     private var texts: [Int: String] = [:]
     private var times: [Int: Date] = [:]
     private var lastTotal = 0
+    /// The rows of the screen, when it was last read.
+    private var lastCount = 0
     /// Rows that scrolled out of the history limit: keeps line numbers increasing. Below 0
     /// when lines never read turned out to be cut, at another width.
     public private(set) var lineBase = 0
+    /// How many rows have moved out at the top since the beginning.
+    private var gone = 0
 
     // Alternate screen: by screen row.
     private var altTexts: [String] = []
@@ -297,8 +338,9 @@ public final class LineStamps {
             if self.columns > 0, columns != self.columns { reflow(to: columns, rows: rows, offset: offset, total: total) }
             self.columns = columns
         }
-        if total < lastTotal - rows.count {
-            // History cleared (e.g. clear with scrollback).
+        if total < lastTotal - lastCount {
+            // History cleared (e.g. clear with scrollback). A screen that only became lower,
+            // with nothing in its last rows, has as much of it as before.
             texts.removeAll(); times.removeAll()
             joined.removeAll(); uncounted.removeAll(); commands.removeAll(); typed = nil; unread.removeAll()
             oldBelow = 0
@@ -310,6 +352,7 @@ public final class LineStamps {
         }
         let before = lastTotal
         lastTotal = total
+        lastCount = rows.count
         for (i, text) in rows.enumerated() {
             let r = offset + i
             // It rushed by and is seen for the first time, scrolling back or in a taller window
@@ -510,6 +553,7 @@ public final class LineStamps {
         for (r, v) in times where r - k >= 0 { d2[r - k] = v }
         texts = t2; times = d2
         lineBase += k - place(k)
+        gone += k
         uncounted = uncounted.dropFirst(place(k)).map { $0 - k }
         joined = Set(joined.lazy.filter { $0 >= k }.map { $0 - k })
         unread = Set(unread.lazy.filter { $0 >= k }.map { $0 - k })

@@ -43,6 +43,20 @@ private final class Link {
         #expect(p.rest() == Data("rest".utf8))
     }
 
+    /// Times, numbers and commands beside the lines (§22.10): only for a page that asks.
+    @Test func marks() throws {
+        #expect(try JSONDecoder().decode(WebMarks.self, from: Data(#"{"commands":[]}"#.utf8)) == WebMarks(commands: [], waiting: nil))
+        let run = WebMarks.Command(id: 7, back: 3, text: "$ ls /a", code: nil, secs: nil, above: 1, runs: true)
+        let m = WebMarks(times: [[3, 2, 1_700_000_000]], last: [2, 40], commands: [run], waiting: nil)
+        #expect(String(decoding: WebReply.screen(stream: 1, columns: 80, rows: 24, more: false, colors: nil, marks: m).json, as: UTF8.self)
+            == #"{"cols":80,"marks":{"commands":[{"above":1,"back":3,"id":7,"runs":true,"text":"$ ls /a"}],"last":[2,40],"times":[[3,2,1700000000]]},"more":false,"rows":24,"stream":1,"t":"screen"}"#)
+        #expect(String(decoding: WebReply.screen(stream: 1, columns: 80, rows: 24, more: false, colors: nil).json, as: UTF8.self)
+            == #"{"cols":80,"more":false,"rows":24,"stream":1,"t":"screen"}"#)
+        let done = WebMarks.Command(id: 7, back: 3, text: "$ ls /a", code: 1, secs: 0.5, above: nil, runs: nil)
+        #expect(String(decoding: WebReply.commands(stream: 2, WebMarks(commands: [done], waiting: 2)).json, as: UTF8.self)
+            == #"{"commands":[{"back":3,"code":1,"id":7,"secs":0.5,"text":"$ ls /a"}],"stream":2,"t":"commands","waiting":2}"#)
+    }
+
     @Test func requestsThatAreNone() {
         for s in ["GET / HTTP/1.0\r\n\r\n", "GET  HTTP/1.1\r\n\r\n", "GET http://x/ HTTP/1.1\r\n\r\n", "GET / HTTP/1.1\r\nno colon\r\n\r\n", "GET / HTTP/1.1\r\nA: 1\r\n folded\r\n\r\n",
                   "GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", "POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n",

@@ -221,6 +221,10 @@ final class SessionViewController: NSViewController {
         #endif
         return AppContext.shared.settings.preferences.showLineGutter
     }
+    /// A device shows them beside the same lines (§22.10): kept up to date for it, and it is
+    /// told of what has changed.
+    var marksWanted = false { didSet { if marksWanted, !oldValue { refreshGutter() } } }
+    private var keepsMarks: Bool { gutterOn || marksWanted || isLoose }
     /// Dims the pane while another pane of the tab has the focus.
     private let dim = PassThroughView()
     /// Folder mark shown while the tab is split: filled on the pane the files panel follows.
@@ -1909,12 +1913,13 @@ final class SessionViewController: NSViewController {
     /// What reading the rows took last.
     private var gutterCost = Duration.zero
 
-    private func refreshGutter() {
-        guard gutterOn, let s = surface, !s.isReplaying else { return }
+    /// `atOnce`: the terminal is known to have the size it says.
+    private func refreshGutter(atOnce: Bool = false) {
+        guard keepsMarks, let s = surface, !s.isReplaying else { return }
         // A tab in the background is read once a second, not ten times: its lines still get
         // the time they were printed at (not the time the tab is next looked at, which is
         // what a build left running in another tab used to show), for a tenth of the work.
-        if view.isHidden {
+        if view.isHidden, !marksWanted, !atOnce {
             let wait = Duration.seconds(1) - (ContinuousClock.now - lastHiddenStamp)
             if wait > .zero {
                 if !hiddenStampPending {
@@ -1943,7 +1948,7 @@ final class SessionViewController: NSViewController {
             }
             gutterColumns = m.columns
         }
-        guard .now >= widthSettles else { return }
+        guard atOnce || .now >= widthSettles else { return }
         let began = ContinuousClock.now
         defer { gutterCost = .now - began }
         var rows: [String] = [], at = (top: 0, total: m.rows)
@@ -1996,6 +2001,8 @@ final class SessionViewController: NSViewController {
                              textEnd: shown ? CGFloat(TerminalLink.width(of: rows[g.row - offset])) * s.cellWidth : 0)
             }
         }
+        if marksWanted { WebAccess.shared.marksChanged(self) }
+        guard gutterOn else { return }
         // The terminal view sits 2 pt below the top; its padding is below that.
         let cellWidth = s.cellWidth
         withFrame(at: alt ? 0 : at.top) { [weak self] in
@@ -2006,6 +2013,19 @@ final class SessionViewController: NSViewController {
             commandBar.textLeft = 4 + LineGutterView.width + TerminalConfig.padding.left
             commandBar.show(above, cellWidth: cellWidth)
         }
+    }
+
+    /// The commands from row `row` on, and the rows of the prompt that waits for the next.
+    func commandMarks(from row: Int) -> (commands: [LineStamps.CommandMark], waiting: Int?) {
+        let shell = surface?.commandMarks
+        return (stamps.commandMarks(from: row), shell.map { $0.known && !$0.running && surface?.isAlternateScreen == false } == true ? max(1, shell!.promptRows) : nil)
+    }
+    /// All that stands beside rows `first` up to `total`.
+    func marks(from first: Int, total: Int) -> WebMarks {
+        refreshGutter(atOnce: true)
+        let w = stamps.written(from: first, to: total), c = commandMarks(from: first)
+        return WebMarks(times: w.runs.map { [total - $0[0], $0[1], $0[2]] }, last: w.last.map { [total - $0.row, $0.number] },
+                        commands: c.commands.map { .init($0, total: total) }, waiting: c.waiting)
     }
 
     /// What goes along with the terminal's lines waits for the frame that shows them where
