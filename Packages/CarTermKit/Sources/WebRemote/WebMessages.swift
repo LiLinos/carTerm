@@ -2,9 +2,11 @@ import Foundation
 
 /// What a phone asks for (technical-design.md §21.6). Whatever does not fit is dropped.
 public enum WebRequest: Equatable, Sendable {
-    /// Look at a tab, with so many lines of history.
-    case open(stream: UInt8, tab: UUID, lines: Int)
-    case close
+    /// Look at a tab, with so many lines of history; `beside` those it looks at already, or in
+    /// their place.
+    case open(stream: UInt8, tab: UUID, lines: Int, beside: Bool = false)
+    /// nil: at none of them any more.
+    case close(stream: UInt8? = nil)
     /// So many bytes of the stream are on its screen.
     case confirmed(stream: UInt8, bytes: Int)
     case ping(Int)
@@ -49,6 +51,7 @@ public enum WebRequest: Equatable, Sendable {
     private struct Raw: Decodable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
+        var beside: Bool?
         var text: String?, enter: Bool?, key: String?, host: String?, name: String?, at: Place?
     }
 
@@ -58,8 +61,8 @@ public enum WebRequest: Equatable, Sendable {
         switch r.t {
         case "open":
             guard let s = r.stream, let id else { return nil }
-            self = .open(stream: s, tab: id, lines: min(max(r.lines ?? 2000, Self.lines.lowerBound), Self.lines.upperBound))
-        case "close": self = .close
+            self = .open(stream: s, tab: id, lines: min(max(r.lines ?? 2000, Self.lines.lowerBound), Self.lines.upperBound), beside: r.beside ?? false)
+        case "close": self = .close(stream: r.stream)
         case "ack":
             guard let s = r.stream, let b = r.bytes, b >= 0 else { return nil }
             self = .confirmed(stream: s, bytes: b)

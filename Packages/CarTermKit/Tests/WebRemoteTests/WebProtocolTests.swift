@@ -83,6 +83,8 @@ private final class Link {
         let id = UUID()
         #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","fit":true,"cols":50,"rows":40}"#) == .open(stream: 3, tab: id, lines: 2000)) // a page of 0.10.0
         #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","lines":-4}"#) == .open(stream: 3, tab: id, lines: 0))
+        #expect(WebRequest(#"{"t":"open","stream":4,"tab":"\#(id)","beside":true}"#) == .open(stream: 4, tab: id, lines: 2000, beside: true))
+        #expect(WebRequest(#"{"t":"close"}"#) == .close() && WebRequest(#"{"t":"close","stream":4}"#) == .close(stream: 4))
         #expect(WebRequest(#"{"t":"ack","stream":3,"bytes":12}"#) == .confirmed(stream: 3, bytes: 12))
         #expect(WebRequest(#"{"t":"ping","n":7}"#) == .ping(7))
         for s in ["", "[]", #"{"t":"open"}"#, #"{"t":"open","stream":300,"tab":"\#(id)"}"#, #"{"t":"ack","stream":3,"bytes":-1}"#, #"{"t":"type","text":"rm"}"#] {

@@ -1,0 +1,5 @@
+html, body { height: 100%; margin: 0; background: var(--bg); overflow: hidden; }
+#grid { position: fixed; inset: 0; display: grid; gap: 1px; background: #444; }
+.pane { position: relative; background: var(--bg); overflow: hidden; }
+.scroll { position: absolute; inset: 0; overflow: auto; overflow-anchor: none; }
+.sheet { position: relative; box-sizing: border-box; padding: 2px 5px 0; font-family: Term, Symbols, "PingFang SC", monospace; font-variant-ligatures: none; font-kerning: none; contain: layout style; }

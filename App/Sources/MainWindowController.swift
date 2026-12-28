@@ -766,6 +766,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func selfTestDragMove() async { await files.selfTestDragMove() }
     func selfTestPanel() async { await files.selfTestPanel() }
     var activeSessionForTests: SessionViewController? { center.active }
+    func closeForTests() { closeConfirmed = true; window?.close() }
     var filesForTests: RemoteFilesViewController { files }
     func editForTests(_ path: String, sudo: Bool) { edit(path, sudo: sudo) }
     /// The files panel at this width, as a drag would leave it; nothing is stored.

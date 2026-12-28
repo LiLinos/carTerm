@@ -185,7 +185,7 @@ final class WebAccess {
         guard !viewers.isEmpty else { return }
         if looks % 20 == 0 { lookAtHosts() }
         looks += 1
-        let seen = viewers.values.compactMap(\.tab)
+        let seen = viewers.values.flatMap(\.tabs)
         inTmux = inTmux.filter { k, _ in seen.contains { $0.id == k } }
         let tabs = Self.tabs.map { s in
             var t = WebTab(s)
@@ -258,7 +258,18 @@ final class WebAccess {
     }
 
     /// In the order of the windows and their tab strips.
-    static var tabs: [SessionViewController] { ((NSApp.delegate as? AppDelegate)?.windowControllers ?? []).flatMap(\.sessionControllers) }
+    static var tabs: [SessionViewController] {
+        let all = ((NSApp.delegate as? AppDelegate)?.windowControllers ?? []).flatMap(\.sessionControllers)
+        #if DEBUG
+        return all + looseForTests
+        #else
+        return all
+        #endif
+    }
+    #if DEBUG
+    /// Tabs without a window (experiment S7).
+    static var looseForTests: [SessionViewController] = []
+    #endif
 }
 
 /// The page's files, out of the app: these and no others.
@@ -318,11 +329,11 @@ enum WebPicture {
     }
 }
 
-/// One phone: the list it shows, and the tab it looks at.
+/// One phone: the list it shows, and the tabs it looks at.
 @MainActor
 final class WebViewer {
     let peer: WebServer.Peer
-    /// The tab on its way to the phone.
+    /// A tab on its way to the phone.
     private struct Look {
         var stream: WebStream
         /// The terminal's copy for this phone (`TerminalSurface.picture`).
@@ -331,8 +342,9 @@ final class WebViewer {
         weak var surface: TerminalSurface?
         var lines: Int
     }
-    private var looking: Look?
-    var tab: SessionViewController? { looking?.tab }
+    /// By the stream's number.
+    private var looking: [UInt8: Look] = [:]
+    var tabs: [SessionViewController] { looking.values.map(\.tab) }
     private var shown: ([WebTab], [WebHost], WebColors)?
     private static var mirrors = 0
 
@@ -340,9 +352,9 @@ final class WebViewer {
 
     func handle(_ r: WebRequest) {
         switch r {
-        case .open(let stream, let id, let lines): open(stream, id, lines)
-        case .close: end()
-        case .confirmed(let n, let bytes): if looking?.stream.number == n { looking?.stream.confirmed(bytes) }
+        case .open(let stream, let id, let lines, let beside): open(stream, id, lines, beside)
+        case .close(let n): if let n { end(n) } else { end() }
+        case .confirmed(let n, let bytes): looking[n]?.stream.confirmed(bytes)
         case .ping(let n): peer.send(.pong(n))
         case .text(let s, let n, let text, let enter): type(s, n, text, enter)
         case .key(let s, let name):
@@ -384,9 +396,9 @@ final class WebViewer {
 
     // MARK: Typing (§21.9)
 
-    /// The terminal this phone looks at, if it may type there.
+    /// A terminal this phone looks at, if it may type there.
     private func terminal(_ stream: UInt8) -> TerminalSurface? {
-        guard let l = looking, l.stream.number == stream, l.tab.isRunning, !WebAccess.shared.isReadOnly(l.tab),
+        guard let l = looking[stream], l.tab.isRunning, !WebAccess.shared.isReadOnly(l.tab),
               let s = l.tab.liveSurface, !s.port.isTakenOver else { return nil }
         return s
     }
@@ -410,54 +422,57 @@ final class WebViewer {
     }
 
     /// Looking changes nothing here: the tab keeps its size and its place (§21.4).
-    private func open(_ number: UInt8, _ id: UUID, _ lines: Int) {
-        end()
+    private func open(_ number: UInt8, _ id: UUID, _ lines: Int, _ beside: Bool) {
+        if beside { end(number) } else { end() }
         guard let tab = tab(id) else { peer.send(.gone(stream: number)); return }
         Self.mirrors += 1
         let mirror = Self.mirrors
         let stream = WebStream(number: number, queue: peer.queue, send: { [peer] in peer.send(frame: $0) }, picture: { [weak self] g, brief in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.takePicture(mirror, g, brief) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.takePicture(number, mirror, g, brief) } }
         })
-        looking = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines)
+        looking[number] = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines)
         stream.start()
     }
 
-    func end() {
-        guard let l = looking else { return }
+    func end() { for n in looking.keys { end(n) } }
+    private func end(_ number: UInt8) {
+        guard let l = looking.removeValue(forKey: number) else { return }
         l.stream.stop()
         l.surface?.endMirror(l.mirror)
-        looking = nil
     }
 
     func look(_ tabs: [WebTab], _ hosts: [WebHost], _ colors: WebColors) {
         if shown?.0 != tabs || shown?.1 != hosts || shown?.2 != colors {
-            if let old = shown?.2, old != colors { looking?.stream.resized() }
+            if let old = shown?.2, old != colors { looking.values.forEach { $0.stream.resized() } }
             shown = (tabs, hosts, colors)
             peer.send(.tabs(mac: DemoMode.localName, tabs: tabs, hosts: hosts, colors: colors))
         }
-        guard let l = looking else { return }
+        for l in looking.values { follow(l) }
+    }
+
+    private func follow(_ l: Look) {
+        let n = l.stream.number
         // tmux took it over (§15): its windows are the tabs now.
         if let c = l.tab.tmuxSession, l.tab.tmuxWindow == nil, !l.tab.isClosed {
             guard let first = c.allTabs.first else { return }
-            end()
+            end(n)
             peer.send(.opened(first.id))
             return
         }
         if l.tab.isClosed || !WebAccess.tabs.contains(where: { $0 === l.tab }) {
-            let n = l.stream.number
-            end()
+            end(n)
             // Its tmux session was left: the tab that had entered it is back.
             if let g = l.tab.tmuxWindow?.controller.gateway, WebAccess.tabs.contains(where: { $0 === g }) { peer.send(.opened(g.id)) } else { peer.send(.gone(stream: n)) }
         } else if l.tab.liveSurface !== l.surface {
             // Reconnected, or another pane of the tmux window.
             l.surface?.endMirror(l.mirror)
-            looking?.surface = l.tab.liveSurface
+            looking[n]?.surface = l.tab.liveSurface
             l.stream.resized()
         }
     }
 
-    private func takePicture(_ mirror: Int, _ generation: Int, _ brief: Bool) {
-        guard let l = looking, l.mirror == mirror else { return }
+    private func takePicture(_ number: UInt8, _ mirror: Int, _ generation: Int, _ brief: Bool) {
+        guard let l = looking[number], l.mirror == mirror else { return }
         guard let surface = l.surface else { l.stream.failed(generation); return }
         let stream = l.stream, main = MainScreen()
         Task {
@@ -469,9 +484,9 @@ final class WebViewer {
                 case .outdated: stream.resized()
                 }
             }
-            guard looking?.mirror == mirror, let p else {
+            guard looking[number]?.mirror == mirror, let p else {
                 surface.endMirror(mirror)
-                if looking?.mirror == mirror { stream.failed(generation) }
+                if looking[number]?.mirror == mirror { stream.failed(generation) }
                 return
             }
             if p.isFullScreen { main.isLeftOut() }
