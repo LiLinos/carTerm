@@ -2,7 +2,9 @@
 
 每个版本的变化；还没发布的改动先记在“未发布”一节，发版时改成版本号。发版时，GitHub Release 页面上的“更新内容”就取自这里对应版本的一节（`Scripts/dist/release-notes.sh`）。
 
-## 未发布
+## 0.10.6（2026-12-28）
+
+手机和 iPad 上能一直往上看 Claude Code 更早的对话。
 
 ### 新功能
 - **手机和 iPad 上能一直往上看 Claude Code 的对话**：翻过 Mac 当前这一屏，接着就是更早的对话，一直到开头，按手机的宽度排版。你的话和 Claude 的回复是全文，工具调用每次一行。tmux 和 agent-deck 里的 Claude Code 也行；服务器上的 Claude Code 和 Codex 还不行。
