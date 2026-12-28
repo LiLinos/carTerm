@@ -3,6 +3,7 @@ import SessionCore
 import SFTPKit
 import SSHControl
 import TerminalEngine
+import WebRemote
 
 /// One tab: a terminal connected to a host (or a local shell when `target` is nil), with a
 /// reconnect bar after the ssh exits (technical-design.md §3.4 断线).
@@ -1088,6 +1089,21 @@ final class SessionViewController: NSViewController {
         // A script's shell is not a shell at its prompt.
         return Program(name: command, args: found.args, atPrompt: CommandWatch.isShell(WorkActivity.effective(command: command, args: found.args)),
                        directory: found.path)
+    }
+
+    /// The session of the Claude Code that a tab of this Mac shows, in tmux or not (§21.13).
+    func conversation() async -> Conversation? {
+        guard isLocal, !isTmux, let s = surface, let p = s.foregroundProcess?.pid else { return nil }
+        func below(_ p: Int32) -> Conversation? {
+            TerminalSurface.first(from: p) { pid in
+                let own = TerminalSurface.environment(of: pid, "CLAUDE_CONFIG_DIR").map { URL(fileURLWithPath: $0) }
+                return Conversation.of(pid, config: own ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"))
+            }
+        }
+        if let c = below(p) { return c }
+        guard let t = s.tmuxClient else { return nil }
+        let r = await TimedProcess.run(t.executable, TmuxClientPanes.processes(client: t.args), timeout: 2)
+        return TmuxClientPanes.process(in: r.stdout, client: t.pid).flatMap(below)
     }
 
     // MARK: Leaving tmux from a phone (technical-design.md §21.11)

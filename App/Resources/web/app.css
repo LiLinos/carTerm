@@ -88,8 +88,32 @@ h1, h2 { font-weight: 600; }
 #app:not(.hard) #direct { display: none; }
 #app:has(.composing) .cursor { background: none !important; }
 .hard:is(:not(.direct), .offline) .cursor { background: none !important; color: inherit !important; box-shadow: inset 0 0 0 1px var(--cursor); }
-.earlier { position: absolute; left: 0; top: 0; height: 40px; padding: 0 12px; font: 13px -apple-system, "PingFang SC", sans-serif; color: var(--dim); -webkit-user-select: none; user-select: none; }
-.earlier:active { color: var(--text); }
+.earlier, .first, .now, .cut { font: 12.5px/16px -apple-system, "PingFang SC", sans-serif; color: var(--dim); -webkit-user-select: none; user-select: none; }
+.earlier { position: absolute; left: 0; top: 0; padding: 12px; }
+/* What was said before the screen that is shown (§21.13). */
+#past { position: sticky; left: 0; width: 100%; padding: 0 5px; font-family: Term, Symbols, "PingFang SC", "Apple Symbols", monospace; font-variant-ligatures: none; color: var(--fore); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+#past ::selection { background: var(--marked, #555); }
+.said { overflow: hidden; } .said > div > * { margin-top: var(--row); }
+.first, .now, .cut { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 40px; }
+.now::before, .now::after, .cut::before, .cut::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--dim) 30%, transparent); }
+.claude, .tool, .note, .you { position: relative; padding-left: 2ch; }
+.claude::before, .tool::before, .note::before, .you::before { position: absolute; left: 0; content: "\23FA\FE0E"; }
+.you { margin-inline: -5px; padding: 4px 5px 4px calc(2ch + 5px); background: color-mix(in srgb, var(--fore) 11%, transparent); }
+.you::before { content: "❯"; left: 5px; color: var(--dim); }
+.note { color: var(--dim); } .note::before { content: "⎿"; }
+.tool { color: color-mix(in srgb, var(--fore) 58%, transparent); white-space: pre; overflow: hidden; text-overflow: ellipsis; } .tool b { font-weight: 400; color: color-mix(in srgb, var(--fore) 82%, transparent); }
+.said .tool + .tool { margin-top: 0; }
+.claude .head, .claude strong, .claude th { font-weight: 700; }
+.claude .gap { height: calc(var(--row) * .6); }
+.claude .item { padding-left: calc(var(--in) + var(--mark-width)); text-indent: calc(0ch - var(--mark-width)); }
+.claude .quote { padding-left: 1ch; border-left: 2px solid color-mix(in srgb, var(--dim) 50%, transparent); color: var(--dim); }
+.claude code { font: inherit; color: var(--code); }
+.claude .code { margin: 3px 0; padding: 6px 8px; white-space: pre; overflow-x: auto; scrollbar-width: none; border-radius: 6px; background: color-mix(in srgb, var(--fore) 6%, transparent); }
+.claude .broad { letter-spacing: calc(2ch - 1em); }
+.claude a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: 2px; }
+.claude hr { border: 0; height: 1px; margin: calc(var(--row) / 2) 0; background: color-mix(in srgb, var(--dim) 30%, transparent); }
+.claude .table { overflow-x: auto; margin: 3px 0; } .claude table { border-collapse: collapse; }
+.claude :is(th, td) { padding: 3px 7px; text-align: left; vertical-align: top; overflow-wrap: break-word; border: 1px solid color-mix(in srgb, var(--dim) 32%, transparent); }
 #none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 14px; background: var(--bg); }
 #none:empty { display: none; }
 .old #sheet { opacity: .55; }

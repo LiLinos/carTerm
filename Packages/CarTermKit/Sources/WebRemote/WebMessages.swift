@@ -22,6 +22,9 @@ public enum WebRequest: Equatable, Sendable {
     case detach(tab: UUID)
     /// The picture whose path was tapped (§21.10). `n` is answered.
     case picture(n: Int, tab: UUID, at: Place)
+    /// What was said in the tab's Claude Code (§21.13): the latest, or what comes before or after a
+    /// place. `n` is answered.
+    case past(n: Int, tab: UUID, before: Int?, after: Int?)
 
     /// A cell of the terminal, and the text around it.
     public struct Place: Codable, Equatable, Sendable {
@@ -51,7 +54,7 @@ public enum WebRequest: Equatable, Sendable {
     private struct Raw: Decodable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
-        var beside: Bool?
+        var beside: Bool?, before: Int?, after: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, name: String?, at: Place?
     }
 
@@ -89,6 +92,9 @@ public enum WebRequest: Equatable, Sendable {
         case "picture":
             guard let id, let n = r.n, let at = r.at, at.isSound else { return nil }
             self = .picture(n: n, tab: id, at: at)
+        case "past":
+            guard let id, let n = r.n else { return nil }
+            self = .past(n: n, tab: id, before: r.before, after: r.after)
         default: return nil
         }
     }
@@ -168,6 +174,8 @@ public enum WebReply: Sendable {
     case opened(UUID)
     /// The picture asked for, by name; nil: it is not there, or no picture.
     case picture(Int, String?)
+    /// The session's name and the part asked for; nil: no Claude Code there.
+    case past(Int, String?, Conversation.Piece?)
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
     private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal? }
@@ -176,6 +184,7 @@ public enum WebReply: Sendable {
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
     private struct Opened: Encodable { var t = "opened", tab: String }
     private struct Picture: Encodable { var t = "picture", n: Int, name: String? }
+    private struct Past: Encodable { var t = "past", n: Int, id: String?, from: Int?, to: Int?, items: [Conversation.Item]? }
 
     public var json: Data {
         let e = JSONEncoder()
@@ -190,6 +199,7 @@ public enum WebReply: Sendable {
         case .typed(let n, let ok): d = try? e.encode(Typed(n: n, ok: ok))
         case .opened(let id): d = try? e.encode(Opened(tab: id.uuidString))
         case .picture(let n, let name): d = try? e.encode(Picture(n: n, name: name))
+        case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
         }
         return d ?? Data("{}".utf8)
     }

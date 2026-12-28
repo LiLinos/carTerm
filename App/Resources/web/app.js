@@ -3,13 +3,14 @@ import { Screen } from './screen.js';
 import { Typing } from './typing.js';
 import { Viewer } from './pictures.js';
 import { Keyboard } from './keyboard.js';
+import { Talk } from './talk.js';
 
 const words = {
   zh: {
     colon: '：',
     tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', readOnly: '只读', ms: n => `${n} ms`,
     reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
-    pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', earlier: '更早的输出在 Mac 上 · 取回', fetching: '正在取回…',
+    pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过', screen: 'Mac 上的当前画面',
     loadingPicture: '正在取图片…', noPicture: '取不到这张图片',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号',
     hosts: '主机', list: '标签页列表', terminal: '终端', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
@@ -24,7 +25,7 @@ const words = {
     colon: ': ',
     tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', readOnly: 'view only', ms: n => `${n} ms`,
     reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
-    pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', earlier: 'Earlier output is on the Mac · Get it', fetching: 'Getting it…',
+    pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here', screen: 'On the Mac’s screen now',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size',
     hosts: 'Hosts', list: 'List of tabs', terminal: 'Terminal', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
@@ -80,6 +81,9 @@ const keyboard = new Keyboard({
   may: () => { const t = state.tabs.find(t => t.id === state.tab); return !!t && !t.readOnly && !t.over && !$('app').hidden && !document.querySelector('dialog[open]'); },
 });
 screen_.onDraw = () => keyboard.place();
+const talk = new Talk(screen_, m => !!state.tab && say({ tab: state.tab, ...m }), () => W);
+screen_.onRest = () => talk.look();
+setInterval(() => { if (state.tab && state.online && !document.hidden) talk.look(); }, 500);
 
 function connect() {
   clearTimeout(retry);
@@ -92,6 +96,7 @@ function connect() {
     clearTimeout(patience);
     tries = 0; state.online = true; lastHeard = performance.now();
     ping(); clearInterval(pinger); pinger = setInterval(ping, 5000);
+    if (screen_.stick) lines = HISTORY;
     if (state.tab) open();
     show();
   };
@@ -143,6 +148,7 @@ function heard(m, s) {
     case 'gone': if (m.stream === stream) leave(state.tab === shut ? undefined : W.gone); break;
     case 'opened': choose(m.tab); break;
     case 'picture': if (m.n === asked && $('picture').open) m.name ? viewer.show('/api/picture/' + m.name, W.noPicture) : viewer.failed(W.noPicture); break;
+    case 'past': talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;
     case 'pong': if (m.n === number) { state.latency = Math.round(performance.now() - sent); showLatency(); } break;
   }
@@ -161,7 +167,7 @@ async function bytes(b, s) {
   if (p.colors) screen_.setColors(p.colors);
   grid = { cols: p.cols, rows: p.rows };
   place();
-  screen_.earlier.textContent = W.earlier;
+  screen_.earlier.textContent = W.fetching;
   screen_.show(data, p.cols, p.rows, p.more, lines, () => { $('none').textContent = ''; $('view').classList.remove('old'); done(); showMenu(false); });
 }
 
@@ -169,6 +175,7 @@ function place() {
   const folds = state.view === 'fold';
   screen_.wide = folds ? screen_.columnsAt(state.size) : 0;
   screen_.setSize(folds ? state.size : fitting(grid.cols));
+  talk.size(state.size);
 }
 
 // The Mac's lines, in letters small enough for this width; what is too small to read is scrolled
@@ -191,7 +198,7 @@ function choose(id) {
   if (state.tab === id) return showList();
   if (!wide.matches && !$('app').classList.contains('showing')) history.pushState({ tab: id }, '');
   state.tab = id; lines = HISTORY; own = false; grid = null;
-  screen_.clear();
+  screen_.clear(); talk.clear();
   $('none').textContent = W.loading;
   $('app').classList.add('showing');
   show();
@@ -203,7 +210,7 @@ function leave(why) {
   say({ t: 'close' });
   stream = (stream + 1) & 255;
   state.tab = null; own = false;
-  screen_.clear();
+  screen_.clear(); talk.clear();
   showMenu(false);
   $('none').textContent = why ?? W.pick;
   $('app').classList.remove('showing');
@@ -236,7 +243,7 @@ let edge = null;
 $('view').addEventListener('touchstart', e => { const t = e.touches[0]; edge = e.touches.length === 1 && t.clientX < 24 && (!wide.matches || $('app').classList.contains('away')) ? t : null; }, { passive: true });
 $('view').addEventListener('touchcancel', () => { edge = null; });
 $('view').addEventListener('touchend', e => { const t = e.changedTouches[0], from = edge; edge = null; if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) wide.matches ? showList(true) : $('back').click(); });
-screen_.onEarlier = () => { screen_.earlier.textContent = W.fetching; screen_.stick = false; screen_.asked = true; lines = Math.min(50000, lines * 5); open(); };
+screen_.onEarlier = () => { lines = Math.min(50000, lines * 5); open(); };
 
 // Turned, or a keyboard has come.
 let turning = 0;
@@ -396,10 +403,14 @@ $('sheet').addEventListener('click', e => {
   const small = e.target.src, a = small ? screen_.named(e.target) : e.target.closest?.('a'), n = ++asked;
   if (small) { viewer.open(W.loadingPicture); viewer.show(small, W.noPicture); }
   if (a?.file && say({ t: 'picture', n, tab: state.tab, at: screen_.around(...a.file.at, a.file.link) }) && !small) viewer.open(W.loadingPicture);
-  if (small || !a?.said) return;
+  if (!small) leads(a, e);
+});
+talk.box.addEventListener('click', e => leads(e.target.closest('a'), e));
+function leads(a, e) {
+  if (!a?.said) return;
   e.preventDefault();
   ask({ title: W.leads, text: W.really(a.said, a.to), ok: W.openIt, act: () => window.open(a.to, '_blank', 'noopener,noreferrer') });
-});
+}
 const viewer = new Viewer($('picture'));
 let asked = 0;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { e.preventDefault(); e.stopPropagation(); showMenu(false); } }, true);

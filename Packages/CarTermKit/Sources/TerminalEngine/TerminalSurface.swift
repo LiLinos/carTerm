@@ -199,18 +199,24 @@ public final class TerminalSurface {
     /// clients draw nothing.
     public var tmuxClient: (pid: Int32, tty: String, executable: String, args: [String])? {
         guard let first = surfaceView.foregroundPID else { return nil }
-        var queue = [first], seen = 0
+        return Self.first(from: first) { pid in
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+            let executable = String(cString: path)
+            guard (executable as NSString).lastPathComponent == "tmux" else { return nil }
+            let args = Self.arguments(of: pid)
+            guard !args.contains(where: { $0.hasPrefix("-C") }), let tty = Self.terminal(of: pid) else { return nil }
+            return (pid, tty, executable, args)
+        }
+    }
+
+    /// Of a process and those below it, nearest first, the first that `look` has an answer for.
+    public static func first<T>(from pid: Int32, _ look: (Int32) -> T?) -> T? {
+        var queue = [pid], seen = 0
         while !queue.isEmpty, seen < 200 {
             let pid = queue.removeFirst()
             seen += 1
-            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-            if proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
-                let executable = String(cString: path)
-                if (executable as NSString).lastPathComponent == "tmux" {
-                    let args = Self.arguments(of: pid)
-                    if !args.contains(where: { $0.hasPrefix("-C") }), let tty = Self.terminal(of: pid) { return (pid, tty, executable, args) }
-                }
-            }
+            if let t = look(pid) { return t }
             var children = [pid_t](repeating: 0, count: 256)
             let n = proc_listchildpids(pid, &children, Int32(children.count * MemoryLayout<pid_t>.size))
             queue += children.prefix(max(0, min(Int(n), children.count))).filter { $0 > 0 }
@@ -225,26 +231,34 @@ public final class TerminalSurface {
         return "/dev/" + String(cString: name)
     }
 
-    /// A process's argv (`KERN_PROCARGS2`: argc, the executable path, padding, then argv),
-    /// or [] when it cannot be read.
-    static func arguments(of pid: Int32) -> [String] {
+    /// A process's argv (`KERN_PROCARGS2`: argc, the executable path, padding, argv, then the
+    /// environment), or [] when it cannot be read.
+    static func arguments(of pid: Int32) -> [String] { strings(of: pid).args }
+
+    /// What a process of this user was started with in its environment.
+    public static func environment(of pid: Int32, _ name: String) -> String? {
+        strings(of: pid).environment.first { $0.hasPrefix(name + "=") }.map { String($0.dropFirst(name.count + 1)) }
+    }
+
+    private static func strings(of pid: Int32) -> (args: [String], environment: [String]) {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return [] }
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return ([], []) }
         var buf = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return [] }
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return ([], []) }
         let argc = buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
         var i = MemoryLayout<Int32>.size
         while i < size && buf[i] != 0 { i += 1 }        // executable path
         while i < size && buf[i] == 0 { i += 1 }        // padding
-        var args: [String] = []
-        while args.count < Int(argc) && i < size {
+        var all: [String] = []
+        // The environment ends with an empty string.
+        while i < size, all.count < Int(argc) || buf[i] != 0 {
             let start = i
             while i < size && buf[i] != 0 { i += 1 }
-            args.append(String(decoding: buf[start..<i], as: UTF8.self))
+            all.append(String(decoding: buf[start..<i], as: UTF8.self))
             i += 1
         }
-        return args
+        return (Array(all.prefix(Int(argc))), Array(all.dropFirst(Int(argc))))
     }
 
     /// A server's terminal (§6.4): Finder files and images dropped on it, or pasted when the

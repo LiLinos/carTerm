@@ -29,22 +29,53 @@ export class Screen {
     // size, pieces }: its first row, how many rows the terminal wrapped it into, where it is shown.
     this.wide = 0; this.groups = [];
     this.fontSize = 12; this.cw = 7.2; this.ch = 15;
-    this.colors = null; this.head = 0; this.stick = true;
+    // above: what stands over the terminal's own lines (§21.13), in pixels; home: where the view
+    // is by itself, the end unless a full-screen program has its cursor elsewhere.
+    this.colors = null; this.head = 0; this.above = 0; this.home = 0; this.stick = true;
     this.probe = document.createElement('span');
     this.probe.className = 'row'; this.probe.style.visibility = 'hidden';
     this.probe.textContent = 'M'.repeat(100);
-    this.earlier = document.createElement('button');
+    this.earlier = document.createElement('div');
     this.earlier.className = 'earlier';
-    this.earlier.onclick = () => this.onEarlier?.();
+    this.fingers = new Set(); this.scrolled = 0;
+    scroll.addEventListener('touchstart', e => {
+      if (e.touches.length === e.changedTouches.length) this.fingers.clear();
+      const up = e => { for (const t of e.changedTouches) this.fingers.delete(t.identifier); this.rests(); };
+      // Told to the row that was touched alone, when that has been scrolled away and is gone.
+      for (const t of e.changedTouches) { this.fingers.add(t.identifier); t.target.addEventListener('touchend', up, { passive: true }); t.target.addEventListener('touchcancel', up, { passive: true }); }
+    }, { passive: true });
     scroll.addEventListener('scroll', () => {
+      if (!this.settling) { this.scrolled = performance.now(); this.rests(); }
       // Nor before there is anything to scroll: a browser puts back the place of the tab before.
       if (this.settling || !this.term) return;
       // Not a finger, when the view has just become lower: the keyboard has come.
-      if (this.scroll.clientHeight === this.tall) this.stick = this.atEnd();
+      if (this.scroll.clientHeight === this.tall) this.stick = this.isHomeEnd && this.atEnd();
       this.catchUp();
+      this.reach();
       this.later();
     }, { passive: true });
     sheet.addEventListener('copy', e => this.copy(e));
+  }
+
+  // Nobody scrolls, by hand or by the swing of it: only then may the place be changed (§21.13).
+  // Against the very top there is no swing left to end.
+  static rest = 150;
+  get still() { return !this.fingers.size && (performance.now() - this.scrolled >= Screen.rest || this.scroll.scrollTop <= 0); }
+  rests() {
+    clearTimeout(this.resting);
+    this.resting = setTimeout(() => {
+      if (!this.still || !this.term) return;
+      if (Math.abs(this.scroll.scrollTop - this.home) < this.ch) this.stick = true;
+      this.catchUp();
+      this.reach();
+      this.onRest?.();
+    }, Screen.rest + 10);
+  }
+  // Near the top of the lines that are here, with more of them on the Mac.
+  reach() {
+    if (this.stick || this.asked || !this.head || this.scroll.scrollTop > 12 * this.scroll.clientHeight) return;
+    this.asked = true;
+    this.onEarlier?.();
   }
 
   // Back to where the program is.
@@ -56,8 +87,9 @@ export class Screen {
     this.sheet.append(this.probe);
     const w = this.probe.getBoundingClientRect().width / 100;
     this.probe.remove();
-    return { w, h: Math.max(8, Math.floor(size * 1.3)) };
+    return { w, h: Screen.row(size) };
   }
+  static row(size) { return Math.max(8, Math.floor(size * 1.3)); }
   // What fits beside each other at a font size.
   columnsAt(size) { return Math.max(10, Math.floor((this.scroll.clientWidth - 2 * Screen.margin) / this.measure(size).w)); }
   static margin = 5;
@@ -77,6 +109,8 @@ export class Screen {
     s.setProperty('--bg', c.background);
     s.setProperty('--marked', c.selection);
     s.setProperty('--cursor', c.cursor);
+    s.setProperty('--fore', c.text);
+    s.setProperty('--code', c.ansi[12]);
     this.sheet.style.color = c.text;
     this.version++;
     this.later();
@@ -84,7 +118,8 @@ export class Screen {
 
   // A new picture: a new terminal, shown once it has read all of it. Not while somebody reads
   // further up: it waits, and goes on being written to, until they are back at the end. Unless
-  // they asked for it, for earlier lines: the view then stays as far from the end as it was.
+  // it is for earlier lines: the view then stays as far from the end as it was. A full-screen
+  // program has nothing further up.
   // more: there is history before it, on the Mac.
   show(data, columns, lines, more, history, done) {
     const t = new Terminal({ cols: columns, rows: lines, scrollback: history + 3000, allowProposedApi: true });
@@ -103,15 +138,18 @@ export class Screen {
     t.write(data, () => {
       if (this.coming !== t) { t.dispose(); return; }
       t.size = [columns, lines]; t.more = more; t.isRead = true;
-      if (this.stick || !this.term || this.asked) this.take();
-      this.asked = false;
+      this.catchUp();
       done();
     });
   }
-  catchUp() { if (this.stick && this.coming?.isRead) this.take(); }
+  catchUp() {
+    const full = t => t?.buffer.active.type === 'alternate';
+    if (this.coming?.isRead && (this.stick || !this.term || this.asked && this.still || full(this.coming) && full(this.term))) this.take();
+  }
   take() {
     const t = this.coming, [columns, lines] = t.size;
-    const fromEnd = this.scroll.scrollHeight - this.scroll.scrollTop;
+    const fromEnd = this.scroll.scrollHeight - this.scroll.scrollTop, over = this.scroll.scrollTop < this.above;
+    this.asked = false;
     this.term?.dispose();
     this.term = t; this.coming = null; this.trimmed = 0; this.columns = columns; this.lines = lines;
     this.groups = [];
@@ -120,7 +158,7 @@ export class Screen {
     this.clearRows();
     this.version++;
     this.draw();
-    if (!this.stick) { this.scrollTo(this.scroll.scrollHeight - fromEnd); this.draw(); }
+    if (!this.stick && !over) { this.scrollTo(this.scroll.scrollHeight - fromEnd); this.draw(); }
   }
 
   write(data, done) {
@@ -187,7 +225,7 @@ export class Screen {
     if (!b || !this.groups.length) return null;
     const row = this.trimmed + b.baseY + b.cursorY, x = Math.min(b.cursorX, this.columns - 1), d = this.placeOf(row, x), g = this.groups[this.groupAt(d)], p = g.pieces?.[d - g.top];
     const o = (row - g.at) * this.columns + x, cells = p ? p.spans.reduce((n, [from, to]) => n + Math.max(0, Math.min(o, to) - from), p.indent) : x;
-    return { x: Screen.margin + cells * this.cw, y: this.head + (d - this.base) * this.ch + 2 };
+    return { x: Screen.margin + cells * this.cw, y: this.above + this.head + (d - this.base) * this.ch + 2 };
   }
   page(way) { this.scroll.scrollBy(0, way * (this.scroll.clientHeight - 2 * this.ch)); }
 
@@ -249,8 +287,9 @@ export class Screen {
     const b = t.buffer.active, n = this.used(b), over = 24;
     // Scrolled up, the line at the top stays where it is, whatever happens above and below.
     let hold = null;
+    const above = this.above = this.sheet.offsetTop;
     if (!this.stick && this.groups.length && this.kind === b.type && this.arranged !== this.version) {
-      const y = this.scroll.scrollTop - this.head, d = Math.max(0, Math.floor(y / this.placed)), g = this.groups[this.groupAt(d + this.base)];
+      const y = this.scroll.scrollTop - above - this.head, d = Math.max(0, Math.floor(y / this.placed)), g = this.groups[this.groupAt(d + this.base)];
       hold = { row: g.at, offset: (g.pieces?.[d + this.base - g.top]?.spans[0]?.[0]) ?? 0, rest: y - d * this.placed };
     }
     this.arrange(b, n);
@@ -262,16 +301,18 @@ export class Screen {
     this.scroll.style.overflowX = this.wide ? 'hidden' : '';
     this.sheet.style.width = this.wide ? '100%' : this.columns * this.cw + 2 * Screen.margin + 'px';
     this.tall = this.scroll.clientHeight;
+    // To the end; with a keyboard over a full-screen program, to where its cursor is. A program
+    // that hides it is looked at from its top, unless there is something to read above that.
+    const end = Math.max(0, this.scroll.scrollHeight - this.scroll.clientHeight), cursorTop = above + (this.placeOf(this.trimmed + b.baseY + b.cursorY, b.cursorX) - base - 2) * this.ch;
+    this.home = Math.max(0, b.type !== 'alternate' ? end : Math.min(end, !t.hidden ? cursorTop : this.wide && !above ? 0 : end));
+    this.isHomeEnd = end - this.home < this.ch;
     if (this.stick) {
-      // To the end; with a keyboard over a full-screen program, to where its cursor is.
-      const end = this.scroll.scrollHeight - this.scroll.clientHeight, cursorTop = (this.placeOf(this.trimmed + b.baseY + b.cursorY, b.cursorX) - base - 2) * this.ch;
-      const y = Math.max(0, b.type !== 'alternate' ? end : !t.hidden ? Math.min(end, cursorTop) : this.wide ? 0 : end);
-      if (Math.abs(this.scroll.scrollTop - y) >= 1) this.scrollTo(y);
+      if (Math.abs(this.scroll.scrollTop - this.home) >= 1) this.scrollTo(this.home);
     } else if (hold) {
-      const y = (hold.row < this.trimmed ? 0 : this.placeOf(hold.row, hold.offset) - base) * this.ch + hold.rest;
-      if (Math.abs(this.head + y - this.scroll.scrollTop) >= 1) this.scrollTo(this.head + Math.max(0, y));
+      const y = above + this.head + (hold.row < this.trimmed ? 0 : this.placeOf(hold.row, hold.offset) - base) * this.ch + hold.rest;
+      if (Math.abs(y - this.scroll.scrollTop) >= 1) this.scrollTo(Math.max(0, y));
     }
-    const top = this.scroll.scrollTop - this.head;
+    const top = this.scroll.scrollTop - above - this.head;
     const first = Math.max(0, Math.floor(top / this.ch) - over), last = Math.min(count, Math.ceil((top + this.scroll.clientHeight) / this.ch) + over);
     for (const [d, r] of this.rows) if (d - base < first || d - base >= last) { r.remove(); this.rows.delete(d); }
     // Lines under one another as in any text: iOS finds no way from one to the next in a selection

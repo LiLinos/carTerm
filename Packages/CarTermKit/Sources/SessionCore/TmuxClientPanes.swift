@@ -9,6 +9,12 @@ public enum TmuxClientPanes {
 
     public static func arguments(client args: [String]) -> [String] { ["-u"] + socket(of: args) + ["list-clients", "-F", format] }
 
+    /// What each client's window has in front: the process its pane was made with (§21.13).
+    public static func processes(client args: [String]) -> [String] { socket(of: args) + ["list-clients", "-F", "#{client_pid} #{pane_pid}"] }
+    public static func process(in output: String, client pid: Int32) -> Int32? {
+        output.split(separator: "\n").first { $0.hasPrefix("\(pid) ") }.flatMap { Int32($0.split(separator: " ")[1]) }
+    }
+
     /// Ends this client only; the session goes on (§21.11).
     public static func detach(client args: [String], tty: String) -> [String] { socket(of: args) + ["detach-client", "-t", tty] }
 

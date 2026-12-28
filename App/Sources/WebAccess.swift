@@ -279,7 +279,7 @@ enum WebPage {
                  "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
                  "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
                  "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "keyboard.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
+        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "keyboard.js", "talk.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
         for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
         return f
     }()
@@ -382,6 +382,12 @@ final class WebViewer {
                 var name: String?
                 if let (p, files) = await t.locate(l, at: (at.row, at.column)), !p.isDirectory, let d = await WebPicture.read(p.path, files) { name = TerminalPictures.shared.add(d) }
                 peer.send(.picture(n, name))
+            }
+        case .past(let n, let id, let before, let after):
+            guard let t = tab(id) else { return }
+            Task {
+                let c = await t.conversation()
+                peer.send(.past(n, c?.id, await Task.detached { c?.read(before: before, after: after) }.value))
             }
         case .reconnect(let id): if let t = tab(id), t.canReconnect, !WebAccess.shared.isReadOnly(t) { t.reconnect() }
         }
