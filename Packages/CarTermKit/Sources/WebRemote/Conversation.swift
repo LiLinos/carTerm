@@ -113,8 +113,9 @@ private struct Line {
 
     init(_ b: UnsafeRawBufferPointer) {
         func has(_ s: StaticString) -> Bool { memmem(b.baseAddress!, b.count, s.utf8Start, s.utf8CodeUnitCount) != nil }
-        // Most of the file are results of tools, often with pictures: not even parsed.
-        guard b.count > 2, !has("\"type\":\"tool_result\""),
+        // Most of the file are results of tools, often with pictures: not even parsed, but for
+        // what was chosen when Claude asked.
+        guard b.count > 2, !has("\"type\":\"tool_result\"") || has("\"toolUseResult\":{\"questions\":["),
               has("\"type\":\"assistant\"") || has("\"type\":\"user\"") || has("\"queued_command\"") || has("\"compact_boundary\"") || has("\"local_command\""),
               let o = (try? JSONSerialization.jsonObject(with: Data(b))) as? [String: Any], o["isSidechain"] as? Bool != true else { return }
         let message = o["message"] as? [String: Any]
@@ -128,6 +129,11 @@ private struct Line {
                 }
             }
         case "user":
+            if let r = o["toolUseResult"] as? [String: Any], let q = r["questions"] as? [[String: Any]] {
+                let a = r["answers"] as? [String: Any] ?? [:]
+                items = q.compactMap { ($0["question"] as? String).flatMap { Self.clean(a[$0] as? String) }.map { .init("you", $0) } }
+                return
+            }
             guard o["isMeta"] as? Bool != true, o["isCompactSummary"] as? Bool != true, Self.byHand(o), let i = Self.said(message?["content"]) else { return }
             items = [i]
             if i.k == "you" { follows = o["parentUuid"] as? String }
@@ -175,6 +181,7 @@ private struct Line {
     private static func tool(_ name: String, _ input: [String: Any], at directory: String?) -> Conversation.Item {
         let keys = ["description", "file_path", "notebook_path", "command", "pattern", "query", "url", "path", "skill", "subject", "title", "name", "prompt"]
         var s = keys.lazy.compactMap { input[$0] as? String }.first { !$0.isEmpty } ?? ""
+        if s.isEmpty, let q = input["questions"] as? [[String: Any]] { s = q.compactMap { $0["question"] as? String }.joined(separator: " · ") }
         if let d = directory, s.hasPrefix(d + "/") { s = String(s.dropFirst(d.count + 1)) }
         s = s.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         let of = name.components(separatedBy: "__")

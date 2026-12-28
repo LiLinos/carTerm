@@ -28,6 +28,16 @@ import Testing
     }
     private func shown(_ p: Conversation.Piece?) -> [String] { p?.items.map { "\($0.k): " + ($0.name.map { $0 + " " } ?? "") + $0.s } ?? [] }
 
+    /// Claude asked, and an answer was chosen.
+    @Test func questionsAndAnswers() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let q: [[String: Any]] = [["question": "Which one?", "options": [["label": "A"], ["label": "B"]]], ["question": "How many?"]]
+        // `questions` first, as Claude Code writes it.
+        let written = ##"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"answered"}]},"toolUseResult":{"questions":[{"question":"Which one?"},{"question":"How many?"}],"answers":{"How many?":"Two","Which one?":"B"}}}"##
+        let c = try made([claude([["type": "tool_use", "name": "AskUserQuestion", "input": ["questions": q]]]), written])
+        #expect(shown(c.read()) == ["tool: AskUserQuestion Which one? · How many?", "you: B", "you: Two"])
+    }
+
     @Test func whatIsShown() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let c = try made([
