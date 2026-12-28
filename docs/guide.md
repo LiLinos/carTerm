@@ -137,7 +137,7 @@ Remove a device you no longer use on the same page; it is disconnected at once. 
 
 **Typing.** The row at the bottom has the keys a phone lacks: Escape, Tab, Control, Shift, arrows, Return. Tap ⌃ and then a letter for a Control combination. Hold the arrows key and drag to one side for that direction; it repeats until you let go. The keyboard button on the right opens a box to write in with the phone's own keyboard: Return begins a new line, so you can write several; the yellow button sends the text with Return, the small icon in the box types it without Return. What could not be sent because the connection dropped goes back into the box. While the tab shows tmux there is one more key, ⏏: it detaches from the tmux session and takes you back to the shell or to the list of agent-deck; what runs in the session goes on.
 
-**With a real keyboard.** In a computer's browser, or with a keyboard attached to the iPad, choose a tab and type straight into the terminal. Escape, Tab, the arrows and Ctrl+C go to the program, and input methods work. A hollow cursor means that nothing you type arrives; click the terminal. If the iPad's keyboard has no Escape, press ⌃[. On Windows and Linux, Ctrl+C copies when text is selected and interrupts the program otherwise. The browser takes Ctrl+W to close the page, and asks first; install the page as an app from Chrome or Edge and it reaches the terminal. In the box at the bottom, Return sends and Shift+Return begins a new line.
+**An iPad with a keyboard.** Choose a tab and type straight into the terminal. Escape, Tab, the arrows and Ctrl+C go to the program, and input methods work. A hollow cursor means that nothing you type arrives; tap the terminal. If the keyboard has no Escape, press ⌃[. In the box at the bottom, Return sends and Shift+Return begins a new line.
 
 **Viewing.** Looking from the phone changes nothing on the Mac: not the window's size, where it is scrolled to, or its current tab. Long lines are folded to the width of the phone or tablet; set the text size under **⋯**, or switch to the layout of the Mac there. Programs that set their screen by rows and columns, such as vim, htop and the list of agent-deck, are not folded but shown as on the Mac: enlarge them with two fingers and move about with one; only what this device shows changes. On an iPad the button at the top left puts the list of tabs away, so that the terminal has the whole screen; held upright, the list stays away until you ask for it, and goes when you have chosen a tab. While you read further up, the view stays still; back at the bottom, it shows the latest. Earlier lines come by themselves, up to 50,000. Tap a web address to open it on the phone, hold it to copy it. The thumbnails in a conversation with Claude Code are shown too; tap one, or the underlined path of a picture, to see it large and spread two fingers to zoom, on servers as well.
 
@@ -145,13 +145,37 @@ Remove a device you no longer use on the same page; it is disconnected at once. 
 
 **Opening tabs here.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. These tabs are listed under “Opened on a device”, and their programs run at the size of this device, so full-screen programs such as vim and htop fill it exactly; swiping scrolls in them and a tap is a click. They take no room in the Mac's windows. Back at the Mac, choose one under **Window → Tabs Opened on Devices** to go on with it in the current window.
 
-**Managing tabs.** Pull a tab up or down by the three lines at its left end to change the order, on this device only. Hold a tab (right-click on a computer) for a menu: rename, duplicate (another tab on the same host in the same directory), reconnect, detach from the tmux session, close. In an open tab the same is under **⋯**.
+**Managing tabs.** Pull a tab up or down by the three lines at its left end to change the order, on this device only. Hold a tab for a menu: rename, duplicate (another tab on the same host in the same directory), reconnect, detach from the tmux session, close. In an open tab the same is under **⋯**.
 
 - Hosts tagged red can only be viewed from the phone.
 - While a phone is connected, the Mac does not go to sleep from being idle. To reach it after a long while too, turn on “Keep this Mac from going to sleep while it is plugged in” on the same page. A Mac with its lid closed cannot be reached.
 - Tabs of the tmux integration show the current pane.
 - In tabs opened on the Mac, swiping does not turn pages in full-screen programs such as vim and less; use the arrows key.
 - Hosts whose startup command is `tmux -CC` still open in a window on the Mac.
+
+## On another computer
+
+Open the same address in a browser on Windows, Linux or another Mac for a complete terminal window, with tabs, splits, search, line numbers and the time each command took. The programs still run on this Mac; the other computer only needs Tailscale.
+
+![Installed as an app: the tabs share one row with the window's buttons, two terminals side by side](images/en/desktop-web.png)
+
+**Installing it.** Turn on Web Access as above. On the other computer, open the address from that page in Chrome or Edge, click “Install” at the right of the address bar, and open the app from now on; it is paired once. The first time, click the “︿” in its title bar: the tabs then share one row with the window's buttons. It works in an ordinary browser window too, except that the browser keeps a few keys such as Ctrl+W and Ctrl+T for itself.
+
+**Tabs.** The button at the top left shows the list; click a tab to open it where you are. **+** starts a new terminal on the Mac, and a click on a host connects to it. Tabs marked “Mac” are in the Mac's own windows: **✕** only takes them out of this one, and they go on there. **✕** closes the others, and asks first if a program is running. Right-click a tab to rename, duplicate or reconnect it, detach from its tmux session, set the text size, or show line numbers and times.
+
+**Splits.** Pull a tab to one side of a terminal; that half lights up, and letting go splits it there. Let go in the middle of another terminal to move the tab there. Drag the line between two areas, or double-click it for equal halves. This computer remembers how its window is divided and which tabs are where; nothing changes on the Mac.
+
+| Keys | |
+|---|---|
+| Ctrl+Shift+D, Ctrl+Shift+E | Split to the right, below |
+| Ctrl+Shift+arrows | Go to the neighbouring area |
+| Ctrl+Shift+F | Search; Return for the next, Shift+Return for the previous, Escape to close |
+| Ctrl+Shift+B | List of tabs |
+| Ctrl+Shift+1…9 | That tab |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab (installed as an app) |
+| Ctrl+Shift+T, Ctrl+Shift+W | New tab, close tab (installed as an app) |
+
+Ctrl+C copies when text is selected and interrupts the program otherwise; Ctrl+V pastes.
 
 ## Server integration (optional)
 
