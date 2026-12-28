@@ -113,7 +113,7 @@ import Testing
         #expect(log.events == ["connected", "ping(3)"])
         let p = try #require(log.peer)
         p.send(.pong(3))
-        p.send(frame: WebSocket.binary(Data(count: 70_000)))
+        p.send(WebSocket.binary(Data(count: 70_000)))
         guard case .string(let pong) = try await t.receive(), case .data(let d) = try await t.receive() else { Issue.record("no answer"); return }
         #expect(pong == #"{"n":3,"t":"pong"}"# && d.count == 70_000)
         // Taken off the list: cut off at once.

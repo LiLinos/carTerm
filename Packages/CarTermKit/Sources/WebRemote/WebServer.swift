@@ -24,8 +24,8 @@ public final class WebServer: @unchecked Sendable {
         fileprivate let connection: Connection
         fileprivate init(device: WebDevice, connection: Connection) { self.device = device; self.connection = connection }
         public func send(_ r: WebReply) { connection.send(WebSocket.text(r.json)) }
-        /// Whole frames, from a `WebStream`.
-        public func send(frame: Data) { connection.send(frame) }
+        /// From a `WebStream`.
+        public func send(_ f: WebFrame) { connection.send(f) }
         public func close() { connection.close() }
         public var queue: DispatchQueue { connection.queue }
     }
@@ -135,8 +135,11 @@ public final class WebServer: @unchecked Sendable {
             guard own, let d = devices.device(with: r.cookie("carterm")) else { return HTTPResponse(status: own ? 401 : 403) }
             guard r.headers["upgrade"]?.lowercased() == "websocket", r.headers["sec-websocket-version"] == "13",
                   let key = r.headers["sec-websocket-key"], Data(base64Encoded: key)?.count == 16 else { return HTTPResponse(status: 400) }
-            c.upgrade(with: HTTPResponse(status: 101, headers: [("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", WebSocket.accept(key))]), device: d)
+            let packer = Packer.agrees(to: r.headers["sec-websocket-extensions"]) ? Packer() : nil
+            c.upgrade(with: HTTPResponse(status: 101, headers: [("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", WebSocket.accept(key))]
+                + (packer == nil ? [] : [("Sec-WebSocket-Extensions", Packer.answer)])), device: d, packer: packer)
             devices.seen(d.id)
+            webLog.info("\(d.name, privacy: .public) connected, \(packer == nil ? "not compressed" : "compressed", privacy: .public)")
             event(.connected(c.peer!))
             return nil
         case ("GET", "/api/session"):
@@ -194,10 +197,17 @@ private final class Connection: @unchecked Sendable {
         watch()
     }
 
-    func send(_ d: Data) { c.send(content: d, completion: .contentProcessed { _ in }) }
+    private func send(_ d: Data) { c.send(content: d, completion: .contentProcessed { _ in }) }
     func close() { c.cancel() }
 
-    func upgrade(with r: HTTPResponse, device: WebDevice) {
+    /// Messages come from several threads: they go out in the order they are packed in.
+    private let sending = NSLock()
+    private var packer: Packer?
+    func send(_ f: WebFrame) { sending.withLock { send(WebSocket.data(f, packer)) } }
+
+    func upgrade(with r: HTTPResponse, device: WebDevice, packer: Packer?) {
+        self.packer = packer
+        socket.unpacks = packer != nil
         peer = WebServer.Peer(device: device, connection: self)
         send(r.data())
         socket.append(http.rest())
@@ -241,8 +251,8 @@ private final class Connection: @unchecked Sendable {
             while let m = try socket.next() {
                 switch m {
                 case .text(let s): if let r = WebRequest(s) { server?.asked(peer, r) }
-                case .ping(let p): send(WebSocket.frame(10, p))
-                case .close: send(WebSocket.frame(8, Data())); close(); return false
+                case .ping(let p): send(WebFrame(opcode: 10, payload: p))
+                case .close: send(WebFrame(opcode: 8, payload: Data())); close(); return false
                 case .binary, .pong: break
                 }
             }

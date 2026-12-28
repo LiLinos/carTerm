@@ -55,6 +55,7 @@ window.lab = {
     }
     return { out, lost };
   },
+  get extensions() { return ws.extensions; },
   begin() { frames = []; received = 0; for (const p of panes.values()) p.pictures = 0; },
   end: () => ({ worst: Math.max(...frames), slow: frames.filter(f => f > 34).length, frames: frames.length, received, pictures: [...panes.values()].map(p => p.pictures) }),
   text: nth => { const b = panes.get(base + nth).screen.term.buffer.active, o = []; for (let i = 0; i < b.length; i++) { const l = b.getLine(i), s = l.translateToString(!b.getLine(i + 1)?.isWrapped); if (l.isWrapped && o.length) o[o.length - 1] += s; else o.push(s); } return o; },

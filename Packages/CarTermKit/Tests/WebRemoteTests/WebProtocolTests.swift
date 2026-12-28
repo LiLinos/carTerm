@@ -54,9 +54,9 @@ private final class Link {
     /// The example of RFC 6455 §1.3 and those of §5.7.
     @Test func socketFrames() throws {
         #expect(WebSocket.accept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
-        #expect(WebSocket.text(Data("Hello".utf8)) == Data([0x81, 5, 0x48, 0x65, 0x6C, 0x6C, 0x6F]))
-        #expect(WebSocket.binary(Data(count: 256)).prefix(4) == Data([0x82, 126, 1, 0]))
-        #expect(WebSocket.binary(Data(count: 65536)).prefix(10) == Data([0x82, 127, 0, 0, 0, 0, 0, 1, 0, 0]))
+        #expect(WebSocket.data(WebSocket.text(Data("Hello".utf8))) == Data([0x81, 5, 0x48, 0x65, 0x6C, 0x6C, 0x6F]))
+        #expect(WebSocket.data(WebSocket.binary(Data(count: 256))).prefix(4) == Data([0x82, 126, 1, 0]))
+        #expect(WebSocket.data(WebSocket.binary(Data(count: 65536))).prefix(10) == Data([0x82, 127, 0, 0, 0, 0, 0, 1, 0, 0]))
         let hello: [UInt8] = [0x81, 0x85, 0x37, 0xFA, 0x21, 0x3D, 0x7F, 0x9F, 0x4D, 0x51, 0x58]
         let p = Frames()
         for b in hello.dropLast() { p.append(Data([b])); #expect(try p.next() == nil) }
@@ -68,6 +68,38 @@ private final class Link {
         #expect(try p.next() == .ping(Data()))
         #expect(try p.next() == .text("abc"))
         #expect(try p.next() == nil)
+    }
+
+    /// RFC 7692 §7.2.3: the examples, both ways.
+    @Test func packedMessages() throws {
+        for (offer, taken) in [("permessage-deflate", true), ("permessage-deflate; client_max_window_bits", true), ("x-webkit-deflate-frame, permessage-deflate; client_max_window_bits=12", true),
+                               ("", false), ("permessage-deflate; server_max_window_bits=10", false), ("permessage-deflate; server_no_context_takeover", false),
+                               ("permessage-deflate; server_max_window_bits=10, permessage-deflate", true)] { #expect(Packer.agrees(to: offer) == taken, "\(offer)") }
+        let hello = Data([0xF2, 0x48, 0xCD, 0xC9, 0xC9, 0x07, 0x00]), packer = try #require(Packer())
+        #expect(Packer.unpack(hello, limit: 5) == Data("Hello".utf8) && Packer.unpack(hello, limit: 4) == nil)
+        #expect(packer.pack(Data("Hello".utf8)) == hello)
+        #expect(packer.pack(Data("Hello".utf8)) == Data([0xF2, 0x00, 0x11, 0x00, 0x00]))
+        // Longer than a piece, exactly a piece, and what does not get smaller.
+        var g = SystemRandomNumberGenerator()
+        for d in [Data(repeating: 65, count: 100_000), Data(count: 16 << 10), Data((0..<70_000).map { _ in UInt8.random(in: 0...255, using: &g) })] {
+            #expect(Packer.unpack(try #require(Packer()).pack(d), limit: 1 << 20) == d)
+        }
+        #expect(Packer.unpack(Data([0xFF, 0xFF, 0xFF]), limit: 100) == nil)
+        // Short ones and packed ones go as they are.
+        let long = Data(repeating: 0x61, count: 200)
+        #expect(WebSocket.data(WebSocket.text(long), packer).first == 0xC1 && WebSocket.data(WebSocket.text(long), packer).count < 20)
+        #expect(WebSocket.data(WebSocket.text(Data("abc".utf8)), packer) == Data([0x81, 3, 0x61, 0x62, 0x63]) && WebSocket.data(WebSocket.binary(long, isPacked: true), packer).count == 204)
+        // From the browser, in one part and in two; not when it was not agreed on.
+        let p = Frames()
+        p.p.unpacks = true
+        p.append(Data([0xC1, 0x87, 0, 0, 0, 0]) + hello + Data([0x41, 0x83, 0, 0, 0, 0]) + hello.prefix(3) + Data([0x80, 0x84, 0, 0, 0, 0]) + hello.dropFirst(3))
+        #expect(try p.next() == .text("Hello") && p.next() == .text("Hello"))
+        for bytes: [UInt8] in [[0xC9, 0x80, 0, 0, 0, 0], [0xC0, 0x80, 0, 0, 0, 0], [0xA1, 0x80, 0, 0, 0, 0], [0xC1, 0x81, 0, 0, 0, 0, 0xFF]] {
+            let q = Frames()
+            q.p.unpacks = true
+            q.append(Data(bytes))
+            #expect(throws: WebSocket.Failure.self) { try q.next() }
+        }
     }
 
     @Test func socketFramesThatAreNone() {
@@ -291,13 +323,12 @@ private final class Link {
 @Suite struct WebStreamTests {
     private final class Wire: @unchecked Sendable {
         private let lock = NSLock()
-        private var frames: [Data] = []
-        func add(_ d: Data) { lock.withLock { frames.append(d) } }
-        /// Without the frame's head: text, or the bytes after kind and stream.
+        private var frames: [WebFrame] = []
+        func add(_ f: WebFrame) { lock.withLock { frames.append(f) } }
+        /// Text, or the bytes after kind and stream.
         var all: [String] {
             lock.withLock { frames.map { f in
-                let n = f[f.startIndex + 1] < 126 ? 2 : 4
-                return f[f.startIndex] == 0x81 ? String(decoding: f.dropFirst(n), as: UTF8.self) : "\(f[f.startIndex + n])" + String(decoding: f.dropFirst(n + 2), as: UTF8.self)
+                f.opcode == 1 ? String(decoding: f.payload, as: UTF8.self) : "\(f.payload.first ?? 9)" + String(decoding: f.payload.dropFirst(2), as: UTF8.self)
             } }
         }
     }

@@ -1,7 +1,12 @@
 import CryptoKit
 import Foundation
 
-/// RFC 6455, the server's side, without extensions.
+/// A message for a browser. `isPacked`: compressed already.
+public struct WebFrame: Sendable, Equatable {
+    var opcode: UInt8, payload: Data, isPacked = false
+}
+
+/// RFC 6455, the server's side, with one extension (`Packer`).
 enum WebSocket {
     enum Failure: Error { case malformed, tooLarge }
     enum Message: Equatable { case text(String), binary(Data), ping(Data), pong(Data), close }
@@ -12,6 +17,11 @@ enum WebSocket {
         Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
     }
 
+    /// As it goes over the wire; `packer`: when the browser agreed to that.
+    static func data(_ f: WebFrame, _ packer: Packer? = nil) -> Data {
+        guard let packer, f.opcode < 8, !f.isPacked, f.payload.count >= Packer.least else { return frame(f.opcode, f.payload) }
+        return frame(0x40 | f.opcode, packer.pack(f.payload))
+    }
     static func frame(_ opcode: UInt8, _ payload: Data) -> Data {
         var d = Data(capacity: payload.count + 10)
         d.append(0x80 | opcode)
@@ -23,14 +33,16 @@ enum WebSocket {
         d.append(payload)
         return d
     }
-    static func text(_ d: Data) -> Data { frame(1, d) }
-    static func binary(_ d: Data) -> Data { frame(2, d) }
+    static func text(_ d: Data) -> WebFrame { WebFrame(opcode: 1, payload: d) }
+    static func binary(_ d: Data, isPacked: Bool = false) -> WebFrame { WebFrame(opcode: 2, payload: d, isPacked: isPacked) }
 
     struct Parser {
         /// A phone sends short messages, and now and then a long text to paste.
         static let limit = 1 << 20
         private var buffer = Data()
-        private var parts: (opcode: UInt8, data: Data)?
+        private var parts: (opcode: UInt8, isPacked: Bool, data: Data)?
+        /// Agreed on with the browser: its messages may come packed.
+        var unpacks = false
 
         mutating func append(_ d: Data) { buffer.append(d) }
 
@@ -39,9 +51,9 @@ enum WebSocket {
                 let b = buffer
                 func at(_ i: Int) -> UInt8 { b[b.startIndex + i] }
                 guard b.count >= 2 else { return nil }
-                let final = at(0) & 0x80 != 0, opcode = at(0) & 0x0F
-                // No extension was agreed on, and a browser masks what it sends.
-                guard at(0) & 0x70 == 0, at(1) & 0x80 != 0 else { throw Failure.malformed }
+                let final = at(0) & 0x80 != 0, opcode = at(0) & 0x0F, isPacked = at(0) & 0x40 != 0
+                // A message says at its beginning that it is packed; a browser masks what it sends.
+                guard at(0) & 0x30 == 0, !isPacked || unpacks && (opcode == 1 || opcode == 2), at(1) & 0x80 != 0 else { throw Failure.malformed }
                 var length = Int(at(1) & 0x7F), i = 2
                 guard opcode < 8 || final && length <= 125 else { throw Failure.malformed }
                 if length == 126 {
@@ -62,14 +74,14 @@ enum WebSocket {
                 case 0:
                     guard let p = parts else { throw Failure.malformed }
                     guard p.data.count + payload.count <= Self.limit else { throw Failure.tooLarge }
-                    parts = (p.opcode, p.data + payload)
+                    parts = (p.opcode, p.isPacked, p.data + payload)
                     if !final { continue }
                     defer { parts = nil }
-                    return try message(p.opcode, p.data + payload)
+                    return try message(p.opcode, p.isPacked, p.data + payload)
                 case 1, 2:
                     guard parts == nil else { throw Failure.malformed }
-                    if final { return try message(opcode, payload) }
-                    parts = (opcode, payload)
+                    if final { return try message(opcode, isPacked, payload) }
+                    parts = (opcode, isPacked, payload)
                 case 8, 9, 10:
                     return opcode == 8 ? .close : opcode == 9 ? .ping(payload) : .pong(payload)
                 default: throw Failure.malformed
@@ -77,7 +89,12 @@ enum WebSocket {
             }
         }
 
-        private func message(_ opcode: UInt8, _ d: Data) throws -> Message {
+        private func message(_ opcode: UInt8, _ isPacked: Bool, _ d: Data) throws -> Message {
+            var d = d
+            if isPacked {
+                guard let whole = Packer.unpack(d, limit: Self.limit) else { throw Failure.malformed }
+                d = whole
+            }
             guard opcode == 1 else { return .binary(d) }
             guard let s = String(data: d, encoding: .utf8) else { throw Failure.malformed }
             return .text(s)

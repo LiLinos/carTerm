@@ -427,7 +427,7 @@ final class WebViewer {
         guard let tab = tab(id) else { peer.send(.gone(stream: number)); return }
         Self.mirrors += 1
         let mirror = Self.mirrors
-        let stream = WebStream(number: number, queue: peer.queue, send: { [peer] in peer.send(frame: $0) }, picture: { [weak self] g, brief in
+        let stream = WebStream(number: number, queue: peer.queue, send: { [peer] in peer.send($0) }, picture: { [weak self] g, brief in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.takePicture(number, mirror, g, brief) } }
         })
         looking[number] = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines)

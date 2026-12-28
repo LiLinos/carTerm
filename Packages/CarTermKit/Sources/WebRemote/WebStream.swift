@@ -10,11 +10,11 @@ public final class WebStream: @unchecked Sendable {
     private var timer: DispatchWorkItem?
     private var due = Double.infinity
     private let queue: DispatchQueue
-    private let send: @Sendable (Data) -> Void
+    private let send: @Sendable (WebFrame) -> Void
     private let picture: @Sendable (_ generation: Int, _ brief: Bool) -> Void
 
     /// `picture` is asked to take one and to answer with `ready` or `failed`.
-    public init(number: UInt8, limits: Downlink.Limits = .init(), queue: DispatchQueue, send: @escaping @Sendable (Data) -> Void,
+    public init(number: UInt8, limits: Downlink.Limits = .init(), queue: DispatchQueue, send: @escaping @Sendable (WebFrame) -> Void,
                 picture: @escaping @Sendable (_ generation: Int, _ brief: Bool) -> Void) {
         self.number = number
         link = Downlink(limits: limits)
@@ -40,7 +40,7 @@ public final class WebStream: @unchecked Sendable {
         lock.lock()
         let ok = !stopped && link.pictureReady(generation, bytes: bytes.count - 2, brief: brief, now: Self.now)
         // Under the lock: nothing that comes after the picture may overtake it.
-        if ok { send(WebSocket.text(first)); send(WebSocket.binary(bytes)) }
+        if ok { send(WebSocket.text(first)); send(WebSocket.binary(bytes, isPacked: bytes.first == 2)) }
         lock.unlock()
         change { _, _ in }
     }
