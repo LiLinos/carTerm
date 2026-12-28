@@ -50,6 +50,10 @@ import Testing
         #expect(AgentPrograms.isOne("claude", args: ["claude", "--continue"]))
         #expect(AgentPrograms.isOne("2.1.358", args: ["claude"]))
         #expect(AgentPrograms.isOne("claude-code"))
+        // Whose long lines may be folded on a phone.
+        for c in ["claude", "less", "man", "git", "/usr/bin/less", "ssh"] { #expect(RunningText.isWritten(by: c)) }
+        #expect(RunningText.isWritten(by: "sudo", args: ["sudo", "journalctl", "-f"]))
+        for c in ["vim", "htop", "agent-deck", "lazygit", "top"] { #expect(!RunningText.isWritten(by: c)) }
         #expect(AgentPrograms.isOne("node", args: ["node", "/opt/homebrew/bin/codex", "resume"]))
         #expect(AgentPrograms.isOne("node", args: ["node", "--no-warnings", "/usr/lib/node_modules/@google/gemini-cli/dist/index.js"]))
         #expect(AgentPrograms.isOne("bash", args: ["bash", "-c", "claude --resume x"]))

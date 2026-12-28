@@ -16,11 +16,11 @@ final class DeviceTabs: NSObject, NSMenuDelegate {
 
     /// nil `target`: this Mac. A host that is entered through `tmux -CC` has its windows as
     /// tabs in a window here (§15): that one is opened there.
-    func open(_ target: SSHTarget?, _ grid: TerminalGrid) -> SessionViewController? {
+    func open(_ target: SSHTarget?, _ grid: TerminalGrid, in directory: String? = nil) -> SessionViewController? {
         if let c = target.flatMap({ AppContext.shared.settings.hostSettings(for: $0.value).launchCommand }), TmuxLaunch.entersControlMode(c) {
             return app?.windowToOpenIn().connectInBackground(to: target)
         }
-        let s = SessionViewController(target: target)
+        let s = SessionViewController(target: target, startDirectory: directory)
         add(s, grid)
         s.start()
         return s

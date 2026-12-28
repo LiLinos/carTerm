@@ -18,8 +18,9 @@ public enum WebRequest: Equatable, Sendable {
     /// The wheel over a cell, by so many lines, up when positive; a click on one.
     case wheel(stream: UInt8, lines: Int, column: Int, row: Int)
     case click(stream: UInt8, column: Int, row: Int)
-    /// A new tab, on this Mac or on a host; without a grid in a window of the Mac.
-    case new(host: String?, grid: Grid? = nil)
+    /// A new tab, on this Mac or on a host, or where another tab is; without a grid in a window
+    /// of the Mac.
+    case new(host: String?, grid: Grid? = nil, like: UUID? = nil)
     case rename(tab: UUID, name: String)
     case shut(tab: UUID)
     case reconnect(tab: UUID)
@@ -69,7 +70,7 @@ public enum WebRequest: Equatable, Sendable {
         var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
         var beside: Bool?, before: Int?, after: Int?
         var cols: Int?, rows: Int?, col: Int?, row: Int?
-        var text: String?, enter: Bool?, key: String?, host: String?, name: String?, at: Place?
+        var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
     }
 
     init?(_ text: String) {
@@ -99,7 +100,10 @@ public enum WebRequest: Equatable, Sendable {
         case "key":
             guard let s = r.stream, let k = r.key else { return nil }
             self = .key(stream: s, name: k)
-        case "new": self = .new(host: r.host, grid: .init(r.cols, r.rows))
+        case "new":
+            let like = r.like.flatMap(UUID.init(uuidString:))
+            guard r.like == nil || like != nil else { return nil }
+            self = .new(host: r.host, grid: .init(r.cols, r.rows), like: like)
         case "rename":
             guard let id else { return nil }
             self = .rename(tab: id, name: r.name ?? "")
@@ -148,8 +152,11 @@ public struct WebTab: Codable, Equatable, Sendable {
     public var busy: Bool?
     /// It asks for a password: what is typed is not shown.
     public var secret: Bool?
-    /// It shows a tmux session, which can be left. Told of the tab looked at only.
+    /// It shows a tmux session, which can be left. Of a server's tab it is known once a device
+    /// has looked at it.
     public var tmux: Bool?
+    /// A full-screen program that sets its screen by rows and columns: not to be folded (§21.4).
+    public var whole: Bool?
     /// Opened on a device, and as large as the device has room for (§22.5).
     public var loose: Bool?
 

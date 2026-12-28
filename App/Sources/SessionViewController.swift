@@ -1126,10 +1126,15 @@ final class SessionViewController: NSViewController {
 
     /// A tab of this Mac, or a tmux window's.
     var showsTmuxHere: Bool { tmuxWindow != nil ? tmuxWindow?.controller.state == .attached : isRunning && surface?.tmuxClient != nil }
-    /// A host's tab: asks the host.
-    func isInTmuxThere() async -> Bool {
-        guard isConnected == true, let target else { return false }
-        return await remoteProbe(target, runner: ImpatientRunner()).result?.isInTmux == true
+    /// The full-screen program of such a tab shows running text (§21.4).
+    var showsTextHere: Bool {
+        if isTmux { return watch.current.map { RunningText.isWritten(by: $0.command) } ?? false }
+        return seemsToRunAgent || liveSurface?.foregroundProcess.map { RunningText.isWritten(by: $0.name, args: $0.args) } == true
+    }
+    /// A host's tab: asks the host what is in front there. nil: no answer.
+    func inFrontThere() async -> (tmux: Bool, text: Bool)? {
+        guard isConnected == true, let target, let r = await remoteProbe(target, runner: ImpatientRunner()).result else { return nil }
+        return (r.isInTmux, r.command.map { RunningText.isWritten(by: $0, args: r.args) } ?? false)
     }
 
     /// Ends this terminal's tmux client, and no other; the session goes on.

@@ -1,3 +1,51 @@
+// Two fingers on a screen that is as on the Mac (technical-design.md §21.4): larger and smaller,
+// about the point between them. Meanwhile it is only stretched; its letters are drawn in the new
+// size when the fingers are gone.
+export class Pinch {
+  // range(): the smallest and the largest text there may be, null: nothing to be done here.
+  // done(size): it has that size now.
+  constructor(screen, { range, done }) {
+    const s = screen.scroll, sheet = screen.sheet;
+    let from = null, size = 0, x = 0, y = 0;
+    const between = t => { x = (t[0].clientX + t[1].clientX) / 2; y = (t[0].clientY + t[1].clientY) / 2; return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); };
+    const within = (n, [least, most]) => Math.max(least, Math.min(most, n));
+    const end = e => {
+      if (!from || e.touches.length > 1) return;
+      const f = from;
+      from = null;
+      sheet.style.transform = '';
+      if (Math.abs(size - f.size) >= .25 || Math.hypot(x - f.at.x, y - f.at.y) > 8) { screen.zoom(size, f.x, f.y, x, y); done(size); }
+    };
+    s.addEventListener('touchstart', e => {
+      const r = e.touches.length === 2 && range();
+      if (!r) return;
+      const apart = between(e.touches), box = sheet.getBoundingClientRect();
+      size = screen.fontSize;
+      from = { apart, size, range: r, x: x - box.left, y: y - box.top, wide: box.width, high: box.height, at: { x, y } };
+      sheet.style.transformOrigin = '0 0';
+    }, { passive: true });
+    s.addEventListener('touchmove', e => {
+      if (!from || e.touches.length !== 2) return;
+      if (e.cancelable) e.preventDefault();
+      size = within(from.size * between(e.touches) / from.apart, from.range);
+      // No further than it can be scrolled to afterwards.
+      const box = s.getBoundingClientRect(), k = size / from.size, above = sheet.offsetTop;
+      const left = within(from.x * k - x + box.left, [0, Math.max(0, from.wide * k - s.clientWidth)]), top = within(above + from.y * k - y + box.top, [0, Math.max(0, above + from.high * k - s.clientHeight)]);
+      sheet.style.transform = `translate(${s.scrollLeft - left}px, ${s.scrollTop - top}px) scale(${k})`;
+    }, { passive: false });
+    s.addEventListener('touchend', end, { passive: true });
+    s.addEventListener('touchcancel', end, { passive: true });
+    // A trackpad does the same with ⌃ and the wheel.
+    s.addEventListener('wheel', e => {
+      const r = e.ctrlKey && range();
+      if (!r) return;
+      e.preventDefault();
+      const box = sheet.getBoundingClientRect(), n = within(screen.fontSize * Math.exp(-e.deltaY / 100), r);
+      if (n !== screen.fontSize) { screen.zoom(n, e.clientX - box.left, e.clientY - box.top, e.clientX, e.clientY); done(n); }
+    }, { passive: false });
+  }
+}
+
 // Fingers and a mouse in a full-screen program (technical-design.md §22.5): pulling at it turns
 // the wheel there, a tap is a click. For tabs opened on a device; those of the Mac's windows
 // have the Mac's mouse.

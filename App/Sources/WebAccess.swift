@@ -187,12 +187,14 @@ final class WebAccess {
         guard !viewers.isEmpty else { return }
         if looks % 20 == 0 { lookAtHosts() }
         looks += 1
-        let seen = viewers.values.flatMap(\.tabs)
-        DeviceTabs.shared.seen(Set(seen.map(\.id)))
-        inTmux = inTmux.filter { k, _ in seen.contains { $0.id == k } }
-        let tabs = Self.tabs.map { s in
+        let seen = Set(viewers.values.flatMap(\.tabs).map(\.id)), all = Self.tabs
+        DeviceTabs.shared.seen(seen)
+        inFront = inFront.filter { k, _ in all.contains { $0.id == k } }
+        let tabs = all.map { s in
             var t = WebTab(s)
-            if seen.contains(where: { $0 === s }), isInTmux(s) { t.tmux = true }
+            let (tmux, whole) = screen(of: s, asking: seen.contains(s.id))
+            if tmux { t.tmux = true }
+            if whole { t.whole = true }
             return t
         }
         let colors = WebColors(Palette.current, Palette.currentTheme)
@@ -219,25 +221,34 @@ final class WebAccess {
         }
     }
 
-    /// Tabs phones look at: whether there is a tmux session to leave (§21.11).
-    private var inTmux: [UUID: (Bool, asked: Date)] = [:]
+    /// Tabs of servers with a full-screen program on: what is in front there, once asked.
+    private var inFront: [UUID: (program: (tmux: Bool, text: Bool)?, asked: Date)] = [:]
 
-    private func isInTmux(_ s: SessionViewController) -> Bool {
-        if s.isLocal || s.isTmux { return s.showsTmuxHere }
-        guard s.liveSurface?.isAlternateScreen == true else { inTmux[s.id] = nil; return false }
-        let known = inTmux[s.id]
-        if known.map({ Date().timeIntervalSince($0.asked) > 4 }) ?? true {
-            inTmux[s.id] = (known?.0 ?? false, Date())
+    /// Whether there is a tmux session to leave (§21.11); whether the screen is set by rows and
+    /// columns, and not running text: whatever is in tmux is taken for that (§21.4).
+    /// `asking`: a device looks at it, a server may be asked.
+    private func screen(of s: SessionViewController, asking: Bool) -> (tmux: Bool, whole: Bool) {
+        let full = s.liveSurface?.isAlternateScreen == true
+        if s.isTmux { return (s.showsTmuxHere, full && !s.showsTextHere) }
+        guard full else { inFront[s.id] = nil; return (false, false) }
+        if s.isLocal {
+            let tmux = s.showsTmuxHere
+            return (tmux, !tmux && !s.showsTextHere)
+        }
+        let known = inFront[s.id]
+        if asking, known.map({ Date().timeIntervalSince($0.asked) > 4 }) ?? true {
+            inFront[s.id] = (known?.program, Date())
             Task {
-                let yes = await s.isInTmuxThere()
-                if inTmux[s.id] != nil { inTmux[s.id] = (yes, Date()) }
+                let p = await s.inFrontThere()
+                if inFront[s.id] != nil { inFront[s.id] = (p, Date()) }
             }
         }
-        return known?.0 ?? false
+        guard let p = known?.program else { return (false, false) }
+        return (p.tmux, !p.tmux && !p.text)
     }
 
     fileprivate func hasLeftTmux(_ s: SessionViewController) {
-        inTmux[s.id] = nil
+        inFront[s.id] = nil
         look()
     }
 
@@ -360,10 +371,10 @@ final class WebViewer {
             inOrder { t.press(k) }
         case .wheel(let s, let lines, let column, let row): mouse(s) { $0.wheel(lines: lines, column: column, row: row) }
         case .click(let s, let column, let row): mouse(s) { $0.click(column: column, row: row) }
-        case .new(let host, let g):
-            let ctx = AppContext.shared, target = host.flatMap { ctx.hostAliases().contains($0) ? ctx.target(for: $0) : nil }
-            guard host == nil || target.map({ !AgentService.shared.isProduction($0) }) == true, let app = NSApp.delegate as? AppDelegate else { return }
-            guard let t = g.map({ DeviceTabs.shared.open(target, TerminalGrid($0)) }) ?? app.windowToOpenIn().connectInBackground(to: target) else { return }
+        case .new(let host, let g, let like):
+            let ctx = AppContext.shared, other = like.flatMap(tab), target = other?.target ?? host.flatMap { ctx.hostAliases().contains($0) ? ctx.target(for: $0) : nil }
+            guard like == nil || other != nil, host == nil || target != nil, target.map({ !AgentService.shared.isProduction($0) }) ?? true, let app = NSApp.delegate as? AppDelegate else { return }
+            guard let t = g.map({ DeviceTabs.shared.open(target, TerminalGrid($0), in: other?.currentDirectory) }) ?? app.windowToOpenIn().connectInBackground(to: target) else { return }
             show(t)
         case .rename(let id, let name): tab(id)?.rename(name.isEmpty ? nil : name)
         case .shut(let id):

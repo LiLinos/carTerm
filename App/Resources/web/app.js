@@ -4,7 +4,7 @@ import { Typing } from './typing.js';
 import { Viewer } from './pictures.js';
 import { Keyboard } from './keyboard.js';
 import { Talk } from './talk.js';
-import { Hand } from './hand.js';
+import { Hand, Pinch } from './hand.js';
 
 const words = {
   zh: {
@@ -14,7 +14,7 @@ const words = {
     pick: '从左边选一个标签页', gone: '这个标签页已经关闭', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过',
     loadingPicture: '正在取图片…', noPicture: '取不到这张图片',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号',
-    hosts: '主机', list: '标签页列表', terminal: '终端', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
+    hosts: '主机', list: '标签页列表', terminal: '终端', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', copy: '复制标签页', close: '关闭标签页',
     closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', leads: '打开这个网址？', really: (said, to) => `文字写的是：${said}\n实际通向：${to}`, openIt: '打开', cancel: '取消', done: '完成', closeIt: '关闭',
     write: '输入，写好再发送', send: '发送并回车', only: '只打进去，不回车', paste: '粘贴', keyboard: '键盘', hideKeyboard: '收起键盘',
     keys: { escape: '退出', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: '方向键', enter: '回车', detach: '断开 tmux 会话' },
@@ -29,7 +29,7 @@ const words = {
     pick: 'Choose a tab on the left', gone: 'This tab has been closed', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size',
-    hosts: 'Hosts', list: 'List of tabs', terminal: 'Terminal', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
+    hosts: 'Hosts', list: 'List of tabs', terminal: 'Terminal', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', copy: 'Duplicate tab', close: 'Close tab',
     closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', leads: 'Open this address?', really: (said, to) => `The text says: ${said}\nIt leads to: ${to}`, openIt: 'Open', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
     write: 'Write here, then send', send: 'Send, with Return', only: 'Type it, without Return', paste: 'Paste', keyboard: 'Keyboard', hideKeyboard: 'Hide keyboard',
     keys: { escape: 'Escape', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: 'Arrow keys', enter: 'Return', detach: 'Detach tmux Session' },
@@ -65,6 +65,11 @@ const state = {
   view: kept.get('view', 'fold'), size: kept.get('size', phone ? 12 : short < 800 ? 16 : 15),  // A point is smaller on an iPad mini.
   // The list on a tablet: beside the terminal, as it was left; upright over it, only to choose.
   beside: kept.get('list', true), over: false,
+  // The tabs in this device's own order, by their ids (§21.9); the one whose menu is open.
+  order: kept.get('order', []), held: null,
+  // Of single tabs: what was chosen for a full-screen program; the size of text it was given by
+  // two fingers.
+  views: new Map(), zooms: new Map(),
 };
 const HISTORY = 2000;
 
@@ -81,11 +86,17 @@ const keyboard = new Keyboard({
   screen: screen_, kept: kept, key: k => typing.say({ t: 'key', key: k }), text: t => typing.direct(t),
   may: () => { const t = tab(); return !!t && !t.readOnly && !t.over && !$('app').hidden && !document.querySelector('dialog[open]'); },
 });
-screen_.onDraw = () => keyboard.place();
+screen_.onDraw = () => { keyboard.place(); lay(); };
 const talk = new Talk(screen_, m => !!state.tab && say({ tab: state.tab, ...m }), () => W);
 screen_.onRest = () => talk.look();
 const tab = () => state.tabs.find(t => t.id === state.tab);
 const hand = new Hand(screen_, { on: () => !!tab()?.loose && !tab().readOnly, turns: () => $('past').hidden, wheel: (n, c) => say({ t: 'wheel', stream, lines: n, col: c.column, row: c.row }) });
+new Pinch(screen_, {
+  range: () => grid && !screen_.wide ? [Math.max(4, Math.min(fitting(grid.cols), across(grid.cols))), 28] : null,
+  done: size => { const fit = fitting(grid.cols); if (Math.abs(size - fit) < .3) { state.zooms.delete(state.tab); if (size !== fit) place(); } else state.zooms.set(state.tab, size); },
+});
+// Safari enlarges the whole page otherwise, whatever the style sheet says.
+document.addEventListener('gesturestart', e => e.preventDefault());
 setInterval(() => { if (state.tab && state.online && !document.hidden) talk.look(); }, 500);
 
 function connect() {
@@ -146,6 +157,8 @@ function heard(m, s) {
       if (!own) screen_.setColors(m.colors.terminal);
       $('app').hidden = false; $('pair').hidden = true;
       show();
+      lay();
+      if (state.held && !state.tabs.some(t => t.id === state.held)) showMenu(false);
       break;
     case 'screen': order = order.then(() => { if (s === ws) picture = m; }); break;
     case 'gone': if (m.stream === stream) leave(state.tab === shut ? undefined : W.gone); break;
@@ -171,7 +184,7 @@ async function bytes(b, s) {
   grid = { cols: p.cols, rows: p.rows };
   place();
   screen_.earlier.textContent = W.fetching;
-  screen_.show(data, p.cols, p.rows, p.more, lines, () => { $('none').textContent = ''; $('view').classList.remove('old'); done(); showMenu(false); });
+  screen_.show(data, p.cols, p.rows, p.more, lines, () => { $('none').textContent = ''; $('view').classList.remove('old'); done(); });
 }
 
 // What this screen has room for, with the keyboard down and nothing written: a tab opened on a
@@ -197,19 +210,28 @@ function tell() {
   if (s !== told && say({ t: 'size', stream, ...r })) told = s;
 }
 
+// Whether long lines are folded in the tab. One that sets its screen by rows and columns is
+// shown as on the Mac unless something else was chosen for it; the choice for all others holds
+// for all of them.
+const single = t => !!t.whole && screen_.full;
+function folds() {
+  const t = tab();
+  return !t || !!t.loose || (single(t) ? state.views.get(t.id) ?? 'mac' : state.view) === 'fold';
+}
 function place() {
-  const folds = state.view === 'fold' || !!tab()?.loose;
-  screen_.wide = folds ? screen_.columnsAt(state.size) : 0;
-  screen_.setSize(folds ? state.size : fitting(grid.cols));
+  const f = folds();
+  screen_.wide = f ? screen_.columnsAt(state.size) : 0;
+  screen_.fromTop = !!tab()?.whole;
+  screen_.setSize(f ? state.size : state.zooms.get(state.tab) ?? fitting(grid.cols));
   talk.size(state.size);
 }
+// The program is another one now.
+function lay() { if (state.tab && grid && screen_.term && folds() !== screen_.wide > 0) place(); }
 
 // The Mac's lines, in letters small enough for this width; what is too small to read is scrolled
 // sideways instead.
-function fitting(cols) {
-  const room = $('scroll').clientWidth - 2 * Screen.margin, w = screen_.measure(20).w / 20;
-  return Math.max(phone ? 7 : 11, Math.min(16, Math.floor(room / cols / w * 4) / 4));
-}
+const across = cols => { const room = $('scroll').clientWidth - 2 * Screen.margin, w = screen_.measure(20).w / 20; screen_.measure(screen_.fontSize); return Math.floor(room / cols / w * 4) / 4; };
+const fitting = cols => Math.max(phone ? 7 : 11, Math.min(16, across(cols)));
 
 // MARK: A tab
 
@@ -223,6 +245,7 @@ function open() {
 
 function choose(id) {
   state.over = false;
+  showMenu(false);
   if (state.tab === id) return showList();
   if (!wide.matches && !$('app').classList.contains('showing')) history.pushState({ tab: id }, '');
   state.tab = id; lines = HISTORY; own = false; grid = null;
@@ -303,17 +326,19 @@ function paintPage(c) {
 }
 
 function show() {
-  const waiting = state.tabs.filter(t => t.state === 'blocked'), others = state.tabs.filter(t => t.state !== 'blocked'), here = others.filter(t => t.loose), macs = others.filter(t => !t.loose);
+  const tabs = sorted(), waiting = tabs.filter(t => t.state === 'blocked'), others = tabs.filter(t => t.state !== 'blocked'), here = others.filter(t => t.loose), macs = others.filter(t => !t.loose);
   $('mac').textContent = state.mac || 'carTerm';
   showLatency();
   const parts = [];
-  if (waiting.length) parts.push(el('h3', '', W.waiting), ...waiting.map((t, i) => row(t, i === waiting.length - 1)));
-  if (here.length) parts.push(el('h3', '', W.here), ...here.map((t, i) => row(t, i === here.length - 1)));
-  if (macs.length) parts.push(el('h3', '', here.length ? W.macs : waiting.length ? W.others : W.all), ...macs.map((t, i) => row(t, i === macs.length - 1)));
+  const group = (title, l) => { if (l.length) { const g = el('div', l.length > 1 ? 'group' : 'group one'); g.append(el('h3', '', title), ...l.map((t, i) => row(t, i === l.length - 1))); parts.push(g); } };
+  group(W.waiting, waiting);
+  group(W.here, here);
+  group(here.length ? W.macs : waiting.length ? W.others : W.all, macs);
   if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs));
   if (state.hosts.length) parts.push(el('h3', '', W.hosts), ...state.hosts.map((h, i) => host(h, i === state.hosts.length - 1)));
-  const sign = JSON.stringify([state.tabs, state.hosts, state.tab, W === words.zh]);
-  if (sign !== shown) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
+  const sign = JSON.stringify([tabs, state.hosts, state.tab, state.held, W === words.zh]);
+  // Not under a finger: the row that is held or pulled would be gone.
+  if (sign !== shown && !press) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
   const t = tab();
   if (t) $('title').textContent = t.title;
   showList();
@@ -344,7 +369,9 @@ function sign(t) {
 }
 
 function row(t, last) {
-  const b = el('button', 'tab' + (last ? ' last' : '') + (t.id === state.tab ? ' current' : ''));
+  const b = el('div', 'tab' + (last ? ' last' : '') + (t.id === state.tab ? ' current' : '') + (t.id === state.held ? ' held' : '')), go = el('button', 'go'), grip = el('span', 'grip');
+  b.dataset.id = t.id;
+  grip.append(svg('0 0 16 12', '', ['path', { d: 'M1 1.5h14M1 6h14M1 10.5h14' }]));
   const mark = el('span', 'sign'); mark.append(sign(t));
   const what = el('div', 'what'), sub = el('div', 'sub'), side = el('div', 'side');
   if (t.state === 'blocked') sub.append(warning(t.words + (t.detail ? W.colon : '')), t.detail ?? '');
@@ -356,9 +383,88 @@ function row(t, last) {
   const color = { blocked: '--warn', error: '--bad', done: '--good', attention: '--mark' }[t.state];
   if (color) { const d = el('span', 'dot'); d.style.background = `var(${color})`; side.append(d); }
   const inside = el('div', 'in'); inside.append(what, side);
-  b.append(mark, inside);
-  b.onclick = () => choose(t.id);
+  go.append(mark, inside);
+  b.append(grip, go);
+  b.onclick = e => { if (!grip.contains(e.target)) choose(t.id); };
   return b;
+}
+
+// MARK: The list under a finger (§21.9)
+
+// As this device has put them; those it does not know yet come last, in the Mac's order.
+function sorted() {
+  const at = new Map(state.order.map((id, i) => [id, i]));
+  return state.tabs.slice().sort((a, b) => (at.get(a.id) ?? 1e6) - (at.get(b.id) ?? 1e6));
+}
+
+// press: a finger is on the list. dull: the tap that is ending is not one on a tab.
+let press = null, dull = false;
+const list = $('tabs');
+list.addEventListener('pointerdown', e => {
+  const r = e.target.closest('.tab');
+  dull = false;
+  if (!e.isPrimary || e.button || press?.pulls) return;
+  clearTimeout(press?.wait);
+  press = { x: e.clientX, y: e.clientY };
+  if (!r?.dataset.id) return;
+  if (e.target.closest('.grip')) return pull(e, r);
+  if (e.pointerType !== 'mouse') press.wait = setTimeout(() => { dull = true; options(r); }, 450);
+});
+list.addEventListener('pointermove', e => { if (press?.wait && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 9) clearTimeout(press.wait); });
+// The tap itself comes only now.
+const lift = () => { const p = press; if (!p || p.pulls) return; clearTimeout(p.wait); setTimeout(() => { if (press === p) { press = null; show(); } }, 60); };
+addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+list.addEventListener('click', e => { if (dull) { dull = false; e.stopPropagation(); e.preventDefault(); } }, true);
+list.addEventListener('contextmenu', e => {
+  const r = e.target.closest('.tab');
+  if (!r?.dataset.id) return;
+  e.preventDefault();
+  if (state.held) return;
+  clearTimeout(press?.wait);
+  options(r);
+});
+
+// A tab by its three lines, up and down among those of its group.
+function pull(e, r) {
+  const all = [...r.parentNode.querySelectorAll('.tab')], from = all.indexOf(r), high = r.offsetHeight, start = list.scrollTop, grip = e.target.closest('.grip'), edge = 56;
+  let y = e.clientY, to = from, frame = 0;
+  press.pulls = true;
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  r.classList.add('pulled'); list.classList.add('pulling');
+  const set = () => {
+    const by = Math.max(-from * high - 14, Math.min((all.length - 1 - from) * high + 14, y - e.clientY + list.scrollTop - start));
+    to = Math.max(0, Math.min(all.length - 1, from + Math.round(by / high)));
+    r.style.transform = `translateY(${by}px)`;
+    all.forEach((o, i) => { if (o !== r) o.style.transform = i > from && i <= to ? `translateY(${-high}px)` : i < from && i >= to ? `translateY(${high}px)` : ''; });
+  };
+  // At the edge of the list the rest of it comes along.
+  const go = () => {
+    const box = list.getBoundingClientRect(), up = box.top + edge - y, down = y - box.bottom + edge, was = list.scrollTop;
+    if (up > 0 || down > 0) list.scrollTop += up > 0 ? -Math.min(12, up / 4) : Math.min(12, down / 4);
+    if (list.scrollTop !== was) set();
+    frame = requestAnimationFrame(go);
+  };
+  const move = m => { y = m.clientY; set(); };
+  const end = u => {
+    cancelAnimationFrame(frame);
+    grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+    if (u.type === 'pointercancel') { to = from; all.forEach(o => { o.style.transform = ''; }); }
+    r.classList.replace('pulled', 'put');
+    r.style.transform = to === from ? '' : `translateY(${(to - from) * high}px)`;
+    setTimeout(() => {
+      if (to !== from) {
+        const ids = all.map(o => o.dataset.id), order = sorted().map(t => t.id), places = ids.map(id => order.indexOf(id)).filter(i => i >= 0).sort((a, b) => a - b);
+        ids.splice(to, 0, ...ids.splice(from, 1));
+        ids.filter(id => order.includes(id)).forEach((id, i) => { order[places[i]] = id; });
+        state.order = order; kept.set('order', order);
+      }
+      press = null; shown = ''; list.classList.remove('pulling');
+      show();
+    }, 160);
+  };
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+  frame = requestAnimationFrame(go);
 }
 // A tap opens a tab there.
 function host(h, last) {
@@ -379,27 +485,56 @@ function ring(n) {
 
 // MARK: The menu
 
+const item = (text, act, checked) => { const b = el('button', checked ? 'on' : '', text); b.onclick = () => { showMenu(false); act(); }; return b; };
+// What can be done with a tab, wherever it is asked for.
+function deeds(t) {
+  const l = [item(W.rename, () => rename(t))];
+  if (t.readOnly) return [l, []];
+  l.push(item(W.copy, () => say({ t: 'new', like: t.id, ...room() })));
+  if (t.over) l.push(item(W.again, () => say({ t: 'reconnect', tab: t.id })));
+  if (t.tmux) l.push(item(W.keys.detach, () => say({ t: 'detach', tab: t.id })));
+  const shut = item(W.close, () => close(t));
+  shut.classList.add('bad');
+  return [l, [shut]];
+}
+
+// Of a tab in the list, by its row.
+function options(r) {
+  const t = state.tabs.find(t => t.id === r.dataset.id), m = $('menu');
+  if (!t) return;
+  showMenu(false);
+  state.held = t.id; r.classList.add('held');
+  m.replaceChildren(...deeds(t).flat());
+  m.classList.add('plain');
+  $('veil').hidden = m.hidden = false;
+  const box = r.getBoundingClientRect(), all = $('app').getBoundingClientRect(), h = m.offsetHeight, under = box.bottom - all.top + 4;
+  m.style.left = r.querySelector('.in').getBoundingClientRect().left - all.left - 14 + 'px'; m.style.right = 'auto';
+  m.style.top = (under + h < all.height - 8 ? under : Math.max(8, box.top - all.top - h - 4)) + 'px';
+}
+// Only a touch that begins there ends it: not the end of the one that opened the menu.
+let away = false;
+$('veil').addEventListener('pointerdown', () => { away = true; });
+$('veil').addEventListener('click', () => { if (away) showMenu(false); });
+$('veil').addEventListener('contextmenu', e => { e.preventDefault(); showMenu(false); });
+
 function showMenu(on) {
-  const m = $('menu');
-  m.hidden = !on;
-  if (!on) return;
-  const item = (text, checked, act, off) => { const b = el('button', checked ? 'on' : '', text); b.disabled = !!off; b.onclick = act; return b; };
-  const t = tab();
-  if (!t) { m.hidden = true; return; }
-  const first = [item(W.rename, false, () => { showMenu(false); rename(t); })];
-  if (t.over && !t.readOnly) first.push(item(W.again, false, () => { showMenu(false); $('again').click(); }));
-  if (t.tmux && !t.readOnly) first.push(item(W.keys.detach, false, () => { showMenu(false); typing.detach(); }));
-  const folds = state.view === 'fold', set = v => { state.view = v; kept.set('view', v); if (grid) place(); showMenu(false); };
+  const m = $('menu'), t = tab();
+  $('veil').hidden = m.hidden = !on || !t;
+  away = false;
+  if (state.held) { state.held = null; show(); }
+  if (m.hidden) return;
+  m.removeAttribute('style'); m.classList.remove('plain');
+  const [first, last] = deeds(t), folded = folds(), set = v => { if (single(t)) state.views.set(t.id, v); else { state.view = v; kept.set('view', v); } if (grid) place(); };
   m.replaceChildren(...first);
-  if (!t.loose) m.append(el('h3', '', W.width), item(W.fold, folds, () => set('fold')), item(W.likeMac, !folds, () => set('mac')));
-  if (folds || t.loose) {
+  if (!t.loose) m.append(el('h3', '', W.width), item(W.fold, () => set('fold'), folded), item(W.likeMac, () => set('mac'), !folded));
+  if (folded) {
     const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(28, state.size + d)); kept.set('size', state.size); n.textContent = state.size; if (grid) place(); clearTimeout(resizing); resizing = setTimeout(tell, 350); };
     const less = el('button', '', '−'), n = el('b', '', state.size), more = el('button', '', '+');
     less.onclick = () => step(-1); more.onclick = () => step(1);
     r.append(el('span', '', W.size), less, n, more);
     m.append(r);
   }
-  if (!t.readOnly) { const b = item(W.close, false, () => { showMenu(false); close(t); }); b.classList.add('bad'); m.append(b); }
+  m.append(...last);
 }
 
 let resizing = 0;
@@ -448,8 +583,7 @@ function leads(a, e) {
 const viewer = new Viewer($('picture'));
 let asked = 0;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { e.preventDefault(); e.stopPropagation(); showMenu(false); } }, true);
-$('more').onclick = e => { e.stopPropagation(); showMenu($('menu').hidden); };
-document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('menu').contains(e.target) && !$('more').contains(e.target)) showMenu(false); });
+$('more').onclick = () => showMenu($('menu').hidden);
 
 // MARK: Pairing
 

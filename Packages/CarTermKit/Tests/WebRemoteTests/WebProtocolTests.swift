@@ -144,6 +144,7 @@ private final class Link {
         #expect(WebRequest(#"{"t":"text","stream":3,"n":5,"text":"\u001b"}"#) == nil && WebRequest(#"{"t":"text","n":5,"text":"a"}"#) == nil)
         #expect(WebRequest(#"{"t":"key","stream":3,"key":"ctrl+c"}"#) == .key(stream: 3, name: "ctrl+c"))
         #expect(WebRequest(#"{"t":"new"}"#) == .new(host: nil) && WebRequest(#"{"t":"new","host":"nas"}"#) == .new(host: "nas"))
+        #expect(WebRequest(#"{"t":"new","like":"\#(id)","cols":54,"rows":52}"#) == .new(host: nil, grid: .init(54, 52), like: id) && WebRequest(#"{"t":"new","like":"x"}"#) == nil)
         #expect(WebRequest(#"{"t":"rename","tab":"\#(id)","name":"训练"}"#) == .rename(tab: id, name: "训练"))
         #expect(WebRequest(#"{"t":"shut","tab":"\#(id)"}"#) == .shut(tab: id) && WebRequest(#"{"t":"reconnect","tab":"\#(id)"}"#) == .reconnect(tab: id))
         #expect(WebRequest(#"{"t":"detach","tab":"\#(id)"}"#) == .detach(tab: id) && WebRequest(#"{"t":"detach"}"#) == nil)

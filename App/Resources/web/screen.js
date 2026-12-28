@@ -39,8 +39,9 @@ export class Screen {
     this.answers = null;
     this.fontSize = 12; this.cw = 7.2; this.ch = 15;
     // above: what stands over the terminal's own lines (§21.13), in pixels; home: where the view
-    // is by itself, the end unless a full-screen program has its cursor elsewhere.
-    this.colors = null; this.head = 0; this.above = 0; this.home = 0; this.stick = true;
+    // is by itself, the end unless a full-screen program has its cursor elsewhere. fromTop: one
+    // without a cursor is looked at from its top. seeks: until when the cursor is kept in view.
+    this.colors = null; this.head = 0; this.above = 0; this.home = 0; this.stick = true; this.fromTop = false; this.seeks = 0;
     this.probe = document.createElement('span');
     this.probe.className = 'row'; this.probe.style.visibility = 'hidden';
     this.probe.textContent = 'M'.repeat(100);
@@ -90,8 +91,9 @@ export class Screen {
     this.onEarlier?.();
   }
 
-  // Back to where the program is.
-  follow() { this.stick = true; this.catchUp(); this.later(); }
+  // Back to where the program is; sideways as well, where that is needed, until what was typed
+  // has come back.
+  follow() { this.stick = true; this.seeks = performance.now() + 1500; this.catchUp(); this.later(); }
 
   // Cells of a font size, in CSS pixels.
   measure(size) {
@@ -113,6 +115,17 @@ export class Screen {
     this.sheet.style.setProperty('--row', c.h + 'px');
     this.version++;
     this.later();
+  }
+
+  // Another size: what was at one point of the sheet is then at another of the page.
+  zoom(size, sheetX, sheetY, x, y) {
+    const column = (sheetX - Screen.margin) / this.cw, row = (sheetY - this.head - 2) / this.ch, box = this.scroll.getBoundingClientRect();
+    this.setSize(size);
+    this.stick = false; this.seeks = 0;
+    this.draw();
+    this.scrollTo(this.sheet.offsetTop + this.head + 2 + row * this.ch - (y - box.top));
+    this.scroll.scrollLeft = Screen.margin + column * this.cw - (x - box.left);
+    this.draw(); this.rests();
   }
 
   setColors(c) {
@@ -345,7 +358,7 @@ export class Screen {
     // To the end; with a keyboard over a full-screen program, to where its cursor is. A program
     // that hides it is looked at from its top, unless there is something to read above that.
     const end = Math.max(0, this.scroll.scrollHeight - this.scroll.clientHeight), cursorTop = above + (this.placeOf(this.trimmed + b.baseY + b.cursorY, b.cursorX) - base - 2) * this.ch;
-    this.home = Math.max(0, b.type !== 'alternate' ? end : Math.min(end, !t.hidden ? cursorTop : this.wide && !above ? 0 : end));
+    this.home = Math.max(0, b.type !== 'alternate' ? end : Math.min(end, !t.hidden ? cursorTop : (this.wide || this.fromTop) && !above ? 0 : end));
     this.isHomeEnd = end - this.home < this.ch;
     if (this.stick) {
       // Not under a finger: it may be about to scroll, which would end there.
@@ -354,6 +367,10 @@ export class Screen {
       const gone = hold.row < this.trimmed + skip, told = gone ? live?.told(hold.row + Math.floor(hold.offset / this.columns)) : null;
       const y = (told ?? above + this.head + (gone ? 0 : this.placeOf(hold.row, hold.offset) - base) * this.ch) + hold.rest;
       if (Math.abs(y - this.scroll.scrollTop) >= 1) this.scrollTo(Math.max(0, y));
+    }
+    if (!this.wide && !t.hidden && this.seeks > performance.now()) {
+      const x = Screen.margin + b.cursorX * this.cw, left = this.scroll.scrollLeft, room = this.scroll.clientWidth;
+      if (x < left + 2 * this.cw || x > left + room - 4 * this.cw) this.scroll.scrollLeft = x - room / 2;
     }
     const top = this.scroll.scrollTop - above - this.head;
     const first = Math.max(0, Math.floor(top / this.ch) - over), last = Math.min(count, Math.ceil((top + this.scroll.clientHeight) / this.ch) + over);

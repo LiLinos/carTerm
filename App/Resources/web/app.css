@@ -40,11 +40,18 @@ h1, h2 { font-weight: 600; }
 #count { font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #tabs { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(12px + var(--bottom)); }
 #tabs h3 { font-size: 12.5px; font-weight: 500; line-height: 16px; color: var(--faint); padding: 14px calc(16px + var(--left)) 5px; }
-.tab { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 calc(16px + var(--right)) 0 calc(16px + var(--left)); }
+.tab { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 calc(16px + var(--right)) 0 calc(16px + var(--left)); position: relative; }
 .tab:active { background: var(--hover); }
+.tab.held { background: var(--selected); }
+/* The three lines, to pull it by. */
+.grip { align-self: stretch; flex: none; width: 44px; margin: 0 -12px 0 -16px; display: flex; align-items: center; justify-content: center; color: var(--faint); touch-action: none; cursor: grab; } .grip svg { width: 16px; height: 12px; stroke-width: 1.4; }
+.one .grip { display: none; }
+.tab .go { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 12px; outline-offset: -2px; }
+.pulling .tab { transition: transform .16s ease-out; background: var(--panel); } .pulling .tab:active { background: var(--panel); }
+.pulling .tab.pulled, .pulling .tab.put { z-index: 1; background: var(--selected); box-shadow: 0 6px 20px rgb(0 0 0 / .4); cursor: grabbing; } .pulling .tab.pulled { transition: none; } .pulling .tab.pulled .in, .pulling .tab.put .in { border-color: transparent; }
 .tab .sign { width: 14px; flex: none; display: flex; justify-content: center; color: var(--faint); }
 .tab .in { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
-.tab:last-child .in, .tab.last .in { border-color: transparent; }
+.tab.last .in { border-color: transparent; }
 .tab .what { flex: 1; min-width: 0; }
 .tab .what div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab .name { font-size: 16px; line-height: 21px; }
@@ -120,9 +127,11 @@ h1, h2 { font-weight: 600; }
 #none:empty { display: none; }
 .old #sheet { opacity: .55; }
 
-#menu { position: absolute; right: calc(8px + var(--right)); top: calc(42px + var(--top)); width: 244px; border-radius: 12px; background: var(--selected); border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--selected)); box-shadow: 0 14px 40px rgb(0 0 0 / .45); overflow: hidden; font-size: 15px; z-index: 3; }
+#veil { position: absolute; inset: 0; z-index: 6; }
+#menu { position: absolute; right: calc(8px + var(--right)); top: calc(42px + var(--top)); width: 244px; border-radius: 12px; background: var(--selected); border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--selected)); box-shadow: 0 14px 40px rgb(0 0 0 / .45); overflow: hidden; font-size: 15px; z-index: 7; }
 #menu h3 { font-size: 12px; font-weight: 500; color: var(--faint); padding: 10px 14px 4px; }
 #menu button { display: flex; align-items: center; width: 100%; height: 44px; padding: 0 14px 0 36px; position: relative; }
+#menu.plain { width: 208px; } #menu.plain button { padding-left: 14px; }
 #menu button:active { background: var(--hover); }
 #menu button[disabled] { color: var(--faint); }
 #menu .on::before { content: "✓"; position: absolute; left: 14px; color: var(--accent); }

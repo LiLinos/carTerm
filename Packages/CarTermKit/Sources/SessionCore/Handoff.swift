@@ -107,6 +107,16 @@ public struct Handoff: Equatable, Sendable {
     }
 }
 
+/// Full-screen programs that show running text and do not set it by columns: their long lines
+/// may be folded on a narrower screen (technical-design.md §21.4).
+public enum RunningText {
+    /// What an `ssh` of a local tab shows is not known: taken for text as well.
+    static let others: Set<String> = ["ssh", "mosh", "mosh-client", "less", "more", "most", "man", "git", "bat", "delta", "journalctl", "systemctl"]
+    public static func isWritten(by command: String, args: [String] = []) -> Bool {
+        AgentPrograms.isOne(command, args: args) || others.contains(WorkActivity.normalize(WorkActivity.effective(command: command, args: args)))
+    }
+}
+
 /// Programs that take a task in words (technical-design.md §14.8).
 public enum AgentPrograms {
     static let names: Set<String> = [
