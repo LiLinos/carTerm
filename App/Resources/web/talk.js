@@ -13,10 +13,9 @@ export class Talk {
     Object.assign(this, { screen, ask, words });
     this.first = el('p', 'first'); this.list = el('div', ''); this.said = el('div', 'said', this.first, this.list);
     this.box = el('div', '', this.said);
-    this.box.id = 'past'; this.box.hidden = true;
+    this.box.className = 'past'; this.box.hidden = true;
     screen.sheet.before(this.box);
     screen.tell = b => this.tell(b);
-    this.number = 0;
     this.clear();
   }
 
@@ -39,7 +38,9 @@ export class Talk {
       this.send('after', this.id ? this.to : undefined);
     } else if (on && this.from > 0 && s.scroll.scrollTop < AHEAD * s.scroll.clientHeight) this.send('before', this.from);
   }
-  send(way, place) { if (this.ask({ t: 'past', n: ++this.number, [way]: place })) this.waits = { n: this.number, way, at: performance.now() }; }
+  // Of all terminals on the page.
+  static number = 0;
+  send(way, place) { const n = ++Talk.number; if (this.ask({ t: 'past', n, [way]: place })) this.waits = { n, way, at: performance.now() }; }
 
   heard(m) {
     if (m.n !== this.waits?.n) return;

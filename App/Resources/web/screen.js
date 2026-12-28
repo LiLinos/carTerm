@@ -19,10 +19,13 @@ import { fold } from './fold.js';
 import { isPlace, place, note, shrink, narrow, files, isFile } from './pictures.js';
 
 export class Screen {
-  constructor(scroll, sheet) {
-    this.scroll = scroll; this.sheet = sheet; sheet.screen = this;
+  // host: what of the page has this terminal's colours.
+  constructor(scroll, sheet, host = document.documentElement) {
+    this.scroll = scroll; this.sheet = sheet; this.host = host; sheet.screen = this;
     this.rows = new Map();
-    this.term = null; this.version = 0; this.cut = 0;
+    this.term = null; this.version = 0;
+    // Free left of the text; on a computer the times and the numbers stand there (§22.10).
+    this.left = Screen.margin;
     this.columns = 80; this.lines = 24;
     // More than 0: lines longer than so many columns are folded here; the Mac's terminal keeps
     // its width (§21.4). groups: the terminal's lines as they are placed, each { at, rows, top,
@@ -103,9 +106,10 @@ export class Screen {
     this.probe.remove();
     return { w, h: Screen.row(size) };
   }
-  static row(size) { return Math.max(8, Math.floor(size * 1.3)); }
+  static high = 1.3;
+  static row(size) { return Math.max(8, Math.floor(size * Screen.high)); }
   // What fits beside each other at a font size.
-  columnsAt(size) { return Math.max(10, Math.floor((this.scroll.clientWidth - 2 * Screen.margin) / this.measure(size).w)); }
+  columnsAt(size) { return Math.max(10, Math.floor((this.scroll.clientWidth - this.left - Screen.margin) / this.measure(size).w)); }
   static margin = 5;
 
   setSize(size) {
@@ -119,23 +123,29 @@ export class Screen {
 
   // Another size: what was at one point of the sheet is then at another of the page.
   zoom(size, sheetX, sheetY, x, y) {
-    const column = (sheetX - Screen.margin) / this.cw, row = (sheetY - this.head - 2) / this.ch, box = this.scroll.getBoundingClientRect();
+    const column = (sheetX - this.left) / this.cw, row = (sheetY - this.head - 2) / this.ch, box = this.scroll.getBoundingClientRect();
     this.setSize(size);
     this.stick = false; this.seeks = 0;
     this.draw();
     this.scrollTo(this.sheet.offsetTop + this.head + 2 + row * this.ch - (y - box.top));
-    this.scroll.scrollLeft = Screen.margin + column * this.cw - (x - box.left);
+    this.scroll.scrollLeft = this.left + column * this.cw - (x - box.left);
     this.draw(); this.rests();
   }
 
   setColors(c) {
-    this.colors = c;
-    const s = document.documentElement.style;
+    // Said again with every change in the list of tabs.
+    const all = JSON.stringify(c);
+    if (all === this.said) return;
+    this.colors = c; this.said = all;
+    const s = this.host.style, light = [1, 3, 5].reduce((n, i, k) => n + parseInt(c.background.slice(i, i + 2), 16) * [.3, .59, .11][k], 0) > 128;
     s.setProperty('--bg', c.background);
     s.setProperty('--marked', c.selection);
     s.setProperty('--cursor', c.cursor);
     s.setProperty('--fore', c.text);
     s.setProperty('--code', c.ansi[12]);
+    s.setProperty('--cyan', c.ansi[6]);
+    // How strong the bands under the commands are (§4.9).
+    s.setProperty('--band', light ? '6.5%' : '11.5%'); s.setProperty('--fails', light ? '13%' : '22%'); s.setProperty('--now', light ? '9%' : '12%');
     this.sheet.style.color = c.text;
     this.version++;
     this.later();
@@ -145,8 +155,8 @@ export class Screen {
   // further up: it waits, and goes on being written to, until they are back at the end. Unless
   // it is for earlier lines: the view then stays as far from the end as it was. A full-screen
   // program has nothing further up.
-  // more: there is history before it, on the Mac.
-  show(data, columns, lines, more, history, done) {
+  // more: there is history before it, on the Mac. ready(term): it has been read.
+  show(data, columns, lines, more, history, done, ready) {
     const t = new Terminal({ cols: columns, rows: lines, scrollback: history + 3000, allowProposedApi: true });
     t.loadAddon(new Unicode11Addon());
     t.unicode.activeVersion = '11';
@@ -159,10 +169,14 @@ export class Screen {
       if (p) { t.pictures.delete(p.id); t.pictures.set(p.id, p); if (t.pictures.size > 500) t.pictures.delete(t.pictures.keys().next().value); }
       return true;
     });
+    // Lines that fall off the top move all others up.
+    t.cut = 0;
+    t._core._bufferService.buffers.normal.lines.onTrim(n => { t.cut += n; });
     this.coming = t;
     t.write(data, () => {
       if (this.coming !== t) { t.dispose(); return; }
       t.size = [columns, lines]; t.more = more; t.isRead = true;
+      ready?.(t);
       this.catchUp();
       done();
     });
@@ -176,10 +190,8 @@ export class Screen {
     const fromEnd = this.scroll.scrollHeight - this.scroll.scrollTop, over = this.scroll.scrollTop < this.above;
     this.asked = false;
     this.term?.dispose();
-    this.term = t; this.coming = null; this.cut = 0; this.live = null; this.columns = columns; this.lines = lines;
+    this.term = t; this.coming = null; this.live = null; this.columns = columns; this.lines = lines;
     this.groups = [];
-    // Lines that fall off the top move all others up.
-    t._core._bufferService.buffers.normal.lines.onTrim(n => { if (t === this.term) this.cut += n; });
     this.clearRows();
     this.version++;
     this.draw();
@@ -190,6 +202,7 @@ export class Screen {
     const t = this.coming ?? this.term;
     if (!t) return done();
     t.write(data, () => {
+      t.marks?.written();
       if (t === this.term) { this.version++; this.later(); }
       done();
     });
@@ -199,6 +212,7 @@ export class Screen {
     this.term?.dispose(); this.term = null; this.coming = null; this.stick = true; this.asked = false; this.groups = [];
     this.clearRows();
     this.sheet.style.height = '0';
+    this.onPaint?.(0, 0);
   }
   clearRows() { for (const r of this.rows.values()) r.remove(); this.rows.clear(); }
 
@@ -224,7 +238,7 @@ export class Screen {
   // MARK: Where each line goes
 
   // How many rows there were before the first of buffer().
-  get trimmed() { return this.live ? this.live.from : this.cut; }
+  get trimmed() { return this.live ? this.live.from : this.term.cut; }
   // The terminal's lines; a full-screen program's with those before them that it has scrolled away.
   buffer() {
     const b = this.term.buffer.active, l = this.live;
@@ -259,14 +273,14 @@ export class Screen {
     if (!b || !this.groups.length) return null;
     const row = this.trimmed + b.baseY + b.cursorY, x = Math.min(b.cursorX, this.columns - 1), d = this.placeOf(row, x), g = this.groups[this.groupAt(d)], p = g.pieces?.[d - g.top];
     const o = (row - g.at) * this.columns + x, cells = p ? p.spans.reduce((n, [from, to]) => n + Math.max(0, Math.min(o, to) - from), p.indent) : x;
-    return { x: Screen.margin + cells * this.cw, y: this.above + this.head + (d - this.base) * this.ch + 2 };
+    return { x: this.left + cells * this.cw, y: this.above + this.head + (d - this.base) * this.ch + 2 };
   }
   // The terminal's cell at a point of the page; null: beside its text.
   cellAt(x, y) {
     if (!this.groups.length) return null;
     const r = this.sheet.getBoundingClientRect(), d = Math.floor((y - r.top - this.head - 2) / this.ch) + this.base, g = this.groups[this.groupAt(d)], spans = g.pieces?.[d - g.top]?.spans;
     if (d < g.top || d >= g.top + g.size) return null;
-    let c = Math.floor((x - r.left - Screen.margin) / this.cw) - (g.pieces?.[d - g.top]?.indent ?? 0), o = c;
+    let c = Math.floor((x - r.left - this.left) / this.cw) - (g.pieces?.[d - g.top]?.indent ?? 0), o = c;
     if (spans) { o = -1; for (const [from, to] of spans) { if (c >= 0 && c < to - from) { o = from + c; break; } c -= to - from; } }
     if (o < 0 || o >= g.rows * this.columns) return null;
     const row = g.at - this.trimmed + Math.floor(o / this.columns) - this.buffer().baseY;
@@ -353,7 +367,7 @@ export class Screen {
     const base = this.base, count = this.count;
     this.sheet.style.height = this.head + count * this.ch + 4 + 'px';
     this.scroll.style.overflowX = this.wide ? 'hidden' : '';
-    this.sheet.style.width = this.wide ? '100%' : this.columns * this.cw + 2 * Screen.margin + 'px';
+    this.sheet.style.width = this.wide ? '100%' : this.columns * this.cw + this.left + Screen.margin + 'px';
     this.tall = this.scroll.clientHeight;
     // To the end; with a keyboard over a full-screen program, to where its cursor is. A program
     // that hides it is looked at from its top, unless there is something to read above that.
@@ -369,7 +383,7 @@ export class Screen {
       if (Math.abs(y - this.scroll.scrollTop) >= 1) this.scrollTo(Math.max(0, y));
     }
     if (!this.wide && !t.hidden && this.seeks > performance.now()) {
-      const x = Screen.margin + b.cursorX * this.cw, left = this.scroll.scrollLeft, room = this.scroll.clientWidth;
+      const x = this.left + b.cursorX * this.cw, left = this.scroll.scrollLeft, room = this.scroll.clientWidth;
       if (x < left + 2 * this.cw || x > left + room - 4 * this.cw) this.scroll.scrollLeft = x - room / 2;
     }
     const top = this.scroll.scrollTop - above - this.head;
@@ -378,7 +392,7 @@ export class Screen {
     // Lines under one another as in any text: iOS finds no way from one to the next in a selection
     // when each has a place of its own.
     this.sheet.style.paddingTop = this.head + first * this.ch + 2 + 'px';
-    if (first >= last) return;
+    if (first >= last) return this.onPaint?.(0, 0);
     let k = this.groupAt(first + base);
     const cursor = t.hidden ? -1 : b.baseY + b.cursorY, z = this.groups[this.groupAt(last - 1 + base)];
     // Looked for a little beyond the rows drawn: a long address may begin above them.
@@ -405,6 +419,8 @@ export class Screen {
       r.classList.toggle('choice', !!a); r.classList.toggle('begins', !!a && d === g.top && this.answers.get(y - 1) !== a);
       this.paint(r, b, g, d - g.top, cursor, linksOf);
     }
+    // Those rows are there now.
+    this.onPaint?.(first, last);
   }
 
   // A line that was folded or wrapped is copied as one line, without the indent it has here.
@@ -496,6 +512,7 @@ export class Screen {
   // g, p: the line and which of its rows.
   paint(row, b, g, p, cursorRow, linksOf) {
     const start = g.at - this.trimmed, columns = this.columns, piece = g.pieces?.[p], end = !g.pieces || p === g.size - 1;
+    row.at = g.at; row.spans = piece?.spans ?? [[0, columns]];
     const cursor = cursorRow >= start && cursorRow < start + g.rows ? (cursorRow - start) * columns + Math.min(b.cursorX, columns - 1) : -1;
     let spans = piece?.spans ?? [[0, this.wide ? Math.min(this.wide, columns) : columns]];
     if (piece && end && spans.length) {

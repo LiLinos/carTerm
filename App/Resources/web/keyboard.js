@@ -25,6 +25,9 @@ export function named(e, apple, selected) {
   return alt && !graph && !apple && /^[!-~]$/.test(key) ? 'alt+' + key : '';
 }
 
+// It has a mouse, and is no iPad: that says so too once it has a trackpad.
+export const computer = matchMedia('(hover: hover) and (pointer: fine)').matches && !(navigator.maxTouchPoints > 1 && /Mac|iPad/.test(navigator.platform));
+
 export class Keyboard {
   // may(): there is a terminal to type in. key, text: to it. kept: what this browser remembers.
   constructor({ screen, may, key, text, kept }) {
@@ -33,7 +36,7 @@ export class Keyboard {
     this.app = document.getElementById('app');
     this.apple = /Mac|iPhone|iPad/.test(navigator.platform);
     // A computer has one; on a tablet it shows with the first key, and is expected from then on.
-    this.computer = matchMedia('(hover: hover) and (pointer: fine)').matches;
+    this.computer = computer;
     this.found(this.computer || kept.get('hard', false));
     document.addEventListener('keydown', e => this.down(e));
     document.addEventListener('keyup', e => { this.held = e.ctrlKey; });
@@ -51,6 +54,14 @@ export class Keyboard {
     addEventListener('beforeunload', e => { if (this.held && !this.apple && this.app.classList.contains('direct')) e.preventDefault(); });
   }
 
+  // Another terminal of the page is typed in.
+  to(screen) {
+    if (screen === this.screen) return;
+    const here = document.activeElement === this.field;
+    this.screen = screen;
+    screen.scroll.append(this.field);
+    if (here) this.field.focus({ preventScroll: true });
+  }
   found(is) { this.is = is; this.app.classList.toggle('hard', is); this.kept.set('hard', is); }
   // A keyboard came up on the screen: the real one, if there was any, has been taken away.
   gone() {

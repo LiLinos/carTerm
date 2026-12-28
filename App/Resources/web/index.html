@@ -22,6 +22,10 @@
 <link rel="modulepreload" href="/keyboard.js">
 <link rel="modulepreload" href="/talk.js">
 <link rel="modulepreload" href="/hand.js">
+<link rel="modulepreload" href="/pane.js">
+<link rel="modulepreload" href="/lines.js">
+<link rel="modulepreload" href="/desk.js">
+<link rel="modulepreload" href="/find.js">
 <link rel="modulepreload" href="/lib/xterm-headless.js">
 <link rel="modulepreload" href="/lib/addon-unicode11.js">
 <script type="module" src="/app.js"></script>
@@ -34,13 +38,14 @@
   </nav>
   <div id="shade"></div>
   <main id="view">
+    <div id="desk"></div>
     <header id="bar">
       <button id="side"><svg viewBox="0 0 22 18"><rect x="1" y="1" width="20" height="16" rx="3.4"/><path d="M8 1v16"/></svg></button>
       <button id="back" aria-label="Back"><svg viewBox="0 0 12 20"><path d="M10 2 2 10l8 8"/></svg></button>
       <h2 id="title"></h2><p id="place"></p>
       <button id="more" aria-label="Menu"><svg viewBox="0 0 22 6" class="dots"><circle cx="3" cy="3" r="2"/><circle cx="11" cy="3" r="2"/><circle cx="19" cy="3" r="2"/></svg></button>
     </header>
-    <div id="stage"><div id="scroll"><div id="sheet"></div><textarea id="direct" rows="1" tabindex="-1" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea></div><p id="none"></p></div>
+    <div id="stage" class="stage"><div id="scroll" class="scroll"><div id="sheet" class="sheet"></div><textarea id="direct" rows="1" tabindex="-1" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea></div><p id="none" class="none"></p></div>
     <div id="under">
       <div id="strip" hidden></div>
       <div id="typing">
