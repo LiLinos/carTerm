@@ -288,7 +288,8 @@ export class Screen {
   // The line that begins in row i, with what the terminal wrapped of it.
   group(b, i, n) {
     const x = { at: i + this.trimmed, rows: 1, top: 0, size: 1, pieces: null }, wide = this.wide, columns = this.columns, flow = i => this.live?.flow(i);
-    if (!wide || this.live?.framed(i)) return x;
+    // As wide as here: the rows are the program's own.
+    if (!wide || wide === columns || wide > columns && b.type === 'alternate' || this.live?.framed(i)) return x;
     while (x.rows < 40 && i + x.rows < n && (b.getLine(i + x.rows)?.isWrapped || flow(i + x.rows) !== undefined)) x.rows++;
     const cr = b.baseY + b.cursorY - i, cursor = !this.term.hidden && cr >= 0 && cr < x.rows ? cr * columns + Math.min(b.cursorX, columns - 1) : -1;
     if (x.rows === 1 && cursor < wide) {
