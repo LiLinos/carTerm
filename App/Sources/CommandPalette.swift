@@ -122,6 +122,13 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 w.select(s)
             })
         }
+        // Opened on other devices (§22.5): into this window.
+        for s in DeviceTabs.shared.sessions {
+            out.append(Item(kind: .tab, title: s.tabTitle, label: s.programStatus?.words ?? L("设备上开的"), detail: s.tabTitle == s.displayName ? "" : s.displayName, id: nil,
+                            key: PaletteKey(s.tabTitle + " " + s.displayName), tint: s.waiting == nil ? nil : s.programStatus?.color ?? Palette.current.accent2) { [weak wc, weak s] in
+                if let wc, let s { DeviceTabs.shared.hand(s, to: wc) }
+            })
+        }
         // Menu commands that can run now in this window; the app menu (About, Hide, Quit) last.
         let menus = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu)
         for menu in menus.dropFirst() + menus.prefix(1) {

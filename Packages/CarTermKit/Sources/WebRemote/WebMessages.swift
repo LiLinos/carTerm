@@ -3,8 +3,10 @@ import Foundation
 /// What a phone asks for (technical-design.md §21.6). Whatever does not fit is dropped.
 public enum WebRequest: Equatable, Sendable {
     /// Look at a tab, with so many lines of history; `beside` those it looks at already, or in
-    /// their place.
-    case open(stream: UInt8, tab: UUID, lines: Int, beside: Bool = false)
+    /// their place. `grid`: what the device has room for, for tabs that go by it (§22.5).
+    case open(stream: UInt8, tab: UUID, lines: Int, beside: Bool = false, grid: Grid? = nil)
+    /// It has room for another number of cells now.
+    case size(stream: UInt8, grid: Grid)
     /// nil: at none of them any more.
     case close(stream: UInt8? = nil)
     /// So many bytes of the stream are on its screen.
@@ -13,8 +15,11 @@ public enum WebRequest: Equatable, Sendable {
     /// Typed in the tab being looked at (§21.9); `enter`: and Return after it. `n` is answered.
     case text(stream: UInt8, n: Int, text: String, enter: Bool)
     case key(stream: UInt8, name: String)
-    /// A new tab, on this Mac or on a host.
-    case new(host: String?)
+    /// The wheel over a cell, by so many lines, up when positive; a click on one.
+    case wheel(stream: UInt8, lines: Int, column: Int, row: Int)
+    case click(stream: UInt8, column: Int, row: Int)
+    /// A new tab, on this Mac or on a host; without a grid in a window of the Mac.
+    case new(host: String?, grid: Grid? = nil)
     case rename(tab: UUID, name: String)
     case shut(tab: UUID)
     case reconnect(tab: UUID)
@@ -25,6 +30,14 @@ public enum WebRequest: Equatable, Sendable {
     /// What was said in the tab's Claude Code (§21.13): the latest, or what comes before or after a
     /// place. `n` is answered.
     case past(n: Int, tab: UUID, before: Int?, after: Int?)
+
+    public struct Grid: Equatable, Sendable {
+        public var columns, rows: Int
+        public init?(_ columns: Int?, _ rows: Int?) {
+            guard let c = columns, let r = rows, 20...500 ~= c, 5...300 ~= r else { return nil }
+            (self.columns, self.rows) = (c, r)
+        }
+    }
 
     /// A cell of the terminal, and the text around it.
     public struct Place: Codable, Equatable, Sendable {
@@ -55,6 +68,7 @@ public enum WebRequest: Equatable, Sendable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
         var beside: Bool?, before: Int?, after: Int?
+        var cols: Int?, rows: Int?, col: Int?, row: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, name: String?, at: Place?
     }
 
@@ -64,7 +78,16 @@ public enum WebRequest: Equatable, Sendable {
         switch r.t {
         case "open":
             guard let s = r.stream, let id else { return nil }
-            self = .open(stream: s, tab: id, lines: min(max(r.lines ?? 2000, Self.lines.lowerBound), Self.lines.upperBound), beside: r.beside ?? false)
+            self = .open(stream: s, tab: id, lines: min(max(r.lines ?? 2000, Self.lines.lowerBound), Self.lines.upperBound), beside: r.beside ?? false, grid: .init(r.cols, r.rows))
+        case "size":
+            guard let s = r.stream, let g = Grid(r.cols, r.rows) else { return nil }
+            self = .size(stream: s, grid: g)
+        case "wheel":
+            guard let s = r.stream, let n = r.lines, n != 0, let c = r.col, let y = r.row else { return nil }
+            self = .wheel(stream: s, lines: min(max(n, -200), 200), column: c, row: y)
+        case "click":
+            guard let s = r.stream, let c = r.col, let y = r.row else { return nil }
+            self = .click(stream: s, column: c, row: y)
         case "close": self = .close(stream: r.stream)
         case "ack":
             guard let s = r.stream, let b = r.bytes, b >= 0 else { return nil }
@@ -76,7 +99,7 @@ public enum WebRequest: Equatable, Sendable {
         case "key":
             guard let s = r.stream, let k = r.key else { return nil }
             self = .key(stream: s, name: k)
-        case "new": self = .new(host: r.host)
+        case "new": self = .new(host: r.host, grid: .init(r.cols, r.rows))
         case "rename":
             guard let id else { return nil }
             self = .rename(tab: id, name: r.name ?? "")
@@ -127,6 +150,8 @@ public struct WebTab: Codable, Equatable, Sendable {
     public var secret: Bool?
     /// It shows a tmux session, which can be left. Told of the tab looked at only.
     public var tmux: Bool?
+    /// Opened on a device, and as large as the device has room for (§22.5).
+    public var loose: Bool?
 
     public init(id: UUID, title: String, place: String) { self.id = id.uuidString; self.title = title; self.place = place }
 }

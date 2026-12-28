@@ -184,7 +184,7 @@ final class AgentService {
     private func target(_ a: JSONValue) throws -> SSHTarget {
         let alias = try string(a, "host")
         guard let t = AppContext.shared.target(for: alias) else { throw ToolError("Not a valid host: \(alias)") }
-        let open = (NSApp.delegate as? AppDelegate)?.allSessions.contains { $0.target == t } ?? false
+        let open = (NSApp.delegate as? AppDelegate)?.everySession.contains { $0.target == t } ?? false
         guard open || AppContext.shared.hostAliases().contains(alias) else {
             throw ToolError("Unknown host \(alias); use list_hosts to see the hosts carTerm knows.")
         }
@@ -219,7 +219,7 @@ final class AgentService {
         moved = false
         defer { conn.removeObserver(watch) }
         let delegate = NSApp.delegate as? AppDelegate
-        let tabs = delegate?.allSessions.filter { $0.target == t } ?? []
+        let tabs = delegate?.everySession.filter { $0.target == t } ?? []
         // The tab the connection is made in stays in the background, so the user keeps what
         // they are looking at; it comes forward when it waits for them (§14).
         var tab = tabs.first { $0.ended == nil }
@@ -705,7 +705,8 @@ final class AgentService {
     private func listTabs(_ a: JSONValue) async -> String {
         let own = a[AgentWire.ownTabArgument]?.string, p = program(a)
         guard let d = NSApp.delegate as? AppDelegate else { return "" }
-        let rows = d.windowControllers.enumerated().flatMap { wi, w in w.sessionControllers.map { (wi, w, $0) } }
+        let rows = d.windowControllers.enumerated().flatMap { wi, w in w.sessionControllers.map { ("\(wi + 1)", w.activeSession === $0, $0) } }
+            + DeviceTabs.shared.sessions.map { ("-", false, $0) }
         guard !rows.isEmpty else { return "No tabs open." }
         // Side by side: each remote one asks its host.
         let asked = rows.map { r in
@@ -715,14 +716,15 @@ final class AgentService {
             }
         }
         var out = ["id\twindow\tname\trunning\tdirectory\tlast output\tnotes"]
-        for (i, (wi, w, s)) in rows.enumerated() {
+        for (i, (window, active, s)) in rows.enumerated() {
             let (running, directory, readOnly) = await asked[i].value
             var notes: [String] = []
-            if w.activeSession === s { notes.append("active") }
+            if active { notes.append("active") }
+            if s.isLoose { notes.append("opened on another device of the user's, in no window here") }
             if own?.lowercased() == s.id.uuidString.lowercased() { notes.append("the tab you run in") }
             if s.needsAttention { notes.append("has a notification the user has not seen") }
             if readOnly { notes.append("production: read-only for you") }
-            out.append([shortID(s), "\(wi + 1)", name(s, to: p), running, directory, lastOutput(s), notes.joined(separator: ", ")].joined(separator: "\t"))
+            out.append([shortID(s), window, name(s, to: p), running, directory, lastOutput(s), notes.joined(separator: ", ")].joined(separator: "\t"))
         }
         return out.joined(separator: "\n")
     }
@@ -740,7 +742,7 @@ final class AgentService {
     private func shortID(_ s: SessionViewController) -> String { String(s.id.uuidString.prefix(8)) }
 
     private var allTabs: [SessionViewController] {
-        ((NSApp.delegate as? AppDelegate)?.windowControllers ?? []).flatMap(\.sessionControllers)
+        (NSApp.delegate as? AppDelegate)?.everySession ?? []
     }
 
     /// What the tab is called to `p`, remembered as one of its names. Tabs that would share one
@@ -925,6 +927,9 @@ final class AgentService {
             let active = w.activeSession === s
             lines.append("You run in \(describe(s)), window \(wi + 1)\(active ? ", the window's active tab" : ", not the active tab").")
             if let p = s.currentDirectory { lines.append("That terminal's current directory: \(p)") }
+        } else if let tab, let s = DeviceTabs.shared.sessions.first(where: { $0.id.uuidString.lowercased() == tab.lowercased() }) {
+            lines.append("You run in \(describe(s)), which the user opened on another device (phone, tablet, a browser); it is in no window on this Mac.")
+            if let p = s.currentDirectory { lines.append("That terminal's current directory: \(p)") }
         } else if let tab {
             lines.append("You were started from a carTerm terminal (id \(tab.prefix(8))) that is no longer open; carTerm's tools still work.")
         } else {
@@ -940,6 +945,7 @@ final class AgentService {
 
     private func selectTab(_ a: JSONValue) throws -> AgentWire.Reply {
         let s = try tab(a)
+        guard !s.isLoose else { throw ToolError("The user opened that tab on another device; it is in no window on this Mac.") }
         (NSApp.delegate as? AppDelegate)?.windowControllers.first { $0.sessionControllers.contains { $0 === s } }?.select(s)
         return .init(ok: true, text: "Selected \(s.tabTitle).")
     }

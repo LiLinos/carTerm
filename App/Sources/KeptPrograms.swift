@@ -103,6 +103,7 @@ final class KeptPrograms {
     /// After the windows are there.
     func windowsRestored() {
         if let q = left?.quickTerminal, let h = take(q) { QuickTerminal.shared.adopt(q, h) }
+        left?.deviceTabs?.forEach(DeviceTabs.shared.adopt)
         let ctx = AppContext.shared
         for (host, list) in left?.forwards ?? [:] { if let t = ctx.target(for: host) { ctx.registry.forwards(for: t).running = list } }
         ctx.takeOver(containers: left?.containers ?? [])
@@ -147,7 +148,7 @@ final class KeptPrograms {
         // Not while windows are still being opened from it.
         guard left == nil, !isLeaving else { return }
         let s = state()
-        let shape = s.workspace.windows.flatMap { w in w.spaces.flatMap { [nil, nil] + $0.groups.flatMap { [nil] + $0.tabs.map { $0.program?.id } } } + [w.dock?.id] } + [s.quickTerminal?.id]
+        let shape = s.workspace.windows.flatMap { w in w.spaces.flatMap { [nil, nil] + $0.groups.flatMap { [nil] + $0.tabs.map { $0.program?.id } } } + [w.dock?.id] } + [s.quickTerminal?.id] + (s.deviceTabs ?? []).map { $0.tab.program?.id }
         if let w = written, w.shape == shape {
             let wait = 10 - Double((ContinuousClock.now - w.at) / .seconds(1))
             if wait > 0.5 { schedule(wait); return }
@@ -164,6 +165,7 @@ final class KeptPrograms {
         let ctx = AppContext.shared
         var s = RunState(workspace: SavedWorkspace(windows: ((NSApp.delegate as? AppDelegate)?.windowsInOrder ?? []).compactMap { $0.savedRun(times: times) }))
         s.quickTerminal = QuickTerminal.shared.savedProgram(times: times)
+        s.deviceTabs = DeviceTabs.shared.saved(times: times)
         s.agents = AgentService.shared.identities
         // A host edited while it is connected is there twice, with the old parameters and the
         // new: the next run knows it by the new ones.
@@ -215,7 +217,7 @@ final class KeptPrograms {
         WebAccess.shared.stop()
         TerminalEngine.shared.stopReading()
         let windows = (NSApp.delegate as? AppDelegate)?.windowControllers ?? []
-        let sessions = windows.flatMap(\.sessionControllers) + [QuickTerminal.shared.session].compactMap { $0 }
+        let sessions = windows.flatMap(\.sessionControllers) + DeviceTabs.shared.sessions + [QuickTerminal.shared.session].compactMap { $0 }
         let shells = windows.map(\.dockShell)
         await withTaskGroup(of: Void.self) { g in
             for s in sessions { g.addTask { await s.handOver() } }

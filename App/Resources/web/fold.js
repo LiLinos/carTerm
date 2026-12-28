@@ -13,7 +13,7 @@ const closing = /^[,.;:!?)\]}，。、；：？！）】》」』”’…]$/, o
 // no character at all, without the blanks at its end. Out: its rows, { indent, spans: [[from, to], …] }, in columns of the line.
 export function fold(cells, wide, cursor = -1) {
   const n = cells.length, gaps = [];
-  let over = n - wide;
+  let over = cells.reduce((s, c) => s + (c !== null), 0) - wide;
   if (over > 0) {
     const runs = [];
     for (let i = 0, j; i < n; i = j) {

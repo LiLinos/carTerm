@@ -487,6 +487,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// agent's connection, §14; asked for on a phone, §21.9). nil: this Mac.
     func connectInBackground(to target: SSHTarget?) -> SessionViewController { center.openTab(target, select: false) }
 
+    /// One that was opened on another device (§22.5).
+    func takeIn(_ s: SessionViewController, select: Bool) { center.takeIn(s, select: select) }
+
     /// As ⌘W on it: undone for a while with ⇧⌘T.
     func close(_ s: SessionViewController) { center.requestCloseTab(s.id) }
 

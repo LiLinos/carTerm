@@ -40,7 +40,7 @@ final class TriggerLog {
     #endif
 
     /// Lines the triggers did not see, over every terminal open now.
-    var dropped: Int { ((NSApp.delegate as? AppDelegate)?.allSessions ?? []).reduce(0) { $0 + $1.triggerDropped } }
+    var dropped: Int { ((NSApp.delegate as? AppDelegate)?.everySession ?? []).reduce(0) { $0 + $1.triggerDropped } }
 
     func text() -> String {
         let f = DateFormatter()

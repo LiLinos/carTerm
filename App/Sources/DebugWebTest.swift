@@ -73,24 +73,19 @@ extension DebugDesignTests {
                 let p = await surface?.picture(lines: Int(f[2]) ?? 0, id: -1) { _ in }
                 surface?.endMirror(-1)
                 answer = "\(p?.data.count ?? -1) bytes in \(t.duration(to: .now)), \(surface?.text(history: true)?.count ?? 0) characters in all"
-            // Experiment S7 (docs/spikes/S7-report.md). loose none|window: a tab in no window, or in
-            // one that is never shown; fit <tab> <columns>x<rows>; hand <tab>: into the Mac's
-            // window; free <tab>: out of it, its program going on.
-            case "loose": LooseTab.open(inWindow: f[1] == "window"); answer = "\(WebAccess.tabs.count - 1)"
-            case "fit":
-                let g = f[2].split(separator: "x").compactMap { Int($0) }, t = ContinuousClock.now
-                if let s, g.count == 2, LooseTab.fit(s, g[0], g[1]) {
-                    for _ in 0..<200 where surface?.gridForTests != f[2] { await pause(0.005) }
-                    answer = "\(surface?.gridForTests ?? "") after \(t.duration(to: .now))"
-                } else { answer = "?" }
-            case "hand": if let s { WebAccess.looseForTests.removeAll { $0 === s }; center.takeInForTests(s) }
-            case "free": if let s { center.letGoForTests(s); WebAccess.looseForTests.append(s) }
+            // Tabs of no window (§22.5): hand <tab>: into the window here; loose: the numbers of them.
+            case "loose": answer = DeviceTabs.shared.sessions.map { l in "\(WebAccess.tabs.firstIndex { $0 === l } ?? -1) \(l.surfaceForTests?.gridForTests ?? "?") \(l.view.isHidden ? "unseen" : "seen")" }.joined(separator: ", ")
+            case "hand": if let s, let w = (NSApp.delegate as? AppDelegate)?.windowControllers.first { DeviceTabs.shared.hand(s, to: w) }
+            case "menu":
+                let m = DeviceTabs.shared.menuItem.submenu!
+                DeviceTabs.shared.menuNeedsUpdate(m)
+                answer = m.items.map(\.title).joined(separator: " | ")
             case "shut": for x in (NSApp.delegate as? AppDelegate)?.windowControllers ?? [] { x.closeForTests() }
             case "windows": answer = "\(NSApp.windows.filter(\.isVisible).count) visible, \((NSApp.delegate as? AppDelegate)?.windowControllers.count ?? 0) of carTerm"
             case "draws": answer = "\(surface?.isRenderingForTests ?? false) in a window: \(surface?.view.window != nil), 1 pt = \(surface?.view.convertToBacking(NSSize(width: 1, height: 1)).width ?? 0) px, \(surface.map { "\($0.view.frame.size) cell \($0.cellWidth)" } ?? "")"
             // Whether terminals nobody sees are drawn, as in use and not as in other tests.
             case "covered": TerminalEngine.coveredWindowsDrawForTests = f[1] == "on"
-            case "stats": answer = LooseTab.stats
+            case "stats": answer = Usage.now
             case "quit": write("ans-\(n)", "ok"); log("done"); return
             default: answer = "?"
             }
@@ -99,38 +94,10 @@ extension DebugDesignTests {
         }
     }
 }
-/// A tab that belongs to no window of the Mac (experiment S7).
 @MainActor
-enum LooseTab {
-    private static var hidden: [NSWindow] = []
-
-    static func open(inWindow: Bool) {
-        let s = SessionViewController(target: nil), size = NSRect(x: 0, y: 0, width: 800, height: 500)
-        s.view.translatesAutoresizingMaskIntoConstraints = true
-        s.view.frame = size
-        if inWindow {
-            let w = NSWindow(contentRect: size, styleMask: .borderless, backing: .buffered, defer: true)
-            w.isReleasedWhenClosed = false
-            w.contentView?.addSubview(s.view)
-            hidden.append(w)
-        }
-        WebAccess.looseForTests.append(s)
-        s.start()
-    }
-
-    /// The tab's view as large as its terminal needs for so many cells.
-    static func fit(_ s: SessionViewController, _ columns: Int, _ rows: Int) -> Bool {
-        guard let t = s.surfaceForTests, let z = t.viewSize(cols: columns, rows: rows) else { return false }
-        s.view.layoutSubtreeIfNeeded()
-        let v = s.view.frame.size, now = t.view.frame.size
-        s.view.translatesAutoresizingMaskIntoConstraints = true
-        s.view.setFrameSize(NSSize(width: v.width - now.width + z.width, height: v.height - now.height + z.height))
-        s.view.layoutSubtreeIfNeeded()
-        return true
-    }
-
+private enum Usage {
     /// Seconds of CPU so far, the main thread's alone, and the memory it takes.
-    static var stats: String {
+    static var now: String {
         var r = rusage(), v = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
         getrusage(RUSAGE_SELF, &r)
         _ = withUnsafeMutablePointer(to: &v) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }

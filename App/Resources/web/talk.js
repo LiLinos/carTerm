@@ -1,8 +1,10 @@
-// What was said before what the screen shows (technical-design.md §21.13): Claude Code's
-// full-screen display leaves no history in the terminal, but the Mac has a record of it.
+// A conversation with Claude Code, set for this screen's width (technical-design.md §21.13): the
+// Mac has a record of it. The terminal shows only what is not in there yet, right below.
 import { open as openable, disguise } from './links.js';
 
-const EVERY = 2500, AHEAD = 4;
+const EVERY = 1000, AHEAD = 4;
+// A line across Claude Code's screen: above and under what is typed, or over a question.
+const line = /[─━]{8,}/;
 const el = (tag, name, ...inside) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...inside); return e; };
 
 export class Talk {
@@ -10,15 +12,17 @@ export class Talk {
   constructor(screen, ask, words) {
     Object.assign(this, { screen, ask, words });
     this.first = el('p', 'first'); this.list = el('div', ''); this.said = el('div', 'said', this.first, this.list);
-    this.now = el('p', 'now'); this.box = el('div', '', this.said, this.now);
+    this.box = el('div', '', this.said);
     this.box.id = 'past'; this.box.hidden = true;
     screen.sheet.before(this.box);
+    screen.tell = b => this.tell(b);
     this.number = 0;
     this.clear();
   }
 
   clear() {
     this.id = null; this.from = this.to = 0; this.waits = null; this.come = []; this.seen = -1; this.at = -EVERY;
+    this.where = null; this.known = new Map(); this.gone = []; this.live = null;
     this.list.replaceChildren(); this.index = null; this.box.hidden = true;
   }
 
@@ -48,8 +52,7 @@ export class Talk {
   settle() {
     const s = this.screen;
     if (!s.still) return;
-    if (this.come.length) this.change(() => { for (const [way, m] of this.come.splice(0)) this.take(way, m); this.cut(); });
-    else if (this.list.firstChild && !this.box.hidden && this.cutAt !== s.version) this.change(() => this.cut());
+    if (this.come.length) this.change(() => { for (const [way, m] of this.come.splice(0)) this.take(way, m); });
   }
   take(way, m) {
     if (!m.id) { this.id = null; this.list.replaceChildren(); this.box.hidden = true; this.index = null; return; }
@@ -58,12 +61,18 @@ export class Talk {
     else if (m.id === this.id && m.from === this.to) { this.list.append(...parts); this.to = m.to; if (parts.length) this.index = null; }
     else { this.list.replaceChildren(...parts); this.id = m.id; this.from = m.from; this.to = m.to; this.index = null; }
     this.first.textContent = this.from > 0 ? W.fetching : W.begins;
-    this.now.textContent = W.screen;
     this.box.hidden = !this.list.firstChild;
   }
 
+  set index(i) { this.index_ = i; this.again(); this.known?.clear(); }
+  get index() { return this.index_; }
+
+  // The same screen is to be looked at again.
+  again() { if (this.where) this.where.version = -1; }
+
   // What is being read stays where it is.
   change(act) {
+    this.again();
     const s = this.screen, top = s.scroll.getBoundingClientRect().top, y = e => e.getBoundingClientRect();
     let held = s.sheet;
     if (!this.box.hidden && y(held).top > top) {
@@ -79,67 +88,132 @@ export class Talk {
     s.draw();
   }
 
-  size(points) { const row = this.screen.constructor.row(points); this.box.style.fontSize = points + 'px'; this.box.style.lineHeight = row + 'px'; this.box.style.setProperty('--row', row + 'px'); this.cutAt = -1; }
+  size(points) { const row = this.screen.constructor.row(points); this.box.style.fontSize = points + 'px'; this.box.style.lineHeight = row + 'px'; this.box.style.setProperty('--row', row + 'px'); }
 
-  // MARK: Where the screen goes on from it
+  // MARK: What of the screen is told already
 
   // Only letters and digits: on the screen it is set, with other marks around it.
   static bare(s) { return s.replace(/[^\p{L}\p{N}]/gu, ''); }
-  // The end of what was said, and where each letter of it is.
+  // The end of what was said, and where the things said begin in it.
   words_() {
     if (this.index) return this.index;
-    const texts = [];
+    const items = [];
     let n = 0;
     for (let e = this.list.lastElementChild; e && n < 40000; e = e.previousElementSibling) {
       // Told in other words on the screen.
       if (e.matches('.tool, .cut')) continue;
-      const own = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
-      while (walk.nextNode()) { own.push([walk.currentNode, e]); n += walk.currentNode.length; }
-      texts.unshift(...own);
+      const s = Talk.bare(e.textContent);
+      n += s.length;
+      items.unshift([e, s]);
     }
     const starts = [];
     let all = '';
-    for (const [node, item] of texts) { starts.push({ at: all.length, node, item }); all += Talk.bare(node.data); }
+    for (const [item, s] of items) { starts.push({ at: all.length, item }); all += s; }
     return this.index = { all, starts };
   }
-  letter(p) {
-    const { starts } = this.words_();
-    let a = 0, z = starts.length - 1;
-    while (a < z) { const m = (a + z + 1) >> 1; if (starts[m].at <= p) a = m; else z = m - 1; }
-    const { at, node, item } = starts[a];
-    let left = p - at, i = 0;
-    for (const c of node.data) { if (Talk.bare(c) && (left -= c.length) < 0) break; i += c.length; }
-    return { node, i, item, isFirst: starts.find(s => s.item === item).at === p };
+
+  // What of the program's screen is not told yet, and what of that has gone off its top: a long
+  // answer is in the record once it is complete.
+  tell(b) {
+    const s = this.screen;
+    if (this.where?.version === s.version && this.where.term === s.term) return this.live;
+    const texts = [], was = this.where?.term === s.term ? this.live : null, on = !this.box.hidden && !!this.list.firstChild;
+    for (let y = 0; y < s.lines; y++) texts.push((b.getLine(y)?.translateToString(true) ?? '').trimEnd().replace(/\s+Jump to bottom .*/, ''));
+    s.answers = answers(texts);
+    if (!on) this.hide(null);
+    this.live = on ? this.next(b, texts, was) : null;
+    this.where = { version: s.version, term: s.term };
+    return this.live;
   }
-  // The screen's first lines, looked for in what was said: from there on it is the screen's.
-  cut() {
-    const s = this.screen, b = s.term.buffer.active, { all } = this.words_(), found = [];
+
+  next(b, texts, was) {
+    const s = this.screen, last = box(texts), old = was ? [...was.past, ...was.rows] : [];
+    // The question is held at the top while its answer goes by.
+    const head = /^\s*❯/.test(texts[0]) && last > 1 ? 1 : 0, now = texts.slice(head, last);
+    const by = was ? follows(old, now, was.past.length) : null, shown = by === null ? null : old.slice(by);
+    let from = (was?.from ?? 0) + (by === null ? was?.past.length ?? 0 : Math.min(0, by));
+    const past = by > 0 ? old.slice(0, by) : [];
+    // A line is copied when it is new: the terminal writes others in its place.
+    const rows = now.map((text, i) => {
+      const r = by >= 0 ? shown?.[i] : null, line = b.getLine(i + head);
+      return r?.text === text ? r : { text, bare: Talk.bare(text), line: line && new line.constructor(line._line.clone()) };
+    });
+    const before = past.at(-1), goes = flows([before?.text ?? '', ...now], s.columns, r => s.term._core.unicodeService.getStringCellWidth(r));
+    rows.forEach((r, i) => { r.flow = goes.get(i + 1); });
+    const n = this.join([...past, ...rows]), drop = Math.min(past.length, Math.max(n.rows, past.length - 3000));
+    this.hide(n.after);
+    past.splice(0, drop);
+    from += drop;
+    const told = row => this.placeOf(old, row - (was?.from ?? 0));
+    const at = i => i < past.length ? past[i] : rows[i - past.length];
+    return { from, past, rows, head, skipped: Math.max(0, n.rows - drop), flow: i => at(i)?.flow, framed: i => framed.test(at(i)?.text ?? ''), told };
+  }
+
+  // Where one of these rows is told now, in the page; null: nowhere.
+  placeOf(rows, i) {
+    const { all, starts } = this.words_();
+    for (let k = Math.max(0, i); k < Math.min(rows.length, i + 12); k++) {
+      const p = this.find(rows[k].bare, all), s = p < 0 ? null : starts.findLast(s => s.at <= p);
+      if (!s || s.item.hidden) continue;
+      const w = document.createTreeWalker(s.item, NodeFilter.SHOW_TEXT), r = document.createRange();
+      for (let left = p - s.at; w.nextNode();) {
+        const t = w.currentNode.data, n = Talk.bare(t).length;
+        if (n <= left) { left -= n; continue; }
+        let c = 0;
+        for (; c < t.length; c++) if (Talk.bare(t[c]) && !left--) break;
+        r.setStart(w.currentNode, c); r.setEnd(w.currentNode, c + 1);
+        const v = this.screen.scroll;
+        return v.scrollTop + r.getBoundingClientRect().top - v.getBoundingClientRect().top - (k - i) * this.screen.ch;
+      }
+    }
+    return null;
+  }
+
+  // How many of the rows, from the first, are in what was said.
+  join(rows) {
+    const { all, starts } = this.words_(), bare = rows.map(r => r.bare), last = rows.length, found = [];
     let letters = 0;
-    this.cutAt = s.version;
-    this.said.style.height = '';
-    if (b.type !== 'alternate') return;
-    for (let y = 0; y < s.lines; y++) {
-      const k = Talk.bare(b.getLine(b.baseY + y)?.translateToString(true) ?? '');
+    for (let y = 0; y < last; y++) {
+      const k = bare[y], o = found.at(-1), near = o && k.length > 5 ? all.slice(o.end - 2, o.end + 10 + Math.ceil(1.5 * letters) + k.length).indexOf(k) : -1, p = near < 0 ? this.find(k, all) : o.end - 2 + near;
+      if (p >= 0) { found.push({ y, p, end: p + k.length, over: letters }); letters = 0; } else letters += k.length;
+    }
+    // The one furthest on in what was said. It is at the end of that, or goes on from the one
+    // above it, but for the lines between them that are set otherwise: a line of something new
+    // may have been said once before.
+    let best = null;
+    found.forEach((f, i) => {
+      const o = found[i - 1], joined = !!o && f.p >= o.end - 2 && f.p - o.end <= 10 + 1.5 * f.over;
+      if ((joined || all.length - f.end <= 40) && (!best || f.end >= best.end)) best = f;
+    });
+    if (!best) return { rows: 0, after: null };
+    // Short lines that follow are not looked for by themselves.
+    let { y, end } = best;
+    for (let k = y + 1; k < last; k++) if (bare[k] && all.startsWith(bare[k], end) && (bare[k].length > 1 || !bare.slice(y + 1, k).some(Boolean))) { y = k; end += bare[k].length; }
+    // Up to one blank row between them.
+    let from = y + 1;
+    while (from + 1 < last && !rows[from].text.trim() && !rows[from + 1].text.trim()) from++;
+    // Whatever comes after it is on the screen, unless that was scrolled up.
+    const item = starts.findLast(s => s.at < end)?.item ?? null;
+    return { rows: from, after: all.length - end <= 40 ? item : null };
+  }
+  // -1: nowhere, or too short to say.
+  find(k, all) {
+    let p = this.known.get(k);
+    if (p === undefined) {
       let weight = 0;
       for (const c of k) weight += c > '\u2E80' ? 2 : 1;
-      const p = weight < 12 ? -1 : all.lastIndexOf(k);
-      if (p >= 0) { found.push({ p, end: p + k.length, over: letters }); letters = 0; } else letters += k.length;
+      if (this.known.size > 2000) this.known.clear();
+      this.known.set(k, p = weight < 12 ? -1 : all.lastIndexOf(k));
     }
-    // One that the next goes on from, but for the lines between them that are set otherwise: the
-    // question Claude Code pins to the top was asked further up.
-    const f = found.length === 1 ? found[0] : found.find((l, i) => { const n = found[i + 1]; return n && n.p >= l.end - 2 && n.p - l.end <= 10 + 1.5 * n.over; });
-    if (!f) return;
-    const top = this.said.getBoundingClientRect().top, l = this.letter(f.p), r = document.createRange();
-    let y;
-    if (l.isFirst) y = l.item.getBoundingClientRect().top;
-    else {
-      r.setStart(l.node, l.i); r.setEnd(l.node, l.i + 1);
-      const here = r.getBoundingClientRect(), last = this.letter(f.p - 1);
-      r.setStart(last.node, last.i); r.setEnd(last.node, last.i + 1);
-      const before = r.getBoundingClientRect();
-      y = Math.abs(before.top - here.top) < 3 ? here.bottom : here.top;
-    }
-    this.said.style.height = Math.max(0, y - top) + 'px';
+    return p;
+  }
+  // What was said and done after `item` is left to the screen.
+  hide(item) {
+    const gone = [];
+    if (item) for (let e = item.nextElementSibling; e; e = e.nextElementSibling) gone.push(e);
+    for (const e of this.gone) if (!gone.includes(e)) e.hidden = false;
+    for (const e of gone) if (!e.hidden) e.hidden = true;
+    this.gone = gone;
   }
 
   // MARK: How it looks
@@ -152,6 +226,52 @@ export class Talk {
       default: return el('div', i.k === 'you' ? 'you' : 'note', i.s);
     }
   }
+}
+
+// How many of the rows `a` come before the first of `c`, which are the next look at the same
+// text, `stay` of them if nothing moved: less than none if it begins further up. null: another text.
+function follows(a, c, stay) {
+  let best = null, most = 11;
+  for (let i = Math.max(1 - c.length, stay - 200); i < a.length; i++) {
+    let sum = 0;
+    for (let j = Math.max(0, -i); j < c.length && i + j < a.length; j++) if (c[j] && a[i + j].text === c[j]) sum += Math.min(40, c[j].length);
+    if (sum > most || sum === most && best !== null && Math.abs(i - stay) < Math.abs(best - stay)) { most = sum; best = i; }
+  }
+  return best;
+}
+
+// Rows that go on with what the row above them says: Claude Code breaks its lines itself, for the
+// Mac's width; on this screen they are whole again. By row: whether a blank belongs between.
+const lead = /^\s*(?:(?:[\p{S}\p{Pd}\p{Po}*]|\d+[.)])\s+)?/u, begins = /^\s*(?:[\p{S}\p{Pd}*]|\d+[.)])\s/u, drawn = /[\u2500-\u257F]/;
+// A row of a table or a figure.
+const framed = /[\u2502-\u254B].*[\u2502-\u254B]/;
+export function flows(rows, columns, width) {
+  const of = new Map(), last = box(rows);
+  for (let y = 1; y < last; y++) {
+    const a = rows[y - 1].trimEnd(), b = rows[y].trimEnd();
+    if (!a || !b.trim() || drawn.test(a + b) || begins.test(b) || width(lead.exec(a)[0]) !== width(/^\s*/.exec(b)[0])) continue;
+    const next = b.trimStart().split(' ', 1)[0], w = width(a);
+    if (w + 1 + width(next) > columns - 2) of.set(y, w < columns && !(a.at(-1) > '\u2E80' && next[0] > '\u2E80'));
+  }
+  return of;
+}
+// The row at which the box begins that one types in; without one, the end.
+function box(rows) {
+  for (let y = rows.length - 1; y > 0; y--) if (/^\s*[❯>!#]/.test(rows[y]) && line.test(rows[y - 1])) return y - 1;
+  return rows.length;
+}
+
+// Where Claude Code asks: for each row of one of the answers its digit, which chooses it.
+const answer = /^\s*([❯›]\s*)?(\d)\.\s+\S/;
+export function answers(rows) {
+  const of = new Map();
+  let next = 1, now = '', pointed = false;
+  for (let y = rows.findLastIndex(r => line.test(r)) + 1 || rows.length; y < rows.length; y++) {
+    const m = answer.exec(rows[y]);
+    if (m && +m[2] === next) { now = m[2]; next++; pointed ||= !!m[1]; } else if (!rows[y].trim()) now = '';
+    if (now) of.set(y, now);
+  }
+  return pointed && next > 2 ? of : null;
 }
 
 // MARK: Markdown, as much of it as Claude Code shows

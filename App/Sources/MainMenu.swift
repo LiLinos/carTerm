@@ -161,6 +161,8 @@ enum MainMenu {
         window.addItem(withTitle: L("关闭工作区"), action: #selector(MainWindowController.closeWorkspace(_:)), keyEquivalent: "")
         window.addItem(.separator())
         window.addItem(withTitle: L("快速终端"), action: #selector(AppDelegate.toggleQuickTerminal(_:)), keyEquivalent: "")
+        window.addItem(DeviceTabs.shared.menuItem)
+        window.delegate = DeviceTabs.shared
         window.addItem(.separator())
         window.addItem(withTitle: L("前置全部窗口"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window

@@ -644,7 +644,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return .terminateCancel
         }
-        let running = windows.reduce(0) { $0 + $1.runningCount }
+        let running = windows.reduce(0) { $0 + $1.runningCount } + DeviceTabs.shared.runningCount
         var confirm = AppContext.shared.settings.preferences.confirmCloseRunning
         #if DEBUG
         // Self-tests end with tabs open and nobody to answer (a window never activated).
@@ -653,13 +653,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if running > 0 && confirm {
             // No window: the alert runs modally and answers synchronously.
             var ok = false
-            CloseConfirmation.ask(L("退出 carTerm？"), L("退出"), detail: CloseConfirmation.detail(L("有 \(running) 个会话仍在运行，退出后都会断开。"), of: allSessions), in: nil) { ok = $0 }
+            CloseConfirmation.ask(L("退出 carTerm？"), L("退出"), detail: CloseConfirmation.detail(L("有 \(running) 个会话仍在运行，退出后都会断开。"), of: everySession), in: nil) { ok = $0 }
             if !ok { return .terminateCancel }
         }
         isTerminating = true
         saveWorkspace()
         let quitStart = ContinuousClock.now
         for w in windows { w.closeAllSessions() }
+        DeviceTabs.shared.closeAll()
         appLog.info("quit: sessions closed after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
         AgentService.shared.stop()
         WebAccess.shared.stop()
@@ -805,6 +806,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if activate { NSApp.activate() }
             return
         }
+        if let s = DeviceTabs.shared.sessions.first(where: { $0.id == id }) {
+            let w = windowToOpenIn()
+            DeviceTabs.shared.hand(s, to: w)
+            w.window?.makeKeyAndOrderFront(nil)
+            if activate { NSApp.activate() }
+            return
+        }
         guard let w = windows.first(where: { $0.tab(showing: id) != nil }) else { return }
         w.reveal(id, bringForward: activate)
         if activate { NSApp.activate() }
@@ -836,7 +844,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [self] in
             MainActor.assumeIsolated {
                 waitingPending = false
-                let s = allSessions.filter { $0.programStatus?.state == .blocked && !$0.isOnScreen }.sorted { $0.waiting!.since < $1.waiting!.since }
+                let s = everySession.filter { $0.programStatus?.state == .blocked && !$0.isOnScreen }.sorted { $0.waiting!.since < $1.waiting!.since }
                 for w in windows { w.showWaiting(s) }
             }
         }
@@ -849,6 +857,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var tabInFront: SessionViewController? { windowsInOrder.first?.activeSession }
 
     func show(_ s: SessionViewController) {
+        if s.isLoose, let w = frontWindowController { DeviceTabs.shared.hand(s, to: w); return }
         windows.first { $0.sessionControllers.contains { $0 === s } }?.select(s)
         // In a tmux window, the pane it is about.
         if let p = s.tmuxPanes.values.filter({ $0.waiting != nil }).min(by: { $0.waiting! < $1.waiting! }) { s.tmuxFocusPane(withID: p.id) }
@@ -857,8 +866,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// ⌘U: the tab that most needs the user; again, the next.
     @objc func showWaitingTab(_ sender: Any?) {
         let front = tabInFront
-        let waiting = allSessions.filter { $0 !== front }.compactMap { s in s.waiting.map { WaitingRound.Tab(id: s.id, rank: $0.rank, since: $0.since) } }
-        guard let id = waitingRound.next(waiting), let s = allSessions.first(where: { $0.id == id }) else {
+        let waiting = everySession.filter { $0 !== front }.compactMap { s in s.waiting.map { WaitingRound.Tab(id: s.id, rank: $0.rank, since: $0.since) } }
+        guard let id = waitingRound.next(waiting), let s = everySession.first(where: { $0.id == id }) else {
             frontWindowController?.say(front?.waiting == nil ? L("没有标签在等你") : L("没有别的标签在等你"), for: 2)
             return
         }
@@ -874,6 +883,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every tab in every window (sender "所有窗口").
     var allSessions: [SessionViewController] { windows.flatMap(\.sessionControllers) }
+    /// Those opened on other devices as well (§22.5).
+    var everySession: [SessionViewController] { allSessions + DeviceTabs.shared.sessions }
 
     var keyWindowController: MainWindowController? {
         NSApp.keyWindow?.windowController as? MainWindowController

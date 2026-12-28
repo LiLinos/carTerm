@@ -4,13 +4,14 @@ import { Typing } from './typing.js';
 import { Viewer } from './pictures.js';
 import { Keyboard } from './keyboard.js';
 import { Talk } from './talk.js';
+import { Hand } from './hand.js';
 
 const words = {
   zh: {
     colon: '：',
-    tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', readOnly: '只读', ms: n => `${n} ms`,
+    tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', here: '设备上开的', macs: 'Mac 上的', readOnly: '只读', ms: n => `${n} ms`,
     reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
-    pick: '从左边选一个标签页', gone: '这个标签页在 Mac 上关闭了', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过', screen: 'Mac 上的当前画面',
+    pick: '从左边选一个标签页', gone: '这个标签页已经关闭', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过',
     loadingPicture: '正在取图片…', noPicture: '取不到这张图片',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号',
     hosts: '主机', list: '标签页列表', terminal: '终端', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', close: '关闭标签页',
@@ -23,9 +24,9 @@ const words = {
   },
   en: {
     colon: ': ',
-    tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', readOnly: 'view only', ms: n => `${n} ms`,
+    tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', here: 'Opened on a device', macs: 'On the Mac', readOnly: 'view only', ms: n => `${n} ms`,
     reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
-    pick: 'Choose a tab on the left', gone: 'This tab was closed on the Mac', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here', screen: 'On the Mac’s screen now',
+    pick: 'Choose a tab on the left', gone: 'This tab has been closed', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size',
     hosts: 'Hosts', list: 'List of tabs', terminal: 'Terminal', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', close: 'Close tab',
@@ -78,11 +79,13 @@ const typing = new Typing({
 });
 const keyboard = new Keyboard({
   screen: screen_, kept: kept, key: k => typing.say({ t: 'key', key: k }), text: t => typing.direct(t),
-  may: () => { const t = state.tabs.find(t => t.id === state.tab); return !!t && !t.readOnly && !t.over && !$('app').hidden && !document.querySelector('dialog[open]'); },
+  may: () => { const t = tab(); return !!t && !t.readOnly && !t.over && !$('app').hidden && !document.querySelector('dialog[open]'); },
 });
 screen_.onDraw = () => keyboard.place();
 const talk = new Talk(screen_, m => !!state.tab && say({ tab: state.tab, ...m }), () => W);
 screen_.onRest = () => talk.look();
+const tab = () => state.tabs.find(t => t.id === state.tab);
+const hand = new Hand(screen_, { on: () => !!tab()?.loose && !tab().readOnly, turns: () => $('past').hidden, wheel: (n, c) => say({ t: 'wheel', stream, lines: n, col: c.column, row: c.row }) });
 setInterval(() => { if (state.tab && state.online && !document.hidden) talk.look(); }, 500);
 
 function connect() {
@@ -171,8 +174,31 @@ async function bytes(b, s) {
   screen_.show(data, p.cols, p.rows, p.more, lines, () => { $('none').textContent = ''; $('view').classList.remove('old'); done(); showMenu(false); });
 }
 
+// What this screen has room for, with the keyboard down and nothing written: a tab opened on a
+// device is as large as that (§22.5).
+const bare = {};
+let full = {};
+function room() {
+  const app = $('app'), was = app.className, width = innerWidth, up = app.classList.contains('up');
+  app.classList.add('showing'); app.classList.remove('only', 'over');
+  const under = $('under').offsetHeight;
+  if (!up) full = { width, height: app.clientHeight };
+  if (!up && $('strip').hidden && !$('text').value && ($('compose').hidden || wide.matches)) bare[width] = under;
+  const high = (up && full.width !== width ? document.documentElement.clientHeight : full.height) - $('bar').offsetHeight - (bare[width] ?? under);
+  const r = { cols: screen_.columnsAt(state.size), rows: Math.floor((high - 4) / Screen.row(state.size)) };
+  app.className = was;
+  screen_.measure(screen_.fontSize);
+  return { cols: Math.min(500, Math.max(20, r.cols)), rows: Math.min(300, Math.max(5, r.rows)) };
+}
+let told = '';
+function tell() {
+  if (!tab()?.loose) return;
+  const r = room(), s = JSON.stringify(r);
+  if (s !== told && say({ t: 'size', stream, ...r })) told = s;
+}
+
 function place() {
-  const folds = state.view === 'fold';
+  const folds = state.view === 'fold' || !!tab()?.loose;
   screen_.wide = folds ? screen_.columnsAt(state.size) : 0;
   screen_.setSize(folds ? state.size : fitting(grid.cols));
   talk.size(state.size);
@@ -190,7 +216,9 @@ function fitting(cols) {
 function open() {
   if (!state.tab) return;
   stream = (stream + 1) & 255; picture = null;
-  say({ t: 'open', stream, tab: state.tab, lines });
+  const r = room();
+  told = JSON.stringify(r);
+  say({ t: 'open', stream, tab: state.tab, lines, ...r });
 }
 
 function choose(id) {
@@ -250,7 +278,7 @@ let turning = 0;
 new ResizeObserver(() => {
   clearTimeout(turning);
   turning = setTimeout(() => {
-    if (state.tab && grid) place();
+    if (state.tab && grid) { place(); tell(); }
   }, 200);
 }).observe($('scroll'));
 
@@ -275,17 +303,18 @@ function paintPage(c) {
 }
 
 function show() {
-  const waiting = state.tabs.filter(t => t.state === 'blocked'), others = state.tabs.filter(t => t.state !== 'blocked');
+  const waiting = state.tabs.filter(t => t.state === 'blocked'), others = state.tabs.filter(t => t.state !== 'blocked'), here = others.filter(t => t.loose), macs = others.filter(t => !t.loose);
   $('mac').textContent = state.mac || 'carTerm';
   showLatency();
   const parts = [];
   if (waiting.length) parts.push(el('h3', '', W.waiting), ...waiting.map((t, i) => row(t, i === waiting.length - 1)));
-  if (others.length) parts.push(el('h3', '', waiting.length ? W.others : W.all), ...others.map((t, i) => row(t, i === others.length - 1)));
+  if (here.length) parts.push(el('h3', '', W.here), ...here.map((t, i) => row(t, i === here.length - 1)));
+  if (macs.length) parts.push(el('h3', '', here.length ? W.macs : waiting.length ? W.others : W.all), ...macs.map((t, i) => row(t, i === macs.length - 1)));
   if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs));
   if (state.hosts.length) parts.push(el('h3', '', W.hosts), ...state.hosts.map((h, i) => host(h, i === state.hosts.length - 1)));
   const sign = JSON.stringify([state.tabs, state.hosts, state.tab, W === words.zh]);
   if (sign !== shown) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
-  const t = state.tabs.find(t => t.id === state.tab);
+  const t = tab();
   if (t) $('title').textContent = t.title;
   showList();
   typing.look(t, state.online);
@@ -297,7 +326,7 @@ let shown = '';
 function showLatency() {
   const now = state.latency != null ? ' · ' + W.ms(state.latency) : '';
   $('count').replaceChildren(state.online || !state.mac ? W.tabs(state.tabs.length) + now : warning(W.reconnecting));
-  const t = state.tabs.find(t => t.id === state.tab);
+  const t = tab();
   if (!t) return;
   $('place').replaceChildren(...(state.online ? [t.broken ? warning(t.broken) : t.place, (t.readOnly ? ' · ' + W.readOnly : '') + now] : [warning(W.reconnecting)]));
 }
@@ -331,17 +360,17 @@ function row(t, last) {
   b.onclick = () => choose(t.id);
   return b;
 }
-// A tap opens a tab there, on the Mac.
+// A tap opens a tab there.
 function host(h, last) {
   const b = el('button', 'tab host' + (last ? ' last' : '')), mark = el('span', 'sign'), inside = el('div', 'in');
   mark.append(sign(h));
   inside.append(el('div', 'name', h.name), el('div', 'side', h.readOnly ? W.readOnly : h.detail));
   b.append(mark, inside);
   b.disabled = !!h.readOnly;
-  b.onclick = () => say({ t: 'new', host: h.name });
+  b.onclick = () => say({ t: 'new', host: h.name, ...room() });
   return b;
 }
-$('add').onclick = () => say({ t: 'new' });
+$('add').onclick = () => say({ t: 'new', ...room() });
 $('again').onclick = () => say({ t: 'reconnect', tab: state.tab });
 function ring(n) {
   return svg('0 0 15 15', 'ring' + (n == null ? ' busy' : ''), ['circle', { cx: 7.5, cy: 7.5, r: 5.6, class: 'track' }],
@@ -355,16 +384,16 @@ function showMenu(on) {
   m.hidden = !on;
   if (!on) return;
   const item = (text, checked, act, off) => { const b = el('button', checked ? 'on' : '', text); b.disabled = !!off; b.onclick = act; return b; };
-  const t = state.tabs.find(t => t.id === state.tab);
+  const t = tab();
   if (!t) { m.hidden = true; return; }
   const first = [item(W.rename, false, () => { showMenu(false); rename(t); })];
   if (t.over && !t.readOnly) first.push(item(W.again, false, () => { showMenu(false); $('again').click(); }));
   if (t.tmux && !t.readOnly) first.push(item(W.keys.detach, false, () => { showMenu(false); typing.detach(); }));
   const folds = state.view === 'fold', set = v => { state.view = v; kept.set('view', v); if (grid) place(); showMenu(false); };
-  m.replaceChildren(...first, el('h3', '', W.width),
-    item(W.fold, folds, () => set('fold')), item(W.likeMac, !folds, () => set('mac')));
-  if (folds) {
-    const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(28, state.size + d)); kept.set('size', state.size); n.textContent = state.size; if (grid) place(); };
+  m.replaceChildren(...first);
+  if (!t.loose) m.append(el('h3', '', W.width), item(W.fold, folds, () => set('fold')), item(W.likeMac, !folds, () => set('mac')));
+  if (folds || t.loose) {
+    const r = el('div', 'size'), step = d => { state.size = Math.max(8, Math.min(28, state.size + d)); kept.set('size', state.size); n.textContent = state.size; if (grid) place(); clearTimeout(resizing); resizing = setTimeout(tell, 350); };
     const less = el('button', '', '−'), n = el('b', '', state.size), more = el('button', '', '+');
     less.onclick = () => step(-1); more.onclick = () => step(1);
     r.append(el('span', '', W.size), less, n, more);
@@ -373,6 +402,7 @@ function showMenu(on) {
   if (!t.readOnly) { const b = item(W.close, false, () => { showMenu(false); close(t); }); b.classList.add('bad'); m.append(b); }
 }
 
+let resizing = 0;
 async function rename(t) {
   const name = await ask({ title: W.renameTitle, value: t.title, hint: W.automatic, ok: W.done });
   // Left as it was: it goes on being named automatically.
@@ -404,6 +434,10 @@ $('sheet').addEventListener('click', e => {
   if (small) { viewer.open(W.loadingPicture); viewer.show(small, W.noPicture); }
   if (a?.file && say({ t: 'picture', n, tab: state.tab, at: screen_.around(...a.file.at, a.file.link) }) && !small) viewer.open(W.loadingPicture);
   if (!small) leads(a, e);
+  if (small || a || !getSelection().isCollapsed || tab()?.readOnly) return;
+  const r = e.target.closest?.('.row'), c = hand.clicks && screen_.cellAt(e.clientX, e.clientY);
+  if (r?.answer) typing.direct(r.answer);
+  else if (c) say({ t: 'click', stream, col: c.column, row: c.row });
 });
 talk.box.addEventListener('click', e => leads(e.target.closest('a'), e));
 function leads(a, e) {

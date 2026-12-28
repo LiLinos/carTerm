@@ -345,7 +345,7 @@ final class SessionViewController: NSViewController {
 
     /// Its program goes on here, in a terminal that shows what the last one showed.
     private func adoptTerminal(_ tab: SavedTab, _ held: ProgramKeeper.Held) {
-        guard let p = tab.program, let (s, isExact) = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing) else {
+        guard let p = tab.program, let (s, isExact) = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing, grid: deviceGrid) else {
             KeptPrograms.shared.end(held)
             showBar(message: L("无法创建终端"))
             return
@@ -569,6 +569,23 @@ final class SessionViewController: NSViewController {
         }
     }
 
+    // MARK: In no window (technical-design.md §22.5)
+
+    /// The size the device has for this tab: opened there, it is in none of the Mac's windows,
+    /// and shown (`view.isHidden`) while a device looks at it. nil: a tab of a window.
+    var deviceGrid: TerminalGrid? {
+        didSet {
+            surface?.fixedGrid = deviceGrid
+            if (oldValue == nil) != (deviceGrid == nil) { watchForTransfers() }
+        }
+    }
+    var isLoose: Bool { deviceGrid != nil }
+
+    /// ZMODEM, and a shell without rz / sz (§6.6). The files are chosen in this tab's window.
+    private func watchForTransfers() {
+        surface?.watchOutput(isLoose ? nil : TerminalTransfers.watch(for: WeakTab(self), remote: target != nil))
+    }
+
     // MARK: Lifecycle
 
     func start() {
@@ -711,7 +728,7 @@ final class SessionViewController: NSViewController {
         launch.environment.merge(Askpass.environment(for: logins ?? [], answered: statusFile + Self.answeredSuffix, store: AppContext.shared.passwords,
                                                      program: Bundle.main.executablePath ?? CommandLine.arguments[0])) { $1 }
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
-        guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment, id: id) else {
+        guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment, grid: deviceGrid, id: id) else {
             showBar(message: L("无法创建终端"))
             return
         }
@@ -729,7 +746,7 @@ final class SessionViewController: NSViewController {
         tmuxFailure = nil
         guard let s = TerminalEngine.shared.makeSurface(command: launchCommand ?? DemoMode.localShellCommand,
                                                         environment: AgentService.shared.environment(tab: id.uuidString.lowercased()),
-                                                        workingDirectory: startDirectory ?? DemoMode.home, id: id) else {
+                                                        workingDirectory: startDirectory ?? DemoMode.home, grid: deviceGrid, id: id) else {
             showBar(message: L("无法创建终端"))
             return
         }
@@ -758,8 +775,7 @@ final class SessionViewController: NSViewController {
         terminalBottom = bottom
         NSLayoutConstraint.activate([lead, tv.trailingAnchor.constraint(equalTo: view.trailingAnchor), tv.topAnchor.constraint(equalTo: view.topAnchor, constant: 2), bottom])
         if !isTmux, editingFile == nil { watchForTmux(s) }
-        // ZMODEM, and a shell without rz / sz (§6.6).
-        s.watchOutput(TerminalTransfers.watch(for: WeakTab(self), remote: target != nil))
+        watchForTransfers()
         s.isHidden = view.isHidden
         // Over the terminal's text and the column's edge, under everything else.
         segments.translatesAutoresizingMaskIntoConstraints = false
@@ -1281,10 +1297,11 @@ final class SessionViewController: NSViewController {
     }
 
     /// On the screen, whether or not the keyboard is there or another app in front.
-    var isOnScreen: Bool { view.window.map { $0.isVisible && !$0.isMiniaturized } == true && !view.isHiddenOrHasHiddenAncestor }
+    var isOnScreen: Bool { isLoose ? !view.isHidden : view.window.map { $0.isVisible && !$0.isMiniaturized } == true && !view.isHiddenOrHasHiddenAncestor }
 
     /// In front of the user: the active app's key window shows this tab.
     var isSeen: Bool {
+        if isLoose { return !view.isHidden }
         // Main as well as key: a sheet on the window takes the keyboard, not the view.
         guard NSApp.isActive, let w = view.window, w.isKeyWindow || w.isMainWindow, !w.isMiniaturized else { return false }
         return !view.isHiddenOrHasHiddenAncestor
@@ -1504,7 +1521,7 @@ final class SessionViewController: NSViewController {
             onChange?()
         case .desktopNotification(let title, let body):
             markAttention()
-            if !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
+            if isLoose ? view.isHidden : !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
                 NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: id)
             }
         case .commandPaletteRequested:
@@ -2115,7 +2132,7 @@ final class SessionViewController: NSViewController {
 
     /// After a login that asked for a password (§5.4 以后免密登录): once per host per run.
     private func offerKeyLogin() {
-        guard let t = target, tmuxSession == nil, tmuxWindow == nil, tmuxPaneOf == nil, editingFile == nil,
+        guard let t = target, tmuxSession == nil, tmuxWindow == nil, tmuxPaneOf == nil, editingFile == nil, !isLoose,
               KeyLoginFlow.shouldHint(t) else { return }
         let screen = recentOutput.text + "\n" + lastScreenLines(40).joined(separator: "\n")
         // The prompt itself may be off the screen by now (a long greeting, a short terminal):

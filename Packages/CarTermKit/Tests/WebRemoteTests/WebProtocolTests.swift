@@ -113,7 +113,7 @@ private final class Link {
 
     @Test func whatAPhoneAsks() {
         let id = UUID()
-        #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","fit":true,"cols":50,"rows":40}"#) == .open(stream: 3, tab: id, lines: 2000)) // a page of 0.10.0
+        #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","fit":true,"cols":50,"rows":40}"#) == .open(stream: 3, tab: id, lines: 2000, grid: .init(50, 40)))
         #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","lines":-4}"#) == .open(stream: 3, tab: id, lines: 0))
         #expect(WebRequest(#"{"t":"open","stream":4,"tab":"\#(id)","beside":true}"#) == .open(stream: 4, tab: id, lines: 2000, beside: true))
         #expect(WebRequest(#"{"t":"close"}"#) == .close() && WebRequest(#"{"t":"close","stream":4}"#) == .close(stream: 4))
@@ -122,6 +122,18 @@ private final class Link {
         for s in ["", "[]", #"{"t":"open"}"#, #"{"t":"open","stream":300,"tab":"\#(id)"}"#, #"{"t":"ack","stream":3,"bytes":-1}"#, #"{"t":"type","text":"rm"}"#] {
             #expect(WebRequest(s) == nil)
         }
+    }
+
+    /// A tab opened on a device goes by what that has room for (§22.5).
+    @Test func roomOnADevice() {
+        #expect(WebRequest(#"{"t":"new","host":"nas","cols":54,"rows":52}"#) == .new(host: "nas", grid: .init(54, 52)))
+        #expect(WebRequest(#"{"t":"size","stream":3,"cols":120,"rows":21}"#) == .size(stream: 3, grid: .init(120, 21)!))
+        for s in [#""cols":19,"rows":21"#, #""cols":120,"rows":4"#, #""cols":501,"rows":21"#, #""cols":120"#] {
+            #expect(WebRequest("{\"t\":\"size\",\"stream\":3,\(s)}") == nil && WebRequest("{\"t\":\"new\",\(s)}") == .new(host: nil))
+        }
+        #expect(WebRequest(#"{"t":"wheel","stream":3,"lines":-5000,"col":4,"row":9}"#) == .wheel(stream: 3, lines: -200, column: 4, row: 9))
+        #expect(WebRequest(#"{"t":"wheel","stream":3,"lines":0,"col":4,"row":9}"#) == nil && WebRequest(#"{"t":"click","stream":3,"col":4}"#) == nil)
+        #expect(WebRequest(#"{"t":"click","stream":3,"col":4,"row":9}"#) == .click(stream: 3, column: 4, row: 9))
     }
 
     @Test func whatAPhoneTypes() {

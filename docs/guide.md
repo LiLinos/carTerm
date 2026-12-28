@@ -139,14 +139,19 @@ Remove a device you no longer use on the same page; it is disconnected at once. 
 
 **With a real keyboard.** In a computer's browser, or with a keyboard attached to the iPad, choose a tab and type straight into the terminal. Escape, Tab, the arrows and Ctrl+C go to the program, and input methods work. A hollow cursor means that nothing you type arrives; click the terminal. If the iPad's keyboard has no Escape, press ⌃[. On Windows and Linux, Ctrl+C copies when text is selected and interrupts the program otherwise. The browser takes Ctrl+W to close the page, and asks first; install the page as an app from Chrome or Edge and it reaches the terminal. In the box at the bottom, Return sends and Shift+Return begins a new line.
 
-**Viewing.** Looking from the phone changes nothing on the Mac: not the window's size, where it is scrolled to, or its current tab. Long lines are folded to the width of the phone or tablet; set the text size under **⋯**, or switch to the layout of the Mac there. On an iPad the button at the top left puts the list of tabs away, so that the terminal has the whole screen; held upright, the list stays away until you ask for it, and goes when you have chosen a tab. While you read further up, the view stays still; back at the bottom, it shows the latest. Earlier lines come by themselves, up to 50,000. With Claude Code on this Mac, in tmux and agent-deck too, scrolling past the top of the screen goes on into the earlier conversation, back to its beginning: your words and Claude's replies in full, one line for each tool call. Tap a web address to open it on the phone, hold it to copy it. The thumbnails in a conversation with Claude Code are shown too; tap one, or the underlined path of a picture, to see it large and spread two fingers to zoom, on servers as well.
+**Viewing.** Looking from the phone changes nothing on the Mac: not the window's size, where it is scrolled to, or its current tab. Long lines are folded to the width of the phone or tablet; set the text size under **⋯**, or switch to the layout of the Mac there. On an iPad the button at the top left puts the list of tabs away, so that the terminal has the whole screen; held upright, the list stays away until you ask for it, and goes when you have chosen a tab. While you read further up, the view stays still; back at the bottom, it shows the latest. Earlier lines come by themselves, up to 50,000. Tap a web address to open it on the phone, hold it to copy it. The thumbnails in a conversation with Claude Code are shown too; tap one, or the underlined path of a picture, to see it large and spread two fingers to zoom, on servers as well.
 
-**Managing tabs.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. Rename, reconnect and close are under the tab's **⋯**.
+**Claude Code.** Claude Code on this Mac, in tmux and agent-deck too, is set anew for the width of the device, as one page that goes back to the beginning of the conversation: your words and Claude's replies in full, one line for each tool call. When it asks for an approval or a choice, tap the answer.
+
+**Opening tabs here.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. These tabs are listed under “Opened on a device”, and their programs run at the size of this device, so full-screen programs such as vim and htop fill it exactly; swiping scrolls in them and a tap is a click. They take no room in the Mac's windows. Back at the Mac, choose one under **Window → Tabs Opened on Devices** to go on with it in the current window.
+
+Rename, reconnect and close are under the tab's **⋯**.
 
 - Hosts tagged red can only be viewed from the phone.
 - While a phone is connected, the Mac does not go to sleep from being idle. To reach it after a long while too, turn on “Keep this Mac from going to sleep while it is plugged in” on the same page. A Mac with its lid closed cannot be reached.
 - Tabs of the tmux integration show the current pane.
-- Swiping does not turn pages in full-screen programs such as vim and less; use the arrows key.
+- In tabs opened on the Mac, swiping does not turn pages in full-screen programs such as vim and less; use the arrows key.
+- Hosts whose startup command is `tmux -CC` still open in a window on the Mac.
 
 ## Server integration (optional)
 

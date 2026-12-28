@@ -14411,6 +14411,38 @@
         }
       }
     },
+    "设备上开的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On a device"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备上开的"
+          }
+        }
+      }
+    },
+    "设备上开的标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tabs Opened on Devices"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备上开的标签页"
+          }
+        }
+      }
+    },
     "设备：" : {
       "localizations" : {
         "en" : {

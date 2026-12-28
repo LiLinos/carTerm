@@ -131,6 +131,7 @@ final class WebAccess {
         port = nil
         keepAwake()
         phonesChanged()
+        DeviceTabs.shared.seen([])
         changed()
     }
 
@@ -177,6 +178,7 @@ final class WebAccess {
         case .disconnected(let p):
             viewers.removeValue(forKey: ObjectIdentifier(p))?.end()
             phonesChanged()
+            DeviceTabs.shared.seen(Set(viewers.values.flatMap(\.tabs).map(\.id)))
             changed()
         }
     }
@@ -186,6 +188,7 @@ final class WebAccess {
         if looks % 20 == 0 { lookAtHosts() }
         looks += 1
         let seen = viewers.values.flatMap(\.tabs)
+        DeviceTabs.shared.seen(Set(seen.map(\.id)))
         inTmux = inTmux.filter { k, _ in seen.contains { $0.id == k } }
         let tabs = Self.tabs.map { s in
             var t = WebTab(s)
@@ -257,19 +260,8 @@ final class WebAccess {
         return destinations[line]?.red ?? true
     }
 
-    /// In the order of the windows and their tab strips.
-    static var tabs: [SessionViewController] {
-        let all = ((NSApp.delegate as? AppDelegate)?.windowControllers ?? []).flatMap(\.sessionControllers)
-        #if DEBUG
-        return all + looseForTests
-        #else
-        return all
-        #endif
-    }
-    #if DEBUG
-    /// Tabs without a window (experiment S7).
-    static var looseForTests: [SessionViewController] = []
-    #endif
+    /// In the order of the windows and their tab strips, then those of no window.
+    static var tabs: [SessionViewController] { (NSApp.delegate as? AppDelegate)?.everySession ?? [] }
 }
 
 /// The page's files, out of the app: these and no others.
@@ -279,7 +271,7 @@ enum WebPage {
                  "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
                  "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
                  "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "keyboard.js", "talk.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
+        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "keyboard.js", "talk.js", "hand.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
         for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
         return f
     }()
@@ -341,6 +333,8 @@ final class WebViewer {
         var tab: SessionViewController
         weak var surface: TerminalSurface?
         var lines: Int
+        /// What the device has room for.
+        var grid: TerminalGrid?
     }
     /// By the stream's number.
     private var looking: [UInt8: Look] = [:]
@@ -352,21 +346,29 @@ final class WebViewer {
 
     func handle(_ r: WebRequest) {
         switch r {
-        case .open(let stream, let id, let lines, let beside): open(stream, id, lines, beside)
+        case .open(let stream, let id, let lines, let beside, let g): open(stream, id, lines, beside, g.map(TerminalGrid.init))
+        case .size(let s, let g):
+            looking[s]?.grid = TerminalGrid(g)
+            goBy(s)
         case .close(let n): if let n { end(n) } else { end() }
         case .confirmed(let n, let bytes): looking[n]?.stream.confirmed(bytes)
         case .ping(let n): peer.send(.pong(n))
         case .text(let s, let n, let text, let enter): type(s, n, text, enter)
         case .key(let s, let name):
             guard let k = TerminalKey(name, typed: true), let t = terminal(s) else { return }
+            goBy(s)
             inOrder { t.press(k) }
-        case .new(let host):
+        case .wheel(let s, let lines, let column, let row): mouse(s) { $0.wheel(lines: lines, column: column, row: row) }
+        case .click(let s, let column, let row): mouse(s) { $0.click(column: column, row: row) }
+        case .new(let host, let g):
             let ctx = AppContext.shared, target = host.flatMap { ctx.hostAliases().contains($0) ? ctx.target(for: $0) : nil }
             guard host == nil || target.map({ !AgentService.shared.isProduction($0) }) == true, let app = NSApp.delegate as? AppDelegate else { return }
-            show(app.windowToOpenIn().connectInBackground(to: target))
+            guard let t = g.map({ DeviceTabs.shared.open(target, TerminalGrid($0)) }) ?? app.windowToOpenIn().connectInBackground(to: target) else { return }
+            show(t)
         case .rename(let id, let name): tab(id)?.rename(name.isEmpty ? nil : name)
         case .shut(let id):
             guard let t = tab(id), !WebAccess.shared.isReadOnly(t) else { return }
+            if t.isLoose { DeviceTabs.shared.close(t) }
             (NSApp.delegate as? AppDelegate)?.windowControllers.first { $0.sessionControllers.contains { $0 === t } }?.close(t)
             WebAccess.shared.look()
         case .detach(let id):
@@ -417,6 +419,7 @@ final class WebViewer {
 
     private func type(_ stream: UInt8, _ n: Int, _ text: String, _ enter: Bool) {
         guard let t = terminal(stream) else { peer.send(.typed(n, false)); return }
+        goBy(stream)
         inOrder { [peer] in
             if text.contains(where: { $0 == "\n" || $0 == "\t" }) { t.paste(text) } else { t.typeText(text) }
             peer.send(.typed(n, true))
@@ -427,8 +430,24 @@ final class WebViewer {
         }
     }
 
-    /// Looking changes nothing here: the tab keeps its size and its place (§21.4).
-    private func open(_ number: UInt8, _ id: UUID, _ lines: Int, _ beside: Bool) {
+    // MARK: Tabs opened on a device (§22.5)
+
+    /// They are as large as the device has room for that looked or typed there last.
+    private func goBy(_ stream: UInt8) {
+        guard let l = looking[stream], l.tab.isLoose, let g = l.grid, l.tab.deviceGrid != g else { return }
+        l.tab.deviceGrid = g
+    }
+
+    /// Fingers and mice act on a full-screen program of such a tab alone: one of the Mac's
+    /// windows is for its own mouse.
+    private func mouse(_ stream: UInt8, _ act: @escaping @MainActor (TerminalSurface) -> Void) {
+        guard let t = terminal(stream), looking[stream]?.tab.isLoose == true, t.isAlternateScreen || t.isMouseCaptured else { return }
+        goBy(stream)
+        inOrder { act(t) }
+    }
+
+    /// Looking changes nothing here: a tab of a window keeps its size and its place (§21.4).
+    private func open(_ number: UInt8, _ id: UUID, _ lines: Int, _ beside: Bool, _ grid: TerminalGrid?) {
         if beside { end(number) } else { end() }
         guard let tab = tab(id) else { peer.send(.gone(stream: number)); return }
         Self.mirrors += 1
@@ -436,7 +455,8 @@ final class WebViewer {
         let stream = WebStream(number: number, queue: peer.queue, send: { [peer] in peer.send($0) }, picture: { [weak self] g, brief in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.takePicture(number, mirror, g, brief) } }
         })
-        looking[number] = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines)
+        looking[number] = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines, grid: grid)
+        goBy(number)
         stream.start()
     }
 
@@ -482,6 +502,8 @@ final class WebViewer {
         guard let surface = l.surface else { l.stream.failed(generation); return }
         let stream = l.stream, main = MainScreen()
         Task {
+            // On its way to another size: the picture is of that one.
+            if let g = l.tab.deviceGrid { for _ in 0..<60 where surface.gridSize != (g.columns, g.rows) { try? await Task.sleep(for: .milliseconds(5)) } }
             let p = await surface.picture(lines: brief ? 0 : l.lines, id: mirror) { e in
                 switch e {
                 case .output(let d, let full):
@@ -509,6 +531,10 @@ final class WebViewer {
         func isLeftOut() { lock.withLock { missing = true } }
         func isMissing() -> Bool { lock.withLock { defer { missing = false }; return missing } }
     }
+}
+
+extension TerminalGrid {
+    init(_ g: WebRequest.Grid) { self.init(columns: g.columns, rows: g.rows) }
 }
 
 extension NSColor {
@@ -551,6 +577,7 @@ extension WebTab {
         if s.isConnected == false || !s.isRunning { broken = s.stateText }
         if s.canReconnect { over = true }
         if WebAccess.shared.isReadOnly(s) { readOnly = true }
+        if s.isLoose { loose = true }
         if s.isRunning, s.tmuxWindow == nil, !s.isAtPrompt { busy = true }
         if s.liveSurface?.readsSecret == true { secret = true }
         let r = s.programStatus

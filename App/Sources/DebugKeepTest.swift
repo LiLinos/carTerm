@@ -84,6 +84,7 @@ extension DebugDesignTests {
         // A host edited while it is connected is there twice when the state is written.
         for port in ["1", "2"] { if let t = try? SSHTarget("edited", options: ["-p", port]) { _ = AppContext.shared.registry.forwards(for: t) } }
         QuickTerminal.shared.startForTests()
+        let phone = DeviceTabs.shared.open(nil, TerminalGrid(columns: 47, rows: 51))
         // Another window, behind.
         if let app = NSApp.delegate as? AppDelegate {
             let other = app.makeWindow()
@@ -92,6 +93,7 @@ extension DebugDesignTests {
             other.centerForTests.active?.typeInTerminal("echo in the other window")
         }
         QuickTerminal.shared.session?.typeInTerminal("echo in the quick terminal")
+        phone?.typeInTerminal("echo on a phone, $COLUMNS columns", focus: false)
         await pause(0.8)
         log("tabs: \(center.sessions.map(\.tabTitle)); groups \(center.groups.map(\.sessions.count)); windows \(windows()); \(spaces(center))")
         for (i, s) in center.sessions.enumerated() {
@@ -291,6 +293,10 @@ extension DebugDesignTests {
         if let q = QuickTerminal.shared.session {
             q.typeInTerminal("echo quick again"); await pause(0.4)
             log("quick terminal: adopted \(q.surfaceForTests?.isAdoptedForTests ?? false), \(end(of: q.surfaceForTests, 4))")
+        }
+        for s in DeviceTabs.shared.sessions {
+            s.typeInTerminal("echo phone again, $COLUMNS columns", focus: false); await pause(0.4)
+            log("on a phone: adopted \(s.surfaceForTests?.isAdoptedForTests ?? false), \(s.surfaceForTests?.gridForTests ?? ""), \(end(of: s.surfaceForTests, 4))")
         }
         if let other = (NSApp.delegate as? AppDelegate)?.windowsInOrder.first(where: { $0 !== c }) {
             let s = other.centerForTests.active

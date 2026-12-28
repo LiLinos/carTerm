@@ -689,21 +689,6 @@ final class CenterViewController: NSViewController {
         select(s.id)
     }
 
-    /// A tab of no window comes into this one, and leaves it again (experiment S7).
-    func takeInForTests(_ s: SessionViewController) {
-        s.view.removeFromSuperview()
-        wire(s)
-        (focusedGroup ?? groups[0]).insert(s)
-        select(s.id)
-    }
-    func letGoForTests(_ s: SessionViewController) {
-        guard let g = group(containing: s.id) else { return }
-        g.remove(s)
-        s.removeFromParent()
-        s.onChange = nil
-        refresh()
-    }
-
     /// Opens one saved tab in the focused group, as a restore would.
     func openSavedForTests(_ t: SavedTab) -> SessionViewController? {
         guard let s = session(for: t), let g = focusedGroup ?? groups.first else { return nil }
@@ -713,6 +698,13 @@ final class CenterViewController: NSViewController {
         return s
     }
     #endif
+
+    /// A tab of no window comes into this one (§22.5).
+    func takeIn(_ s: SessionViewController, select selecting: Bool) {
+        wire(s)
+        (focusedGroup ?? groups[0]).insert(s)
+        if selecting { select(s.id) } else { tabsChanged() }
+    }
 
     /// Tabs were added without selecting one.
     func tabsChanged() {

@@ -246,7 +246,7 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
 
     /// The tab's name now, or the last known once it is closed.
     private static func source(_ s: BackgroundCommands.Source) -> (name: String, tab: SessionViewController?) {
-        let tab = s.tab.flatMap { id in (NSApp.delegate as? AppDelegate)?.allSessions.first { $0.id == id } }
+        let tab = s.tab.flatMap { id in (NSApp.delegate as? AppDelegate)?.everySession.first { $0.id == id } }
         return (tab?.plainTitle ?? s.name, tab)
     }
 

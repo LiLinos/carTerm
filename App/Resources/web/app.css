@@ -72,7 +72,7 @@ h1, h2 { font-weight: 600; }
 #place { flex: 1 1 0; font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 #place b { font-weight: 400; color: var(--warn); }
 #stage { flex: 1; min-height: 0; position: relative; }
-#scroll { position: absolute; inset: 0 var(--right) 0 var(--left); overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; }
+#scroll { position: absolute; inset: 0 var(--right) 0 var(--left); overflow: auto; scrollbar-gutter: stable; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; }
 .only #scroll { padding-bottom: var(--bottom); }
 #sheet { position: relative; box-sizing: border-box; padding: 2px 5px 0; font-family: Term, Symbols, "PingFang SC", "Apple Symbols", monospace; font-variant-ligatures: none; font-kerning: none; letter-spacing: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; contain: layout style; }
 #sheet ::selection { background: var(--marked, #555); }
@@ -81,6 +81,8 @@ h1, h2 { font-weight: 600; }
 .row .picture { background: color-mix(in srgb, currentColor 9%, transparent) no-repeat; } .row .picture[style*=url] { background-color: transparent; }
 .row .u { text-decoration: underline; } .row .s { text-decoration: line-through; } .row .u.s { text-decoration: underline line-through; }
 .row a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: 2px; }
+/* One of the answers Claude Code offers: a tap is that one. */
+.row.choice { margin: 0 -5px; padding: 0 5px; cursor: pointer; background: color-mix(in srgb, var(--fore) 9%, transparent); } .row.choice.begins { box-shadow: inset 0 1px var(--bg); } .row.choice:active { background: color-mix(in srgb, var(--fore) 24%, transparent); }
 .row .b { font-weight: 700; } .row .t { font-style: italic; }
 /* Where a real keyboard types; hollow, the cursor says that nothing arrives. */
 #direct { position: absolute; width: 1px; padding: 0; border: 0; resize: none; outline: none; overflow: hidden; white-space: pre; opacity: 0; pointer-events: none; font-family: Term, "PingFang SC", monospace; background: var(--bg); color: var(--text); caret-color: var(--accent); }
@@ -88,14 +90,14 @@ h1, h2 { font-weight: 600; }
 #app:not(.hard) #direct { display: none; }
 #app:has(.composing) .cursor { background: none !important; }
 .hard:is(:not(.direct), .offline) .cursor { background: none !important; color: inherit !important; box-shadow: inset 0 0 0 1px var(--cursor); }
-.earlier, .first, .now, .cut { font: 12.5px/16px -apple-system, "PingFang SC", sans-serif; color: var(--dim); -webkit-user-select: none; user-select: none; }
+.earlier, .first, .cut { font: 12.5px/16px -apple-system, "PingFang SC", sans-serif; color: var(--dim); -webkit-user-select: none; user-select: none; }
 .earlier { position: absolute; left: 0; top: 0; padding: 12px; }
-/* What was said before the screen that is shown (§21.13). */
+/* A conversation with Claude Code, the terminal's own rows after it (§21.13). */
 #past { position: sticky; left: 0; width: 100%; padding: 0 5px; font-family: Term, Symbols, "PingFang SC", "Apple Symbols", monospace; font-variant-ligatures: none; color: var(--fore); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 #past ::selection { background: var(--marked, #555); }
-.said { overflow: hidden; } .said > div > * { margin-top: var(--row); }
-.first, .now, .cut { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 40px; }
-.now::before, .now::after, .cut::before, .cut::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--dim) 30%, transparent); }
+.said > div > * { margin-top: var(--row); }
+.first, .cut { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 40px; }
+.cut::before, .cut::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--dim) 30%, transparent); }
 .claude, .tool, .note, .you { position: relative; padding-left: 2ch; }
 .claude::before, .tool::before, .note::before, .you::before { position: absolute; left: 0; content: "\23FA\FE0E"; }
 .you { margin-inline: -5px; padding: 4px 5px 4px calc(2ch + 5px); background: color-mix(in srgb, var(--fore) 11%, transparent); }
