@@ -37,7 +37,8 @@ export class Screen {
     this.earlier.className = 'earlier';
     this.earlier.onclick = () => this.onEarlier?.();
     scroll.addEventListener('scroll', () => {
-      if (this.settling) return;
+      // Nor before there is anything to scroll: a browser puts back the place of the tab before.
+      if (this.settling || !this.term) return;
       // Not a finger, when the view has just become lower: the keyboard has come.
       if (this.scroll.clientHeight === this.tall) this.stick = this.atEnd();
       this.catchUp();
