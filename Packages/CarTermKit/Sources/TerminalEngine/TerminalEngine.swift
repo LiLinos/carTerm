@@ -138,7 +138,7 @@ public final class TerminalEngine {
     /// `workingDirectory`: where the process starts (default: home). login(1) with `-l` keeps it.
     /// `id`: what the program is known by if it outlives this run (technical-design.md §20).
     public func makeSurface(command: String?, environment: [String: String] = [:], initialInput: String? = nil,
-                            workingDirectory: String? = nil, id: UUID = UUID()) -> TerminalSurface? {
+                            workingDirectory: String? = nil, grid: TerminalGrid? = nil, id: UUID = UUID()) -> TerminalSurface? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
@@ -151,7 +151,9 @@ public final class TerminalEngine {
                                    hushLogin: command != nil || FileManager.default.fileExists(atPath: user.home + "/.hushlogin"))
         let env = HostLaunch.environment(base: ProcessInfo.processInfo.environment, command: command, user: user,
                                          version: Self.version, integrationDir: Self.shellIntegrationDir, extra: environment)
-        let size = bridge.size
+        var size = bridge.size
+        // The program begins at the size it will have: libghostty's own word comes later.
+        if let grid { view.fixedGrid = grid; (size.cols, size.rows) = (UInt16(grid.columns), UInt16(grid.rows)) }
         guard let pty = HostPTY.spawn(argv: argv, environment: env, cwd: workingDirectory ?? user.home, cols: size.cols, rows: size.rows,
                                       pxWidth: size.pxWidth, pxHeight: size.pxHeight, id: id, keeper: keeper) else {
             engineLog.error("pty spawn failed: \(String(cString: strerror(errno)), privacy: .public)")
@@ -204,12 +206,13 @@ public final class TerminalEngine {
     /// The terminal of a program an earlier run left; `showing`: with what it showed. Its view
     /// is to get its place in a window right after: the program goes on once it has its size.
     /// `isExact`: what it showed was taken on purpose, not put together from its last output.
-    public func adoptSurface(_ held: ProgramKeeper.Held, showing: Bool = true) -> (surface: TerminalSurface, isExact: Bool)? {
+    public func adoptSurface(_ held: ProgramKeeper.Held, showing: Bool = true, grid: TerminalGrid? = nil) -> (surface: TerminalSurface, isExact: Bool)? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
         guard let raw = view.surface else { view.free(); return nil }
         bridge.attach(surface: raw)
+        view.fixedGrid = grid
         let surface = finish(view, bridge)
         let content = held.memory.flatMap { TerminalMemory.content(of: $0) }
         held.memory.map { _ = Darwin.close($0) }

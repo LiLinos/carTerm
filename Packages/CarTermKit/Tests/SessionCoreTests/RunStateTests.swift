@@ -20,6 +20,7 @@ import Testing
         var s = state(UUID(), host: "nas")
         s.workspace.windows[0].dock = SavedProgram(id: UUID())
         s.quickTerminal = SavedProgram(id: UUID(), title: "zsh")
+        s.deviceTabs = [.init(tab: s.workspace.windows[0].tabs[0], columns: 54, rows: 52)]
         s.agents = [.init(socket: "/s", token: "t")]
         let route = HostRoute(address: HostAddress(host: "fe80::1", port: 2222), hostKeyAlias: "nas", connectTimeout: 5)
         s.routes = [.init(host: "nas", route), .init(host: "b", HostRoute(address: HostAddress(host: "10.0.0.1")))]
@@ -28,7 +29,7 @@ import Testing
         try f.save(s)
         #expect(f.state == s)
         #expect(s.routes?.map(\.route) == [route, HostRoute(address: HostAddress(host: "10.0.0.1"))])
-        #expect(s.programs.count == 3)
+        #expect(s.programs.count == 4 && RunState.joined([s, s]).deviceTabs?.count == 2)
         for (name, mode) in [("", 0o700), ("/state.json", 0o600), ("/lock", 0o600)] {
             #expect(try FileManager.default.attributesOfItem(atPath: f.path + name)[.posixPermissions] as? Int == mode)
         }

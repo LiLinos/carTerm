@@ -21,6 +21,9 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     private var leadSurrogate: UTF16Char?
     private var cellSize = NSSize(width: 0, height: 0)
     private var contentSize = NSSize(width: 800, height: 600)
+    /// Pixels to a point: the window's, or what libghostty was last told.
+    private var scale: CGFloat { window?.backingScaleFactor ?? toldScale }
+    private var toldScale = NSScreen.main?.backingScaleFactor ?? 2
     private var lastPerformKeyEvent: TimeInterval?
     private var prevPressureStage = 0
     private var eventMonitor: Any?
@@ -72,7 +75,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             Unmanaged<HostIOBridge>.fromOpaque(userdata).takeUnretainedValue()
                 .resized(cols: cols, rows: rows, pxWidth: w, pxHeight: h)
         }
-        cfg.scale_factor = Double(NSScreen.main?.backingScaleFactor ?? 2)
+        cfg.scale_factor = Double(scale)
         cfg.font_size = 0
         cfg.context = GHOSTTY_SURFACE_CONTEXT_WINDOW
         // CELL_SIZE / INITIAL_SIZE fire synchronously inside ghostty_surface_new; userdata
@@ -105,6 +108,7 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     func cellSizeChanged(width: UInt32, height: UInt32) {
         let backing = NSSize(width: Double(width), height: Double(height))
         cellSize = convertFromBacking(backing)
+        if fixedGrid != nil { applySize() }
     }
 
     /// The pointer this terminal asks for. `NSCursor.set()` is for the whole app, so it is
@@ -156,9 +160,49 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     private func sizeDidChange(_ size: NSSize) {
         contentSize = size
+        applySize()
+    }
+
+    /// So many cells, whatever the view's size: another device shows this terminal, and no
+    /// window here (technical-design.md §22.5).
+    var fixedGrid: TerminalGrid? { didSet { if fixedGrid != oldValue { applySize() } } }
+
+    private func applySize() {
         guard let surface else { return }
-        let px = convertToBacking(size)
-        ghostty_surface_set_size(surface, UInt32(px.width), UInt32(px.height))
+        if let g = fixedGrid {
+            let m = ghostty_surface_size(surface), pad = Self.padding(at: scale)
+            guard m.cell_width_px > 0, m.cell_height_px > 0 else { return }
+            ghostty_surface_set_size(surface, UInt32(g.columns) * m.cell_width_px + UInt32(pad.x) + 1, UInt32(g.rows) * m.cell_height_px + UInt32(pad.y) + 1)
+        } else {
+            let px = convertToBacking(contentSize)
+            ghostty_surface_set_size(surface, UInt32(px.width), UInt32(px.height))
+        }
+    }
+
+    /// Where the middle of a cell is, for libghostty: in points, from the top.
+    private func middle(_ column: Int, _ row: Int) -> CGPoint? {
+        guard let surface else { return nil }
+        let m = ghostty_surface_size(surface)
+        guard 0..<Int(m.columns) ~= column, 0..<Int(m.rows) ~= row else { return nil }
+        return CGPoint(x: Self.padding.left + (CGFloat(column) + 0.5) * CGFloat(m.cell_width_px) / scale, y: Self.padding.top + (CGFloat(row) + 0.5) * CGFloat(m.cell_height_px) / scale)
+    }
+
+    /// A click on a cell, for a program that uses the mouse; from another device.
+    func click(column: Int, row: Int) {
+        guard let surface, isMouseCaptured, let p = middle(column, row) else { return }
+        ghostty_surface_mouse_pos(surface, p.x, p.y, GHOSTTY_MODS_NONE)
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+        ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
+    }
+
+    /// Turns the wheel over a cell by so many lines, up when positive, for a full-screen
+    /// program; from another device.
+    func wheel(lines: Int, column: Int, row: Int) {
+        guard let surface, let p = middle(column, row) else { return }
+        ghostty_surface_mouse_pos(surface, p.x, p.y, GHOSTTY_MODS_NONE)
+        ghostty_surface_mouse_scroll(surface, 0, Double(lines) * Double(ghostty_surface_size(surface).cell_height_px), 1)
+        ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
     }
 
     override func viewDidMoveToWindow() {
@@ -233,13 +277,14 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             layer?.contentsScale = window.backingScaleFactor
+            toldScale = window.backingScaleFactor
             CATransaction.commit()
         }
-        guard let surface, frame.width > 0, frame.height > 0 else { return }
+        // Of no window: nothing has changed for it.
+        guard let surface, frame.width > 0, frame.height > 0, window != nil || fixedGrid == nil else { return }
         let fb = convertToBacking(frame)
         ghostty_surface_set_content_scale(surface, fb.width / frame.width, fb.height / frame.height)
-        let px = convertToBacking(contentSize)
-        ghostty_surface_set_size(surface, UInt32(px.width), UInt32(px.height))
+        applySize()
     }
 
     private func focusDidChange(_ f: Bool) {
@@ -422,7 +467,6 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     func cell(at p: NSPoint) -> (row: Int, column: Int)? {
         guard let surface else { return nil }
         let size = ghostty_surface_size(surface)
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let cw = CGFloat(size.cell_width_px) / scale, ch = CGFloat(size.cell_height_px) / scale
         guard cw > 0, ch > 0 else { return nil }
         let x = p.x - Self.padding.left, y = frame.height - p.y - Self.padding.top
@@ -959,7 +1003,6 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     private func cursorCell() -> (row: Int, column: Int, columns: Int)? {
         guard let surface else { return nil }
         let size = ghostty_surface_size(surface), columns = Int(size.columns)
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let cw = CGFloat(size.cell_width_px) / scale, ch = CGFloat(size.cell_height_px) / scale
         guard columns > 0, cw > 0, ch > 0 else { return nil }
         var x = 0.0, y = 0.0, w = 0.0, h = 0.0
@@ -1058,7 +1101,6 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     func screenText() -> ScreenText? {
         guard let surface else { return nil }
         let size = ghostty_surface_size(surface), rows = Int(size.rows), columns = Int(size.columns)
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         guard rows > 0, columns > 0, size.cell_width_px > 0 else { return nil }
         return ScreenText(rows: (0..<rows).map { viewportRow($0) ?? "" },
                           wraps: (0..<rows).map { $0 + 1 < rows && wraps(GHOSTTY_POINT_VIEWPORT, $0, columns) },
@@ -1103,7 +1145,6 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     var rowMetrics: (rows: Int, columns: Int, cellHeight: CGFloat, top: CGFloat) {
         guard let surface else { return (0, 0, 0, 0) }
         let size = ghostty_surface_size(surface)
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         return (Int(size.rows), Int(size.columns), CGFloat(size.cell_height_px) / scale, Self.padding.top)
     }
 
@@ -1119,7 +1160,6 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         guard let surface else { return nil }
         let m = ghostty_surface_size(surface)
         guard m.cell_width_px > 0, m.cell_height_px > 0 else { return nil }
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let pad = Self.padding(at: scale)
         let w = (size.width * scale).rounded(.down) - pad.x, h = (size.height * scale).rounded(.down) - pad.y
         return (max(1, Int(w / CGFloat(m.cell_width_px))), max(1, Int(h / CGFloat(m.cell_height_px))))
@@ -1130,7 +1170,6 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
         guard let surface else { return nil }
         let m = ghostty_surface_size(surface)
         guard m.cell_width_px > 0, m.cell_height_px > 0 else { return nil }
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let pad = Self.padding(at: scale)
         return NSSize(width: (CGFloat(cols) * CGFloat(m.cell_width_px) + pad.x + 1) / scale,
                       height: (CGFloat(rows) * CGFloat(m.cell_height_px) + pad.y + 1) / scale)

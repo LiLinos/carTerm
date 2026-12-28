@@ -47,6 +47,12 @@ public struct RunState: Codable, Equatable, Sendable {
         }
         public var route: HostRoute { HostRoute(address: address.flatMap(HostAddress.init), hostKeyAlias: hostKeyAlias, connectTimeout: connectTimeout) }
     }
+    /// A tab opened on another device (§22.5), and its size there.
+    public struct DeviceTab: Codable, Equatable, Sendable {
+        public var tab: SavedTab
+        public var columns, rows: Int
+        public init(tab: SavedTab, columns: Int, rows: Int) { self.tab = tab; self.columns = columns; self.rows = rows }
+    }
     /// A server's file open in a Mac app, uploaded when saved (§6.4).
     public struct Edit: Codable, Equatable, Sendable {
         public var host: String
@@ -64,6 +70,7 @@ public struct RunState: Codable, Equatable, Sendable {
 
     public var workspace: SavedWorkspace
     public var quickTerminal: SavedProgram?
+    public var deviceTabs: [DeviceTab]?
     public var agents: [Agent]?
     public var routes: [Route]?
     /// Host name to the forwardings that were running (§5.7).
@@ -78,13 +85,14 @@ public struct RunState: Codable, Equatable, Sendable {
 
     public var programs: [SavedProgram] {
         workspace.windows.flatMap { w in w.tabs.compactMap(\.program) + [w.dock].compactMap { $0 } }
-            + [quickTerminal].compactMap { $0 }
+            + [quickTerminal].compactMap { $0 } + (deviceTabs ?? []).compactMap(\.tab.program)
     }
 
     /// One after the other: several runs may have ended without a word.
     public static func joined(_ all: [RunState]) -> RunState {
         var s = RunState(workspace: SavedWorkspace(windows: all.flatMap(\.workspace.windows)))
         s.quickTerminal = all.lazy.compactMap(\.quickTerminal).first
+        s.deviceTabs = all.flatMap { $0.deviceTabs ?? [] }
         s.agents = all.flatMap { $0.agents ?? [] }
         s.routes = all.flatMap { $0.routes ?? [] }
         s.forwards = all.reduce(into: [:]) { r, x in r.merge(x.forwards ?? [:]) { a, b in a + b.filter { !a.contains($0) } } }

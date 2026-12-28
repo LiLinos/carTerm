@@ -129,6 +129,11 @@ public struct ScreenText: Sendable {
     public var origin: CGPoint
 }
 
+public struct TerminalGrid: Equatable, Sendable {
+    public var columns, rows: Int
+    public init(columns: Int, rows: Int) { self.columns = columns; self.rows = rows }
+}
+
 /// One terminal: an NSView plus an event stream. Main-thread only.
 @MainActor
 public final class TerminalSurface {
@@ -340,6 +345,17 @@ public final class TerminalSurface {
     /// the cell size is known.
     public func grid(for size: NSSize) -> (cols: Int, rows: Int)? { surfaceView.grid(for: size) }
     public func viewSize(cols: Int, rows: Int) -> NSSize? { surfaceView.viewSize(cols: cols, rows: rows) }
+
+    /// The terminal has so many cells, whatever its view's size; nil: as many as fit the view
+    /// (technical-design.md §22.5).
+    public var fixedGrid: TerminalGrid? {
+        get { surfaceView.fixedGrid }
+        set { surfaceView.fixedGrid = newValue }
+    }
+    /// The mouse of another device, on a cell: nothing for programs that do not use it.
+    public func click(column: Int, row: Int) { surfaceView.click(column: column, row: row) }
+    /// Its wheel, by so many lines, up when positive; for full-screen programs.
+    public func wheel(lines: Int, column: Int, row: Int) { surfaceView.wheel(lines: lines, column: column, row: row) }
 
     /// Columns and rows of the grid libghostty last reported.
     public var gridSize: (cols: Int, rows: Int) { let z = surfaceView.hostIO.size; return (Int(z.cols), Int(z.rows)) }
