@@ -1,15 +1,16 @@
 //! The way from the user's devices to the page (technical-design.md §21.5): `tailscale serve` in
 //! the foreground, which leaves nothing behind in Tailscale's settings.
-use crate::{log, pty};
+use crate::{log, pty, sys};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::ffi::CStr;
 use std::io::Read;
+use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
@@ -36,15 +37,21 @@ pub struct Tailscale {
 }
 
 /// `serve` for as long as standard input stays open: when we are gone, however it went, so is
-/// the way to us. $0: tailscale, $1: its port, $2: ours.
+/// the way to us. Its output ends with `serve` itself: nobody else holds it, or we would wait on
+/// for one that is long gone. $0: tailscale, $1: its port, $2: ours.
 const SERVE: &str = r#"
 exec 3<&0
 "$0" serve --https="$1" "$2" 2>&1 & p=$!
-( read -r _ <&3; kill $p ) 2>/dev/null & r=$!
+( read -r _ <&3; kill $p ) >/dev/null 2>&1 & r=$!
 wait $p; s=$?
 kill $r 2>/dev/null
 exit $s
 "#;
+
+/// How long after the way was there, or the network changed, it is asked for first; then after
+/// twice as long each time, up to `MOST`.
+const FIRST: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 3000 });
+const MOST: Duration = Duration::from_secs(300);
 
 pub fn home() -> String {
     // SAFETY: the entry is copied before anybody asks again; only its text is used.
@@ -128,9 +135,10 @@ impl Tailscale {
                 }
                 last = s.clone();
                 me.say(s);
-                // Tried again: Tailscale may be started later.
+                // Tried again: Tailscale may be started later. At once when it had worked.
+                let pause = if last == State::Looking { FIRST / 3 } else { Duration::from_secs(10) };
                 let now = me.now.lock().unwrap();
-                drop(me.more.wait_timeout_while(now, Duration::from_secs(10), |n| !n.0));
+                drop(me.more.wait_timeout_while(now, pause, |n| !n.0));
             }
         });
         t
@@ -185,30 +193,77 @@ impl Tailscale {
             out
         };
         let (mut said, mut b, mut at) = (String::new(), [0; 4096], None);
-        while let Ok(n) = out.read(&mut b) && n > 0 {
-            said += &String::from_utf8_lossy(&b[..n]);
-            if at.is_none() {
-                at = outcome(&said);
-                match &at {
+        let net = sys::Network::watch();
+        // Whether Tailscale has said that it serves us: only then can it have stopped.
+        let (mut listed, ours) = (false, format!("127.0.0.1:{port}\""));
+        let (mut pause, mut next, start) = (FIRST, Instant::now() + FIRST, Instant::now());
+        loop {
+            let entry = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            let mut p = [entry(out.as_raw_fd()), entry(net.as_ref().map_or(-1, |n| n.fd))];
+            let left = if at == Some(Ok(())) { next.saturating_duration_since(Instant::now()).as_millis() as i32 + 1 } else { -1 };
+            // SAFETY: two entries.
+            unsafe { libc::poll(p.as_mut_ptr(), 2, left) };
+            if p[1].revents != 0 {
+                net.iter().for_each(sys::Network::seen);
+                (pause, next) = (FIRST, Instant::now() + FIRST);
+            }
+            if p[0].revents != 0 {
+                let n = out.read(&mut b).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                said += &String::from_utf8_lossy(&b[..n]);
+                let now = outcome(&said);
+                if now == at {
+                    continue;
+                }
+                match &now {
                     Some(Ok(())) => {
                         log("web: served by Tailscale", false);
+                        (pause, next) = (FIRST, Instant::now() + FIRST);
                         self.say(State::Ready { url: url.clone() });
                     }
                     Some(Err(page)) => self.say(State::ToAllow { url: page.clone() }),
                     None => {}
                 }
+                at = now;
+            } else if at == Some(Ok(())) && Instant::now() >= next {
+                // It may go on running with nothing served, after the network was away.
+                let s = ask(program, &["serve", "status", "--json"]);
+                if listed && s.trim_start().starts_with('{') && !s.contains(&ours) {
+                    log("web: no longer served by Tailscale", false);
+                    break;
+                }
+                listed |= s.contains(&ours);
+                pause = (pause * 2).min(MOST);
+                next = Instant::now() + pause;
             }
         }
-        if let Some(mut c) = self.now.lock().unwrap().1.take() {
-            let _ = c.wait();
+        let child = self.now.lock().unwrap().1.take();
+        if let Some(c) = child {
+            end(c);
         }
         match at {
-            // After it had worked: Tailscale was quit or restarted.
+            // After it had worked: Tailscale was quit or restarted, or the network was away.
+            Some(Ok(())) if start.elapsed() > FIRST => State::Looking,
             Some(Ok(())) => State::NotConnected,
             Some(Err(url)) => State::ToAllow { url },
             None => State::Failed { why: said.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").into() },
         }
     }
+}
+
+/// It ends with its input; and if it does not, all the same.
+fn end(mut c: Child) {
+    c.stdin = None;
+    for _ in 0..30 {
+        if !matches!(c.try_wait(), Ok(None)) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let _ = c.kill();
+    let _ = c.wait();
 }
 
 #[cfg(test)]
@@ -230,14 +285,20 @@ mod tests {
         assert_eq!(outcome("Serve is not en"), None);
     }
 
-    /// `serve` goes when its input does.
-    #[test]
-    fn it_ends_with_us() {
-        let dir = std::env::temp_dir().join(format!("ts-{}", std::process::id()));
+    /// A Tailscale whose `serve` does `serves`, in a folder of its own ($d).
+    fn fake(serves: &str) -> (std::path::PathBuf, Arc<Tailscale>, mpsc::Receiver<State>) {
+        let dir = std::env::temp_dir().join(format!("ts-{}", sys::uuid()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("tailscale");
         let s = format!(
-            "#!/bin/sh\ncase \"$1 $2\" in \"status --json\") echo '{{\"BackendState\":\"Running\",\"Self\":{{\"DNSName\":\"m.\"}},\"CertDomains\":[\"m\"]}}';; \"serve status\") echo '{{}}';; *) echo \"$@\" > {0}/args; echo $$ > {0}/pid; echo '|-- proxy'; exec sleep 60;; esac\n",
+            r#"#!/bin/sh
+d='{}'
+case "$1 $2" in
+"status --json") echo '{{"BackendState":"Running","Self":{{"DNSName":"m."}},"CertDomains":["m"]}}';;
+"serve status") cat $d/list 2>/dev/null || echo '{{}}';;
+*) echo "$@" > $d/args; echo $$ >> $d/pids; {serves};;
+esac
+"#,
             dir.display()
         );
         std::fs::write(&p, s).unwrap();
@@ -245,13 +306,75 @@ mod tests {
         let (tell, told) = mpsc::channel();
         let tell = Mutex::new(tell);
         let t = Tailscale::start(Some(p.display().to_string()), 4567, move |s| _ = tell.lock().unwrap().send(s));
-        assert_eq!(told.recv_timeout(Duration::from_secs(5)), Ok(State::Ready { url: "https://m".into() }));
-        assert_eq!(std::fs::read_to_string(dir.join("args")).unwrap(), "serve --https=443 4567\n");
-        let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
-        t.stop();
+        (dir, t, told)
+    }
+    fn next(told: &mpsc::Receiver<State>) -> State {
+        told.recv_timeout(Duration::from_secs(5)).expect("something new")
+    }
+    fn pids(dir: &std::path::Path) -> Vec<i32> {
+        std::fs::read_to_string(dir.join("pids")).unwrap().lines().map(|l| l.parse().unwrap()).collect()
+    }
+    fn is_gone(pid: i32) -> bool {
         // SAFETY: plain call.
-        let gone = (0..100).any(|_| { thread::sleep(Duration::from_millis(20)); unsafe { libc::kill(pid, 0) != 0 } });
-        assert!(gone);
+        (0..100).any(|_| { thread::sleep(Duration::from_millis(20)); unsafe { libc::kill(pid, 0) != 0 } })
+    }
+    fn ready() -> State {
+        State::Ready { url: "https://m".into() }
+    }
+
+    /// `serve` goes when its input does.
+    #[test]
+    fn it_ends_with_us() {
+        let (dir, t, told) = fake("echo '|-- proxy'; exec sleep 60");
+        assert_eq!(next(&told), ready());
+        assert_eq!(std::fs::read_to_string(dir.join("args")).unwrap(), "serve --https=443 4567\n");
+        t.stop();
+        assert!(is_gone(pids(&dir)[0]));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Tailscale lets go of it, as it does when the Mac changes to another Wi-Fi: it is there
+    /// again at once, even where nothing that we start can be told to end.
+    #[test]
+    fn it_comes_back() {
+        let (dir, t, told) = thread::spawn(|| {
+            // SAFETY: this thread's own, and of those that it starts.
+            unsafe {
+                let mut s = std::mem::zeroed();
+                libc::sigemptyset(&mut s);
+                libc::sigaddset(&mut s, libc::SIGTERM);
+                libc::pthread_sigmask(libc::SIG_BLOCK, &s, std::ptr::null_mut());
+            }
+            fake("echo '|-- proxy'; [ $(wc -l < $d/pids) -gt 1 ] || { sleep .3; exit 0; }; exec sleep 5")
+        }).join().unwrap();
+        assert_eq!([next(&told), next(&told), next(&told)], [ready(), State::Looking, ready()]);
+        t.stop();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// It runs on, but nothing is served any more.
+    #[test]
+    fn it_is_asked_for() {
+        let (dir, t, told) = fake(r#"echo '{"Foreground":{"a":{"Web":{"m:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:4567"}}}}}}}' > $d/list; echo '|-- proxy'; exec sleep 60"#);
+        assert_eq!(next(&told), ready());
+        // It is asked several times, and says yes.
+        assert!(told.recv_timeout(Duration::from_millis(500)).is_err());
+        std::fs::write(dir.join("list"), "{}").unwrap();
+        assert_eq!([next(&told), next(&told)], [State::Looking, ready()]);
+        let all = pids(&dir);
+        assert!(all.len() == 2 && is_gone(all[0]));
+        t.stop();
+        assert!(is_gone(all[1]));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Allowed on Tailscale's page while `serve` waits for it.
+    #[test]
+    fn it_is_allowed() {
+        let (dir, t, told) = fake("echo 'Serve is not enabled on your tailnet. https://login.tailscale.com/f/serve?node=1 '; sleep .2; echo 'Available within your tailnet:'; exec sleep 60");
+        assert_eq!([next(&told), next(&told)], [State::ToAllow { url: "https://login.tailscale.com/f/serve?node=1".into() }, ready()]);
+        t.stop();
+        assert!(is_gone(pids(&dir)[0]));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -10,7 +10,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
 @Suite(.serialized, .enabled(if: access(program, X_OK) == 0)) final class WebServerTests: @unchecked Sendable {
     private let lock = NSLock()
     private var _events: [String] = [], _peers: [WebRelay.Peer] = [], _port: UInt16 = 0, _devices: [WebDevice] = []
-    private var _streams: [UInt8: WebStream] = [:]
+    private var _streams: [UInt8: WebStream] = [:], _addresses: [WebAddress] = []
     private var line: ServiceWebLine?, relay: WebRelay!
     private let page = NSTemporaryDirectory() + "page\(UInt32.random(in: 0 ... .max))"
 
@@ -39,7 +39,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
             switch e {
             case .ready(let p): _port = p
             case .devices(let d): _devices = d
-            case .address: break
+            case .address(let a): _addresses.append(a)
             case .broken(let s): _events.append("broken \(s)")
             case .used: _events.append("used")
             case .peer(let p, let here):
@@ -265,6 +265,29 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         again?.close()
         for _ in 0..<800 where access(page + "/s", F_OK) == 0 { try await Task.sleep(for: .milliseconds(5)) }
         #expect(access(page + "/s", F_OK) != 0)
+    }
+
+    /// Tailscale lets go of the page, as it does when the Mac changes to another Wi-Fi: it is
+    /// there again soon. And what the service starts can be told to end (§21.5).
+    @Test func theWayComesBack() async throws {
+        let tailscale = page + "/tailscale"
+        try Data("""
+        #!/bin/sh
+        case "$1 $2" in
+        "status --json") echo '{"BackendState":"Running","Self":{"DNSName":"m."},"CertDomains":["m"]}';;
+        "serve status") echo '{}';;
+        *) echo x >> '\(page)/times'; echo '|-- proxy'
+           sleep 9 & p=$!; kill $p; wait $p; echo $? > '\(page)/ended'
+           [ $(wc -l < '\(page)/times') -gt 1 ] && exec sleep 30
+           sleep 3.2;;
+        esac
+        """.utf8).write(to: URL(fileURLWithPath: tailscale))
+        chmod(tailscale, 0o700)
+        relay.set(WebRelay.Settings(page: page, lang: "zh", devices: [], tailscale: tailscale, awake: false))
+        let ready = WebAddress.ready(try #require(URL(string: "https://m")))
+        for _ in 0..<1000 where lock.withLock({ _addresses.count(where: { $0 == ready }) }) < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(lock.withLock { Array(_addresses.drop { $0 != ready }) } == [ready, .looking, ready])
+        #expect(try String(contentsOfFile: page + "/ended", encoding: .utf8) == "143\n")
     }
 
     /// The service has no program to look after: it goes when carTerm does.

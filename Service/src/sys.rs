@@ -1,4 +1,4 @@
-//! What macOS brings along: hashes (CommonCrypto), random numbers, zlib, power.
+//! What macOS brings along: hashes (CommonCrypto), random numbers, zlib, power, the network.
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
 use std::ptr::null_mut;
 
@@ -7,6 +7,8 @@ unsafe extern "C" {
     fn CC_SHA256(p: *const c_void, n: u32, out: *mut u8) -> *mut u8;
     fn carterm_plugged_in() -> c_int;
     fn carterm_stay_awake(on: c_int);
+    fn notify_register_file_descriptor(name: *const c_char, fd: *mut c_int, flags: c_int, token: *mut c_int) -> u32;
+    fn notify_cancel(token: c_int) -> u32;
 }
 
 pub fn sha1(b: &[u8]) -> [u8; 20] {
@@ -58,6 +60,45 @@ pub fn is_plugged_in() -> bool {
 pub fn stay_awake(on: bool) {
     // SAFETY: plain call.
     unsafe { carterm_stay_awake(on as c_int) };
+}
+
+/// `fd` can be read after every change of the network: another Wi-Fi, a cable, a VPN.
+pub struct Network {
+    pub fd: c_int,
+    token: c_int,
+}
+impl Network {
+    pub fn watch() -> Option<Network> {
+        Network::of(c"com.apple.system.config.network_change")
+    }
+    fn of(name: &std::ffi::CStr) -> Option<Network> {
+        let mut n = Network { fd: -1, token: 0 };
+        // SAFETY: room for both numbers. No program starts meanwhile and gets the descriptor.
+        let bad = crate::pty::alone(|| unsafe {
+            let bad = notify_register_file_descriptor(name.as_ptr(), &mut n.fd, 0, &mut n.token);
+            if bad == 0 {
+                libc::fcntl(n.fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            bad
+        });
+        if bad != 0 {
+            std::mem::forget(n);
+            return None;
+        }
+        Some(n)
+    }
+    /// Once it can be read.
+    pub fn seen(&self) {
+        let mut b = [0u8; 64];
+        // SAFETY: room for as much.
+        unsafe { libc::read(self.fd, b.as_mut_ptr().cast(), b.len()) };
+    }
+}
+impl Drop for Network {
+    fn drop(&mut self) {
+        // SAFETY: ours; closes the descriptor.
+        unsafe { notify_cancel(self.token) };
+    }
 }
 
 #[repr(C)]
@@ -189,5 +230,23 @@ mod tests {
         }
         assert_eq!(unpacked(&[0xff, 0xff, 0xff], 100), None);
         assert!(packed(&[7; 5000]).len() < 50);
+    }
+    #[test]
+    fn a_change_is_told() {
+        unsafe extern "C" {
+            fn notify_post(name: *const c_char) -> u32;
+        }
+        let name = std::ffi::CString::new(format!("dev.carterm.test.{}", uuid())).unwrap();
+        let n = Network::of(&name).unwrap();
+        // SAFETY: one entry; a name of our own.
+        let told = |ms| unsafe { libc::poll(&mut libc::pollfd { fd: n.fd, events: libc::POLLIN, revents: 0 }, 1, ms) } == 1;
+        assert!(!told(50));
+        for _ in 0..2 {
+            unsafe { notify_post(name.as_ptr()) };
+            assert!(told(2000));
+            n.seen();
+            assert!(!told(50));
+        }
+        assert!(Network::watch().is_some());
     }
 }

@@ -24,7 +24,7 @@ use pty::Pty;
 use std::ffi::{CString, c_char, c_int};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -45,6 +45,13 @@ fn log(s: &str, bad: bool) {
     unsafe { carterm_log(s.as_ptr(), bad as c_int) };
 }
 
+/// Where `note` writes which signal came.
+static TOLD: AtomicI32 = AtomicI32::new(-1);
+extern "C" fn note(n: c_int) {
+    // SAFETY: one byte, and nothing that a signal handler may not do.
+    unsafe { libc::write(TOLD.load(SeqCst), [n as u8].as_ptr().cast(), 1) };
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let args: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
@@ -52,18 +59,27 @@ fn main() {
         return println!("{}", wire::BUILD);
     }
     std::panic::set_hook(Box::new(|p| log(&format!("broken: {p}"), true)));
-    // SAFETY: before there are other threads, which all get this mask; programs get an empty one.
-    let signals = unsafe {
+    // SAFETY: before there are other threads; the lists are filled in here.
+    let told = unsafe {
         // Not to keep a volume from being ejected.
         libc::chdir(c"/".as_ptr());
         libc::fcntl(LISTENER, libc::F_SETFD, libc::FD_CLOEXEC);
-        let mut s = std::mem::zeroed();
-        libc::sigemptyset(&mut s);
+        let mut ends = [-1; 2];
+        libc::pipe(ends.as_mut_ptr());
+        ends.iter().for_each(|e| _ = libc::fcntl(*e, libc::F_SETFD, libc::FD_CLOEXEC));
+        TOLD.store(ends[1], SeqCst);
+        // Handled, not blocked: whatever we start inherits what is blocked, and then cannot be
+        // told to end (the way to the page was lost that way, §21.5).
+        let mut a: libc::sigaction = std::mem::zeroed();
+        a.sa_sigaction = note as extern "C" fn(c_int) as usize;
+        a.sa_flags = libc::SA_RESTART;
         for n in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-            libc::sigaddset(&mut s, n);
+            libc::sigaction(n, &a, std::ptr::null_mut());
         }
-        libc::pthread_sigmask(libc::SIG_BLOCK, &s, std::ptr::null_mut());
-        s
+        let mut none = std::mem::zeroed();
+        libc::sigemptyset(&mut none);
+        libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+        ends[0]
     };
     pty::have_more_files();
     // SAFETY: given to us, and to nobody else.
@@ -77,9 +93,9 @@ fn main() {
     }
     log(&format!("build {} runs, {} terminals", wire::BUILD, all.all().len()), false);
     thread::spawn(move || {
-        let mut n = 0;
-        // SAFETY: the set was filled in above.
-        unsafe { libc::sigwait(&signals, &mut n) };
+        let mut n = 0u8;
+        // SAFETY: room for one byte.
+        while unsafe { libc::read(told, (&raw mut n).cast(), 1) } != 1 {}
         log(&format!("told to end by signal {n}"), false);
         all.all().iter().for_each(|t| _ = t.close());
         end();
