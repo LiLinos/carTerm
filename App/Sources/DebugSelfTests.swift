@@ -6725,8 +6725,9 @@ extension MainWindowController {
     func selfTestPerf() async {
         func log(_ s: String) { appLog.info("SELFTEST perf: \(s, privacy: .public)") }
         guard DemoMode.isOn, let w = window else { log("needs -demo"); NSApp.terminate(nil); return }
-        w.level = .floating
-        w.orderFrontRegardless()
+        // Behind the other windows, but drawn: floods of text are nothing to have in one's face.
+        TerminalEngine.coveredWindowsDrawForTests = true
+        w.orderBack(nil)
         func footprint() -> Double {
             var info = task_vm_info_data_t()
             var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)

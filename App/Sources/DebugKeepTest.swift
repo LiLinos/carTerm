@@ -14,7 +14,8 @@ import TerminalEngine
 ///
 /// With the service (§23.8; `-selfTestStays YES` runs the four above on it as well): `stay`
 /// quits as ⌘Q does and leaves the programs running, `stayed` finds them some seconds later and
-/// quits for good. `-selfTestCrash YES`: `stay` ends without a word instead.
+/// quits for good. `-selfTestCrash YES`: `stay` ends without a word instead. `asks`: pictures
+/// of the question at ⌘Q and of the setting.
 extension DebugDesignTests {
     private static var home: String { DemoMode.home ?? NSTemporaryDirectory() }
     private static var scratch: String { home + "/keep" }
@@ -32,6 +33,7 @@ extension DebugDesignTests {
         case "gaps": await keepGaps(c, center)
         case "stay": await keepStay(c, center)
         case "stayed": await keepStayed(c, center)
+        case "asks": await keepAsks(c, center)
         // For Scripts/dev/install.sh: a tab, and time to be replaced.
         case "wait": _ = place(c, NSSize(width: 700, height: 400)); c.newLocalTab(nil); await pause(20)
         default: log("tabs: \(center.sessions.map(\.tabTitle)), with programs of before: \(center.sessions.filter { $0.surfaceForTests?.isAdoptedForTests == true }.count)")
@@ -241,6 +243,36 @@ extension DebugDesignTests {
         NSApp.terminate(nil)
         await pause(6)
         log("still here")
+    }
+
+    private static func keepAsks(_ c: MainWindowController, _ center: CenterViewController) async {
+        let w = place(c, NSSize(width: 1100, height: 640))
+        for l in ["/usr/bin/vim -Nu NONE -i NONE -n \(scratch)/written.txt", "sleep 100", "cd /usr/share"] {
+            c.newLocalTab(nil); await pause(0.6)
+            center.active?.typeInTerminal(l)
+        }
+        await pause(0.6)
+        for n in [0, 3] {
+            let a = CloseConfirmation.whatStays(2, transfers: n, of: center.sessions)
+            // A sheet of a window at the back has no picture of its own; its text on white, then.
+            a.window.appearance = NSAppearance(named: .aqua)
+            a.beginSheetModal(for: w) { _ in }
+            await pause(0.4)
+            if let v = a.window.contentView, let dir = UserDefaults.standard.string(forKey: "selfTestPictures"), let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("asks-\(n).png"))
+            }
+            w.endSheet(a.window)
+            await pause(0.4)
+        }
+        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
+        if let p = (NSApp.delegate as? AppDelegate)?.preferencesForTests, let pw = p.window {
+            pw.orderBack(nil)
+            await pause(0.5)
+            await picture(pw, "asks-setting")
+        }
+        KeptPrograms.shared.stays = false
+        NSApp.terminate(nil)
     }
 
     private static func keepStayed(_ c: MainWindowController, _ center: CenterViewController) async {
