@@ -67,4 +67,43 @@ import Testing
         formFeed()
         #expect(prompt() == "\u{1B}[H\u{1B}[2J$ ")
     }
+
+    /// A program that is on no pseudo-terminal of this process (technical-design.md §23.8).
+    final class Elsewhere: TerminalProgram, @unchecked Sendable {
+        let lock = NSLock()
+        var typed = Data(), sizes: [String] = [], waited = 0, hungUp = false
+        var output: (@Sendable (UnsafeRawBufferPointer) -> Void)?
+        func start(first: (@Sendable () -> Data)?, midway: (@Sendable () -> Bool)?, waiting: (@Sendable ((Int32) -> Bool) -> Void)?,
+                   output: @escaping @Sendable (UnsafeRawBufferPointer) -> Void, exit: @escaping @Sendable (Int32, UInt64) -> Void) { self.output = output }
+        func write(_ data: Data) { lock.withLock { typed += data } }
+        func writeAndWait(_ data: Data) { lock.withLock { typed += data; waited += 1 } }
+        func resize(_ s: TerminalSize) { lock.withLock { sizes.append("\(s.cols)x\(s.rows)") } }
+        var foregroundPID: pid_t? { nil }
+        var readsSecret: Bool { true }
+        func terminate() { hungUp = true }
+        func keep(_ memory: TerminalMemory?) {}
+        func endWithApp() {}
+        func rest() async -> Data? { nil }
+    }
+
+    @Test func theProgramMayBeElsewhere() {
+        let bridge = HostIOBridge(), program = Elsewhere()
+        let dummy = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+        defer { dummy.deallocate() }
+        bridge.attach(surface: dummy)
+        bridge.attach(program: program)
+        nonisolated(unsafe) var shown = ""
+        program.start(first: nil, midway: nil, waiting: nil, output: { b in
+            bridge.output(b) { _, b in shown += String(decoding: b, as: UTF8.self) }
+        }, exit: { _, _ in })
+        Array("from there".utf8).withUnsafeBytes { program.output?($0) }
+        #expect(shown == "from there")
+        Array("typed".utf8).withUnsafeBytes { bridge.received($0) }
+        bridge.send(Data("sent".utf8), wait: true)
+        #expect(program.typed == Data("typedsent".utf8) && program.waited == 1)
+        bridge.resized(cols: 90, rows: 20, pxWidth: 0, pxHeight: 0)
+        #expect(program.sizes == ["90x20"])
+        #expect(bridge.readsSecret && !bridge.atShellPrompt && bridge.foregroundPID == nil)
+        #expect(bridge.detach() === program && bridge.itsProgram == nil)
+    }
 }

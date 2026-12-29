@@ -6,19 +6,6 @@ import Foundation
 /// `carterm-keeper`, holds a second descriptor of every terminal, so that a program is not hung
 /// up on when carTerm goes, and hands them to the next carTerm. Thread-safe.
 public final class ProgramKeeper: @unchecked Sendable {
-    /// What a keeper held for a run that is gone.
-    public struct Held: Sendable {
-        public var id: UUID
-        var master: Int32
-        /// Shared memory with what the terminal showed (`TerminalMemory`).
-        var memory: Int32?
-
-        public func close() {
-            Darwin.close(master)
-            memory.map { _ = Darwin.close($0) }
-        }
-    }
-
     public let path: String
     /// Starts the keeper on a listening socket: an errno value, and its process.
     private let launch: @Sendable (_ listener: Int32) -> (error: Int32, pid: pid_t)
@@ -129,7 +116,7 @@ public final class ProgramKeeper: @unchecked Sendable {
     }
 
     /// One that an earlier run left.
-    public func keep(_ h: Held) { keep(h.id, master: h.master, memory: h.memory) }
+    public func keep(_ h: LeftProgram) { keep(h.id, master: h.master, memory: h.memory) }
 
     /// The terminal is closed, or its program has ended.
     public func drop(_ id: UUID) {
@@ -164,17 +151,17 @@ public final class ProgramKeeper: @unchecked Sendable {
     /// The programs of a run that is gone, from its keeper; nil when that is gone as well.
     /// `isOver`: close it once they are held elsewhere. That run has let go of its lock, but
     /// its connection to the keeper may be closed a moment later: it is waited for.
-    public static func take(from path: String) -> (held: [Held], isOver: () -> Void)? {
+    public static func take(from path: String) -> (held: [LeftProgram], isOver: () -> Void)? {
         let s = connect(path, patience: 5)
         guard s >= 0 else { return nil }
         var m = message("T")
         guard carterm_keep_send(s, &m, nil, 0) == 0 else { close(s); return nil }
-        var held: [Held] = []
+        var held: [LeftProgram] = []
         while true {
             var fds: [Int32] = [-1, -1], n: Int32 = 0
             guard carterm_keep_receive(s, &m, &fds, &n) == 1, m.what == CChar(UInt8(ascii: "E")) else { break }
             guard n > 0 else { continue }
-            held.append(Held(id: UUID(uuid: m.id), master: fds[0], memory: n > 1 ? fds[1] : nil))
+            held.append(LeftProgram(id: UUID(uuid: m.id), master: fds[0], memory: n > 1 ? fds[1] : nil))
         }
         return (held, {
             var m = message("Q")

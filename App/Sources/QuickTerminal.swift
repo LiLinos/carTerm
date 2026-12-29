@@ -130,7 +130,7 @@ final class QuickTerminal: NSObject, NSWindowDelegate {
 
     /// For the next run (technical-design.md §20), and what one left: there when it is next shown.
     func savedProgram(times: Bool) -> SavedProgram? { session?.savedRun(times: times)?.program }
-    func adopt(_ p: SavedProgram, _ held: ProgramKeeper.Held) {
+    func adopt(_ p: SavedProgram, _ held: LeftProgram) {
         guard session == nil, let screen = screenUnderMouse() else { KeptPrograms.shared.end(held); return }
         let panel = panel ?? makePanel()
         panel.setFrame(frame(on: screen), display: false)
@@ -150,7 +150,7 @@ final class QuickTerminal: NSObject, NSWindowDelegate {
     }
     #endif
 
-    private func startSession(in p: NSPanel, kept: (tab: SavedTab, held: ProgramKeeper.Held)? = nil) {
+    private func startSession(in p: NSPanel, kept: (tab: SavedTab, held: LeftProgram)? = nil) {
         session?.closeSession()
         let s = SessionViewController(target: nil, kept: kept)
         session = s

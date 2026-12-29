@@ -95,16 +95,11 @@ final class SessionViewController: NSViewController {
 
     private(set) var terminalTitle: String?
     private(set) var connectionState: ConnectionState = .idle {
-        didSet { if connectionState == .ready { routeSettled = true } }
+        didSet { if connectionState == .ready { route?.isSettled = true } }
     }
-    /// The host's addresses in order and which one this connection tries (§5.12); tried one
-    /// after another (through a jump host) until the connection is made.
-    private var routeList: [HostAddress] = []
-    private var routeHost: AddressChooser.Host?
-    private var routeIndex = 0
-    private var routeInOrder = false
-    private var routeSettled = false
-    var routeIndexForTests: Int { routeIndex }
+    /// Which of the host's addresses this connection takes (§5.12).
+    private let route: RouteChoice?
+    var routeIndexForTests: Int { route?.index ?? 0 }
     /// The last lines the terminal printed: what ssh said when it gave up (§5.12).
     private let recentOutput = RecentLines()
     private(set) var ended: SessionEnd?
@@ -295,12 +290,13 @@ final class SessionViewController: NSViewController {
          readOnly: Bool = false, startDirectory: String? = nil,
          tmux: (controller: TmuxSessionController, window: Int)? = nil,
          tmuxPane: (controller: TmuxSessionController, pane: Int)? = nil,
-         kept: (tab: SavedTab, held: ProgramKeeper.Held)? = nil) {
+         kept: (tab: SavedTab, held: LeftProgram)? = nil) {
         self.id = kept?.tab.program?.id ?? UUID()
         self.kept = kept
         self.tmuxWindow = tmux
         self.tmuxPaneOf = tmuxPane
         self.target = target
+        self.route = target.map(RouteChoice.init)
         // Remote "here": a command that cds first; a local one starts the process there.
         self.remoteCommandOverride = remoteCommand
             ?? target.flatMap { t in startDirectory.map { ShellStart.command(in: $0, container: t.isContainer) } }
@@ -325,7 +321,7 @@ final class SessionViewController: NSViewController {
     // MARK: Over to the next run (technical-design.md §20)
 
     /// The program an earlier run left for this tab, until its terminal is there.
-    private var kept: (tab: SavedTab, held: ProgramKeeper.Held)?
+    private var kept: (tab: SavedTab, held: LeftProgram)?
 
     /// This tab with its program, for the run after this one. A tmux session's tabs come back
     /// by attaching again, as after a normal quit.
@@ -350,7 +346,7 @@ final class SessionViewController: NSViewController {
     }
 
     /// Its program goes on here, in a terminal that shows what the last one showed.
-    private func adoptTerminal(_ tab: SavedTab, _ held: ProgramKeeper.Held) {
+    private func adoptTerminal(_ tab: SavedTab, _ held: LeftProgram) {
         guard let p = tab.program, let (s, isExact) = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing, grid: deviceGrid) else {
             KeptPrograms.shared.end(held)
             showBar(message: L("无法创建终端"))
@@ -656,27 +652,13 @@ final class SessionViewController: NSViewController {
     /// Which of the host's addresses this connection takes (§5.12), then `go`. Only when the
     /// host has alternates and no master is up yet (another tab already chose one).
     private func chooseRoute(then go: @escaping () -> Void) {
-        guard let target, !target.isContainer else { go(); return }
+        guard let target, let route, !target.isContainer else { go(); return }
         let alternates = HostAddress.parseList(AppContext.shared.settings.hostSettings(for: target.value).alternates.joined(separator: " ")).addresses
         guard !alternates.isEmpty, connection?.state != .ready else { go(); return }
-        HostRoutes.set(nil, for: target)
-        routeSettled = false
-        Task { [weak self] in
-            guard let c = await AppContext.shared.registry.effectiveConfig(for: target), let host = AddressChooser.Host(c) else { go(); return }
-            let list = AddressChooser.candidates(host, alternates: alternates)
-            guard let self else { return }
-            self.routeList = list
-            self.routeHost = host
-            if host.indirect {
-                // Through a jump host: tried in order, the next when one cannot be reached.
-                self.routeInOrder = true
-                self.routeIndex = 0
-            } else {
-                self.routeInOrder = false
-                self.routeIndex = await AddressChooser.firstReachable(list) ?? 0
+        Task {
+            if await route.choose(alternates, config: { await AppContext.shared.registry.effectiveConfig(for: target) }) {
+                appLog.info("route \(target.value, privacy: .public): \(route.list[route.index].description, privacy: .public) (\(route.inOrder ? "in order" : "probed", privacy: .public); candidates \(route.list.map(\.description).joined(separator: " "), privacy: .public))")
             }
-            HostRoutes.set(AddressChooser.route(self.routeIndex, of: list, host: host, timeout: self.routeInOrder ? 5 : nil), for: target)
-            appLog.info("route \(target.value, privacy: .public): \(list[self.routeIndex].description, privacy: .public) (\(self.routeInOrder ? "in order" : "probed", privacy: .public); candidates \(list.map(\.description).joined(separator: " "), privacy: .public))")
             go()
         }
     }
@@ -684,19 +666,17 @@ final class SessionViewController: NSViewController {
     /// Through a jump host, the address could not be reached: the next one (§5.12). ssh's
     /// last words reach the screen just after it ends, so they are read a moment later.
     private func tryNextRoute(_ status: Int32?) {
-        guard routeInOrder, !routeSettled, status == 255, routeIndex + 1 < routeList.count, let host = routeHost, let target else { return }
-        let attempt = routeIndex, n = starts
+        guard let route, let target, route.hasNext(after: status) else { return }
+        let attempt = route.index, n = starts
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.isCurrent(n), self.routeIndex == attempt, !self.routeSettled, self.ended != nil else { return }
+                guard let self, self.isCurrent(n), route.index == attempt, !route.isSettled, self.ended != nil else { return }
                 let screen = self.recentOutput.text
-                guard AddressChooser.worthNextAddress(screen) else {
+                guard route.goOn(after: screen) else {
                     appLog.info("route \(target.value, privacy: .public): ended, not a network failure; staying (“\(screen.trimmingCharacters(in: .whitespacesAndNewlines).suffix(160), privacy: .public)”)")
                     return
                 }
-                appLog.info("route \(target.value, privacy: .public): \(self.routeList[attempt].description, privacy: .public) unreachable, trying \(self.routeList[attempt + 1].description, privacy: .public)")
-                self.routeIndex = attempt + 1
-                HostRoutes.set(AddressChooser.route(self.routeIndex, of: self.routeList, host: host, timeout: 5), for: target)
+                appLog.info("route \(target.value, privacy: .public): \(route.list[attempt].description, privacy: .public) unreachable, trying \(route.list[route.index].description, privacy: .public)")
                 if self.holdsKeyboard { self.wantKeyboard() }
                 self.tearDownSurface()
                 self.startTerminal()
@@ -727,11 +707,11 @@ final class SessionViewController: NSViewController {
         tmuxFailure = nil
         remoteTTY = nil
         remoteTTYAsked = 0
-        let statusFile = Self.newExitStatusPath()
+        let statusFile = TerminalLaunch.newExitStatusFile()
         exitStatusFile = statusFile
         var launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
                                     settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker)
-        launch.environment.merge(Askpass.environment(for: logins ?? [], answered: statusFile + Self.answeredSuffix, store: AppContext.shared.passwords,
+        launch.environment.merge(Askpass.environment(for: logins ?? [], answered: TerminalLaunch.answeredFile(beside: statusFile), store: AppContext.shared.passwords,
                                                      program: Bundle.main.executablePath ?? CommandLine.arguments[0])) { $1 }
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
         guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment, grid: deviceGrid, id: id) else {
@@ -974,7 +954,7 @@ final class SessionViewController: NSViewController {
             s.close()
         }
         surface = nil
-        if let f = exitStatusFile { for p in [f, f + Self.answeredSuffix] { try? FileManager.default.removeItem(atPath: p) } }
+        exitStatusFile.map(TerminalLaunch.removeFiles(of:))
         exitStatusFile = nil
         statusBoard = ProgramStatusBoard()
     }
@@ -2187,16 +2167,6 @@ final class SessionViewController: NSViewController {
         guard view.isHidden, !needsAttention else { return }
         needsAttention = true
         onChange?()
-    }
-
-    /// Beside a launch's exit status: which kept passwords it has been given.
-    private static let answeredSuffix = ".asked"
-
-    private static func newExitStatusPath() -> String {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carTerm-exit", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        return dir.appendingPathComponent(UUID().uuidString).path
     }
 
     /// After a login that asked for a password (§5.4 以后免密登录): once per host per run.

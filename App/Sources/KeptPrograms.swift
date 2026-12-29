@@ -14,7 +14,7 @@ final class KeptPrograms {
     /// What earlier runs left: their windows and tabs.
     private(set) var left: RunState?
     /// Their programs, until a tab has taken them.
-    private var held: [UUID: ProgramKeeper.Held] = [:]
+    private var held: [UUID: LeftProgram] = [:]
     /// With what they showed; not when that may be what ended carTerm.
     private(set) var isShowing = true
     /// Counts the runs that took programs over and did not last (§20.5).
@@ -83,10 +83,10 @@ final class KeptPrograms {
     }
 
     /// The program that `p` says, if it still runs.
-    func take(_ p: SavedProgram) -> ProgramKeeper.Held? { held.removeValue(forKey: p.id) }
+    func take(_ p: SavedProgram) -> LeftProgram? { held.removeValue(forKey: p.id) }
 
     /// No tab can show it: it ends.
-    func end(_ h: ProgramKeeper.Held) {
+    func end(_ h: LeftProgram) {
         appLog.info("no tab for a program that was left: it ends")
         keeper?.drop(h.id)
         h.close()

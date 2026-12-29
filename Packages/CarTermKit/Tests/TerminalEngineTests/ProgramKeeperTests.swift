@@ -39,7 +39,7 @@ import Testing
     func newPath() -> String { NSTemporaryDirectory() + "k\(UInt32.random(in: 0 ... .max))" }
 
     /// The keeper may not have seen yet that the first carTerm is gone.
-    func taken(_ path: String) async -> (held: [ProgramKeeper.Held], isOver: () -> Void)? {
+    func taken(_ path: String) async -> (held: [LeftProgram], isOver: () -> Void)? {
         for _ in 0..<200 {
             if let t = ProgramKeeper.take(from: path) { return t }
             try? await Task.sleep(for: .milliseconds(10))
@@ -48,8 +48,8 @@ import Testing
     }
 
     static let counting = "i=0; while [ $i -lt 400 ]; do echo \"n$i.\"; i=$((i+1)); sleep 0.005; done"
-    func spawn(_ script: String, id: UUID = UUID(), keeper: ProgramKeeper? = nil) -> HostPTY? {
-        HostPTY.spawn(argv: ["/bin/sh", "-c", script], environment: ["PATH": "/usr/bin:/bin"], cwd: "/", cols: 80, rows: 24, id: id, keeper: keeper)
+    func spawn(_ script: String, id: UUID = UUID(), keeper: ProgramKeeper? = nil, stop: HostPTY.Stop = .init()) -> HostPTY? {
+        HostPTY.spawn(argv: ["/bin/sh", "-c", script], environment: ["PATH": "/usr/bin:/bin"], cwd: "/", cols: 80, rows: 24, id: id, keeper: keeper, stop: stop)
     }
 
     /// The program of a carTerm that went goes on in the next one: nothing it printed is
@@ -57,15 +57,14 @@ import Testing
     @Test func goesOnInTheNextRun() async throws {
         let served = Served(), path = newPath(), id = UUID(), stop = HostPTY.Stop(), first = Read()
         let k = keeper(served, path)
-        let pty = try #require(spawn(Self.counting, id: id, keeper: k))
+        let pty = try #require(spawn(Self.counting, id: id, keeper: k, stop: stop))
         pty.keep(nil)
-        pty.start(stop: stop, output: first.add, exit: { c, _ in first.over(c) })
+        pty.start(output: first.add, exit: { c, _ in first.over(c) })
         #expect(await until { first.text.contains("n20.") })
         stop.ask()
-        #expect(await until { pty.atRest != nil })
-        let seen = first.text
+        let end = try #require(await pty.rest()), seen = first.text
         var screen = TerminalScreen(columns: 80, rows: 24, main: .init(text: Data("shown".utf8)))
-        screen.unfinished = try #require(pty.atRest)
+        screen.unfinished = end
         pty.keep(try #require(TerminalMemory.holding(screen)))
         // Someone else asks while this carTerm is there: turned away.
         k.flush()
@@ -119,7 +118,7 @@ import Testing
         let pty = try #require(spawn("sleep 5", keeper: k))
         pty.keep(nil)
         k.flush()
-        pty.dropFromKeeper()
+        pty.endWithApp()
         k.flush()
         #expect(served.ended == 0)
         k.leaveForTests()
@@ -130,12 +129,11 @@ import Testing
 
     @Test func aSequenceCutByTheStop() async throws {
         let stop = HostPTY.Stop(), read = Read()
-        let pty = try #require(spawn("printf 'a\\033[38;5'; sleep 0.4; printf ';1mb'; sleep 1"))
-        pty.start(stop: stop, output: read.add, exit: { c, _ in read.over(c) })
+        let pty = try #require(spawn("printf 'a\\033[38;5'; sleep 0.4; printf ';1mb'; sleep 1", stop: stop))
+        pty.start(output: read.add, exit: { c, _ in read.over(c) })
         #expect(await until { read.text.hasSuffix("38;5") })
         stop.ask()
-        #expect(await until { pty.atRest != nil })
-        #expect(pty.atRest == Data("\u{1B}[38;5".utf8))
+        #expect(await pty.rest() == Data("\u{1B}[38;5".utf8))
         pty.terminate()
     }
 

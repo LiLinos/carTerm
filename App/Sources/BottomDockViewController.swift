@@ -318,7 +318,7 @@ final class LocalShellView: SolidView {
     var isBusy: Bool { surface != nil && exited.isHidden && surface?.atShellPrompt != true }
     var savedProgram: SavedProgram? { surface == nil ? nil : SavedProgram(id: id) }
     func handOver() async { _ = await surface?.handOver(reports: []) }
-    func adopt(_ p: SavedProgram, _ held: ProgramKeeper.Held) {
+    func adopt(_ p: SavedProgram, _ held: LeftProgram) {
         // One that the window's own settings showed as it was made.
         if surface != nil { stop() }
         guard let s = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing) else { KeptPrograms.shared.end(held); return }

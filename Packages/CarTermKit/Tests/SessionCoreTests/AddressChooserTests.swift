@@ -232,4 +232,31 @@ import Testing
         let s = DirectoryProbe.script(marker: "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0")
         #expect(s.contains(#"grep -lsF -- "$m""#) && !s.contains("grep -z") && !s.contains("grep -lz"))
     }
+
+    /// A tab's connection: through a jump host the next address when one cannot be reached,
+    /// until the connection is made or ssh was asked for a password.
+    @MainActor @Test func aConnectionTriesOneAfterAnother() async throws {
+        let t = try SSHTarget("route-choice-host"), others = [HostAddress(host: "10.0.0.2"), HostAddress(host: "10.0.0.3")]
+        defer { HostRoutes.set(nil, for: t) }
+        func config(_ extra: String = "") -> SSHEffectiveConfig { SSHEffectiveConfig(sshGOutput: "hostname nas.lan\nport 22\n" + extra) }
+        // Seen from here: the first that answers, and nothing to go on with.
+        let r = RouteChoice(target: t)
+        #expect(await r.choose(others, config: { config() }, firstReachable: { _ in 2 }))
+        #expect(r.index == 2 && !r.inOrder && !r.hasNext(after: 255))
+        #expect(HostRoutes.route(for: t)?.options == ["-o", "HostName=10.0.0.3", "-o", "HostKeyAlias=nas.lan"])
+        // None answers: the host's own way.
+        #expect(await r.choose(others, config: { config() }, firstReachable: { _ in nil }))
+        #expect(r.index == 0 && HostRoutes.route(for: t) == nil)
+        // Through a jump host: nothing is probed.
+        #expect(await r.choose(others, config: { config("proxyjump gate\n") }, firstReachable: { _ in Issue.record("probed"); return nil }))
+        #expect(r.index == 0 && r.inOrder && HostRoutes.route(for: t)?.options == ["-o", "ConnectTimeout=5"])
+        #expect(r.hasNext(after: 255) && !r.hasNext(after: 1) && !r.hasNext(after: nil))
+        #expect(!r.goOn(after: "me@nas.lan's password: ") && r.index == 0)
+        #expect(r.goOn(after: "ssh: connect to host nas.lan port 22: Connection refused") && r.index == 1)
+        #expect(HostRoutes.route(for: t)?.options == ["-o", "HostName=10.0.0.2", "-o", "HostKeyAlias=nas.lan", "-o", "ConnectTimeout=5"])
+        r.isSettled = true
+        #expect(!r.hasNext(after: 255))
+        // The next connection begins anew; what cannot be told is left to ssh.
+        #expect(await !r.choose(others, config: { nil }) && !r.isSettled && HostRoutes.route(for: t) == nil)
+    }
 }

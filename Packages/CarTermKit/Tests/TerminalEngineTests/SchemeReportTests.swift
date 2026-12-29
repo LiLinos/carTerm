@@ -30,7 +30,7 @@ import Testing
         pty.start(output: { b in out.lock.withLock { out.data.append(contentsOf: b) } }, exit: { _, _ in })
         defer { pty.terminate() }
         let bridge = HostIOBridge()
-        bridge.attach(pty: pty)
+        bridge.attach(program: pty)
         bridge.setScheme(dark: true)
         try await Task.sleep(for: .milliseconds(500))
         let atPrompt = pty.atShellPrompt

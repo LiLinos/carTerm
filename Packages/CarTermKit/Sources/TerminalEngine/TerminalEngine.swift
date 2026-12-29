@@ -144,34 +144,26 @@ public final class TerminalEngine {
         let view = SurfaceView(app: app, hostIO: bridge)
         guard let raw = view.surface else { view.free(); return nil }
         bridge.attach(surface: raw)
-        let user = HostLaunch.User.current
-        // login's "Last login: … on ttys…" only belongs above the user's own shell; ssh and
-        // docker tabs would start with it (§5.11).
-        let argv = HostLaunch.argv(command: command, user: user,
-                                   hushLogin: command != nil || FileManager.default.fileExists(atPath: user.home + "/.hushlogin"))
-        let env = HostLaunch.environment(base: ProcessInfo.processInfo.environment, command: command, user: user,
-                                         version: Self.version, integrationDir: Self.shellIntegrationDir, extra: environment)
         var size = bridge.size
         // The program begins at the size it will have: libghostty's own word comes later.
         if let grid { view.fixedGrid = grid; (size.cols, size.rows) = (UInt16(grid.columns), UInt16(grid.rows)) }
-        guard let pty = HostPTY.spawn(argv: argv, environment: env, cwd: workingDirectory ?? user.home, cols: size.cols, rows: size.rows,
-                                      pxWidth: size.pxWidth, pxHeight: size.pxHeight, id: id, keeper: keeper) else {
+        guard let program = programs.start(ProgramRequest(command: command, environment: environment, directory: workingDirectory, size: size, id: id)) else {
             engineLog.error("pty spawn failed: \(String(cString: strerror(errno)), privacy: .public)")
             view.free()
             return nil
         }
-        bridge.attach(pty: pty)
+        bridge.attach(program: program)
         let surface = finish(view, bridge)
-        remember(pty, bridge)
-        start(pty, view, bridge)
-        if let initialInput { pty.write(Data(initialInput.utf8)) }
+        remember(program, bridge)
+        start(program, view, bridge)
+        if let initialInput { program.write(Data(initialInput.utf8)) }
         return surface
     }
 
-    private func start(_ pty: HostPTY, _ view: SurfaceView, _ bridge: HostIOBridge, first: (@Sendable () -> Data)? = nil) {
+    private func start(_ program: any TerminalProgram, _ view: SurfaceView, _ bridge: HostIOBridge, first: (@Sendable () -> Data)? = nil) {
         // Touched only on the main queue (below); the box just carries it across threads.
         let viewRef = MainThreadRef(view)
-        pty.start(first: first, midway: bridge.isMidway, waiting: { bridge.waiting($0) }, output: { bytes in
+        program.start(first: first, midway: bridge.isMidway, waiting: { bridge.waiting($0) }, output: { bytes in
             bridge.output(bytes, write: Self.write)
         }, exit: { code, _ in
             DispatchQueue.main.async {
@@ -182,9 +174,14 @@ public final class TerminalEngine {
 
     // MARK: Programs that outlive carTerm (technical-design.md §20)
 
+    /// Who runs the programs of the terminals (§23.8).
+    private var programs: any ProgramHost { local }
+    private let local = LocalPrograms(version: version, integrationDir: shellIntegrationDir)
+
     /// Holds every terminal made from now on; nil: programs end with carTerm.
     public var keeper: ProgramKeeper? {
         didSet {
+            local.keeper = keeper
             keeper?.onRestart = {
                 DispatchQueue.main.async { MainActor.assumeIsolated { TerminalEngine.shared.keepAgain() } }
             }
@@ -192,11 +189,11 @@ public final class TerminalEngine {
     }
 
     /// The keeper gets the terminal, and memory for its last output.
-    private func remember(_ pty: HostPTY, _ bridge: HostIOBridge) {
-        guard keeper != nil else { return }
+    private func remember(_ program: any TerminalProgram, _ bridge: HostIOBridge) {
+        guard programs.wantsMemory else { return }
         let m = TerminalMemory.forOutput()
         bridge.remember(in: m)
-        pty.keep(m)
+        program.keep(m)
     }
 
     private func keepAgain() {
@@ -206,7 +203,7 @@ public final class TerminalEngine {
     /// The terminal of a program an earlier run left; `showing`: with what it showed. Its view
     /// is to get its place in a window right after: the program goes on once it has its size.
     /// `isExact`: what it showed was taken on purpose, not put together from its last output.
-    public func adoptSurface(_ held: ProgramKeeper.Held, showing: Bool = true, grid: TerminalGrid? = nil) -> (surface: TerminalSurface, isExact: Bool)? {
+    public func adoptSurface(_ held: LeftProgram, showing: Bool = true, grid: TerminalGrid? = nil) -> (surface: TerminalSurface, isExact: Bool)? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
@@ -237,10 +234,10 @@ public final class TerminalEngine {
         }
         // What it showed is no news: it rings no bell, sends no notification, copies nothing.
         view.isReplaying = true
-        let viewRef = MainThreadRef(view), pty = HostPTY.adopt(held, keeper: keeper)
-        remember(pty, bridge)
+        let viewRef = MainThreadRef(view), program = programs.adopt(held)
+        remember(program, bridge)
         DispatchQueue.main.async { bridge.placed() }
-        start(pty, view, bridge) { [size, unfinished, redraws] in
+        start(program, view, bridge) { [size, unfinished, redraws] in
             bridge.waitForGrid(columns: size.columns, rows: size.rows, limit: 0.6)
             let now = bridge.size
             // Without its picture, still on the screen and in the modes the program thinks it is.
@@ -256,7 +253,7 @@ public final class TerminalEngine {
                 }
             }
             // From here on what is typed reaches the program, and it learns of a new size.
-            bridge.attach(pty: pty)
+            bridge.attach(program: program)
             bridge.resizeChild(redrawing: redraws)
             return unfinished
         }
@@ -266,7 +263,7 @@ public final class TerminalEngine {
 
     /// Every reader stops between two reads: what programs print from now on stays for the
     /// next run (§20.3).
-    public func stopReading() { HostPTY.stop.ask() }
+    public func stopReading() { programs.stopReading() }
 
     /// The colours of a terminal's table, for putting an export back on the theme.
     func palette(of surface: TerminalSurface) -> [UInt32: Int] {
@@ -321,7 +318,7 @@ public final class TerminalEngine {
         bridge.savedCursors = { highlighter.savedCursors }
         bridge.promptBegins = { highlighter.promptBegins() }
         bridge.promptEnd = { highlighter.promptEnd }
-        highlighter.shellInFront = { [weak bridge] in bridge?.terminal?.shellInFront ?? false }
+        highlighter.shellInFront = { [weak bridge] in bridge?.itsProgram?.shellInFront ?? false }
         let surface = TerminalSurface(surfaceView: view)
         surface.highlighter = highlighter
         view.commandMarks = { highlighter.commandMarks }

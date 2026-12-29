@@ -551,6 +551,22 @@ public struct TerminalLaunch: Equatable, Sendable {
         if let m = sessionMarker, !m.isEmpty { environment[SSHCommandLine.sessionMarkerVariable] = m }
     }
 
+    /// A new place for a status file.
+    public static func newExitStatusFile() -> String {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carTerm-exit", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        return dir.appendingPathComponent(UUID().uuidString).path
+    }
+
+    /// Beside it: which kept passwords this launch has been given (§5.4).
+    public static func answeredFile(beside status: String) -> String { status + ".asked" }
+
+    /// Both, once the terminal is gone.
+    public static func removeFiles(of status: String) {
+        for p in [status, answeredFile(beside: status)] { try? FileManager.default.removeItem(atPath: p) }
+    }
+
     /// Reads and removes the status file. nil = unknown (killed before writing, or no file).
     public static func consumeExitStatus(at path: String) -> Int32? {
         defer { try? FileManager.default.removeItem(atPath: path) }

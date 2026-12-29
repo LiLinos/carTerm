@@ -376,8 +376,8 @@ public final class TerminalSurface {
         return NSPoint(x: TerminalConfig.padding.left + (CGFloat(column) + 0.5) * cw, y: surfaceView.frame.height - TerminalConfig.padding.top - (CGFloat(row) + 0.5) * m.cellHeight)
     }
     public var gridForTests: String { let z = surfaceView.hostIO.size; return "\(z.cols)x\(z.rows)" }
-    public var isAdoptedForTests: Bool { surfaceView.hostIO.terminal?.isAdopted ?? false }
-    public var leaderForTests: pid_t { surfaceView.hostIO.terminal?.pid ?? 0 }
+    public var isAdoptedForTests: Bool { (surfaceView.hostIO.itsProgram as? HostPTY)?.isAdopted ?? false }
+    public var leaderForTests: pid_t { (surfaceView.hostIO.itsProgram as? HostPTY)?.pid ?? 0 }
     public var foregroundForTests: String { surfaceView.foregroundPID.map(Self.name(of:)) ?? "" }
     private static func name(of pid: pid_t) -> String {
         var b = [CChar](repeating: 0, count: 256)
@@ -559,13 +559,11 @@ public final class TerminalSurface {
         let io = surfaceView.hostIO
         // A picker (§13 快速选取) may hold the output back.
         io.resumeAll()
-        guard let pty = io.terminal else { return false }
-        for _ in 0..<500 where pty.atRest == nil && !pty.isOver { try? await Task.sleep(for: .milliseconds(2)) }
-        guard let rest = pty.atRest, var s = await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) else { return false }
+        guard let program = io.itsProgram, let rest = await program.rest(), var s = await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) else { return false }
         s.unfinished = rest
         s.reports = reports
         guard let m = TerminalMemory.holding(s) else { return false }
-        pty.keep(m)
+        program.keep(m)
         return true
     }
 
@@ -573,7 +571,7 @@ public final class TerminalSurface {
     public var isReplaying: Bool { surfaceView.isReplaying }
 
     /// The keeper forgets this program: it ends with carTerm.
-    public func endsWithApp() { surfaceView.hostIO.terminal?.dropFromKeeper() }
+    public func endsWithApp() { surfaceView.hostIO.itsProgram?.endWithApp() }
 
     /// To the keeper (again), with its last output.
     public func keepAgain() { surfaceView.hostIO.keepAgain() }
