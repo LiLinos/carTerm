@@ -17,7 +17,7 @@ const cube = [0, 95, 135, 175, 215, 255];
 import { links, open as openable, disguise } from './links.js';
 import { fold } from './fold.js';
 import { shapes, draw } from './shapes.js';
-import { isPlace, place, note, shrink, narrow, files, isFile } from './pictures.js';
+import { isPlace, place, note, shrink, narrow, files } from './pictures.js';
 
 export class Screen {
   // host: what of the page has this terminal's colours.
@@ -467,7 +467,7 @@ export class Screen {
     e.preventDefault();
   }
 
-  // For each row its web addresses, and the pictures it names.
+  // For each row its web addresses, and the files it names.
   linksIn(b, from, to) {
     const rows = [];
     for (let i = from; i < to; i++) {
@@ -490,9 +490,9 @@ export class Screen {
     }
     const out = links(rows, this.columns);
     rows.forEach((r, i) => {
-      for (const [a, z] of named[i]) {
+      for (const [a, z, k] of named[i]) {
         const from = r.at[a]?.[0], last = r.at[z - 1], to = last && last[0] + last[1];
-        if (last && !out[i].some(l => l.from < to && l.to > from)) out[i].push({ from, to, url: 'picture:' });
+        if (last && !out[i].some(l => l.from < to && l.to > from)) out[i].push({ from, to, url: k === 1 ? 'place:quiet' : 'place:' });
       }
     });
     return out;
@@ -514,13 +514,13 @@ export class Screen {
     for (let i = first; i <= Math.min(b.length - 1, r + 3); i++) rows.push(b.getLine(i).translateToString(true).slice(0, 4000));
     return { rows, index: r - first, row: r - b.baseY, column: x, columns: this.columns, link };
   }
-  // Where a link the program made itself leads (OSC 8); `picture:` a file to be shown here.
+  // Where a link the program made itself leads (OSC 8); `place:` a file to be shown here.
   target(cell) {
     const id = cell.hasExtendedAttrs?.() ? cell.extended?.urlId : 0;
     if (!id) return '';
     const known = this.targets ??= new Map();
     const said = this.term._core?._oscLinkService?.getLinkData(id)?.uri ?? '';
-    if (!known.has(said)) { if (known.size > 500) known.clear(); known.set(said, isFile(said) ? 'picture:' + said : openable(said)); }
+    if (!known.has(said)) { if (known.size > 500) known.clear(); known.set(said, /^file:/i.test(said) ? 'place:' + said : openable(said)); }
     return known.get(said);
   }
 
@@ -582,7 +582,7 @@ export class Screen {
         | (cell.isInvisible() ? 32 : 0) | (cell.isStrikethrough() ? 64 : 0) | (o === cursor ? 128 : 0);
       const own = this.target(cell), l = own || (found.length && found.find(l => x >= l.from && x < l.to)?.url) || '';
       if (run && (kind < 2 || drawn?.runs && drawn === run.drawn) && kind === k0 && f === f0 && g === b0 && a === a0 && l === l0) { run.s += s; continue; }
-      run = { s, kind, drawn, a, l, own: !!own, at: l.startsWith('picture:') ? [r + this.trimmed, x] : null, fg: this.color(cell, true), bg: this.color(cell, false) };
+      run = { s, kind, drawn, a, l, own: !!own, at: l.startsWith('place:') ? [r + this.trimmed, x] : null, fg: this.color(cell, true), bg: this.color(cell, false) };
       runs.push(run);
       f0 = f; b0 = g; a0 = a; k0 = kind; l0 = l;
     }
@@ -604,7 +604,7 @@ export class Screen {
       if (link?.to !== r.l) {
         link = document.createElement('a');
         link.to = r.l;
-        if (r.at) { link.role = 'link'; link.file = { at: r.at, link: r.l.slice(8) || undefined }; }
+        if (r.at) { link.role = 'link'; if (r.l === 'place:quiet') link.className = 'quiet'; link.file = { at: r.at, link: r.own ? r.l.slice(6) : undefined }; }
         else { link.href = r.l; link.target = '_blank'; link.rel = 'noopener noreferrer'; }
         text = '';
         parts.push(link);

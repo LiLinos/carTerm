@@ -28,6 +28,10 @@
 <link rel="modulepreload" href="/lines.js">
 <link rel="modulepreload" href="/desk.js">
 <link rel="modulepreload" href="/find.js">
+<link rel="modulepreload" href="/files.js">
+<link rel="modulepreload" href="/file.js">
+<link rel="modulepreload" href="/text.js">
+<link rel="modulepreload" href="/prose.js">
 <link rel="modulepreload" href="/lib/xterm-headless.js">
 <link rel="modulepreload" href="/lib/addon-unicode11.js">
 <script type="module" src="/app.js"></script>
@@ -35,8 +39,10 @@
 <body>
 <div id="app" hidden>
   <nav id="list">
+    <div class="top"><div id="which" class="seg"><button data-side="tabs"></button><button data-side="files"></button></div></div>
     <header><div class="names"><h1 id="mac">carTerm</h1><p id="count"></p></div><button id="add"><svg viewBox="0 0 20 20"><path d="M10 2.5v15M2.5 10h15"/></svg></button></header>
     <div id="tabs"></div>
+    <div id="files"></div>
   </nav>
   <div id="shade"></div>
   <main id="view">
@@ -63,8 +69,9 @@
   </main>
   <div id="veil" hidden></div>
   <div id="menu" hidden></div>
+  <p id="toast" role="status" hidden></p>
 </div>
-<dialog id="ask"><form method="dialog"><h3></h3><p></p><input type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done"><div><button value="" type="button"></button><button value="yes"></button></div></form></dialog>
+<dialog id="ask"><form method="dialog"><h3></h3><p></p><input type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="two"><button value="" type="button"></button><button value="yes"></button></div><div class="many"></div></form></dialog>
 <dialog id="picture"><p></p><div></div><button><svg viewBox="0 0 20 20"><path d="m4 4 12 12M16 4 4 16"/></svg></button></dialog>
 <section id="pair" hidden>
   <img src="/icon-180.png" alt="" width="72" height="72">

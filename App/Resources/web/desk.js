@@ -10,7 +10,8 @@ const sides = { left: ['row', true], right: ['row', false], up: ['column', true]
 
 class Area {
   constructor(page, stage, { tabs = [], on = null } = {}) {
-    this.tabs = tabs; this.on = on; this.leaves = new Map();
+    // file: the open one that is in front, instead of the terminal (§22.11).
+    this.tabs = tabs; this.on = on; this.leaves = new Map(); this.file = null;
     this.strip = el('div', 'strip');
     this.said = el('span'); this.again = el('button'); this.foot = el('div', 'foot', this.said, this.again); this.foot.hidden = true;
     this.el = el('section', 'area', this.strip, stage, this.foot);
@@ -27,6 +28,9 @@ export class Desk {
     this.blank.querySelector('textarea').remove();
     for (const e of [this.blank, ...this.blank.querySelectorAll('[id]')]) e.removeAttribute('id');
     this.corner = el('button', 'corner', page.icons.side()); this.corner.onclick = () => page.list(!page.listed());
+    // The list has one of its own, in the same place.
+    this.shut = el('button', 'corner on', page.icons.side()); this.shut.onclick = () => page.list(false);
+    document.querySelector('#list .top').prepend(this.shut);
     this.status = el('span', 'status');
     this.zone = el('div', 'zone'); this.zone.hidden = true;
     host.append(this.zone);
@@ -47,6 +51,7 @@ export class Desk {
       // What is left of the title bar between the window's buttons.
       const r = w?.visible ? w.getTitlebarAreaRect() : null;
       this.title = r && r.width ? { left: r.x, right: innerWidth - r.x - r.width, high: r.height } : { left: 0, right: 0, high: 0 };
+      host.parentNode.parentNode.style.setProperty('--title', this.title.left + 'px');
       this.lay();
     };
     w?.addEventListener('geometrychange', fit);
@@ -60,7 +65,7 @@ export class Desk {
   area(stage, kept) {
     const a = new Area(this.page, stage, kept);
     a.again.onclick = () => this.page.reconnect(a.pane.tab);
-    // The terminal keeps the keyboard.
+    // The terminal keeps the keyboard; an open file has it once it is in front.
     a.strip.addEventListener('mousedown', e => e.preventDefault());
     this.host.append(a.el);
     return a;
@@ -84,7 +89,7 @@ export class Desk {
       if (!n.way) {
         n.box = { x, y, w, h };
         Object.assign(n.el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-        n.strip.style.paddingLeft = !x && !y ? this.title.left + 'px' : ''; n.strip.style.paddingRight = !y && x + w >= this.host.clientWidth - 1 ? this.title.right + 'px' : '';
+        n.strip.style.paddingLeft = !x && !y ? Math.max(0, this.title.left - this.host.offsetLeft) + 'px' : ''; n.strip.style.paddingRight = !y && x + w >= this.host.clientWidth - 1 ? this.title.right + 'px' : '';
         return;
       }
       const row = n.way === 'row', all = (row ? w : h) - 1, one = Math.round(all * n.at);
@@ -114,11 +119,13 @@ export class Desk {
   sync() {
     for (const a of this.areas) {
       for (const id of [...a.tabs]) if (!this.page.tab(id) && (id !== a.on || a.pane.stream === null)) this.remove(a, id);
-      if (a.on && a.pane.id !== a.on) a.pane.look(a.on);
+      if (a.on && (a.file?.id ?? a.pane.id) !== a.on) this.turn(a, a.on);
       else if (!a.on) a.pane.none.textContent = this.page.words().start;
     }
   }
   of(id) { return this.areas.find(a => a.tabs.includes(id)); }
+  // The keyboard goes to what is in front.
+  hand() { if (this.now.file) this.now.file.focus(); else this.page.take(); }
   focus(a) {
     if (this.now === a) return;
     this.now = a;
@@ -132,7 +139,18 @@ export class Desk {
     this.focus(a);
     this.save(); this.page.show();
   }
-  turn(a, id) { if (a.on !== id || a.pane.id !== id) { a.on = id; a.pane.look(id); } }
+  turn(a, id) {
+    const f = id?.startsWith('file:') ? this.page.tab(id) : null;
+    if (a.file !== f) {
+      // It may be in another area by now.
+      if (a.file?.el.parentNode === a.el) { a.file.hides(); a.file.el.remove(); }
+      a.file = f;
+      if (f) { a.pane.leave(); a.el.append(f.el); f.shown(); }
+    }
+    if (f || !id) a.on = id; else if (a.on !== id || a.pane.id !== id) { a.on = id; a.pane.look(id); }
+  }
+  // An open file: where it is, beside other files, or here.
+  file(id) { this.choose(id, this.areas.filter(a => a.tabs.some(t => t.startsWith('file:'))).sort((a, b) => (b === this.now) - (a === this.now))[0]); }
 
   // Opened for this page, or in the place of what a terminal showed.
   opened(id, stream) {
@@ -145,15 +163,17 @@ export class Desk {
   gone(stream) { const a = this.areas.find(a => a.pane.stream === stream); if (a?.on) { this.remove(a, a.on); this.page.show(); } }
 
   // The Mac's own tabs go on there; one of this page's is closed.
-  drop(id) { const t = this.page.tab(id), a = this.of(id); if (t?.loose && !t.readOnly) this.page.close(t); else if (a) { this.remove(a, id); this.page.show(); } }
+  drop(id) { const t = this.page.tab(id), a = this.of(id); if (t?.file) t.close().then(ok => { if (ok && this.of(id)) { this.remove(this.of(id), id); this.page.show(); } }); else if (t?.loose && !t.readOnly) this.page.close(t); else if (a) { this.remove(a, id); this.page.show(); } }
   remove(a, id) {
     const i = a.tabs.indexOf(id);
     a.tabs.splice(i, 1);
     if (a.on === id) {
       a.on = null;
       const next = a.tabs[i] ?? a.tabs[i - 1];
-      if (next) this.turn(a, next); else a.pane.leave(this.page.words().start);
+      this.turn(a, next ?? null);
+      if (!next) a.pane.leave(this.page.words().start);
     }
+    if (id.startsWith('file:')) this.page.forget(id);
     if (!a.tabs.length) this.dissolve(a);
     this.save();
   }
@@ -197,14 +217,15 @@ export class Desk {
 
   // Another one like the one that is there, on that side of it.
   split(side) {
-    const a = this.now, t = a.pane.tab;
-    if (!t || t.readOnly) return;
+    // Beside a file: a terminal like the last one that was looked at.
+    const a = this.now, t = a.file ? this.page.last() : a.pane.tab;
+    if (!t && !a.file || t?.readOnly) return;
     const r = this.page.room(a.pane), row = sides[side][0] === 'row';
     this.asked = { area: a, side, at: performance.now() };
-    this.page.add(t.id, { cols: row ? Math.max(20, r.cols >> 1) : r.cols, rows: row ? r.rows : Math.max(5, r.rows >> 1) });
+    this.page.add(t?.id, { cols: row ? Math.max(20, r.cols >> 1) : r.cols, rows: row ? r.rows : Math.max(5, r.rows >> 1) });
   }
   seek() {
-    const a = this.now, p = a.pane;
+    const p = this.now.pane;
     if (!p.id) return;
     p.find ??= new Find(p, this.page.words, { more: () => p.all(), closed: () => this.page.take() });
     p.find.open();
@@ -215,11 +236,11 @@ export class Desk {
   key(e) {
     if (!e.ctrlKey || e.altKey || e.metaKey) return false;
     const a = this.now, step = by => { const n = a.tabs.length; if (n > 1) this.choose(a.tabs[(a.tabs.indexOf(a.on) + by + n) % n]); };
-    if (e.code === 'Tab') { step(e.shiftKey ? -1 : 1); return true; }
+    if (e.code === 'Tab') { step(e.shiftKey ? -1 : 1); this.hand(); return true; }
     if (!e.shiftKey) return false;
     const side = /^Arrow(Left|Right|Up|Down)$/.exec(e.code)?.[1].toLowerCase(), digit = /^Digit([1-9])$/.exec(e.code)?.[1];
-    if (side) { if (!this.tree.way) return false; const n = this.beside(a, side); if (n) this.focus(n); return true; }
-    if (digit) { if (a.tabs[digit - 1]) this.choose(a.tabs[digit - 1]); return true; }
+    if (side) { if (!this.tree.way) return false; const n = this.beside(a, side); if (n) { this.focus(n); this.hand(); } return true; }
+    if (digit) { if (a.tabs[digit - 1]) { this.choose(a.tabs[digit - 1]); this.hand(); } return true; }
     const act = { KeyF: () => this.seek(), KeyD: () => this.split('right'), KeyE: () => this.split('down'), KeyB: () => this.page.list(!this.page.listed()), KeyT: () => this.page.add(), KeyW: () => a.on && this.drop(a.on) }[e.code];
     if (act && !e.repeat) act();
     return !!act;
@@ -238,8 +259,7 @@ export class Desk {
     if (this.pulling) return;
     const all = this.areas, W = this.page.words(), { tabs } = this.page.state, end = this.host.clientWidth - 1;
     this.host.classList.toggle('several', all.length > 1);
-    this.corner.title = this.corner.ariaLabel = W.list + ' (Ctrl+Shift+B)';
-    this.corner.classList.toggle('on', this.page.listed());
+    for (const c of [this.corner, this.shut]) c.title = c.ariaLabel = W.list + ' (Ctrl+Shift+B)';
     // Somebody waits for an answer in a tab that is not on the screen.
     this.corner.classList.toggle('waits', tabs.some(t => t.state === 'blocked' && !all.some(a => a.on === t.id)));
     for (const a of all) {
@@ -247,7 +267,7 @@ export class Desk {
       const t = a.pane.tab;
       a.foot.hidden = !t?.over;
       a.said.textContent = t?.broken ?? ''; a.again.textContent = W.again; a.again.hidden = !!t?.readOnly;
-      const left = !a.box.x && !a.box.y, right = !a.box.y && a.box.x + a.box.w >= end, l = a.tabs.map(id => this.page.tab(id)).filter(Boolean);
+      const left = !a.box.x && !a.box.y && !this.page.docked(), right = !a.box.y && a.box.x + a.box.w >= end, l = a.tabs.map(id => this.page.tab(id)).filter(Boolean);
       // One that is the same stays the same element: it may be under the mouse just now.
       const known = a.leaves, was = known.get(a.on)?.classList.contains('on');
       a.leaves = new Map(l.map(t => { const s = JSON.stringify([t, W.close]), e = known.get(t.id); if (e?.sign === s) return [t.id, e]; const n = this.leaf(a, t); n.sign = s; return [t.id, n]; }));
@@ -273,9 +293,9 @@ export class Desk {
     e.append(end, shut);
     e.dataset.id = t.id;
     e.title = [t.title, t.place, t.broken ?? t.words].filter(Boolean).join('\n');
-    shut.title = shut.ariaLabel = t.loose ? W.close : W.takeOut;
+    shut.title = shut.ariaLabel = t.file ? W.closeIt : t.loose ? W.close : W.takeOut;
     shut.onclick = () => this.drop(t.id);
-    e.addEventListener('pointerdown', p => { if (p.button || shut.contains(p.target)) return; p.preventDefault(); this.choose(t.id); this.pull(p, a, t.id); });
+    e.addEventListener('pointerdown', p => { if (p.button || shut.contains(p.target)) return; p.preventDefault(); this.choose(t.id); this.hand(); this.pull(p, a, t.id); });
     e.addEventListener('contextmenu', m => { m.preventDefault(); this.page.menu(t, m.clientX, m.clientY); });
     return e;
   }

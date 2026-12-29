@@ -45,11 +45,43 @@ export function narrow(cells, by) {
 }
 const rowStart = s => marks.get([...s][2]?.codePointAt(0)) === 0;
 
-// Files whose names say that they are pictures.
-const name = /[^\s"'<>`│┃║“”‘’()\[\]{}，。、；：？！（）《》「」『』]*[^\s"'<>`│┃║“”‘’()\[\]{}，。、；：？！（）《》「」『』.:/]\.(?:png|jpe?g|gif|webp|heic|avif|bmp|tiff?|icns)(?![\w/.-]*\w)/gi;
-export const isFile = s => /^file:.*\.(?:png|jpe?g|gif|webp|heic|avif|bmp|tiff?|icns)$/i.test(s);
-const ending = /\.(?:png|jpe?g|gif|webp|heic|avif|bmp|tiff?|icns)/i;
-export function files(text) { return ending.test(text) ? [...text.matchAll(name)].filter(m => !m[0].includes('://')).map(m => [m.index, m.index + m[0].length]) : []; }
+// MARK: Files that a text names (§22.11)
+
+const stop = '\\s"\'<>`│┃║“”‘’()\\[\\]{}，。、；：？！（）《》「」『』';
+const word = new RegExp(`[^${stop}]*[^${stop}.:/,]\\.([A-Za-z][A-Za-z0-9]{0,11})(:\\d+(?::\\d+)?)?(?![\\w/.-]*\\w)`, 'g');
+const shown = new Set('png jpg jpeg gif webp heic avif bmp tif tiff icns'.split(' '));
+const known = new Set(('md markdown txt text log out json jsonc jsonl yaml yml toml ini cfg conf env lock xml html htm css scss less js mjs cjs ts mts cts jsx tsx vue svelte astro py pyi ipynb rb rs go java '
+  + 'kt kts swift c h cc cpp cxx hpp hh m mm cs php pl lua r jl scala sh bash zsh fish ps1 bat sql proto graphql tf cmake gradle mk diff patch csv tsv pdf svg tex bib srt vtt plist zig hs ex exs erl clj '
+  + 'dart nim v sv vhd asm s rst adoc org service strings xcstrings pbxproj').split(' '));
+// 2: it says where the file is, or a line in it, or is a picture; 1: only a name; 0: none.
+function kind(s, ext, line) {
+  const e = ext.toLowerCase();
+  if (s.includes('://') || /^[\w.+-]+@[\w-]+\./.test(s)) return 0;
+  if (shown.has(e)) return 2;
+  if (s.includes('/')) return (e.length > 1 || known.has(e)) && !/^(?:www\.)?[\w-]+\.(?:com|org|net|io|dev|ai|app|cn|edu|gov)\//i.test(s) ? 2 : 0;
+  if (!known.has(e) || /^(?:node|next|vue|nuxt|react|three|express|d3|chart|moment|discord|p5)\.js$/i.test(s)) return 0;
+  return line ? 2 : 1;
+}
+// Where they are in it: [from, to, 2 or 1].
+export function files(text) {
+  const out = [];
+  if (text.includes('.')) for (const m of text.matchAll(word)) { const k = kind(m[0], m[1], m[2]); if (k) out.push([m.index, m.index + m[0].length, k]); }
+  return out;
+}
+// The same in a page's own text, as links: `file.said` is what stands there.
+export function link(root) {
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), all = [];
+  while (w.nextNode()) if (w.currentNode.data.includes('.') && !w.currentNode.parentElement.closest('a')) all.push([w.currentNode, files(w.currentNode.data)]);
+  for (const [t, found] of all) {
+    for (const [a, z, k] of found.reverse()) {
+      const rest = t.splitText(a), e = document.createElement('a');
+      rest.splitText(z - a);
+      e.role = 'link'; e.file = { said: rest.data }; if (k === 1) e.className = 'quiet';
+      rest.replaceWith(e); e.append(rest);
+    }
+  }
+  return root;
+}
 
 // MARK: One picture, large
 

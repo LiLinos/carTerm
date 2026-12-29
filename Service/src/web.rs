@@ -132,7 +132,7 @@ pub fn web() -> &'static Web {
 
 /// The page's files: these and no others.
 fn file(path: &str) -> Option<(String, &'static str)> {
-    const SCRIPTS: &str = "app screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk sw lib/xterm-headless lib/addon-unicode11";
+    const SCRIPTS: &str = "app screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file text prose sw lib/xterm-headless lib/addon-unicode11";
     const FONTS: &str = "Regular Bold Italic BoldItalic";
     let p = path.strip_prefix('/')?;
     let kind = match p {
@@ -723,5 +723,19 @@ impl Web {
             return self.away.picture(p, w);
         }
         self.tell(&Event::Picture { peer: p.id, stream: w.stream, id: w.id, generation: w.generation, brief: w.brief });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A new script that is not named here would leave the page blank.
+    #[test]
+    fn every_script_of_the_page_is_served() {
+        let all = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../App/Resources/web")).unwrap();
+        let names: Vec<String> = all.map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".js")).collect();
+        assert!(names.len() > 10);
+        for n in names {
+            assert!(super::file(&format!("/{n}")).is_some(), "{n}");
+        }
     }
 }

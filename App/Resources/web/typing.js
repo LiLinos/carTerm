@@ -21,12 +21,63 @@ const icons = {
   left: ['M18 11H4.4M9.6 5.6 4.2 11l5.4 5.4'], right: ['M4 11h13.6M12.4 5.6l5.4 5.4-5.4 5.4'],
   up: ['M11 18V4.4M5.6 9.6 11 4.2l5.4 5.4'], downward: ['M11 4v13.6M5.6 12.4l5.4 5.4 5.4-5.4'],
   send: ['M11 18V4.4M5 10.2l6-6 6 6'],
+  undo: ['M8 4.6 3.8 8.8 8 13', 'M4.2 8.8h8.6a4.6 4.6 0 0 1 0 9.2H9.4'], redo: ['M14 4.6l4.2 4.2L14 13', 'M17.8 8.8H9.2a4.6 4.6 0 0 0 0 9.2h3.4'],
   // The text cursor: put there, and no Return.
   only: ['M7.6 4.4c1.8 0 3.4.6 3.4 2v9.2c0 1.4-1.6 2-3.4 2M14.4 4.4c-1.8 0-3.4.6-3.4 2M14.4 17.6c-1.8 0-3.4-.6-3.4-2M8.8 11h4.4'],
 };
 // The usual ones first.
 const letters = 'CDZRLAEUKWBXOGTNPFJQSVHIYM';
 const arrows = ['left', 'down', 'up', 'right'];
+
+// MARK: Keys (also of a file that is being changed)
+
+export function keyOf(name, kind) {
+  const b = document.createElement('button');
+  if (kind) b.className = kind;
+  b.dataset.key = name;
+  b.append(icon(icons[name]));
+  return b;
+}
+
+// At the touch, not when the finger is lifted; `again`: over and over while it stays.
+export function press(b, act, again) {
+  let timer = 0;
+  const end = () => { clearTimeout(timer); b.classList.remove('down'); };
+  b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  b.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    b.classList.add('down');
+    act();
+    if (again) { const more = () => { act(); timer = setTimeout(more, 65); }; timer = setTimeout(more, 380); }
+  });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, end);
+}
+
+// One key for the four arrows: pulled to a side it is that one, for as long as it is held.
+export function drag(b, act, tapped) {
+  let from = null, way = '', timer = 0;
+  const end = up => {
+    clearTimeout(timer);
+    b.classList.remove('down');
+    if (from && !way && up) tapped();
+    from = null; way = '';
+  };
+  b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  b.addEventListener('pointerdown', e => { if (e.button) return; from = { x: e.clientX, y: e.clientY }; way = ''; b.setPointerCapture(e.pointerId); b.classList.add('down'); });
+  b.addEventListener('pointermove', e => {
+    if (!from) return;
+    const x = e.clientX - from.x, y = e.clientY - from.y;
+    if (Math.hypot(x, y) < 12) return;
+    const now = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+    if (now === way) return;
+    way = now;
+    clearTimeout(timer);
+    const more = wait => { act(way); timer = setTimeout(() => more(65), wait); };
+    more(380);
+  });
+  b.addEventListener('pointerup', () => end(true));
+  b.addEventListener('pointercancel', () => end(false));
+}
 
 export class Typing {
   // say(message): to the Mac, false when there is no line. words(): the page's texts.
@@ -38,14 +89,15 @@ export class Typing {
     this.tab = null; this.drafts = new Map(); this.waiting = new Map(); this.number = 0;
     this.ctrl = this.shift = false;
     this.keys = {};
-    for (const k of ['escape', 'tab', 'ctrl', 'shift', 'arrows', 'enter']) this.row.append(this.keys[k] = this.key(k));
-    this.press(this.keys.escape, () => this.send('escape'));
-    this.press(this.keys.tab, () => this.send('tab'));
-    this.press(this.keys.enter, () => this.send('enter'));
-    this.press(this.keys.ctrl, () => this.light('ctrl', !this.ctrl));
-    this.press(this.keys.shift, () => this.light('shift', !this.shift));
-    this.drag(this.keys.arrows);
-    const gap = document.createElement('span'), paste = this.key('paste', 'plain'), out = this.keys.detach = this.key('detach', 'plain'), board = this.keys.keyboard = this.key('keyboard', 'plain');
+    for (const k of ['escape', 'tab', 'ctrl', 'shift', 'arrows', 'enter']) this.row.append(this.keys[k] = keyOf(k));
+    press(this.keys.escape, () => this.send('escape'));
+    press(this.keys.tab, () => this.send('tab'));
+    press(this.keys.enter, () => this.send('enter'));
+    press(this.keys.ctrl, () => this.light('ctrl', !this.ctrl));
+    press(this.keys.shift, () => this.light('shift', !this.shift));
+    // Only tapped, it lays out the four.
+    drag(this.keys.arrows, way => this.send(way, true), () => this.show(this.strip.dataset.of === 'arrows' ? '' : 'arrows'));
+    const gap = document.createElement('span'), paste = keyOf('paste', 'plain'), out = this.keys.detach = keyOf('detach', 'plain'), board = this.keys.keyboard = keyOf('keyboard', 'plain');
     gap.className = 'gap';
     this.row.append(gap, paste, out, board);
     // A click, not the touch: only then does iOS show the keyboard, or hand over the clipboard.
@@ -60,55 +112,6 @@ export class Typing {
     for (const e of [this.under]) e.addEventListener('mousedown', m => { if (m.target !== this.box) m.preventDefault(); });
     this.listen();
     this.viewport();
-  }
-
-  key(name, kind) {
-    const b = document.createElement('button');
-    if (kind) b.className = kind;
-    b.dataset.key = name;
-    b.append(icon(icons[name]));
-    return b;
-  }
-
-  // At the touch, not when the finger is lifted; `again`: over and over while it stays.
-  press(b, act, again) {
-    let timer = 0;
-    const end = () => { clearTimeout(timer); b.classList.remove('down'); };
-    b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
-    b.addEventListener('pointerdown', e => {
-      if (e.button) return;
-      b.classList.add('down');
-      act();
-      if (again) { const more = () => { act(); timer = setTimeout(more, 65); }; timer = setTimeout(more, 380); }
-    });
-    for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, end);
-  }
-
-  // One key for the four arrows: pulled to a side it is that one, for as long as it is held;
-  // only tapped, it lays out the four.
-  drag(b) {
-    let from = null, way = '', timer = 0;
-    const end = tapped => {
-      clearTimeout(timer);
-      b.classList.remove('down');
-      if (from && !way && tapped) this.show(this.strip.dataset.of === 'arrows' ? '' : 'arrows');
-      from = null; way = '';
-    };
-    b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
-    b.addEventListener('pointerdown', e => { if (e.button) return; from = { x: e.clientX, y: e.clientY }; way = ''; b.setPointerCapture(e.pointerId); b.classList.add('down'); });
-    b.addEventListener('pointermove', e => {
-      if (!from) return;
-      const x = e.clientX - from.x, y = e.clientY - from.y;
-      if (Math.hypot(x, y) < 12) return;
-      const now = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
-      if (now === way) return;
-      way = now;
-      clearTimeout(timer);
-      const more = wait => { this.send(way, true); timer = setTimeout(() => more(65), wait); };
-      more(380);
-    });
-    b.addEventListener('pointerup', () => end(true));
-    b.addEventListener('pointercancel', () => end(false));
   }
 
   light(which, on) {
@@ -126,7 +129,7 @@ export class Typing {
     if (what !== 'ctrl' && this.ctrl) { this.ctrl = false; this.keys.ctrl.classList.remove('lit'); }
     this.keys.arrows.classList.toggle('lit', what === 'arrows');
     s.hidden = !what;
-    if (what === 'arrows') s.replaceChildren(...arrows.map(n => { const b = this.key(n === 'down' ? 'downward' : n); this.press(b, () => this.send(n, true), true); return b; }));
+    if (what === 'arrows') s.replaceChildren(...arrows.map(n => { const b = keyOf(n === 'down' ? 'downward' : n); press(b, () => this.send(n, true), true); return b; }));
     if (what === 'ctrl') {
       s.replaceChildren(...[...letters].map(c => {
         const b = document.createElement('button');

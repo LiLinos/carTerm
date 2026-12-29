@@ -38,6 +38,12 @@ enum PageFiles {
         }
         return WebFileAnswers(WebFiles(host: c, home: s.home ?? "/"), host: t.value, red: AgentService.shared.isProduction(t), drafts: drafts)
     }
+    /// nil: this Mac. One that is not known any more is not taken for it.
+    private static func target(_ host: String?) throws -> SSHTarget? {
+        guard let host else { return nil }
+        guard let t = AppContext.shared.target(for: host) else { throw WebTrouble("connect") }
+        return t
+    }
     static var here: WebFileAnswers { WebFileAnswers(WebFiles(home: DemoMode.home ?? NSHomeDirectory()), host: nil, red: false, drafts: drafts) }
 
     /// Where a tab of this Mac is with that in front: in tmux, where its active pane is.
@@ -52,17 +58,17 @@ enum PageFiles {
     /// `was` nil: where the tab is; else `path`, and only told where the tab is.
     static func folder(_ n: Int, tab: SessionViewController?, was: String?, host: String?, path: String?, tag: String?) async -> WebFolder {
         let asks = tab != nil && was == nil, place = await tab?.placeNow(first: asks)
-        let t = asks ? tab?.target : host.flatMap(AppContext.shared.target(for:))
-        do { return await (try of(t)).folder(n, asks ? place : path, place: place, orHome: asks, tag: tag) } catch {
-            var r = WebFolder(n, host: t?.value)
+        do { return await (try of(asks ? tab?.target : target(host))).folder(n, asks ? place : path, place: place, orHome: asks, tag: tag) } catch {
+            var r = WebFolder(n, host: asks ? tab?.target?.value : host)
             (r.place, r.why) = (place, (error as? WebTrouble)?.why ?? "\(error)")
             return r
         }
     }
 
     static func file(_ n: Int, _ a: WebFileAsked, tab: SessionViewController?) async -> (WebFile, Data?) {
-        var t = a.host.flatMap(AppContext.shared.target(for:)), path = a.path, line = a.line
+        var t: SSHTarget?, path = a.path, line = a.line
         do {
+            t = try target(a.host)
             if path == nil, let tab, let at = a.at {
                 t = tab.target
                 if t != nil, tab.isConnected != true { throw WebTrouble("connect") }
@@ -72,16 +78,15 @@ enum PageFiles {
             guard let path else { throw WebTrouble("missing") }
             return await shown(try await of(t), n, a, path, line)
         } catch {
-            var r = WebFile(n, host: t?.value)
+            var r = WebFile(n, host: t?.value ?? a.host)
             (r.path, r.why) = (path ?? "", (error as? WebTrouble)?.why ?? "\(error)")
             return (r, nil)
         }
     }
 
     static func save(_ n: Int, host: String?, _ path: String, _ text: String, tag: String, crlf: Bool, over: Bool, by device: String) async -> WebSaved {
-        let t = host.flatMap(AppContext.shared.target(for:))
         do {
-            let r = await (try of(t)).save(n, path, text, tag: tag, crlf: crlf, over: over)
+            let t = try target(host), r = await (try of(t)).save(n, path, text, tag: tag, crlf: crlf, over: over)
             if let t, r.ok || r.why != nil {
                 let list = BackgroundCommands.shared, id = list.begin(host: t.value, kind: .write, text: path, by: .init(name: device))
                 list.finish(id, status: r.ok ? 0 : 1, detail: r.ok ? "\(text.utf8.count) bytes" : r.why ?? "")
@@ -97,7 +102,7 @@ enum PageFiles {
 
     /// Also of a host that is not connected any more.
     static func draft(host: String?, _ path: String, _ text: String?, tag: String) {
-        if let t = host.flatMap(AppContext.shared.target(for:)), AgentService.shared.isProduction(t) { return }
+        if let t = try? target(host), AgentService.shared.isProduction(t) { return }
         var a = here
         a.host = host
         a.draft(path, text, tag: tag)

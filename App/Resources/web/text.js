@@ -15,7 +15,7 @@ export class Text {
     Object.assign(this.area, { spellcheck: false, autocapitalize: 'off', autocomplete: 'off', hidden: true, rows: 1 });
     this.area.setAttribute('autocorrect', 'off');
     if (inset) this.area.classList.add('inset');
-    this.sheet = el('div', 'code', this.area);
+    this.sheet = el('div', 'written', this.area);
     this.el = el('div', 'text', this.sheet);
     this.lines = ['']; this.blocks = []; this.first = 1; this.value = '';
     this.area.addEventListener('input', () => this.typed());
@@ -65,10 +65,11 @@ export class Text {
     const out = [];
     for (let i = 0; i < lines.length; i += BLOCK) {
       const l = lines.slice(i, i + BLOCK);
-      out.push({ e: el('div', 'part', ...l.map(s => this.line(s))), n: l.length });
+      out.push(this.part(l.map(s => this.line(s))));
     }
     return out;
   }
+  part(lines) { const e = el('div', 'part', ...lines); e.inert = !!this.editing; return { e, n: lines.length }; }
   line(s) {
     const e = el('div', 'ln');
     if (s) e.textContent = s; else e.append(el('br'));
@@ -80,7 +81,7 @@ export class Text {
   // The numbers of the blocks, and how wide they are.
   count() {
     let at = this.first ?? 1;
-    for (const b of this.blocks) { if (b.at !== at) { b.at = at; b.e.style.counterReset = `n ${at - 1}`; } at += b.n; }
+    for (const b of this.blocks) { if (b.at !== at) { b.at = at; b.e.style.setProperty('--from', at - 1); } at += b.n; }
     this.sheet.classList.toggle('blind', this.first === null);
     this.sheet.style.setProperty('--digits', Math.max(2, String(at - 1).length));
     this.many();
@@ -115,14 +116,14 @@ export class Text {
     return b && [...b.e.children].find(l => l.getBoundingClientRect().bottom > y);
   }
   topLine() { const e = this.top(); if (!e) return 0; let n = 0; for (const b of this.blocks) { if (b.e === e.parentNode) return n + [...b.e.children].indexOf(e); n += b.n; } return 0; }
-  // number: as the file counts. mark: it is what was looked for.
-  go(number, mark) {
+  // number: as the file counts. mark: it is what was looked for. off: how much of it is above the edge.
+  go(number, mark, off = 0) {
     const e = this.at(Math.max(0, Math.min(this.lines.length - 1, number - (this.first ?? 1))));
     if (!e) return;
     this.sheet.querySelector('.at')?.classList.remove('at');
     if (mark) e.classList.add('at');
     // Once more when what was guessed on the way is laid out.
-    const put = () => { this.el.scrollTop += e.getBoundingClientRect().top - this.el.getBoundingClientRect().top - this.el.clientHeight * (mark ? .33 : 0); };
+    const put = () => { this.el.scrollTop += e.getBoundingClientRect().top - this.el.getBoundingClientRect().top + (mark ? this.el.clientHeight * -.33 : off); };
     put(); requestAnimationFrame(put);
   }
   end() { const put = () => { this.el.scrollTop = this.el.scrollHeight; }; put(); requestAnimationFrame(put); }
@@ -137,10 +138,12 @@ export class Text {
 
   edit(on) {
     if (on === !!this.editing) return;
-    const line = this.topLine();
+    const line = this.topLine(), off = this.el.getBoundingClientRect().top - (this.top()?.getBoundingClientRect().top ?? 0);
     this.editing = on;
     this.sheet.classList.toggle('edits', on);
     this.area.hidden = !on;
+    // The lines under the text field are not found by a search in the page, nor read out.
+    this.blocks.forEach(b => { b.e.inert = on; });
     if (on) {
       this.area.value = this.value;
       let at = 0;
@@ -148,7 +151,7 @@ export class Text {
       this.area.setSelectionRange(at, at);
     } else this.area.blur();
     this.many();
-    this.go(line + (this.first ?? 1));
+    this.go(line + (this.first ?? 1), false, off);
   }
   typed() { this.follow(this.area.value); this.changed(); }
   // Only the lines that are others are made anew.
@@ -180,7 +183,7 @@ export class Text {
     // Grown out of all proportion.
     if (b.n > 4 * BLOCK) {
       const all = [...b.e.children], more = [];
-      for (let n = BLOCK; n < all.length; n += BLOCK) { const e = el('div', 'part', ...all.slice(n, n + BLOCK)); more.push({ e, n: e.children.length }); }
+      for (let n = BLOCK; n < all.length; n += BLOCK) more.push(this.part(all.slice(n, n + BLOCK)));
       b.n = BLOCK;
       b.e.after(...more.map(m => m.e));
       this.blocks.splice(k + 1, 0, ...more);

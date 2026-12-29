@@ -35,12 +35,16 @@ h1, h2 { font-weight: 600; }
 .showing #list { display: none; }
 .showing #view { display: flex; }
 
-/* The list */
-#list header { flex: none; display: flex; padding: 10px calc(6px + var(--right)) 6px calc(16px + var(--left)); }
-#list .names { flex: 1; min-width: 0; }
+/* The list: of the tabs, or of the files (§22.11). */
+.top { flex: none; display: flex; padding: 8px calc(16px + var(--right)) 6px calc(16px + var(--left)); }
+.seg { flex: 1; display: flex; height: 34px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--dim) 14%, var(--panel)); font-size: 14.5px; }
+.seg button { flex: 1; border-radius: 7px; color: var(--dim); text-align: center; white-space: nowrap; } .seg .on { background: color-mix(in srgb, var(--dim) 32%, var(--panel)); color: var(--text); font-weight: 500; }
+#files { display: none; } .filing #files { display: flex; } .filing :is(#list header, #tabs) { display: none; }
+#list header { flex: none; display: flex; align-items: center; height: 44px; padding: 0 calc(6px + var(--right)) 0 calc(16px + var(--left)); }
+#list .names { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 9px; }
 #add { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; } #add svg { width: 20px; height: 20px; stroke-width: 1.7; } #add:active { opacity: .5; }
-#list h1 { font-size: 20px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#count { font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; }
+#list h1 { flex: 0 1 auto; min-width: 0; font-size: 17px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#count { flex: 1 0 auto; font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #tabs { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(12px + var(--bottom)); }
 #tabs h3 { font-size: 12.5px; font-weight: 500; line-height: 16px; color: var(--faint); padding: 14px calc(16px + var(--left)) 5px; }
 .tab { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 calc(16px + var(--right)) 0 calc(16px + var(--left)); position: relative; }
@@ -70,6 +74,80 @@ h1, h2 { font-weight: 600; }
 .ring .done { stroke: var(--accent); }
 .ring.busy { animation: turn 1.1s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
+
+/* Files */
+#files { flex: 1; min-height: 0; flex-direction: column; }
+.spot { flex: none; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 0 0 calc(16px + var(--left)); font-size: 14.5px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.on-host { flex: none; max-width: 46%; height: 40px; display: flex; align-items: center; gap: 7px; } .on-host b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; } .on-host svg { flex: none; width: 11px; height: 11px; } .on-host svg:first-child:not([style*=fill]) { width: 16px; height: 13px; stroke-width: 1.3; color: var(--dim); } .on-host svg:last-child { width: 9px; height: 9px; stroke-width: 1.4; color: var(--dim); }
+.crumbs { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; overflow-x: auto; scrollbar-width: none; padding-right: calc(16px + var(--right)); color: var(--dim); } .crumbs::-webkit-scrollbar { display: none; }
+.crumbs.faded { mask-image: linear-gradient(to right, transparent, #000 22px); -webkit-mask-image: linear-gradient(to right, transparent, #000 22px); }
+.crumbs button { flex: none; height: 100%; } .crumbs i { flex: none; font-style: normal; margin: 0 5px; color: var(--faint); } .crumbs .last { color: var(--text); } .crumbs button:active, .on-host:active { opacity: .5; }
+.rows { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(12px + var(--bottom)); transition: opacity .15s; } .slow .rows { opacity: .5; }
+.rows h3 { font-size: 12.5px; font-weight: 500; line-height: 16px; color: var(--faint); padding: 12px calc(16px + var(--left)) 4px; }
+.f { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 57px; padding-left: calc(16px + var(--left)); content-visibility: auto; contain-intrinsic-block-size: 57px; outline-offset: -2px; }
+.f:active { background: var(--hover); } .f.on { background: var(--selected); }
+.f > i { flex: none; width: 21px; height: 21px; color: var(--dim); } .f > i svg { width: 100%; height: 100%; stroke-width: 1.25; } .f.folder > i { color: light-dark(#3b6fd1, #6f9ef0); } .f.draft > i { color: var(--accent); }
+.f > div { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; border-bottom: 1px solid var(--line); padding-right: calc(16px + var(--right)); position: relative; }
+.f.folder > div { padding-right: calc(38px + var(--right)); } .f > div > svg { position: absolute; right: calc(14px + var(--right)); top: 50%; width: 11px; height: 11px; margin-top: -5.5px; stroke-width: 1.4; color: var(--faint); }
+.f:last-child > div { border-color: transparent; }
+.nm { display: flex; min-width: 0; font-size: 16px; line-height: 21px; } .nm span { flex: none; white-space: pre; } .nm span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.f .sub { font-size: 13px; line-height: 18px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; } .f em { flex: none; font-style: normal; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.f.up { min-height: 44px; contain-intrinsic-block-size: 44px; }
+.empty { padding: 22px 16px; text-align: center; font-size: 14px; color: var(--faint); }
+.trouble { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 24px; text-align: center; font-size: 14.5px; line-height: 21px; color: var(--dim); overflow-wrap: anywhere; }
+.act { flex: none; height: 32px; padding: 0 15px; border-radius: 16px; background: var(--key); color: var(--text); font-size: 14px; white-space: nowrap; } .act:active { opacity: .6; }
+
+/* An open file: over the terminal, with a bar like its own. */
+.doc { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; background: var(--bg); }
+.filed #list { display: none; } .filed #view { display: flex; }
+.bar { flex: none; display: flex; align-items: center; gap: 8px; height: calc(var(--bar) + 4px + var(--top)); padding: var(--top) calc(4px + var(--right)) 0 calc(4px + var(--left)); background: var(--panel); border-bottom: 1px solid var(--line); }
+.bar button { flex: none; width: 38px; height: 100%; display: flex; align-items: center; justify-content: center; } .bar button:active { opacity: .5; } .bar svg { width: 20px; height: 20px; stroke-width: 1.5; }
+.bar .back { width: 30px; } .bar .back svg { width: 10px; height: 17px; stroke-width: 2; } .bar .side { width: 46px; color: var(--dim); } .bar .side svg { width: 22px; height: 18px; stroke-width: 1.6; } .bar .shut svg { width: 15px; height: 15px; stroke-width: 1.9; }
+.bar .dots { width: 20px; height: 6px; stroke: var(--dim); stroke-width: 4; fill: none; }
+/* Where it is stands next to its name, or not at all: never a sliver of it. */
+.called { flex: 1; min-width: 0; height: 22px; line-height: 22px; display: flex; flex-wrap: wrap; column-gap: 8px; overflow: hidden; }
+.bar h2 { font-size: 15.5px; line-height: inherit; flex: 0 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bar p { flex: 1 1 86px; min-width: 0; line-height: inherit; font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; } .bar p.now { color: var(--text); }
+.bar .word { width: auto; padding: 0 6px 0 10px; font-size: 15.5px; color: var(--dim); }
+.bar .save { width: auto; height: 30px; padding: 0 15px; margin-right: 4px; border-radius: 15px; background: var(--accent); color: var(--bg); font-size: 14.5px; font-weight: 600; } .bar .save[disabled] { background: var(--key); color: var(--faint); }
+.bar .seg { flex: none; width: 128px; height: 30px; margin-right: 4px; font-size: 13.5px; } .bar .seg button { flex: 1; width: auto; height: auto; }
+.notice { flex: none; display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 4px calc(12px + var(--right)) 4px calc(14px + var(--left)); font-size: 13px; line-height: 18px; color: var(--dim); background: var(--chrome); border-bottom: 1px solid var(--line); } .notice .act { height: 24px; margin-left: auto; padding: 0 11px; font-size: 12.5px; }
+.body { flex: 1; min-height: 0; position: relative; overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; } .body .none { -webkit-user-select: none; user-select: none; } .none.late { animation: late .15s .3s both; }
+.body ::selection { background: var(--marked, #555); }
+.doc .keys { flex: none; display: flex; align-items: center; gap: 6px; height: var(--keys); box-sizing: content-box; padding: 0 calc(10px + var(--right)) var(--low) calc(10px + var(--left)); background: var(--chrome); touch-action: manipulation; } .up .doc .keys { padding-bottom: 0; }
+.keys button { flex: none; width: 42px; height: 34px; border-radius: 8px; background: var(--key); display: flex; align-items: center; justify-content: center; } .keys svg { width: 22px; height: 22px; stroke-width: 1.7; } .keys button.down { background: color-mix(in srgb, var(--dim) 42%, var(--chrome)); } .keys .plain { background: none; color: var(--dim); } .keys .plain:active { color: var(--text); } .doc .keys .gap { flex: 1; }
+
+.text { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; outline: none; }
+.written { --gut: calc(var(--digits) * .62em + 20px); position: relative; min-height: 100%; padding: 6px 0 20px; font: var(--fs)/var(--lh) var(--mono); font-variant-ligatures: none; font-kerning: none; tab-size: 4; }
+.ln { position: relative; min-height: var(--lh); padding: 0 calc(8px + var(--right)) 0 calc(var(--gut) + 2ch + var(--in, 0ch) + var(--left)); text-indent: calc(-2ch - var(--in, 0ch)); white-space: pre-wrap; overflow-wrap: anywhere; counter-increment: n; }
+.part > :first-child { counter-reset: n var(--from); }
+.ln::before { content: counter(n); position: absolute; left: var(--left); top: 0; width: calc(var(--gut) - 10px); text-indent: 0; text-align: right; font-size: .88em; color: color-mix(in srgb, var(--dim) 55%, transparent); -webkit-user-select: none; user-select: none; }
+.blind { --gut: 14px; } .blind .ln::before { content: none; }
+.ln.at { background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 2.5px 0 var(--accent); } .ln.at::before { color: var(--accent); }
+.lazy .part { content-visibility: auto; }
+/* Changed, the text is that of the field over them; the lines give it its height, and their numbers. */
+.written.edits { padding-bottom: 34vh; }
+.edits .ln { padding-left: calc(var(--gut) + var(--left)); text-indent: 0; color: transparent; }
+.written textarea { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; padding: 6px calc(8px + var(--right)) 0 calc(var(--gut) + var(--left)); border: 0; border-radius: 0; margin: 0; background: none; color: inherit; font: inherit; font-variant-ligatures: none; font-kerning: none; letter-spacing: inherit; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; resize: none; outline: none; overflow: hidden; caret-color: var(--accent); -webkit-appearance: none; appearance: none; }
+.written textarea.inset { padding-left: calc(var(--gut) + var(--left) - 3px); padding-right: calc(5px + var(--right)); }
+
+.pdf { padding: 10px 10px calc(16px + var(--bottom)); display: flex; flex-direction: column; align-items: center; gap: 10px; background: color-mix(in srgb, var(--dim) 14%, var(--bg)); min-height: 100%; } .page { width: min(100%, 980px); background: #fff; box-shadow: 0 1px 5px var(--deep, rgb(0 0 0 / .4)); } .page img { display: block; width: 100%; height: 100%; }
+
+article { max-width: 672px; margin: 0 auto; padding: 18px calc(16px + var(--right)) calc(40px + var(--bottom)) calc(16px + var(--left)); font-size: 16px; line-height: 26px; color: color-mix(in srgb, var(--text) 94%, var(--dim)); overflow-wrap: anywhere; }
+article > :first-child { margin-top: 0 !important; } article :is(h1, h2, h3, h4, h5, h6) { color: var(--text); font-weight: 600; } article h1 { font-size: 25px; line-height: 32px; margin: 26px 0 10px; } article h2 { font-size: 18.5px; line-height: 25px; margin: 24px 0 7px; } article h3 { font-size: 16.5px; margin: 18px 0 5px; } article :is(h4, h5, h6) { font-size: 16px; margin: 14px 0 4px; }
+article p { margin: 8px 0; } article :is(ul, ol) { padding-left: 24px; margin: 8px 0; } article li { margin: 3px 0; } article li > :is(ul, ol) { margin: 2px 0; } article li.task { list-style: none; position: relative; } article li.task::before { content: ""; position: absolute; left: -22px; top: 6px; width: 14px; height: 14px; box-sizing: border-box; border: 1.4px solid var(--dim); border-radius: 4px; } article li.done::before { background: var(--accent); border-color: var(--accent); } article li.done::after { content: ""; position: absolute; left: -17.4px; top: 8.6px; width: 4px; height: 7px; border: solid var(--bg); border-width: 0 1.8px 1.8px 0; transform: rotate(42deg); }
+article code { font: .88em var(--mono); padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--dim) 15%, transparent); }
+article pre { font: 13px/19.5px var(--mono); font-variant-ligatures: none; margin: 10px 0; padding: 11px 13px; border-radius: 8px; overflow-x: auto; background: color-mix(in srgb, var(--dim) 10%, transparent); tab-size: 4; overflow-wrap: normal; }
+article blockquote { margin: 10px 0; padding-left: 14px; border-left: 3px solid color-mix(in srgb, var(--dim) 40%, transparent); color: var(--dim); }
+article hr { border: 0; height: 1px; margin: 20px 0; background: color-mix(in srgb, var(--dim) 28%, transparent); }
+article .table { overflow-x: auto; margin: 12px 0; } article table { border-collapse: collapse; font-size: 15px; line-height: 22px; font-variant-numeric: tabular-nums; overflow-wrap: normal; } article :is(td, th) { text-align: left; vertical-align: top; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--dim) 28%, transparent); } article th { font-weight: 600; background: color-mix(in srgb, var(--dim) 8%, transparent); }
+article a { color: light-dark(#2f64c8, #8fb4f7); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); cursor: pointer; }
+article .shot { font-style: normal; color: var(--faint); } article .shot img { max-width: 100%; border-radius: 6px; vertical-align: top; cursor: zoom-in; }
+
+/* A name of a file in a terminal; without its folder it shows only under the mouse. */
+:is(.row, .past) a[role=link] { cursor: pointer; } .past .tool a, .claude a[role=link] { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: 2px; }
+:is(.row, .past) a.quiet { text-decoration-color: transparent; } @media (hover: hover) { :is(.row, .past) a.quiet:hover { text-decoration-color: currentColor; } }
+
+#toast { position: absolute; z-index: 8; left: 50%; bottom: calc(78px + var(--bottom)); transform: translateX(-50%); max-width: calc(100% - 48px); padding: 8px 15px; border-radius: 10px; background: var(--selected); border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--selected)); box-shadow: 0 8px 26px rgb(0 0 0 / .4); font-size: 14.5px; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 
 /* A tab */
 #bar { flex: none; display: flex; align-items: center; gap: 8px; height: calc(var(--bar) + var(--top)); padding: var(--top) var(--right) 0 calc(4px + var(--left)); background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -188,6 +266,7 @@ h1, h2 { font-weight: 600; }
 #ask input:focus { border-color: var(--accent); }
 #ask div { display: flex; gap: 10px; margin-top: 16px; }
 #ask button { flex: 1; height: 40px; border-radius: 9px; background: color-mix(in srgb, var(--dim) 18%, var(--selected)); text-align: center; font-size: 15px; } #ask button:last-child { font-weight: 600; }
+#ask .many { display: none; } #ask.several .two { display: none; } #ask.several .many { display: block; margin-top: 14px; } #ask .many button { display: block; width: 100%; height: 42px; margin-top: 8px; font-size: 15.5px; font-weight: 400; } #ask .many .first { background: var(--accent); color: var(--bg); font-weight: 600; }
 .bad { color: var(--bad) !important; }
 
 #picture { width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; background: rgb(0 0 0 / .86); color: #fff; touch-action: pan-x pan-y; }
@@ -219,7 +298,10 @@ h1, h2 { font-weight: 600; }
 @media (min-width: 700px) and (min-height: 500px) {
   :root { --bar: 44px; --keys: 54px; }
   #list { width: 306px; flex: none; border-right: 1px solid var(--line); transition: margin-left .22s ease-out; }
-  .showing #list { display: flex; }
+  :is(.showing, .filed) #list { display: flex; }
+  .top { padding: 8px 14px 6px; } .f { min-height: 56px; padding-left: 14px; gap: 12px; } .spot { padding-left: 14px; font-size: 14px; gap: 9px; } .f .sub { font-size: 13.5px; }
+  .bar { background: var(--chrome); height: calc(var(--bar) + var(--top)); padding-left: 0; } .bar h2 { font-size: 16px; } .bar p { font-size: 13.5px; } .notice { padding-left: 16px; } article { padding-top: 26px; }
+  .f:not(.up), .text, .written { --left: 0px; } .doc { --left: 0px; }
   .away #list { margin-left: -306px; visibility: hidden; transition: margin-left .22s ease-out, visibility 0s .22s; }
   #view { display: flex; }
   #back { display: none !important; }
@@ -240,8 +322,8 @@ h1, h2 { font-weight: 600; }
 @media (min-width: 700px) and (max-width: 999px) and (min-height: 500px) {
   #compose { padding: 8px 10px 0; }
   /* And the list over the terminal, until a tab is chosen. */
-  .showing #list { position: absolute; inset: 0 auto 0 0; z-index: 5; }
-  .showing #shade { display: block; position: absolute; inset: 0; z-index: 4; background: rgb(0 0 0 / .4); transition: opacity .22s ease-out; }
+  :is(.showing, .filed) #list { position: absolute; inset: 0 auto 0 0; z-index: 5; }
+  :is(.showing, .filed) #shade { display: block; position: absolute; inset: 0; z-index: 4; background: rgb(0 0 0 / .4); transition: opacity .22s ease-out; }
   .away #shade { opacity: 0; pointer-events: none; }
 }
 @media (prefers-reduced-motion: reduce) { #list, #shade { transition: none !important; } }
@@ -256,8 +338,8 @@ h1, h2 { font-weight: 600; }
 .desk .scroll { inset: 6px 0 0; scrollbar-color: color-mix(in srgb, var(--dim) 34%, transparent) transparent; }
 .desk .none { padding: 0 24px; text-align: center; animation: late .15s .3s both; }
 @keyframes late { from { color: transparent; } }
-.gap { position: absolute; z-index: 3; background: color-mix(in srgb, var(--dim) 24%, var(--chrome)); touch-action: none; }
-.gap::after { content: ""; position: absolute; inset: 0 -3px; cursor: col-resize; } .gap.column::after { inset: -3px 0; cursor: row-resize; }
+#desk .gap { position: absolute; z-index: 3; background: color-mix(in srgb, var(--dim) 24%, var(--chrome)); touch-action: none; }
+#desk .gap::after { content: ""; position: absolute; inset: 0 -3px; cursor: col-resize; } #desk .gap.column::after { inset: -3px 0; cursor: row-resize; }
 /* The others stand back a little. */
 .several .area:not(.now) .stage::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: color-mix(in srgb, var(--bg) 35%, transparent); }
 .several .area:not(.now) .cursor { background: none !important; color: inherit !important; box-shadow: inset 0 0 0 1px var(--cursor); }
@@ -312,19 +394,32 @@ h1, h2 { font-weight: 600; }
 ::highlight(hit-now) { background: var(--accent); color: var(--bg); }
 
 /* The list, over the terminals. */
-.desk #list, .desk.showing #list { display: none; position: absolute; z-index: 5; inset: var(--strip) auto 0 0; width: 286px; margin: 0; padding: 0; visibility: visible; border-right: 1px solid color-mix(in srgb, var(--dim) 20%, var(--panel)); box-shadow: 14px 0 34px var(--deep); clip-path: inset(0 -60px 0 0); transition: none; }
+.desk #list, .desk.showing #list { display: none; position: absolute; z-index: 5; inset: 0 auto 0 0; width: 280px; margin: 0; padding: 0; visibility: visible; border-right: 1px solid color-mix(in srgb, var(--dim) 20%, var(--panel)); box-shadow: 14px 0 34px var(--deep); clip-path: inset(0 -60px 0 0); transition: none; }
+.desk .top { height: var(--strip); padding: 0 10px 0 var(--title, 0px); align-items: center; background: var(--chrome); app-region: drag; -webkit-app-region: drag; } .desk .top > * { app-region: no-drag; -webkit-app-region: no-drag; } .desk .top .corner { height: 100%; flex: none; display: flex; align-items: center; justify-content: center; color: var(--accent); }
+.desk .top .seg { height: 24px; font-size: 12.5px; border-radius: 6px; background: color-mix(in srgb, var(--dim) 10%, var(--chrome)); } .desk .seg button { border-radius: 4.5px; } .desk .seg button:not(.on):hover { color: var(--text); }
+/* The files stay, beside the terminals and not over them. */
+.desk.docks #list { box-shadow: none; clip-path: none; animation: none !important; } .desk.docks #desk { left: 280px; } .desk.docks #shade { display: none !important; }
 .desk.listed #list { display: flex; animation: comes .14s ease-out; } @keyframes comes { from { transform: translateX(-24px); opacity: 0; } }
-.desk #shade { display: none; } .desk.listed #shade { display: block; position: absolute; inset: var(--strip) 0 0; z-index: 4; background: none; opacity: 1; pointer-events: auto; }
-.desk #list header { padding: 10px 6px 2px 14px; align-items: center; } .desk #list .names { display: flex; align-items: baseline; gap: 8px; } .desk #list h1 { font-size: 14px; line-height: 20px; flex: 0 1 auto; min-width: 0; } .desk #count { font-size: 13px; flex: none; }
+.desk #shade { display: none; } .desk.listed #shade { display: block; position: absolute; inset: 0; z-index: 4; background: none; opacity: 1; pointer-events: auto; }
+.desk #list header { height: 38px; padding: 6px 6px 0 14px; } .desk #list h1 { font-size: 14px; line-height: 20px; } .desk #count { font-size: 13px; }
 .desk #add { width: 30px; height: 26px; color: var(--dim); } .desk #add:hover { color: var(--text); } .desk #add svg { width: 13px; height: 13px; stroke-width: 2; }
 .desk #tabs { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 34%, transparent) transparent; } .desk #tabs h3 { font-size: 11.5px; padding: 12px 14px 4px; }
 .desk .tab, .desk .tab.host { min-height: 29px; height: 29px; padding: 0 14px 0 10px; gap: 9px; } .desk .tab:hover { background: var(--hover); } .desk .tab.current { background: var(--selected); }
 .desk .tab .go { gap: 9px; } .desk .tab .in { border: 0; } .desk .tab .sub { display: none; } .desk .tab .name, .desk .tab.host .name { font-size: 13.5px; line-height: 20px; } .desk .tab .side { font-size: 12px; }
 .desk .grip { width: 24px; margin: 0 -6px 0 -8px; } .desk .grip svg { width: 11px; height: 9px; stroke-width: 1.6; } .desk .tab .sign { width: 13px; } .desk .tab .dot { width: 8px; height: 8px; }
 
+.desk .spot { height: 32px; font-size: 13px; padding-left: 12px; gap: 9px; } .desk :is(.on-host, .crumbs) { height: 31px; } .desk .crumbs i { margin: 0 3px; } .desk .crumbs button:hover, .desk .on-host:hover { color: var(--text); }
+.desk .rows { padding: 5px 0 12px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 34%, transparent) transparent; } .desk .rows h3 { font-size: 11.5px; padding: 8px 12px 4px; }
+.desk .f, .desk .f.up { min-height: 27px; height: 27px; padding: 0 12px; gap: 9px; contain-intrinsic-block-size: 27px; } .desk .f > div { border: 0; padding: 0; } .desk .f > i { width: 16px; height: 16px; } .desk .nm { font-size: 13.5px; line-height: 20px; } .desk .f:hover { background: var(--hover); } .desk .f.on { background: var(--selected); box-shadow: inset 2px 0 var(--accent); }
+.desk .doc { inset: var(--strip) 0 0; } .desk .doc > .seg { position: absolute; z-index: 2; right: 18px; top: 8px; width: 112px; height: 24px; font-size: 12.5px; border-radius: 6px; background: color-mix(in srgb, var(--dim) 16%, var(--chrome)); }
+.desk :is(.text, .body) { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 34%, transparent) transparent; } .desk .notice { min-height: 28px; font-size: 12.5px; } .desk .act { height: 26px; font-size: 13px; border-radius: 6px; } .desk .notice .act { height: 20px; font-size: 12px; } .desk .act:hover { background: color-mix(in srgb, var(--dim) 28%, var(--chrome)); }
+.several .area:not(.now) .doc::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: color-mix(in srgb, var(--bg) 35%, transparent); }
+.dot.dirty { background: var(--dim); } .leaf.on .dot.dirty { background: var(--text); } .status .now { color: var(--text); } .leaf .sign svg { stroke-width: 1.3; }
+.desk #toast { bottom: 26px; font-size: 13px; border-radius: 7px; padding: 6px 12px; } .desk #ask .many button { height: 34px; font-size: 14px; }
+
 .desk #menu { width: 236px; border-radius: 7px; padding: 4px 0; font-size: 13px; }
 .desk #menu button { height: 26px; padding: 0 12px 0 26px; } .desk #menu button:hover { background: color-mix(in srgb, var(--dim) 18%, var(--selected)); } .desk #menu .on::before { left: 10px; }
-.desk #menu kbd { margin-left: auto; font: 11.5px system-ui, sans-serif; color: var(--faint); } .desk #menu hr { border: 0; height: 1px; margin: 4px 0; background: color-mix(in srgb, var(--dim) 20%, var(--selected)); }
+.desk #menu kbd { margin-left: auto; font: 11.5px system-ui, sans-serif; color: var(--faint); } #menu hr { border: 0; height: 1px; margin: 4px 0; background: color-mix(in srgb, var(--dim) 20%, var(--selected)); }
 .desk #menu h3 { padding: 4px 12px 2px 26px; font-size: 11.5px; }
 .desk #menu .size { height: 28px; padding: 0 6px 0 26px; border: 0; } .desk #menu .size button { width: 28px; height: 24px; padding: 0; font-size: 16px; border-radius: 4px; } .desk #menu .size b { width: 28px; }
 .desk #ask { font-size: 14px; }

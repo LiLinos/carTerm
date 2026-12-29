@@ -2,6 +2,7 @@
 // Mac has a record of it. The terminal shows only what is not in there yet, right below.
 import { open as openable, disguise } from './links.js';
 import { Rows } from './rows.js';
+import { link as named } from './pictures.js';
 
 // A server is asked less often; least where no Claude Code was found.
 const EVERY = 1000, THERE = 2500, NONE = 5000, AHEAD = 4, ROWS = 12;
@@ -234,9 +235,9 @@ export class Talk {
 
   item(i) {
     switch (i.k) {
-      case 'tool': return el('p', 'tool', el('b', '', i.name), i.s ? ' ' + i.s : '');
+      case 'tool': return named(el('p', 'tool', el('b', '', i.name), i.s ? ' ' + i.s : ''));
       case 'cut': return el('p', 'cut', this.words().compacted);
-      case 'claude': return el('div', 'claude', ...blocks(i.s));
+      case 'claude': return named(el('div', 'claude', ...blocks(i.s)));
       default: return el('div', i.k === 'you' ? 'you' : 'note', i.s);
     }
   }
