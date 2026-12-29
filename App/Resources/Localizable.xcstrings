@@ -343,6 +343,38 @@
         }
       }
     },
+    "%@，%lld 行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lld lines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$lld 行"
+          }
+        }
+      }
+    },
+    "%@，共 %lld 个标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lld tabs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，共 %2$lld 个标签页"
+          }
+        }
+      }
+    },
     "%@：%@" : {
       "localizations" : {
         "en" : {
@@ -2295,6 +2327,22 @@
         }
       }
     },
+    "不要这一条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave this one out"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不要这一条"
+          }
+        }
+      }
+    },
     "不需要确认" : {
       "localizations" : {
         "en" : {
@@ -2471,18 +2519,50 @@
         }
       }
     },
-    "交给 agent" : {
+    "交给 agent ↩" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hand to Agent"
+            "value" : "Hand to Agent ↩"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "交给 agent"
+            "value" : "交给 agent ↩"
+          }
+        }
+      }
+    },
+    "交给 agent…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hand to Agent…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交给 agent…"
+          }
+        }
+      }
+    },
+    "交给 agent（%lld 条）↩" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hand %lld to Agent ↩"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交给 agent（%lld 条）↩"
           }
         }
       }
@@ -3485,6 +3565,22 @@
         }
       }
     },
+    "先攒着 ⇧↩" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep for Later ⇧↩"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先攒着 ⇧↩"
+          }
+        }
+      }
+    },
     "先暂存要提交的文件" : {
       "localizations" : {
         "en" : {
@@ -3893,6 +3989,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭窗口"
+          }
+        }
+      }
+    },
+    "关闭窗口并结束程序" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close Window and End Programs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭窗口并结束程序"
           }
         }
       }
@@ -5237,6 +5349,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "后台有铃声或通知"
+          }
+        }
+      }
+    },
+    "后台的窗口" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background Windows"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台的窗口"
           }
         }
       }
@@ -6767,6 +6895,22 @@
         }
       }
     },
+    "对它说什么，可以不写" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say something about it (optional)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对它说什么，可以不写"
+          }
+        }
+      }
+    },
     "将用服务器自己的包管理器执行：\n\n%@\n\n在一个终端标签里执行，过程和结果都看得见。%@不会修改 sshd 的配置，也不会重启 sshd。" : {
       "localizations" : {
         "en" : {
@@ -7307,6 +7451,22 @@
         }
       }
     },
+    "已攒 %lld 条，按 %@ 交给 agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld kept; press %2$@ to hand them to the agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已攒 %1$lld 条，按 %2$@ 交给 agent"
+          }
+        }
+      }
+    },
     "已放进输入框" : {
       "localizations" : {
         "en" : {
@@ -7799,6 +7959,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复默认"
+          }
+        }
+      }
+    },
+    "意见" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "意见"
           }
         }
       }
@@ -8743,6 +8919,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "撤销"
+          }
+        }
+      }
+    },
+    "攒着的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept for later"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "攒着的"
           }
         }
       }
@@ -10327,18 +10519,18 @@
         }
       }
     },
-    "有程序在跑时，关窗口或退出前先确认" : {
+    "有程序在跑时，退出前先确认" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ask before closing a window or quitting while programs run"
+            "value" : "Ask before quitting while programs run"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有程序在跑时，关窗口或退出前先确认"
+            "value" : "有程序在跑时，退出前先确认"
           }
         }
       }
@@ -11647,6 +11839,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有别的标签在等你"
+          }
+        }
+      }
+    },
+    "没有别的窗口时，点程序坞里的 carTerm，窗口原样回来；也可以从“窗口”菜单的“后台的窗口”里选。\n\n要连同程序一起结束，按住 ⌥ 选“关闭窗口”。以后不再提示。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With no other window open, click carTerm in the Dock and the window comes back as it was. You can also choose it under Window ▸ Background Windows.\n\nTo end the programs as well, hold ⌥ and choose Close Window. You will not be told again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有别的窗口时，点程序坞里的 carTerm，窗口原样回来；也可以从“窗口”菜单的“后台的窗口”里选。\n\n要连同程序一起结束，按住 ⌥ 选“关闭窗口”。以后不再提示。"
           }
         }
       }
@@ -13151,6 +13359,22 @@
         }
       }
     },
+    "窗口关闭后，里面的程序继续运行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programs keep running after the window closes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口关闭后，里面的程序继续运行"
+          }
+        }
+      }
+    },
     "窗口里运行的程序会被终止，无法恢复。" : {
       "localizations" : {
         "en" : {
@@ -13675,6 +13899,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "结束 tmux 窗格…"
+          }
+        }
+      }
+    },
+    "结束程序" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End Programs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束程序"
           }
         }
       }

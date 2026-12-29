@@ -38,6 +38,7 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 - Hold ⌘ over a link a program made and the bottom left corner shows where it really leads; when its text names one site and it opens another, carTerm asks first.
 - The cursor's shape and blinking, ligatures, the bell's sound and how much history a terminal keeps are in **Settings**.
 - Swipe left or right with two fingers on the trackpad to switch tabs.
+- Closing a window with programs running in it only puts it in the background: the programs, ssh connections and screens stay, and your phone or another computer's browser can still use them. With no other window open, click carTerm in the Dock and it comes back as it was; it is also under **Window → Background Windows**. To end the programs too, hold ⌥ and choose **Close Window** (⌥⇧⌘W).
 - Reopening carTerm brings back the windows, tabs and split panes you quit with; remote tabs reconnect on their own.
 - Installing an update, or a crash, does not end what runs in your tabs. ssh sessions, an unsaved vim, a build, Claude Code go on, and are back in their tabs with their screen and scrollback when carTerm opens again. Quitting with ⌘Q still ends them.
 - Dark and light themes follow the system.
@@ -57,6 +58,7 @@ Attach to a tmux session on the server and each of its windows is a carTerm tab,
 - Closing a tab only puts that window away, and its programs keep running; closing the last one detaches and leaves you at the host's shell.
 - Sessions attached when you quit carTerm are attached again at the next launch (while restoring windows and tabs is on).
 - Tested with tmux 3.3a and 3.8.
+- Claude Code in tmux shows its status on the tab as well (waiting for you, finished, error), with tmux 3.9, which had not been released as of December 2026. Both plain tmux and the integration work; what counts is the tmux on the machine the program runs on.
 
 ## Split panes
 
@@ -117,7 +119,8 @@ The bottom panel also holds transfers and a local shell.
 - The right end of the tab bar shows the server's CPU and memory, orange above 90%; hover for load, network and disk. Running transfers and port forwards are shown there too.
 - A command that ran longer than 30 seconds (adjustable) and finished while you were looking elsewhere posts a system notification saying whether it succeeded and how long it took; click it to go back to that tab.
 - A background tab that rings the bell, posts a notification or reports progress gets a mark. Claude Code and other programs that report their status (OSC 7501) show it on their tab: an orange dot while waiting for you, green when finished, red after an error. ⌘U goes to the tab that waits for you, again to the next; ⇧⌘U goes back. When that tab is out of sight, the right end of the tab bar says which one it is and what it waits for; click it to go there.
-- To show an AI something from a terminal, select it and press ⌘L: it goes into the input of the Claude Code (or Codex, and so on) you used last, with the host, directory, command and exit code. It is not sent. With nothing selected, it is the last command's output.
+- To show an AI something from a terminal, select it and press ⌘L. A small card opens next to it where you can add a comment, or not. ↩ (or ⌘L again) puts the text into the input of the Claude Code (or Codex, and so on) you used last, with the host, directory, command and exit code. It is not sent. With nothing selected, it is the last command's output.
+- For several places at once, press ⇧↩ at each to keep it, then ⌘L and ↩ to hand them over together. Lines selected in a `git diff` come with their file and line number.
 - After sleep or a lost network, server tabs reconnect on their own, tmux sessions and port forwards included. After other disconnects, one click reconnects.
 
 ## On a phone or tablet

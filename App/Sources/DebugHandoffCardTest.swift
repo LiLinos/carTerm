@@ -55,7 +55,7 @@ extension DebugDesignTests {
         guard let r = row(shell, "roundHalfEven") else { log("no diff: \(shown(shell).suffix(300))"); return }
         await select(shell, r - 1...r)
         shell.handToAgent(nil); await pause(0.4)
-        AgentHandoff.card?.typeForTests("这里要四舍六入五成双，和后台的对账结果保持一致；负数的折扣也要测一下，别只测正数。")
+        AgentHandoff.card?.typeForTests("这里要四舍六入五成双，和后台的对账结果保持一致；负数的折扣也要测一下，别只测正数。")        // l10n: ignore
         await pause(0.2)
         log("1 card: \(card()); prompt \(shell.handoff?.prompt.split(separator: "\n").first ?? "-")")
         await picture(w, "card-one")
