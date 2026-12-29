@@ -584,7 +584,7 @@ function options(r) {
   dropMenu(deeds(t).flat(), r, r.querySelector('.in').getBoundingClientRect().left - 14, true);
 }
 // Under what was tapped, or over it where there is no room.
-function dropMenu(items, e, x = e.getBoundingClientRect().left, plain = !items.some(i => i.className === 'on' || i.className === 'size')) {
+function dropMenu(items, e, x = e.getBoundingClientRect().left, plain = !items.some(i => i.className === 'on')) {
   const m = $('menu'), box = e.getBoundingClientRect(), all = $('app').getBoundingClientRect();
   m.removeAttribute('style');
   m.replaceChildren(...items);

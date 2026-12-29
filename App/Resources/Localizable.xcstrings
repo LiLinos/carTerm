@@ -9195,6 +9195,22 @@
         }
       }
     },
+    "文件太大，不能在这里显示" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file is too large to show here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件太大，不能在这里显示"
+          }
+        }
+      }
+    },
     "文件夹会连同其中所有内容一起删除，无法撤销。" : {
       "localizations" : {
         "en" : {
@@ -15779,6 +15795,22 @@
         }
       }
     },
+    "这台服务器没有 SFTP，可以在 Mac 上的文件面板里安装" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server has no SFTP. You can install it from the Files panel on the Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台服务器没有 SFTP，可以在 Mac 上的文件面板里安装"
+          }
+        }
+      }
+    },
     "这把钥匙原来就在 %@ 上。" : {
       "localizations" : {
         "en" : {
@@ -16233,6 +16265,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "After you quit carTerm, the programs in its tabs go on, and you can still watch them, type and open tabs from your phone. After a restart of this Mac, open carTerm once first: its start file could not be written to the Library/LaunchAgents folder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：没能在“资源库/LaunchAgents”文件夹里写入启动文件。"
           }
         }
       }

@@ -220,7 +220,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 #menu { position: absolute; right: calc(8px + var(--right)); top: calc(42px + var(--top)); width: 244px; border-radius: 12px; background: var(--selected); border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--selected)); box-shadow: 0 14px 40px rgb(0 0 0 / .45); overflow: hidden; font-size: 15px; z-index: 7; }
 #menu h3 { font-size: 12px; font-weight: 500; color: var(--faint); padding: 10px 14px 4px; }
 #menu button { display: flex; align-items: center; width: 100%; height: 44px; padding: 0 14px 0 36px; position: relative; }
-#menu.plain { width: 208px; } #menu.plain button { padding-left: 14px; }
+#menu.plain:not(:has(.size)) { width: 208px; } #menu.plain button { padding-left: 14px; }
 #menu button:active { background: var(--hover); }
 #menu button[disabled] { color: var(--faint); }
 #menu .on::before { content: "✓"; position: absolute; left: 14px; color: var(--accent); }
