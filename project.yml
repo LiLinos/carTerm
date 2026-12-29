@@ -118,6 +118,17 @@ targets:
         copy:
           destination: wrapper
           subpath: Contents/Helpers
+    postBuildScripts:
+      # Rust, built by `make service` (technical-design.md §23.8); not there without its tools.
+      - name: carterm-service
+        basedOnDependencyAnalysis: false
+        script: |
+          from="$SRCROOT/build/service/carterm-service" to="$CODESIGNING_FOLDER_PATH/Contents/Helpers/carterm-service"
+          if [ -f "$from" ]; then
+            cp "$from" "$to.new" && codesign --force --sign - --identifier dev.carterm.service "$to.new" && mv "$to.new" "$to"
+          else
+            rm -f "$to"
+          fi
     info:
       path: App/Generated/Info.plist
       properties:

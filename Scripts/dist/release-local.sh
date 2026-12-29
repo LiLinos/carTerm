@@ -27,7 +27,7 @@ state() { gh api --paginate "repos/$repo/releases" --jq ".[] | select(.tag_name 
 offline="连不上 GitHub，试了 10 次。先看看网络，再运行一次。"
 
 for f in carTerm-signing.p12 sparkle-ed25519.key; do [ -r "$keys/$f" ] || stop "没有 $keys/$f"; done
-command -v xcodegen > /dev/null || stop "缺少 xcodegen：brew install xcodegen"
+for t in xcodegen cargo zig; do command -v $t > /dev/null || stop "缺少 ${t}：brew install xcodegen rust zig"; done
 commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || stop "本地没有标签 ${tag}"
 remote=$(again git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}") || stop "$offline"
 remote=$(printf '%s\n' "$remote" | tail -1 | cut -f1)
@@ -65,6 +65,8 @@ if [ -d build/DerivedData/SourcePackages ]; then
   mkdir -p "$tree/build/DerivedData"
   cp -Rc build/DerivedData/SourcePackages "$tree/build/DerivedData/" 2> /dev/null || rm -rf "$tree/build/DerivedData/SourcePackages"
 fi
+# What the service is built from (§23.8), likewise.
+if [ -d build/service ]; then mkdir -p "$tree/build" && cp -Rc build/service "$tree/build/" 2> /dev/null || rm -rf "$tree/build/service"; fi
 cd "$tree"
 . Scripts/dist/release-identity
 Scripts/dist/release-notes.sh "$version" "$repo" "$tag" > "$work/notes.md"

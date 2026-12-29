@@ -19,7 +19,7 @@ LOCAL_SIGN_ID := $(or $(shell security find-identity -v -p codesigning 2>/dev/nu
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: bootstrap project build test run release dist install logs clean icon-preview screenshots l10n l10n-check
+.PHONY: bootstrap project service build test run release dist install logs clean icon-preview screenshots l10n l10n-check
 
 bootstrap:
 	@command -v xcodebuild >/dev/null || { echo "Xcode is required (xcode-select --install / App Store)"; exit 1; }
@@ -31,7 +31,14 @@ bootstrap:
 project:
 	xcodegen generate --quiet
 
-build: project
+# The service (technical-design.md §23.8), into build/service. Without Rust and Zig the app is
+# built without it, and without the setting that needs it; `dist` does not do that.
+service:
+	@if command -v cargo >/dev/null && command -v zig >/dev/null; then Service/build.sh; \
+	elif [ -n "$(NEEDS_SERVICE)" ]; then echo "carterm-service needs Rust and Zig: brew install rust zig" >&2; exit 1; \
+	else echo "without carterm-service (brew install rust zig)"; rm -f build/service/carterm-service; fi
+
+build: project service
 	$(XCB) -configuration Debug build
 
 # SwiftPM through Xcode's toolchain (a swiftly `swift` on PATH does not match the SDK).
@@ -44,13 +51,14 @@ l10n-check:
 
 test:
 	cd Packages/CarTermKit && ../../Scripts/dev/no-tty.pl xcrun swift test $(TEST_FLAGS)
+	@if command -v cargo >/dev/null && command -v zig >/dev/null; then Service/build.sh test; fi
 
 # Next to the installed one, which stays; an earlier Debug run gives way (its tabs come back).
 run: build
 	@Scripts/dev/end-app.sh "$(DEBUG_APP)" >/dev/null
 	open -n "$(DEBUG_APP)"
 
-release: project
+release: project service
 	$(XCB) -configuration Release MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) SPARKLE_FEED_URL="$(FEED_URL)" build
 	Scripts/dist/trim-sparkle.sh "$(REL_APP)"
 	codesign --force --deep $(if $(SIGN_KEYCHAIN),--keychain "$(SIGN_KEYCHAIN)") --sign "$(SIGN_ID)" "$(REL_APP)"
@@ -58,6 +66,7 @@ release: project
 	@echo "$(REL_APP)"
 
 # build/dist/carTerm-<version>.dmg (+ .sha256); technical-design.md §9.3, §9.5.
+dist: NEEDS_SERVICE = 1
 dist: release
 	Scripts/dist/make-dmg.sh "$(REL_APP)" "$(VERSION)" "$(CURDIR)/build/dist"
 

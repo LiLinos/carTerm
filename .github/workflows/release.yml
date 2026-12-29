@@ -58,7 +58,7 @@ jobs:
           xcrun swift --version
 
       - name: Tools
-        run: brew install xcodegen
+        run: brew install xcodegen zig
 
       - name: Cache Swift packages
         uses: actions/cache@v4
