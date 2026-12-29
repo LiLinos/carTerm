@@ -25,6 +25,36 @@ extension SFTPClient {
         return out
     }
 
+    /// A part of a file: up to `count` bytes from `offset`, less at its end. Asked for in pieces
+    /// that are under way together.
+    public func readPart(_ path: String, from offset: UInt64, count: Int) async throws -> Data {
+        let handle = try await open(path, [.read])
+        var out = Data()
+        do {
+            let piece = 32 * 1024
+            while out.count < count {
+                let at = out.count, asked = stride(from: at, to: min(count, at + 16 * piece), by: piece).map { o in
+                    (min(piece, count - o), send(SFTPPacketType.read) { $0.bytes(handle); $0.u64(offset + UInt64(o)); $0.u32(UInt32(min(piece, count - o))) })
+                }
+                // A server may send less than it was asked for: what comes after that is asked again.
+                var whole = true, got = 0
+                for (size, ticket) in asked {
+                    let d = try Self.piece(try await ticket.value())
+                    guard whole else { continue }
+                    out.append(d)
+                    got += d.count
+                    whole = d.count == size
+                }
+                if got == 0 { break }
+            }
+        } catch {
+            try? await closeHandle(handle)
+            throw error
+        }
+        try? await closeHandle(handle)
+        return out
+    }
+
     /// Replaces `path` atomically: writes `.<name>.<random>.carterm-tmp` next to it (two writes
     /// at once each have their own), then moves it over. Keeps the original's permission bits (or uses `mode`).
     /// Writes into the existing file instead when the replacement would not be the same file

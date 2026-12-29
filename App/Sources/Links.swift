@@ -1,5 +1,6 @@
 import AppKit
 import SessionCore
+import SFTPKit
 import SSHControl
 import TerminalEngine
 
@@ -178,16 +179,18 @@ struct ClickedPath {
 
     /// The first that exists; relative ones from each of `bases`.
     static func find(_ links: [TerminalLink], in backend: FileBackend, from bases: [String?]) async -> ClickedPath? {
+        guard let (p, a, line) = await find(links, home: backend.home, from: bases, { try await backend.stat($0) }) else { return nil }
+        var binary = false
+        if !a.isDirectory, line == nil, let head = try? await backend.readPrefix(p, length: FileSniff.prefixLength) { binary = FileSniff.isBinary(head) }
+        return ClickedPath(path: p, isDirectory: a.isDirectory, isBinary: binary, line: line)
+    }
+
+    /// The same, wherever they are.
+    static func find(_ links: [TerminalLink], home: String?, from bases: [String?], _ stat: (String) async throws -> SFTPAttributes) async -> (path: String, attributes: SFTPAttributes, line: Int?)? {
         var tried: Set<String> = []
         for (c, line) in candidates(links) {
             for base in bases {
-                guard let p = TerminalLink.resolve(c, base: base, home: backend.home), tried.insert(p).inserted,
-                      let a = try? await backend.stat(p) else { continue }
-                var binary = false
-                if !a.isDirectory, line == nil, let head = try? await backend.readPrefix(p, length: FileSniff.prefixLength) {
-                    binary = FileSniff.isBinary(head)
-                }
-                return ClickedPath(path: p, isDirectory: a.isDirectory, isBinary: binary, line: line)
+                if let p = TerminalLink.resolve(c, base: base, home: home), tried.insert(p).inserted, let a = try? await stat(p) { return (p, a, line) }
             }
         }
         return nil

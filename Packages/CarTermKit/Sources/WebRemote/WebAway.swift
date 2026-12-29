@@ -43,10 +43,12 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var look: Look?
         /// Runs `command` there over the connection it has.
         public var reach: [String]
+        /// Its files, over the same.
+        public var sftp: [String]
         /// nil: only to be looked at.
         public var launch: Launch?
-        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], launch: Launch?) {
-            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.launch = launch
+        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], sftp: [String], launch: Launch?) {
+            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.sftp = sftp; self.launch = launch
         }
     }
 

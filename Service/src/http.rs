@@ -239,8 +239,9 @@ pub struct Messages {
     /// Agreed on: its messages may come packed.
     unpacks: bool,
 }
-/// A phone sends short messages, and now and then a long text to paste.
-pub const LONGEST: usize = 1 << 20;
+/// A phone sends short messages, and now and then a long text to paste, or a file it has changed
+/// (technical-design.md §22.11).
+pub const LONGEST: usize = 4 << 20;
 
 impl Messages {
     pub fn new(buf: Vec<u8>, unpacks: bool) -> Messages {

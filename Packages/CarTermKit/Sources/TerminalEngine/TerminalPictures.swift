@@ -19,9 +19,11 @@ public final class TerminalPictures: @unchecked Sendable {
         set { lock.withLock { _isOn = newValue; if !newValue { kept = [:]; bytes = 0 } } }
     }
 
+    public static func name(_ d: Data) -> String { SHA256.hash(data: d).prefix(16).map { String(format: "%02x", $0) }.joined() }
+
     /// Its name.
     public func add(_ d: Data) -> String {
-        let name = SHA256.hash(data: d).prefix(16).map { String(format: "%02x", $0) }.joined()
+        let name = Self.name(d)
         lock.withLock {
             guard _isOn else { return }
             clock += 1

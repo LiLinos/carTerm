@@ -31,6 +31,14 @@ public enum WebRequest: Equatable, Sendable {
     /// place. `n` is answered.
     /// seen, have: of the rows that tmux keeps, how many there were, and how many are here (§21.13).
     case past(n: Int, tab: UUID, before: Int?, after: Int?, seen: Int?, have: Int?)
+    /// Files (§22.11). A folder: of a host, nil: this Mac; or, with `tab`, where that tab is now,
+    /// unless that is still `was`. `tag`: of what the page has.
+    case folder(n: Int, tab: UUID?, was: String?, host: String?, path: String?, tag: String?)
+    /// A file, or what a place in a terminal means; a part of a large one, a page of a PDF.
+    case file(n: Int, WebFileAsked)
+    case save(n: Int, host: String?, path: String, text: String, tag: String, crlf: Bool, over: Bool)
+    /// Written and not saved; nil: not any more.
+    case draft(host: String?, path: String, text: String?, tag: String)
 
     public struct Grid: Equatable, Sendable {
         public var columns, rows: Int
@@ -65,12 +73,15 @@ public enum WebRequest: Equatable, Sendable {
             .filter { $0 == "\n" || $0 == "\t" || !($0.value < 0x20 || 0x7F..<0xA0 ~= $0.value) }))
     }
 
+    private static func isPath(_ s: String?) -> Bool { s.map { !$0.isEmpty && $0.utf8.count <= 4096 && !$0.contains("\0") } ?? true }
+
     private struct Raw: Decodable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, n: Int?
         var beside: Bool?, marks: Bool?, before: Int?, after: Int?, seen: Int?, have: Int?
         var cols: Int?, rows: Int?, col: Int?, row: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
+        var path: String?, tag: String?, was: String?, from: Int?, until: Int?, line: Int?, page: Int?, crlf: Bool?, over: Bool?
     }
 
     public init?(_ text: String) {
@@ -118,9 +129,27 @@ public enum WebRequest: Equatable, Sendable {
         case "past":
             guard let id, let n = r.n else { return nil }
             self = .past(n: n, tab: id, before: r.before, after: r.after, seen: r.seen, have: r.have)
+        case "folder":
+            guard let n = r.n, Self.isPath(r.path) else { return nil }
+            self = .folder(n: n, tab: id, was: r.was, host: r.host, path: r.path, tag: r.tag)
+        case "file":
+            guard let n = r.n, Self.isPath(r.path), r.path != nil || id != nil && r.at?.isSound == true else { return nil }
+            self = .file(n: n, .init(host: r.host, path: r.path, tab: id, at: r.at, tag: r.tag, from: r.from, until: r.until, line: r.line, page: r.page))
+        case "save":
+            guard let n = r.n, let p = r.path, Self.isPath(p), let t = r.text, let tag = r.tag else { return nil }
+            self = .save(n: n, host: r.host, path: p, text: t, tag: tag, crlf: r.crlf ?? false, over: r.over ?? false)
+        case "draft":
+            guard let p = r.path, Self.isPath(p), (r.text?.utf8.count ?? 0) <= 2 * WebFiles.editable else { return nil }
+            self = .draft(host: r.host, path: p, text: r.text, tag: r.tag ?? "")
         default: return nil
         }
     }
+}
+
+public struct WebFileAsked: Equatable, Sendable {
+    public var host: String?, path: String?
+    public var tab: UUID?, at: WebRequest.Place?
+    public var tag: String?, from: Int?, until: Int?, line: Int?, page: Int?
 }
 
 /// A tab in the phone's list.
@@ -235,6 +264,9 @@ public enum WebReply: Sendable {
     case past(Int, String?, Conversation.Piece?)
     /// Instead of that, what tmux keeps of the tab's pane.
     case rows(Int, TmuxRows)
+    case folder(WebFolder)
+    case file(WebFile)
+    case saved(WebSaved)
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
     private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? }
@@ -260,8 +292,68 @@ public enum WebReply: Sendable {
         case .opened(let id, let s): d = try? e.encode(Opened(tab: id.uuidString, stream: s))
         case .picture(let n, let name): d = try? e.encode(Picture(n: n, name: name))
         case .rows(let n, let r): d = try? e.encode(Rows(n: n, rows: r))
+        case .folder(let f): d = try? e.encode(f)
+        case .file(let f): d = try? e.encode(f)
+        case .saved(let s): d = try? e.encode(s)
         case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
         }
         return d ?? Data("{}".utf8)
     }
+}
+
+/// Why something about files could not be done: `connect`: the host is not connected; `missing`;
+/// `denied`; `red`: only to be looked at; or in the system's or the host's own words.
+public struct WebTrouble: Error, Equatable, Sendable {
+    public var why: String
+    public init(_ why: String) { self.why = why }
+}
+
+public struct WebFolder: Encodable, Equatable, Sendable {
+    public var t = "folder", n: Int
+    public var host: String?, path = "", home = ""
+    /// Where the tab is that was asked about.
+    public var place: String?
+    public var items: [WebFiles.Item]?, all: Int?
+    public var tag: String?, same: Bool?
+    /// Only to be looked at.
+    public var red: Bool?
+    public struct Draft: Encodable, Equatable, Sendable {
+        public var host: String?, path: String, at: Double
+        public init(_ d: WebDrafts.Draft) { host = d.host; path = d.path; at = d.at.timeIntervalSince1970 }
+    }
+    /// What was written and not saved yet, anywhere.
+    public var drafts: [Draft]?
+    public var why: String?
+    public init(_ n: Int, host: String?) { self.n = n; self.host = host }
+}
+
+public struct WebFile: Encodable, Equatable, Sendable {
+    public var t = "file", n: Int
+    public var host: String?, path = "", home = ""
+    /// text, picture, pdf, folder, other
+    public var kind: String?
+    public var size: Int?, modified: Double?, tag: String?, same: Bool?
+    public var text: String?, from: Int?, to: Int?, first: Int?, crlf: Bool?
+    /// Why it cannot be changed here (`WebFiles.Fixed`), or `red`.
+    public var fixed: String?
+    /// The line that was asked for.
+    public var line: Int?
+    public struct Draft: Encodable, Equatable, Sendable {
+        public var text: String, tag: String, at: Double
+        public init(_ d: WebDrafts.Draft) { text = d.text; tag = d.tag; at = d.at.timeIntervalSince1970 }
+    }
+    public var draft: Draft?
+    /// A picture, or a page of a PDF, by its name; that page, and how large each is.
+    public var name: String?, page: Int?, pages: [[Int]]?
+    public var why: String?
+    public init(_ n: Int, host: String?) { self.n = n; self.host = host }
+}
+
+public struct WebSaved: Encodable, Equatable, Sendable {
+    public var t = "saved", n: Int
+    public var ok = false, tag: String?, size: Int?, modified: Double?
+    /// Changed since, and when; -1: it is gone.
+    public var changed: Double?
+    public var why: String?
+    public init(_ n: Int) { self.n = n }
 }

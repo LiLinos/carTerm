@@ -81,6 +81,9 @@ pub struct Host {
     /// Runs `COMMAND` there over the connection it has.
     #[serde(default)]
     pub reach: Vec<String>,
+    /// Its files, over the same.
+    #[serde(default)]
+    pub sftp: Vec<String>,
     /// None: only to be looked at.
     pub launch: Option<Launch>,
 }
@@ -138,17 +141,26 @@ struct Asked {
     cols: Option<i64>,
     rows: Option<i64>,
     host: Option<String>,
+    was: Option<String>,
     like: Option<String>,
     name: Option<String>,
 }
 
 static LOOKS: AtomicU32 = AtomicU32::new(1 << 31);
 
-/// One thing after the other, whoever types.
 type Act = Box<dyn FnOnce() + Send>;
+/// One thing after the other, whoever types.
 fn later(a: Act) {
     static TYPIST: OnceLock<mpsc::Sender<Act>> = OnceLock::new();
-    let to = TYPIST.get_or_init(|| {
+    line(&TYPIST, a);
+}
+/// And whoever writes to files.
+fn writes(a: Act) {
+    static WRITER: OnceLock<mpsc::Sender<Act>> = OnceLock::new();
+    line(&WRITER, a);
+}
+fn line(of: &'static OnceLock<mpsc::Sender<Act>>, a: Act) {
+    let to = of.get_or_init(|| {
         let (s, r) = mpsc::channel::<Act>();
         thread::spawn(move || r.into_iter().for_each(|a| a()));
         s
@@ -475,7 +487,7 @@ impl Away {
                 let (p, text, is_past) = (p.clone(), text.to_string(), a.t == "past");
                 let tab = a.tab.and_then(|t| self.tab(&t));
                 thread::spawn(move || {
-                    let said = tab.and_then(|t| self.ask(&t, &text));
+                    let said = tab.and_then(|t| self.ask(Some(&t), None, &text));
                     match said.filter(|b| !b.is_empty()) {
                         Some(b) if is_past => p.send(Message::text(b)),
                         // No answer from a host: the page asks again.
@@ -484,27 +496,53 @@ impl Away {
                     }
                 });
             }
+            // Files (§22.11).
+            "folder" | "file" | "save" | "draft" => {
+                let (p, text, is_file) = (p.clone(), text.to_string(), a.t == "file");
+                let tab = a.tab.and_then(|t| self.tab(&t));
+                // A place in a terminal, or where a tab is now, is of the tab's host.
+                let host = match &tab { Some(t) if a.was.is_none() => t.host.clone(), _ => a.host };
+                let answer = move || {
+                    let Some(b) = self.ask(tab.as_ref(), host, &text).filter(|b| !b.is_empty()) else { return };
+                    // Behind a file's answer there may be its picture.
+                    let (said, picture) = b.iter().position(|c| is_file && *c == b'\n').map_or((&b[..], &[][..]), |i| (&b[..i], &b[i + 1..]));
+                    let mut said: Value = match serde_json::from_slice(said) { Ok(v) => v, Err(_) => return };
+                    if !picture.is_empty() {
+                        said["name"] = pictures::add(picture.to_vec()).into();
+                    }
+                    p.send(json(said));
+                };
+                // What is written in its order.
+                if ["save", "draft"].contains(&a.t.as_str()) { writes(Box::new(answer)) } else { _ = thread::spawn(answer) }
+            }
             _ => {}
         }
         false
     }
 
-    /// What carTerm's own program says to a page: it has the ways to find what was said before
-    /// and what a path means (`PageHelper` in the app).
-    fn ask(&self, tab: &Tab, said: &str) -> Option<Vec<u8>> {
-        let (env, reach) = {
+    /// What carTerm's own program says to a page: it has the ways to find what was said before,
+    /// what a path means, and to files (`PageHelper` in the app). `host`: whose files; None: this
+    /// Mac's.
+    fn ask(&self, tab: Option<&Tab>, host: Option<String>, said: &str) -> Option<Vec<u8>> {
+        let mut q = json!({ "said": said });
+        let env = {
             let kit = self.kit.lock().unwrap();
             let k = kit.as_ref()?;
-            let on = k.hosts.iter().find(|h| Some(&h.name) == tab.host.as_ref());
-            (k.env.clone(), on.map(|h| h.reach.clone()))
-        };
-        let mut q = json!({ "said": said });
-        match &tab.host {
-            None => {
-                let f = tab.term()?.front()?;
-                (q["pid"], q["directory"]) = (f.pid.into(), f.directory().into());
+            let on = |h: &Option<String>| k.hosts.iter().find(|x| Some(&x.name) == h.as_ref());
+            if let Some(h) = &host {
+                q["host"] = h.as_str().into();
+                if let Some(h) = on(&host) {
+                    (q["sftp"], q["red"]) = (h.sftp.clone().into(), h.launch.is_none().into());
+                }
             }
-            Some(_) => (q["reach"], q["marker"]) = (reach.into(), tab.id.to_lowercase().into()),
+            if let Some(t) = tab && t.host.is_some() {
+                (q["reach"], q["marker"]) = (on(&t.host).map(|h| h.reach.clone()).into(), t.id.to_lowercase().into());
+            }
+            k.env.clone()
+        };
+        if let Some(t) = tab && t.host.is_none() {
+            let f = t.term()?.front()?;
+            (q["pid"], q["directory"]) = (f.pid.into(), f.directory().into());
         }
         let program = std::env::current_exe().ok()?.parent()?.parent()?.join("MacOS/CarTerm");
         let mut c = Command::new(program).arg("--for-page").env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;

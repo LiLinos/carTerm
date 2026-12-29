@@ -405,8 +405,9 @@ final class WebAccess {
             s.remoteCommand = s.launchCommand.map(TmuxLaunch.plain)
             let l = TerminalLaunch(target: t, controlPath: ctx.controlPath, settings: s, exitStatusFile: status, sessionMarker: WebAway.sample)
             let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
+            let files = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: ctx.registry.sftp(for: t).route == .direct)
             let style = ctx.style(for: t), theme = style.config?.theme
-            return .init(web: h, colors: theme.map { .init(style.palette, $0) }, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status))
+            return .init(web: h, colors: theme.map { .init(style.palette, $0) }, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status))
         }
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
             guard let r = s.savedRun(times: false), let p = r.program else { return nil }
@@ -544,6 +545,21 @@ final class WebViewer {
                 if let p = await t.past(.init(before: before, after: after, seen: seen, have: have)) { peer.send(p.reply(n)) }
             }
         case .reconnect(let id): if let t = tab(id), t.canReconnect, !WebAccess.shared.isReadOnly(t) { t.reconnect() }
+        // Files (§22.11).
+        case .folder(let n, let id, let was, let host, let path, let tag):
+            let t = id.flatMap(tab)
+            Task { peer.send(.folder(await PageFiles.folder(n, tab: t, was: was, host: host, path: path, tag: tag))) }
+        case .file(let n, let a):
+            let t = a.tab.flatMap(tab)
+            Task {
+                var (r, picture) = await PageFiles.file(n, a, tab: t)
+                r.name = picture.map(TerminalPictures.shared.add)
+                peer.send(.file(r))
+            }
+        case .save(let n, let host, let path, let text, let tag, let crlf, let over):
+            let device = WebAccess.shared.devices.first { $0.id == peer.device }?.name ?? ""
+            Task { peer.send(.saved(await PageFiles.save(n, host: host, path, text, tag: tag, crlf: crlf, over: over, by: device))) }
+        case .draft(let host, let path, let text, let tag): PageFiles.draft(host: host, path, text, tag: tag)
         }
     }
 

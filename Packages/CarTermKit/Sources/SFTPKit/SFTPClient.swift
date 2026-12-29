@@ -215,13 +215,16 @@ public final class SFTPClient: @unchecked Sendable {
 
     /// Returns empty Data at EOF.
     public func read(_ handle: Data, offset: UInt64, length: UInt32) async throws -> Data {
-        let resp = try await request(SFTPPacketType.read) { $0.bytes(handle); $0.u64(offset); $0.u32(length) }
+        try Self.piece(try await request(SFTPPacketType.read) { $0.bytes(handle); $0.u64(offset); $0.u32(length) })
+    }
+    static func piece(_ resp: Response) throws -> Data {
         if resp.type == SFTPPacketType.status {
-            let e = Self.statusError(resp.body)
+            let e = statusError(resp.body)
             if e.isEOF { return Data() }
             throw e
         }
-        var r = try expect(SFTPPacketType.data, resp)
+        guard resp.type == SFTPPacketType.data else { throw SFTPError.unexpectedPacket(type: resp.type) }
+        var r = WireReader(resp.body)
         return try r.bytes()
     }
 

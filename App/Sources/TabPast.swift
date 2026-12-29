@@ -74,6 +74,11 @@ enum PageHelper {
         /// stands for it), and how to find the tab's shell there.
         var reach: [String]?
         var marker: String?
+        /// The host whose files are meant (nil: this Mac's), what reaches them, and whether they
+        /// are only to be looked at (§22.11).
+        var host: String?
+        var sftp: [String]?
+        var red: Bool?
     }
 
     static func run() async {
@@ -88,8 +93,56 @@ enum PageHelper {
             let l = WebPicture.links(at), files = LocalBackend()
             let bases = await ClickedPath.localBases(TerminalSurface.tmuxClient(from: pid), q.directory, l, at: (at.row, at.column))
             if let p = await ClickedPath.find(l, in: files, from: bases), !p.isDirectory, let d = await WebPicture.read(p.path, files) { FileHandle.standardOutput.write(d) }
+        case .folder(let n, let id, let was, _, let path, let tag):
+            let place = id == nil ? nil : await place(q, asking: was == nil), moved = id != nil && (was == nil || place != nil && place != was)
+            var r = WebFolder(n, host: q.host)
+            do {
+                let a = try await files(q)
+                r = await a.folder(n, moved ? place : path, place: place, tag: moved ? nil : tag)
+                if moved, r.why == "missing" { r = await a.folder(n, nil, place: place, tag: nil) }
+            } catch { r.why = (error as? WebTrouble)?.why ?? "\(error)" }
+            FileHandle.standardOutput.write(WebReply.folder(r).json)
+        case .file(let n, let a):
+            var r = WebFile(n, host: q.host), picture: Data?
+            do {
+                let there = try await files(q)
+                var path = a.path, line = a.line
+                if path == nil, let at = a.at {
+                    let l = WebPicture.links(at)
+                    let bases = q.host != nil ? [await place(q, asking: true)]
+                        : await ClickedPath.localBases(q.pid.flatMap(TerminalSurface.tmuxClient(from:)), q.directory, l, at: (at.row, at.column))
+                    (path, line) = await ClickedPath.find(l, home: there.files.home, from: bases, there.files.stat).map { ($0.path, $0.line) } ?? (nil, nil)
+                }
+                guard let path else { throw WebTrouble("missing") }
+                (r, picture) = await PageFiles.shown(there, n, a, path, line)
+            } catch { r.why = (error as? WebTrouble)?.why ?? "\(error)" }
+            // The picture right behind it.
+            FileHandle.standardOutput.write(WebReply.file(r).json + Data("\n".utf8) + (picture ?? Data()))
+        case .save(let n, _, let path, let text, let tag, let crlf, let over):
+            var r = WebSaved(n)
+            do { r = await (try files(q)).save(n, path, text, tag: tag, crlf: crlf, over: over) } catch { r.why = (error as? WebTrouble)?.why ?? "\(error)" }
+            FileHandle.standardOutput.write(WebReply.saved(r).json)
+        case .draft(_, let path, let text, let tag):
+            var a = PageFiles.here
+            (a.host, a.red) = (q.host, q.red ?? false)
+            a.draft(path, text, tag: tag)
         default: return
         }
+    }
+
+    private static func files(_ q: Question) async throws -> WebFileAnswers {
+        guard let host = q.host else { return PageFiles.here }
+        guard let program = q.sftp?.first, let c = try? await SFTPClient.connect(ProcessTransport(executable: program, arguments: Array(q.sftp!.dropFirst()))),
+              let home = try? await c.realpath(".") else { throw WebTrouble("connect") }
+        return WebFileAnswers(WebFiles(host: c, home: home), host: host, red: q.red ?? false, drafts: PageFiles.drafts)
+    }
+
+    /// Where the tab is.
+    private static func place(_ q: Question, asking: Bool) async -> String? {
+        if let pid = q.pid { return await PageFiles.place(TerminalSurface.tmuxClient(from: pid), q.directory) }
+        guard asking, let reach = q.reach, let program = reach.first, let marker = q.marker else { return nil }
+        let r = await TimedProcess.run(program, reach.dropFirst().map { $0.replacingOccurrences(of: WebAway.command, with: DirectoryProbe.command(marker: marker, tty: nil, sampleDir: nil)) }, timeout: 8)
+        return DirectoryProbe.parse(r.stdout)?.path
     }
 
     private static func past(_ q: Question, _ p: TabPast.Place) async -> TabPast? {

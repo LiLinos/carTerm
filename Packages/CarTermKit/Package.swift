@@ -37,7 +37,7 @@ let package = Package(
         .target(name: "SSHControl", resources: [.process("Resources")]),
         .target(name: "SFTPKit", resources: [.process("Resources")]),
         .target(name: "SessionCore", dependencies: ["SSHControl", "SFTPKit"], resources: [.process("Resources")]),
-        .target(name: "WebRemote"),
+        .target(name: "WebRemote", dependencies: ["SessionCore", "SFTPKit"]),
         // The only module that imports Sparkle.
         .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
         // Development tool: the app's transfer path from the command line (M2 acceptance).
@@ -47,6 +47,6 @@ let package = Package(
         .testTarget(name: "SFTPKitTests", dependencies: ["SFTPKit"]),
         .testTarget(name: "SessionCoreTests", dependencies: ["SessionCore", "SFTPKit"]),
         // Against the service itself (`make service`).
-        .testTarget(name: "WebRemoteTests", dependencies: ["WebRemote", "TerminalEngine"]),
+        .testTarget(name: "WebRemoteTests", dependencies: ["WebRemote", "TerminalEngine", "SFTPKit"]),
     ]
 )
