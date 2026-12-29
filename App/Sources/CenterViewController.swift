@@ -403,7 +403,7 @@ final class CenterViewController: NSViewController {
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
-                 in group: TabGroup? = nil, after: UUID? = nil, atEnd: Bool = false, select selecting: Bool = true, onServer: UUID? = nil) -> SessionViewController {
+                 in group: TabGroup? = nil, after: UUID? = nil, atEnd: Bool = false, select selecting: Bool = true, onServer: UUID? = nil, keeper: SSHTarget? = nil) -> SessionViewController {
         // A host that connects through tmux and is attached already: a new window of that
         // session, not a second client showing the same windows (§15).
         if remoteCommand == nil, editing == nil, startDirectory == nil, onServer == nil, let c = tmuxSession(for: target),
@@ -412,7 +412,7 @@ final class CenterViewController: NSViewController {
             return shown
         }
         let s = makeSession(target, remoteCommand: remoteCommand, title: title, editing: editing, readOnly: readOnly,
-                            startDirectory: startDirectory, onServer: onServer)
+                            startDirectory: startDirectory, onServer: onServer, keeper: keeper)
         let g = group ?? focusedGroup ?? groups[0]
         let i = atEnd ? nil : g.sessions.firstIndex { $0.id == after ?? g.activeID }.map { $0 + 1 }
         g.insert(s, at: i)
@@ -511,22 +511,23 @@ final class CenterViewController: NSViewController {
         if let name = t.tmux, TmuxCommand.isValidSessionName(name) {
             return makeSession(target, remoteCommand: TmuxSessionController.launchCommand(session: name, target: target))
         }
+        let keeper = t.keeper.flatMap(AppContext.shared.target(for:))
         if let f = t.editing {
             let cmd = target == nil ? RemoteEditor.localCommand(for: f)
                 : RemoteEditor.command(for: f, conveniences: AppContext.shared.settings.preferences.editorConveniences)
-            return makeSession(target, remoteCommand: cmd, title: "✎ " + (f as NSString).lastPathComponent, editing: f, onServer: t.onServer)
+            return makeSession(target, remoteCommand: cmd, title: "✎ " + (f as NSString).lastPathComponent, editing: f, onServer: t.onServer, keeper: keeper)
         }
         var dir = t.directory
         // A local folder that is gone: the home folder. A remote one says so and stays home.
         if target == nil, let d = dir, !FileManager.default.fileExists(atPath: d) { dir = nil }
-        return makeSession(target, startDirectory: dir, onServer: t.onServer)
+        return makeSession(target, startDirectory: dir, onServer: t.onServer, keeper: keeper)
     }
 
     /// A session wired to this column; the caller puts it into a group.
     private func makeSession(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
-                             editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil, onServer: UUID? = nil) -> SessionViewController {
+                             editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil, onServer: UUID? = nil, keeper: SSHTarget? = nil) -> SessionViewController {
         let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title, editing: editing,
-                                      readOnly: readOnly, startDirectory: startDirectory, onServer: onServer)
+                                      readOnly: readOnly, startDirectory: startDirectory, onServer: onServer, keeper: keeper)
         s.takeTextSize(of: active)
         wire(s)
         return s
@@ -1196,7 +1197,7 @@ final class CenterViewController: NSViewController {
         for g in groups {
             g.bar.update(items: g.sessions.map { s in
                 let busy = s.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true
-                return .init(id: s.id, title: s.tabTitle, subtitle: about(s), connected: s.isConnected,
+                return .init(id: s.id, title: s.tabTitle, subtitle: about(s), connected: s.isLive,
                              mark: AppContext.shared.hostMark(Machines.key(s.target)), color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
                              progress: s.progress ?? (busy ? .indeterminate : nil), status: s.programStatus)
             }, selected: g.activeID)

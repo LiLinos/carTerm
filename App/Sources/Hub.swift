@@ -8,7 +8,7 @@ import SSHControl
 final class Hub {
     static let shared = Hub()
     static let didChange = Notification.Name("CarTermHubDidChange")
-    private static let defaults: UserDefaults = {
+    static let defaults: UserDefaults = {
         #if DEBUG
         // Not the author's own.
         if DemoMode.defaults == nil, UserDefaults.standard.string(forKey: "selfTest") != nil { return UserDefaults(suiteName: "dev.carterm.CarTerm.webtest") ?? .standard }
@@ -24,12 +24,51 @@ final class Hub {
             NotificationCenter.default.post(name: Self.didChange, object: nil)
         }
     }
-    func set(_ name: String?) { if host != name { host = name } }
+    /// Those that had it before, and still have what was opened then: until that is over.
+    private(set) var before: [String] = defaults.stringArray(forKey: "serviceBefore") ?? [] { didSet { Self.defaults.set(before, forKey: "serviceBefore") } }
+    /// From now on: what is there already stays where it is.
+    func set(_ name: String?) {
+        guard host != name else { return }
+        before = (before + [host].compactMap(\.self)).filter { $0 != name }
+        let old = target
+        HubLogins.shared.forget()
+        host = name
+        WebAccess.shared.hubChanged()
+        if let old, AppContext.shared.registry.isReady(old) { Task { await ServerPrograms.shared.leave(old) } }
+    }
+    /// Nothing of it is left on that one.
+    func cleared(_ name: String) { before.removeAll { $0 == name } }
 
     /// In the list: this Mac has one only if this carTerm was built with it.
     var key: String? { host ?? (KeptPrograms.shared.canStay ? Machines.mac : nil) }
     var target: SSHTarget? { host.flatMap { AppContext.shared.target(for: $0) } }
     func isOn(_ t: SSHTarget?) -> Bool { host != nil && t?.value == host }
+    /// Who keeps what is opened on `t`, if it is another machine than that itself: the one with
+    /// the service, once it gets there with a key of its own.
+    func keeper(for t: SSHTarget) -> SSHTarget? { host != nil && !isOn(t) && HubLogins.shared.isReady(t.value) ? target : nil }
+
+    /// Connected to `t`, or so now without asking anybody.
+    static func reach(_ t: SSHTarget) async -> Bool {
+        let c = AppContext.shared.registry.connection(for: t)
+        if await c.checkOnce() { return true }
+        let alternates = HostAddress.parseList(AppContext.shared.settings.hostSettings(for: t.value).alternates.joined(separator: " ")).addresses
+        if !alternates.isEmpty { _ = await RouteChoice(target: t).choose(alternates) { await AppContext.shared.registry.effectiveConfig(for: t) } }
+        _ = await ProcessSSHRunner().run(SSHCommandLine.quietLogin(t, controlPath: AppContext.shared.controlPath))
+        return await c.checkOnce()
+    }
+    private var observers: [NSObjectProtocol] = []
+    /// At launch: what its page and its logins go by may change.
+    func start() {
+        for n in [SettingsStore.savedHostsDidChange, SettingsStore.hostSettingsDidChange, Palette.didChange, AppContext.profilesDidChange] {
+            observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { ServerPrograms.shared.tellHub() } })
+        }
+        look()
+    }
+    /// How things stand on it is known, also with no tab there.
+    func look() {
+        guard let t = target else { return }
+        Task { if await Self.reach(t) { ServerPrograms.shared.connected(t) } }
+    }
 
     /// Since when it runs; nil: it does not, or nobody knows.
     var since: Date? {
@@ -92,7 +131,7 @@ final class HubPopover: NSViewController {
         p.contentViewController = HubPopover()
         shown = p
         p.show(relativeTo: v.bounds, of: v, preferredEdge: .minX)
-        if let t = Hub.shared.target { Task { await ServerPrograms.shared.refresh(t) } }
+        if let t = Hub.shared.target { Task { if await Hub.reach(t) { await ServerPrograms.shared.refresh(t) } } }
     }
 
     private let status = NSTextField(labelWithString: "")
@@ -109,11 +148,15 @@ final class HubPopover: NSViewController {
         let stop = NSButton(title: L("停止…"), target: self, action: #selector(stop(_:)))
         // This Mac's ends with carTerm: ⌘Q asks.
         stop.isHidden = hub.host == nil
-        let s = NSStackView(views: [title, what, status, NSStackView(views: [move, stop])])
+        let logins = NSButton(title: L("能登录的机器…"), target: self, action: #selector(logins(_:)))
+        logins.isBordered = false
+        logins.contentTintColor = .linkColor
+        logins.isHidden = hub.host == nil
+        let s = NSStackView(views: [title, what, status, logins, NSStackView(views: [move, stop])])
         s.orientation = .vertical
         s.alignment = .leading
         s.spacing = 7
-        s.setCustomSpacing(12, after: status)
+        s.setCustomSpacing(12, after: hub.host == nil ? status : logins)
         s.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
         view = s
         update()
@@ -123,13 +166,29 @@ final class HubPopover: NSViewController {
     private func update() {
         let hub = Hub.shared, p = Palette.current
         let there = hub.target.map { AppContext.shared.registry.connection(for: $0).state == .ready } ?? true
-        let n = Machines.keys.reduce(0) { $0 + Machines.kept($1) }
-        let said = [there ? L("运行中") : L("现在没有连着它"), L("\(n) 个会话"), hub.since.map { L("开了 \(Machines.age($0))") }].compactMap(\.self).joined(separator: " · ")
+        let n = HubMove.kept
+        let said = [busy.isEmpty ? there ? L("运行中") : L("现在没有连着它") : busy, busy.isEmpty ? L("\(n) 个会话") : nil, busy.isEmpty ? hub.since.map { L("开了 \(Machines.age($0))") } : nil].compactMap(\.self).joined(separator: " · ")
         let t = NSMutableAttributedString(string: "●  ", attributes: [.foregroundColor: there ? p.good : p.warn, .font: NSFont.systemFont(ofSize: 9), .baselineOffset: 1])
         t.append(.init(string: said, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: Fonts.ui]))
         status.attributedStringValue = t
     }
 
-    @objc private func choose(_ b: NSButton) {}
-    @objc private func stop(_ b: NSButton) {}
+    /// What is being done just now.
+    private var busy = "" { didSet { update() } }
+    /// Sheets come on the window that the popover belongs to.
+    private var host_: NSWindow? { view.window?.parent ?? NSApp.mainWindow }
+
+    @objc private func choose(_ b: NSButton) {
+        guard let w = host_ else { return }
+        HubMove.menu(in: w) { [weak self] in
+            self?.busy = $0
+            if $0.isEmpty { Self.shown?.close() }
+        }.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 4), in: b)
+    }
+    @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.stop(in: w) } }
+    @objc private func logins(_ b: NSButton) {
+        guard let w = host_, let t = Hub.shared.target else { return }
+        Self.shown?.close()
+        Task { await HubSheet.show(t, isMove: false, in: w) }
+    }
 }

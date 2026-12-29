@@ -832,7 +832,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         MachineSettings.present(key, in: window)
     }
     /// A tab for a program that a server keeps (§23.7).
-    func open(_ target: SSHTarget, onServer id: UUID) { center.openTab(target, onServer: id) }
+    func open(_ target: SSHTarget, onServer id: UUID, keeper: SSHTarget) { center.openTab(target, onServer: id, keeper: keeper) }
     func openTab(on key: String, beside s: SessionViewController?) {
         let t = Machines.target(key)
         // Its connection has gone from the lists meanwhile.

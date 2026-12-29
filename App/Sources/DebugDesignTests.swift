@@ -50,6 +50,7 @@ enum DebugDesignTests {
         "passwords": passwords,
         "web": web,
         "machines": machines,
+        "hub": hub,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.

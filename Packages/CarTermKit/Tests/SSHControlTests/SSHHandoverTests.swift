@@ -38,7 +38,7 @@ import Testing
         // Names of the user's config mean nothing on another machine.
         let inner = try #require(try await make("inner"))
         #expect(inner.jumps.map(\.spec) == ["door@gate.example.org:2222"])
-        #expect(inner.keyNames == ["10.0.0.5", "[gate.example.org]:2222"])
+        #expect(inner.keyNames == ["10.0.0.5", "[gate.example.org]:2222"] && inner.through == [["--", "gate"]])
         #expect(try await make("deep")?.jumps.map(\.spec) == ["door@gate.example.org:2222", "me@10.0.0.5:22", "x@10.0.1.1:22"])
         // The way that carTerm builds for connections saved in it.
         let chain = try #require(SSHProxy.chain(proxy: nil, jumps: [.init(user: "a", host: "h1", identityFile: "/k 1"), .init(host: "gate")]))

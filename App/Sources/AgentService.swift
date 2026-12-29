@@ -768,7 +768,7 @@ final class AgentService {
 
     private func running(_ s: SessionViewController, _ p: SessionViewController.Program?) -> String {
         guard s.isRunning else { return "ended" }
-        guard let p else { return s.isConnected == true ? "unknown" : "not connected" }
+        guard let p else { return s.isLive == true ? "unknown" : "not connected" }
         if p.atPrompt { return "shell at its prompt (\(p.name))" }
         let line = String((p.args.isEmpty ? p.name : p.args.joined(separator: " ")).map { $0.isNewline || $0 == "\t" ? " " : $0 })
         return line.count > 120 ? line.prefix(119) + "…" : line
@@ -859,7 +859,7 @@ final class AgentService {
             throw ToolError("This tab's session has ended; the user can reconnect it.")
         }
         // Not where a login may be asking for a password.
-        if !s.isLocal, !s.isTmux, s.isConnected != true { throw ToolError("This tab is not connected yet.") }
+        if !s.isLocal, !s.isTmux, s.isLive != true { throw ToolError("This tab is not connected yet.") }
         if surface.port.isTakenOver { throw ToolError("A file transfer is running in this tab.") }
         let p = await s.foregroundProgram()
         if await isReadOnly(s, p) { throw ToolError("This tab is on a host the user tagged red (production): you may read it, not type in it.") }

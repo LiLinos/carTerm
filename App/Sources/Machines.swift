@@ -24,13 +24,13 @@ enum Machines {
 
     private static var app: AppDelegate? { NSApp.delegate as? AppDelegate }
     static func sessions(on key: String) -> [SessionViewController] { (app?.everySession ?? []).filter { Machines.key($0.target) == key } }
-    private static func left(on key: String) -> [ServerService.Terminal] { target(key).map(ServerPrograms.shared.left(on:)) ?? [] }
+    private static func left(on key: String) -> [(keeper: SSHTarget, its: ServerService.Terminal)] { target(key).map(ServerPrograms.shared.left(on:)) ?? [] }
     /// Tabs on it, wherever they are shown, and what goes on there without one.
     static func count(on key: String) -> Int { sessions(on: key).count { $0.isRunning } + left(on: key).count }
     /// Of those the ones that the service has.
     static func kept(_ key: String) -> Int {
-        guard Hub.shared.host != nil else { return sessions(on: key).count { $0.isRunning } }
-        return sessions(on: key).count { $0.isRunning && $0.isOnServer } + left(on: key).count
+        guard Hub.shared.host != nil else { return sessions(on: key).count { $0.isRunning && !$0.isOnServer } }
+        return sessions(on: key).count { $0.isRunning && $0.isOnServer && Hub.shared.isOn($0.carrier) } + left(on: key).count { Hub.shared.isOn($0.keeper) }
     }
 
     /// A session that no window in front shows.
@@ -49,9 +49,9 @@ enum Machines {
         let devices = DeviceTabs.shared.sessions.filter { Machines.key($0.target) == key }.map { s in
             Running(title: s.plainTitle, since: s.runningSince) { DeviceTabs.shared.hand(s, to: $0) }
         }
-        return closed + devices + left(on: key).map { x in
+        return closed + devices + left(on: key).map { keeper, x in
             Running(title: x.title.isEmpty ? x.program : x.title, since: Date(timeIntervalSince1970: x.started)) { w in
-                if let t = target(key), let id = UUID(uuidString: x.id) { w.open(t, onServer: id) }
+                if let t = target(key), let id = UUID(uuidString: x.id) { w.open(t, onServer: id, keeper: keeper) }
             }
         }
     }

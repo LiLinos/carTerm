@@ -534,7 +534,9 @@ public struct TerminalLaunch: Equatable, Sendable {
         var command = settings.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines)
         if command?.isEmpty == true { command = nil }
         if let m = sessionMarker, hub != nil || again || kept && Self.canBeKept(target, settings) { command = ServerService.shell(id: m, again: again, to: hub.map { _ in target.value }, command: command) }
-        let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: command, sessionMarker: sessionMarker)
+        var options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: command, sessionMarker: sessionMarker)
+        // There is another way, which is offered then.
+        if hub != nil { options.connectTimeout = 5 }
         if let c = target.container {
             // Container (§5.11): start it if needed, then a shell (or the remote command) in it.
             var env: [(String, String)] = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]

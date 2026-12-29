@@ -61,6 +61,8 @@ public enum SSHCommandLine {
         /// Marks this connection's remote processes (`LC_CARTERM_SESSION`, accepted by the
         /// usual `AcceptEnv LANG LC_*`) so carTerm can find them without installing anything.
         public var sessionMarker: String?
+        /// Seconds; nil: as long as the system tries.
+        public var connectTimeout: Int?
 
         public init(remoteLang: String? = "C.UTF-8", remoteCommand: String? = nil, sessionMarker: String? = nil) {
             self.remoteLang = remoteLang
@@ -84,6 +86,7 @@ public enum SSHCommandLine {
             "-o", "ServerAliveInterval=\(options.serverAliveInterval)",
             "-o", "ServerAliveCountMax=\(options.serverAliveCountMax)",
         ]
+        if let s = options.connectTimeout { args += ["-o", "ConnectTimeout=\(s)"] }
         // LANG is the same for every tab: SetEnv. The marker is per tab and must come from
         // this ssh's own environment with SendEnv: sessions multiplexed over a master all
         // get the master's SetEnv (technical-design.md §7.6). The caller puts the marker in
@@ -113,10 +116,17 @@ public enum SSHCommandLine {
     /// Only the connection, which stays for what else goes over it: files, load, forwardings
     /// (§23.11). A command line.
     public static func login(_ target: SSHTarget, controlPath: String, options: TerminalOptions) -> String {
-        ([sshPath, "-n", "-T", "-o", "ControlMaster=auto"] + controlPathOption(controlPath) + [
+        ([sshPath] + loginArguments(target, controlPath: controlPath, options: options)).map(shellQuoteIfNeeded).joined(separator: " ")
+    }
+    private static func loginArguments(_ target: SSHTarget, controlPath: String, options: TerminalOptions) -> [String] {
+        ["-n", "-T", "-o", "ControlMaster=auto"] + controlPathOption(controlPath) + [
             "-o", "ControlPersist=\(options.controlPersistSeconds)", "-o", "ConnectTimeout=5",
             "-o", "ServerAliveInterval=\(options.serverAliveInterval)", "-o", "ServerAliveCountMax=\(options.serverAliveCountMax)",
-        ] + backgroundOptions + target.destination + ["true"]).map(shellQuoteIfNeeded).joined(separator: " ")
+        ] + backgroundOptions + target.destination + ["true"]
+    }
+    /// The same where nobody is there to be asked: only where a key opens it.
+    public static func quietLogin(_ target: SSHTarget, controlPath: String) -> Invocation {
+        Invocation(sshPath, ["-o", "BatchMode=yes"] + loginArguments(target, controlPath: controlPath, options: TerminalOptions()))
     }
 
     /// What carTerm's own background commands must not take from the user's ssh config

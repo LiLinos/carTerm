@@ -93,8 +93,8 @@ extension DebugDesignTests {
         center.closeTab(counting.id); await pause(1)
         log("closed here: \(await kept())")
         other.terminate(); await pause(1)
-        log("left there: \(servers.left(on: t).map(\.title)) of \(await kept())")
-        c.centerForTests.openTab(t, onServer: counting.id)
+        log("left there: \(servers.left(on: t).map(\.its.title)) of \(await kept())")
+        c.centerForTests.openTab(t, onServer: counting.id, keeper: t)
         await until("taken up from the list") { text(center.active).contains("n5.") }
         log("counted \(count(center.active))")
         center.closeTab(); await pause(1.5)

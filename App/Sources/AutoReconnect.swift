@@ -63,6 +63,7 @@ final class AutoReconnect {
             MainActor.assumeIsolated {
                 let s = AutoReconnect.shared
                 s.reconnect(s.dropped.values.compactMap(\.tab.tab))
+                Hub.shared.look()
             }
         }
         pass = w
@@ -76,7 +77,8 @@ final class AutoReconnect {
 
     /// From a server tab whose ssh exited with 255 after having been connected.
     func connectionDropped(_ s: SessionViewController) {
-        guard let t = s.target, !t.isContainer else { return }
+        // The machine that its ssh goes to: with the service elsewhere (§23.11) that one.
+        guard let t = s.carrier, !t.isContainer else { return }
         let k = ObjectIdentifier(s)
         let e = dropped[k] ?? Entry(tab: WeakTab(s))
         dropped[k] = e
@@ -99,7 +101,7 @@ final class AutoReconnect {
                         if me.waiting[t]?.lead.tab === s { me.stopWaiting(t) }
                         return
                     }
-                    me.reconnect(me.dropped.values.compactMap(\.tab.tab).filter { $0.target == t })
+                    me.reconnect(me.dropped.values.compactMap(\.tab.tab).filter { $0.carrier == t })
                 }
             }
         case .whenNetworkReturns:
@@ -122,7 +124,7 @@ final class AutoReconnect {
     private func reconnect(_ tabs: [SessionViewController]) {
         dropped = dropped.filter { $0.value.tab.tab.map { !$0.isClosed } ?? false }
         let live = tabs.filter(stillDropped)
-        for (target, group) in Dictionary(grouping: live, by: { $0.target! }) {
+        for (target, group) in Dictionary(grouping: live, by: { $0.carrier! }) {
             let ws = group.map(WeakTab.init)
             Task { @MainActor in
                 // "Connected" outlives the master by up to one poll (10 s): ask it.
@@ -175,7 +177,7 @@ final class AutoReconnect {
                 let s = AutoReconnect.shared
                 guard s.waiting[target] != nil else { return }
                 s.stopWaiting(target)
-                s.dropped.values.compactMap(\.tab.tab).filter { $0.target == target && s.stillDropped($0) }.forEach(s.fire)
+                s.dropped.values.compactMap(\.tab.tab).filter { $0.carrier == target && s.stillDropped($0) }.forEach(s.fire)
             }
         }
     }
@@ -186,7 +188,7 @@ final class AutoReconnect {
         guard stillDropped(s), dropped[k]?.lastTry.map({ Date().timeIntervalSince($0) > 1 }) ?? true else { return }
         dropped[k, default: Entry(tab: WeakTab(s))].attempts += 1
         dropped[k]?.lastTry = Date()
-        appLog.info("auto reconnect: \(s.target?.value ?? "-", privacy: .public) “\(s.tabTitle, privacy: .public)” try \(self.dropped[k]?.attempts ?? 0)")
+        appLog.info("auto reconnect: \(s.carrier?.value ?? "-", privacy: .public) “\(s.tabTitle, privacy: .public)” try \(self.dropped[k]?.attempts ?? 0)")
         if let ts = s.tmuxSession, ts.isLost { ts.reconnect() } else { s.reconnect() }
     }
 

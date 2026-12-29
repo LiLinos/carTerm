@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.bool(forKey: "selfTestNoActivate") { TerminalEngine.keyWindowNotRequiredForTests = true }
         #endif
         AutoReconnect.shared.start()
+        Hub.shared.start()
         let menu = MainMenu.build()
         NSApp.mainMenu = menu
         // The menu as built holds the default shortcuts (§16.2); the terminal's configuration,

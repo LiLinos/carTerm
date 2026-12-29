@@ -11,25 +11,28 @@ public struct SSHHandover: Equatable, Sendable {
     public var keyName: String
     /// In the order they are crossed, as plain addresses.
     public var jumps: [SSHProxy.Hop]
+    /// What this Mac's own ssh is told to get to each of those.
+    public var through: [[String]] = []
     /// For its terminals, as this Mac sets it.
     public var lang: String?
 
     /// `config`: what `ssh -G` says to these arguments; `hub`: the machine that is to go there,
     /// which needs no jump to itself. nil: only this Mac gets there.
-    public static func make(_ target: SSHTarget, lang: String?, hub: SSHEffectiveConfig?, config: ([String]) async -> SSHEffectiveConfig?) async -> SSHHandover? {
+    public static func make(_ target: SSHTarget, lang: String?, hub: SSHEffectiveConfig?, config: @Sendable ([String]) async -> SSHEffectiveConfig?) async -> SSHHandover? {
         guard !target.isContainer, !target.value.contains(where: { "*?!,\" \t".contains($0) }),
               // Not the address in use just now: the host's own.
-              let c = await config(target.options + ["--", target.value]), let host = c.hostname, let jumps = await way(c, config, 0) else { return nil }
+              let c = await config(target.options + ["--", target.value]), let host = c.hostname, let way = await way(c, config, 0) else { return nil }
+        let jumps = way.map(\.hop)
         let own = hub.map { h in jumps.lastIndex { $0.host == h.hostname && ($0.port ?? 22) == (h.port ?? 22) && $0.user == h.user } } ?? nil
         let left = own.map { Array(jumps[($0 + 1)...]) } ?? jumps
         // This Mac itself, a virtual machine on it perhaps.
         if own == nil, left.isEmpty, isLoopback(host) { return nil }
         if own == nil, let first = left.first, isLoopback(first.host) { return nil }
-        return .init(name: target.value, host: host, port: c.port ?? 22, user: c.user, keyName: c.hostKeyAlias ?? HostRoute.knownHostsName(host: host, port: c.port), jumps: left, lang: lang)
+        return .init(name: target.value, host: host, port: c.port ?? 22, user: c.user, keyName: c.hostKeyAlias ?? HostRoute.knownHostsName(host: host, port: c.port), jumps: left, through: way.suffix(left.count).map(\.mine), lang: lang)
     }
 
     /// The jump hosts with what the user's config says of each; nil: there is a proxy.
-    private static func way(_ c: SSHEffectiveConfig, _ config: ([String]) async -> SSHEffectiveConfig?, _ depth: Int) async -> [SSHProxy.Hop]? {
+    private static func way(_ c: SSHEffectiveConfig, _ config: @Sendable ([String]) async -> SSHEffectiveConfig?, _ depth: Int) async -> [(hop: SSHProxy.Hop, mine: [String])]? {
         var hops: [SSHProxy.Hop] = []
         if let j = c.proxyJump {
             guard let h = SSHProxy.hops(j) else { return nil }
@@ -39,15 +42,16 @@ public struct SSHHandover: Equatable, Sendable {
             guard r.proxy == nil else { return nil }
             hops = r.jumps
         }
-        var out: [SSHProxy.Hop] = []
+        var out: [(hop: SSHProxy.Hop, mine: [String])] = []
         for (i, h) in hops.enumerated() {
-            guard depth < 8, let its = await config(h.arguments + ["--", h.host]), let host = its.hostname else { return nil }
+            let mine = h.arguments + ["--", h.host]
+            guard depth < 8, let its = await config(mine), let host = its.hostname else { return nil }
             // Of the first its own way counts too; ssh gives the others theirs.
             if i == 0 {
                 guard let before = await way(its, config, depth + 1) else { return nil }
                 out += before
             }
-            out.append(.init(user: its.user, host: host, port: its.port))
+            out.append((.init(user: its.user, host: host, port: its.port), mine))
         }
         return out
     }

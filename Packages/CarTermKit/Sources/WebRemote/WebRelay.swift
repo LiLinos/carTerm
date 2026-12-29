@@ -37,6 +37,8 @@ public enum WebAddress: Equatable, Sendable {
         default: .looking
         }
     }
+    /// Something has to be done before devices get there.
+    public var isTrouble: Bool { switch self { case .off, .looking, .ready: false; default: true } }
 }
 
 /// carTerm behind its page (technical-design.md §23.8): the service has the devices'
