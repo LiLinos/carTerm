@@ -149,6 +149,8 @@ public struct SavedTab: Codable, Equatable, Sendable {
     public var program: SavedProgram?
     /// The one that the server keeps (§23.7), for any run after this.
     public var onServer: UUID?
+    /// Which one that is, where it is not `host` itself (§23.11).
+    public var keeper: String?
     public init(host: String?, directory: String? = nil, editing: String? = nil, tmux: String? = nil) {
         self.host = host; self.directory = directory; self.editing = editing; self.tmux = tmux
     }

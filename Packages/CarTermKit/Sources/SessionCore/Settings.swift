@@ -526,12 +526,14 @@ public struct TerminalLaunch: Equatable, Sendable {
     /// `exitStatusFile`, the ssh runs inside `/bin/sh -c '…; echo $? > file'` — still a
     /// single simple command for libghostty's `exec -l` — and the status is read back.
     /// `kept`: the server has the service (§23.11); `again`: maybe this tab's program from before.
+    /// `by`: another machine has it, and goes on to `target`; `loggedIn`: what else this Mac wants
+    /// of the target has its connection already.
     public init(target: SSHTarget, controlPath: String, settings: HostSettings, exitStatusFile: String? = nil,
-                sessionMarker: String? = nil, kept: Bool = false, again: Bool = false) {
+                sessionMarker: String? = nil, kept: Bool = false, again: Bool = false, by hub: SSHTarget? = nil, loggedIn: Bool = false) {
         let lang = settings.remoteLang.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         var command = settings.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines)
         if command?.isEmpty == true { command = nil }
-        if let m = sessionMarker, again || kept && Self.canBeKept(target, settings) { command = ServerService.shell(id: m, again: again, command: command) }
+        if let m = sessionMarker, hub != nil || again || kept && Self.canBeKept(target, settings) { command = ServerService.shell(id: m, again: again, to: hub.map { _ in target.value }, command: command) }
         let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: command, sessionMarker: sessionMarker)
         if let c = target.container {
             // Container (§5.11): start it if needed, then a shell (or the remote command) in it.
@@ -546,9 +548,12 @@ public struct TerminalLaunch: Equatable, Sendable {
             environment = [:]
             return
         }
-        let ssh = SSHCommandLine.terminalCommand(target, controlPath: controlPath, options: options)
-        if let exitStatusFile {
-            let script = "\(ssh); echo $? > \(SSHCommandLine.shellQuote(exitStatusFile))"
+        let ssh = SSHCommandLine.terminalCommand(hub ?? target, controlPath: controlPath, options: options)
+        if exitStatusFile != nil || hub != nil {
+            // Both in one terminal: a password is asked for here, as ever. Where the target cannot
+            // be reached from this Mac the session comes all the same.
+            let first = hub == nil || loggedIn ? "" : SSHCommandLine.login(target, controlPath: controlPath, options: options) + "; "
+            let script = first + ssh + (exitStatusFile.map { "; echo $? > \(SSHCommandLine.shellQuote($0))" } ?? "")
             self.command = "/bin/sh -c \(SSHCommandLine.shellQuote(script))"
         } else {
             self.command = ssh

@@ -36,9 +36,12 @@ import Testing
         let command = "cd '/a b' && echo \"it's $HOME\""
         #expect(run(ServerService.shell(id: "ab-1", again: false), home: there).out == "shell|ab-1|[]\n")
         #expect(run(ServerService.shell(id: "ab-1", again: true, command: command), home: there).out == "shell|ab-1|again|run|\(command)|[]\n")
+        #expect(run(ServerService.shell(id: "ab-1", again: true, to: "box", command: "ls"), home: there).out == "shell|ab-1|again|to|box|run|ls|[]\n")
         for h in [try home(nil), try home("#!/bin/sh\nexit 126\n")] {
             #expect(run(ServerService.shell(id: "ab-1", again: true), home: h).out == "-l\n")
             #expect(run(ServerService.shell(id: "ab-1", again: false, command: command), home: h).out == "-c \(command)\n")
+            // Never a shell of the wrong machine.
+            #expect(run(ServerService.shell(id: "ab-1", again: false, to: "box"), home: h) == (255, "carterm-service: not here\n"))
         }
     }
 
@@ -60,6 +63,18 @@ import Testing
         #expect(try String(contentsOfFile: d + "version", encoding: .utf8) == "1.2\n")
         let f = try #require(ServerService.parse(run(ServerService.probe, home: h).out))
         #expect(f.build == "b1" && f.version == "1.2" && f.shell == "/bin/echo")
+    }
+
+    /// Packed as `ServerPrograms` does; in place of the one before.
+    @Test func putsThePageThere() async throws {
+        let h = try home(nil), at = h + "/.carterm/page/"
+        for version in ["1", "2"] {
+            _ = run("mkdir -p \"$HOME/in/web\" && echo \(version) > \"$HOME/in/web/index.html\" && tar -czf \"$HOME/p.gz\" -C \"$HOME/in\" web", home: h)
+            let r = await ProcessSSHRunner(environment: ["HOME": h, "PATH": "/usr/bin:/bin"], input: URL(fileURLWithPath: h + "/p.gz"))
+                .run(Invocation("/bin/sh", ["-c", ServerService.putPage(version: "v" + version)]))
+            #expect(r.status == 0 && (try? String(contentsOfFile: at + "web/index.html", encoding: .utf8)) == version + "\n")
+            #expect(ServerService.parse(run(ServerService.probe, home: h).out)?.page == "v" + version)
+        }
     }
 
     @Test func plans() throws {
@@ -90,5 +105,17 @@ import Testing
         #expect(runs(kept: true).contains("carterm-service"))
         s.remoteCommand = "tmux -CC new -A -s main"
         #expect(!runs(kept: true).contains("carterm-service"))
+    }
+
+    /// Kept by another machine: this Mac logs in to both, unless it has done so.
+    @Test func throughAnotherMachine() throws {
+        let hub = try SSHTarget("nas"), t = try SSHTarget("web", options: ["-o", "Port=2222"])
+        func runs(_ loggedIn: Bool) -> [Substring] {
+            TerminalLaunch(target: t, controlPath: "/tmp/x", settings: HostSettings(), exitStatusFile: "/tmp/s", sessionMarker: "m-1", by: hub, loggedIn: loggedIn).command.split(separator: ";")
+        }
+        let both = runs(false)
+        #expect(both[0].contains("Port=2222 -- web true") && both[0].contains("ConnectTimeout=5") && !both[0].contains("carterm-service"))
+        #expect(both[1].contains("-- nas ") && both[1].contains("carterm-service") && !both[1].contains("Port=2222"))
+        #expect(runs(true)[0].contains("-- nas "))
     }
 }

@@ -110,6 +110,15 @@ public enum SSHCommandLine {
             .joined(separator: " ")
     }
 
+    /// Only the connection, which stays for what else goes over it: files, load, forwardings
+    /// (§23.11). A command line.
+    public static func login(_ target: SSHTarget, controlPath: String, options: TerminalOptions) -> String {
+        ([sshPath, "-n", "-T", "-o", "ControlMaster=auto"] + controlPathOption(controlPath) + [
+            "-o", "ControlPersist=\(options.controlPersistSeconds)", "-o", "ConnectTimeout=5",
+            "-o", "ServerAliveInterval=\(options.serverAliveInterval)", "-o", "ServerAliveCountMax=\(options.serverAliveCountMax)",
+        ] + backgroundOptions + target.destination + ["true"]).map(shellQuoteIfNeeded).joined(separator: " ")
+    }
+
     /// What carTerm's own background commands must not take from the user's ssh config
     /// (§5.1): a RemoteCommand (ssh refuses a command or subsystem next to it), a terminal
     /// (it would mangle SFTP's bytes), a LocalCommand (its output would join SFTP's).

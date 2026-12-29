@@ -16,6 +16,8 @@ use std::sync::Arc;
 #[derive(Serialize, Deserialize)]
 struct Saved {
     id: String,
+    #[serde(default)]
+    host: Option<String>,
     master: RawFd,
     pid: i32,
     child: bool,
@@ -59,6 +61,7 @@ pub fn become_version(path: &str, all: &Service, listener: RawFd) -> io::Error {
         let picture = now.whole();
         list.push(Saved {
             id: t.id.clone(),
+            host: t.host.clone(),
             master: t.pty.master.as_raw_fd(),
             pid: t.pty.pid,
             child: t.pty.child,
@@ -128,7 +131,7 @@ pub fn restore(fd: RawFd, size: usize, all: &Arc<Service>) {
         keep_open(s.master, false);
         // SAFETY: open since before.
         let pty = Pty { master: unsafe { OwnedFd::from_raw_fd(s.master) }, pid: s.pid, child: s.child };
-        let t = Term::new(s.id, pty, s.started, now);
+        let t = Term::new(s.id, s.host, pty, s.started, now);
         all.add(&t);
         if s.ended.is_none() {
             if s.closed {

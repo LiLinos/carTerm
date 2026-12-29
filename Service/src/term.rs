@@ -70,6 +70,8 @@ pub struct Away {
 
 pub struct Term {
     pub id: String,
+    /// The machine that its program is an ssh to; None: this one.
+    pub host: Option<String>,
     pub pty: Pty,
     /// Milliseconds since 1970.
     pub started: u64,
@@ -264,8 +266,8 @@ impl Now {
 }
 
 impl Term {
-    pub fn new(id: String, pty: Pty, started: u64, now: Now) -> Arc<Term> {
-        Arc::new(Term { id, pty, started, now: Mutex::new(now), tidies: AtomicBool::new(false) })
+    pub fn new(id: String, host: Option<String>, pty: Pty, started: u64, now: Now) -> Arc<Term> {
+        Arc::new(Term { id, host, pty, started, now: Mutex::new(now), tidies: AtomicBool::new(false) })
     }
 
     /// Reads the program's output on a thread of its own.
@@ -422,6 +424,7 @@ impl Term {
             started: self.started / 1000,
             shown: now.line.is_some(),
             ended: now.ended.is_some(),
+            host: self.host.as_deref(),
         }
     }
     pub fn front(&self) -> Option<Process> {

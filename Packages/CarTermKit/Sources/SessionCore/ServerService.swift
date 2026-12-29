@@ -20,13 +20,14 @@ public enum ServerService {
 
     /// What a tab's ssh runs in place of the login shell, or of `command`. Where the program is
     /// missing or does not run: what it would have run, as if it were not there. `again`: the
-    /// tab has been there before.
-    public static func shell(id: String, again: Bool, command: String? = nil) -> String {
+    /// tab has been there before. `to`: a machine that it goes on to (§23.11); without the
+    /// program there is no way, which is as if there were no connection.
+    public static func shell(id: String, again: Bool, to machine: String? = nil, command: String? = nil) -> String {
         let q = SSHCommandLine.shellQuote
-        let its = program + " shell " + q(id) + (again ? " again" : "") + (command.map { " run " + q($0) } ?? "")
+        let its = program + " shell " + q(id) + (again ? " again" : "") + (machine.map { " to " + q($0) } ?? "") + (command.map { " run " + q($0) } ?? "")
         // Its own process is not one of the tab's (§7.1): those it marks itself.
         return sh("if \(program) --build >/dev/null 2>&1; then unset \(SSHCommandLine.sessionMarkerVariable); exec \(its); fi; "
-            + (command.map { #"exec "${SHELL:-/bin/sh}" -c "# + q($0) } ?? loginShell))
+            + (machine != nil ? "echo 'carterm-service: not here' >&2; exit 255" : command.map { #"exec "${SHELL:-/bin/sh}" -c "# + q($0) } ?? loginShell))
     }
 
     // MARK: Putting it there
@@ -34,6 +35,8 @@ public enum ServerService {
     /// How things stand on a server, as `probe` says.
     public struct Found: Equatable, Sendable {
         public var system = "", machine = "", build = "", version = "", shell = ""
+        /// Which page for devices it has.
+        public var page = ""
         /// It ends all of a user's programs when the last session is over.
         public var endsAll = false
         public var terminals: [Terminal] = []
@@ -52,11 +55,14 @@ public enum ServerService {
         /// A session shows it now.
         public var shown: Bool
         public var ended: Bool
+        /// The machine it is on; nil: that server itself.
+        public var host: String?
     }
 
     public static var probe: String { sh("""
         echo "system $(uname -s)"; echo "machine $(uname -m)"; echo "shell $SHELL"
         echo "build $(\(program) --build 2>/dev/null)"; echo "version $(cat "$HOME/.carterm/bin/version" 2>/dev/null)"
+        echo "page $(cat "$HOME/.carterm/page/version" 2>/dev/null)"
         echo "ends $(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses 2>/dev/null)"
         echo "since $(stat -c %Y "$HOME/.carterm/$(cat /proc/sys/kernel/hostname)/service" 2>/dev/null)"
         echo "terminals $(\(program) list 2>/dev/null)"
@@ -72,6 +78,7 @@ public enum ServerService {
             case "shell": f.shell = v
             case "build": f.build = v
             case "version": f.version = v
+            case "page": f.page = v
             case "ends": f.endsAll = v == "b true"
             case "since": f.since = Double(v).map(Date.init(timeIntervalSince1970:))
             case "terminals": f.terminals = (try? JSONDecoder().decode([Terminal].self, from: Data(v.utf8))) ?? []
@@ -116,18 +123,43 @@ public enum ServerService {
         sh("exec \(program) end " + ids.map(SSHCommandLine.shellQuote).joined(separator: " "))
     }
 
+    // MARK: Other machines (§23.11)
+
+    /// Reads how it gets to them (`logins`). Says its public key.
+    public static var logins: String { sh("exec \(program) logins") }
+    public struct Logins: Encodable, Sendable {
+        /// An ssh config, and lines of `known_hosts`.
+        var config: String, known: [String]
+        public init(config: String, known: [String]) { self.config = config; self.known = known }
+    }
+    /// Whether it gets into that one with its key; `at`: at another address.
+    public static func tries(_ machine: String, at a: HostAddress? = nil) -> String {
+        sh("exec \(program) to " + ([machine, "try"] + (a.map { [$0.host, String($0.port ?? 22)] } ?? [])).map(SSHCommandLine.shellQuote).joined(separator: " "))
+    }
+
     // MARK: The page for devices
 
+    /// Reads the page's files, a packed archive of `web` and `fonts`.
+    public static func putPage(version: String) -> String {
+        sh("""
+            umask 077; p="$HOME/.carterm/page"; rm -rf "$p.new"; mkdir -p "$p.new" && gzip -dc | tar -xf - -C "$p.new" || exit 1
+            printf '%s\\n' \(SSHCommandLine.shellQuote(version)) > "$p.new/version" && rm -rf "$p" && mv "$p.new" "$p"
+            """)
+    }
     /// The line in the user's table of cron while devices reach the server by themselves
     /// (`with_line` in `shell.rs`).
     public static let atBoot = #"@reboot "$HOME/.carterm/bin/carterm-service" again"#
-    /// Reads what it goes by (`WebKeys.told`). Says how devices get there. `lang`: for its
-    /// terminals, where the server sets none.
+    /// Reads what it goes by (`WebAway.told`). Says how devices get there (`WebWay`). `lang`:
+    /// for its terminals, where the server sets none.
     public static func pageOn(lang: String?) -> String {
         sh((lang.map { "export LANG=\"${LANG:-\"\(SSHCommandLine.shellQuote($0))\"}\"; " } ?? "") + "exec \(program) page on")
     }
-    /// Not for the devices of this Mac any more.
-    public static func pageOff(mac: String) -> String { sh("exec \(program) page off \(SSHCommandLine.shellQuote(mac))") }
+    public static var pageOff: String { sh("exec \(program) page off") }
+    /// The rest say how things stand after that, as `pageOn` does.
+    public static var page: String { sh("exec \(program) page") }
+    /// The digits that pair a device; nil: no longer.
+    public static func pageCode(_ digits: String?) -> String { sh("exec \(program) page code \(digits.map(SSHCommandLine.shellQuote) ?? "")") }
+    public static func pageDrop(_ device: UUID) -> String { sh("exec \(program) page drop \(device.uuidString)") }
 
     /// Ends all that it keeps, and takes away all that is there of it.
     public static var remove: String { sh("exec \(program) remove") }

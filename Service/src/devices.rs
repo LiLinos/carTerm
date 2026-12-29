@@ -14,9 +14,10 @@ pub struct Device {
     /// Seconds since 2001.
     paired: f64,
     pub seen: f64,
-    /// On a server: the Mac that lets it in.
+    /// The same of a secret that it has made itself, for the user's Mac when that has not
+    /// paired it (§23.11): this service never knows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mac: Option<String>,
+    own: Option<String>,
 }
 
 const VALID: Duration = Duration::from_secs(300);
@@ -50,14 +51,9 @@ impl Devices {
         }
         self.list = list;
     }
-    /// On a server: those of one Mac, as it knows them. Those that it knew before and does not now
-    /// are returned.
-    pub fn of(&mut self, mac: &str, mut its: Vec<Device>) -> Vec<String> {
-        its.iter_mut().for_each(|d| d.mac = Some(mac.into()));
-        let lost = self.list.iter().filter(|d| d.mac.as_deref() == Some(mac) && !its.iter().any(|n| n.id == d.id && n.hash == d.hash)).map(|d| d.id.clone()).collect();
-        self.list.retain(|d| d.mac.as_deref() != Some(mac));
-        self.list.append(&mut its);
-        lost
+    /// As the user's Mac is to know them.
+    pub fn for_mac(&self) -> Vec<Device> {
+        self.list.iter().map(|d| Device { hash: d.own.clone().unwrap_or_default(), own: None, ..d.clone() }).collect()
     }
     pub fn show(&mut self, digits: Option<String>) {
         self.code = digits.map(|d| (d, Instant::now() + VALID, TRIES));
@@ -68,7 +64,7 @@ impl Devices {
     }
     /// The device's secret, for the one time it is said; or why not: `none` (no code is shown,
     /// or it is too old) or `wrong`.
-    pub fn pair(&mut self, digits: &str, name: &str) -> Result<(String, Device), &'static str> {
+    pub fn pair(&mut self, digits: &str, name: &str, own: Option<&str>) -> Result<(String, Device), &'static str> {
         let Some((code, until, left)) = self.code.take().filter(|c| c.1 > Instant::now()) else { return Err("none") };
         if !same(digits, &code) {
             self.code = (left > 1).then_some((code, until, left - 1));
@@ -79,7 +75,7 @@ impl Devices {
         if shown.is_empty() {
             shown = "?".into();
         }
-        let d = Device { id: sys::uuid(), name: shown, hash: hash(&secret), paired: at, seen: at, mac: None };
+        let d = Device { id: sys::uuid(), name: shown, hash: hash(&secret), paired: at, seen: at, own: own.filter(|o| o.len() == 44).map(String::from) };
         self.list.push(d.clone());
         Ok((secret, d))
     }
@@ -104,13 +100,13 @@ mod tests {
     #[test]
     fn pairing() {
         let mut all = Devices::default();
-        assert_eq!(all.pair("000000", "x").err(), Some("none"));
+        assert_eq!(all.pair("000000", "x", None).err(), Some("none"));
         all.show(Some("123456".into()));
-        assert_eq!([all.pair("111111", "x").err(), all.pair("", "x").err()], [Some("wrong"); 2]);
-        let (secret, d) = all.pair("123456", "iPhone\n").unwrap();
+        assert_eq!([all.pair("111111", "x", None).err(), all.pair("", "x", None).err()], [Some("wrong"); 2]);
+        let (secret, d) = all.pair("123456", "iPhone\n", None).unwrap();
         assert_eq!((d.name.as_str(), secret.len()), ("iPhone", 64));
         // Once only.
-        assert_eq!(all.pair("123456", "x").err(), Some("none"));
+        assert_eq!(all.pair("123456", "x", None).err(), Some("none"));
         assert_eq!(all.with(Some(&secret)), Some(&d));
         assert!([Some(secret.to_uppercase().as_str()), Some(""), None].iter().all(|s| all.with(*s).is_none()));
         assert!(!serde_json::to_string(&all.list).unwrap().contains(&secret));
@@ -122,14 +118,14 @@ mod tests {
         assert!(all.with(Some(&secret)).is_none());
         // Too often, too late, taken back.
         all.show(Some("123456".into()));
-        (0..TRIES).for_each(|_| _ = all.pair("111111", "x"));
-        assert!(!all.is_shown() && all.pair("123456", "x").err() == Some("none"));
+        (0..TRIES).for_each(|_| _ = all.pair("111111", "x", None));
+        assert!(!all.is_shown() && all.pair("123456", "x", None).err() == Some("none"));
         all.show(Some("123456".into()));
         all.code.as_mut().unwrap().1 = Instant::now();
-        assert_eq!(all.pair("123456", "x").err(), Some("none"));
+        assert_eq!(all.pair("123456", "x", None).err(), Some("none"));
         all.show(Some("123456".into()));
         all.show(None);
-        assert_eq!(all.pair("123456", "x").err(), Some("none"));
+        assert_eq!(all.pair("123456", "x", None).err(), Some("none"));
     }
 
     /// As versions of carTerm before the service have kept it.
@@ -141,15 +137,20 @@ mod tests {
         assert_eq!(all.with(Some("abc")).unwrap().name, "iPad");
     }
 
+    /// Paired with a server, the Mac knows it by the secret of its own, and only by that.
     #[test]
-    fn those_of_several_macs() {
-        let d = |id: &str, secret: &str| Device { id: id.into(), name: "x".into(), hash: hash(secret), paired: 0.0, seen: 0.0, mac: None };
+    fn two_secrets() {
         let mut all = Devices::default();
-        assert!(all.of("A", vec![d("1", "a"), d("2", "b")]).is_empty() && all.of("B", vec![d("3", "c")]).is_empty());
-        // One is gone, one has another key.
-        assert_eq!(all.of("A", vec![d("2", "new"), d("4", "e")]), ["1", "2"]);
-        assert_eq!(["a", "b", "new", "e", "c"].map(|s| all.with(Some(s)).is_some()), [false, false, true, true, true]);
-        assert_eq!(all.of("A", vec![]).len(), 2);
-        assert_eq!(all.list.len(), 1);
+        all.show(Some("123456".into()));
+        let (secret, _) = all.pair("123456", "iPhone", Some(&hash("its own"))).unwrap();
+        let mut mac = Devices::default();
+        mac.take(all.for_mac());
+        assert_eq!([all.with(Some(&secret)).is_some(), all.with(Some("its own")).is_some()], [true, false]);
+        assert_eq!([mac.with(Some(&secret)).is_some(), mac.with(Some("its own")).is_some()], [false, true]);
+        // One without: nobody can be it.
+        all.show(Some("123456".into()));
+        all.pair("123456", "old", None).unwrap();
+        mac.take(all.for_mac());
+        assert_eq!((mac.list.len(), mac.with(Some("")).is_none()), (2, true));
     }
 }

@@ -83,10 +83,12 @@ public struct WebAway: Encodable, Equatable, Sendable {
     public var rules: Rules?
     /// On a server: what the page is told of all of its tabs, the server's sign.
     public var server: [String: String]?
-    /// Servers that devices reach without this Mac (§23.7).
+    /// On a server: machines that devices reach without it, this Mac (§23.11).
     public var machines: [Machine]?
     public struct Machine: Encodable, Equatable, Sendable {
-        var name, url, shape, color: String, keys: [String: String]
+        /// Another name or address of it takes the place of the one before.
+        var id, name: String, url: URL, shape, color: String
+        public init(id: String, name: String, url: URL, shape: String, color: String) { self.id = id; self.name = name; self.url = url; self.shape = shape; self.color = color }
     }
     public init(mac: String, tabs: [Tab], hosts: [Host], shell: Launch, env: [String: String], colors: WebColors, look: Look, words: [String: String], rules: Rules?) {
         self.mac = mac; self.tabs = tabs; self.hosts = hosts; self.shell = shell; self.env = env; self.colors = colors; self.look = look; self.words = words; self.rules = rules

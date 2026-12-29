@@ -63,6 +63,9 @@ pub enum Ask {
         /// On the line is an ssh session on this server (`shell.rs`).
         #[serde(default)]
         far: bool,
+        /// Its program is an ssh to that machine (§23.11).
+        #[serde(default)]
+        host: Option<String>,
     },
     /// The terminal of a program that was left. `since`: its output has been shown up to there;
     /// the rest is enough if it is still there.
@@ -102,18 +105,21 @@ pub enum Ask {
     Quit,
     /// The page for other devices, which carTerm answers on this line.
     Web(crate::web::Config),
-    /// On a server: the page for the devices of a Mac, which it answers itself (§23.7).
+    /// On a server: the page for the user's devices, which it answers itself (§23.11).
     Page {
-        mac: String,
         lang: String,
-        devices: Vec<crate::devices::Device>,
+        /// Where the page's files are.
+        page: String,
         tailscale: Option<String>,
         kit: Box<crate::away::Kit>,
     },
-    /// Not for that Mac's any more.
-    PageOff { mac: String },
-    /// How devices get there.
+    PageOff,
+    /// How devices get there, and which there are.
     PageState,
+    /// The digits that carTerm shows; None: no longer.
+    PageCode { digits: Option<String> },
+    /// That one may not come any more.
+    PageDrop { device: String },
 
     // On a terminal's line.
     Size(Size),
@@ -138,6 +144,9 @@ pub struct Listed<'a> {
     /// A session shows it.
     pub shown: bool,
     pub ended: bool,
+    /// The machine it is on; None: this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -170,7 +179,16 @@ pub enum Tell<'a> {
     },
     Done,
     /// `state`, and what goes with it.
-    Page(&'a crate::tailscale::State),
+    Page {
+        #[serde(flatten)]
+        state: crate::tailscale::State,
+        /// As the user's Mac knows them, which they may see too.
+        devices: Vec<crate::devices::Device>,
+        /// Those that are connected.
+        here: Vec<String>,
+        /// The digits can still be used.
+        code: bool,
+    },
     Failed { why: String },
     /// After all of its output.
     Exit { status: i32, ms: u64 },

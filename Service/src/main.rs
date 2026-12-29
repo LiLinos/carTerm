@@ -176,9 +176,9 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             }
         };
         match (ask, &mine) {
-            (Ask::Open { id, argv, env, cwd, size, far }, None) => match Pty::start(argv, cwd, env, size) {
+            (Ask::Open { id, argv, env, cwd, size, far, host }, None) => match Pty::start(argv, cwd, env, size) {
                 Ok(pty) => {
-                    let t = Term::new(id, pty, term::milliseconds(), Now::new(Core::new(size), size));
+                    let t = Term::new(id, host, pty, term::milliseconds(), Now::new(Core::new(size), size));
                     all.add(&t);
                     if far {
                         line.is_far();
@@ -212,7 +212,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 core.answers();
                 let mut now = Now::new(core, size);
                 now.leave(0, look);
-                let t = Term::new(id, Pty::taken(master), term::milliseconds(), now);
+                let t = Term::new(id, None, Pty::taken(master), term::milliseconds(), now);
                 all.add(&t);
                 t.begin(all);
                 let _ = wire::tell(s, &Tell::Done, None);
@@ -259,15 +259,23 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 web::web().app(&line, config, &mut from);
                 break;
             }
-            (Ask::Page { mac, lang, devices, tailscale, kit }, None) => {
-                web::web().serve(&mac, lang, devices, tailscale, *kit);
-                let _ = wire::tell(s, &Tell::Page(&web::web().way()), None);
+            (Ask::Page { lang, page, tailscale, kit }, None) => {
+                web::web().serve(lang, page, tailscale, *kit);
+                let _ = wire::tell(s, &web::web().stands(), None);
             }
-            (Ask::PageOff { mac }, None) => {
-                let (is_over, way) = (web::web().serves_no_more(&mac), web::web().way());
-                let _ = wire::tell(s, &if is_over { Tell::Done } else { Tell::Page(&way) }, None);
+            (Ask::PageOff, None) => {
+                web::web().quit();
+                let _ = wire::tell(s, &Tell::Done, None);
             }
-            (Ask::PageState, None) => _ = wire::tell(s, &Tell::Page(&web::web().way()), None),
+            (Ask::PageState, None) => _ = wire::tell(s, &web::web().stands(), None),
+            (Ask::PageCode { digits }, None) => {
+                web::web().show(digits);
+                let _ = wire::tell(s, &web::web().stands(), None);
+            }
+            (Ask::PageDrop { device }, None) => {
+                web::web().part_with(&device);
+                let _ = wire::tell(s, &web::web().stands(), None);
+            }
             (Ask::Size(z), Some(t)) => t.resize(z),
             (Ask::Leave { seen, look }, Some(t)) => {
                 t.now.lock().unwrap().leave(seen, look);

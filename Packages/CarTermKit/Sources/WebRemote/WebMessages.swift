@@ -244,8 +244,6 @@ public struct WebMarks: Codable, Equatable, Sendable {
 
 public enum WebReply: Sendable {
     case tabs(mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors)
-    /// The servers that this device reaches without the Mac (§23.7).
-    case machines([WebMachine])
     /// `more`: there is earlier history. `colors`: this host's own.
     case screen(stream: UInt8, columns: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? = nil)
     /// Commands typed or ended since, and whether the shell waits for one.
@@ -264,7 +262,6 @@ public enum WebReply: Sendable {
     case saved(WebSaved)
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
-    private struct Machines: Encodable { var t = "machines", list: [WebMachine] }
     private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? }
     private struct Commands: Encodable { var t = "commands", stream: UInt8, commands: [WebMarks.Command], waiting: Int? }
     private struct Gone: Encodable { var t = "gone", stream: UInt8 }
@@ -279,7 +276,6 @@ public enum WebReply: Sendable {
         let d: Data?
         switch self {
         case .tabs(let mac, let tabs, let hosts, let colors): d = try? e.encode(Tabs(mac: mac, tabs: tabs, hosts: hosts, colors: colors))
-        case .machines(let l): d = try? e.encode(Machines(list: l))
         case .screen(let s, let c, let r, let more, let colors, let marks):
             d = try? e.encode(Screen(stream: s, cols: c, rows: r, more: more, colors: colors, marks: marks))
         case .commands(let s, let m): d = try? e.encode(Commands(stream: s, commands: m.commands, waiting: m.waiting))

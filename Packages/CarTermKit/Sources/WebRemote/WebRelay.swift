@@ -26,6 +26,7 @@ public enum WebAddress: Equatable, Sendable {
 
     init(_ state: String?, url: String?, why: String?) {
         self = switch state {
+        case "off": .off
         case "ready": url.flatMap(URL.init).map { .ready($0) } ?? .looking
         case "missing": .missing
         case "notconnected": .notConnected
@@ -53,8 +54,10 @@ public final class WebRelay: @unchecked Sendable {
         public var tailscale: String?
         /// Plugged in, the Mac does not go to sleep by itself.
         public var awake: Bool
-        public init(page: String, lang: String, devices: [WebDevice], tailscale: String?, awake: Bool) {
-            self.page = page; self.lang = lang; self.devices = devices; self.tailscale = tailscale; self.awake = awake
+        /// The page is on another machine, and devices come here from it (§23.11).
+        public var hub: URL?
+        public init(page: String, lang: String, devices: [WebDevice], tailscale: String?, awake: Bool, hub: URL? = nil) {
+            self.page = page; self.lang = lang; self.devices = devices; self.tailscale = tailscale; self.awake = awake; self.hub = hub
         }
         public var data: Data { (try? JSONEncoder().encode(self)) ?? Data() }
     }

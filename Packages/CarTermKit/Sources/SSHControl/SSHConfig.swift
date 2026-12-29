@@ -137,6 +137,8 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
     public var account: String? { user.flatMap { u in (hostKeyAlias ?? hostname).map { "\(u)@\($0)" } } }
     /// The keys ssh tries, in order (`identityfile`), as ssh prints them (`~` unexpanded).
     public var identityFiles: [String] = []
+    /// Where the keys of hosts are that the user knows.
+    public var knownHostsFiles: [String] = []
 
     public init(hostname: String? = nil, user: String? = nil, port: Int? = nil, proxyJump: String? = nil,
                 proxyCommand: String? = nil) {
@@ -156,6 +158,7 @@ public struct SSHEffectiveConfig: Equatable, Sendable {
             case "proxycommand": proxyCommand = parts[1] == "none" ? nil : parts[1]
             case "identityfile": identityFiles.append(parts[1])
             case "hostkeyalias": hostKeyAlias = parts[1]
+            case "userknownhostsfile": knownHostsFiles = parts[1].split(separator: " ").map(String.init)
             default: break
             }
         }

@@ -48,8 +48,8 @@ pub struct Kit {
     /// On a server: what the page is told of each of its tabs.
     #[serde(default)]
     pub server: Option<Map<String, Value>>,
-    /// On the Mac: the servers that devices reach without it (§23.7); `keys`: what lets each
-    /// device in, by its number.
+    /// On a server: others with a service of their own, which devices reach without it
+    /// (§23.11): the user's Mac.
     #[serde(default)]
     pub machines: Vec<Map<String, Value>>,
 }
@@ -291,15 +291,19 @@ impl Away {
         }
         if let Some(p) = anyway {
             p.stands(Message::text(list));
-            if let Some(l) = self.kit.lock().unwrap().as_ref().filter(|k| k.server.is_none()).map(|k| k.machines_for(&p.device)) {
-                p.send(json(json!({ "t": "machines", "list": l })));
-            }
+            self.tell_machines(p);
         }
         for p in peers {
             for (stream, _) in p.opens().iter().filter(|(_, o)| gone.contains(&o.tab)) {
                 p.looks(|o| o.remove(stream));
                 p.send(json(json!({ "t": "gone", "stream": stream })));
             }
+        }
+    }
+
+    pub fn tell_machines(&self, p: &Peer) {
+        if let Some(l) = self.kit.lock().unwrap().as_ref().filter(|k| k.server.is_some()).map(|k| &k.machines) {
+            p.send(json(json!({ "t": "machines", "list": l })));
         }
     }
 
@@ -627,15 +631,8 @@ impl Away {
         let (c, r) = room.unwrap_or((100, 30));
         let grid = (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16);
         let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 })?;
-        let on = host.as_ref().and_then(|n| k.hosts.iter().find(|h| h.name == *n));
-        let mut web = Map::from_iter([("id".to_string(), Value::from(id.clone())), ("loose".into(), true.into())]);
-        web.insert("place".into(), host.clone().unwrap_or(k.word("here")).into());
-        for n in ["shape", "color"] {
-            if let Some(v) = on.and_then(|h| h.web.get(n)) {
-                web.insert(n.into(), v.clone());
-            }
-        }
-        let colors = on.and_then(|h| h.colors.clone());
+        let (mut web, colors) = k.told(&id, host.as_deref());
+        web.insert("loose".into(), true.into());
         k.tabs.push(Tab { id: id.clone(), web, host, named: false, colors, status, new: true, again: false, renamed: false, tty: None, grid: Some(grid) });
         Some(id)
     }
@@ -667,19 +664,22 @@ impl Away {
 }
 
 impl Kit {
-    fn machines_for(&self, device: &str) -> Vec<Map<String, Value>> {
-        self.machines.iter().filter_map(|m| {
-            let mut m = m.clone();
-            let key = m.remove("keys")?.get(device)?.clone();
-            m.insert("key".into(), key);
-            Some(m)
-        }).collect()
+    /// What a page is told of a tab on that machine, whatever happens in it; and its colours.
+    fn told(&self, id: &str, host: Option<&str>) -> (Map<String, Value>, Option<Value>) {
+        let on = host.and_then(|n| self.hosts.iter().find(|h| h.name == n));
+        let mut web = Map::from_iter([("id".to_string(), Value::from(id)), ("place".into(), host.map_or(self.word("here"), String::from).into())]);
+        for n in ["shape", "color", "readOnly"] {
+            if let Some(v) = on.and_then(|h| h.web.get(n)) {
+                web.insert(n.into(), v.clone());
+            }
+        }
+        (web, on.and_then(|h| h.colors.clone()))
     }
     fn word(&self, k: &str) -> String {
         self.words.get(k).cloned().unwrap_or_default()
     }
     /// What cannot be known here is not to be typed in: a host tagged red, or an ssh of one's own
-    /// to somewhere else than a host that is none. A server that is tagged so has no page.
+    /// to somewhere else than a host that is none.
     fn is_read_only(&self, t: &Tab, front: Option<&Process>) -> bool {
         if t.web.get("readOnly").is_some_and(|v| v == true) && t.host.is_some() {
             return true;
@@ -695,8 +695,8 @@ impl Kit {
         let mut new: Vec<_> = all().all().into_iter().filter(|t| !self.tabs.iter().any(|x| x.id == t.id)).filter(|t| { let n = t.now.lock().unwrap(); n.ended.is_none() && !n.closed }).collect();
         new.sort_by_key(|t| t.started);
         for t in new {
-            let web = Map::from_iter([("id".to_string(), t.id.clone().into())]);
-            self.tabs.push(Tab { id: t.id.clone(), web, host: None, named: false, colors: None, status: None, new: false, again: false, renamed: false, tty: None, grid: None });
+            let (web, colors) = self.told(&t.id, t.host.as_deref());
+            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, colors, status: None, new: false, again: false, renamed: false, tty: None, grid: None });
         }
     }
     fn can_go_on(&self, t: &Tab) -> bool {
@@ -728,7 +728,7 @@ impl Kit {
         };
         let mut now = Now::new(Core::new(size), size);
         now.leave(0, on.and_then(|h| h.look.clone()).unwrap_or(self.look.clone()));
-        let t = Term::new(id.into(), pty, term::milliseconds(), now);
+        let t = Term::new(id.into(), host.map(String::from), pty, term::milliseconds(), now);
         all().add(&t);
         t.begin(all());
         Some(status)
@@ -756,9 +756,13 @@ impl Kit {
             w.remove(k);
         }
         if ended {
-            // login says 0 whatever happened.
-            let how = t.status.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| s.trim().parse::<i32>().ok());
-            if how.unwrap_or(0) == 0 {
+            let is_lost = match &self.server {
+                // Its program is ssh itself.
+                Some(_) => !is_local && x.now.lock().unwrap().ended.is_some_and(|(s, _)| s == 255),
+                // login says 0 whatever happened.
+                None => t.status.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0) != 0,
+            };
+            if !is_lost {
                 return None;
             }
             w.insert("broken".into(), self.word("lost").into());
@@ -777,8 +781,10 @@ impl Kit {
             w.insert("title".into(), name.into());
         }
         if let Some(s) = &self.server {
-            w.extend(s.clone());
-            w.extend([("place".to_string(), self.word("here").into()), ("loose".into(), t.is_loose().into())]);
+            if is_local {
+                w.extend(s.clone());
+            }
+            w.insert("loose".into(), t.is_loose().into());
         }
         if self.is_read_only(t, front.as_ref()) {
             w.insert("readOnly".into(), true.into());

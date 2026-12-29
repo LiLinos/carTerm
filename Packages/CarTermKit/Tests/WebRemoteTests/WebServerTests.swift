@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import TerminalEngine
 import Testing
@@ -56,6 +57,10 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
     private var address: String { "127.0.0.1:\(port)" }
     private func wait(_ n: Int) async { for _ in 0..<400 where events.count < n { try? await Task.sleep(for: .milliseconds(5)) } }
 
+    /// Sees that it is sent elsewhere, and does not go.
+    private final class Stays: NSObject, URLSessionTaskDelegate {
+        func urlSession(_: URLSession, task: URLSessionTask, willPerformHTTPRedirection: HTTPURLResponse, newRequest: URLRequest) async -> URLRequest? { nil }
+    }
     private func session() -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.httpShouldSetCookies = false
@@ -65,7 +70,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         var r = URLRequest(url: URL(string: "http://\(address)\(path)")!)
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         if let post { r.httpMethod = "POST"; r.httpBody = Data(post.utf8) }
-        let (d, a) = try await session().data(for: r)
+        let (d, a) = try await session().data(for: r, delegate: Stays())
         let h = a as! HTTPURLResponse
         return (h.statusCode, String(decoding: d, as: UTF8.self), h)
     }
@@ -110,6 +115,24 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         #expect(picture.0 == 200 && picture.1 == "PNG" && picture.2.value(forHTTPHeaderField: "Content-Type") == "image/png")
         #expect(try await ask("/api/picture/abd", allowed).0 == 404)
         #expect(try await ask("/api/session", allowed).1 == #"{"lang":"zh","paired":true}"#)
+    }
+
+    /// The page is another machine's (§23.11): its devices come with the secret that they have
+    /// made for this Mac, and nobody else.
+    @Test func devicesOfAnotherMachine() async throws {
+        let secret = "7f", d = WebDevice(id: UUID(), name: "iPhone", hash: Data(SHA256.hash(data: Data(secret.utf8))), paired: .now, seen: .now)
+        relay.set(.init(page: page, lang: "zh", devices: [d], tailscale: nil, awake: false, hub: URL(string: "https://nas.example.ts.net")!))
+        for _ in 0..<400 where try await ask("/api/session").1.contains("moved") == false { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try await ask("/api/session").1 == #"{"lang":"zh","moved":"https://nas.example.ts.net","paired":false}"#)
+        #expect(try await ask("/api/session", ["Authorization": "Bearer \(secret)"]).1.contains(#""paired":true"#))
+        let old = try await ask("/")
+        #expect(old.0 == 302 && old.2.value(forHTTPHeaderField: "Location") == "https://nas.example.ts.net")
+        #expect(try await ask("/app.js").0 == 404)
+        relay.show("123456")
+        #expect(try await ask("/api/pair", ["Origin": "http://\(address)"], post: #"{"code":"123456","name":"x"}"#).0 == 405)
+        let t = socket(["Origin": "https://nas.example.ts.net", "Sec-WebSocket-Protocol": "carterm, \(secret)"])
+        try await t.send(.string(#"{"t":"ping","n":3}"#))
+        #expect(try await next(t).contains("pong"))
     }
 
     private func socket(_ headers: [String: String], _ query: String = "") -> URLSessionWebSocketTask {
@@ -218,12 +241,9 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         func launch(_ argv: [String]) -> WebAway.Launch { .init(argv: argv, env: ["ID": WebAway.sample], cwd: "/usr", status: page + "/exit/" + WebAway.sample) }
         let red = WebHost(name: "red", detail: "", shape: "circle", color: "#ff0000", readOnly: true), host = WebHost(name: "box", detail: "me@box", shape: "circle", color: "#00ff00", readOnly: nil)
         let h = ["Origin": "http://\(address)", "Cookie": try await pair()], file = page + "/s.json"
-        for _ in 0..<400 where lock.withLock({ _devices.isEmpty }) { try await Task.sleep(for: .milliseconds(5)) }
-        let keys = WebKeys(Data("k".utf8)), device = try #require(lock.withLock { _devices.first }), url = URL(string: "https://box.example.ts.net")!
-        var kit = WebAway(mac: "Mac", tabs: [], hosts: [.init(web: red, colors: nil, look: nil, reach: [], sftp: [], launch: nil), .init(web: host, colors: nil, look: nil, reach: [], sftp: [], launch: launch(["/bin/sh", "-c", "echo hello $ID; read x; echo 255 > \(page)/exit/$ID"]))],
+        let kit = WebAway(mac: "Mac", tabs: [], hosts: [.init(web: red, colors: nil, look: nil, reach: [], sftp: [], launch: nil), .init(web: host, colors: nil, look: nil, reach: [], sftp: [], launch: launch(["/bin/sh", "-c", "echo hello $ID; read x; echo 255 > \(page)/exit/$ID"]))],
                            shell: launch(["/bin/sh"]), env: ["PATH": "/usr/bin:/bin", "PS1": "% "], colors: colors, look: .init(foreground: [255, 255, 255], background: [0, 0, 0], dark: true, name: "x"), words: ["here": "本机", "lost": "已断开"],
                            rules: .init(on: true, full: true, pattern: "(hel+o)", groups: ["info"], names: "^d (.*)", entries: ["info": 57, "warn": 55, "success": 56]))
-        kit.machines = [keys.machine(host, url, for: [device])]
         relay.away(kit)
         for _ in 0..<400 where access(file, F_OK) != 0 { try await Task.sleep(for: .milliseconds(5)) }
         // Its file says who may connect, and how programs are started.
@@ -236,8 +256,6 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
             return ""
         }
         #expect(try await until(#""t":"tabs""#).contains(#""name":"box""#))
-        // Servers that it can go to by itself, with its own key.
-        #expect(try await until(#""t":"machines""#).contains(keys.machine(host, url, for: device.id).key))
         func say(_ s: String) async throws { try await t.send(.string(s)) }
         try await say(#"{"t":"new","cols":60,"rows":20}"#)
         let shell = try next(of: await until("opened"), "tab")

@@ -91,7 +91,7 @@ public struct RunState: Codable, Equatable, Sendable {
     /// Tabs whose programs a server keeps (§23.7), and which: those are not over when their ssh is.
     public var onServers: [(id: UUID, host: String)] {
         (workspace.windows.flatMap(\.tabs) + (deviceTabs ?? []).map(\.tab)).compactMap { t in
-            t.onServer.flatMap { id in t.host.map { (id, $0) } }
+            t.onServer.flatMap { id in (t.keeper ?? t.host).map { (id, $0) } }
         }
     }
 

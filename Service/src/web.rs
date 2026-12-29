@@ -7,10 +7,10 @@ use crate::http::{self, Bad, Message, Messages, Request, Requests, Response, Sai
 use crate::peer::{Open, Peer, Wanted};
 use crate::tailscale::{self, Tailscale};
 use crate::term::Line;
-use crate::wire::{Frame, Incoming};
+use crate::wire::{Frame, Incoming, Tell};
 use crate::{log, pictures, pty, sys};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
@@ -25,8 +25,12 @@ use std::time::Duration;
 /// How carTerm wants it.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Config {
-    /// The folder of the page's files; "": the page is a Mac's (§23.7).
+    /// The folder of the page's files.
     pub page: String,
+    /// The page is on another machine, which has the service (§23.11): this one has none, and
+    /// answers that one's.
+    #[serde(default)]
+    pub hub: Option<String>,
     pub lang: String,
     pub devices: Vec<Device>,
     /// The command; None: there is none.
@@ -213,42 +217,35 @@ impl Web {
         self.tick();
     }
 
-    // On a server (§23.7).
+    // On a server (§23.11).
 
-    /// Answers from here on, by what it is told now; the tabs are its own.
-    pub fn serve(&'static self, mac: &str, lang: String, devices: Vec<Device>, tailscale: Option<String>, mut kit: Kit) {
+    /// Answers from here on, by what it is told now; the tabs and the devices are its own.
+    pub fn serve(&'static self, lang: String, page: String, tailscale: Option<String>, mut kit: Kit) {
         if let Some(k) = self.away.kit() {
             kit.tabs = k.tabs;
+            // Those that others have told it of.
+            let is_new = |m: &Map<String, Value>| !kit.machines.iter().any(|n| n.get("id") == m.get("id"));
+            let mut others: Vec<_> = k.machines.into_iter().filter(is_new).collect();
+            kit.machines.append(&mut others);
         }
         self.away.take(Some(kit));
         self.stays.store(true, SeqCst);
-        let (lost, devices) = {
-            let mut s = self.state.lock().unwrap();
-            (s.devices.of(mac, devices), s.devices.list.clone())
-        };
-        self.start(Config { page: String::new(), lang, devices, tailscale, awake: false }, 0);
-        lost.iter().for_each(|d| self.part_with(d));
-        self.keep_devices();
+        let devices = self.state.lock().unwrap().devices.list.clone();
+        self.start(Config { page, hub: None, lang, devices, tailscale, awake: false }, 0);
         self.write_down();
+        self.all_peers().iter().for_each(|p| self.away.tell_machines(p));
         self.tick();
     }
-    /// Whether that was the last Mac: then it is over.
-    pub fn serves_no_more(&self, mac: &str) -> bool {
-        let (lost, is_over) = {
-            let mut s = self.state.lock().unwrap();
-            (s.devices.of(mac, vec![]), s.devices.list.is_empty())
-        };
-        lost.iter().for_each(|d| self.part_with(d));
-        self.keep_devices();
-        if is_over {
-            self.quit();
-        } else {
-            self.write_down();
-        }
-        is_over
+    pub fn show(&self, digits: Option<String>) {
+        self.state.lock().unwrap().devices.show(digits);
+    }
+    pub fn stands(&self) -> Tell<'static> {
+        let state = self.way();
+        let s = self.state.lock().unwrap();
+        Tell::Page { state, devices: s.devices.for_mac(), here: s.peers.values().filter(|p| p.is_here()).map(|p| p.device.clone()).collect(), code: s.devices.is_shown() }
     }
     /// The way to it, once that is known.
-    pub fn way(&self) -> tailscale::State {
+    fn way(&self) -> tailscale::State {
         for _ in 0..100 {
             let s = self.state.lock().unwrap();
             if s.on.is_none() || s.way != tailscale::State::Looking {
@@ -363,7 +360,7 @@ impl Web {
                 self.away.take(kit);
                 self.write_down();
             }
-            Word::Code { digits } => self.state.lock().unwrap().devices.show(digits),
+            Word::Code { digits } => self.show(digits),
             Word::Remove { device } => self.part_with(&device),
             Word::Begin { peer: p, stream, id } => _ = peer(p).map(|p| p.begin(stream, id)),
             Word::End { peer: p, stream, id } => _ = peer(p).map(|p| p.end(stream, id)),
@@ -374,7 +371,7 @@ impl Web {
         }
     }
 
-    fn part_with(&self, device: &str) {
+    pub fn part_with(&self, device: &str) {
         self.state.lock().unwrap().devices.remove(device);
         self.keep_devices();
         let its: Vec<_> = self.state.lock().unwrap().peers.values().filter(|p| p.device == device).cloned().collect();
@@ -564,14 +561,16 @@ impl Web {
 
     /// Err: from here on it is a WebSocket, of that device.
     fn answer(&self, r: &Request) -> Result<Response, (Response, Device)> {
-        let server = self.state.lock().unwrap().on.as_ref().is_some_and(|c| c.page.is_empty());
-        let a = self.reply(r, server);
-        // It is a Mac's page that asks. Whatever other page does has no secret: a browser never
-        // sends that by itself, as it does with a cookie.
+        let hub = self.state.lock().unwrap().on.as_ref().and_then(|c| c.hub.clone());
+        let server = hub.is_some();
+        let a = self.reply(r, hub);
+        // It is another machine's page that asks. Whatever other page does has no secret: a
+        // browser never sends that by itself, as it does with a cookie.
         let open = |a: Response| a.with("Access-Control-Allow-Origin", "*").with("Access-Control-Allow-Headers", "Authorization").with("Access-Control-Max-Age", "86400");
         if server { a.map(open) } else { a }
     }
-    fn reply(&self, r: &Request, server: bool) -> Result<Response, (Response, Device)> {
+    fn reply(&self, r: &Request, hub: Option<String>) -> Result<Response, (Response, Device)> {
+        let server = hub.is_some();
         let Some((host, local)) = self.origin(r) else { return Ok(Response::status(403)) };
         // What changes or tells something is only for the page itself.
         let own = server || r.header("origin").to_lowercase() == format!("{}://{host}", if local { "http" } else { "https" });
@@ -603,7 +602,11 @@ impl Web {
             }
             ("GET", "/api/session") => {
                 let lang = self.state.lock().unwrap().on.as_ref().map_or(String::new(), |c| c.lang.clone());
-                Response::json(200, json!({ "paired": device().is_some(), "lang": lang }))
+                let mut a = json!({ "paired": device().is_some(), "lang": lang });
+                if let Some(h) = hub {
+                    a["moved"] = h.into();
+                }
+                Response::json(200, a)
             }
             ("OPTIONS", _) if server => Response::status(204),
             ("POST", "/api/pair") if !server => {
@@ -611,7 +614,7 @@ impl Web {
                 let (true, Some(code)) = (own, asked["code"].as_str()) else { return Ok(Response::status(403)) };
                 let (paired, shown) = {
                     let mut s = self.state.lock().unwrap();
-                    (s.devices.pair(code, asked["name"].as_str().unwrap_or("")), s.devices.is_shown())
+                    (s.devices.pair(code, asked["name"].as_str().unwrap_or(""), asked["own"].as_str()), s.devices.is_shown())
                 };
                 if !shown {
                     self.tell(&Event::Used);
@@ -633,6 +636,8 @@ impl Web {
                 Some(None) => Response::status(404).with("Cache-Control", "no-store"),
                 Some(Some((kind, body))) => Response { status: 200, headers: vec![("Content-Type", kind), ("Cache-Control", "private, max-age=86400, immutable".into())], body },
             },
+            // Whoever still has this address.
+            ("GET" | "HEAD", "/") if server => Response::status(302).with("Location", hub.unwrap_or_default()).with("Cache-Control", "no-store"),
             ("GET" | "HEAD", _) if server => Response::status(404),
             ("GET" | "HEAD", p) => {
                 let page = self.state.lock().unwrap().on.as_ref().map(|c| c.page.clone());
