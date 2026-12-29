@@ -135,6 +135,7 @@ extension DebugDesignTests {
         await pause(1.5)
         log("server: \(center.sessions.filter { $0.target == t }.map(\.stateText)); forwarding \(why ?? "runs"): \(await greeting())")
         // A file of the server that is open in an app of this Mac (the server is this Mac).
+        for p in [note.remote, note.local] { try? FileManager.default.createDirectory(atPath: (p as NSString).deletingLastPathComponent, withIntermediateDirectories: true) }
         try? "first\n".write(toFile: note.remote, atomically: false, encoding: .utf8)
         try? "first\n".write(toFile: note.local, atomically: false, encoding: .utf8)
         func stamp(_ p: String) -> (Date, Int) {
@@ -233,6 +234,7 @@ extension DebugDesignTests {
             for l in a.lines { center.active?.typeInTerminal(l) }
             if a.name == "vim" { await pause(0.4); center.active?.typeInTerminal("ihello", pressReturn: false) }
         }
+        if let server { await keepServer(c, center, server) }
         c.centerForTests.dock.show(.localShell); await pause(0.5)
         c.centerForTests.dock.shellForTests.surfaceForTests?.typeText("i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.05; done", pressReturn: true)
         await pause(0.4)
@@ -281,7 +283,7 @@ extension DebugDesignTests {
         w.orderBack(nil)
         await pause(1.5)
         log("tabs: \(center.sessions.map(\.tabTitle)); adopted \(center.sessions.filter { $0.surfaceForTests?.isAdoptedForTests == true }.count); own \(tab(center, "own") != nil)")
-        for (i, s) in center.sessions.enumerated() {
+        for (i, s) in center.sessions.enumerated() where s.target == nil {
             center.select(s.id); await pause(0.3)
             let text = s.surfaceForTests?.text(history: true) ?? "none", name = text.firstRange(of: "tab-").map { text[$0.upperBound...].prefix { $0.isLetter } } ?? "\(i)"
             await picture(w, "stayed-\(name)")
@@ -298,6 +300,7 @@ extension DebugDesignTests {
             }
         }
         log("dock: \(end(of: c.centerForTests.dock.shellForTests.surfaceForTests, 2))")
+        if let server { await serverIsBack(c, center, w, server, killed: false) }
         KeptPrograms.shared.stays = false
         log("quits for good")
         NSApp.terminate(nil)
@@ -330,6 +333,35 @@ extension DebugDesignTests {
             last = n
         }
         return "\(first ?? -1) … \(last ?? -1), \(count) lines, \(out.isEmpty ? "no gaps" : out.prefix(3).joined(separator: "; "))"
+    }
+
+    /// The server's tabs, forwarding, files and connection go on.
+    private static func serverIsBack(_ c: MainWindowController, _ center: CenterViewController, _ w: NSWindow, _ server: SSHTarget, killed: Bool) async {
+        let f = AppContext.shared.registry.forwards(for: server)
+        log("server: \(center.sessions.filter { $0.target == server }.map(\.stateText)); forwarding \(f.running.map(\.spec)): \(await greeting())")
+        for (i, s) in center.sessions.filter({ $0.target == server }).enumerated() {
+            center.select(s.id); await pause(0.2)
+            if i == 0 {
+                await stopCounting(s)
+                log("  counted there \(gaps(s))")
+            }
+            s.typeInTerminal("echo there $((40+2))"); await pause(0.4)
+            log("  its shell: \((s.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").suffix(2))")
+            if i == 0 { s.typeInTerminal("i=1000; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done") }
+        }
+        c.toggleFilesPanel(nil)
+        for _ in 0..<30 where c.filesForTests.outlineRoots.count < 5 { await pause(0.1) }
+        log("  files: \(c.filesForTests.outlineRoots.count) in \(c.filesForTests.pathFieldForTests)")
+        await picture(w, "keep-server-\(killed ? "again" : "back")")
+        c.toggleFilesPanel(nil)
+        let word = killed ? "third" : "second"
+        try? "\(word)\n".write(toFile: note.local, atomically: false, encoding: .utf8)
+        for _ in 0..<60 where (try? String(contentsOfFile: note.remote, encoding: .utf8)) != word + "\n" { await pause(0.1) }
+        log("  the file saved here is there: \((try? String(contentsOfFile: note.remote, encoding: .utf8))?.debugDescription ?? "none")")
+        // One more tab goes over the connection that was left.
+        c.connect(to: server); await pause(1)
+        log("  a new tab: \(center.active?.stateText ?? "none"), \((center.active?.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").suffix(1))")
+        if let id = center.active?.id { center.closeTab(id, quietly: true) }
     }
 
     /// Counting on a server and here while tabs are switched.
@@ -433,33 +465,7 @@ extension DebugDesignTests {
                 log("vim: \((s.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").prefix(2)); written \((try? String(contentsOfFile: scratch + "/written.txt", encoding: .utf8)) ?? "not yet")")
             }
         }
-        if let server {
-            let f = AppContext.shared.registry.forwards(for: server)
-            log("server: \(center.sessions.filter { $0.target == server }.map(\.stateText)); forwarding \(f.running.map(\.spec)): \(await greeting())")
-            for (i, s) in center.sessions.filter({ $0.target == server }).enumerated() {
-                center.select(s.id); await pause(0.2)
-                if i == 0 {
-                    await stopCounting(s)
-                    log("  counted there \(gaps(s))")
-                }
-                s.typeInTerminal("echo there $((40+2))"); await pause(0.4)
-                log("  its shell: \((s.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").suffix(2))")
-                if i == 0 { s.typeInTerminal("i=1000; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done") }
-            }
-            c.toggleFilesPanel(nil)
-            for _ in 0..<30 where c.filesForTests.outlineRoots.count < 5 { await pause(0.1) }
-            log("  files: \(c.filesForTests.outlineRoots.count) in \(c.filesForTests.pathFieldForTests)")
-            await picture(w, "keep-server-\(killed ? "again" : "back")")
-            c.toggleFilesPanel(nil)
-            let word = killed ? "third" : "second"
-            try? "\(word)\n".write(toFile: note.local, atomically: false, encoding: .utf8)
-            for _ in 0..<60 where (try? String(contentsOfFile: note.remote, encoding: .utf8)) != word + "\n" { await pause(0.1) }
-            log("  the file saved here is there: \((try? String(contentsOfFile: note.remote, encoding: .utf8))?.debugDescription ?? "none")")
-            // One more tab goes over the connection that was left.
-            c.connect(to: server); await pause(1)
-            log("  a new tab: \(center.active?.stateText ?? "none"), \((center.active?.surfaceForTests?.text(history: false) ?? "").split(separator: "\n").suffix(1))")
-            if let id = center.active?.id { center.closeTab(id, quietly: true) }
-        }
+        if let server { await serverIsBack(c, center, w, server, killed: killed) }
         if let t = tab(center, "mcp") {
             log("mcp: \((t.surfaceForTests?.text(history: true) ?? "").split(separator: "\n").filter { $0.hasPrefix("mcp ") }.suffix(4))")
         }
