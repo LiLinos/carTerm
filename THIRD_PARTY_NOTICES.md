@@ -240,6 +240,41 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+## carterm-service
+
+`Contents/Helpers/carterm-service` is carTerm's own (source in `Service/`). Linked into it are
+Ghostty's terminal, libghostty-vt (tag `vt-1.1.0`, `58deb5fb`; the notice of Ghostty above, with
+simdutf, Highway and uucode as listed below), Rust's standard library and these crates, all used
+under the MIT License:
+
+| Component | License | Source |
+|---|---|---|
+| The Rust standard library; `libc` 0.2.192 — Copyright (c) The Rust Project Developers | MIT or Apache 2.0 | https://github.com/rust-lang |
+| `serde`, `serde_core` 1.0.230, `serde_json` 1.0.157 — Erick Tryzelaar, David Tolnay | MIT or Apache 2.0 | https://github.com/serde-rs |
+| `itoa` 1.0.19 — David Tolnay | MIT or Apache 2.0 | https://github.com/dtolnay/itoa |
+| `zmij` 1.0.23 — David Tolnay | MIT | https://github.com/dtolnay/zmij |
+| `memchr` 2.8.4 — Copyright (c) 2015 Andrew Gallant | Unlicense or MIT | https://github.com/BurntSushi/memchr |
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
 ## Components bundled in libghostty
 
 | Component | License | Source |

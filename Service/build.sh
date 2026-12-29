@@ -18,6 +18,8 @@ fi
 PTY=Packages/CarTermKit/Sources/CarTermPTY
 BUILD=$( (echo $COMMIT $MODE; cat Service/Cargo.* Service/build.rs Service/src/* $PTY/carterm_pty.c $PTY/carterm_line.c) | shasum -a 256 | cut -c1-12)
 export VT_LIB=$LIB SERVICE_BUILD=$BUILD MACOSX_DEPLOYMENT_TARGET=15.0
+# No folders of whoever builds it in the program.
+export RUSTFLAGS="--remap-path-prefix=$HOME="
 if [ "${1:-}" = test ]; then exec cargo test --locked --manifest-path Service/Cargo.toml --target-dir build/service/target; fi
 cargo build --quiet --locked --release --manifest-path Service/Cargo.toml --target-dir build/service/target
 cmp -s build/service/target/release/carterm-service $OUT || cp build/service/target/release/carterm-service $OUT

@@ -296,7 +296,7 @@ extension DebugDesignTests {
         TerminalEngine.coveredWindowsDrawForTests = true
         w.orderBack(nil)
         await pause(1.5)
-        log("tabs: \(center.sessions.map(\.tabTitle)); adopted \(center.sessions.filter { $0.surfaceForTests?.isAdoptedForTests == true }.count); own \(tab(center, "own") != nil)")
+        log("tabs: \(center.sessions.map(\.tabTitle)); adopted \(center.sessions.filter { $0.surfaceForTests?.isAdoptedForTests == true }.count); own \(tab(center, "own") != nil); tmux windows \(center.sessions.filter(\.isTmux).map(\.tabTitle))")
         for (i, s) in center.sessions.enumerated() where s.target == nil {
             center.select(s.id); await pause(0.3)
             let text = s.surfaceForTests?.text(history: true) ?? "none", name = text.firstRange(of: "tab-").map { text[$0.upperBound...].prefix { $0.isLetter } } ?? "\(i)"
