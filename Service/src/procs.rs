@@ -1,13 +1,7 @@
 //! What runs in a terminal, while no carTerm is there to look: as `TerminalSurface` and
 //! `WorkActivity` do it in the app.
+use crate::os::{arguments, children, directory, name, path, tty};
 use std::collections::VecDeque;
-use std::ffi::{CStr, c_char, c_int, c_void};
-use std::mem::{size_of, zeroed};
-
-unsafe extern "C" {
-    fn proc_listchildpids(pid: libc::pid_t, buf: *mut c_void, size: c_int) -> c_int;
-    fn devname(dev: libc::dev_t, kind: libc::mode_t) -> *const c_char;
-}
 
 #[derive(Clone, Debug, Default)]
 pub struct Process {
@@ -16,57 +10,16 @@ pub struct Process {
     pub args: Vec<String>,
 }
 
-/// The first bytes of `b`, as text.
-fn text(b: &[u8]) -> String {
-    String::from_utf8_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]).into_owned()
-}
-
 impl Process {
     pub fn find(pid: i32) -> Option<Process> {
-        let mut b = [0u8; 256];
-        // SAFETY: room for as much as is said.
-        let n = unsafe { libc::proc_name(pid, b.as_mut_ptr().cast(), b.len() as u32) };
-        (n > 0).then(|| Process { pid, name: text(&b), args: arguments(pid) })
+        name(pid).map(|name| Process { pid, name, args: arguments(pid) })
     }
     pub fn directory(&self) -> Option<String> {
-        // SAFETY: a zeroed structure that is filled in, as large as is said.
-        unsafe {
-            let mut i: libc::proc_vnodepathinfo = zeroed();
-            let size = size_of::<libc::proc_vnodepathinfo>() as c_int;
-            if libc::proc_pidinfo(self.pid, libc::PROC_PIDVNODEPATHINFO, 0, (&raw mut i).cast(), size) != size {
-                return None;
-            }
-            let p = std::slice::from_raw_parts((&raw const i.pvi_cdir.vip_path).cast::<u8>(), libc::MAXPATHLEN as usize);
-            Some(text(p)).filter(|p| !p.is_empty())
-        }
+        directory(self.pid)
     }
     pub fn effective(&self) -> String {
         effective(&self.name, &self.args)
     }
-}
-
-/// Its command line; empty when it cannot be read.
-fn arguments(pid: i32) -> Vec<String> {
-    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
-    let mut size = 0;
-    // SAFETY: first how large it is, then with that much room.
-    let b = unsafe {
-        if libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) != 0 {
-            return vec![];
-        }
-        let mut b = vec![0u8; size];
-        if libc::sysctl(mib.as_mut_ptr(), 3, b.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) != 0 || size < 5 {
-            return vec![];
-        }
-        b.truncate(size);
-        b
-    };
-    let count = i32::from_ne_bytes([b[0], b[1], b[2], b[3]]).max(0) as usize;
-    // The program's path, padding, and then the words.
-    let rest = &b[4..];
-    let rest = &rest[rest.iter().position(|c| *c == 0).unwrap_or(rest.len())..];
-    let rest = &rest[rest.iter().position(|c| *c != 0).unwrap_or(rest.len())..];
-    rest.split(|c| *c == 0).take(count).map(|w| String::from_utf8_lossy(w).into_owned()).collect()
 }
 
 /// A tmux client that draws in the terminal: the program in front, or one below it that passes
@@ -82,18 +35,11 @@ impl Tmux {
         let mut queue = VecDeque::from([from]);
         for _ in 0..200 {
             let pid = queue.pop_front()?;
-            let mut p = [0u8; 4096];
-            // SAFETY, for these: room for as much as is said.
-            if unsafe { libc::proc_pidpath(pid, p.as_mut_ptr().cast(), p.len() as u32) } > 0 {
-                let program = text(&p);
-                if program.ends_with("/tmux") {
-                    let args = arguments(pid);
-                    return (!args.iter().any(|a| a.starts_with("-C"))).then_some(()).and_then(|_| Some(Tmux { program, args, tty: tty(pid)? }));
-                }
+            if let Some(program) = path(pid).filter(|p| p.ends_with("/tmux")) {
+                let args = arguments(pid);
+                return (!args.iter().any(|a| a.starts_with("-C"))).then_some(()).and_then(|_| Some(Tmux { program, args, tty: tty(pid)? }));
             }
-            let mut children = [0i32; 256];
-            let n = unsafe { proc_listchildpids(pid, children.as_mut_ptr().cast(), size_of::<[i32; 256]>() as c_int) };
-            queue.extend(children.iter().take(n.clamp(0, 256) as usize).filter(|p| **p > 0));
+            queue.extend(children(pid));
         }
         None
     }
@@ -118,19 +64,6 @@ impl Tmux {
     /// Ends this client only; the session goes on (§21.11).
     pub fn detach(&self) {
         let _one = std::process::Command::new(&self.program).args(self.socket()).args(["detach-client", "-t", &self.tty]).output();
-    }
-}
-
-fn tty(pid: i32) -> Option<String> {
-    // SAFETY: as above; the name is the library's.
-    unsafe {
-        let mut i: libc::proc_bsdinfo = zeroed();
-        let size = size_of::<libc::proc_bsdinfo>() as c_int;
-        if libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut i).cast(), size) != size {
-            return None;
-        }
-        let n = devname(i.e_tdev as libc::dev_t, libc::S_IFCHR);
-        (!n.is_null()).then(|| format!("/dev/{}", CStr::from_ptr(n).to_string_lossy()))
     }
 }
 

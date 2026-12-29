@@ -7,11 +7,15 @@ mod devices;
 mod downlink;
 mod http;
 mod input;
+#[cfg_attr(target_os = "macos", path = "mac.rs")]
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
+mod os;
 mod peer;
 mod pictures;
 mod procs;
 mod pty;
 mod resume;
+mod shell;
 mod status;
 mod sys;
 mod tailscale;
@@ -20,9 +24,10 @@ mod web;
 mod wire;
 
 use crate::core::Core;
+use os::{is_ours, log};
 use pty::Pty;
-use std::ffi::{CString, c_char, c_int};
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::ffi::c_int;
+use std::os::fd::FromRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
@@ -36,15 +41,6 @@ static ALL: OnceLock<Arc<Service>> = OnceLock::new();
 /// Connections, whatever they are for.
 static LINES: AtomicUsize = AtomicUsize::new(0);
 
-fn log(s: &str, bad: bool) {
-    unsafe extern "C" {
-        fn carterm_log(s: *const c_char, bad: c_int);
-    }
-    let s = CString::new(s.replace('\0', "")).unwrap();
-    // SAFETY: plain call.
-    unsafe { carterm_log(s.as_ptr(), bad as c_int) };
-}
-
 /// Where `note` writes which signal came.
 static TOLD: AtomicI32 = AtomicI32::new(-1);
 extern "C" fn note(n: c_int) {
@@ -57,6 +53,9 @@ fn main() {
     let args: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     if args == ["--build"] {
         return println!("{}", wire::BUILD);
+    }
+    if let ["shell", id] = args[..] {
+        shell::run(id);
     }
     std::panic::set_hook(Box::new(|p| log(&format!("broken: {p}"), true)));
     // SAFETY: before there are other threads; the lists are filled in here.
@@ -125,12 +124,6 @@ fn main() {
             Err(_) => thread::sleep(Duration::from_millis(100)),
         }
     }
-}
-
-fn is_ours(s: &UnixStream) -> bool {
-    let (mut user, mut group) = (0, 0);
-    // SAFETY: plain calls.
-    unsafe { libc::getpeereid(s.as_raw_fd(), &mut user, &mut group) == 0 && user == libc::getuid() }
 }
 
 fn is_idle() -> bool {

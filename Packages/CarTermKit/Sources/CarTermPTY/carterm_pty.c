@@ -7,7 +7,11 @@
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
+#ifdef __APPLE__
 #include <util.h>
+#else
+#include <pty.h>
+#endif
 
 int carterm_pty_spawn(const char *path, char *const argv[], char *const envp[], const char *cwd,
                       unsigned short cols, unsigned short rows, unsigned short px_w, unsigned short px_h,

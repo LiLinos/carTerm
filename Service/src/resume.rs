@@ -1,6 +1,7 @@
 //! This process goes on as another version of itself (technical-design.md §23.6): the same
 //! number, the same children and descriptors; what it knows goes along in memory without a name.
 use crate::core::Core;
+use crate::os::memory;
 use crate::pty::Pty;
 use crate::status::Board;
 use crate::term::{Away, Now, Service, Term};
@@ -35,21 +36,6 @@ struct Saved {
 fn keep_open(fd: RawFd, on: bool) {
     // SAFETY: plain call.
     unsafe { libc::fcntl(fd, libc::F_SETFD, if on { 0 } else { libc::FD_CLOEXEC }) };
-}
-
-/// Memory without a name, `size` bytes.
-fn memory(size: usize) -> io::Result<OwnedFd> {
-    let name = CString::new(format!("/carterm.s{:x}", std::process::id())).unwrap();
-    // SAFETY: plain calls; the descriptor is ours.
-    unsafe {
-        let fd = libc::shm_open(name.as_ptr(), libc::O_RDWR | libc::O_CREAT | libc::O_EXCL, 0o600);
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        libc::shm_unlink(name.as_ptr());
-        let fd = OwnedFd::from_raw_fd(fd);
-        if libc::ftruncate(fd.as_raw_fd(), size as libc::off_t) != 0 { Err(io::Error::last_os_error()) } else { Ok(fd) }
-    }
 }
 
 fn mapped<R>(fd: RawFd, size: usize, f: impl FnOnce(&mut [u8]) -> R) -> io::Result<R> {

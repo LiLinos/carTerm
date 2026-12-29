@@ -3,11 +3,10 @@
 //! (ICU). Also what `OutputHighlighter` in the app does besides: takes back what a program that
 //! was killed left behind (§4.7).
 use crate::log;
+use crate::os::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::ffi::{c_int, c_void};
 use std::ops::Range;
-use std::ptr::null_mut;
 use std::sync::{Arc, RwLock};
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -25,59 +24,6 @@ pub struct Rules {
     pub entries: BTreeMap<String, u8>,
 }
 
-#[link(name = "icucore")]
-unsafe extern "C" {
-    fn uregex_open(p: *const u16, n: i32, flags: u32, at: *mut c_void, status: *mut c_int) -> *mut c_void;
-    fn uregex_clone(r: *mut c_void, status: *mut c_int) -> *mut c_void;
-    fn uregex_close(r: *mut c_void);
-    fn uregex_setText(r: *mut c_void, p: *const u16, n: i32, status: *mut c_int);
-    fn uregex_findNext(r: *mut c_void, status: *mut c_int) -> i8;
-    fn uregex_groupCount(r: *mut c_void, status: *mut c_int) -> i32;
-    fn uregex_start(r: *mut c_void, group: i32, status: *mut c_int) -> i32;
-    fn uregex_end(r: *mut c_void, group: i32, status: *mut c_int) -> i32;
-}
-
-struct Regex(*mut c_void);
-// SAFETY: one that is shared is only cloned, which the library allows.
-unsafe impl Send for Regex {}
-unsafe impl Sync for Regex {}
-impl Drop for Regex {
-    fn drop(&mut self) {
-        // SAFETY: opened or cloned, closed once.
-        unsafe { uregex_close(self.0) }
-    }
-}
-impl Regex {
-    fn new(p: &str) -> Option<Regex> {
-        let (p, mut s) = (p.encode_utf16().collect::<Vec<_>>(), 0);
-        // SAFETY: it copies the pattern.
-        let r = Regex(unsafe { uregex_open(p.as_ptr(), p.len() as i32, 0, null_mut(), &mut s) });
-        (s <= 0).then_some(r)
-    }
-    /// For another thread.
-    fn copy(&self) -> Regex {
-        let mut s = 0;
-        // SAFETY: plain call.
-        Regex(unsafe { uregex_clone(self.0, &mut s) })
-    }
-    /// Each match, and the first of its groups that took part.
-    fn all(&self, text: &[u16]) -> Vec<(Range<usize>, usize, Range<usize>)> {
-        let (mut s, mut found) = (0, vec![]);
-        // SAFETY: the text is there until the last call that reads it.
-        unsafe {
-            uregex_setText(self.0, text.as_ptr(), text.len() as i32, &mut s);
-            let groups = uregex_groupCount(self.0, &mut s);
-            let mut part = |g| (uregex_start(self.0, g, &mut s).max(0) as usize)..(uregex_end(self.0, g, &mut s).max(0) as usize);
-            let mut s = 0;
-            while s <= 0 && uregex_findNext(self.0, &mut s) != 0 {
-                if let Some(g) = (1..=groups).find(|g| part(*g).end > 0 && !part(*g).is_empty()) {
-                    found.push((part(0), g as usize - 1, part(g)));
-                }
-            }
-        }
-        found
-    }
-}
 
 /// `Rules`, ready.
 pub struct Ready {
