@@ -76,6 +76,9 @@ enum MainMenu {
         shell.addItem(withTitle: L("关闭标签页"), action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
         shell.addItem(withTitle: L("关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
             .keyEquivalentModifierMask = [.command, .shift]
+        let end = shell.addItem(withTitle: L("关闭窗口并结束程序"), action: #selector(MainWindowController.endWindow(_:)), keyEquivalent: "w")
+        end.keyEquivalentModifierMask = [.command, .shift, .option]
+        end.isAlternate = true
         shell.addItem(withTitle: L("重新打开关闭的标签页"), action: #selector(MainWindowController.reopenClosedTab(_:)), keyEquivalent: "t")
             .keyEquivalentModifierMask = [.command, .shift]
 
@@ -161,6 +164,7 @@ enum MainMenu {
         window.addItem(withTitle: L("关闭工作区"), action: #selector(MainWindowController.closeWorkspace(_:)), keyEquivalent: "")
         window.addItem(.separator())
         window.addItem(withTitle: L("快速终端"), action: #selector(AppDelegate.toggleQuickTerminal(_:)), keyEquivalent: "")
+        window.addItem(BackgroundWindows.shared.menuItem)
         window.addItem(DeviceTabs.shared.menuItem)
         window.delegate = DeviceTabs.shared
         window.addItem(.separator())

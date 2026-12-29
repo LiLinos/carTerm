@@ -40,7 +40,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         ("arrow.up.left.and.arrow.down.right", L("最大化当前面板（⇧⌘↩）"), #selector(toggleZoom(_:))),
     ], target: self)
     private var forwardsObserver: (PortForwards, UUID)?
-    private var closeConfirmed = false
+    /// Closed while programs run in it: off the screen, all of it goes on (§13).
+    var inBackground = false {
+        didSet {
+            guard inBackground != oldValue else { return }
+            if inBackground { BackgroundWindows.shared.add(self) } else { BackgroundWindows.shared.remove(self) }
+            KeptPrograms.shared.changed()
+        }
+    }
+    var leavesAfterFullScreen = false
+    var endsPrograms = false
 
     /// Pane zoom (§13 面板布局): temporary, never written to the panels' saved visibility.
     enum ZoomPane: String { case terminal, dock, files }
@@ -230,6 +239,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.probeTick()
+                self?.backgroundTick()
                 // Long commands ending out of sight (§13 长命令结束通知).
                 for s in self?.center.sessions ?? [] { s.alertTick(); s.nameTick() }
             }
@@ -526,6 +536,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         w?.panels = savedPanels
         w?.fullScreen = window?.styleMask.contains(.fullScreen)
         w?.dock = dockShell.savedProgram
+        w?.background = inBackground ? true : nil
         return w
     }
     var dockShell: LocalShellView { center.dock.shellToKeep }
@@ -769,7 +780,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func selfTestDragMove() async { await files.selfTestDragMove() }
     func selfTestPanel() async { await files.selfTestPanel() }
     var activeSessionForTests: SessionViewController? { center.active }
-    func closeForTests() { closeConfirmed = true; window?.close() }
+    func closeForTests() { closeForGood() }
     var filesForTests: RemoteFilesViewController { files }
     func editForTests(_ path: String, sudo: Bool) { edit(path, sudo: sudo) }
     /// The files panel at this width, as a drag would leave it; nothing is stored.
@@ -861,7 +872,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { updateTrafficLightInset(); KeptPrograms.shared.changed() }
     func windowDidMove(_ notification: Notification) { KeptPrograms.shared.changed() }
     func windowDidEnterFullScreen(_ notification: Notification) { updateTrafficLightInset() }
-    func windowDidExitFullScreen(_ notification: Notification) { updateTrafficLightInset() }
+    func windowDidExitFullScreen(_ notification: Notification) { updateTrafficLightInset(); fullScreenEnded() }
 
     // MARK: Pane zoom
 
@@ -1352,6 +1363,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The keyboard stays where it was when the window was left (the panel's shell, a search
     /// field, another pane); only a window nothing holds it in gives it to the tab in front.
     func windowDidBecomeKey(_ notification: Notification) {
+        inBackground = false
         if let a = center.active { (NSApp.delegate as? AppDelegate)?.tabCameToFront(a.id, in: window) }
         if let w = window, let r = w.firstResponder as? NSView, r.window === w, !r.isHiddenOrHasHiddenAncestor { return }
         center.focusActive()
@@ -1373,16 +1385,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window?.contentView.map(visit)
     }
 
-    /// Closing a window with running sessions asks first (preference).
+    /// With programs at work in it, a window only leaves the screen (§13 关窗口，程序留在后台).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        let n = center.runningCount
-        guard n > 0, !closeConfirmed, AppContext.shared.settings.preferences.confirmCloseRunning else { return true }
-        CloseConfirmation.ask(L("关闭窗口？"), L("关闭"), detail: CloseConfirmation.detail(L("窗口中有 \(n) 个会话仍在运行，关闭后都会断开。"), of: center.sessions), in: sender) { [weak self] ok in
-            guard ok, let self else { return }
-            self.closeConfirmed = true
-            sender.close()
-        }
+        guard keepsPrograms, !endsPrograms else { return true }
+        goToBackground()
         return false
+    }
+
+    /// On the screen again, however it got there.
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if inBackground, window?.isVisible == true { inBackground = false }
     }
 
     var runningCount: Int { center.runningCount }
@@ -1392,6 +1404,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }
         probeTimer?.invalidate()
         loadTimer?.invalidate()
+        inBackground = false
         center.closeAll()
         onClose?()
     }

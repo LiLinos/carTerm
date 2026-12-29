@@ -96,7 +96,15 @@ final class KeptPrograms {
     /// after a normal quit, `all`, or not at all.
     func windows(all: Bool) -> [SavedWindow] {
         (left?.workspace.windows ?? []).compactMap { w in
-            w.keeping { t in t.program.map { held[$0.id] != nil } ?? false || (all && t.program?.readOnly != true) }
+            var goesOn = w.dock.map { held[$0.id] != nil } ?? false
+            var kept = w.keeping { t in
+                let there = t.program.map { held[$0.id] != nil } ?? false
+                goesOn = goesOn || there
+                return there || (all && t.program?.readOnly != true)
+            }
+            // Nothing was going on in it any more: a window like the others.
+            if !goesOn { kept?.background = nil }
+            return kept
         }
     }
 

@@ -113,7 +113,11 @@ final class DeviceTabs: NSObject, NSMenuDelegate {
     }()
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === menuItem.submenu else { menuItem.isHidden = sessions.isEmpty; return }
+        guard menu === menuItem.submenu else {
+            menuItem.isHidden = sessions.isEmpty
+            BackgroundWindows.shared.menuItem.isHidden = BackgroundWindows.shared.all.isEmpty
+            return
+        }
         menu.items = sessions.map { s in
             let i = NSMenuItem(title: s.plainTitle == s.displayName ? s.plainTitle : "\(s.plainTitle) — \(s.displayName)", action: #selector(take(_:)), keyEquivalent: "")
             i.target = self

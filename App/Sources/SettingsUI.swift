@@ -135,7 +135,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let rightClickPaste = NSButton(checkboxWithTitle: L("右键粘贴"), target: nil, action: nil)
     private let swipeTabs = NSButton(checkboxWithTitle: L("触控板双指左右滑动切换标签页"), target: nil, action: nil)
     private let mouseAppsScroll = NSButton(checkboxWithTitle: L("横向滑动交给开启鼠标的程序（例如 vim 横向滚动长行）"), target: nil, action: nil)
-    private let confirmClose = NSButton(checkboxWithTitle: L("有程序在跑时，关窗口或退出前先确认"), target: nil, action: nil)
+    private let confirmClose = NSButton(checkboxWithTitle: L("有程序在跑时，退出前先确认"), target: nil, action: nil)
     private let notifyLong = NSButton(checkboxWithTitle: L("命令运行超过"), target: nil, action: nil)
     private let notifyAfter = NSPopUpButton()
     private var notifyRow: NSStackView?

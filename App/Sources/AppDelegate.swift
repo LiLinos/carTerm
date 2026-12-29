@@ -627,9 +627,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { newWindow(nil) }
+        if !flag { if let w = BackgroundWindows.shared.all.first { BackgroundWindows.shared.bringBack(w) } else { newWindow(nil) } }
         return true
     }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { BackgroundWindows.shared.dockMenu }
 
     /// Close the masters we used (§5.3) before exiting; bounded so quit never hangs.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -742,8 +744,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var opened = 0
         for saved in list.reversed() {
             let wc = makeWindow()
-            wc.showWindow(nil)
-            if wc.restore(saved) { opened += 1 } else { wc.window?.close() }
+            if saved.background != true { wc.showWindow(nil) }
+            if wc.restore(saved) { opened += 1 } else { wc.window?.close(); continue }
+            if saved.background == true { wc.inBackground = true }
         }
         appLog.info("workspace restored: \(opened) of \(list.count) windows")
         return opened > 0
@@ -819,7 +822,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     /// The window to act in when none is key (agent requests while carTerm is in the background).
     var frontWindowController: MainWindowController? {
-        keyWindowController ?? windows.first { $0.window?.isVisible == true } ?? windows.last
+        keyWindowController ?? windows.first { $0.window?.isVisible == true } ?? BackgroundWindows.shared.all.first ?? windows.last
     }
 
     // MARK: Between tabs of all windows (§13 跳到在等你的标签)

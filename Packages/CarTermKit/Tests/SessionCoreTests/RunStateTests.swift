@@ -102,8 +102,9 @@ import Testing
         var w = SavedWindow(frame: "f", groups: [SavedGroup(tabs: [], active: 0), SavedGroup(tabs: [SavedTab(host: nil)], active: 0)],
                             layout: .split(vertical: true, children: [.group(0), .group(1)], ratios: []), focused: 1)
         w.fullScreen = true
+        w.background = true
         w.dock = SavedProgram(id: UUID())
         let c = w.compacted()
-        #expect(c?.fullScreen == true && c?.dock == w.dock && c?.layout == .group(0) && c?.focused == 0)
+        #expect(c?.fullScreen == true && c?.background == true && c?.dock == w.dock && c?.layout == .group(0) && c?.focused == 0)
     }
 }

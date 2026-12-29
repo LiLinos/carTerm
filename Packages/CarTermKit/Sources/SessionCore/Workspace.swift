@@ -41,6 +41,8 @@ public struct SavedWindow: Codable, Equatable, Sendable {
     public var panels: SavedPanels?
     /// The window filled a screen of its own.
     public var fullScreen: Bool?
+    /// Closed while programs run in it: off the screen (§13), for the next run only (§20).
+    public var background: Bool?
     /// The dock's local shell, for the next run only (§20).
     public var dock: SavedProgram?
 
@@ -75,7 +77,7 @@ public struct SavedWindow: Codable, Equatable, Sendable {
     /// Only the tabs that `wanted` says; nil when none is left.
     public func keeping(_ wanted: (SavedTab) -> Bool) -> SavedWindow? {
         var w = SavedWindow(frame: frame, spaces: spaces.map { $0.keeping(wanted) }, front: front)
-        w?.panels = panels; w?.fullScreen = fullScreen; w?.dock = dock
+        w?.panels = panels; w?.fullScreen = fullScreen; w?.background = background; w?.dock = dock
         return w
     }
 
