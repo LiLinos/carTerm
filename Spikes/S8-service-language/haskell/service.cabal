@@ -1,0 +1,17 @@
+cabal-version:      3.0
+name:               service
+version:            0
+license:            GPL-3.0-or-later
+build-type:         Simple
+
+executable service
+    main-is:          Main.hs
+    hs-source-dirs:   src
+    other-modules:    Pty, Service, Tmux, Wire
+    build-depends:    base, aeson, async, bytestring, containers, directory, network, stm, text, unix
+    default-language: GHC2021
+    default-extensions: LambdaCase, OverloadedStrings, RecordWildCards, DuplicateRecordFields, StrictData, MultiWayIf
+    -- carTerm's own C code opens the terminals.
+    c-sources:        ../../../Packages/CarTermKit/Sources/CarTermPTY/carterm_pty.c
+    include-dirs:     ../../../Packages/CarTermKit/Sources/CarTermPTY/include
+    ghc-options:      -O2 -threaded -Wall -Werror=incomplete-patterns -Werror=missing-fields
