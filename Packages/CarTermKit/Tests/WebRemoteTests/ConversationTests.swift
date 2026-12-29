@@ -197,11 +197,15 @@ import Testing
 
     @Test func messages() {
         let tab = UUID()
-        #expect(WebRequest(#"{"t":"past","n":3,"tab":"\#(tab)","before":90}"#) == .past(n: 3, tab: tab, before: 90, after: nil))
-        #expect(WebRequest(#"{"t":"past","n":4,"tab":"\#(tab)"}"#) == .past(n: 4, tab: tab, before: nil, after: nil))
+        #expect(WebRequest(#"{"t":"past","n":3,"tab":"\#(tab)","before":90}"#) == .past(n: 3, tab: tab, before: 90, after: nil, seen: nil, have: nil))
+        #expect(WebRequest(#"{"t":"past","n":4,"tab":"\#(tab)"}"#) == .past(n: 4, tab: tab, before: nil, after: nil, seen: nil, have: nil))
+        #expect(WebRequest(#"{"t":"past","n":5,"tab":"\#(tab)","seen":1800,"have":1000}"#) == .past(n: 5, tab: tab, before: nil, after: nil, seen: 1800, have: 1000))
         #expect(WebRequest(#"{"t":"past","tab":"\#(tab)"}"#) == nil)
         let p = Conversation.Piece(from: 0, to: 9, items: [.init("tool", "a/b", name: "Read")])
         #expect(String(decoding: WebReply.past(3, "s", p).json, as: UTF8.self) == #"{"from":0,"id":"s","items":[{"k":"tool","name":"Read","s":"a/b"}],"n":3,"t":"past","to":9}"#)
         #expect(String(decoding: WebReply.past(3, "s", nil).json, as: UTF8.self) == #"{"n":3,"t":"past"}"#)
+        let r = TmuxRows("tmux %3 1800 1 0 1\n$ ls\n\n a\n")
+        #expect(r?.text == "$ ls\n\n a" && r?.under == 1 && r?.end == false && r?.fresh == true && TmuxRows("no") == nil && TmuxRows("tmux %3 0 0 1 1\n")?.text == "")
+        #expect(String(decoding: WebReply.rows(3, r!).json, as: UTF8.self) == #"{"n":3,"rows":{"end":false,"fresh":true,"pane":"%3","text":"$ ls\n\n a","to":1800,"under":1},"t":"past"}"#)
     }
 }

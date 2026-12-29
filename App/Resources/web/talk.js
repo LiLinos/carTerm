@@ -1,9 +1,10 @@
 // A conversation with Claude Code, set for this screen's width (technical-design.md §21.13): the
 // Mac has a record of it. The terminal shows only what is not in there yet, right below.
 import { open as openable, disguise } from './links.js';
+import { Rows } from './rows.js';
 
 // A server is asked less often; least where no Claude Code was found.
-const EVERY = 1000, THERE = 2500, NONE = 5000, AHEAD = 4;
+const EVERY = 1000, THERE = 2500, NONE = 5000, AHEAD = 4, ROWS = 12;
 // A line across Claude Code's screen: above and under what is typed, or over a question.
 const line = /[─━]{8,}/;
 const el = (tag, name, ...inside) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...inside); return e; };
@@ -17,13 +18,16 @@ export class Talk {
     this.box.className = 'past'; this.box.hidden = true;
     screen.sheet.before(this.box);
     screen.tell = b => this.tell(b);
+    // Of any other program in tmux: its rows.
+    this.rows = new Rows(screen);
     this.clear();
   }
 
   clear() {
-    this.id = null; this.from = this.to = 0; this.waits = null; this.come = []; this.seen = -1; this.at = -EVERY;
+    this.id = null; this.from = this.to = 0; this.waits = null; this.come = []; this.seen = -1; this.at = -Infinity;
     this.where = null; this.known = new Map(); this.gone = []; this.live = null;
     this.list.replaceChildren(); this.index = null; this.box.hidden = true;
+    this.rows.clear();
   }
 
   // Now and then, and whenever scrolling has ended: is there more to be had?
@@ -34,18 +38,23 @@ export class Talk {
     const on = s.term.buffer.active.type === 'alternate' && !!this.list.firstChild;
     if (this.box.hidden === on) this.change(() => { this.box.hidden = !on; });
     if (this.come.length || this.waits && now - this.waits.at < 10000 || s.term.buffer.active.type !== 'alternate') return;
-    if (this.seen !== s.version && now - this.at > (!this.far() ? EVERY : this.id ? THERE : NONE)) {
+    if ((this.seen !== s.version || this.rows.lost) && now - this.at > (!this.far() ? EVERY : this.id || this.rows.on ? THERE : NONE)) {
       this.seen = s.version; this.at = now;
-      this.send('after', this.id ? this.to : undefined);
-    } else if (on && this.from > 0 && s.scroll.scrollTop < AHEAD * s.scroll.clientHeight) this.send('before', this.from);
+      this.send('after', this.id ? { after: this.to } : this.rows.ask(false));
+    } else if (s.scroll.scrollTop < (on ? AHEAD : ROWS) * s.scroll.clientHeight) {
+      if (on && this.from > 0) this.send('before', { before: this.from });
+      else if (!on && !this.rows.end && !this.rows.lost) this.send('earlier', this.rows.ask(true));
+    }
   }
   // Of all terminals on the page.
   static number = 0;
-  send(way, place) { const n = ++Talk.number; if (this.ask({ t: 'past', n, [way]: place })) this.waits = { n, way, at: performance.now() }; }
+  send(way, place) { const n = ++Talk.number; if (this.ask({ t: 'past', n, ...place })) this.waits = { n, way, at: performance.now(), last: this.rows.last }; }
 
-  heard(m) {
-    if (m.n !== this.waits?.n) return;
-    this.come.push([this.waits.way, m]);
+  async heard(m) {
+    const asked = this.waits;
+    if (m.n !== asked?.n) return;
+    if (m.rows) { m.rows.read = await this.rows.read(m.rows.text); if (this.waits !== asked) return; }
+    this.come.push([asked, m]);
     this.waits = null;
     this.look();
   }
@@ -54,9 +63,11 @@ export class Talk {
   settle() {
     const s = this.screen;
     if (!s.still) return;
-    if (this.come.length) this.change(() => { for (const [way, m] of this.come.splice(0)) this.take(way, m); });
+    if (this.come.length) this.change(() => { for (const [asked, m] of this.come.splice(0)) this.take(asked, m); });
   }
-  take(way, m) {
+  take(asked, m) {
+    const way = asked.way;
+    if (m.rows) this.rows.take(m.rows, m.rows.read, asked); else this.rows.clear();
     if (!m.id) { this.id = null; this.list.replaceChildren(); this.box.hidden = true; this.index = null; return; }
     const parts = m.items.map(i => this.item(i)), W = this.words();
     if (m.id === this.id && way === 'before') { if (m.to === this.from) { this.list.prepend(...parts); this.from = m.from; } }
@@ -118,14 +129,15 @@ export class Talk {
   // answer is in the record once it is complete.
   tell(b) {
     const s = this.screen;
-    if (this.where?.version === s.version && this.where.term === s.term) return this.live;
+    const plain = () => this.live ?? (this.rows.on ? this.rows.live(b) : null);
+    if (this.where?.version === s.version && this.where.term === s.term) return plain();
     const texts = [], was = this.where?.term === s.term ? this.live : null, on = !this.box.hidden && !!this.list.firstChild;
     for (let y = 0; y < s.lines; y++) texts.push((b.getLine(y)?.translateToString(true) ?? '').trimEnd().replace(/\s+Jump to bottom .*/, ''));
     s.answers = answers(texts);
     if (!on) this.hide(null);
     this.live = on ? this.next(b, texts, was) : null;
     this.where = { version: s.version, term: s.term };
-    return this.live;
+    return plain();
   }
 
   next(b, texts, was) {
@@ -232,7 +244,7 @@ export class Talk {
 
 // How many of the rows `a` come before the first of `c`, which are the next look at the same
 // text, `stay` of them if nothing moved: less than none if it begins further up. null: another text.
-function follows(a, c, stay) {
+export function follows(a, c, stay) {
   let best = null, most = 11;
   for (let i = Math.max(1 - c.length, stay - 200); i < a.length; i++) {
     let sum = 0;

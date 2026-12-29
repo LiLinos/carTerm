@@ -31,7 +31,8 @@ public enum WebRequest: Equatable, Sendable {
     case picture(n: Int, tab: UUID, at: Place)
     /// What was said in the tab's Claude Code (§21.13): the latest, or what comes before or after a
     /// place. `n` is answered.
-    case past(n: Int, tab: UUID, before: Int?, after: Int?)
+    /// seen, have: of the rows that tmux keeps, how many there were, and how many are here (§21.13).
+    case past(n: Int, tab: UUID, before: Int?, after: Int?, seen: Int?, have: Int?)
 
     public struct Grid: Equatable, Sendable {
         public var columns, rows: Int
@@ -69,7 +70,7 @@ public enum WebRequest: Equatable, Sendable {
     private struct Raw: Decodable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
-        var beside: Bool?, marks: Bool?, before: Int?, after: Int?
+        var beside: Bool?, marks: Bool?, before: Int?, after: Int?, seen: Int?, have: Int?
         var cols: Int?, rows: Int?, col: Int?, row: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
     }
@@ -122,7 +123,7 @@ public enum WebRequest: Equatable, Sendable {
             self = .picture(n: n, tab: id, at: at)
         case "past":
             guard let id, let n = r.n else { return nil }
-            self = .past(n: n, tab: id, before: r.before, after: r.after)
+            self = .past(n: n, tab: id, before: r.before, after: r.after, seen: r.seen, have: r.have)
         default: return nil
         }
     }
@@ -239,6 +240,8 @@ public enum WebReply: Sendable {
     case picture(Int, String?)
     /// The session's name and the part asked for; nil: no Claude Code there.
     case past(Int, String?, Conversation.Piece?)
+    /// Instead of that, what tmux keeps of the tab's pane.
+    case rows(Int, TmuxRows)
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
     private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? }
@@ -248,6 +251,7 @@ public enum WebReply: Sendable {
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
     private struct Opened: Encodable { var t = "opened", tab: String, stream: UInt8? }
     private struct Picture: Encodable { var t = "picture", n: Int, name: String? }
+    private struct Rows: Encodable { var t = "past", n: Int, rows: TmuxRows }
     private struct Past: Encodable { var t = "past", n: Int, id: String?, from: Int?, to: Int?, items: [Conversation.Item]? }
 
     public var json: Data {
@@ -264,6 +268,7 @@ public enum WebReply: Sendable {
         case .typed(let n, let ok): d = try? e.encode(Typed(n: n, ok: ok))
         case .opened(let id, let s): d = try? e.encode(Opened(tab: id.uuidString, stream: s))
         case .picture(let n, let name): d = try? e.encode(Picture(n: n, name: name))
+        case .rows(let n, let r): d = try? e.encode(Rows(n: n, rows: r))
         case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
         }
         return d ?? Data("{}".utf8)

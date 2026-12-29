@@ -157,15 +157,19 @@ export class Screen {
     this.later();
   }
 
+  blank(cols, rows, scrollback) {
+    const t = new Terminal({ cols, rows, scrollback, allowProposedApi: true });
+    t.loadAddon(new Unicode11Addon());
+    t.unicode.activeVersion = '11';
+    return t;
+  }
   // A new picture: a new terminal, shown once it has read all of it. Not while somebody reads
   // further up: it waits, and goes on being written to, until they are back at the end. Unless
   // it is for earlier lines: the view then stays as far from the end as it was. A full-screen
   // program has nothing further up.
   // more: there is history before it, on the Mac. ready(term): it has been read.
   show(data, columns, lines, more, history, done, ready) {
-    const t = new Terminal({ cols: columns, rows: lines, scrollback: history + 3000, allowProposedApi: true });
-    t.loadAddon(new Unicode11Addon());
-    t.unicode.activeVersion = '11';
+    const t = this.blank(columns, lines, history + 3000);
     t.hidden = false;
     t.parser.registerCsiHandler({ prefix: '?', final: 'h' }, p => { if (p.includes(25)) t.hidden = false; return false; });
     t.parser.registerCsiHandler({ prefix: '?', final: 'l' }, p => { if (p.includes(25)) t.hidden = true; return false; });
@@ -243,6 +247,8 @@ export class Screen {
 
   // MARK: Where each line goes
 
+  // Whether something is told above the terminal's rows, and some of them are left out for it.
+  get told() { return !!this.live && !this.live.plain; }
   // How many rows there were before the first of buffer().
   get trimmed() { return this.live ? this.live.from : this.term.cut; }
   // The terminal's lines; a full-screen program's with those before them that it has scrolled away.
@@ -300,7 +306,7 @@ export class Screen {
     if (this.arranged === this.version && this.groups.length) return;
     this.arranged = this.version;
     let g = this.groups;
-    const abs = this.trimmed, low = abs + this.skipped, kind = b.type + !!this.live;
+    const abs = this.trimmed, low = abs + this.skipped, kind = b.type + this.told;
     if (this.kind !== kind || this.folded !== this.wide || g[0]?.at > low) g = [];
     this.kind = kind; this.folded = this.wide;
     let k = 0;
@@ -364,7 +370,7 @@ export class Screen {
     const live = this.live = full ? this.tell?.(t.buffer.active) ?? null : null, b = this.buffer(), n = this.used(b), skip = Math.min(live?.skipped ?? 0, n);
     const sign = live ? [live.from, live.past.length, live.head, skip].join() : '';
     if (sign !== this.shown) { this.shown = sign; this.skipped = skip; this.version++; }
-    if (this.kind !== b.type + !!live || this.arranged === this.version) hold = null;
+    if (this.kind !== b.type + this.told || this.arranged === this.version) hold = null;
     const above = this.above = this.sheet.offsetTop;
     this.arrange(b, n);
     this.placed = this.ch;

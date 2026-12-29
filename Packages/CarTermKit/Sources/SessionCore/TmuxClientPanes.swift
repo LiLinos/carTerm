@@ -19,7 +19,7 @@ public enum TmuxClientPanes {
     public static func detach(client args: [String], tty: String) -> [String] { socket(of: args) + ["detach-client", "-t", tty] }
 
     /// The client's own tmux: the socket (`-L`, `-S`) of its command.
-    private static func socket(of args: [String]) -> [String] {
+    public static func socket(of args: [String]) -> [String] {
         var socket: [String] = []
         var i = 1
         while i < args.count, args[i].hasPrefix("-") {

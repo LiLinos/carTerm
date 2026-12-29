@@ -91,7 +91,7 @@ import Testing
         #expect(ask.components(separatedBy: "tmux -u display-message -p -c").count == 3 && !ask.contains("detach-client"))
         #expect(leave.components(separatedBy: "tmux detach-client -t").count == 3 && !leave.contains("display-message"))
         let front = DirectoryProbe.script(marker: "0a", purpose: .front(then: "said"))
-        #expect(front.components(separatedBy: "'#{pane_pid}'").count == 3 && front.components(separatedBy: "said \"$fg\"; exit").count == 3 && !ask.contains("said"))
+        #expect(front.components(separatedBy: "'#{pane_pid} #{pane_id}'").count == 3 && front.components(separatedBy: "said \"$fg\"; exit").count == 3 && !ask.contains("said"))
     }
 
     @Test func homeCountsAQuarter() {

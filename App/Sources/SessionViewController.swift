@@ -1113,30 +1113,36 @@ final class SessionViewController: NSViewController {
                        directory: found.path)
     }
 
-    /// What was said with the Claude Code that this tab shows, on this Mac or on a server, in tmux
-    /// or not (§21.13): its session, and a part of it. No session: it is not Claude Code. nil: the
-    /// server did not answer.
-    func said(before: Int?, after: Int?) async -> (id: String?, piece: Conversation.Piece?)? {
-        if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.said(before: before, after: after) }
-        guard isRunning else { return (nil, nil) }
+    /// What a device shows above this tab's full-screen program (§21.13).
+    enum Past { case said(String, Conversation.Piece?), rows(TmuxRows), nothing }
+
+    /// Of Claude Code, on this Mac or on a server, in tmux or not, a part of what was said; of
+    /// anything else in tmux, rows that have gone off its top. nil: the server did not answer.
+    func past(before: Int?, after: Int?, seen: Int?, have: Int?) async -> Past? {
+        if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.past(before: before, after: after, seen: seen, have: have) }
+        guard isRunning else { return .nothing }
         guard let target else {
-            guard let c = await conversation() else { return (nil, nil) }
-            return (c.id, await Task.detached { c.read(before: before, after: after) }.value)
+            if let c = await conversation() { return .said(c.id, await Task.detached { c.read(before: before, after: after) }.value) }
+            guard !isTmux, let t = surface?.tmuxClient else { return .nothing }
+            let script = TmuxRows.here(client: t.pid, command: [t.executable] + TmuxClientPanes.socket(of: t.args), seen: seen, have: have)
+            return TmuxRows(await TimedProcess.run("/bin/sh", ["-c", script], timeout: 3).stdout).map { .rows($0) } ?? .nothing
         }
         guard isTmux || isConnected == true else { return nil }
-        let say = Conversation.script(before: before, after: after)
+        // First the one, then the other: `front <process> [<pane>]`.
+        let say = Conversation.script(before: before, after: after) + TmuxRows.script(seen: seen, have: have)
+            + "front() { said \"$1\"; s=$?; [ $s -eq \(Conversation.noneStatus) ] && [ -n \"$2\" ] || return $s; rows \"$2\"; }\n"
         for _ in 0..<2 {
-            let find = isTmux ? tmuxPID.map { "said \($0)" } : DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, purpose: .front(then: "said"))
-            guard let find else { return (nil, nil) }
+            let find = isTmux ? tmuxPID.map { "front \($0)" } : DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, purpose: .front(then: "front"))
+            guard let find else { return .nothing }
             let ssh = SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: SSHCommandLine.shCommand(say + find))
             let r = await TimedProcess.run(ssh.executable, ssh.arguments, timeout: 8)
             switch r.status {
-            case 0: return Conversation.there(r.stdout).map { ($0.id, $0.piece) }
-            case DirectoryProbe.askedStatus where !isTmux: guard await hearsTTY() else { return (nil, nil) }
+            case 0: return TmuxRows(r.stdout).map { .rows($0) } ?? Conversation.there(r.stdout).map { .said($0.id, $0.piece) }
+            case DirectoryProbe.askedStatus where !isTmux: guard await hearsTTY() else { return .nothing }
             case DirectoryProbe.wrongTerminalStatus where !isTmux && remoteTTY != nil: remoteTTY = nil
             // No connection, or no answer in time.
             case 255, _ where r.timedOut: return nil
-            default: return (nil, nil)
+            default: return .nothing
             }
         }
         return nil

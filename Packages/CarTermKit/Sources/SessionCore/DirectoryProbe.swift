@@ -32,7 +32,7 @@ public enum DirectoryProbe {
 
     /// What is done once this tab's terminal is found: say what is in front there; end its tmux
     /// client (§21.11); or run `then`, given the process that is in front (in tmux, the one its
-    /// pane was made with), and end with that (§21.13).
+    /// pane was made with, and the pane), and end with that (§21.13).
     public enum Purpose: Equatable, Sendable { case place, leaveTmux, front(then: String) }
 
     /// `-u`: where the login has no UTF-8, tmux would print `_` for the tabs and for Chinese.
@@ -40,7 +40,7 @@ public enum DirectoryProbe {
         switch purpose {
         case .place: "tmux -u display-message -p -c \"\(client)\" '#{pane_current_path}\t#{pane_current_command}\t' 2>/dev/null && exit 0"
         case .leaveTmux: "tmux detach-client -t \"\(client)\" 2>/dev/null && exit 0"
-        case .front(let then): "r=$(tmux display-message -p -c \"\(client)\" '#{pane_pid}' 2>/dev/null) && [ -n \"$r\" ] && { \(then) \"$r\"; exit; }"
+        case .front(let then): "r=$(tmux display-message -p -c \"\(client)\" '#{pane_pid} #{pane_id}' 2>/dev/null) && [ -n \"$r\" ] && { \(then) $r; exit; }"
         }
     }
     /// Outside tmux: `fg` is in front.
