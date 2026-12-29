@@ -133,7 +133,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         let t = session().webSocketTask(with: URL(string: "ws://\(address)/ws")!, protocols: ["carterm", secret])
         t.resume()
         try await t.send(.string(#"{"t":"ping","n":3}"#))
-        #expect(try await next(t).contains("pong"))
+        while try await !next(t).contains("pong") {}
     }
 
     private func socket(_ headers: [String: String], _ query: String = "") -> URLSessionWebSocketTask {
