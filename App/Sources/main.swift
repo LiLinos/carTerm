@@ -13,6 +13,12 @@ if CommandLine.arguments.dropFirst().contains("--mcp") {
     exit(0)
 }
 
+// Started by macOS at login, for devices that connect while carTerm is closed (§23.8).
+if CommandLine.arguments.dropFirst().contains("--at-login") {
+    WebAtLogin.start()
+    exit(0)
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate()

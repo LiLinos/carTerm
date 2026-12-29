@@ -78,6 +78,12 @@ public final class ProgramService: @unchecked Sendable {
     }
 
     private func start() {
+        // One at a time: carTerm may be opened just when macOS starts the service at login.
+        let folder = Darwin.open((path as NSString).deletingLastPathComponent, O_RDONLY | O_CLOEXEC)
+        flock(folder, LOCK_EX)
+        defer { close(folder) }
+        let there = carterm_keep_connect(path)
+        guard there < 0 else { close(there); return }
         let listener = carterm_keep_listen(path)
         guard listener >= 0 else { return failed("no socket at \(path): \(String(cString: strerror(errno)))") }
         var pid: pid_t = 0
@@ -126,6 +132,9 @@ public final class ProgramService: @unchecked Sendable {
     }
 
     // MARK: The page for other devices
+
+    /// At login, without a carTerm.
+    public func startIfGone() { if connect() == nil { start() } }
 
     /// A line for the page (technical-design.md §23.8), which the service has whether programs
     /// are its or not; `first` says how carTerm wants it. Takes a moment: not on the main

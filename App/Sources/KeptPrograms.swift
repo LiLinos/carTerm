@@ -23,6 +23,10 @@ final class KeptPrograms {
     /// Counts the runs that took programs over and did not last (§20.5).
     private var attempts = 0
 
+    private static var base: String { RunFolder.base(home: DemoMode.home ?? NSHomeDirectory(), prefix: prefix) }
+    /// Its socket.
+    nonisolated static var servicePath: String { MainActor.assumeIsolated { base + "/" + prefix.replacingOccurrences(of: "run", with: "service").dropLast() } }
+    nonisolated static var serviceProgram: String { Bundle.main.bundlePath + "/Contents/Helpers/carterm-service" }
     private static var prefix: String {
         #if DEBUG
         return "run-debug-"
@@ -41,7 +45,7 @@ final class KeptPrograms {
         // `perf` when it is to measure this too.
         if let t = UserDefaults.standard.string(forKey: "selfTest"), t != "keep", !UserDefaults.standard.bool(forKey: "selfTestKeeper") { return }
         #endif
-        let base = RunFolder.base(home: DemoMode.home ?? NSHomeDirectory(), prefix: Self.prefix)
+        let base = Self.base
         let old = RunFolder.left(in: base, prefix: Self.prefix)
         do { folder = try RunFolder.make(in: base, prefix: Self.prefix) } catch {
             appLog.error("run folder: \(error.localizedDescription, privacy: .public); programs end with carTerm")
@@ -50,7 +54,7 @@ final class KeptPrograms {
         let k = ProgramKeeper(program: Bundle.main.bundlePath + "/Contents/Helpers/carterm-keeper", path: folder!.socket)
         keeper = k
         TerminalEngine.shared.keeper = k
-        service = ProgramService(program: Bundle.main.bundlePath + "/Contents/Helpers/carterm-service", path: base + "/" + Self.prefix.replacingOccurrences(of: "run", with: "service").dropLast())
+        service = ProgramService(program: Self.serviceProgram, path: Self.servicePath)
         TerminalEngine.shared.service = service
         watchForTermination()
         // Also when it is switched off by now: what it has comes back.

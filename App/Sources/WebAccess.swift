@@ -46,6 +46,7 @@ final class WebAccess {
         set {
             Self.defaults.set(newValue, forKey: "webAccess")
             if newValue { start() } else { stop() }
+            WebAtLogin.set(goesOn)
         }
     }
 
@@ -65,6 +66,7 @@ final class WebAccess {
             var p = AppContext.shared.settings.preferences
             if newValue, !p.keepProgramsOnQuit { p.keepProgramsOnQuit = true; AppContext.shared.updatePreferences(p) }
             tellAway()
+            WebAtLogin.set(goesOn)
         }
     }
     var goesOn: Bool { isOn && goesOnAlone && KeptPrograms.shared.canStay }
@@ -72,7 +74,10 @@ final class WebAccess {
     // MARK: On and off
 
     /// At launch: only when it is switched on.
-    func startIfOn() { if isOn { start() } }
+    func startIfOn() {
+        if isOn { start() }
+        if goesOn { WebAtLogin.set(true) }
+    }
 
     private var settings: WebRelay.Settings {
         .init(page: Bundle.main.resourcePath ?? "", lang: Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en",

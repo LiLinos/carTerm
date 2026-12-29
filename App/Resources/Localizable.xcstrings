@@ -1047,6 +1047,22 @@
         }
       }
     },
+    "carTerm 不开时也能连" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "carTerm 不开时也能连"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also reachable while carTerm is closed"
+          }
+        }
+      }
+    },
     "carTerm 中的连接（带上它的私钥）" : {
       "localizations" : {
         "en" : {
@@ -16207,6 +16223,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "退出 carTerm"
+          }
+        }
+      }
+    },
+    "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：系统设置 ▸ 通用 ▸ 登录项里没有允许它在后台运行。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：系统设置 ▸ 通用 ▸ 登录项里没有允许它在后台运行。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After you quit carTerm, the programs in its tabs go on, and you can still watch them, type and open tabs from your phone. After a restart of this Mac, open carTerm once first: it is not allowed to run in the background in System Settings ▸ General ▸ Login Items."
+          }
+        }
+      }
+    },
+    "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页；重启 Mac 后登录进系统就能连。打开时 macOS 会提示添加了后台项目。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页；重启 Mac 后登录进系统就能连。打开时 macOS 会提示添加了后台项目。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After you quit carTerm, the programs in its tabs go on, and you can still watch them, type and open tabs from your phone; after a restart of this Mac, logging in is enough. macOS will tell you that a background item was added."
           }
         }
       }

@@ -535,8 +535,6 @@ impl Kit {
         let l = on.map_or(Some(&self.shell), |h| h.launch.as_ref())?;
         let own = |s: &String| s.replace(SAMPLE, &id.to_lowercase());
         let mut env = self.env.clone();
-        // Another one since the Mac was started again.
-        env.extend(std::env::vars().filter(|(k, _)| k == "SSH_AUTH_SOCK"));
         env.extend(l.env.iter().map(|(k, v)| (k.clone(), own(v))));
         let status = l.status.as_ref().map(own);
         if let Some(s) = &status {
