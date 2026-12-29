@@ -178,10 +178,10 @@ final class ProfilesPane: NSViewController, NSTableViewDataSource, NSTableViewDe
         lookHint.stringValue = isDefault ? L("默认方案在“外观”页设置") : ""
         let count = (p?.triggers ?? AppContext.shared.triggers).count
         triggers.title = L("触发器…（\(count) 条）")
-        hostsHint.stringValue = isDefault ? L("没有指定方案的主机都用默认方案。") : L("勾选的主机用这个方案")
+        hostsHint.stringValue = isDefault ? L("没有指定方案的机器都用默认方案。") : L("勾选的机器用这个方案")
         let ctx = AppContext.shared
         // Containers are listed under their own name, as in the sessions panel.
-        hostRows = [(SettingsStore.localBookmarksKey, L("本机"))]
+        hostRows = [(Machines.mac, L("这台 Mac"))]
             + ctx.hostAliases().map { ($0, $0.hasPrefix(ContainerRef.namePrefix) ? L("容器 \($0.dropFirst(ContainerRef.namePrefix.count))") : $0) }
         hosts.reloadData()
     }

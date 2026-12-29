@@ -61,7 +61,6 @@ Not in the files, as they belong to each Mac: language, window and panel sizes, 
 | `historyMB` | `50` | 每个终端保留多少历史（MB，1–1000；50 约 4 万行），之后打开的终端生效 · history of each terminal, for those opened from now on; 50 MB are some 40,000 rows |
 | `closeTabOnCleanExit` | `true` | `exit` 后自动关闭标签 · close the tab after `exit` |
 | `confirmCloseRunning` | `true` | 有程序在跑时，退出前先确认 · ask before quitting while programs run |
-| `keepProgramsOnQuit` | `false` | 退出时可以把正在运行的程序留在后台 · quitting can leave running programs in the background |
 | `restoreWorkspace` | `true` | 启动时恢复窗口和标签 · reopen windows and tabs |
 | `openLocalOnLaunch` | `true` | 新窗口先开一个本地终端 · new windows start with a local terminal |
 | `notifyLongCommands` | `true` | 长命令结束时通知 · notify when a long command ends |
@@ -101,12 +100,11 @@ One entry for each host. With `hostName` it is a connection made in carTerm; wit
 | `hostName` `user` `port` `identityFile` `proxyJump` | 同 ssh 配置 · as in ssh's config |
 | `proxy` | `{ "kind": "socks5", "value": "127.0.0.1:7890" }`；`kind`：`http`、`socks5`、`socks4`、`command` |
 | `color` | `red`（生产机，程序操作前先问 · production: programs must ask first）、`orange`、`yellow`、`green`、`blue`、`purple` |
+| `theme` `font` | 这台机器自己的配色、字体，写法同 settings.json · colours and font of its own, as in settings.json |
 | `profile` | 配置方案的名字 · name of a profile |
 | `tmuxSession` | tmux 集成的会话名 · session for tmux integration |
 | `remoteCommand` | 连接后运行的命令 · command to run |
 | `remoteLang` | 默认 `"C.UTF-8"`；`""` 不设置 · `""`: not set |
-| `keepsRunning` | `true`：断线后程序继续运行 · programs go on when the connection drops |
-| `webDirect` | `true`：手机和网页直接连这台服务器 · phones and browsers connect to it directly |
 | `alternates` | 备用地址 · other addresses of the same machine |
 | `forwards` | 端口转发，写法同 ssh：`"-L 5432:localhost:5432"`、`"-D 1080"`；连接后自动开启：`{ "forward": "-L …", "autoStart": true }` · port forwards as for ssh |
 | `bookmarks` | 收藏的目录：路径，或 `{ "name": …, "path": … }` · bookmarked folders |

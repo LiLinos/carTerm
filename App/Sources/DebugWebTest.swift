@@ -67,13 +67,11 @@ extension DebugDesignTests {
             // direct <host> on|off (§23.7): with -selfTestAgentSSHFile and -selfTestServerHome.
             case "direct":
                 guard let t = AppContext.shared.target(for: f[1]) else { answer = "no such host"; break }
-                var o = AppContext.shared.settings.hostSettings(for: f[1])
-                o.webDirect = f[2] == "on"
-                AppContext.shared.settings.setHostSettings(o, for: f[1])
+                Hub.shared.set(f[2] == "on" ? f[1] : nil)
                 if AppContext.shared.registry.connection(for: t).state == .ready { ServerPrograms.shared.connected(t) } else { center.openTab(t) }
-                for _ in 0..<300 where (WebAccess.shared.servers[f[1]] != nil) != o.webDirect { await pause(0.1) }
+                for _ in 0..<300 where (WebAccess.shared.servers[f[1]] != nil) != (f[2] == "on") { await pause(0.1) }
                 answer = WebAccess.shared.servers[f[1]]?.absoluteString ?? "none"
-            // hostsheet <host> <picture>: its settings, and what is asked before a program is put there.
+            // hostsheet <host> <picture>: the pages of its settings.
             case "hostsheet":
                 func sheet(_ name: String) async {
                     await pause(1)
@@ -82,10 +80,11 @@ extension DebugDesignTests {
                     w.endSheet(x)
                     await pause(0.5)
                 }
-                SessionSettingsSheet.present(alias: f[1], in: w) {}
-                await sheet(f[2])
-                ServerPrograms.shared.mayInstall(.init(keeps: true, direct: true), was: .init(keeps: false, direct: false), on: f[1], in: w) { _ in }
-                await sheet(f[2] + "-ask")
+                let key = f[1] == "mac" ? Machines.mac : f[1]
+                for p in [MachineSettings.Page.connection, .look, .start] where key != Machines.mac || p != .connection {
+                    MachineSettings.present(key, in: w, page: p)
+                    await sheet("\(f[2])-\(p)")
+                }
             case "theme":
                 var p = AppContext.shared.settings.preferences
                 p.themeID = f[1]
@@ -121,8 +120,8 @@ extension DebugDesignTests {
             case "loose": answer = DeviceTabs.shared.sessions.map { l in "\(WebAccess.tabs.firstIndex { $0 === l } ?? -1) \(l.surfaceForTests?.gridForTests ?? "?") \(l.view.isHidden ? "unseen" : "seen")" }.joined(separator: ", ")
             case "hand": if let s, let w = (NSApp.delegate as? AppDelegate)?.windowControllers.first { DeviceTabs.shared.hand(s, to: w) }
             case "menu":
-                let m = DeviceTabs.shared.menuItem.submenu!
-                DeviceTabs.shared.menuNeedsUpdate(m)
+                let m = BackgroundWindows.shared.menuItem.submenu!
+                BackgroundWindows.shared.menuNeedsUpdate(m)
                 answer = m.items.map(\.title).joined(separator: " | ")
             case "shut": for x in (NSApp.delegate as? AppDelegate)?.windowControllers ?? [] { x.closeForTests() }
             case "windows": answer = "\(NSApp.windows.filter(\.isVisible).count) visible, \((NSApp.delegate as? AppDelegate)?.windowControllers.count ?? 0) of carTerm"

@@ -44,8 +44,6 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var horizontalScrollToMouseApps: Bool = false
     /// Ask before closing a tab, window or the app while sessions are still running.
     public var confirmCloseRunning: Bool = true
-    /// Quitting may leave programs running, for the next launch (§23.8).
-    public var keepProgramsOnQuit: Bool = false
     /// Reopen the windows and tabs open at quit (§13 恢复窗口和标签).
     public var restoreWorkspace: Bool = true
     /// A command that ran at least this long and ends out of sight posts a notification (§13).
@@ -107,7 +105,6 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         swipeBetweenTabs = try c.decodeIfPresent(Bool.self, forKey: .swipeBetweenTabs) ?? d.swipeBetweenTabs
         horizontalScrollToMouseApps = try c.decodeIfPresent(Bool.self, forKey: .horizontalScrollToMouseApps) ?? d.horizontalScrollToMouseApps
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
-        keepProgramsOnQuit = try c.decodeIfPresent(Bool.self, forKey: .keepProgramsOnQuit) ?? d.keepProgramsOnQuit
         restoreWorkspace = try c.decodeIfPresent(Bool.self, forKey: .restoreWorkspace) ?? d.restoreWorkspace
         notifyLongCommands = try c.decodeIfPresent(Bool.self, forKey: .notifyLongCommands) ?? d.notifyLongCommands
         longCommandSeconds = try c.decodeIfPresent(Int.self, forKey: .longCommandSeconds) ?? d.longCommandSeconds
@@ -172,10 +169,9 @@ public struct HostSettings: Codable, Equatable, Sendable {
     /// Other addresses the same machine answers at, tried when connecting (§5.12), as typed:
     /// `192.168.1.20`, `nas.example.com:2222`, `[fd00::5]:22`.
     public var alternates: [String] = []
-    /// The server keeps the programs of its tabs when the connection drops (§23.7).
-    public var keepsRunning = false
-    /// Phones and browsers reach it without this Mac (§23.7).
-    public var webDirect = false
+    /// The look of its terminals where it is not that of the profile (§23.11).
+    public var themeID: String?
+    public var fontFamily: String?
 
     public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil,
                 forwards: [SavedForward] = [], tmuxSession: String? = nil, profile: UUID? = nil) {
@@ -193,7 +189,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         return remoteCommand
     }
 
-    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates, keepsRunning, webDirect }
+    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates, themeID, fontFamily }
 
     // Settings stored by earlier versions lack the newer keys.
     public init(from decoder: Decoder) throws {
@@ -205,8 +201,8 @@ public struct HostSettings: Codable, Equatable, Sendable {
         tmuxSession = try c.decodeIfPresent(String.self, forKey: .tmuxSession)
         profile = try c.decodeIfPresent(UUID.self, forKey: .profile)
         alternates = try c.decodeIfPresent([String].self, forKey: .alternates) ?? []
-        keepsRunning = try c.decodeIfPresent(Bool.self, forKey: .keepsRunning) ?? false
-        webDirect = try c.decodeIfPresent(Bool.self, forKey: .webDirect) ?? false
+        themeID = try c.decodeIfPresent(String.self, forKey: .themeID)
+        fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
     }
 }
 
@@ -529,13 +525,13 @@ public struct TerminalLaunch: Equatable, Sendable {
     /// child's exit status on: `SHOW_CHILD_EXITED` always reports 0 (M1 finding). With
     /// `exitStatusFile`, the ssh runs inside `/bin/sh -c '…; echo $? > file'` — still a
     /// single simple command for libghostty's `exec -l` — and the status is read back.
-    /// `again`: the server may have this tab's program from before (§23.7).
+    /// `kept`: the server has the service (§23.11); `again`: maybe this tab's program from before.
     public init(target: SSHTarget, controlPath: String, settings: HostSettings, exitStatusFile: String? = nil,
-                sessionMarker: String? = nil, again: Bool = false) {
+                sessionMarker: String? = nil, kept: Bool = false, again: Bool = false) {
         let lang = settings.remoteLang.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         var command = settings.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines)
         if command?.isEmpty == true { command = nil }
-        if let m = sessionMarker, again || Self.isKept(target, settings) { command = ServerService.shell(id: m, again: again, command: command) }
+        if let m = sessionMarker, again || kept && Self.canBeKept(target, settings) { command = ServerService.shell(id: m, again: again, command: command) }
         let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: command, sessionMarker: sessionMarker)
         if let c = target.container {
             // Container (§5.11): start it if needed, then a shell (or the remote command) in it.
@@ -563,9 +559,9 @@ public struct TerminalLaunch: Equatable, Sendable {
         if let m = sessionMarker, !m.isEmpty { environment[SSHCommandLine.sessionMarkerVariable] = m }
     }
 
-    /// The server may keep what this runs. Not tmux's own connection: the session is kept by tmux.
-    public static func isKept(_ target: SSHTarget, _ settings: HostSettings) -> Bool {
-        settings.keepsRunning && !target.isContainer && !TmuxLaunch.entersControlMode(settings.remoteCommand)
+    /// Not tmux's own connection: the session is kept by tmux.
+    public static func canBeKept(_ target: SSHTarget, _ settings: HostSettings) -> Bool {
+        !target.isContainer && !TmuxLaunch.entersControlMode(settings.remoteCommand)
     }
 
     /// A new place for a status file.

@@ -880,7 +880,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 waitingPending = false
                 let s = everySession.filter { $0.programStatus?.state == .blocked && !$0.isOnScreen }.sorted { $0.waiting!.since < $1.waiting!.since }
-                for w in windows { w.showWaiting(s) }
+                for w in windows { w.showWaiting(s); w.countSessions() }
             }
         }
     }

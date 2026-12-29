@@ -1,0 +1,658 @@
+import AppKit
+import SessionCore
+import SSHControl
+import TerminalEngine
+
+/// The settings of a machine (technical-design.md §23.11), the same for all of them: how it is
+/// reached, how its terminals look, what they start with. Also for a new connection (§5.10),
+/// of which there is only the first. A host of ~/.ssh/config shows what that file says of it:
+/// carTerm does not write there (§5.5).
+@MainActor
+final class MachineSettings: NSWindowController, NSTextFieldDelegate {
+    /// Only of a new connection that is to be connected to.
+    typealias Done = (_ host: SavedHost) -> Void
+
+    private static var current: MachineSettings?
+
+    static func present(_ key: String, in window: NSWindow, page: Page? = nil) { open(MachineSettings(key: key, prefill: nil), in: window, page) }
+    static func presentNew(in window: NSWindow, prefill: SavedHost? = nil, done: @escaping Done) {
+        let s = MachineSettings(key: nil, prefill: prefill)
+        s.done = done
+        open(s, in: window, nil)
+    }
+    private static func open(_ s: MachineSettings, in window: NSWindow, _ page: Page?) {
+        guard current == nil else { return }
+        current = s
+        window.beginSheet(s.window!) { _ in current = nil }
+        s.show(page ?? s.pages[0])
+    }
+
+    enum Page: Int {
+        case connection, look, start
+        var title: String { switch self { case .connection: L("连接"); case .look: L("外观"); case .start: L("启动") } }
+    }
+    private let pages: [Page]
+    private let segments = NSSegmentedControl()
+    private var views: [Page: NSView] = [:]
+    private let holder = NSView()
+
+    /// nil: a new connection.
+    private let key: String?
+    /// One made in carTerm.
+    private let editing: SavedHost?
+    /// Its line in the ssh config.
+    private let config: (path: String, line: Int)?
+    private var done: Done = { _ in }
+
+    private let host = NSTextField(), user = NSTextField(), port = NSTextField()
+    private let alternates = NSTextField()
+    private let password: PasswordRow
+    private let identity = NSTextField()
+    private let jump = NSTextField()
+    /// Adds a carTerm connection or ~/.ssh/config host to the jump list (§5.10).
+    private let jumpPicker = NSPopUpButton(frame: .zero, pullsDown: true)
+    /// 代理 (§5.10): the kind, then its address or command.
+    private let proxyKind = NSPopUpButton()
+    private let proxyValue = NSTextField()
+    private let proxyValueLabel = NSTextField(labelWithString: "")
+    private let proxyHint = NSTextField(wrappingLabelWithString: "")
+    /// What was typed for addresses and for commands, kept while switching between them.
+    private var proxyStash: [Bool: String] = [:]
+    /// The value field currently holds a command, not an address.
+    private var showingCommand = false
+    private var grid: NSGridView!
+    private let name = NSTextField()
+    private let save = NSButton(checkboxWithTitle: L("加到机器列表"), target: nil, action: nil)
+    private let problem = NSTextField(wrappingLabelWithString: "")
+    private var lastHostLength = 0
+
+    private var color: HostColor?
+    private var swatches: [Swatch] = []
+    private let theme = NSPopUpButton(), font = NSPopUpButton()
+    private let command = NSTextField(), tmux = NSTextField(), lang = NSTextField()
+
+    private init(key: String?, prefill: SavedHost?) {
+        let ctx = AppContext.shared
+        self.key = key
+        editing = key.flatMap { k in ctx.settings.savedHosts.first { $0.name == k } }
+        config = editing != nil ? nil : key.flatMap { $0 == Machines.mac || Machines.isContainer($0) ? nil : ctx.configLocation(of: $0) }
+        pages = key == nil ? [.connection] : key == Machines.mac || Machines.isContainer(key!) ? [.look, .start] : [.connection, .look, .start]
+        password = PasswordRow(name: key, width: Self.width)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        super.init(window: w)
+        build()
+        if let h = editing ?? prefill { fill(h) }
+        if editing == nil, let key, let t = ctx.target(for: key) { showConfig(of: t) }
+        if let key { fill(ctx.settings.hostSettings(for: key)) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    private static let width: CGFloat = 330
+
+    private func build() {
+        for p in pages {
+            let v = switch p { case .connection: connectionPage(); case .look: lookPage(); case .start: startPage() }
+            v.translatesAutoresizingMaskIntoConstraints = false
+            holder.addSubview(v)
+            NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: holder.topAnchor), v.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
+                                         v.trailingAnchor.constraint(equalTo: holder.trailingAnchor)])
+            views[p] = v
+        }
+        problem.textColor = .systemRed
+        problem.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        problem.preferredMaxLayoutWidth = 400
+        problem.isHidden = true
+
+        let title = NSTextField(labelWithString: key.map(Machines.name) ?? L("新建连接"))
+        title.font = .boldSystemFont(ofSize: 14)
+        title.lineBreakMode = .byTruncatingMiddle
+        let head = NSStackView(views: [title])
+        head.spacing = 7
+        if let key {
+            let mark = HostMarkView()
+            mark.mark = AppContext.shared.hostMark(key)
+            for a in [mark.widthAnchor, mark.heightAnchor] { a.constraint(equalToConstant: 12).isActive = true }
+            head.insertArrangedSubview(mark, at: 0)
+            if Hub.shared.key == key { head.addArrangedSubview(HubChip()) }
+        }
+        segments.segmentCount = pages.count
+        for (i, p) in pages.enumerated() {
+            segments.setLabel(p.title, forSegment: i)
+            segments.setWidth(70, forSegment: i)
+        }
+        segments.target = self
+        segments.action = #selector(pageChosen)
+        segments.isHidden = pages.count < 2
+
+        let cancel = NSButton(title: L("取消"), target: self, action: #selector(cancelTapped))
+        cancel.keyEquivalent = "\u{1b}"
+        let ok = NSButton(title: key == nil ? L("连接") : L("保存"), target: self, action: #selector(okTapped))
+        ok.keyEquivalent = "\r"
+        // As wide as the sheet (the stack's alignment holds its left edge, the constraint below
+        // its right one), the buttons at the right end.
+        let buttons = NSStackView()
+        buttons.setViews([cancel, ok], in: .trailing)
+        if let config {
+            let edit = NSButton(title: L("在 \((config.path as NSString).abbreviatingWithTildeInPath) 中编辑…"), target: self, action: #selector(editConfig))
+            edit.isBordered = false
+            edit.contentTintColor = .linkColor
+            edit.lineBreakMode = .byTruncatingMiddle
+            edit.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            buttons.setViews([edit], in: .leading)
+        }
+
+        let stack = NSStackView(views: [head, segments, holder, problem, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let v = NSView()
+        v.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: v.topAnchor, constant: 20),
+            stack.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -20),
+            stack.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -16),
+            buttons.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+            holder.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+        ])
+        window?.contentView = v
+        if pages.contains(.connection) { updateNamePlaceholder(); updateProxyRows() }
+    }
+
+    private var shownPage: NSLayoutConstraint?
+    private func show(_ p: Page) {
+        guard let v = views[p], let i = pages.firstIndex(of: p) else { return }
+        segments.selectedSegment = i
+        for (q, w) in views { w.isHidden = q != p }
+        shownPage?.isActive = false
+        shownPage = holder.bottomAnchor.constraint(equalTo: v.bottomAnchor)
+        shownPage?.isActive = true
+        fitWindow()
+        let first: NSView? = switch p { case .connection: host.isEditable ? host : alternates; case .look: nil; case .start: command }
+        window?.makeFirstResponder(first)
+    }
+    @objc private func pageChosen() { show(pages[segments.selectedSegment]) }
+
+    /// Labels at the right of the first column, fields of one width.
+    private func form(_ rows: [[NSView]]) -> NSGridView {
+        let g = NSGridView(views: rows)
+        g.column(at: 0).xPlacement = .trailing
+        g.column(at: 0).width = 72
+        // The fields end where the buttons do, whichever rows are shown.
+        g.column(at: 1).width = Self.width
+        g.rowAlignment = .firstBaseline
+        g.rowSpacing = 8
+        return g
+    }
+    private func label(_ s: String) -> NSTextField {
+        let l = NSTextField(labelWithString: s)
+        l.textColor = .secondaryLabelColor
+        return l
+    }
+    private func fields(_ all: [NSTextField]) {
+        for f in all {
+            f.delegate = self
+            f.lineBreakMode = .byTruncatingTail
+            f.usesSingleLineMode = true
+            f.cell?.isScrollable = true
+        }
+    }
+
+    // MARK: 连接
+
+    private func connectionPage() -> NSView {
+        host.placeholderString = L("地址、user@host:port 或整条 ssh 命令")
+        user.placeholderString = L("留空则用 ~/.ssh/config 或这台 Mac 的用户名")
+        port.placeholderString = "22"
+        alternates.placeholderString = L("连不上时依次试，用空格分隔")
+        alternates.toolTip = L("例如 192.168.1.20 nas.example.com:2222")
+        identity.placeholderString = L("留空则用默认的密钥")
+        jump.placeholderString = L("不经跳板机")
+        jump.toolTip = L("按经过的顺序写 [user@]host[:port]，用逗号隔开")
+        buildJumpPicker()
+        proxyKind.addItems(withTitles: Self.proxyKinds.map(\.title))
+        proxyKind.target = self
+        proxyKind.action = #selector(proxyKindChanged)
+        proxyKind.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+        proxyHint.textColor = .secondaryLabelColor
+        proxyHint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        proxyHint.preferredMaxLayoutWidth = Self.width
+        proxyValueLabel.textColor = .secondaryLabelColor
+        fields([host, user, port, alternates, identity, jump, proxyValue, name])
+        password.field.delegate = self
+        let choose = NSButton(title: L("选择…"), target: self, action: #selector(chooseIdentity))
+        // Field plus button rows end where the other fields do.
+        let hostRow = NSStackView(views: [host, label(L("端口")), port]), identityRow = NSStackView(views: [identity, choose]), jumpRow = NSStackView(views: [jump, jumpPicker])
+        port.widthAnchor.constraint(equalToConstant: 56).isActive = true
+        for (row, field) in [(hostRow, host), (identityRow, identity), (jumpRow, jump)] {
+            row.alignment = .firstBaseline
+            row.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+            field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        }
+        save.state = .on
+        save.target = self
+        save.action = #selector(saveToggled)
+        let grid = form([
+            [label(L("地址")), hostRow],
+            [label(L("备用地址")), alternates],
+            [label(L("用户")), user],
+            [label(L("密码")), password],
+            [label(L("密钥")), identityRow],
+            [label(L("经过")), jumpRow],
+            [label(L("代理")), proxyKind],
+            [proxyValueLabel, proxyValue],
+            [NSGridCell.emptyContentView, proxyHint],
+            [label(L("名称")), name],
+            [NSGridCell.emptyContentView, save],
+        ])
+        self.grid = grid
+        // The row, not the button: the grid shows what is in its visible rows.
+        grid.cell(for: save)?.row?.isHidden = key != nil
+        // Under its own name in the ssh config, or not in the list at all.
+        if key != nil, editing == nil {
+            for v in [name, proxyKind] as [NSView] { grid.cell(for: v)?.row?.isHidden = true }
+            for f in [host, user, port, identity, jump] { f.isEditable = false; f.isSelectable = true; f.isBezeled = false; f.drawsBackground = false; f.placeholderString = "" }
+            choose.isHidden = true
+            jumpPicker.isHidden = true
+        }
+        return grid
+    }
+
+    /// What ssh makes of the host's entry in its config.
+    private func showConfig(of t: SSHTarget) {
+        guard !t.isContainer else { return }
+        Task { [weak self] in
+            guard let c = await AppContext.shared.registry.effectiveConfig(for: t), let self else { return }
+            self.host.stringValue = c.hostname ?? ""
+            self.user.stringValue = c.user ?? ""
+            self.port.stringValue = c.port.map(String.init) ?? ""
+            // Without one of its own ssh names all it would try.
+            self.identity.stringValue = c.identityFiles.count == 1 ? c.identityFiles[0] : L("默认的密钥")
+            self.jump.stringValue = c.proxyJump ?? c.proxyCommand ?? L("不经跳板机")
+        }
+    }
+
+    @objc private func editConfig() {
+        guard let config, let parent = window?.sheetParent?.windowController as? MainWindowController else { return }
+        close { parent.editLocal(config.path, line: config.line) }
+    }
+
+    @objc private func saveToggled() { password.isEnabled = save.state == .on }
+
+    // MARK: 外观
+
+    /// One of the colours for the machine's mark; nil: that of its name.
+    private final class Swatch: NSControl {
+        let color: HostColor?
+        private let shown: NSColor
+        var isOn = false { didSet { needsDisplay = true } }
+        init(_ c: HostColor?, _ shown: NSColor) {
+            (color, self.shown) = (c, shown)
+            super.init(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
+            toolTip = c.map { $0 == .red ? L("红色：生产机，程序动它之前先问，手机上只能看") : $0.title } ?? L("自动")
+            setAccessibilityLabel(c?.title ?? L("自动"))
+            setAccessibilityRole(.radioButton)
+        }
+        required init?(coder: NSCoder) { fatalError("not supported") }
+        override var intrinsicContentSize: NSSize { NSSize(width: 22, height: 22) }
+        override func draw(_ dirtyRect: NSRect) {
+            let dot = NSBezierPath(ovalIn: bounds.insetBy(dx: color == nil ? 5 : 4, dy: color == nil ? 5 : 4))
+            // Hollow: a colour that is not the user's own choice.
+            if color == nil { shown.setStroke(); dot.lineWidth = 2; dot.stroke() } else { shown.setFill(); dot.fill() }
+            guard isOn else { return }
+            Palette.current.accent.setStroke()
+            let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 1.5, dy: 1.5))
+            ring.lineWidth = 1.5
+            ring.stroke()
+        }
+        override func mouseDown(with event: NSEvent) { sendAction(action, to: target) }
+        override func accessibilityPerformPress() -> Bool { sendAction(action, to: target) }
+    }
+
+    private func lookPage() -> NSView {
+        let auto = HostMark(key ?? "", tag: nil, palette: Palette.current).color
+        swatches = [Swatch(nil, auto)] + HostColor.allCases.map { Swatch($0, $0.nsColor) }
+        for s in swatches { s.target = self; s.action = #selector(colorChosen(_:)) }
+        let row = NSStackView(views: swatches)
+        row.spacing = 3
+        let profile = key.flatMap { AppContext.shared.settings.profile(forHost: $0) }
+        let usual = profile.map { L("同方案“\($0.name)”") } ?? L("默认")
+        for p in [theme, font] { p.addItem(withTitle: usual) }
+        for (id, title) in PreferencesWindowController.themeChoices { theme.addItem(withTitle: title); theme.lastItem?.representedObject = id }
+        for f in [TerminalConfig.defaultFontFamily] + PreferencesWindowController.monospacedFamilies().filter({ $0 != TerminalConfig.defaultFontFamily }) {
+            font.addItem(withTitle: f)
+            font.lastItem?.representedObject = f
+        }
+        for p in [theme, font] { p.widthAnchor.constraint(equalToConstant: Self.width).isActive = true }
+        let g = form([[label(L("颜色")), row], [label(L("配色")), theme], [label(L("字体")), font]])
+        g.cell(for: row)?.row?.yPlacement = .center
+        g.cell(for: row)?.row?.rowAlignment = .none
+        return g
+    }
+
+    @objc private func colorChosen(_ s: Swatch) { pick(s.color) }
+    private func pick(_ c: HostColor?) {
+        color = c
+        for s in swatches { s.isOn = s.color == c }
+    }
+
+    // MARK: 启动
+
+    private func startPage() -> NSView {
+        command.placeholderString = L("登录 shell")
+        command.toolTip = L("例如 tmux new -A -s main")
+        tmux.placeholderString = L("不用")
+        tmux.toolTip = L("填会话名：它的每个窗口显示为一个标签页")
+        lang.placeholderString = L("不设置")
+        lang.toolTip = L("服务器自己设了语言时以它为准")
+        fields([command, tmux, lang])
+        let g = form([[label(L("命令")), command], [label("tmux"), tmux], [label(L("语言")), lang]])
+        g.cell(for: lang)?.row?.isHidden = key == Machines.mac
+        return g
+    }
+
+    private func fill(_ s: HostSettings) {
+        alternates.stringValue = s.alternates.joined(separator: " ")
+        pick(s.color)
+        for (p, id) in [(theme, s.themeID), (font, s.fontFamily)] { p.selectItem(at: id.flatMap { id in p.itemArray.firstIndex { $0.representedObject as? String == id } } ?? 0) }
+        command.stringValue = s.remoteCommand ?? ""
+        tmux.stringValue = s.tmuxSession ?? ""
+        lang.stringValue = s.remoteLang ?? ""
+        startChanged()
+    }
+    private func startChanged() { command.isEnabled = tmux.stringValue.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// As left on all pages; nil: something in it does not fit, and the page it is on is shown.
+    private func settings(_ s: HostSettings) -> HostSettings? {
+        var s = s
+        func text(_ f: NSTextField) -> String? { let t = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? nil : t }
+        let parsed = HostAddress.parseList(alternates.stringValue)
+        guard parsed.invalid.isEmpty else { show(.connection); show(L("备用地址无效：\(parsed.invalid.joined(separator: "  "))")); return nil }
+        s.alternates = parsed.addresses.map(\.description)
+        guard key != nil else { return s }
+        if let t = text(tmux), !TmuxCommand.isValidSessionName(t) { show(.start); show(L("会话名只能用字母、数字、- 和 _")); return nil }
+        s.color = color
+        s.themeID = theme.selectedItem?.representedObject as? String
+        s.fontFamily = font.selectedItem?.representedObject as? String
+        (s.remoteCommand, s.tmuxSession) = (text(command), text(tmux))
+        if key != Machines.mac { s.remoteLang = text(lang) }
+        return s
+    }
+
+    // MARK: 跳板机
+
+    private func buildJumpPicker() {
+        let menu = NSMenu()
+        menu.addItem(withTitle: L("选择…"), action: nil, keyEquivalent: "")
+        let ctx = AppContext.shared
+        let saved = ctx.settings.savedHosts.map(\.name).filter { $0 != editing?.name }
+        let config = ctx.configAliases()
+        func section(_ title: String, _ names: [String]) {
+            guard !names.isEmpty else { return }
+            if menu.items.count > 1 { menu.addItem(.separator()) }
+            menu.addItem(.sectionHeader(title: title))
+            for n in names {
+                let item = NSMenuItem(title: n, action: #selector(addJump(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = n
+                menu.addItem(item)
+            }
+        }
+        section(L("carTerm 中的连接（带上它的私钥）"), saved)
+        section("~/.ssh/config", config)
+        if menu.items.count == 1 {
+            let none = NSMenuItem(title: L("没有可选的机器"), action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        jumpPicker.menu = menu
+        jumpPicker.toolTip = L("添加一台跳板机，排在已有的后面")
+    }
+
+    @objc private func addJump(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        let current = jump.stringValue.trimmingCharacters(in: .whitespaces)
+        jump.stringValue = current.isEmpty ? name : current + "," + name
+        problem.isHidden = true
+        updateProxyRows()
+    }
+
+    // MARK: 代理
+
+    private static let proxyKinds: [(kind: SSHProxy.Kind?, title: String)] = [
+        (nil, L("不使用")), (.http, L("HTTP 代理")), (.socks5, L("SOCKS5 代理")), (.socks4, L("SOCKS4 代理")),
+        (.command, L("自定义命令（ProxyCommand）")),
+    ]
+
+    private var selectedProxyKind: SSHProxy.Kind? { Self.proxyKinds[max(0, proxyKind.indexOfSelectedItem)].kind }
+
+    private func selectProxy(_ p: SSHProxy?) {
+        proxyKind.selectItem(at: Self.proxyKinds.firstIndex { $0.kind == p?.kind } ?? 0)
+        proxyValue.stringValue = p?.value ?? ""
+        updateProxyRows()
+    }
+
+    @objc private func proxyKindChanged() {
+        // Addresses and commands are different things: keep each while switching.
+        let wasCommand = showingCommand
+        let isCommand = selectedProxyKind == .command
+        if wasCommand != isCommand {
+            proxyStash[wasCommand] = proxyValue.stringValue
+            proxyValue.stringValue = proxyStash[isCommand] ?? ""
+        }
+        problem.isHidden = true
+        updateProxyRows()
+        if selectedProxyKind != nil { window?.makeFirstResponder(proxyValue) }
+    }
+
+    private func updateProxyRows() {
+        let kind = selectedProxyKind
+        for v in [proxyValue, proxyHint] { grid.cell(for: v)?.row?.isHidden = kind == nil }
+        showingCommand = kind == .command
+        proxyValueLabel.stringValue = kind == .command ? L("代理命令") : L("代理地址")
+        proxyValue.placeholderString = switch kind {
+        case .http: L("例如 proxy.example.com:8080")
+        case .socks4: L("例如 127.0.0.1:1080")
+        case .command: L("例如 /opt/homebrew/bin/cloudflared access ssh --hostname %h")
+        default: L("例如 127.0.0.1:7890")
+        }
+        var hint = kind == .command
+            ? L("%h、%p 是主机和端口；程序写完整路径。")
+            : L("不支持要用户名和口令的代理。")
+        if !jump.stringValue.trimmingCharacters(in: .whitespaces).isEmpty { hint += L("有跳板机时，代理用于连接第一台跳板机。") }
+        proxyHint.stringValue = hint
+        fitWindow()
+    }
+
+    /// Rows came or went: the sheet takes the height its content needs.
+    private func fitWindow() {
+        guard let w = window, let v = w.contentView else { return }
+        v.layoutSubtreeIfNeeded()
+        let size = NSSize(width: w.contentRect(forFrameRect: w.frame).width, height: v.fittingSize.height)
+        if abs(size.height - v.frame.height) > 0.5 { w.setContentSize(size) }
+    }
+
+    /// The program of a custom command must be found with the PATH a Finder-launched app
+    /// has (§5.10). Returns a message, after putting the full path in the field when known.
+    private func checkProxyCommand(_ p: SSHProxy?) -> String? {
+        guard let name = p?.bareCommandName else { return nil }
+        let fm = FileManager.default
+        if ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].contains(where: { fm.isExecutableFile(atPath: "\($0)/\(name)") }) { return nil }
+        guard let found = ["/opt/homebrew/bin", "/usr/local/bin"].map({ "\($0)/\(name)" }).first(where: fm.isExecutableFile) else {
+            return L("找不到命令“\(name)”，请写完整路径。")
+        }
+        let v = proxyValue.stringValue.trimmingCharacters(in: .whitespaces)
+        if v.hasPrefix(name) { proxyValue.stringValue = found + v.dropFirst(name.count) }
+        return L("找不到 \(name)，已换成 \(found)，确认后再点一次。")
+    }
+
+    private func fill(_ h: SavedHost) {
+        host.stringValue = h.hostName
+        user.stringValue = h.user ?? ""
+        port.stringValue = h.port.map(String.init) ?? ""
+        identity.stringValue = h.identityFile ?? ""
+        jump.stringValue = h.proxyJump ?? ""
+        selectProxy(h.proxy)
+        name.stringValue = editing == nil ? "" : h.name
+        lastHostLength = host.stringValue.count
+        updateNamePlaceholder()
+    }
+
+    /// The form as entered. `port` stays nil when blank; a non-number is reported.
+    private func current() -> SavedHost? {
+        let p = port.stringValue.trimmingCharacters(in: .whitespaces)
+        var portValue: Int?
+        if !p.isEmpty {
+            guard let n = Int(p) else { return nil }
+            portValue = n
+        }
+        return SavedHost(name: name.stringValue, hostName: host.stringValue, user: user.stringValue, port: portValue,
+                         identityFile: identity.stringValue, proxyJump: jump.stringValue,
+                         proxy: selectedProxyKind.map { SSHProxy($0, proxyValue.stringValue) }).normalized
+    }
+
+    private func updateNamePlaceholder() {
+        let d = current()?.defaultName ?? ""
+        name.placeholderString = d.isEmpty ? L("可选，默认 user@host") : L("默认：\(d)")
+    }
+
+    /// A paste (or anything longer than one keystroke) into 主机 that looks like
+    /// `user@host:port` or an ssh command is split into the fields.
+    private func splitHostFieldIfPasted(force: Bool) {
+        let text = host.stringValue
+        defer { lastHostLength = host.stringValue.count }
+        guard force || text.count - lastHostLength > 1 else { return }
+        guard let p = QuickConnect.parse(text), p.hostName != text.trimmingCharacters(in: .whitespaces) else { return }
+        host.stringValue = p.hostName
+        if let u = p.user { user.stringValue = u }
+        if let n = p.port { port.stringValue = String(n) }
+        if let i = p.identityFile { identity.stringValue = i }
+        if let j = p.proxyJump { jump.stringValue = j }
+        if let x = p.proxy { selectProxy(x) }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        if (obj.object as? NSTextField) === host { splitHostFieldIfPasted(force: false) }
+        if (obj.object as? NSTextField) === jump { updateProxyRows() }
+        if (obj.object as? NSTextField) === tmux { startChanged() }
+        problem.isHidden = true
+        updateNamePlaceholder()
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        if (obj.object as? NSTextField) === host { splitHostFieldIfPasted(force: true); updateNamePlaceholder() }
+    }
+
+    @objc private func chooseIdentity() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.message = L("选择私钥文件（只记录路径）")
+        panel.showsHiddenFiles = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/.ssh")
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let url = panel.url, let self else { return }
+            let home = NSHomeDirectory()
+            self.identity.stringValue = url.path.hasPrefix(home + "/") ? "~" + url.path.dropFirst(home.count) : url.path
+        }
+    }
+
+    private func show(_ message: String) {
+        problem.stringValue = message
+        problem.isHidden = false
+        fitWindow()
+    }
+
+    @objc private func okTapped() {
+        let store = AppContext.shared.settings
+        guard let s = settings(key.map(store.hostSettings(for:)) ?? HostSettings()) else { return }
+        // Not one that is written down here: only what carTerm adds to it.
+        if let key, editing == nil {
+            if pages.contains(.connection) { do { try password.save(as: key) } catch { show(.connection); show(error.description); return } }
+            keep(s, for: key)
+            close {}
+            return
+        }
+        if let bad = connect(s) { show(.connection); show(bad) }
+    }
+
+    private func keep(_ s: HostSettings, for key: String) {
+        let store = AppContext.shared.settings, old = store.hostSettings(for: key)
+        guard s != old else { return }
+        store.setHostSettings(s, for: key)
+        // Terminals of it take their look anew.
+        if (s.themeID, s.fontFamily) != (old.themeID, old.fontFamily) { NotificationCenter.default.post(name: AppContext.profilesDidChange, object: nil) }
+    }
+
+    /// A connection of carTerm's own, new or changed; says what is wrong with it.
+    private func connect(_ s: HostSettings) -> String? {
+        splitHostFieldIfPasted(force: true)
+        guard let h = current() else { return SavedHost.Problem.badPort.description }
+        let ctx = AppContext.shared
+        do { try h.validate(savedHosts: ctx.settings.savedHosts.filter { $0.name != editing?.name }) } catch { return error.description }
+        if selectedProxyKind != nil, h.proxy == nil {
+            return selectedProxyKind == .command ? SavedHost.Problem.badProxyCommand.description : SavedHost.Problem.badProxy.description
+        }
+        if let message = checkProxyCommand(h.proxy) { return message }
+        if ctx.configAliases().contains(h.name) { return L("~/.ssh/config 里已有同名的“\(h.name)”，请换一个名称。") }
+        if h.name != editing?.name, ctx.settings.savedHosts.contains(where: { $0.name == h.name }) { return L("已有名为“\(h.name)”的连接，请换一个名称。") }
+        do { try password.save(as: h.name) } catch { return error.description }
+        if let editing {
+            ctx.settings.saveHost(h, replacing: editing.name)
+        } else if save.state == .on {
+            ctx.settings.saveHost(h)
+        } else {
+            ctx.rememberTransient(h)
+        }
+        if editing != nil || save.state == .on { keep(s, for: h.name) }
+        close { if self.key == nil { self.done(h) } }
+        return nil
+    }
+
+    @objc private func cancelTapped() { close {} }
+
+    private func close(_ action: @escaping () -> Void) {
+        guard let w = window, let parent = w.sheetParent else { return }
+        parent.endSheet(w)
+        action()
+    }
+}
+
+#if DEBUG
+extension MachineSettings {
+    static var currentForTests: MachineSettings? { current }
+
+    func setProxyForTests(_ kind: SSHProxy.Kind?, _ value: String) {
+        proxyKind.selectItem(at: Self.proxyKinds.firstIndex { $0.kind == kind } ?? 0)
+        proxyKindChanged()
+        proxyValue.stringValue = value
+        updateProxyRows()
+    }
+
+    var jumpPickerForTests: NSPopUpButton { jumpPicker }
+
+    func pickJumpForTests(_ name: String) {
+        if let item = jumpPicker.menu?.items.first(where: { $0.representedObject as? String == name }) { addJump(item) }
+    }
+
+    var passwordForTests: PasswordRow { password }
+    func setSavedForTests(_ on: Bool) { if (save.state == .on) != on { save.performClick(nil) } }
+
+    func setFieldsForTests(host h: String? = nil, jump j: String? = nil, name n: String? = nil) {
+        if let n { name.stringValue = n }
+        if let j { jump.stringValue = j; updateProxyRows() }
+        if let h { host.stringValue = h; splitHostFieldIfPasted(force: true); updateNamePlaceholder() }
+    }
+
+    func showForTests(_ p: Page) { show(p) }
+    func pressOKForTests() { okTapped() }
+    func cancelForTests() { cancelTapped() }
+
+    var stateForTests: String {
+        "host=\(host.stringValue) user=\(user.stringValue) jump=\(jump.stringValue) proxy=\(proxyKind.titleOfSelectedItem ?? "") "
+            + "value=\(proxyValue.stringValue) problem=\(problem.isHidden ? "-" : problem.stringValue) height=\(Int(window?.frame.height ?? 0))"
+    }
+}
+#endif

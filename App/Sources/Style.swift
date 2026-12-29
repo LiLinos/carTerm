@@ -102,6 +102,16 @@ enum Fonts {
     static let monoDigits = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
 }
 
+extension NSImage {
+    static func swatch(_ c: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 10, height: 10), flipped: false) { r in
+            c.setFill()
+            NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)).fill()
+            return true
+        }
+    }
+}
+
 extension HostColor {
     var nsColor: NSColor {
         switch self {

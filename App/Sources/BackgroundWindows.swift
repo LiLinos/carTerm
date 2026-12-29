@@ -18,37 +18,33 @@ final class BackgroundWindows: NSObject, NSMenuDelegate {
         NSApp.activate()
     }
 
-    // MARK: 窗口 ▸ 后台的窗口, and the menu of the Dock icon
+    // MARK: 窗口 ▸ 还在运行, and the menu of the Dock icon
 
-    /// There while there are any.
+    /// All that goes on out of sight, on any machine; there while there is any.
     lazy var menuItem: NSMenuItem = {
-        let i = NSMenuItem(title: L("后台的窗口"), action: nil, keyEquivalent: ""), m = NSMenu()
+        let i = NSMenuItem(title: L("还在运行"), action: nil, keyEquivalent: ""), m = NSMenu()
         m.delegate = self
         i.submenu = m
         return i
     }()
 
-    func menuNeedsUpdate(_ menu: NSMenu) { menu.items = items }
+    /// Of the 窗口 menu, or its own submenu.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === menuItem.submenu { menu.items = items } else { menuItem.isHidden = items.isEmpty }
+    }
 
     var dockMenu: NSMenu? {
+        let all = items
         guard !all.isEmpty else { return nil }
-        let m = NSMenu(), head = NSMenuItem(title: L("后台的窗口"), action: nil, keyEquivalent: "")
+        let m = NSMenu(), head = NSMenuItem(title: L("还在运行"), action: nil, keyEquivalent: "")
         head.isEnabled = false
-        m.items = [head] + items
+        m.items = [head] + all
         return m
     }
 
     private var items: [NSMenuItem] {
-        all.map { w in
-            let n = w.sessionControllers.count, name = w.activeSession?.tabTitle ?? L("本地 Shell")
-            let i = NSMenuItem(title: n > 1 ? L("\(name)，共 \(n) 个标签页") : name, action: #selector(choose(_:)), keyEquivalent: "")
-            i.target = self
-            i.representedObject = w
-            return i
-        }
+        Machines.keys.flatMap { k in Machines.outOfSight(on: k).map { Machines.item($0, in: nil, on: k) } }
     }
-
-    @objc private func choose(_ i: NSMenuItem) { (i.representedObject as? MainWindowController).map(bringBack) }
 }
 
 extension MainWindowController {
@@ -62,7 +58,7 @@ extension MainWindowController {
         guard Self.explainsBackground, !UserDefaults.standard.bool(forKey: said), let w = window else { return leaveScreen() }
         let a = NSAlert()
         a.messageText = L("窗口关闭后，里面的程序继续运行")
-        a.informativeText = L("没有别的窗口时，点程序坞里的 carTerm，窗口原样回来；也可以从“窗口”菜单的“后台的窗口”里选。\n\n要连同程序一起结束，按住 ⌥ 选“关闭窗口”。以后不再提示。")
+        a.informativeText = L("没有别的窗口时，点程序坞里的 carTerm，窗口原样回来；也可以从“窗口”菜单的“还在运行”里选。\n\n要连同程序一起结束，按住 ⌥ 选“关闭窗口”。以后不再提示。")
         a.addButton(withTitle: L("关闭窗口"))
         a.addButton(withTitle: L("结束程序"))
         a.addButton(withTitle: L("取消"))

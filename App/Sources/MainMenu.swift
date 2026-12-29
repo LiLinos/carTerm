@@ -38,12 +38,12 @@ enum MainMenu {
         shell.addItem(withTitle: L("新建本地终端"), action: #selector(MainWindowController.newLocalTab(_:)), keyEquivalent: "t")
             .keyEquivalentModifierMask = [.command, .control]
         shell.addItem(.separator())
-        shell.addItem(withTitle: L("连接到主机…"), action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
+        shell.addItem(withTitle: L("连接到机器…"), action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
         shell.addItem(withTitle: L("新建连接…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "o")
             .keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(withTitle: L("重新连接"), action: #selector(MainWindowController.reconnect(_:)), keyEquivalent: "r")
             .keyEquivalentModifierMask = [.command, .shift]
-        shell.addItem(withTitle: L("会话设置…"), action: #selector(MainWindowController.editSessionSettings(_:)), keyEquivalent: "")
+        shell.addItem(withTitle: L("机器设置…"), action: #selector(MainWindowController.editSessionSettings(_:)), keyEquivalent: "")
         shell.addItem(withTitle: L("服务器集成…"), action: #selector(MainWindowController.serverIntegration(_:)), keyEquivalent: "")
         shell.addItem(withTitle: L("以后免密登录…"), action: #selector(MainWindowController.keyLogin(_:)), keyEquivalent: "")
         // Files through the terminal itself, for servers with nothing installed (§6.6).
@@ -110,7 +110,7 @@ enum MainMenu {
         view.addItem(.separator())
         view.addItem(withTitle: L("显示/隐藏文件面板"), action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "e")
             .keyEquivalentModifierMask = [.command, .control]
-        view.addItem(withTitle: L("显示/隐藏会话面板"), action: #selector(MainWindowController.toggleSessionsPanel(_:)), keyEquivalent: "s")
+        view.addItem(withTitle: L("显示/隐藏机器面板"), action: #selector(MainWindowController.toggleSessionsPanel(_:)), keyEquivalent: "s")
             .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("显示/隐藏底部面板"), action: #selector(MainWindowController.toggleBottomDock(_:)), keyEquivalent: "b")
             .keyEquivalentModifierMask = [.command, .control]
@@ -165,8 +165,7 @@ enum MainMenu {
         window.addItem(.separator())
         window.addItem(withTitle: L("快速终端"), action: #selector(AppDelegate.toggleQuickTerminal(_:)), keyEquivalent: "")
         window.addItem(BackgroundWindows.shared.menuItem)
-        window.addItem(DeviceTabs.shared.menuItem)
-        window.delegate = DeviceTabs.shared
+        window.delegate = BackgroundWindows.shared
         window.addItem(.separator())
         window.addItem(withTitle: L("前置全部窗口"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window

@@ -166,7 +166,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         }
         for r in ctx.settings.recentDirectories() {
             let name = (r.path as NSString).lastPathComponent.isEmpty ? r.path : (r.path as NSString).lastPathComponent
-            let isLocal = r.host == SettingsStore.localBookmarksKey, where_ = isLocal ? L("本机") : r.host
+            let isLocal = r.host == SettingsStore.localBookmarksKey, where_ = isLocal ? L("这台 Mac") : r.host
             out.append(Item(kind: .recent, title: name, label: L("最近"), detail: "\(where_) · \(isLocal ? SessionViewController.shortPath(r.path) : r.path)", id: "recent:\(r.host):\(r.path)",
                             key: PaletteKey(name + " " + r.path + " " + where_)) { [weak wc] in wc?.openRecent(r, newTab: false) })
         }
@@ -300,7 +300,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         bg.color = { $0.chrome }
         p.contentView = bg
 
-        field.placeholderString = L("命令、标签、主机、目录，或 user@host…（支持拼音）")
+        field.placeholderString = L("命令、标签、机器、目录，或 user@host…（支持拼音）")
         field.font = .systemFont(ofSize: 16)
         field.isBordered = false
         field.drawsBackground = false

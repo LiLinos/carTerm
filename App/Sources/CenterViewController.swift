@@ -272,6 +272,10 @@ final class CenterViewController: NSViewController {
         g.bar.onEdit = { [weak self] id in self?.editName(id) }
         g.bar.onEdited = { [weak self] id, name, byKey in self?.nameEdited(id, name, byKey: byKey) }
         g.bar.onMenu = { [weak self] id in self?.tabMenu(id) }
+        g.bar.onMark = { [weak self] id in
+            guard let self, let s = self.sessions.first(where: { $0.id == id }), let w = self.view.window?.windowController as? MainWindowController else { return nil }
+            return Machines.menu(Machines.key(s.target), in: w, tab: s)
+        }
         g.bar.onDragOutside = { [weak self] id, p in self?.tabDragged(id, over: p) }
         g.bar.onDropOutside = { [weak self] id, p in self?.tabDropped(id, at: p) }
         return g
@@ -374,53 +378,19 @@ final class CenterViewController: NSViewController {
         return true
     }
 
-    /// The "+" menu of group `gid`: this Mac, SSH hosts (config, then saved), containers, and
-    /// "新建连接…". The host a plain click would use is ticked.
+    /// The "+" menu of group `gid`: all machines, and "新建连接…". The one a plain click would
+    /// use is ticked.
     private func fillNewTabMenu(_ menu: NSMenu, group gid: UUID) {
         guard let g = groups.first(where: { $0.id == gid }) else { return }
-        let current = g.active?.target
-        let ctx = AppContext.shared
-        // Colour tags as a dot after the name: popped-up menus on this macOS draw no item
-        // images (checked with symbols and drawn swatches alike).
-        func add(_ title: String, subtitle: String? = nil, color: NSColor? = nil, on: Bool, _ open: @escaping () -> Void) {
-            let item = BlockMenuItem(title: title, open)
-            if let color {
-                let font = NSFont.menuFont(ofSize: 0)
-                let t = NSMutableAttributedString(string: title + "  ", attributes: [.font: font])
-                t.append(NSAttributedString(string: "●", attributes: [.font: font, .foregroundColor: color]))
-                item.attributedTitle = t
-            }
-            item.subtitle = subtitle
-            item.state = on ? .on : .off
-            menu.addItem(item)
+        menu.addItem(.sectionHeader(title: L("在这里新建标签页")))
+        Machines.fill(menu, current: Machines.key(g.active?.target), in: view.window?.windowController as? MainWindowController) { [weak self] t in
+            self?.openFromMenu(t, group: gid)
         }
-        let header = NSMenuItem(title: L("在这里新建标签页"), action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        add(L("本机"), subtitle: DemoMode.localName, on: current == nil) { [weak self] in
-            self?.openFromMenu(nil, group: gid)
-        }
-        let all = ctx.hostAliases()
-        let hosts = all.filter { !$0.hasPrefix(ContainerRef.namePrefix) }
-        if !hosts.isEmpty { menu.addItem(.separator()) }
-        for h in hosts {
-            add(h, color: ctx.settings.hostSettings(for: h).color?.nsColor,
-                on: current?.value == h && current?.isContainer == false) { [weak self] in
-                self?.openFromMenu(ctx.target(for: h), group: gid)
-            }
-        }
-        if !ctx.containers.isEmpty { menu.addItem(.separator()) }
-        for c in ctx.containers {
-            let name = c.ref.sessionName
-            add(c.ref.name, subtitle: "\(c.summary) · \(c.running ? L("运行中") : L("已停止"))",
-                color: ctx.settings.hostSettings(for: name).color?.nsColor,
-                on: current?.value == name) { [weak self] in
-                self?.openFromMenu(ctx.target(for: name), group: gid)
-            }
-        }
-        menu.addItem(.separator())
-        menu.addItem(withTitle: L("新建连接…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "")
-            .target = view.window?.windowController   // this window's, also when it is not the active one
+    }
+
+    /// Next to a tab, else in the group in use.
+    func openTab(on target: SSHTarget?, beside s: SessionViewController?) {
+        openTab(target, in: s.flatMap { group(containing: $0.id) }, after: s?.id)
     }
 
     private func openFromMenu(_ target: SSHTarget?, group gid: UUID) {
@@ -526,7 +496,7 @@ final class CenterViewController: NSViewController {
             let x = t.host.flatMap { AppContext.shared.target(for: $0) }
             guard x != nil || t.host == nil else { KeptPrograms.shared.end(h); return nil }
             // Reconnecting does what it did before: the host's own command has no say of its own.
-            let usual = t.host.flatMap { AppContext.shared.settings.hostSettings(for: $0).launchCommand }
+            let usual = AppContext.shared.startCommand(on: x)
             let s = SessionViewController(target: x, remoteCommand: p.command == usual ? nil : p.command, title: p.fixedTitle, editing: t.editing,
                                           readOnly: p.readOnly ?? false, startDirectory: x == nil && t.editing == nil ? t.directory : nil, kept: (t, h))
             wire(s)
@@ -608,8 +578,7 @@ final class CenterViewController: NSViewController {
 
     /// The attached session a plain new tab on `target` would attach to again, if any.
     private func tmuxSession(for target: SSHTarget?) -> TmuxSessionController? {
-        guard let target, let cmd = AppContext.shared.settings.hostSettings(for: target.value).launchCommand,
-              TmuxLaunch.entersControlMode(cmd) else { return nil }
+        guard let cmd = AppContext.shared.startCommand(on: target), TmuxLaunch.entersControlMode(cmd) else { return nil }
         return tmuxSessions.first { $0.gateway.target == target && $0.gateway.launchCommand == cmd && $0.state == .attached }
     }
 
@@ -1228,7 +1197,7 @@ final class CenterViewController: NSViewController {
             g.bar.update(items: g.sessions.map { s in
                 let busy = s.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true
                 return .init(id: s.id, title: s.tabTitle, subtitle: about(s), connected: s.isConnected,
-                             mark: AppContext.shared.hostMark(s.target?.value), color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
+                             mark: AppContext.shared.hostMark(Machines.key(s.target)), color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
                              progress: s.progress ?? (busy ? .indeterminate : nil), status: s.programStatus)
             }, selected: g.activeID)
             for s in g.sessions { s.setSplitState(dimmed: split && g.id != focusedGroupID, mark: .hidden) }
@@ -1644,7 +1613,7 @@ final class NewSessionPage: SolidView {
     var onShowSessions: (() -> Void)?
     var onOpenLocal: (() -> Void)?
     private let title = NSTextField(labelWithString: L("新建会话"))
-    private let hint = NSTextField(labelWithString: L("打开本地终端，或选择一台主机连接"))
+    private let hint = NSTextField(labelWithString: L("打开本地终端，或选择一台机器连接"))
     /// What can be done from here, with the keys in effect.
     private let shortcut = NSTextField(labelWithString: "")
 
@@ -1657,7 +1626,7 @@ final class NewSessionPage: SolidView {
         let local = NSButton(title: L("打开本地终端"), target: self, action: #selector(openLocal))
         local.controlSize = .small
         local.keyEquivalent = "\r"
-        let button = NSButton(title: L("选择主机…"), target: self, action: #selector(show))
+        let button = NSButton(title: L("选择机器…"), target: self, action: #selector(show))
         button.controlSize = .small
         let buttons = NSStackView(views: [local, button])
         let stack = NSStackView(views: [title, hint, buttons, shortcut])
@@ -1684,7 +1653,7 @@ final class NewSessionPage: SolidView {
 
     override func viewWillDraw() {
         super.viewWillDraw()
-        let keys = [("newTab:", L("新建标签页")), ("focusSessions:", L("选择主机")), ("reopenClosedTab:", L("重新打开关闭的标签页")), ("showCommandPalette:", L("命令面板"))]
+        let keys = [("newTab:", L("新建标签页")), ("focusSessions:", L("选择机器")), ("reopenClosedTab:", L("重新打开关闭的标签页")), ("showCommandPalette:", L("命令面板"))]
         shortcut.stringValue = keys.compactMap { a, name in ShortcutCenter.shared.display("menu." + a).map { "\($0) \(name)" } }.joined(separator: " · ")
     }
 

@@ -109,7 +109,7 @@ final class PlacesView: SolidView {
     }
 
     static func hostTitle(_ host: String) -> String {
-        if host == SettingsStore.localBookmarksKey { return L("本机") }
+        if host == SettingsStore.localBookmarksKey { return L("这台 Mac") }
         if host.hasPrefix(ContainerRef.namePrefix) { return String(host.dropFirst(ContainerRef.namePrefix.count)) }
         return host
     }

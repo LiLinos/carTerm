@@ -536,18 +536,18 @@ extension DebugDesignTests {
         guard UserDefaults.standard.string(forKey: "selfTestKeychain") != nil else { log("needs -selfTestKeychain"); return }
         let w = place(c, NSSize(width: 1000, height: 640)), center = c.centerForTests
         await pause(0.8)
-        func sheet(_ editing: String?, _ name: String, _ change: (ConnectionSheet) -> Void) async {
-            ConnectionSheet.present(in: w, editing: editing.flatMap { ctx.savedHost(named: $0) }) { _, _ in }
+        func sheet(_ editing: String?, _ name: String, _ change: (MachineSettings) -> Void) async {
+            if let editing { MachineSettings.present(editing, in: w) } else { MachineSettings.presentNew(in: w) { _ in } }
             await pause(0.5)
-            guard let s = ConnectionSheet.currentForTests, let sw = s.window else { log("no sheet"); return }
+            guard let s = MachineSettings.currentForTests, let sw = s.window else { log("no sheet"); return }
             change(s)
             await pause(0.2)
             await picture(sw, "pw-" + name)
             log("\(name): password field “\(s.passwordForTests.field.placeholderString ?? "")” enabled \(s.passwordForTests.field.isEnabled)")
             s.pressOKForTests()
             await pause(0.4)
-            log("  kept \(store.names().sorted().map { "\($0)=\(store.password(for: $0) ?? "?")" }); sheet \(ConnectionSheet.currentForTests?.stateForTests ?? "closed")")
-            ConnectionSheet.currentForTests?.cancelForTests()
+            log("  kept \(store.names().sorted().map { "\($0)=\(store.password(for: $0) ?? "?")" }); sheet \(MachineSettings.currentForTests?.stateForTests ?? "closed")")
+            MachineSettings.currentForTests?.cancelForTests()
             await pause(0.3)
         }
         await sheet(nil, "new") { $0.setFieldsForTests(host: "root@10.0.1.31:2222", name: "gpu-1"); $0.passwordForTests.field.stringValue = "first 密码" }   // l10n: ignore
@@ -557,9 +557,9 @@ extension DebugDesignTests {
         await sheet(nil, "unsaved") { $0.setFieldsForTests(host: "root@10.0.1.32", name: "gpu-2"); $0.passwordForTests.field.stringValue = "x"; $0.setSavedForTests(false) }
 
         func settings(_ alias: String, _ password: String?) async {
-            SessionSettingsSheet.present(alias: alias, in: w) {}
+            MachineSettings.present(alias, in: w)
             await pause(0.6)
-            guard let sw = w.attachedSheet, let row = views(PasswordRow.self, in: sw.contentView).first else { log("no sheet"); return }
+            guard let sw = w.attachedSheet, let row = views(PasswordRow.self, in: sw.contentView).first else { log("settings of \(alias): no password"); MachineSettings.currentForTests?.cancelForTests(); return }
             log("settings of \(alias): “\(row.field.placeholderString ?? "")” shown \(!row.isHiddenOrHasHiddenAncestor)")
             if let password { row.field.stringValue = password }
             // The window server gives no picture of an alert: drawn again from its views.

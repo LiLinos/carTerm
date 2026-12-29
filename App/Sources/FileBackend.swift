@@ -151,7 +151,7 @@ final class LocalBackend: FileBackend {
         }.value
     }
 
-    var hostLabel: String { L("本机") }
+    var hostLabel: String { L("这台 Mac") }
     var sftpService: SFTPService? { nil }
 
     func runScript(_ script: String, arguments: [String]) async -> SSHRunResult {

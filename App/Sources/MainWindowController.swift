@@ -36,7 +36,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     ], target: self)
     private lazy var switches = PanelSwitches([
         ("rectangle.bottomthird.inset.filled", L("显示/隐藏底部面板（⌃⌘B）"), #selector(toggleBottomDock(_:))),
-        ("sidebar.right", L("显示/隐藏会话面板（⌃⌘S）"), #selector(toggleSessionsPanel(_:))),
+        ("sidebar.right", L("显示/隐藏机器面板（⌃⌘S）"), #selector(toggleSessionsPanel(_:))),
         ("arrow.up.left.and.arrow.down.right", L("最大化当前面板（⇧⌘↩）"), #selector(toggleZoom(_:))),
     ], target: self)
     private var forwardsObserver: (PortForwards, UUID)?
@@ -157,10 +157,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         sessions.onConnect = { [weak self] t in self?.center.openTab(t) }
         sessions.onOpenLocal = { [weak self] in self?.openLocal() }
-        sessions.onEditSettings = { [weak self] alias in self?.editSettings(alias: alias) }
-        sessions.onOpenThere = { [weak self] t, id in self?.center.openTab(t, onServer: id) }
-        sessions.onEditConfig = { [weak self] path, line in self?.editLocal(path, line: line) }
-        sessions.currentHost = { [weak self] in self?.center.active?.target?.value }
+        sessions.currentMachine = { [weak self] in Machines.key(self?.center.active?.target) }
         // The files panel follows one pane per tab (top-left by default, §13 标签页分屏);
         // status line, load and forwards follow the focused pane.
         center.onFollowedChanged = { [weak self] p in self?.followedChanged(to: p) }
@@ -715,6 +712,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var sessionControllers: [SessionViewController] { center.sessions }
     var activeSession: SessionViewController? { center.active }
     func showWaiting(_ s: [SessionViewController]) { center.showWaiting(s) }
+    func countSessions() { sessions.countSoon() }
     /// Those of the workspace in front.
     var sessionsInFront: [SessionViewController] { center.workspace?.sessions ?? [] }
     /// While there are several.
@@ -829,9 +827,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func closeAllSessions() { center.closeAll() }
 
-    private func editSettings(alias: String) {
+    func editMachine(_ key: String) {
         guard let window else { return }
-        SessionSettingsSheet.present(alias: alias, in: window) {}
+        MachineSettings.present(key, in: window)
+    }
+    /// A tab for a program that a server keeps (§23.7).
+    func open(_ target: SSHTarget, onServer id: UUID) { center.openTab(target, onServer: id) }
+    func openTab(on key: String, beside s: SessionViewController?) {
+        let t = Machines.target(key)
+        // Its connection has gone from the lists meanwhile.
+        guard t != nil || key == Machines.mac else { NSSound.beep(); return }
+        center.openTab(on: t, beside: s)
+    }
+    /// The panel follows a tab: that of the menu, one there is on the machine, or a new one.
+    func showFiles(of key: String, _ tab: SessionViewController?) {
+        if let s = tab ?? [center.active].compactMap(\.self).first(where: { Machines.key($0.target) == key }) ?? center.sessions.first(where: { Machines.key($0.target) == key }) {
+            center.select(s.id)
+        } else { openTab(on: key, beside: nil) }
+        showFiles()
     }
 
     private func setHidden(_ v: NSView, _ hidden: Bool, key: String) {
@@ -1173,7 +1186,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func reconnect(_ sender: Any?) { center.active?.reconnect() }
 
     @objc func editSessionSettings(_ sender: Any?) {
-        if let t = center.active?.target { editSettings(alias: t.value) }
+        editMachine(Machines.key(center.active?.target))
     }
 
     // MARK: tmux integration (§15)
@@ -1201,7 +1214,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func tmuxSessions(_ sender: Any?) {
         guard let window else { return }
         let target = center.active?.target
-        let host = target?.value ?? L("本机")
+        let host = Machines.name(Machines.key(target))
         Task { [weak self] in
             let found = await TmuxLaunch.sessions(on: target, controlPath: AppContext.shared.controlPath, socket: Self.tmuxSocket, binary: Self.tmuxBinary)
             guard let self else { return }
@@ -1343,7 +1356,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(quickPick(_:)), #selector(copyLastOutput(_:)), #selector(handToAgent(_:)): return center.active != nil
-        case #selector(reconnect(_:)), #selector(editSessionSettings(_:)), #selector(serverIntegration(_:)),
+        case #selector(reconnect(_:)), #selector(serverIntegration(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)), #selector(previousFailure(_:)):
             return center.active != nil
         case #selector(keyLogin(_:)): return center.active?.target.map { !$0.isContainer } ?? false

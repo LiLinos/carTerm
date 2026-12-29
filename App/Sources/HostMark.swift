@@ -17,7 +17,12 @@ struct HostMark: Equatable {
         shape = Shape.allCases[Int(h >> 8) % Shape.allCases.count]
         let colors = [p.ansi[6], p.ansi[4], p.ansi[2], p.secondaryText.blended(withFraction: 0.5, of: p.text) ?? p.text]
         color = tag?.nsColor ?? colors[Int(h >> 16) % colors.count]
+        // This Mac: what most tabs are on, so the plainest of them.
+        if name == Machines.mac { (shape, color) = (.circle, tag?.nsColor ?? colors[3]) }
     }
+
+    /// In a line of text.
+    var glyph: String { switch shape { case .circle: "●"; case .square: "■"; case .diamond: "◆"; case .triangle: "▲" } }
 
     /// Each about as heavy as the others in the same square.
     func path(in r: NSRect) -> NSBezierPath {
@@ -46,14 +51,30 @@ struct HostMark: Equatable {
 }
 
 /// The mark on a tab. Hollow and in the colour of a warning: not connected.
+/// `isButton`: a click there opens its machine's menu (`TabView`).
 @MainActor
 final class HostMarkView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
     var mark: HostMark? { didSet { if mark != oldValue { needsDisplay = true } } }
     var isHollow = false { didSet { if isHollow != oldValue { needsDisplay = true } } }
+    var isButton = false { didSet { if isButton != oldValue { toolTip = isButton ? L("这台机器：新标签页、文件、设置") : nil; updateTrackingAreas() } } }
+    private var isHovered = false { didSet { needsDisplay = true } }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        if isButton { addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)) } else { isHovered = false }
+        super.updateTrackingAreas()
+    }
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let mark else { return }
-        let path = mark.path(in: bounds.insetBy(dx: 2, dy: 2))
+        if isHovered {
+            Palette.current.selection.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
+        }
+        let path = mark.path(in: NSRect(x: bounds.midX - 4, y: bounds.midY - 4, width: 8, height: 8))
         if isHollow {
             Palette.current.warn.setStroke()
             path.lineWidth = 1.2

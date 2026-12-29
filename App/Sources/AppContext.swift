@@ -63,10 +63,6 @@ final class AppContext {
             UserDefaults.standard.removeObject(forKey: key)
         }
         KeptPrograms.shared.begin()
-        KeptPrograms.shared.stays = settings.preferences.keepProgramsOnQuit
-        #if DEBUG
-        if UserDefaults.standard.bool(forKey: "selfTestStays") { KeptPrograms.shared.stays = true }
-        #endif
         // Exit-status files from a previous run (a closing tab's wrapper may write late), but
         // those of programs that went on (§20).
         let fm = FileManager.default, kept = Set((KeptPrograms.shared.left?.programs ?? []).compactMap(\.exitStatusFile))
@@ -123,7 +119,6 @@ final class AppContext {
             NotificationCenter.default.post(name: Self.preferencesDidChange, object: nil)
         }
         settings.preferences = p
-        KeptPrograms.shared.stays = p.keepProgramsOnQuit
         applyAppAppearance(p)
         registry.separateTransferConnection = p.separateTransferConnection
         registry.useRsync = p.useRsync
@@ -233,11 +228,19 @@ final class AppContext {
         NotificationCenter.default.post(name: Self.profilesDidChange, object: nil)
     }
 
+    /// What a new tab on it runs in place of the login shell.
+    func startCommand(on target: SSHTarget?) -> String? {
+        let s = settings.hostSettings(for: Machines.key(target))
+        guard target == nil else { return s.launchCommand }
+        return s.tmuxSession.map { TmuxSessionController.launchCommand(session: $0, target: nil) } ?? s.remoteCommand
+    }
+
     /// How the terminals of one host look and what they watch for (§18.2).
     struct TerminalStyle {
         /// Nil: the default profile.
         let profile: Profile?
-        let palette: Palette
+        /// Nil: the window's.
+        let palette: Palette?
         /// A configuration of the terminal's own; nil: the app's.
         let config: TerminalConfig?
         let output: OutputStyle?
@@ -245,35 +248,33 @@ final class AppContext {
     }
 
     func style(for target: SSHTarget?) -> TerminalStyle {
-        guard let profile = settings.profile(forHost: Self.profileKey(target)) else {
-            return TerminalStyle(profile: nil, palette: Palette.current, config: nil, output: nil, triggers: triggers)
-        }
+        let own = settings.hostSettings(for: Self.profileKey(target)), profile = settings.profile(forHost: Self.profileKey(target))
         let p = settings.preferences
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let theme = profile.themeID.map { TerminalTheme.resolved($0, dark: dark) } ?? currentTheme(p)
+        // What the machine has of its own, then what its profile says, then what all have.
+        let themeID = own.themeID ?? profile?.themeID, font = own.fontFamily ?? profile?.fontFamily
+        let theme = themeID.map { TerminalTheme.resolved($0, dark: dark) } ?? currentTheme(p)
         var config: TerminalConfig?
-        if profile.changesLook {
+        if themeID != nil || font != nil || profile?.fontSize != nil {
             var c = terminalConfig(p)
             c.theme = theme
-            if let f = profile.fontFamily { c.fontFamily = f }
-            if let s = profile.fontSize { c.fontSize = s }
+            if let font { c.fontFamily = font }
+            if let s = profile?.fontSize { c.fontSize = s }
             config = c
         }
-        let t = tap(profile.triggers, dark: theme.isDark)
-        return TerminalStyle(profile: profile, palette: profile.themeID == nil ? Palette.current : Palette(theme: theme), config: config,
+        let palette = themeID == nil ? nil : Palette(theme: theme), triggers = profile?.triggers ?? self.triggers
+        guard profile != nil || themeID != nil else { return TerminalStyle(profile: nil, palette: nil, config: config, output: nil, triggers: triggers) }
+        let t = tap(triggers, dark: theme.isDark)
+        return TerminalStyle(profile: profile, palette: palette, config: config,
                              output: OutputStyle(highlights: t.highlights, lines: t.lines, partial: t.partial),
-                             triggers: profile.triggers)
+                             triggers: triggers)
     }
 
-    /// The host's mark on its tabs and in the list (§13 主机记号); nil for this Mac.
-    func hostMark(_ name: String?) -> HostMark? {
-        name.map { HostMark($0, tag: settings.hostSettings(for: $0).color, palette: Palette.current) }
-    }
+    /// The machine's mark on its tabs and in the list (§13 主机记号).
+    func hostMark(_ key: String) -> HostMark { HostMark(key, tag: settings.hostSettings(for: key).color, palette: Palette.current) }
 
-    /// The host's colour tag (nil for local tabs and untagged hosts).
-    func hostColor(_ target: SSHTarget?) -> HostColor? {
-        target.flatMap { settings.hostSettings(for: $0.value).color }
-    }
+    /// The machine's colour tag.
+    func hostColor(_ target: SSHTarget?) -> HostColor? { settings.hostSettings(for: Machines.key(target)).color }
 
     private var appearanceObservation: NSKeyValueObservation?
 

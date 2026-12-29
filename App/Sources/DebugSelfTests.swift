@@ -3755,7 +3755,7 @@ extension MainWindowController {
             let rect = "\(Int(r.minX)),\(Int(primary.frame.height - r.maxY)),\(Int(r.width)),\(Int(r.height))"
             try? "n=\(k)\nname=\(name)\nmode=rect\nwid=\(w.windowNumber)\nrect=\(rect)\n".write(toFile: out + "/scene.tmp", atomically: true, encoding: .utf8)
             try? fm.moveItem(atPath: out + "/scene.tmp", toPath: out + "/scene.env")
-            log("scene \(k) \(name): \(ConnectionSheet.currentForTests?.stateForTests ?? "no sheet")")
+            log("scene \(k) \(name): \(MachineSettings.currentForTests?.stateForTests ?? "no sheet")")
             let ack = out + "/ack-\(k)"
             if let b = menu, let m = b.menu {
                 // The menu tracks in its own loop; a timer there closes it once captured.
@@ -3773,9 +3773,9 @@ extension MainWindowController {
         let settings = AppContext.shared.settings
         settings.saveHost(SavedHost(name: "bastion", hostName: "bastion.example.com", user: "ops", port: 2200, identityFile: "~/.ssh/id_ops"))
         settings.saveHost(SavedHost(name: "dc-gate", hostName: "10.0.0.5", user: "admin", proxyJump: "bastion"))
-        ConnectionSheet.present(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres")) { _, _ in }
+        MachineSettings.presentNew(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres")) { _ in }
         try? await Task.sleep(for: .milliseconds(600))
-        guard let s0 = ConnectionSheet.currentForTests else { log("no sheet"); NSApp.terminate(nil); return }
+        guard let s0 = MachineSettings.currentForTests else { log("no sheet"); NSApp.terminate(nil); return }
         await shoot("jump-picker", menu: s0.jumpPickerForTests)
         s0.pickJumpForTests("dc-gate")
         await shoot("jump-picked")
@@ -3785,10 +3785,10 @@ extension MainWindowController {
         s0.cancelForTests()
         try? await Task.sleep(for: .milliseconds(600))
         log("target db via dc-gate: \((try? SavedHost(name: "db", hostName: "db-01.internal", proxyJump: "dc-gate").target(savedHosts: settings.savedHosts))?.options.last ?? "nil")")
-        ConnectionSheet.present(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres", proxyJump: "ops@bastion.example.com",
-                                                          proxy: SSHProxy(.socks5, "127.0.0.1:7890"))) { _, _ in }
+        MachineSettings.presentNew(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres", proxyJump: "ops@bastion.example.com",
+                                                          proxy: SSHProxy(.socks5, "127.0.0.1:7890"))) { _ in }
         try? await Task.sleep(for: .milliseconds(600))
-        guard let s = ConnectionSheet.currentForTests else { log("no sheet"); NSApp.terminate(nil); return }
+        guard let s = MachineSettings.currentForTests else { log("no sheet"); NSApp.terminate(nil); return }
         await shoot("socks5-with-jump")
         s.setFieldsForTests(jump: "")
         s.setProxyForTests(.http, "proxy.corp.example:8080")
@@ -3855,14 +3855,14 @@ extension MainWindowController {
         func endSheet() { if let s = w.attachedSheet { w.endSheet(s) } }
 
         AppContext.shared.settings.saveHost(SavedHost(name: "bastion", hostName: "bastion.example.com", user: "ops", identityFile: "~/.ssh/id_ops"))
-        ConnectionSheet.present(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres", proxyJump: "bastion",
-                                                          proxy: SSHProxy(.http, "proxy.corp.example:8080"))) { _, _ in }
+        MachineSettings.presentNew(in: w, prefill: SavedHost(hostName: "db-01.internal", user: "postgres", proxyJump: "bastion",
+                                                          proxy: SSHProxy(.http, "proxy.corp.example:8080"))) { _ in }
         try? await Task.sleep(for: .milliseconds(500))
         if let s = w.attachedSheet { await shoot("connection", s) }
-        ConnectionSheet.currentForTests?.cancelForTests()
+        MachineSettings.currentForTests?.cancelForTests()
         try? await Task.sleep(for: .milliseconds(500))
 
-        SessionSettingsSheet.present(alias: "web-02", in: w) {}
+        MachineSettings.present("web-02", in: w, page: .start)
         try? await Task.sleep(for: .milliseconds(500))
         if let s = w.attachedSheet { await shoot("session-settings", s) }
         endSheet()
@@ -4937,15 +4937,15 @@ extension MainWindowController {
 
 extension MainWindowController {
     /// `-selfTest sessionGear -demo YES -demoHome <dir>`: the gear at the top of the sessions
-    /// panel. With nothing selected and a local tab in front it explains; with a host selected
-    /// it opens that host's settings; with nothing selected it means the front tab's host.
+    /// panel. With a machine selected it opens that one's settings; with nothing selected
+    /// those of the front tab's.
     func selfTestSessionGear() async {
         func log(_ s: String) { appLog.info("SELFTEST sessionGear: \(s, privacy: .public)") }
         guard let w = window else { NSApp.terminate(nil); return }
         w.orderFrontRegardless()
         let sp = sessionsForTests
         func press() async -> String {
-            NSApp.sendAction(Selector(("menuSettings")), to: sp, from: nil)
+            NSApp.sendAction(Selector(("settingsTapped")), to: sp, from: nil)
             try? await Task.sleep(for: .milliseconds(600))
             guard let sheet = w.attachedSheet else { return "nothing opened" }
             let texts = sheet.contentView.map { v -> [String] in
@@ -4966,12 +4966,12 @@ extension MainWindowController {
             log("no host in the list")
         }
         sp.tableForTests.selectRowIndexes([0], byExtendingSelection: false)
-        log("本机 selected, local tab in front: \(await press())")
+        log("this Mac selected, local tab in front: \(await press())")
         sp.tableForTests.deselectAll(nil)
-        let real = sp.currentHost
-        sp.currentHost = { "demo-front-host" }
+        let real = sp.currentMachine
+        sp.currentMachine = { "demo-front-host" }
         log("nothing selected, a host's tab in front: \(await press())")
-        sp.currentHost = real
+        sp.currentMachine = real
         NSApp.terminate(nil)
     }
 }
@@ -5392,9 +5392,9 @@ extension MainWindowController {
             sp.tableForTests.selectRowIndexes([i], byExtendingSelection: false)
             return sp.rowMenuForTests().filter { !$0.hidden }.map { $0.enabled ? $0.title : "(\($0.title))" }.joined(separator: " | ")
         }
-        log("list: \(sp.shownForTests.map { $0 == SessionsPanelViewController.localRow ? "本机" : $0 })")
+        log("list: \(sp.shownForTests.map { Machines.name($0) })")
         log("menu for an included host: \(menu("fake-gw"))")
-        log("menu for 本机: \(menu(SessionsPanelViewController.localRow))")
+        log("menu for this Mac: \(menu(Machines.mac))")
         if DemoMode.isOn {      // demo settings are a domain of their own, emptied at each launch
             AppContext.shared.settings.saveHost(SavedHost(name: "fake-saved", hostName: "10.3.3.3"))
             try? await Task.sleep(for: .milliseconds(500))
@@ -5403,8 +5403,8 @@ extension MainWindowController {
 
         // 在 … 中编辑…: the editor opens the included file at the host's line.
         let tabs = center.sessions.count
-        _ = menu("fake-gw")
-        sp.editForTests()
+        func edit() { if let l = AppContext.shared.configLocation(of: "fake-gw") { editLocal(l.path, line: l.line) } }
+        edit()
         try? await Task.sleep(for: .seconds(3))
         guard let ed = center.active, ed.editingFile != nil else { log("no editor tab"); NSApp.terminate(nil); return }
         log("editor tab: \(ed.tabTitle), file \((ed.editingFile! as NSString).lastPathComponent), tabs \(tabs) -> \(center.sessions.count)")
@@ -5415,7 +5415,7 @@ extension MainWindowController {
         // Asked again while it is open: the same tab comes forward.
         center.select(center.sessions.first!.id)
         try? await Task.sleep(for: .milliseconds(300))
-        sp.editForTests()
+        edit()
         try? await Task.sleep(for: .milliseconds(800))
         log("asked again: tabs \(center.sessions.count), the editor in front=\(center.active === ed)")
         _ = ed.typeInTerminal(":q!", pressReturn: true, focus: true)
@@ -6498,7 +6498,7 @@ extension MainWindowController {
         var s = saved
         s.alternates = ["192.168.1.20", "100.64.0.5", "nas.example.com:2222"]
         store.setHostSettings(s, for: "nas")
-        SessionSettingsSheet.present(alias: "nas", in: w) {}
+        MachineSettings.present("nas", in: w, page: .start)
         try? await Task.sleep(for: .milliseconds(800))
         if let dir = d.string(forKey: "selfTestControlDir") {
             let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0

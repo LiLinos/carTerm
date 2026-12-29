@@ -33,8 +33,7 @@ import Testing
         var s = HostSettings(remoteCommand: "zsh -l", remoteLang: nil, color: .red, forwards: [SavedForward(.local(5432, 5432), autoStart: true),
                              SavedForward(PortForward(kind: .dynamic, listenPort: 1080)), SavedForward(PortForward(kind: .remote, listenPort: 9000, host: "fd00::5", hostPort: 80))], profile: prod.id)
         s.alternates = ["192.168.1.20", "nas.example.com:2222"]
-        s.keepsRunning = true
-        s.webDirect = true
+        (s.themeID, s.fontFamily) = ("carterm-light", "Menlo")
         v.hostSettings = ["web-01": s, "alias": HostSettings(tmuxSession: "main"), SettingsStore.localBookmarksKey: HostSettings(profile: prod.id)]
         v.bookmarks = [SettingsStore.localBookmarksKey: [Bookmark(path: "/Users/me/proj", name: "项目"), Bookmark(path: "/etc")], "docker:db": [Bookmark(path: "/srv")]]
         return v
@@ -44,14 +43,14 @@ import Testing
         let v = sample()
         var back = v                        // keeps the ids it knows
         #expect(back.read(settings: v.settingsObject(home: home), home: home, known: known) == [])
-        #expect(back.read(hosts: v.hostsObject(home: home), home: home) == [])
+        #expect(back.read(hosts: v.hostsObject(home: home), home: home, known: known) == [])
         var want = v
         want.savedHosts[0].identityFile = "~/.ssh/id_work"      // ssh reads it so
         #expect(back == want)
         // On another Mac, with another home: the same files.
         var other = SettingsValues()
         #expect(other.read(settings: v.settingsObject(home: home), home: "/Users/you", known: known) == [])
-        #expect(other.read(hosts: v.hostsObject(home: home), home: "/Users/you") == [])
+        #expect(other.read(hosts: v.hostsObject(home: home), home: "/Users/you", known: known) == [])
         #expect(other.settingsObject(home: "/Users/you") == v.settingsObject(home: home))
         #expect(other.hostsObject(home: "/Users/you") == v.hostsObject(home: home))
         #expect(other.preferences.downloadDirectory == "/Users/you/Work/下载")
@@ -115,11 +114,11 @@ import Testing
                 "proxyJump": "gate",
                 "proxy": { "kind": "socks5", "value": "127.0.0.1:7890" },
                 "color": "red",
+                "theme": "carterm-light",
+                "font": "Menlo",
                 "profile": "生产",
                 "remoteCommand": "zsh -l",
                 "remoteLang": "",
-                "keepsRunning": true,
-                "webDirect": true,
                 "alternates": ["192.168.1.20", "nas.example.com:2222"],
                 "forwards": [
                   { "forward": "-L 5432:localhost:5432", "autoStart": true },
@@ -168,15 +167,18 @@ import Testing
         #expect(v.read(settings: try object(#"{"cursorShape": "blob", "historyMB": 5000, "cursorBlink": false}"#), home: home, known: known).count == 1)
         #expect(v.preferences.cursorShape == "block" && v.preferences.historyMB == 1000 && !v.preferences.cursorBlink)
         _ = v.read(settings: try object(#"{"triggers": [{"pattern": "y"}], "quickCommands": [{"command": "ls"}]}"#), home: home, known: known)
+        // Of earlier versions: neither used nor complained about.
+        #expect(v.read(settings: try object(#"{"keepProgramsOnQuit": true}"#), home: home, known: known) == [])
+        _ = v.read(settings: try object(#"{"triggers": [{"pattern": "y"}], "quickCommands": [{"command": "ls"}]}"#), home: home, known: known)
         #expect(v.triggers?.map(\.pattern) == ["y"] && v.quickCommands.map(\.name) == ["ls"])
 
         let hosts = v.read(hosts: try object("""
             {"-oProxyCommand=x": {"hostName": "a"}, "ok": {"hostName": "a b"}, "far": {"hostName": "a", "proxyJump": "ok"}, "red": {"color": "pink", "colour": "red"},
-             "fwd": {"forwards": ["-L 1:2", "-L 80:a:90000", "-D 1080"], "profile": "none"}, "n": 1}
-            """), home: home)
+             "fwd": {"forwards": ["-L 1:2", "-L 80:a:90000", "-D 1080"], "profile": "none", "theme": "solarised"}, "n": 1}
+            """), home: home, known: known)
         #expect(v.savedHosts.map(\.name) == ["far"])
         #expect(v.hostSettings.mapValues(\.forwards.count) == ["fwd": 1])
-        for word in ["-oProxyCommand", "“ok”", "pink", "colour", "1:2", "90000", "none", "“n”"] { #expect(hosts.contains { $0.contains(word) }, "\(word) in \(hosts)") }
+        for word in ["-oProxyCommand", "“ok”", "pink", "colour", "1:2", "90000", "none", "solarised", "“n”"] { #expect(hosts.contains { $0.contains(word) }, "\(word) in \(hosts)") }
     }
 
     @Test func shortcutsAsText() {

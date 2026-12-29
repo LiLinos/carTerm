@@ -2,36 +2,26 @@ import AppKit
 import SessionCore
 import SSHControl
 
-/// Right panel: hosts from ~/.ssh/config (technical-design.md §5.5) and connections saved in
-/// carTerm (§5.10). Double-click or Return opens a tab; typing filters; Return on text with
-/// `@` (user@host:port, an ssh command line) connects without saving.
+/// Right panel, the machines (technical-design.md §23.11): this Mac, hosts from ~/.ssh/config
+/// (§5.5), connections saved in carTerm (§5.10) and containers. Double-click or Return opens a
+/// tab; typing filters; Return on text with `@` (user@host:port, an ssh command line) connects
+/// without saving.
 @MainActor
 final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     var onConnect: ((SSHTarget) -> Void)?
     var onOpenLocal: (() -> Void)?
-    /// Row id of the pinned "本机" entry.
-    static let localRow = "\u{0}local"
-    var onEditSettings: ((String) -> Void)?
-    /// A tab for a program that the host keeps (§23.7).
-    var onOpenThere: ((SSHTarget, UUID) -> Void)?
-    /// The host of the tab in front (nil: this Mac, or no tab): what the header's settings
-    /// button means when no host is selected in the list.
-    var currentHost: (() -> String?)?
+    /// That of the tab in front: what the header's settings button means when none is
+    /// selected in the list.
+    var currentMachine: (() -> String)?
 
     private let filter = FlatSearchField()
     private let table = KeyTableView()
     private var allHosts: [String] = []
     private var shown: [String] = []
     private var summaries: [String: String] = [:]
-    /// The row menu's 编辑连接… / 在 … 中编辑… and 删除连接…, set per host (§5.5).
-    private var stillItem: NSMenuItem!
-    private var editItem: NSMenuItem!
-    private var deleteItem: NSMenuItem!
     /// Modification dates of the ssh config files when the list was last read (§5.5).
     private var configStamp: [String: Date] = [:]
     private var configFiles: [String] = []
-    /// 在 ~/.ssh/config 中编辑…: open this file at this line in an editor.
-    var onEditConfig: ((String, Int) -> Void)?
     private var observers: [NSObjectProtocol] = []
 
     private(set) var header: PanelHeader!
@@ -39,13 +29,12 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     override func loadView() {
         let v = SolidView()
         v.color = { $0.panel }
-        header = PanelHeader(title: L("会话"), buttons: [
+        header = PanelHeader(title: L("机器"), buttons: [
             PanelHeader.iconButton("plus", L("新建连接…"), target: self, action: #selector(newConnectionTapped)),
-            PanelHeader.iconButton("gearshape", L("会话设置…"), target: self, action: #selector(menuSettings)),
-            PanelHeader.iconButton("arrow.clockwise", L("重新读取 ~/.ssh/config"), target: self, action: #selector(reloadTapped)),
+            PanelHeader.iconButton("gearshape", L("机器设置…"), target: self, action: #selector(settingsTapped)),
         ])
 
-        filter.placeholderString = L("过滤，或输入 user@host:port 回车连接")
+        filter.placeholderString = L("过滤，或输入 user@host 回车连接")
         filter.controlSize = .small
         filter.font = Fonts.ui
         filter.delegate = self
@@ -63,28 +52,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         table.target = self
         table.doubleAction = #selector(doubleClicked)
         let menu = NSMenu()
-        menu.addItem(withTitle: L("连接（新标签页）"), action: #selector(menuConnect), keyEquivalent: "").target = self
-        stillItem = menu.addItem(withTitle: L("还在服务器上运行的"), action: nil, keyEquivalent: "")
-        menu.addItem(withTitle: L("会话设置…"), action: #selector(menuSettings), keyEquivalent: "").target = self
-        editItem = menu.addItem(withTitle: L("编辑连接…"), action: #selector(menuEdit), keyEquivalent: "")
-        editItem.target = self
-        deleteItem = menu.addItem(withTitle: L("删除连接…"), action: #selector(menuDelete), keyEquivalent: "")
-        deleteItem.target = self
         menu.delegate = self
-        let colors = NSMenu()
-        let none = colors.addItem(withTitle: L("无"), action: #selector(menuColor(_:)), keyEquivalent: "")
-        none.target = self
-        colors.addItem(.separator())
-        for c in HostColor.allCases {
-            let item = colors.addItem(withTitle: c.title, action: #selector(menuColor(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = c.rawValue
-            item.image = Self.swatch(c.nsColor)
-        }
-        let colorItem = menu.addItem(withTitle: L("标记颜色"), action: nil, keyEquivalent: "")
-        colorItem.submenu = colors
-        menu.addItem(.separator())
-        menu.addItem(withTitle: L("拷贝别名"), action: #selector(menuCopy), keyEquivalent: "").target = self
         table.menu = menu
         table.onKey = { [weak self] e in self?.key(e) ?? false }
 
@@ -117,7 +85,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } })
         observers.append(NotificationCenter.default.addObserver(
             forName: ServerPrograms.didChange, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.showStillThere() } })
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.countSoon() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: Hub.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
         observers.append(NotificationCenter.default.addObserver(
             forName: Palette.didChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
@@ -190,8 +161,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private func applyFilter() {
         let q = filter.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let selected = selectedAlias
-        // 本机 matches in either language.
-        let local = q.isEmpty || (L("本机").lowercased() + " 本机 this mac local localhost").contains(q) ? [Self.localRow] : []  // l10n: ignore
+        // This Mac matches in either language.
+        let local = q.isEmpty || "这台 mac 本机 this mac local localhost \(DemoMode.localName.lowercased())".contains(q) ? [Machines.mac] : []  // l10n: ignore
         shown = local + (q.isEmpty ? allHosts : allHosts.filter {
             $0.lowercased().contains(q) || (summaries[$0] ?? "").lowercased().contains(q)
                 || (AppContext.shared.container(named: $0)?.summary.lowercased().contains(q) ?? false)
@@ -210,7 +181,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     }
 
     private func connect(_ alias: String) {
-        if alias == Self.localRow { onOpenLocal?(); return }
+        if alias == Machines.mac { onOpenLocal?(); return }
         if let t = AppContext.shared.target(for: alias) { onConnect?(t) } else { NSSound.beep() }
     }
 
@@ -246,15 +217,11 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
 
-    /// Session sources: this Mac, SSH hosts, containers (§5.11); a small gap between them.
+    /// Containers (§5.11) after a small gap.
     private static let groupGap: CGFloat = 9
 
-    private func group(_ id: String) -> Int {
-        id == Self.localRow ? 0 : id.hasPrefix(ContainerRef.namePrefix) ? 2 : 1
-    }
-
     private func startsGroup(_ row: Int) -> Bool {
-        row > 0 && row < shown.count && group(shown[row]) != group(shown[row - 1])
+        row > 0 && row < shown.count && Machines.isContainer(shown[row]) && !Machines.isContainer(shown[row - 1])
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
@@ -271,15 +238,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let id = NSUserInterfaceItemIdentifier("host")
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
         cell.topInset = startsGroup(row) ? Self.groupGap : 0
-        if shown[row] == Self.localRow {
-            cell.configure(alias: L("本机"), summary: DemoMode.localName, symbol: "laptopcomputer")
-        } else if let c = AppContext.shared.container(named: shown[row]) {
-            // Containers (§5.11): name, image and whether it runs.
-            cell.configure(alias: c.ref.name, summary: "\(c.summary) · \(c.running ? L("运行中") : L("已停止"))",
-                           mark: AppContext.shared.hostMark(shown[row]))
-        } else {
-            cell.configure(alias: shown[row], summary: summaries[shown[row]] ?? "", mark: AppContext.shared.hostMark(shown[row]))
-        }
+        let key = shown[row], c = AppContext.shared.container(named: key)
+        // Of a container its image and whether it runs; what this Mac is called.
+        cell.configure(key, detail: key == Machines.mac ? DemoMode.localName : c.map { "\($0.summary) · \($0.running ? L("运行中") : L("已停止"))" } ?? summaries[key] ?? "")
         return cell
     }
 
@@ -319,13 +280,13 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     var shownForTests: [String] { shown }
     var tableForTests: NSTableView { table }
     var filterForTests: NSTextField { filter }
+    func countForTests() { showCounts() }
     /// The row menu as it would show for the selected row: title and visibility of each item.
     func rowMenuForTests() -> [(title: String, hidden: Bool, enabled: Bool)] {
         guard let m = table.menu else { return [] }
         menuNeedsUpdate(m)
-        return m.items.filter { !$0.isSeparatorItem }.map { ($0.title, $0.isHidden, validateMenuItem($0)) }
+        return m.items.filter { !$0.isSeparatorItem }.map { ($0.title, $0.isHidden, $0.isEnabled) }
     }
-    func editForTests() { menuEdit() }
     #endif
 
     /// ⌘F with the sessions panel focused.
@@ -335,8 +296,6 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     }
 
     // MARK: Menu
-
-    @objc private func reloadTapped() { summaries = [:]; reload() }
 
     // MARK: Connections created in carTerm (§5.10)
 
@@ -364,67 +323,71 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     private func newConnection(prefill: SavedHost?) {
         guard let window = view.window else { return }
-        ConnectionSheet.present(in: window, prefill: prefill) { [weak self] h, connect in
-            if connect { self?.connect(h.name) }
-        }
+        MachineSettings.presentNew(in: window, prefill: prefill) { [weak self] h in self?.connect(h.name) }
     }
 
-    /// 编辑连接… for a connection saved in carTerm; for a host of the ssh config, its `Host`
-    /// line in an editor (carTerm does not write that file, §5.5).
-    @objc private func menuEdit() {
-        guard let a = selectedAlias else { return }
-        if let h = AppContext.shared.settings.savedHosts.first(where: { $0.name == a }) {
-            if let window = view.window { ConnectionSheet.present(in: window, editing: h) { _, _ in } }
-        } else if let loc = configLocation(a) {
-            onEditConfig?(loc.path, loc.line)
-        }
-    }
-
-    private func configLocation(_ alias: String) -> (path: String, line: Int)? {
-        guard alias != Self.localRow, !alias.hasPrefix(ContainerRef.namePrefix) else { return nil }
-        return AppContext.shared.configLocation(of: alias)
-    }
-
-    /// Fits the row menu to the host it is for: a saved connection can be edited and deleted
-    /// here, a host of the ssh config edited in its file, 本机 and containers neither.
+    /// The machine's own menu, and what is done to its row.
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === table.menu else { return }
-        let a = selectedAlias
-        let saved = a.map(isSaved) ?? false
-        let loc = saved ? nil : a.flatMap(configLocation)
-        editItem.title = loc.map { L("在 \(($0.path as NSString).abbreviatingWithTildeInPath) 中编辑…") } ?? L("编辑连接…")
-        editItem.isHidden = !saved && loc == nil
-        deleteItem.isHidden = !saved
-        showStillThere()
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        guard let key = selectedAlias, let w = view.window?.windowController as? MainWindowController else { return }
+        // Taken out of a menu of their own.
+        let its = Machines.menu(key, in: w)
+        while let i = its.items.first { its.removeItem(i); menu.addItem(i) }
+        let color = NSMenuItem(title: L("标记颜色"), action: nil, keyEquivalent: "")
+        color.submenu = colors(of: key)
+        menu.insertItem(color, at: 3)
+        guard key != Machines.mac else { return }
+        menu.addItem(.separator())
+        menu.addItem(BlockMenuItem(title: L("拷贝名字")) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(Machines.name(key), forType: .string)
+        })
+        if isSaved(key) { menu.addItem(BlockMenuItem(title: L("删除…")) { [weak self] in self?.delete(key) }) }
         // As it was when the host was asked last; what it says now follows.
-        if let t = a.flatMap(AppContext.shared.target(for:)), ServerPrograms.shared.found[t] != nil { Task { await ServerPrograms.shared.refresh(t) } }
+        if let t = Machines.target(key), ServerPrograms.shared.found[t] != nil { Task { await ServerPrograms.shared.refresh(t) } }
     }
 
-    /// Programs that the host keeps and no tab here shows (§23.7).
-    private func showStillThere() {
-        let t = selectedAlias.flatMap(AppContext.shared.target(for:))
-        let left = t.map(ServerPrograms.shared.left(on:)) ?? []
-        stillItem.isHidden = left.isEmpty
-        let m = NSMenu()
-        for x in left {
-            let i = m.addItem(withTitle: x.title.isEmpty ? x.program : x.title, action: #selector(menuStillThere(_:)), keyEquivalent: "")
-            i.target = self
-            i.representedObject = x.id
-            i.subtitle = [x.directory, L("\(Date(timeIntervalSince1970: x.started).formatted(.relative(presentation: .named)))打开"), x.shown ? L("在别处打开着") : ""]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
+    private func colors(of key: String) -> NSMenu {
+        let m = NSMenu(), store = AppContext.shared.settings, now = store.hostSettings(for: key).color
+        for c in [nil] + HostColor.allCases.map(Optional.some) {
+            let i = BlockMenuItem(title: c?.title ?? L("自动")) {
+                var h = store.hostSettings(for: key)
+                h.color = c
+                store.setHostSettings(h, for: key)
+            }
+            if let c {
+                let t = NSMutableAttributedString(string: "●  ", attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: c.nsColor])
+                t.append(.init(string: c.title, attributes: [.font: NSFont.menuFont(ofSize: 0)]))
+                i.attributedTitle = t
+            }
+            i.state = c == now ? .on : .off
+            m.addItem(i)
         }
-        stillItem.submenu = m
-    }
-    @objc private func menuStillThere(_ sender: NSMenuItem) {
-        guard let t = selectedAlias.flatMap(AppContext.shared.target(for:)), let id = (sender.representedObject as? String).flatMap(UUID.init) else { return }
-        onOpenThere?(t, id)
+        return m
     }
 
-    @objc private func menuDelete() {
-        guard let a = selectedAlias, isSaved(a), let window = view.window else { return }
+    // MARK: How many sessions
+
+    private var countPending = false
+    /// Tabs come and go in many places, several at once.
+    func countSoon() {
+        guard !countPending else { return }
+        countPending = true
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.countPending = false; self?.showCounts() } }
+    }
+    private func showCounts() {
+        table.enumerateAvailableRowViews { [shown] v, row in
+            if row < shown.count { (v.view(atColumn: 0) as? HostCell)?.show(count: Machines.count(on: shown[row])) }
+        }
+    }
+
+    private func delete(_ a: String) {
+        guard let window = view.window else { return }
         let alert = NSAlert()
         alert.messageText = L("删除连接“\(a)”？")
-        alert.informativeText = L("它的颜色标记、会话设置、端口转发、收藏目录和存下的密码也会一并删除。已打开的标签页不受影响。")
+        alert.informativeText = L("它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。")
         alert.addButton(withTitle: L("删除")).hasDestructiveAction = true
         alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { resp in
@@ -433,66 +396,23 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             AppContext.shared.passwords.remove(a)
         }
     }
-    @objc private func menuConnect() { if let a = selectedAlias { connect(a) } }
-    /// 会话设置…, from a row's menu or the header's gear. The gear used to do nothing unless a
-    /// host was selected in the list (the author: it would not open): without a selection it
-    /// now means the host of the tab in front, and says so when there is no host at all.
-    @objc private func menuSettings() {
-        let fromMenu = table.clickedRow >= 0
-        if let a = selectedAlias, a != Self.localRow { onEditSettings?(a); return }
-        if !fromMenu, let a = currentHost?() { onEditSettings?(a); return }
-        guard !fromMenu, let w = view.window else { return }
-        let a = NSAlert()
-        a.messageText = L("先选一台主机")
-        a.informativeText = L("先在列表里选中一台主机。")
-        a.addButton(withTitle: L("好"))
-        a.beginSheetModal(for: w)
-    }
-    /// Sets the clicked host's colour tag (representedObject nil = none).
-    @objc private func menuColor(_ sender: NSMenuItem) {
-        guard let a = selectedAlias, a != Self.localRow else { return }
-        let store = AppContext.shared.settings
-        var h = store.hostSettings(for: a)
-        h.color = (sender.representedObject as? String).flatMap(HostColor.init(rawValue:))
-        store.setHostSettings(h, for: a)
+    /// The header's gear: the machine selected in the list, else that of the tab in front.
+    @objc private func settingsTapped() {
+        guard let w = view.window?.windowController as? MainWindowController else { return }
+        w.editMachine(selectedAlias ?? currentMachine?() ?? Machines.mac)
     }
 
-    func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(menuDelete) {
-            return selectedAlias.map(isSaved) ?? false
-        }
-        if item.action == #selector(menuEdit) {
-            guard let a = selectedAlias else { return false }
-            return isSaved(a) || configLocation(a) != nil
-        }
-        guard item.action == #selector(menuColor(_:)) else { return true }
-        guard let a = selectedAlias, a != Self.localRow else { item.state = .off; return false }
-        let current = AppContext.shared.settings.hostSettings(for: a).color?.rawValue
-        item.state = (item.representedObject as? String) == current ? .on : .off
-        return true
-    }
-
-    static func swatch(_ c: NSColor) -> NSImage {
-        NSImage(size: NSSize(width: 10, height: 10), flipped: false) { r in
-            c.setFill()
-            NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)).fill()
-            return true
-        }
-    }
-
-    @objc private func menuCopy() {
-        guard let a = selectedAlias else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(a, forType: .string)
-    }
 }
 
-/// Alias on the left, dimmed `user@host` on the right.
+/// Mark and name on the left, "后台" on the one that has it; the dimmed address and the number
+/// of its sessions on the right.
 @MainActor
 final class HostCell: NSTableCellView {
-    private let icon = NSImageView()
+    private let mark = HostMarkView()
     private let name = NSTextField(labelWithString: "")
+    private let chip = HubChip()
     private let detail = NSTextField(labelWithString: "")
+    private let count = NSTextField(labelWithString: "")
     private var centres: [NSLayoutConstraint] = []
     /// A group's first row is taller: keep the content in its lower part.
     var topInset: CGFloat = 0 { didSet { centres.forEach { $0.constant = topInset / 2 } } }
@@ -505,40 +425,64 @@ final class HostCell: NSTableCellView {
         detail.font = Fonts.uiSmall
         detail.lineBreakMode = .byTruncatingHead
         detail.alignment = .right
+        count.font = Fonts.monoDigits
+        count.alignment = .right
         name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        for v in [icon, name, detail] as [NSView] {
+        chip.onClick = { [weak self] in if let self { HubPopover.show(from: self.chip) } }
+        let left = NSStackView(views: [mark, name, chip])
+        left.spacing = 6
+        left.setCustomSpacing(8, after: name)
+        for v in [left, detail, count] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
-        centres = [icon, name, detail].map { $0.centerYAnchor.constraint(equalTo: centerYAnchor) }
+        centres = [left, detail, count].map { $0.centerYAnchor.constraint(equalTo: centerYAnchor) }
         NSLayoutConstraint.activate(centres + [
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            icon.widthAnchor.constraint(equalToConstant: 14),
-            icon.heightAnchor.constraint(equalToConstant: 14),
-            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-            detail.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 8),
-            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).yielding(),
+            left.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            mark.widthAnchor.constraint(equalToConstant: 14),
+            mark.heightAnchor.constraint(equalToConstant: 14),
+            detail.leadingAnchor.constraint(greaterThanOrEqualTo: left.trailingAnchor, constant: 8),
+            detail.trailingAnchor.constraint(equalTo: count.leadingAnchor, constant: -4).yielding(),
+            count.widthAnchor.constraint(equalToConstant: 18),
+            count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    func configure(alias: String, summary: String, symbol: String? = nil, mark: HostMark? = nil) {
-        icon.image = mark?.image(8, in: NSSize(width: 14, height: 14))
-            ?? symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .regular)) }
-        name.stringValue = alias
-        toolTip = summary.isEmpty ? alias : "\(alias)\n\(summary)"
+    func show(count n: Int) {
+        let s = n > 0 ? "\(n)" : ""
+        guard count.stringValue != s else { return }
+        count.stringValue = s
+        count.toolTip = n > 0 ? L("\(n) 个会话") : nil
+    }
+
+    func configure(_ key: String, detail summary: String) {
+        mark.mark = AppContext.shared.hostMark(key)
+        name.stringValue = Machines.name(key)
+        chip.isHidden = Hub.shared.key != key
+        chip.needsDisplay = true
+        show(count: Machines.count(on: key))
+        toolTip = summary.isEmpty ? name.stringValue : "\(name.stringValue)\n\(summary)"
         let p = Palette.current
         name.textColor = p.inPanel(p.text)
-        // An attributed value replaces the field's own truncation and alignment: set them here.
-        let para = NSMutableParagraphStyle()
-        para.lineBreakMode = .byTruncatingHead
-        para.alignment = .right
-        detail.attributedStringValue = NSAttributedString(string: summary, attributes: [.font: Fonts.uiSmall, .foregroundColor: p.inPanel(p.secondaryText),
-                                                                         .paragraphStyle: para])
-        icon.contentTintColor = mark == nil ? p.inPanel(p.secondaryText) : nil
+        count.textColor = p.inPanel(p.text)
+        detail.textColor = p.inPanel(p.secondaryText)
+        self.summary = summary
+        needsLayout = true
+    }
+
+    private var summary = ""
+    /// The user goes first when there is no room for all of it.
+    override func layout() {
+        super.layout()
+        let left = chip.isHidden ? name : chip
+        let room = detail.frame.maxX - convert(NSPoint(x: left.bounds.maxX, y: 0), from: left).x - 8
+        let whole = (summary as NSString).size(withAttributes: [.font: Fonts.uiSmall]).width + 4 <= room
+        let s = whole ? summary : summary.split(separator: "@", maxSplits: 1).last.map(String.init) ?? ""
+        if detail.stringValue != s { detail.stringValue = s }
     }
 }
 

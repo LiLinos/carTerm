@@ -13,8 +13,7 @@ final class SessionViewController: NSViewController {
     /// nil = this Mac's login shell.
     let target: SSHTarget?
     var isLocal: Bool { target == nil }
-    /// Host alias, or "本机".
-    var displayName: String { target?.value ?? L("本机") }
+    var displayName: String { target?.value ?? L("这台 Mac") }
     /// Replaces the host's configured remote command (editor tabs).
     let remoteCommandOverride: String?
     /// Fixed title (editor tabs); otherwise the terminal's title.
@@ -715,7 +714,7 @@ final class SessionViewController: NSViewController {
         if let remoteCommandOverride { settings.remoteCommand = remoteCommandOverride } else { settings.remoteCommand = settings.launchCommand }
         settings.remoteCommand = claimTmux(settings.remoteCommand)
         // A file only shown does not come back in the next run: nothing to keep.
-        if editingReadOnly { settings.keepsRunning = false }
+        let kept = Hub.shared.isOn(target) && !editingReadOnly && TerminalLaunch.canBeKept(target, settings)
         if isTaken { isOnServer = true; isTaken = false }
         launchCommand = settings.remoteCommand
         tmuxFailure = nil
@@ -724,12 +723,12 @@ final class SessionViewController: NSViewController {
         let statusFile = TerminalLaunch.newExitStatusFile()
         exitStatusFile = statusFile
         var launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
-                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker, again: isOnServer)
+                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker, kept: kept, again: isOnServer)
         launch.environment.merge(Askpass.environment(for: logins ?? [], answered: TerminalLaunch.answeredFile(beside: statusFile), store: AppContext.shared.passwords,
                                                      program: Bundle.main.executablePath ?? CommandLine.arguments[0])) { $1 }
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
         guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment, grid: deviceGrid, id: id,
-                                                        onServer: isOnServer || TerminalLaunch.isKept(target, settings)) else {
+                                                        onServer: isOnServer || kept) else {
             showBar(message: L("无法创建终端"))
             return
         }
@@ -743,7 +742,7 @@ final class SessionViewController: NSViewController {
         // remoteCommandOverride is the editor command for local editor tabs. A local shell
         // opened "here" is just the login shell started in that directory.
         // Demo mode (§9.7): a shell with nothing of the author's configuration.
-        launchCommand = claimTmux(remoteCommandOverride)
+        launchCommand = claimTmux(remoteCommandOverride ?? AppContext.shared.startCommand(on: nil))
         tmuxFailure = nil
         guard let s = TerminalEngine.shared.makeSurface(command: launchCommand ?? DemoMode.localShellCommand,
                                                         environment: AgentService.shared.environment(tab: id.uuidString.lowercased()),
@@ -930,7 +929,7 @@ final class SessionViewController: NSViewController {
             s.outputStyle = style.output
         }
         triggerRunner?.update(style.triggers)
-        let own = style.profile?.themeID == nil ? nil : style.palette
+        let own = style.palette
         guard own?.terminalBackground != ownPalette?.terminalBackground || (own == nil) != (ownPalette == nil) else { return }
         ownPalette = own
         (view as? SolidView)?.color = { own?.terminalBackground ?? $0.terminalBackground }

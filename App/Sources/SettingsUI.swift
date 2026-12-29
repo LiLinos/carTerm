@@ -4,119 +4,6 @@ import SSHControl
 import TerminalEngine
 import UserNotifications
 
-/// Per-host settings: auto-attach command and remote LANG.
-@MainActor
-enum SessionSettingsSheet {
-    static func present(alias: String, in window: NSWindow, onSave: @escaping () -> Void) {
-        let store = AppContext.shared.settings
-        var s = store.hostSettings(for: alias)
-
-        let command = NSTextField(string: s.remoteCommand ?? "")
-        command.placeholderString = L("留空为普通登录 shell，例如 tmux new -A -s main")
-        let lang = NSTextField(string: s.remoteLang ?? "")
-        lang.placeholderString = L("留空则不发送")
-        // §5.12: other addresses of the same machine, tried when connecting.
-        let alternates = NSTextField(string: s.alternates.joined(separator: " "))
-        alternates.placeholderString = L("例如 192.168.1.20 nas.example.com:2222")
-        for f in [command, lang, alternates] { f.widthAnchor.constraint(equalToConstant: 320).isActive = true }
-        // tmux integration (§15): the session's windows become tabs; replaces the command.
-        let tmux = NSButton(checkboxWithTitle: L("用 tmux 集成接入，会话名："), target: nil, action: nil)
-        tmux.state = s.tmuxSession == nil ? .off : .on
-        let tmuxName = NSTextField(string: s.tmuxSession ?? "main")
-        tmuxName.widthAnchor.constraint(equalToConstant: 120).isActive = true
-        // §23.7: a tmux session is kept by tmux.
-        let keeps = NSButton(checkboxWithTitle: L("断线后程序继续运行"), target: nil, action: nil)
-        keeps.state = s.keepsRunning ? .on : .off
-        keeps.toolTip = L("断网、合上 Mac、退出 carTerm 都不影响")
-        let red = AppContext.shared.target(for: alias).map(AgentService.shared.isProduction) ?? false
-        let direct = NSButton(checkboxWithTitle: L("手机和网页直接连这台服务器"), target: nil, action: nil)
-        direct.state = s.webDirect ? .on : .off
-        direct.isEnabled = !red || s.webDirect
-        direct.toolTip = red ? L("标记为红色的主机在手机和网页上只能看") : L("Mac 关着也能用；服务器上要有 Tailscale")
-        let sync = ControlAction { command.isEnabled = tmux.state == .off; tmuxName.isEnabled = tmux.state == .on; keeps.isEnabled = tmux.state == .off }
-        tmux.target = sync
-        tmux.action = #selector(ControlAction.run)
-        sync.run()
-        let tmuxRow = NSStackView(views: [tmux, tmuxName])
-        tmuxRow.spacing = 4
-
-        lang.toolTip = L("服务器自己设了语言时以它为准")
-        alternates.toolTip = L("主地址连不上时依次试，用空格分隔")
-
-        let note = NSTextField(labelWithString: L("下次连接时生效"))
-        note.textColor = .secondaryLabelColor
-        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-
-        let password = PasswordRow(name: alias, width: 320)
-        let grid = NSGridView(views: [
-            [NSTextField(labelWithString: L("自动执行命令：")), command],
-            [NSGridCell.emptyContentView, tmuxRow],
-            [NSGridCell.emptyContentView, keeps],
-            [NSGridCell.emptyContentView, direct],
-            [NSTextField(labelWithString: L("远端 LANG：")), lang],
-            [NSTextField(labelWithString: L("备用地址：")), alternates],
-            [NSTextField(labelWithString: L("密码：")), password],
-        ])
-        // A container is entered without logging in.
-        if alias.hasPrefix(ContainerRef.namePrefix) { for i in [2, 3, 6] { grid.row(at: i).isHidden = true } }
-        grid.column(at: 0).xPlacement = .trailing
-        grid.rowAlignment = .firstBaseline
-        grid.rowSpacing = 8
-        let stack = NSStackView(views: [grid, note])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.frame = NSRect(x: 0, y: 0, width: 440, height: stack.fittingSize.height)
-
-        let alert = NSAlert()
-        alert.messageText = L("会话设置：\(alias)")
-        alert.accessoryView = stack
-        alert.addButton(withTitle: L("保存"))
-        alert.addButton(withTitle: L("取消"))
-        alert.beginSheetModal(for: window) { resp in
-            guard resp == .alertFirstButtonReturn else { return }
-            let cmd = command.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let l = lang.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let session = tmuxName.stringValue.trimmingCharacters(in: .whitespaces)
-            _ = sync
-            s.tmuxSession = tmux.state == .on && TmuxCommand.isValidSessionName(session) ? session : nil
-            s.remoteCommand = cmd.isEmpty ? nil : cmd
-            s.remoteLang = l.isEmpty ? nil : l
-            let parsed = HostAddress.parseList(alternates.stringValue)
-            s.alternates = parsed.addresses.map(\.description)
-            let was = ServerPrograms.Wants(keeps: s.keepsRunning, direct: s.webDirect), now = ServerPrograms.Wants(keeps: keeps.state == .on, direct: direct.state == .on)
-            // Off at once, on when that has been asked.
-            let still = ServerPrograms.Wants(keeps: was.keeps && now.keeps, direct: was.direct && now.direct)
-            (s.keepsRunning, s.webDirect) = (still.keeps, still.direct)
-            store.setHostSettings(s, for: alias)
-            onSave()
-            if now == still {
-                if still != was { ServerPrograms.shared.switchedOff(now, alias, in: window) }
-            } else {
-                ServerPrograms.shared.mayInstall(now, was: was, on: alias, in: window) { yes in
-                    guard yes else { return }
-                    var s = store.hostSettings(for: alias)
-                    (s.keepsRunning, s.webDirect) = (now.keeps, now.direct)
-                    store.setHostSettings(s, for: alias)
-                    ServerPrograms.shared.switchedOn(now, was: was, alias, in: window)
-                }
-            }
-            do throws(PasswordStore.Problem) { try password.save(as: alias) } catch {
-                let a = NSAlert()
-                a.messageText = L("密码没有存下")
-                a.informativeText = error.description
-                a.beginSheetModal(for: window)
-            }
-            // What could not be read as an address is not kept: say which.
-            if !parsed.invalid.isEmpty {
-                let a = NSAlert()
-                a.messageText = L("这些备用地址无效，没有保存")
-                a.informativeText = parsed.invalid.joined(separator: "  ")
-                a.beginSheetModal(for: window)
-            }
-        }
-    }
-}
-
 /// A control's action as a closure (the control does not retain its target: keep this alive).
 @MainActor
 final class ControlAction: NSObject {
@@ -165,13 +52,12 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let notifyAfter = NSPopUpButton()
     private var notifyRow: NSStackView?
     private let openLocal = NSButton(checkboxWithTitle: L("启动时打开本地终端"), target: nil, action: nil)
-    private let keepPrograms = NSButton(checkboxWithTitle: L("退出时可以让正在运行的程序留在后台"), target: nil, action: nil)
     private let restoreTabs = NSButton(checkboxWithTitle: L("启动时恢复上次退出时的窗口和标签"), target: nil, action: nil)
     private let editorConveniences = NSButton(checkboxWithTitle: L("编辑远程文件时加上行号和语法高亮"), target: nil, action: nil)
     private let agentEnabled = NSButton(checkboxWithTitle: L("允许本机终端里的 agent 操作服务器"), target: nil, action: nil)
     private let agentConfirm = NSPopUpButton()
     private let agentSetup = NSButton(title: L("接入 agent…"), target: nil, action: nil)
-    static let agentConfirmChoices: [(String, String)] = [("production", L("仅红色标记的主机需要确认")), ("all", L("所有写入与命令都需要确认")), ("never", L("不需要确认"))]
+    static let agentConfirmChoices: [(String, String)] = [("production", L("仅红色标记的机器需要确认")), ("all", L("所有写入与命令都需要确认")), ("never", L("不需要确认"))]
     private let outputHighlighting = NSButton(checkboxWithTitle: L("按内容给输出着色"), target: nil, action: nil)
     private let highlightFullScreen = NSButton(checkboxWithTitle: L("tmux、vim 里也着色"), target: nil, action: nil)
     private let lineGutter = NSButton(checkboxWithTitle: L("终端左侧显示时间戳与行号"), target: nil, action: nil)
@@ -299,10 +185,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         let notifyRow = NSStackView(views: [notifyLong, notifyAfter, NSTextField(labelWithString: L("后结束时通知"))])
         notifyRow.spacing = 6
         self.notifyRow = notifyRow
-        keepPrograms.toolTip = L("按 ⌘Q 时先问，留下的下次打开时原样回来")
-        restoreTabs.toolTip = L("回到原来的主机和目录，命令不会重新运行")
+        restoreTabs.toolTip = L("回到原来的机器和目录，命令不会重新运行")
         openLocal.toolTip = L("恢复了上次的标签页时不再另开")
-        for b in [ligatures, cursorBlink, bellSound, keepPrograms, restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
+        for b in [ligatures, cursorBlink, bellSound, restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
 
         sshLinks.target = self; sshLinks.action = #selector(sshLinksChanged)
         sshLinks.toolTip = L("网页和其他应用里的链接，连接前先问你")
@@ -362,7 +247,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [label(L("语言：")), languagePopup],
             [label(L("标签页：")), closeOnExit],
             [none, confirmClose],
-        ] + (KeptPrograms.shared.canStay ? [[none, keepPrograms]] : []) + [
             [none, restoreTabs],
             [none, openLocal],
             [label(L("通知：")), notifyRow ?? NSView()],
@@ -484,7 +368,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         pastePopup.selectItem(at: Self.pasteChoices.firstIndex { $0.0.rawValue == p.pasteProtection } ?? 0)
         confirmClose.state = p.confirmCloseRunning ? .on : .off
         openLocal.state = p.openLocalOnLaunch ? .on : .off
-        keepPrograms.state = p.keepProgramsOnQuit ? .on : .off
         restoreTabs.state = p.restoreWorkspace ? .on : .off
         serverLoad.state = p.showServerLoad ? .on : .off
         outputHighlighting.state = p.outputHighlighting ? .on : .off
@@ -656,7 +539,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         p.optionAsAlt = Self.optionChoices[max(0, optionPopup.indexOfSelectedItem)].0
         p.closeTabOnCleanExit = closeOnExit.state == .on
         p.copyOnSelect = copyOnSelect.state == .on
-        p.keepProgramsOnQuit = keepPrograms.state == .on
         p.restoreWorkspace = restoreTabs.state == .on
         p.notifyLongCommands = notifyLong.state == .on
         p.longCommandSeconds = CommandWatch.thresholdChoices[max(0, notifyAfter.indexOfSelectedItem)]
@@ -771,10 +653,10 @@ enum CloseConfirmation {
     /// ⌘Q while programs may go on without carTerm (technical-design.md §23.8).
     static func whatStays(_ running: Int, transfers: Int, of tabs: [SessionViewController]) -> NSAlert {
         let a = NSAlert()
-        a.messageText = L("退出 carTerm？")
-        a.informativeText = detail(L("有 \(running) 个会话仍在运行。留下的，下次打开时原样回来。")
+        a.messageText = L("还有 \(running) 个程序在运行")
+        a.informativeText = detail(L("留着的，下次打开时原样回来。")
             + (transfers > 0 ? L("正在进行的 \(transfers) 个传输会中断。") : ""), of: tabs)
-        a.addButton(withTitle: L("留在后台"))
+        a.addButton(withTitle: L("留着"))
         a.addButton(withTitle: L("全部结束")).hasDestructiveAction = true
         a.addButton(withTitle: L("取消")).keyEquivalent = "\u{1B}"
         return a

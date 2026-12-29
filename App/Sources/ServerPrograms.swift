@@ -34,7 +34,7 @@ final class ServerPrograms {
     /// A tab of this host is connected.
     func connected(_ t: SSHTarget) {
         guard !t.isContainer else { return }
-        let keeps = context.settings.hostSettings(for: t.value).keepsRunning, direct = WebAccess.shared.goesDirect(t)
+        let keeps = Hub.shared.isOn(t), direct = WebAccess.shared.goesDirect(t)
         guard keeps || direct || !toEnd(t.value).isEmpty || WebAccess.shared.servers[t.value] != nil else { return }
         Task {
             await endThose(on: t)
@@ -169,78 +169,4 @@ final class ServerPrograms {
     }
 
     private func say(_ s: String, _ seconds: Double) { (NSApp.delegate as? AppDelegate)?.keyWindowController?.say(s, for: seconds) }
-
-    // MARK: The switch in 会话设置
-
-    /// The two switches.
-    struct Wants: Equatable { var keeps: Bool, direct: Bool; var any: Bool { keeps || direct } }
-
-    /// Before one is switched on: what is put there. true: go on. `was`: how they were.
-    func mayInstall(_ now: Wants, was: Wants, on host: String, in window: NSWindow, _ done: @escaping (Bool) -> Void) {
-        let isNew = !was.any
-        guard isNew || now.direct && !was.direct else { return done(true) }
-        let a = NSAlert()
-        a.messageText = isNew ? L("要在 \(host) 上放一个程序吗？") : L("要让手机和网页直接连 \(host) 吗？")
-        var said: [String] = []
-        if now.keeps, !was.keeps { said.append(L("断网、合上 Mac、退出 carTerm，程序都接着运行。")) }
-        if now.direct { said.append(L("配对过的设备直接连到它，Mac 关着也能用。")) }
-        if isNew { said.append(L("约 6 MB，放在 ~/.carterm/，不需要管理员权限，随时可以删掉。")) }
-        if now.direct { said.append(L("服务器重启后自己启动，要在那边的 crontab 里加一行，关掉时去掉：") + "\n" + ServerService.atBoot) }
-        a.informativeText = said.joined(separator: "\n\n")
-        a.addButton(withTitle: isNew ? L("放上去") : L("打开"))
-        a.addButton(withTitle: L("取消"))
-        a.beginSheetModal(for: window) { done($0 == .alertFirstButtonReturn) }
-    }
-
-    /// Switched on: at once where the host is connected.
-    func switchedOn(_ now: Wants, was: Wants, _ host: String, in window: NSWindow) {
-        let keeps = now.keeps && !was.keeps, direct = now.direct && !was.direct
-        guard let t = context.target(for: host), context.registry.connection(for: t).state == .ready else {
-            return say(keeps ? L("下次连接 \(host) 时放上去，之后新开的标签页断线后会继续运行") : L("下次连接 \(host) 时放上去，之后手机和网页可以直接连它"), 8)
-        }
-        func tell(_ title: String, _ no: NoPage) async {
-            let a = NSAlert()
-            a.messageText = title
-            a.informativeText = no.why + (no.line.map { "\n\n" + $0 } ?? "")
-            if no.line != nil { a.addButton(withTitle: L("拷贝")) } else if no.url != nil { a.addButton(withTitle: no.go) }
-            a.addButton(withTitle: L("好"))
-            guard no.line != nil || no.url != nil, await a.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
-            if let l = no.line { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(l, forType: .string) } else if let u = no.url { NSWorkspace.shared.open(u) }
-        }
-        Task {
-            if !now.direct { await closePage(on: t) }
-            let why = await setUp(t)
-            if keeps, let why { await tell(L("\(host) 上的程序断线后不会继续运行"), NoPage(why: why)) }
-            guard direct else { if keeps, why == nil { say(L("\(host)：新开的标签页断线后会继续运行"), 8) }; return }
-            let title = L("手机和网页还不能直接连 \(host)")
-            guard found[t] != nil else { if !keeps { await tell(title, NoPage(why: why ?? "")) }; return }
-            guard WebAccess.shared.isOn else { return await tell(title, NoPage(why: L("先打开 设置 ▸ 网页访问，给手机或浏览器配对。"))) }
-            if let no = await openPage(on: t) { return await tell(title, no) }
-            say(L("\(host)：在网页左上角选它，就直接连到这台服务器") + (startsAlone[t] == false ? L("。那边没有能用的 crontab，服务器重启后要先从 Mac 连一次") : ""), 10)
-        }
-    }
-
-    /// Switched off: whether it stays there, once nothing needs it.
-    func switchedOff(_ now: Wants, _ host: String, in window: NSWindow) {
-        guard let t = context.target(for: host), context.registry.connection(for: t).state == .ready else { return }
-        Task {
-            if !now.direct { await closePage(on: t) }
-            guard !now.any else { return }
-            await refresh(t)
-            guard let f = found[t], !f.build.isEmpty else { return }
-            let n = f.terminals.count { !$0.ended }
-            let a = NSAlert()
-            a.messageText = L("要把 \(host) 上的程序也删掉吗？")
-            a.informativeText = n > 0 ? L("上面还有 \(n) 个终端在运行，删掉后它们都会结束。") : L("上面没有正在运行的终端。")
-            a.addButton(withTitle: L("留着"))
-            a.addButton(withTitle: L("删掉")).hasDestructiveAction = true
-            a.beginSheetModal(for: window) { r in
-                guard r == .alertSecondButtonReturn else { return }
-                Task {
-                    let why = await self.remove(from: t)
-                    self.say(why.map { L("\(host)：没有删掉。\($0)") } ?? L("已从 \(host) 上删掉"), 8)
-                }
-            }
-        }
-    }
 }

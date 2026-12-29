@@ -49,6 +49,7 @@ enum DebugDesignTests {
         "fromOutside": fromOutside,
         "passwords": passwords,
         "web": web,
+        "machines": machines,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.
@@ -609,12 +610,16 @@ enum DebugDesignTests {
     /// call does not for an app's own windows, but is no longer in the SDK.)
     @discardableResult
     static func picture(_ w: NSWindow, _ name: String) async -> NSBitmapImageRep? {
-        typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         w.displayIfNeeded()
         await pause(0.35)
+        return snap(w.windowNumber, name)
+    }
+    @discardableResult
+    static func snap(_ window: Int, _ name: String) -> NSBitmapImageRep? {
+        typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { log("no picture call"); return nil }
         // .optionIncludingWindow; .boundsIgnoreFraming | .bestResolution
-        guard let image = unsafeBitCast(f, to: Create.self)(.null, 1 << 3, UInt32(w.windowNumber), 1 | 1 << 3)?.takeRetainedValue() else {
+        guard let image = unsafeBitCast(f, to: Create.self)(.null, 1 << 3, UInt32(window), 1 | 1 << 3)?.takeRetainedValue() else {
             log("no picture of \(name)"); return nil
         }
         let rep = NSBitmapImageRep(cgImage: image)
@@ -1461,7 +1466,7 @@ enum DebugDesignTests {
                 pw.close()
             }
         }
-        ConnectionSheet.present(in: w) { _, _ in }
+        MachineSettings.presentNew(in: w) { _ in }
         await pause(0.8)
         if let sheet = w.attachedSheet {
             let buttons = views(NSButton.self, in: sheet.contentView).filter { [L("取消"), L("连接")].contains($0.title) }

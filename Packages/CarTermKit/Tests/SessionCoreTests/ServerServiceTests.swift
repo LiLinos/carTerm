@@ -83,17 +83,12 @@ import Testing
     @Test func whichTabs() throws {
         var s = HostSettings()
         let t = try SSHTarget("web")
-        #expect(!TerminalLaunch.isKept(t, s))
-        s.keepsRunning = true
-        #expect(TerminalLaunch.isKept(t, s))
+        func runs(kept: Bool) -> String { TerminalLaunch(target: t, controlPath: "/tmp/x", settings: s, sessionMarker: "m-1", kept: kept).command }
+        #expect(runs(kept: true).contains("carterm-service") && runs(kept: true).contains("RemoteCommand=none"))
+        #expect(!runs(kept: false).contains("carterm-service"))
         s.remoteCommand = "tmux new -A -s main"
-        #expect(TerminalLaunch.isKept(t, s))
+        #expect(runs(kept: true).contains("carterm-service"))
         s.remoteCommand = "tmux -CC new -A -s main"
-        #expect(!TerminalLaunch.isKept(t, s))
-        s.remoteCommand = nil
-        let l = TerminalLaunch(target: t, controlPath: "/tmp/x", settings: s, sessionMarker: "m-1")
-        #expect(l.command.contains("shell") && l.command.contains("RemoteCommand=none"))
-        s.keepsRunning = false
-        #expect(!TerminalLaunch(target: t, controlPath: "/tmp/x", settings: s, sessionMarker: "m-1").command.contains("carterm-service"))
+        #expect(!runs(kept: true).contains("carterm-service"))
     }
 }

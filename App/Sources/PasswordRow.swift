@@ -1,7 +1,7 @@
 import AppKit
 import SSHControl
 
-/// 密码, in the connection's sheet and in 会话设置 (technical-design.md §5.4). What is typed
+/// 密码, in the settings of a machine (technical-design.md §5.4). What is typed
 /// goes to the keychain when the sheet is saved; the one kept there is never shown.
 @MainActor
 final class PasswordRow: NSStackView {
@@ -40,8 +40,8 @@ final class PasswordRow: NSStackView {
     private func update() {
         field.isEnabled = isEnabled
         delete.isHidden = !hadOne || deletes
-        field.placeholderString = !isEnabled ? L("保存到会话列表的连接才能存密码")
-            : deletes ? L("保存后删除") : hadOne ? L("已存，留空则不变") : L("可选，留空则连接时在终端里输入")
+        field.placeholderString = !isEnabled ? L("加到机器列表才能存密码")
+            : deletes ? L("保存后删除") : hadOne ? L("已存，留空则不变") : L("留空则连接时再问")
     }
 
     /// As left in the row, for the connection now called `newName`.

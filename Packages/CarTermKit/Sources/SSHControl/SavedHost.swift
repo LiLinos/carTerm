@@ -38,8 +38,8 @@ public struct SavedHost: Codable, Equatable, Sendable {
 
         public var description: String {
             switch self {
-            case .missingHost: L("请填写主机。")
-            case .badHost: L("主机只能包含字母、数字和 . - : [ ] %。")
+            case .missingHost: L("请填写地址。")
+            case .badHost: L("地址只能包含字母、数字和 . - : [ ] %。")
             case .badUser: L("用户名不能包含空白、引号或 @ 以外的特殊符号。")
             case .badPort: L("端口应为 1–65535。")
             case .badIdentityFile: L("私钥路径不能包含换行或双引号。")

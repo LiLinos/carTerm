@@ -139,7 +139,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
             for (c, title) in Self.colorTitles {
                 popup.addItem(withTitle: title)
                 let rgb = isBackground ? c.background(dark: dark) : c.foreground(dark: dark)
-                popup.lastItem?.image = SessionsPanelViewController.swatch(NSColor(
+                popup.lastItem?.image = NSImage.swatch(NSColor(
                     srgbRed: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255, blue: CGFloat(rgb & 0xff) / 255, alpha: 1))
                 popup.lastItem?.representedObject = c.rawValue
             }

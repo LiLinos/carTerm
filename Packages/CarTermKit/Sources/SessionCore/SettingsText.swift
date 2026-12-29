@@ -31,12 +31,14 @@ public struct SettingsValues: Equatable, Sendable {
         "theme", "font", "chineseFont", "fontSize", "ligatures", "cursorShape", "cursorBlink", "outputHighlighting", "highlightFullScreen", "showLineGutter", "showServerLoad",
         "optionAsAlt", "copyOnSelect", "rightClickPaste", "pasteProtection", "swipeBetweenTabs", "horizontalScrollToMouseApps",
         "bellSound", "historyMB",
-        "closeTabOnCleanExit", "confirmCloseRunning", "keepProgramsOnQuit", "restoreWorkspace", "openLocalOnLaunch", "notifyLongCommands", "longCommandSeconds",
+        "closeTabOnCleanExit", "confirmCloseRunning", "restoreWorkspace", "openLocalOnLaunch", "notifyLongCommands", "longCommandSeconds",
         "stopStartedContainers", "downloadDirectory", "openRules", "previewMaxMB", "editorConveniences", "gitMarks", "useRsync",
         "separateTransferConnection",
     ]
     /// A preference's name in the file, where it differs from the one in `AppPreferences`.
     static let internalNames = ["theme": "themeID", "font": "fontFamily", "chineseFont": "cjkFontFamily"]
+    /// Of earlier versions, and still in people's files.
+    static let former = ["keepProgramsOnQuit"]
     /// Decided on each Mac itself: whether programs may act on servers through carTerm, and
     /// what they must ask for (§14.4), and which links open without asking. A program could
     /// otherwise write itself a permission.
@@ -141,12 +143,12 @@ public struct SettingsValues: Equatable, Sendable {
             }
             if let s = hostSettings[n] {
                 o["color"] = s.color.map { .string($0.rawValue) }
+                o["theme"] = s.themeID.map(JSON.string)
+                o["font"] = s.fontFamily.map(JSON.string)
                 o["profile"] = s.profile.flatMap { names[$0] }.map(JSON.string)
                 o["tmuxSession"] = s.tmuxSession.map(JSON.string)
                 o["remoteCommand"] = s.remoteCommand.map(JSON.string)
                 if s.remoteLang != HostSettings().remoteLang { o["remoteLang"] = .string(s.remoteLang ?? "") }
-                if s.keepsRunning { o["keepsRunning"] = .bool(true) }
-                if s.webDirect { o["webDirect"] = .bool(true) }
                 if !s.alternates.isEmpty { o["alternates"] = .array(s.alternates.map(JSON.string)) }
                 if !s.forwards.isEmpty {
                     o["forwards"] = .array(s.forwards.map { f in
@@ -235,6 +237,7 @@ public struct SettingsValues: Equatable, Sendable {
             let old = commands.firstIndex { $0.name == name }.map { commands.remove(at: $0) }
             return QuickCommand(id: old?.id ?? UUID(), name: name, command: command, pressReturn: r.bool("pressReturn") ?? true)
         }
+        for k in Self.former { _ = f.take(k) }
         for k in Self.ofThisMac.sorted() where f.take(k) != nil { f.problems.append(L("\(k) 只能在每台 Mac 的设置窗口里改")) }
         return f.end()
     }
@@ -253,7 +256,7 @@ public struct SettingsValues: Equatable, Sendable {
 
     /// Takes over what hosts.json says, all of it: a host it lacks is gone. After the
     /// settings, whose profiles the hosts name.
-    public mutating func read(hosts o: JSON.Object, home: String) -> [String] {
+    public mutating func read(hosts o: JSON.Object, home: String, known: Known) -> [String] {
         var problems: [String] = [], entries: [SavedHost] = []
         hostSettings = [:]
         bookmarks = [:]
@@ -275,8 +278,8 @@ public struct SettingsValues: Equatable, Sendable {
             if let lang = f.string("remoteLang") { s.remoteLang = lang.isEmpty ? nil : lang }
             if let p = f.string("profile") { s.profile = profiles[p]; if s.profile == nil { f.problems.append(Fields.place(name) + L("没有叫“\(p)”的配置方案")) } }
             s.alternates = f.strings("alternates")
-            s.keepsRunning = f.bool("keepsRunning") ?? false
-            s.webDirect = f.bool("webDirect") ?? false
+            if let t = f.string("theme") { if known.themes.contains(t) { s.themeID = t } else { f.wrong("theme", .string(t)) } }
+            s.fontFamily = f.string("font")
             s.forwards = f.items("forwards").compactMap { v in
                 var text: String?, auto = false
                 switch v {
@@ -474,7 +477,7 @@ public struct SettingsSync: Sendable {
     }
 
     private func read(_ o: JSON.Object, _ f: File, into v: inout SettingsValues) -> [String] {
-        f == .settings ? v.read(settings: o, home: home, known: known) : v.read(hosts: o, home: home)
+        f == .settings ? v.read(settings: o, home: home, known: known) : v.read(hosts: o, home: home, known: known)
     }
 
     public mutating func run(_ mine: SettingsValues, _ cause: Cause) -> Result {

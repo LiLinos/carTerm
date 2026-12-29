@@ -39,7 +39,7 @@ final class AgentService {
     private var writes: [String: Int] = [:]
     /// Files being read, changed and written back: one at a time each.
     private var writing = Set<String>()
-    /// Hosts approved for this run ("本次运行期间对此主机都允许").
+    /// Hosts approved for this run ("本次运行期间对这台机器都允许").
     private var approvedHosts = Set<String>()
     /// Commands approved with their job's name: waiting on asks nothing again (§14.9).
     private var approvedJobs = Set<String>()
@@ -282,8 +282,8 @@ final class AgentService {
 
     private func approve(_ t: SSHTarget, action: String, detail: String) async -> Bool {
         guard asksFirst(t) else { return true }
-        switch await ask(L("本地程序请求在 \(t.value) 上\(action)"), info: isProduction(t) ? L("这台主机标记为红色（生产机）。") : "",
-                         detail: detail, always: L("本次运行期间对此主机都允许")) {
+        switch await ask(L("本地程序请求在 \(t.value) 上\(action)"), info: isProduction(t) ? L("这台机器标记为红色（生产机）。") : "",
+                         detail: detail, always: L("本次运行期间对这台机器都允许")) {
         case .yes: return true
         case .always:
             approvedHosts.insert(t.value)

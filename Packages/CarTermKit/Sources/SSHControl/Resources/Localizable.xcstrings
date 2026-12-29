@@ -65,22 +65,6 @@
         }
       }
     },
-    "主机只能包含字母、数字和 . - : [ ] %。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The host may only contain letters, digits and . - : [ ] %."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机只能包含字母、数字和 . - : [ ] %。"
-          }
-        }
-      }
-    },
     "代理命令" : {
       "localizations" : {
         "en" : {
@@ -141,6 +125,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头。"
+          }
+        }
+      }
+    },
+    "地址只能包含字母、数字和 . - : [ ] %。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址只能包含字母、数字和 . - : [ ] %。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The address may only contain letters, digits and . - : [ ] %."
           }
         }
       }
@@ -289,18 +289,18 @@
         }
       }
     },
-    "请填写主机。" : {
+    "请填写地址。" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please enter a host."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请填写主机。"
+            "value" : "请填写地址。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please enter an address."
           }
         }
       }

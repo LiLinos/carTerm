@@ -162,7 +162,7 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
 
     override func loadView() {
         let v = NSView(frame: NSRect(x: 0, y: 0, width: 780, height: 420))
-        for (id, title, w) in [("time", L("时间"), 60.0), ("host", L("主机"), 96), ("by", L("来自"), 130), ("what", L("内容"), 250), ("result", L("结果"), 148)] {
+        for (id, title, w) in [("time", L("时间"), 60.0), ("host", L("机器"), 96), ("by", L("来自"), 130), ("what", L("内容"), 250), ("result", L("结果"), 148)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = w

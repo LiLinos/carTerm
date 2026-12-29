@@ -63,9 +63,6 @@ final class WebAccess {
         get { Self.defaults.bool(forKey: "webWithoutCarTerm") }
         set {
             Self.defaults.set(newValue, forKey: "webWithoutCarTerm")
-            // Else there would be no tabs to look at. It can be switched off again by itself.
-            var p = AppContext.shared.settings.preferences
-            if newValue, !p.keepProgramsOnQuit { p.keepProgramsOnQuit = true; AppContext.shared.updatePreferences(p) }
             tellAway()
             WebAtLogin.set(goesOn)
         }
@@ -255,7 +252,7 @@ final class WebAccess {
         return WebKeys(d)
     }()
     func goesDirect(_ t: SSHTarget) -> Bool {
-        isOn && !t.isContainer && AppContext.shared.settings.hostSettings(for: t.value).webDirect && !AgentService.shared.isProduction(t)
+        isOn && Hub.shared.isOn(t) && !AgentService.shared.isProduction(t)
     }
     private func direct() -> [(WebHost, URL)] {
         servers.isEmpty ? [] : (hosts.isEmpty ? hostList() : hosts).compactMap { h in
@@ -341,7 +338,8 @@ final class WebAccess {
     private func hostList() -> [WebHost] {
         let ctx = AppContext.shared, registry = ctx.registry!
         return ctx.hostAliases().filter { !$0.hasPrefix(ContainerRef.namePrefix) }.compactMap { name in
-            guard let t = ctx.target(for: name), let m = ctx.hostMark(name) else { return nil }
+            guard let t = ctx.target(for: name) else { return nil }
+            let m = ctx.hostMark(name)
             if summaries[name] == nil {
                 let known = DemoMode.summary(name)
                 summaries[name] = known ?? ""
@@ -449,18 +447,18 @@ final class WebAccess {
             let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
             let files = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: ctx.registry.sftp(for: t).route == .direct)
             let style = ctx.style(for: t), theme = style.config?.theme
-            return .init(web: h, colors: theme.map { .init(style.palette, $0) }, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status))
+            return .init(web: h, colors: theme.flatMap { x in style.palette.map { .init($0, x) } }, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status))
         }
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
             guard let r = s.savedRun(times: false), let p = r.program else { return nil }
             return .init(id: p.id, web: WebTab(s), host: r.host, named: r.name != nil || p.fixedTitle != nil, colors: s.ownColors.map { .init($0.0, $0.1) }, status: p.exitStatusFile,
                          grid: s.deviceGrid.map { [$0.columns, $0.rows] }, tty: s.remoteTTY)
         }
-        var words = ["here": L("本机"), "ended": L("已结束"), "lost": L("已断开")]
+        var words = ["here": DemoMode.localName, "ended": L("已结束"), "lost": L("已断开")]
         for (k, state, kind) in [("blocked", .blocked, nil), ("permission", .blocked, .permission), ("question", .blocked, .question), ("auth", .blocked, .auth), ("error", .error, nil),
                                  ("done", .done, nil), ("working", .working, nil)] as [(String, ProgramReport.State, ProgramReport.Kind?)] { words[k] = ProgramReport(state: state, kind: kind).words }
         let r = OutputHighlighter.rules
-        var kit = WebAway(mac: DemoMode.localName, tabs: own, hosts: there, shell: launch(DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
+        var kit = WebAway(mac: DemoMode.localName, tabs: own, hosts: there, shell: launch(ctx.startCommand(on: nil).flatMap { TmuxLaunch.entersControlMode($0) ? nil : $0 } ?? DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
                        env: common, colors: WebColors(Palette.current, Palette.currentTheme), look: look(Palette.currentTheme), words: words,
                        rules: .init(on: HighlightSettings.isEnabled, full: HighlightSettings.fullScreen, pattern: r.pattern, groups: r.groups, names: r.names, entries: r.entries))
         kit.machines = direct().map { keys.machine($0.0, $0.1, for: devices) }
@@ -805,9 +803,11 @@ extension WebColors.Terminal {
 
 extension WebTab {
     @MainActor init(_ s: SessionViewController) {
-        let where_ = [s.displayName, s.tmuxLabel].compactMap { $0 }.joined(separator: " · ")
-        self.init(id: s.id, title: s.plainTitle, place: where_)
-        if let m = AppContext.shared.hostMark(s.target?.value) { (shape, color) = ("\(m.shape)", m.color.webHex) }
+        // On a device "this Mac" would be another one.
+        let machine = s.isLocal ? DemoMode.localName : s.displayName, where_ = [machine, s.tmuxLabel].compactMap { $0 }.joined(separator: " · ")
+        self.init(id: s.id, title: s.plainTitle == s.displayName ? machine : s.plainTitle, place: where_)
+        let m = AppContext.shared.hostMark(Machines.key(s.target))
+        (shape, color) = ("\(m.shape)", m.color.webHex)
         if title == where_, let d = s.currentDirectory { place = s.isLocal ? (d as NSString).abbreviatingWithTildeInPath : d }
         if s.isConnected == false || !s.isRunning { broken = s.stateText }
         if s.canReconnect { over = true }

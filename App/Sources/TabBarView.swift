@@ -32,6 +32,8 @@ final class TabBarView: SolidView {
     var onEdit: ((UUID) -> Void)?
     var onEdited: ((UUID, String?, Bool) -> Void)?
     var onMenu: ((UUID) -> NSMenu?)?
+    /// The machine that the mark of the tab in front stands for.
+    var onMark: ((UUID) -> NSMenu?)?
     /// A tab dragged out of this strip (window coordinates): over another group's strip or
     /// a terminal (§13 分屏与标签组); nil when it comes back into this strip.
     var onDragOutside: ((UUID, NSPoint?) -> Void)?
@@ -59,7 +61,7 @@ final class TabBarView: SolidView {
     private let before = TabOverflowMark(), after = TabOverflowMark()
 
     override init(frame: NSRect) {
-        plus = PanelHeader.iconButton("plus", L("在这里的末尾新建标签页（与当前标签同一主机）；右键选择主机"), target: nil, action: nil)
+        plus = PanelHeader.iconButton("plus", L("在这里的末尾新建标签页（与当前标签同一台机器）；右键选择机器"), target: nil, action: nil)
         super.init(frame: frame)
         color = { $0.chrome }
         plus.target = self
@@ -115,6 +117,7 @@ final class TabBarView: SolidView {
                 v.onEdit = { [weak self] id in self?.onEdit?(id) }
                 v.onEdited = { [weak self] id, name, byKey in self?.onEdited?(id, name, byKey) }
                 v.onMenu = { [weak self] id in self?.onMenu?(id) }
+                v.onMark = { [weak self] id in self?.onMark?(id) }
                 v.onDrag = { [weak self] id, dx, p in self?.drag(id, by: dx, at: p) }
                 v.onDragEnded = { [weak self] id, p in self?.dragEnded(id, at: p) }
                 row.addSubview(v)
@@ -434,6 +437,11 @@ final class TabBarView: SolidView {
         return out
     }
     /// Window point at the centre of tab `index`.
+    static var menuForTests: NSMenu?
+    func markCentreForTests(_ index: Int) -> NSPoint? {
+        guard tabViews.indices.contains(index) else { return nil }
+        return tabViews[index].markCentreForTests
+    }
     func tabCentreForTests(_ index: Int) -> NSPoint? {
         guard tabViews.indices.contains(index) else { return nil }
         let v = tabViews[index]
@@ -509,6 +517,8 @@ private final class TabView: NSControl {
     var onEdit: ((UUID) -> Void)?
     var onEdited: ((UUID, String?, Bool) -> Void)?
     var onMenu: ((UUID) -> NSMenu?)?
+    /// The machine that the mark of the tab in front stands for.
+    var onMark: ((UUID) -> NSMenu?)?
     /// Horizontal distance from where the drag started, and the mouse (window coordinates).
     var onDrag: ((UUID, CGFloat, NSPoint) -> Void)?
     var onDragEnded: ((UUID, NSPoint) -> Void)?
@@ -544,7 +554,7 @@ private final class TabView: NSControl {
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height, mid = (h / 2).rounded()
-        mark.frame = NSRect(x: 10, y: mid - 6, width: 12, height: 12)
+        mark.frame = NSRect(x: 7, y: mid - 9, width: 18, height: 18)
         underline.frame = NSRect(x: 0, y: h - 2, width: w, height: 2)
         close.frame = NSRect(x: w - 24, y: mid - 10, width: 20, height: 20)
         badge.frame = NSRect(x: isSelected ? w - 36 : w - 19, y: mid - 5, width: 10, height: 10)
@@ -602,6 +612,7 @@ private final class TabView: NSControl {
         mark.mark = item.mark
         mark.isHidden = item.mark == nil
         mark.isHollow = item.connected == false
+        mark.isButton = selected
         needsLayout = true
         refresh()
     }
@@ -669,8 +680,20 @@ private final class TabView: NSControl {
         onDrag?(id, dx, event.locationInWindow)
     }
 
+    #if DEBUG
+    var markCentreForTests: NSPoint { mark.convert(NSPoint(x: mark.bounds.midX, y: mark.bounds.midY), to: nil) }
+    #endif
     override func mouseUp(with event: NSEvent) {
-        if dragged { onDragEnded?(id, event.locationInWindow) } else if event.clickCount == 2, wasSelected { onEdit?(id) }
+        if dragged { onDragEnded?(id, event.locationInWindow) }
+        // Of the tab in front only: in another a click there means that tab.
+        else if wasSelected, !mark.isHidden, mark.frame.contains(convert(event.locationInWindow, from: nil)) {
+            let menu = onMark?(id)
+            #if DEBUG
+            TabBarView.menuForTests = menu
+            defer { TabBarView.menuForTests = nil }
+            #endif
+            menu?.popUp(positioning: nil, at: NSPoint(x: 4, y: isFlipped ? bounds.maxY + 4 : -4), in: self)
+        } else if event.clickCount == 2, wasSelected { onEdit?(id) }
         dragStart = nil
         dragged = false
     }

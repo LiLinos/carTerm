@@ -422,7 +422,7 @@ final class LocalShellView: SolidView {
         guard let surface else { return }
         let sel = surface.selectedPiece, last = sel == nil && !surface.isAlternateScreen ? surface.lastOutput() : nil
         var what = (sel?.text ?? last?.text).map {
-            Handoff(place: L("本机"), directory: surface.foregroundDirectory.map(SessionViewController.shortPath),
+            Handoff(place: L("这台 Mac"), directory: surface.foregroundDirectory.map(SessionViewController.shortPath),
                     command: last.flatMap { $0.command.isEmpty ? nil : Handoff.withoutPrompt($0.command) }, text: $0)
         }
         if let d = sel?.diff, let f = d.file { what?.file = f; what?.line = d.line }

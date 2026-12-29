@@ -6,7 +6,7 @@ import TerminalEngine
 /// Tabs opened on a phone, a tablet or in another computer's browser (technical-design.md
 /// §22.5): in none of this Mac's windows, and as large as that device has room for.
 @MainActor
-final class DeviceTabs: NSObject, NSMenuDelegate {
+final class DeviceTabs {
     static let shared = DeviceTabs()
     /// In the order they were opened.
     private(set) var sessions: [SessionViewController] = []
@@ -17,7 +17,7 @@ final class DeviceTabs: NSObject, NSMenuDelegate {
     /// nil `target`: this Mac. A host that is entered through `tmux -CC` has its windows as
     /// tabs in a window here (§15): that one is opened there.
     func open(_ target: SSHTarget?, _ grid: TerminalGrid, in directory: String? = nil) -> SessionViewController? {
-        if let c = target.flatMap({ AppContext.shared.settings.hostSettings(for: $0.value).launchCommand }), TmuxLaunch.entersControlMode(c) {
+        if let c = AppContext.shared.startCommand(on: target), TmuxLaunch.entersControlMode(c) {
             return app?.windowToOpenIn().connectInBackground(to: target)
         }
         let s = SessionViewController(target: target, startDirectory: directory)
@@ -103,34 +103,5 @@ final class DeviceTabs: NSObject, NSMenuDelegate {
         s.takeName(t.tab.name)
         add(s, TerminalGrid(columns: t.columns, rows: t.rows))
         s.start()
-    }
-
-    // MARK: 窗口 ▸ 设备上开的标签页
-
-    /// The item in the 窗口 menu, there while there are any.
-    lazy var menuItem: NSMenuItem = {
-        let i = NSMenuItem(title: L("设备上开的标签页"), action: nil, keyEquivalent: ""), m = NSMenu()
-        m.delegate = self
-        i.submenu = m
-        return i
-    }()
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === menuItem.submenu else {
-            menuItem.isHidden = sessions.isEmpty
-            BackgroundWindows.shared.menuItem.isHidden = BackgroundWindows.shared.all.isEmpty
-            return
-        }
-        menu.items = sessions.map { s in
-            let i = NSMenuItem(title: s.plainTitle == s.displayName ? s.plainTitle : "\(s.plainTitle) — \(s.displayName)", action: #selector(take(_:)), keyEquivalent: "")
-            i.target = self
-            i.representedObject = s.id
-            return i
-        }
-    }
-
-    @objc private func take(_ i: NSMenuItem) {
-        guard let s = sessions.first(where: { $0.id == i.representedObject as? UUID }) else { return }
-        app?.windowInFront { hand(s, to: $0) }
     }
 }

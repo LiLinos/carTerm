@@ -55,6 +55,7 @@ final class KeptPrograms {
         keeper = k
         TerminalEngine.shared.keeper = k
         service = ProgramService(program: Self.serviceProgram, path: Self.servicePath)
+        service?.isOn = true
         TerminalEngine.shared.service = service
         watchForTermination()
         // Also when it is switched off by now: what it has comes back.
@@ -70,7 +71,7 @@ final class KeptPrograms {
 
     /// There is a service that could have the programs (technical-design.md §23.8).
     var canStay: Bool { service != nil && folder != nil }
-    /// Programs may go on after carTerm is quit; those started from now on, and those there are.
+    /// It takes what is started from now on. No longer once it has failed twice.
     var stays: Bool {
         get { service?.isOn ?? false }
         set { service?.isOn = newValue }

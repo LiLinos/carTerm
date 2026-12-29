@@ -37,6 +37,8 @@ public enum ServerService {
         /// It ends all of a user's programs when the last session is over.
         public var endsAll = false
         public var terminals: [Terminal] = []
+        /// When the service that runs was started.
+        public var since: Date?
         public init() {}
     }
 
@@ -56,6 +58,7 @@ public enum ServerService {
         echo "system $(uname -s)"; echo "machine $(uname -m)"; echo "shell $SHELL"
         echo "build $(\(program) --build 2>/dev/null)"; echo "version $(cat "$HOME/.carterm/bin/version" 2>/dev/null)"
         echo "ends $(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses 2>/dev/null)"
+        echo "since $(stat -c %Y "$HOME/.carterm/$(cat /proc/sys/kernel/hostname)/service" 2>/dev/null)"
         echo "terminals $(\(program) list 2>/dev/null)"
         """) }
 
@@ -70,6 +73,7 @@ public enum ServerService {
             case "build": f.build = v
             case "version": f.version = v
             case "ends": f.endsAll = v == "b true"
+            case "since": f.since = Double(v).map(Date.init(timeIntervalSince1970:))
             case "terminals": f.terminals = (try? JSONDecoder().decode([Terminal].self, from: Data(v.utf8))) ?? []
             default: break
             }

@@ -36,9 +36,7 @@ extension DebugDesignTests {
         }
 
         if UserDefaults.standard.string(forKey: "selfTestPhase") == "leave" {
-            var s = AppContext.shared.settings.hostSettings(for: t.value)
-            s.keepsRunning = true
-            AppContext.shared.settings.setHostSettings(s, for: t.value)
+            Hub.shared.set(t.value)
             // Nothing is there yet: the usual shell, and the program is put there.
             let plain = await open()
             await until("put there", 30) { servers.found[t]?.build.isEmpty == false }
@@ -105,6 +103,7 @@ extension DebugDesignTests {
         let r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: "ls -A \(home); ps -u $USER -o args= | grep -c '[c]arterm-service'"))
         log("what is left in that home: \(r.stdout.split(separator: "\n").joined(separator: ", "))")
         for s in center.sessions { center.closeTab(s.id) }
+        Hub.shared.set(nil)
     }
 }
 #endif

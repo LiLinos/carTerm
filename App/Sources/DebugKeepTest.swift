@@ -281,12 +281,6 @@ extension DebugDesignTests {
             w.endSheet(a.window)
             await pause(0.4)
         }
-        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
-        if let p = (NSApp.delegate as? AppDelegate)?.preferencesForTests, let pw = p.window {
-            pw.orderBack(nil)
-            await pause(0.5)
-            await picture(pw, "asks-setting")
-        }
         KeptPrograms.shared.stays = false
         NSApp.terminate(nil)
     }

@@ -119,7 +119,7 @@ final class ServerIntegrationWindow: NSWindowController {
                 inspection = s
                 show(describe(s))
             } catch {
-                show([L("检查失败：\(String(describing: error))"), "", L("需要该主机已连接（SFTP 就绪）。")])
+                show([L("检查失败：\(String(describing: error))"), "", L("需要这台机器已连接（SFTP 就绪）。")])
             }
             setBusy(false)
         }
