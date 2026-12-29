@@ -1,6 +1,7 @@
 import CarTermPTY
 import Darwin
 import Foundation
+import os
 
 /// How a terminal's process is started (technical-design.md §4.7): the same command line
 /// libghostty's exec backend builds on macOS (`termio/Exec.zig` at 5ebe501a).
@@ -53,13 +54,16 @@ public enum HostLaunch {
     }
 }
 
-/// carTerm runs the programs itself, on pseudo-terminals of its own (technical-design.md §4.7),
-/// which the keeper holds as well (§20.2).
+/// The programs of this Mac's terminals: run by the service while it is on (technical-design.md
+/// §23.8), else by carTerm itself (§4.7). Their pseudo-terminals are held by the keeper as well
+/// (§20.2).
 final class LocalPrograms: ProgramHost, @unchecked Sendable {
     private let version: String, integrationDir: String?
     private let stop = HostPTY.Stop()
     /// Set at launch, before the first program; nil: programs end with carTerm.
     var keeper: ProgramKeeper?
+    /// Set at launch as well; nil: there is none.
+    var service: ProgramService?
     var wantsMemory: Bool { keeper != nil }
 
     /// `version`, `integrationDir`: libghostty's, for `HostLaunch.environment`.
@@ -76,11 +80,25 @@ final class LocalPrograms: ProgramHost, @unchecked Sendable {
                                    hushLogin: r.command != nil || FileManager.default.fileExists(atPath: user.home + "/.hushlogin"))
         let env = HostLaunch.environment(base: ProcessInfo.processInfo.environment, command: r.command, user: user,
                                          version: version, integrationDir: integrationDir, extra: r.environment)
-        return HostPTY.spawn(argv: argv, environment: env, cwd: r.directory ?? user.home, cols: r.size.cols, rows: r.size.rows,
+        if let service, let t = service.open(r.id, argv: argv, environment: env, directory: r.directory ?? user.home, size: r.size) {
+            return HostPTY(t, id: r.id, keeper: keeper, service: service, stop: stop)
+        }
+        let p = HostPTY.spawn(argv: argv, environment: env, cwd: r.directory ?? user.home, cols: r.size.cols, rows: r.size.rows,
                              pxWidth: r.size.pxWidth, pxHeight: r.size.pxHeight, id: r.id, keeper: keeper, stop: stop)
+        p?.service = service
+        return p
     }
 
-    func adopt(_ p: LeftProgram) -> any TerminalProgram { HostPTY.adopt(p, keeper: keeper, stop: stop) }
+    func adopt(_ p: LeftProgram, want: ProgramPast.What) -> (program: any TerminalProgram, past: ProgramPast?)? {
+        if p.isInService, let service, let (t, past) = service.attach(p.id, want: want) {
+            if p.master >= 0 { close(p.master) }
+            return (HostPTY(t, id: p.id, keeper: keeper, service: service, stop: stop, isAdopted: true), past)
+        }
+        guard p.master >= 0 else { return nil }
+        let own = HostPTY.adopt(p, keeper: keeper, stop: stop)
+        own.service = service
+        return (own, nil)
+    }
 
     func stopReading() { stop.ask() }
 }
@@ -92,10 +110,18 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
     /// What the keeper knows it by (technical-design.md §20.2): the tab's id.
     private let id: UUID
     private let keeper: ProgramKeeper?
-    /// Started by this run; otherwise by one before it, and not our child.
+    /// Otherwise the service's, or that of a run before.
     private let isChild: Bool
-    var isAdopted: Bool { !isChild }
+    /// An earlier run left it.
+    let isAdopted: Bool
     private let master: Int32
+    private let lineLock = NSLock()
+    private var _line: ServiceLine?
+    /// To the service, when that has the program: output comes from there, and a new size goes
+    /// there. Everything else is done on `master`, which it gave us (technical-design.md §23.8).
+    private var line: ServiceLine? { lineLock.withLock { _line } }
+    /// Where the program could go on; set before the terminal is used.
+    var service: ProgramService?
     private let lock = NSLock()
     private var masterOpen = true
     /// Set once waitpid has collected the child: its pid may then belong to someone else.
@@ -107,9 +133,23 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
     private init(pid: pid_t, isChild: Bool, master: Int32, id: UUID, keeper: ProgramKeeper?, stop: Stop) {
         self.pid = pid
         self.isChild = isChild
+        isAdopted = !isChild
         self.master = master
         self.id = id
         self.keeper = keeper
+        self.stop = stop
+    }
+
+    /// One that the service has.
+    init(_ t: ProgramService.Terminal, id: UUID, keeper: ProgramKeeper?, service: ProgramService?, stop: Stop, isAdopted: Bool = false) {
+        pid = t.pid
+        isChild = false
+        self.isAdopted = isAdopted
+        master = t.master
+        _line = t.line
+        self.id = id
+        self.keeper = keeper
+        self.service = service
         self.stop = stop
     }
 
@@ -124,7 +164,10 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
     func keep(_ memory: TerminalMemory?) {
         lock.withLock { if masterOpen, !hungUp { keeper?.keep(id, master: master, memory: memory?.fd) } }
     }
-    func endWithApp() { lock.withLock { if !hungUp { keeper?.drop(id) } } }
+    func endWithApp() {
+        line?.bind()
+        lock.withLock { if !hungUp { keeper?.drop(id) } }
+    }
     /// Closed here, or its program has ended. The tab's next terminal has the same id: what is
     /// left of this one must not take that away from the keeper.
     private var hungUp = false
@@ -133,6 +176,7 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
             guard !hungUp else { return }
             hungUp = true
             keeper?.drop(id)
+            service?.gone(id)
         }
     }
 
@@ -161,6 +205,7 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
 
     func start(first begin: (@Sendable () -> Data)? = nil,
                midway: (@Sendable () -> Bool)? = nil, waiting: (@Sendable (_ hasMore: (Int32) -> Bool) -> Void)? = nil,
+               alone: (@Sendable () -> Void)? = nil,
                output: @escaping @Sendable (UnsafeRawBufferPointer) -> Void,
                exit: @escaping @Sendable (_ code: Int32, _ runtimeMs: UInt64) -> Void) {
         let t = Thread { [self] in
@@ -176,7 +221,7 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
             var patience = Self.patience
             while true {
                 if kept == 0 { waiting?(hasMore) }
-                if kept == 0, stop.comesBefore(master) {
+                if kept == 0, isStopped() {
                     let cut = buf.withUnsafeBytes { TerminalScreen.unfinished(UnsafeRawBufferPointer(rebasing: $0[0..<last])) }
                     // A sequence that began before the last read (an image, a long copy): its
                     // end comes first, if it comes soon.
@@ -187,7 +232,7 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
                         park(Data(buf[(last - cut)..<last]))
                     }
                 }
-                let first = kept > 0 ? kept : buf.withUnsafeMutableBytes { read(master, $0.baseAddress, $0.count) }
+                let first = kept > 0 ? kept : buf.withUnsafeMutableBytes { read($0) }
                 if first > 0 {
                     let n = buf.withUnsafeMutableBytes { gather(first, into: $0) }
                     // Full: the line cut there goes with what follows.
@@ -204,10 +249,13 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
                     if kept > 0 { buf.withUnsafeMutableBytes { $0.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0[whole..<n])) } }
                 } else if first < 0 && errno == EINTR {
                     continue
+                } else if lineIsLost() {
+                    alone?()
                 } else {
                     break    // EOF, or EIO once the slave side is gone
                 }
             }
+            let end = line?.exit
             var status: Int32 = 0
             while isChild, waitpid(pid, &status, 0) < 0 && errno == EINTR {}
             leaveKeeper()
@@ -216,7 +264,9 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
                 masterOpen = false
                 close(master)
             }
+            line?.finish()
             restLock.withLock { hasEnded = true }
+            if let end { return exit(end.status, end.ms) }
             let code: Int32
             let sig = status & 0x7f
             if sig == 0 { code = (status >> 8) & 0xff } else { code = 128 + sig }
@@ -225,6 +275,36 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
         }
         t.name = "carterm pty \(pid)"
         t.start()
+    }
+
+    // MARK: Where the output comes from
+
+    private func read(_ b: UnsafeMutableRawBufferPointer) -> Int {
+        line?.read(b.baseAddress!, b.count) ?? Darwin.read(master, b.baseAddress, b.count)
+    }
+
+    private func hasMore(within ms: Int32) -> Bool {
+        if let line { return line.ready(within: ms) }
+        var p = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
+        return poll(&p, 1, ms) > 0
+    }
+
+    /// Waits for something to read; true: the word to stop has come first.
+    private func isStopped() -> Bool {
+        guard let line else { return stop.comesBefore(master) }
+        while !line.ready(within: 0) { if stop.comesBefore(line.fd) { return true } }
+        return stop.isSet
+    }
+
+    /// The line has ended, but not the program: the service is gone. The program's terminal is
+    /// open here as well.
+    private func lineIsLost() -> Bool {
+        guard let l = line, l.exit == nil else { return false }
+        lineLock.withLock { _line = nil }
+        service?.lost()
+        // It cannot do that any more.
+        if lock.withLock({ hungUp }) { signal(SIGKILL) }
+        return true
     }
 
     // MARK: Between two reads (technical-design.md §20.3)
@@ -265,10 +345,6 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
         }
     }
     private static let patience = 20
-    private func hasMore(within ms: Int32) -> Bool {
-        var p = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
-        return poll(&p, 1, ms) > 0
-    }
 
     private let restLock = NSLock()
     private var parked: Data?
@@ -299,10 +375,9 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
         let typed = isEchoing
         let deadline = DispatchTime.now().uptimeNanoseconds + Self.gatherTime
         while n < Self.gatherLimit {
-            var p = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
             let wait = !typed && buf[n - 1] != 0x0A && DispatchTime.now().uptimeNanoseconds < deadline
-            guard poll(&p, 1, wait ? 1 : 0) > 0, p.revents & Int16(POLLIN) != 0 else { break }
-            let more = read(master, buf.baseAddress! + n, Self.gatherLimit - n)
+            guard hasMore(within: wait ? 1 : 0) else { break }
+            let more = read(UnsafeMutableRawBufferPointer(rebasing: buf[n..<Self.gatherLimit]))
             guard more > 0 else { break }        // the end of the output: the next read meets it again
             n += more
         }
@@ -347,6 +422,8 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
     }
 
     func resize(_ s: TerminalSize) {
+        size.withLock { $0 = s }
+        if let line, line.resize(s) { return }
         lock.withLock {
             guard masterOpen else { return }
             _ = carterm_pty_resize(master, s.cols, s.rows, UInt16(clamping: s.pxWidth), UInt16(clamping: s.pxHeight))
@@ -368,9 +445,22 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
         }
     }
 
+    func leave(_ look: TerminalLook, showing: TerminalScreen?, soon: Bool) {
+        if let line {
+            _ = line.leave(seen: line.seen, look)
+        } else if !soon, let service, let s = showing {
+            var z = size.withLock { $0 }
+            (z.cols, z.rows) = (UInt16(clamping: s.columns), UInt16(clamping: s.rows))
+            lock.withLock { if masterOpen, !hungUp { service.take(id, master: master, size: z, look: look, shown: s.sequences(columns: s.columns, rows: s.rows) + s.unfinished) } }
+        }
+    }
+    private let size = OSAllocatedUnfairLock<TerminalSize>(initialState: (80, 24, 0, 0))
+
     /// The reader thread then finishes on its own.
     func terminate() {
         leaveKeeper()
+        // It hangs up, and sees to the rest.
+        if let line, line.hangUp() { return }
         signal(SIGHUP)
         Self.timers.asyncAfter(deadline: .now() + 1) { [self] in signal(SIGKILL) }
     }

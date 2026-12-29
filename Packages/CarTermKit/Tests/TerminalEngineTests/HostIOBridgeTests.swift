@@ -73,7 +73,7 @@ import Testing
         let lock = NSLock()
         var typed = Data(), sizes: [String] = [], waited = 0, hungUp = false
         var output: (@Sendable (UnsafeRawBufferPointer) -> Void)?
-        func start(first: (@Sendable () -> Data)?, midway: (@Sendable () -> Bool)?, waiting: (@Sendable ((Int32) -> Bool) -> Void)?,
+        func start(first: (@Sendable () -> Data)?, midway: (@Sendable () -> Bool)?, waiting: (@Sendable ((Int32) -> Bool) -> Void)?, alone: (@Sendable () -> Void)?,
                    output: @escaping @Sendable (UnsafeRawBufferPointer) -> Void, exit: @escaping @Sendable (Int32, UInt64) -> Void) { self.output = output }
         func write(_ data: Data) { lock.withLock { typed += data } }
         func writeAndWait(_ data: Data) { lock.withLock { typed += data; waited += 1 } }
@@ -84,6 +84,7 @@ import Testing
         func keep(_ memory: TerminalMemory?) {}
         func endWithApp() {}
         func rest() async -> Data? { nil }
+        func leave(_ look: TerminalLook, showing: TerminalScreen?, soon: Bool) {}
     }
 
     @Test func theProgramMayBeElsewhere() {
@@ -93,7 +94,7 @@ import Testing
         bridge.attach(surface: dummy)
         bridge.attach(program: program)
         nonisolated(unsafe) var shown = ""
-        program.start(first: nil, midway: nil, waiting: nil, output: { b in
+        program.start(first: nil, midway: nil, waiting: nil, alone: nil, output: { b in
             bridge.output(b) { _, b in shown += String(decoding: b, as: UTF8.self) }
         }, exit: { _, _ in })
         Array("from there".utf8).withUnsafeBytes { program.output?($0) }

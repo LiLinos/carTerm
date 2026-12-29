@@ -1,5 +1,6 @@
 // carTerm: programs that outlive the app (technical-design.md §20.2). GPL-3.0-or-later.
 #include "carterm_keeper.h"
+#include "carterm_line.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -20,51 +21,12 @@
 // MARK: Messages
 
 int carterm_keep_send(int socket, const struct carterm_keep_message *m, const int *fds, int nfds) {
-    union { struct cmsghdr align; char space[CMSG_SPACE(sizeof(int) * CARTERM_KEEP_FDS)]; } control;
-    struct iovec io = {(void *)m, sizeof *m};
-    struct msghdr h = {.msg_iov = &io, .msg_iovlen = 1};
-    if (nfds > CARTERM_KEEP_FDS) { errno = EINVAL; return -1; }
-    if (nfds > 0) {
-        memset(&control, 0, sizeof control);
-        h.msg_control = control.space;
-        h.msg_controllen = (socklen_t)CMSG_SPACE(sizeof(int) * (size_t)nfds);
-        struct cmsghdr *c = CMSG_FIRSTHDR(&h);
-        c->cmsg_level = SOL_SOCKET;
-        c->cmsg_type = SCM_RIGHTS;
-        c->cmsg_len = (socklen_t)CMSG_LEN(sizeof(int) * (size_t)nfds);
-        memcpy(CMSG_DATA(c), fds, sizeof(int) * (size_t)nfds);
-    }
-    ssize_t n;
-    while ((n = sendmsg(socket, &h, 0)) < 0 && errno == EINTR) {}
-    if (n < 0) return -1;
-    // The descriptors went with the first byte; the rest, should the buffer have been full.
-    for (size_t sent = (size_t)n; sent < sizeof *m;) {
-        n = write(socket, (const char *)m + sent, sizeof *m - sent);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return -1;
-        sent += (size_t)n;
-    }
-    return 0;
+    return carterm_line_send(socket, m, sizeof *m, fds, nfds);
 }
 
 int carterm_keep_receive(int socket, struct carterm_keep_message *m, int *fds, int *nfds) {
-    union { struct cmsghdr align; char space[CMSG_SPACE(sizeof(int) * CARTERM_KEEP_FDS)]; } control;
-    struct iovec io = {m, sizeof *m};
-    struct msghdr h = {.msg_iov = &io, .msg_iovlen = 1, .msg_control = control.space, .msg_controllen = sizeof control.space};
-    *nfds = 0;
-    ssize_t n;
-    while ((n = recvmsg(socket, &h, 0)) < 0 && errno == EINTR) {}
+    ssize_t n = carterm_line_receive(socket, m, sizeof *m, fds, nfds);
     if (n <= 0) return (int)n;
-    for (struct cmsghdr *c = CMSG_FIRSTHDR(&h); c != NULL; c = CMSG_NXTHDR(&h, c)) {
-        if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
-        int count = (int)((c->cmsg_len - CMSG_LEN(0)) / sizeof(int));
-        for (int i = 0; i < count; i++) {
-            int fd;
-            memcpy(&fd, CMSG_DATA(c) + sizeof(int) * (size_t)i, sizeof fd);
-            (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
-            if (*nfds < CARTERM_KEEP_FDS) fds[(*nfds)++] = fd; else close(fd);
-        }
-    }
     for (size_t got = (size_t)n; got < sizeof *m;) {
         n = read(socket, (char *)m + got, sizeof *m - got);
         if (n < 0 && errno == EINTR) continue;
@@ -131,7 +93,8 @@ int carterm_keeper_start(const char *program, int listener, pid_t *pid) {
     for (int i = 0; i < 3; i++) (void)posix_spawn_file_actions_addopen(&files, i, "/dev/null", O_RDWR, 0);
     if (listener == 3) (void)posix_spawn_file_actions_addinherit_np(&files, 3);
     else (void)posix_spawn_file_actions_adddup2(&files, listener, 3);
-    char *argv[] = {(char *)"carterm-keeper", NULL}, *envp[] = {NULL};
+    const char *name = strrchr(program, '/');
+    char *argv[] = {(char *)(name != NULL ? name + 1 : program), NULL}, *envp[] = {NULL};
     e = posix_spawn(pid, program, &files, &attr, argv, envp);
     posix_spawn_file_actions_destroy(&files);
     posix_spawnattr_destroy(&attr);

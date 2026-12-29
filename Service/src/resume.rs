@@ -1,0 +1,143 @@
+//! This process goes on as another version of itself (technical-design.md §23.6): the same
+//! number, the same children and descriptors; what it knows goes along in memory without a name.
+use crate::core::Core;
+use crate::pty::Pty;
+use crate::term::{Away, Now, Service, Term};
+use crate::wire::{Look, Size};
+use serde::{Deserialize, Serialize};
+use std::ffi::CString;
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::Arc;
+
+/// The next version reads this: fields that are added need a default.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    id: String,
+    master: RawFd,
+    pid: i32,
+    child: bool,
+    started: u64,
+    size: Size,
+    end: u64,
+    away: Option<Away>,
+    ended: Option<(i32, u64)>,
+    closed: bool,
+    look: Look,
+    /// Lengths of what follows, one terminal after the other.
+    kept: usize,
+    picture: usize,
+}
+
+fn keep_open(fd: RawFd, on: bool) {
+    // SAFETY: plain call.
+    unsafe { libc::fcntl(fd, libc::F_SETFD, if on { 0 } else { libc::FD_CLOEXEC }) };
+}
+
+/// Memory without a name, `size` bytes.
+fn memory(size: usize) -> io::Result<OwnedFd> {
+    let name = CString::new(format!("/carterm.s{:x}", std::process::id())).unwrap();
+    // SAFETY: plain calls; the descriptor is ours.
+    unsafe {
+        let fd = libc::shm_open(name.as_ptr(), libc::O_RDWR | libc::O_CREAT | libc::O_EXCL, 0o600);
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        libc::shm_unlink(name.as_ptr());
+        let fd = OwnedFd::from_raw_fd(fd);
+        if libc::ftruncate(fd.as_raw_fd(), size as libc::off_t) != 0 { Err(io::Error::last_os_error()) } else { Ok(fd) }
+    }
+}
+
+fn mapped<R>(fd: RawFd, size: usize, f: impl FnOnce(&mut [u8]) -> R) -> io::Result<R> {
+    // SAFETY: `size` bytes are there, and nobody else has them.
+    unsafe {
+        let p = libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0);
+        if p == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        let r = f(std::slice::from_raw_parts_mut(p.cast(), size));
+        libc::munmap(p, size);
+        Ok(r)
+    }
+}
+
+/// Behind the closed gate. Returns only when it did not work: all is as before then.
+pub fn become_version(path: &str, all: &Service, listener: RawFd) -> io::Error {
+    let (mut list, mut rest, mut open) = (vec![], vec![], vec![listener]);
+    for t in all.all() {
+        let mut now = t.now.lock().unwrap();
+        let picture = now.core.picture();
+        list.push(Saved {
+            id: t.id.clone(),
+            master: t.pty.master.as_raw_fd(),
+            pid: t.pty.pid,
+            child: t.pty.child,
+            started: t.started,
+            size: now.size,
+            end: now.end,
+            away: now.away.clone(),
+            ended: now.ended,
+            closed: now.closed,
+            look: now.core.looks().clone(),
+            kept: now.kept.len(),
+            picture: picture.len(),
+        });
+        open.push(t.pty.master.as_raw_fd());
+        rest.extend_from_slice(now.kept.make_contiguous());
+        rest.extend(picture);
+    }
+    let head = serde_json::to_vec(&list).expect("plain values");
+    let size = 8 + head.len() + rest.len();
+    let mut go = || -> io::Result<io::Error> {
+        let path = CString::new(path)?;
+        let m = memory(size)?;
+        mapped(m.as_raw_fd(), size, |b| {
+            b[..8].copy_from_slice(&(head.len() as u64).to_be_bytes());
+            b[8..8 + head.len()].copy_from_slice(&head);
+            b[8 + head.len()..].copy_from_slice(&rest);
+        })?;
+        open.push(m.as_raw_fd());
+        let args = ["carterm-service".into(), "--resume".into(), m.as_raw_fd().to_string(), size.to_string()].map(|a: String| CString::new(a).unwrap());
+        let argv: Vec<_> = args.iter().map(|a| a.as_ptr()).chain([std::ptr::null()]).collect();
+        let none = [std::ptr::null()];
+        open.iter().for_each(|f| keep_open(*f, true));
+        crate::pty::usual_files();
+        // SAFETY: the lists end with null. Other threads end with this version.
+        unsafe { libc::execve(path.as_ptr(), argv.as_ptr(), none.as_ptr()) };
+        let e = io::Error::last_os_error();
+        crate::pty::have_more_files();
+        open.iter().for_each(|f| keep_open(*f, false));
+        Ok(e)
+    };
+    go().unwrap_or_else(|e| e)
+}
+
+pub fn restore(fd: RawFd, size: usize, all: &Arc<Service>) {
+    // SAFETY: this process's version before made it for us.
+    let m = unsafe { OwnedFd::from_raw_fd(fd) };
+    let b = mapped(m.as_raw_fd(), size, |b| b.to_vec()).expect("what the version before left");
+    let (head, mut rest) = b[8..].split_at(u64::from_be_bytes(b[..8].try_into().unwrap()) as usize);
+    let list: Vec<Saved> = serde_json::from_slice(head).expect("what the version before left");
+    for s in list {
+        let mut core = Core::new(s.size);
+        core.look(s.look);
+        core.write(&rest[s.kept..s.kept + s.picture]);
+        core.answers();
+        let mut now = Now::new(core, s.size);
+        now.kept.extend(&rest[..s.kept]);
+        rest = &rest[s.kept + s.picture..];
+        (now.end, now.away, now.ended, now.closed) = (s.end, s.away, s.ended, s.closed);
+        keep_open(s.master, false);
+        // SAFETY: open since before.
+        let pty = Pty { master: unsafe { OwnedFd::from_raw_fd(s.master) }, pid: s.pid, child: s.child };
+        let t = Term::new(s.id, pty, s.started, now);
+        all.add(&t);
+        if s.ended.is_none() {
+            if s.closed {
+                t.kill();
+            }
+            t.begin(all);
+        }
+    }
+}

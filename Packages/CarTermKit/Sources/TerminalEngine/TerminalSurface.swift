@@ -554,16 +554,24 @@ public final class TerminalSurface {
 
     /// Hands what the terminal shows to the keeper, which holds its program: carTerm is about
     /// to go. After `TerminalEngine.stopReading()`. `reports`: what the program said of itself
-    /// (§5.9). false: the program goes on without its picture (or has just ended).
-    public func handOver(reports: [ProgramReport]) async -> Bool {
+    /// (§5.9). `soon`: carTerm comes back at once. false: the program goes on without its
+    /// picture (or has just ended).
+    public func handOver(reports: [ProgramReport], soon: Bool = true) async -> Bool {
         let io = surfaceView.hostIO
         // A picker (§13 快速选取) may hold the output back.
         io.resumeAll()
-        guard let program = io.itsProgram, let rest = await program.rest(), var s = await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) else { return false }
+        guard let program = io.itsProgram, let rest = await program.rest() else { return false }
+        let look = TerminalEngine.shared.look(of: self)
+        guard var s = await surfaceView.screen(palette: TerminalEngine.shared.palette(of: self)) else {
+            program.leave(look, showing: nil, soon: soon)
+            return false
+        }
         s.unfinished = rest
         s.reports = reports
-        guard let m = TerminalMemory.holding(s) else { return false }
-        program.keep(m)
+        let m = TerminalMemory.holding(s)
+        if let m { program.keep(m) }
+        program.leave(look, showing: s, soon: soon)
+        guard m != nil else { return false }
         return true
     }
 

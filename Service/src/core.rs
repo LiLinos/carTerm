@@ -1,0 +1,224 @@
+//! A terminal without a picture: libghostty-vt, tag vt-1.1.0, through its C interface
+//! (technical-design.md §23.5). It knows what a terminal shows for a front end that comes
+//! later, and answers programs while nobody looks. The numbers are those of terminal.h.
+use crate::wire::{Look, Size};
+use std::ffi::{c_int, c_void};
+use std::ptr::{null, null_mut};
+
+type Handle = *mut c_void;
+unsafe extern "C" {
+    fn ghostty_terminal_new(a: *const c_void, t: *mut Handle, cols: u16, rows: u16) -> c_int;
+    fn ghostty_terminal_free(t: Handle);
+    fn ghostty_terminal_set(t: Handle, option: c_int, value: *const c_void) -> c_int;
+    fn ghostty_terminal_get(t: Handle, data: c_int, out: *mut c_void) -> c_int;
+    fn ghostty_terminal_vt_write(t: Handle, p: *const u8, n: usize);
+    fn ghostty_terminal_resize(t: Handle, cols: u16, rows: u16, w: u32, h: u32) -> c_int;
+    fn ghostty_terminal_compress(t: Handle, mode: c_int, out: *mut c_int) -> c_int;
+    fn ghostty_terminal_continuation_alloc(t: Handle, a: *const c_void, p: *mut *mut u8, n: *mut usize) -> c_int;
+    fn ghostty_formatter_terminal_new(a: *const c_void, f: *mut Handle, t: Handle) -> c_int;
+    fn ghostty_formatter_set(f: Handle, option: c_int, value: *const c_void) -> c_int;
+    fn ghostty_formatter_format_alloc(f: Handle, a: *const c_void, p: *mut *mut u8, n: *mut usize) -> c_int;
+    fn ghostty_formatter_free(f: Handle);
+    fn ghostty_snapshot_encode_alloc(t: Handle, a: *const c_void, p: *mut *mut u8, n: *mut usize) -> c_int;
+    fn ghostty_snapshot_decoder_new_buf(a: *const c_void, d: *mut Handle, p: *const u8, n: usize) -> c_int;
+    fn ghostty_snapshot_decoder_decode(d: Handle, t: *mut Handle) -> c_int;
+    fn ghostty_snapshot_decoder_free(d: Handle);
+    fn ghostty_free(a: *const c_void, p: *mut u8, n: usize);
+}
+
+/// What the library's calls back to us need; it keeps the address.
+#[derive(Default)]
+struct Own {
+    answers: Vec<u8>,
+    look: Look,
+    size: Size,
+}
+
+#[repr(C)]
+struct Text(*const u8, usize);
+#[repr(C)]
+struct Cells {
+    rows: u16,
+    cols: u16,
+    width: u32,
+    height: u32,
+}
+
+// SAFETY, for these: `own` is the box of the Core that is being written to.
+unsafe extern "C" fn answer(_: Handle, own: *mut c_void, p: *const u8, n: usize) {
+    unsafe { (*own.cast::<Own>()).answers.extend(std::slice::from_raw_parts(p, n)) }
+}
+unsafe extern "C" fn scheme(_: Handle, own: *mut c_void, out: *mut c_int) -> bool {
+    unsafe { *out = (*own.cast::<Own>()).look.dark as c_int };
+    true
+}
+unsafe extern "C" fn size(_: Handle, own: *mut c_void, out: *mut Cells) -> bool {
+    let z = unsafe { (*own.cast::<Own>()).size };
+    unsafe { *out = Cells { rows: z.rows, cols: z.cols, width: z.width / z.cols.max(1) as u32, height: z.height / z.rows.max(1) as u32 } };
+    true
+}
+unsafe extern "C" fn name(_: Handle, own: *mut c_void) -> Text {
+    let n = unsafe { &(*own.cast::<Own>()).look.name };
+    Text(n.as_ptr(), n.len())
+}
+/// That it is there makes the terminal say that it knows the protocol (§5.9).
+unsafe extern "C" fn status(_: Handle, _: *mut c_void, _: *const c_void) {}
+
+unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> {
+    // SAFETY: from a call that has just succeeded.
+    unsafe {
+        let v = if p.is_null() { vec![] } else { std::slice::from_raw_parts(p, n).to_vec() };
+        ghostty_free(null(), p, n);
+        v
+    }
+}
+
+pub struct Core {
+    t: Handle,
+    own: Box<Own>,
+}
+// SAFETY: used by one thread at a time (behind a lock).
+unsafe impl Send for Core {}
+
+/// Lines of history.
+static LINES: usize = 50_000;
+
+impl Core {
+    pub fn new(z: Size) -> Core {
+        // SAFETY: values are of the types that terminal.h gives for each option.
+        unsafe {
+            let mut t = null_mut();
+            assert_eq!(ghostty_terminal_new(null(), &mut t, z.cols.max(1), z.rows.max(1)), 0);
+            let mut c = Core { t, own: Box::default() };
+            c.own.size = z;
+            let (bytes, unfinished) = (usize::MAX, 1usize << 20);
+            let own = &raw mut *c.own;
+            c.set(1, own.cast_const().cast());
+            c.set(2, answer as *const c_void);
+            c.set(5, name as *const c_void);
+            c.set(7, size as *const c_void);
+            c.set(8, scheme as *const c_void);
+            c.set(47, status as *const c_void);
+            c.set(28, (&raw const bytes).cast());
+            c.set(29, (&raw const LINES).cast());
+            c.set(32, (&raw const unfinished).cast());
+            c
+        }
+    }
+    unsafe fn set(&self, option: c_int, value: *const c_void) {
+        assert_eq!(unsafe { ghostty_terminal_set(self.t, option, value) }, 0, "option {option}");
+    }
+    /// A copy that answers nobody.
+    fn copy(&self) -> Core {
+        // SAFETY: the snapshot outlives the decoder.
+        unsafe {
+            let (mut p, mut n) = (null_mut(), 0);
+            assert_eq!(ghostty_snapshot_encode_alloc(self.t, null(), &mut p, &mut n), 0);
+            let b = taken(p, n);
+            let (mut d, mut t) = (null_mut(), null_mut());
+            assert_eq!(ghostty_snapshot_decoder_new_buf(null(), &mut d, b.as_ptr(), b.len()), 0);
+            assert_eq!(ghostty_snapshot_decoder_decode(d, &mut t), 0);
+            ghostty_snapshot_decoder_free(d);
+            Core { t, own: Box::default() }
+        }
+    }
+    pub fn write(&mut self, b: &[u8]) {
+        // SAFETY: plain call.
+        unsafe { ghostty_terminal_vt_write(self.t, b.as_ptr(), b.len()) }
+    }
+    /// What it has said to its program since the last time.
+    pub fn answers(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.own.answers)
+    }
+    pub fn resize(&mut self, z: Size) {
+        self.own.size = z;
+        let (cols, rows) = (z.cols.max(1), z.rows.max(1));
+        // SAFETY: plain call.
+        unsafe { assert_eq!(ghostty_terminal_resize(self.t, cols, rows, (z.width / cols as u32).max(1), (z.height / rows as u32).max(1)), 0) }
+    }
+    pub fn look(&mut self, l: Look) {
+        // SAFETY: as in `new`.
+        unsafe {
+            self.set(12, l.foreground.as_ptr().cast());
+            self.set(13, l.background.as_ptr().cast());
+        }
+        self.own.look = l;
+    }
+    pub fn looks(&self) -> &Look {
+        &self.own.look
+    }
+    fn get<T: Default>(&self, what: c_int) -> T {
+        let mut v = T::default();
+        // SAFETY: callers name the type that terminal.h gives.
+        unsafe { ghostty_terminal_get(self.t, what, (&raw mut v).cast()) };
+        v
+    }
+    /// A full-screen program shows.
+    pub fn other_screen(&self) -> bool {
+        self.get::<c_int>(6) != 0
+    }
+    /// Rows in all, history included.
+    pub fn rows(&self) -> i64 {
+        self.get::<usize>(14) as i64
+    }
+    /// The one the cursor is in, from the beginning of the history.
+    pub fn row(&self) -> i64 {
+        self.rows() - self.get::<u16>(2) as i64 + self.get::<u16>(4) as i64
+    }
+    /// Its history is full: rows no longer keep their numbers.
+    pub fn is_full(&self) -> bool {
+        self.rows() >= LINES as i64
+    }
+    /// The history in little memory, until it is needed.
+    pub fn compress(&mut self) {
+        let mut r = 0;
+        // SAFETY: plain call.
+        unsafe { ghostty_terminal_compress(self.t, 1, &mut r) };
+    }
+    fn format(&self) -> Vec<u8> {
+        // Everything but the table of colours, which each front end has its own of.
+        static EXTRAS: u32 = 0xfff & !1;
+        // SAFETY: the formatter lives no longer than this call.
+        unsafe {
+            // Trimming would lose cells coloured to the end of the line.
+            let (mut f, vt, trim, mut p, mut n) = (null_mut(), 1 as c_int, 0u8, null_mut(), 0);
+            assert_eq!(ghostty_formatter_terminal_new(null(), &mut f, self.t), 0);
+            for (o, v) in [(1, (&raw const vt).cast::<c_void>()), (3, (&raw const trim).cast()), (5, (&raw const EXTRAS).cast())] {
+                assert_eq!(ghostty_formatter_set(f, o, v), 0, "option {o}");
+            }
+            assert_eq!(ghostty_formatter_format_alloc(f, null(), &mut p, &mut n), 0);
+            ghostty_formatter_free(f);
+            taken(p, n)
+        }
+    }
+    /// What brings another terminal of this size to where this one is: both screens, what is
+    /// set, and the beginning of a sequence that has not ended yet.
+    pub fn picture(&self) -> Vec<u8> {
+        let pending = unsafe {
+            let (mut p, mut n) = (null_mut(), 0);
+            // SAFETY: as above.
+            if ghostty_terminal_continuation_alloc(self.t, null(), &mut p, &mut n) == 0 { taken(p, n) } else { vec![] }
+        };
+        let mut out = self.format();
+        if self.other_screen() {
+            let front = out;
+            // The other screen as it will be when the program leaves this one, from a copy that
+            // leaves it now; CAN ends what is unfinished there.
+            let mut left = self.copy();
+            left.write(b"\x18\x1b[?1049l");
+            out = left.format();
+            // Drawn with nothing set that moves or shifts text; `front` ends with what is set.
+            out.extend(b"\x1b[?1049h\x1b[r\x1b[?6l\x1b[?69l\x1b[?7h\x1b[4l\x1b[20l\x1b(B\x1b)B\x0f\x1b[m\x1b[H");
+            out.extend(front);
+        }
+        out.extend(pending);
+        out
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        // SAFETY: made in `new` or `copy`, freed once.
+        unsafe { ghostty_terminal_free(self.t) }
+    }
+}

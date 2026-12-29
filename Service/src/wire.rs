@@ -1,0 +1,191 @@
+//! What goes over the socket (technical-design.md §23.3). Each message: how many bytes follow
+//! (4, the highest first), its kind (0: JSON, 1: what a terminal prints), and the rest.
+//! Descriptors travel beside it. Fields that are not known are ignored.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+use std::ffi::{c_int, c_void};
+use std::io::{self, Read};
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+
+pub const VERSION: u32 = 1;
+/// Told apart from another service by this (§23.6).
+pub const BUILD: &str = match option_env!("SERVICE_BUILD") {
+    Some(b) => b,
+    None => "dev",
+};
+const LIMIT: usize = 1 << 30;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Deserialize, Serialize)]
+pub struct Size {
+    pub cols: u16,
+    pub rows: u16,
+    /// The whole terminal, in pixels.
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+}
+
+/// What a terminal looks like, for programs that ask while nobody looks at it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct Look {
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
+    pub dark: bool,
+    /// The terminal's name and version (XTVERSION).
+    pub name: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum What {
+    /// What was printed since it was left, as it came.
+    Rest,
+    /// All that it shows, and its history.
+    Picture,
+    Nothing,
+}
+
+/// The first message of a connection says what it is for. Those with a terminal are its line
+/// from then on.
+#[derive(Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+pub enum Ask {
+    Open {
+        id: String,
+        argv: Vec<String>,
+        env: BTreeMap<String, String>,
+        cwd: String,
+        #[serde(flatten)]
+        size: Size,
+    },
+    /// The terminal of a program that was left.
+    Attach { id: String, want: What },
+    /// One that carTerm started itself, with its descriptor. The next message, of bytes, is
+    /// what it shows.
+    Take {
+        id: String,
+        #[serde(flatten)]
+        size: Size,
+        look: Look,
+    },
+    /// The terminals that nobody looks at.
+    Left,
+    /// End those.
+    End { ids: Vec<String> },
+    /// Go on as another version of this program.
+    Update { path: String },
+
+    // On a terminal's line.
+    Size(Size),
+    /// carTerm goes; the program goes on. `seen`: bytes of its output that carTerm has shown,
+    /// besides those that `Attached` counts.
+    Leave { seen: u64, look: Look },
+    /// Hang up.
+    Close,
+    /// It ends with this line.
+    Bound,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+pub enum Tell<'a> {
+    Hello { version: u32, build: &'a str },
+    /// With the terminal's descriptor.
+    Opened { pid: i32 },
+    Attached {
+        pid: i32,
+        #[serde(flatten)]
+        size: Size,
+        what: What,
+        /// So many bytes of the past come first.
+        length: usize,
+        /// Rows its history has grown by since it was left, and when they were written: [first
+        /// row, counted from the end, how many, seconds since 1970].
+        added: i64,
+        times: Vec<[i64; 3]>,
+    },
+    Left { ids: Vec<String> },
+    Done,
+    Failed { why: String },
+    /// After all of its output.
+    Exit { status: i32, ms: u64 },
+}
+
+pub enum Frame {
+    Json(Vec<u8>),
+    Bytes(Vec<u8>),
+}
+
+unsafe extern "C" {
+    fn carterm_line_send(socket: c_int, bytes: *const c_void, size: usize, fds: *const c_int, nfds: c_int) -> c_int;
+    fn carterm_line_receive(socket: c_int, bytes: *mut c_void, size: usize, fds: *mut c_int, nfds: *mut c_int) -> isize;
+}
+
+pub fn send(to: &UnixStream, kind: u8, body: &[u8], fd: Option<BorrowedFd>) -> io::Result<()> {
+    let mut b = Vec::with_capacity(5 + body.len());
+    b.extend((body.len() as u32 + 1).to_be_bytes());
+    b.push(kind);
+    b.extend(body);
+    let fds = [fd.map_or(-1, |f| f.as_raw_fd())];
+    // SAFETY: both live until it returns.
+    let r = unsafe { carterm_line_send(to.as_raw_fd(), b.as_ptr().cast(), b.len(), fds.as_ptr(), fd.is_some() as c_int) };
+    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+pub fn tell(to: &UnixStream, t: &Tell, fd: Option<BorrowedFd>) -> io::Result<()> {
+    send(to, 0, &serde_json::to_vec(t).expect("plain values"), fd)
+}
+
+/// The receiving end: a plain read would lose the descriptors.
+pub struct Incoming {
+    socket: UnixStream,
+    buf: Vec<u8>,
+    at: usize,
+    pub fds: VecDeque<OwnedFd>,
+}
+
+impl Incoming {
+    pub fn new(socket: UnixStream) -> Incoming {
+        Incoming { socket, buf: vec![], at: 0, fds: VecDeque::new() }
+    }
+    /// None: the other side has gone, or does not keep to the rules.
+    pub fn frame(&mut self) -> Option<Frame> {
+        let mut head = [0; 5];
+        self.read_exact(&mut head).ok()?;
+        let n = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        if n == 0 || n > LIMIT {
+            return None;
+        }
+        let mut body = vec![0; n - 1];
+        self.read_exact(&mut body).ok()?;
+        match head[4] {
+            0 => Some(Frame::Json(body)),
+            1 => Some(Frame::Bytes(body)),
+            _ => None,
+        }
+    }
+}
+
+impl Read for Incoming {
+    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        if self.at == self.buf.len() {
+            self.buf.resize(64 << 10, 0);
+            let (mut fds, mut nfds) = ([-1; 2], 0);
+            // SAFETY: room for as much as is said.
+            let n = unsafe { carterm_line_receive(self.socket.as_raw_fd(), self.buf.as_mut_ptr().cast(), self.buf.len(), fds.as_mut_ptr(), &mut nfds) };
+            self.buf.truncate(n.max(0) as usize);
+            self.at = 0;
+            // SAFETY: ours from here on.
+            self.fds.extend(fds[..nfds as usize].iter().map(|f| unsafe { OwnedFd::from_raw_fd(*f) }));
+            if n <= 0 {
+                return if n == 0 { Ok(0) } else { Err(io::Error::last_os_error()) };
+            }
+        }
+        let n = to.len().min(self.buf.len() - self.at);
+        to[..n].copy_from_slice(&self.buf[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}

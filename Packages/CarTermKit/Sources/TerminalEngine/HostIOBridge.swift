@@ -186,6 +186,32 @@ final class HostIOBridge: @unchecked Sendable {
         afterOutput?()
     }
 
+    /// What the program printed while no carTerm was there (technical-design.md §23.8). Coloured
+    /// like any output, but it was read and answered then: nothing in it is answered or acted
+    /// on now. Reader thread. Returns the beginning of something whose rest is still to come.
+    func catchUp(_ data: Data) -> Data {
+        data.withUnsafeBytes { all in
+            var cut = TerminalScreen.unfinished(all)
+            // A picture on its way, say: the terminal itself is in the middle of it.
+            if cut > 4096 { cut = 0 }
+            let end = all.count - cut
+            var from = 0
+            while from < end {
+                var to = min(from + 8192, end)
+                if to < end, let line = all[from..<to].lastIndex(of: 0x0A) { to = line + 1 }
+                let piece = UnsafeRawBufferPointer(rebasing: all[from..<to])
+                from = to
+                autoreleasepool {
+                    note(piece, answering: false)
+                    replay(transformPast?(piece) ?? Data(piece))
+                }
+            }
+            return Data(all[end...])
+        }
+    }
+    /// As `transform`, for `catchUp`.
+    var transformPast: (@Sendable (UnsafeRawBufferPointer) -> Data?)?
+
     // MARK: Output held back (technical-design.md §13 快速选取)
 
     /// While something is picked on the screen, what is on it stays: the reader thread waits
@@ -437,14 +463,14 @@ final class HostIOBridge: @unchecked Sendable {
     private var statusScanner = ProgramStatusScanner()
     private var lastReport: ProgramReport??
 
-    private func plain(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
+    private func note(_ bytes: UnsafeRawBufferPointer, answering: Bool) {
         for f in statusScanner.scan(bytes) {
             let report: ProgramReport?
             switch f {
             // Before libghostty sees this chunk: a program that asks for the device attributes
             // right after takes their answer coming first for a no. In a tmux pane tmux itself
             // gives that answer at once; ours would come too late, as stray input.
-            case .query: stateLock.withLock({ program })?.write(ProgramStatusScanner.answer); continue
+            case .query: if answering { stateLock.withLock { program }?.write(ProgramStatusScanner.answer) }; continue
             case .report(let r): report = r
             case .reset: report = nil
             }
@@ -452,6 +478,10 @@ final class HostIOBridge: @unchecked Sendable {
             lastReport = .some(report)
             onProgramReport?(report)
         }
+    }
+
+    private func plain(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
+        note(bytes, answering: true)
         if stateLock.withLock({ () -> Bool in defer { if redraw == .asked { redraw = .coming } }; return redraw == .asked }) { promptBegins?() }
         let clears = stateLock.withLock { defer { clearing = false }; return clearing } && isMidway?() != true
         passing {

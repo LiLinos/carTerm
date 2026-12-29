@@ -297,6 +297,15 @@ public final class LineStamps {
         var joined: [Int]?
         var uncounted: [Int]?
         var commands: [Int: Command]?
+
+        /// With `rows` more, written while nobody looked: `times` as `runs`, but counted from
+        /// the new end (technical-design.md §23.8).
+        public func adding(rows: Int, times: [[Int]]) -> Saved {
+            var s = self
+            s.total += rows
+            s.runs += times.filter { $0.count == 3 }.map { [s.total + $0[0], $0[1], $0[2]] }
+            return s
+        }
     }
 
     public var saved: Saved {

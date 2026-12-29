@@ -1,0 +1,347 @@
+//! Terminals, each with the program in it, and the carTerm that shows it or none. Locks: the
+//! gate, then the list of terminals, then a terminal's, then a line's; none is held while a
+//! program or carTerm is waited for, but a line's.
+use crate::core::Core;
+use crate::pty::Pty;
+use crate::wire::{self, Look, Size, Tell, What};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Mutex, RwLock};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Output that is kept while carTerm looks: more than can be on its way to it.
+const KEEP: usize = 256 << 10;
+/// And while it is away. After that there is only the picture.
+const AWAY: usize = 8 << 20;
+
+/// Shared while output is read and noted; alone when this process becomes another version.
+pub static GATE: RwLock<()> = RwLock::new(());
+
+/// The connection to the carTerm that shows a terminal.
+pub struct Line {
+    pub socket: UnixStream,
+    /// What goes out goes out whole, and in order.
+    out: Mutex<()>,
+}
+
+impl Line {
+    pub fn new(socket: UnixStream) -> Arc<Line> {
+        Arc::new(Line { socket, out: Mutex::new(()) })
+    }
+    fn bytes(&self, b: &[u8]) -> bool {
+        let _one = self.out.lock().unwrap();
+        wire::send(&self.socket, 1, b, None).is_ok()
+    }
+}
+
+/// Since carTerm left.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Away {
+    /// It has shown the output up to here.
+    seen: u64,
+    /// Rows in all then; -1: a full-screen program showed.
+    total: i64,
+    /// [second since 1970, the row written to last in it]; the first, without a time, is where
+    /// it stood when it was left.
+    times: Vec<[i64; 2]>,
+}
+
+pub struct Term {
+    pub id: String,
+    pub pty: Pty,
+    /// Milliseconds since 1970.
+    pub started: u64,
+    pub now: Mutex<Now>,
+}
+
+pub struct Now {
+    pub core: Core,
+    pub size: Size,
+    /// The last of what the program wrote, and how much it was in all.
+    pub kept: VecDeque<u8>,
+    pub end: u64,
+    /// Where the carTerm on the line came in.
+    from: u64,
+    pub away: Option<Away>,
+    pub line: Option<Arc<Line>>,
+    /// Its status and how long it ran. The terminal stays until a carTerm has seen the end.
+    pub ended: Option<(i32, u64)>,
+    /// Hung up on: nobody wants to see the end.
+    pub closed: bool,
+    /// It ends when its line does.
+    pub bound: bool,
+}
+
+pub fn milliseconds() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+impl Now {
+    pub fn new(core: Core, size: Size) -> Now {
+        Now { core, size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false }
+    }
+
+    fn printed(&mut self, b: &[u8], pty: &Pty) {
+        self.end += b.len() as u64;
+        self.kept.extend(b);
+        self.core.write(b);
+        let answers = self.core.answers();
+        if self.line.is_none() {
+            pty.answer(&answers);
+            self.note();
+        }
+        self.trim();
+    }
+
+    fn trim(&mut self) {
+        if self.away.is_some() && self.kept.len() > AWAY {
+            self.away = None;
+        }
+        if self.away.is_none() {
+            let over = self.kept.len().saturating_sub(KEEP);
+            self.kept.drain(..over);
+            if over > KEEP {
+                self.kept.shrink_to_fit();
+            }
+        }
+    }
+
+    /// `seen`: bytes since it came.
+    pub fn leave(&mut self, seen: u64, look: Look) {
+        self.core.look(look);
+        let other = self.core.other_screen();
+        let total = if other { -1 } else { self.core.rows() };
+        let at = [0, if other { -1 } else { self.core.row() }];
+        self.away = Some(Away { seen: self.from + seen, total, times: vec![at] });
+        self.trim();
+    }
+
+    fn note(&mut self) {
+        let Some(a) = &mut self.away else { return };
+        if self.core.other_screen() {
+            return;
+        }
+        let (now, row) = ((milliseconds() / 1000) as i64, self.core.row());
+        match a.times.last_mut() {
+            Some(l) if l[0] == now => l[1] = l[1].max(row),
+            _ => a.times.push([now, row]),
+        }
+        if a.times.len() > 20_000 {
+            let mut odd = false;
+            a.times.retain(|_| { odd = !odd; odd });
+        }
+    }
+
+    /// How many rows came while it was away and when; None: nobody can tell.
+    fn written(&self) -> Option<(i64, Vec<[i64; 3]>)> {
+        let a = self.away.as_ref()?;
+        if a.times.len() == 1 && (a.total < 0) == self.core.other_screen() {
+            return Some((0, vec![]));
+        }
+        if a.total < 0 || self.core.other_screen() || self.core.is_full() {
+            return None;
+        }
+        let (total, mut from, mut runs) = (self.core.rows(), a.times[0][1], vec![]);
+        for [t, row] in &a.times[1..] {
+            if *row >= from {
+                runs.push([from - total, row - from + 1, *t]);
+                from = row + 1;
+            }
+        }
+        Some((total - a.total, runs))
+    }
+
+    /// What a carTerm that comes now is given first.
+    fn past(&mut self, want: What) -> (What, Vec<u8>) {
+        let from = self.end - self.kept.len() as u64;
+        match (&self.away, want) {
+            (_, What::Nothing) => (What::Nothing, vec![]),
+            (Some(a), What::Rest) if a.seen >= from && a.seen <= self.end => (What::Rest, self.kept.iter().skip((a.seen - from) as usize).copied().collect()),
+            _ => (What::Picture, self.core.picture()),
+        }
+    }
+}
+
+impl Term {
+    pub fn new(id: String, pty: Pty, started: u64, now: Now) -> Arc<Term> {
+        Arc::new(Term { id, pty, started, now: Mutex::new(now) })
+    }
+
+    /// Reads the program's output on a thread of its own.
+    pub fn begin(self: &Arc<Self>, all: &Arc<Service>) {
+        let (t, all) = (self.clone(), all.clone());
+        thread::spawn(move || t.read(&all));
+    }
+
+    fn read(self: Arc<Self>, all: &Arc<Service>) {
+        let mut b = vec![0; 64 << 10];
+        let mut untidy = false;
+        loop {
+            if untidy && !self.pty.ready(libc::POLLIN, 2000) {
+                let _gate = GATE.read().unwrap();
+                self.now.lock().unwrap().core.compress();
+                untidy = false;
+                continue;
+            }
+            self.pty.ready(libc::POLLIN, -1);
+            let gate = GATE.read().unwrap();
+            let mut n = self.pty.read(&mut b);
+            if n == 0 {
+                break;
+            }
+            // The kernel hands output on in pieces of a few bytes: what is there goes together.
+            while n < b.len() && self.pty.ready(libc::POLLIN, 0) {
+                match self.pty.read(&mut b[n..]) {
+                    0 => break,
+                    m => n += m,
+                }
+            }
+            let line = {
+                let mut now = self.now.lock().unwrap();
+                now.printed(&b[..n], &self.pty);
+                now.line.clone()
+            };
+            untidy = true;
+            drop(gate);
+            // Waits for a carTerm that is slow, and the program with it: it misses nothing.
+            if let Some(l) = line && !l.bytes(&b[..n]) {
+                self.left_by(&l);
+            }
+        }
+        self.pty.ended();
+        let gate = GATE.read().unwrap();
+        let (line, end) = {
+            let mut now = self.now.lock().unwrap();
+            let end = (self.pty.reap(), milliseconds().saturating_sub(self.started));
+            now.ended = Some(end);
+            let line = now.line.take();
+            if line.is_none() && !now.closed {
+                now.core.compress();
+                return;
+            }
+            (line, end)
+        };
+        drop(gate);
+        all.forget(&self);
+        if let Some(l) = line {
+            let _one = l.out.lock().unwrap();
+            let _ = wire::tell(&l.socket, &Tell::Exit { status: end.0, ms: end.1 }, None);
+        }
+    }
+
+    /// A new carTerm shows it; false: another does, or there is no terminal any more.
+    pub fn attach(self: &Arc<Self>, line: &Arc<Line>, want: What, all: &Service) -> bool {
+        let mut now = self.now.lock().unwrap();
+        if now.line.is_some() || now.closed {
+            return false;
+        }
+        let written = now.written();
+        let (what, past) = now.past(want);
+        let (added, times) = if what == What::Rest { written.unwrap_or((-1, vec![])) } else { (-1, vec![]) };
+        let t = Tell::Attached { pid: self.pty.pid, size: now.size, what, length: past.len(), added, times };
+        let ended = now.ended;
+        now.away = None;
+        now.from = now.end;
+        now.trim();
+        if ended.is_none() {
+            now.line = Some(line.clone());
+        }
+        // Before anybody can say more on it.
+        let _one = line.out.lock().unwrap();
+        drop(now);
+        let s = &line.socket;
+        let _ = wire::tell(s, &t, Some(self.pty.master.as_fd()));
+        if !past.is_empty() {
+            let _ = wire::send(s, 1, &past, None);
+        }
+        if let Some((status, ms)) = ended {
+            all.forget(self);
+            let _ = wire::tell(s, &Tell::Exit { status, ms }, None);
+        }
+        true
+    }
+
+    /// Its program has just been started for the carTerm on `line`.
+    pub fn open(self: &Arc<Self>, line: &Arc<Line>, all: &Arc<Service>) {
+        let _one = line.out.lock().unwrap();
+        self.now.lock().unwrap().line = Some(line.clone());
+        self.begin(all);
+        let _ = wire::tell(&line.socket, &Tell::Opened { pid: self.pty.pid }, Some(self.pty.master.as_fd()));
+    }
+
+    pub fn resize(&self, size: Size) {
+        let mut now = self.now.lock().unwrap();
+        if now.size != size && now.ended.is_none() {
+            now.size = size;
+            now.core.resize(size);
+            // Before anything the program draws for it.
+            now.core.answers();
+            self.pty.resize(size);
+        }
+    }
+
+    /// The carTerm on that line is gone, or has said that it goes.
+    pub fn left_by(self: &Arc<Self>, line: &Arc<Line>) {
+        let mut now = self.now.lock().unwrap();
+        if now.line.as_ref().is_some_and(|l| Arc::ptr_eq(l, line)) {
+            now.line = None;
+            let bound = now.bound;
+            drop(now);
+            if bound {
+                self.close();
+            }
+        }
+    }
+
+    /// Hangs up, and ends what is still there a second later.
+    pub fn close(self: &Arc<Self>) -> bool {
+        let mut now = self.now.lock().unwrap();
+        now.closed = true;
+        if now.ended.is_some() {
+            return false;
+        }
+        self.pty.signal(libc::SIGHUP);
+        let t = self.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(1));
+            t.kill();
+        });
+        true
+    }
+
+    pub fn kill(&self) {
+        let now = self.now.lock().unwrap();
+        if now.ended.is_none() {
+            self.pty.signal(libc::SIGKILL);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Service {
+    pub terms: Mutex<BTreeMap<String, Arc<Term>>>,
+}
+
+impl Service {
+    pub fn term(&self, id: &str) -> Option<Arc<Term>> {
+        self.terms.lock().unwrap().get(id).cloned()
+    }
+    pub fn add(&self, t: &Arc<Term>) {
+        self.terms.lock().unwrap().insert(t.id.clone(), t.clone());
+    }
+    /// The tab's next terminal has the same id: that one stays.
+    pub fn forget(&self, t: &Arc<Term>) {
+        let mut all = self.terms.lock().unwrap();
+        if all.get(&t.id).is_some_and(|x| Arc::ptr_eq(x, t)) {
+            all.remove(&t.id);
+        }
+        drop(all);
+        crate::done();
+    }
+    pub fn all(&self) -> Vec<Arc<Term>> {
+        self.terms.lock().unwrap().values().cloned().collect()
+    }
+}

@@ -427,6 +427,15 @@ public final class OutputHighlighter: @unchecked Sendable {
         return bulk
     }
 
+    /// Output from before this carTerm came (§23.8), all at once: coloured as if it had come
+    /// slowly, and no trigger acts on it.
+    func processPast(_ input: UnsafeRawBufferPointer, colours: Bool, highlights: [UserHighlight]) -> Data? {
+        let own = clock, later = windowStart &+ 1_000_000_000
+        clock = { later }
+        defer { clock = own }
+        return process(input, colours: colours, triggers: (highlights, false, false))
+    }
+
     /// `colours`: the built-in colouring is on. `triggers`: what triggers ask for (tests pass
     /// their own; the app's is process-wide).
     public func process(_ input: UnsafeRawBufferPointer, colours: Bool,

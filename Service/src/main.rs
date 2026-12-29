@@ -1,0 +1,212 @@
+//! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
+//! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
+mod core;
+mod pty;
+mod resume;
+mod term;
+mod wire;
+
+use crate::core::Core;
+use pty::Pty;
+use std::ffi::{CString, c_char, c_int};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::Duration;
+use term::{GATE, Line, Now, Service, Term};
+use wire::{Ask, Frame, Incoming, Tell};
+
+const LISTENER: c_int = 3;
+static ALL: OnceLock<Arc<Service>> = OnceLock::new();
+/// Connections, whatever they are for.
+static LINES: AtomicUsize = AtomicUsize::new(0);
+
+fn log(s: &str, bad: bool) {
+    unsafe extern "C" {
+        fn carterm_log(s: *const c_char, bad: c_int);
+    }
+    let s = CString::new(s.replace('\0', "")).unwrap();
+    // SAFETY: plain call.
+    unsafe { carterm_log(s.as_ptr(), bad as c_int) };
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+    if args == ["--build"] {
+        return println!("{}", wire::BUILD);
+    }
+    std::panic::set_hook(Box::new(|p| log(&format!("broken: {p}"), true)));
+    // SAFETY: before there are other threads, which all get this mask; programs get an empty one.
+    let signals = unsafe {
+        // Not to keep a volume from being ejected.
+        libc::chdir(c"/".as_ptr());
+        libc::fcntl(LISTENER, libc::F_SETFD, libc::FD_CLOEXEC);
+        let mut s = std::mem::zeroed();
+        libc::sigemptyset(&mut s);
+        for n in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            libc::sigaddset(&mut s, n);
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &s, std::ptr::null_mut());
+        s
+    };
+    pty::have_more_files();
+    // SAFETY: given to us, and to nobody else.
+    let listener = unsafe { UnixListener::from_raw_fd(LISTENER) };
+    let all = ALL.get_or_init(Default::default);
+    if let ["--resume", fd, size] = args[..] {
+        resume::restore(fd.parse().expect("a number"), size.parse().expect("a number"), all);
+    }
+    log(&format!("build {} runs, {} terminals", wire::BUILD, all.all().len()), false);
+    thread::spawn(move || {
+        let mut n = 0;
+        // SAFETY: the set was filled in above.
+        unsafe { libc::sigwait(&signals, &mut n) };
+        log(&format!("told to end by signal {n}"), false);
+        all.all().iter().for_each(|t| _ = t.close());
+        end();
+    });
+    // carTerm connects right after it started us; if it does not, it is gone.
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(10));
+        done();
+    });
+    loop {
+        let mut p = libc::pollfd { fd: LISTENER, events: libc::POLLIN, revents: 0 };
+        // SAFETY: one entry.
+        unsafe { libc::poll(&mut p, 1, -1) };
+        // No program starts meanwhile: it would have the connection too.
+        let new = pty::alone(|| listener.accept());
+        match new {
+            Ok((s, _)) if is_ours(&s) => {
+                LINES.fetch_add(1, SeqCst);
+                thread::spawn(move || {
+                    serve(s, all);
+                    LINES.fetch_sub(1, SeqCst);
+                    done();
+                });
+            }
+            Ok(_) => {}
+            // No descriptor left, perhaps.
+            Err(_) => thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
+
+fn is_ours(s: &UnixStream) -> bool {
+    let (mut user, mut group) = (0, 0);
+    // SAFETY: plain calls.
+    unsafe { libc::getpeereid(s.as_raw_fd(), &mut user, &mut group) == 0 && user == libc::getuid() }
+}
+
+fn is_idle() -> bool {
+    LINES.load(SeqCst) == 0 && ALL.get().is_some_and(|a| a.terms.lock().unwrap().is_empty())
+}
+
+/// Something is over: with no terminal and no connection for a second, all is.
+pub fn done() {
+    if is_idle() {
+        thread::spawn(|| {
+            thread::sleep(Duration::from_secs(1));
+            if is_idle() {
+                end();
+            }
+        });
+    }
+}
+
+fn end() -> ! {
+    // SAFETY: as in `main`; it is not closed here.
+    let listener = std::mem::ManuallyDrop::new(unsafe { UnixListener::from_raw_fd(LISTENER) });
+    if let Some(p) = listener.local_addr().ok().as_ref().and_then(|a| a.as_pathname()) {
+        let _ = std::fs::remove_file(p);
+    }
+    std::process::exit(0)
+}
+
+/// One connection, until it goes.
+fn serve(socket: UnixStream, all: &'static Arc<Service>) {
+    let Ok(copy) = socket.try_clone() else { return };
+    let mut from = Incoming::new(copy);
+    let line = Line::new(socket);
+    let s = &line.socket;
+    let _ = wire::tell(s, &Tell::Hello { version: wire::VERSION, build: wire::BUILD }, None);
+    let mut mine: Option<Arc<Term>> = None;
+    while let Some(f) = from.frame() {
+        let Frame::Json(j) = f else { break };
+        let failed = |why: String| _ = wire::tell(s, &Tell::Failed { why }, None);
+        let ask = match serde_json::from_slice(&j) {
+            Ok(a) => a,
+            // Of a carTerm that is newer.
+            Err(e) => {
+                failed(e.to_string());
+                continue;
+            }
+        };
+        match (ask, &mine) {
+            (Ask::Open { id, argv, env, cwd, size }, None) => match Pty::start(argv, cwd, env, size) {
+                Ok(pty) => {
+                    let t = Term::new(id, pty, term::milliseconds(), Now::new(Core::new(size), size));
+                    all.add(&t);
+                    t.open(&line, all);
+                    mine = Some(t);
+                }
+                Err(e) => failed(e.to_string()),
+            },
+            (Ask::Attach { id, want }, None) => match all.term(&id) {
+                Some(t) if t.attach(&line, want, all) => mine = Some(t),
+                _ => failed("no such terminal".into()),
+            },
+            (Ask::Take { id, size, look }, None) => {
+                let (Some(master), Some(Frame::Bytes(shown))) = (from.fds.pop_front(), from.frame()) else { break };
+                let mut core = Core::new(size);
+                core.write(&shown);
+                core.answers();
+                let mut now = Now::new(core, size);
+                now.leave(0, look);
+                let t = Term::new(id, Pty::taken(master), term::milliseconds(), now);
+                all.add(&t);
+                t.begin(all);
+                let _ = wire::tell(s, &Tell::Done, None);
+            }
+            (Ask::Left, None) => {
+                let ids = all.all().iter().filter(|t| { let n = t.now.lock().unwrap(); n.line.is_none() && !n.closed }).map(|t| t.id.clone()).collect();
+                let _ = wire::tell(s, &Tell::Left { ids }, None);
+            }
+            (Ask::End { ids }, None) => {
+                for t in ids.iter().filter_map(|i| all.term(i)) {
+                    if !t.close() {
+                        all.forget(&t);
+                    }
+                }
+                let _ = wire::tell(s, &Tell::Done, None);
+            }
+            (Ask::Update { path }, None) => {
+                let _gate = GATE.write().unwrap();
+                // Not under the hands of another carTerm.
+                if LINES.load(SeqCst) > 1 {
+                    failed("in use".into());
+                    continue;
+                }
+                let e = resume::become_version(&path, all, LISTENER);
+                log(&format!("no other version: {e}"), true);
+                failed(e.to_string());
+            }
+            (Ask::Size(z), Some(t)) => t.resize(z),
+            (Ask::Leave { seen, look }, Some(t)) => {
+                t.now.lock().unwrap().leave(seen, look);
+                t.left_by(&line);
+                // Whoever still sends to it goes on.
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
+            (Ask::Close, Some(t)) => _ = t.close(),
+            (Ask::Bound, Some(t)) => t.now.lock().unwrap().bound = true,
+            _ => failed("not here".into()),
+        }
+    }
+    if let Some(t) = mine {
+        t.left_by(&line);
+    }
+}

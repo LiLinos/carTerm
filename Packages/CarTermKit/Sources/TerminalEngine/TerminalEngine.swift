@@ -163,7 +163,10 @@ public final class TerminalEngine {
     private func start(_ program: any TerminalProgram, _ view: SurfaceView, _ bridge: HostIOBridge, first: (@Sendable () -> Data)? = nil) {
         // Touched only on the main queue (below); the box just carries it across threads.
         let viewRef = MainThreadRef(view)
-        program.start(first: first, midway: bridge.isMidway, waiting: { bridge.waiting($0) }, output: { bytes in
+        program.start(first: first, midway: bridge.isMidway, waiting: { bridge.waiting($0) }, alone: {
+            // What was on its way is lost: a full-screen program draws again.
+            bridge.resizeChild(redrawing: bridge.modesNow?().full ?? false)
+        }, output: { bytes in
             bridge.output(bytes, write: Self.write)
         }, exit: { code, _ in
             DispatchQueue.main.async {
@@ -188,6 +191,9 @@ public final class TerminalEngine {
         }
     }
 
+    /// Runs the programs of terminals while it is on; nil: this carTerm has none (§23.8).
+    public var service: ProgramService? { didSet { local.service = service } }
+
     /// The keeper gets the terminal, and memory for its last output.
     private func remember(_ program: any TerminalProgram, _ bridge: HostIOBridge) {
         guard programs.wantsMemory else { return }
@@ -202,8 +208,7 @@ public final class TerminalEngine {
 
     /// The terminal of a program an earlier run left; `showing`: with what it showed. Its view
     /// is to get its place in a window right after: the program goes on once it has its size.
-    /// `isExact`: what it showed was taken on purpose, not put together from its last output.
-    public func adoptSurface(_ held: LeftProgram, showing: Bool = true, grid: TerminalGrid? = nil) -> (surface: TerminalSurface, isExact: Bool)? {
+    public func adoptSurface(_ held: LeftProgram, showing: Bool = true, grid: TerminalGrid? = nil) -> AdoptedTerminal? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
@@ -211,8 +216,17 @@ public final class TerminalEngine {
         bridge.attach(surface: raw)
         view.fixedGrid = grid
         let surface = finish(view, bridge)
-        let content = held.memory.flatMap { TerminalMemory.content(of: $0) }
+        var content = held.memory.flatMap { TerminalMemory.content(of: $0) }
         held.memory.map { _ = Darwin.close($0) }
+        // The service knows what came after the screen that was handed over, and when that is
+        // missing, what the terminal shows (§23.8).
+        var isScreen = false
+        if case .screen? = content { isScreen = true }
+        guard let (program, past) = programs.adopt(held, want: !showing ? .nothing : isScreen ? .rest : .picture) else { surface.close(); return nil }
+        if past?.what == .picture {
+            if case .screen(let s)? = content { for r in s.reports { view.emit?(.programStatus(r)) } }
+            content = nil
+        }
         var size = (columns: 0, rows: 0), unfinished = Data()
         // Without its picture, a program is made to draw again.
         var redraws = !showing || content == nil
@@ -230,14 +244,15 @@ public final class TerminalEngine {
             size = (o.columns, o.rows)
             redraws = redraws || o.state.full
             surface.highlighter?.resume(o.state)
-        case nil: break
+        case nil:
+            if let past, past.what == .picture { size = past.size; redraws = false }
         }
         // What it showed is no news: it rings no bell, sends no notification, copies nothing.
         view.isReplaying = true
-        let viewRef = MainThreadRef(view), program = programs.adopt(held)
+        let viewRef = MainThreadRef(view)
         remember(program, bridge)
         DispatchQueue.main.async { bridge.placed() }
-        start(program, view, bridge) { [size, unfinished, redraws] in
+        start(program, view, bridge) { [size, unfinished, redraws, content] in
             bridge.waitForGrid(columns: size.columns, rows: size.rows, limit: 0.6)
             let now = bridge.size
             // Without its picture, still on the screen and in the modes the program thinks it is.
@@ -245,6 +260,12 @@ public final class TerminalEngine {
             case .screen(let s)?: bridge.replay(showing ? s.sequences(columns: Int(now.cols), rows: Int(now.rows)) : TerminalOutput(s.state).sequences)
             case .output(let o)?: bridge.replay(showing ? o.sequences : TerminalOutput(o.state).sequences)
             case nil: break
+            }
+            var unfinished = unfinished
+            switch past?.what {
+            case .rest?: if past!.length > 0 { unfinished = bridge.catchUp(unfinished + past!.bytes()) }
+            case .picture?: unfinished = bridge.catchUp(TerminalScreen.following(past!.bytes(), palette: [:]))
+            default: break
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -257,8 +278,15 @@ public final class TerminalEngine {
             bridge.resizeChild(redrawing: redraws)
             return unfinished
         }
-        if case .screen? = content, showing { return (surface, true) }
-        return (surface, false)
+        guard case .screen? = content, showing else { return AdoptedTerminal(surface: surface, added: nil) }
+        return AdoptedTerminal(surface: surface, added: past == nil ? (0, []) : past?.written)
+    }
+
+    /// What a program is told of a terminal while no carTerm shows it.
+    func look(of surface: TerminalSurface) -> TerminalLook {
+        let t = (own[ObjectIdentifier(surface)]?.config ?? applied)?.theme ?? .defaultDark
+        func rgb(_ s: String) -> [Int] { let c = Int(s.drop { $0 == "#" }, radix: 16) ?? 0; return [c >> 16 & 255, c >> 8 & 255, c & 255] }
+        return TerminalLook(foreground: rgb(t.foreground ?? "#ffffff"), background: rgb(t.background ?? "#282c34"), dark: t.isDark, name: "ghostty " + Self.version)
     }
 
     /// Every reader stops between two reads: what programs print from now on stays for the
@@ -312,6 +340,10 @@ public final class TerminalEngine {
             guard let s = style.value else { return highlighter.process(bytes, colours: HighlightSettings.isEnabled) }
             return highlighter.process(bytes, colours: HighlightSettings.isEnabled,
                                        triggers: (s.highlights.filter { !TriggerTap.isSlow($0.id) }, s.lines, s.partial))
+        }
+        bridge.transformPast = { bytes in
+            let rules = style.value.map { $0.highlights.filter { !TriggerTap.isSlow($0.id) } } ?? TriggerTap.current.highlights
+            return highlighter.processPast(bytes, colours: HighlightSettings.isEnabled, highlights: rules)
         }
         bridge.modesNow = { highlighter.outputState }
         bridge.isMidway = { highlighter.isMidway }

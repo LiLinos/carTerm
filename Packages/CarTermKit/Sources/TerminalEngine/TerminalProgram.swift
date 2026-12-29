@@ -18,12 +18,13 @@ struct ProgramRequest: Sendable {
     var id = UUID()
 }
 
-/// Runs the programs of terminals: carTerm itself so far.
+/// Runs the programs of terminals, or has them run.
 protocol ProgramHost: AnyObject, Sendable {
     /// nil: it cannot be started (`errno`).
     func start(_ r: ProgramRequest) -> (any TerminalProgram)?
-    /// One that an earlier run left.
-    func adopt(_ p: LeftProgram) -> any TerminalProgram
+    /// One that an earlier run left; `want`: of what it printed since, when others have read
+    /// it (§23.8). nil: it is gone.
+    func adopt(_ p: LeftProgram, want: ProgramPast.What) -> (program: any TerminalProgram, past: ProgramPast?)?
     /// What a terminal showed last must be with somebody else, should carTerm end.
     var wantsMemory: Bool { get }
     /// carTerm is about to go: what programs print from now on is for the next run.
@@ -37,8 +38,9 @@ protocol TerminalProgram: AnyObject, Sendable {
     /// before anything is read and returns what the output begins with: the start of a sequence
     /// another run read (§20.3). `midway`: what was handed on so far ends inside a sequence.
     /// `waiting`: before each wait for more, with a way to see whether more comes within so many
-    /// milliseconds.
-    func start(first: (@Sendable () -> Data)?, midway: (@Sendable () -> Bool)?, waiting: (@Sendable (_ hasMore: (Int32) -> Bool) -> Void)?,
+    /// milliseconds. `alone`: who read the program's output is gone, and some of it may be
+    /// missing; carTerm reads on itself.
+    func start(first: (@Sendable () -> Data)?, midway: (@Sendable () -> Bool)?, waiting: (@Sendable (_ hasMore: (Int32) -> Bool) -> Void)?, alone: (@Sendable () -> Void)?,
                output: @escaping @Sendable (UnsafeRawBufferPointer) -> Void,
                exit: @escaping @Sendable (_ code: Int32, _ runtimeMs: UInt64) -> Void)
     /// What the terminal produced: keys, paste, replies to queries.
@@ -65,6 +67,9 @@ protocol TerminalProgram: AnyObject, Sendable {
     /// After `ProgramHost.stopReading()`, once nothing more is read: the end of what was read
     /// last, if that is the beginning of something. nil: the program has ended.
     func rest() async -> Data?
+    /// After that: carTerm goes and does not come back soon, or (`soon`) at once. What is
+    /// printed until then is read by the service, if there is one (§23.8).
+    func leave(_ look: TerminalLook, showing: TerminalScreen?, soon: Bool)
 }
 
 extension TerminalProgram {
@@ -74,16 +79,31 @@ extension TerminalProgram {
     var shellInFront: Bool { foregroundPID.map(SchemeReport.isShell) ?? false }
 }
 
+/// The terminal of such a program, in this carTerm.
+public struct AdoptedTerminal {
+    public var surface: TerminalSurface
+    /// Rows its history has grown by since it was handed over, and when they were written:
+    /// [first row, counted from the end, how many, seconds since 1970]. nil: what it shows was
+    /// not handed over, and nobody can tell which row is which.
+    public var added: (rows: Int, times: [[Int]])?
+}
+
 /// A program that went on without the carTerm that started it.
 public struct LeftProgram: Sendable {
     public var id: UUID
     var master: Int32
     /// Shared memory with what the terminal showed (`TerminalMemory`).
     var memory: Int32?
+    /// The service has it (§23.8); `master` is -1 when nobody else does.
+    var isInService = false
+
+    init(id: UUID, master: Int32, memory: Int32?) { self.id = id; self.master = master; self.memory = memory }
+    /// One of `ProgramService.left`.
+    public init(inService id: UUID) { self.init(id: id, master: -1, memory: nil); isInService = true }
+    public mutating func setInService() { isInService = true }
 
     /// Nobody shows it: it is hung up on.
     public func close() {
-        Darwin.close(master)
-        memory.map { _ = Darwin.close($0) }
+        for f in [master, memory ?? -1] where f >= 0 { _ = Darwin.close(f) }
     }
 }
