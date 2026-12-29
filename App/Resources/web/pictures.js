@@ -25,7 +25,27 @@ export function place(s, color, before) {
 // OSC 7599: number ; name ; columns ; rows ; width ; height.
 export function note(s) {
   const m = /^(\d+);([0-9a-f]{32});(\d+);(\d+);(\d+);(\d+)$/.exec(s);
-  return m && { id: +m[1], src: '/api/picture/' + m[2], columns: +m[3], rows: +m[4], width: +m[5], height: +m[6] };
+  return m && { id: +m[1], name: m[2], columns: +m[3], rows: +m[4], width: +m[5], height: +m[6] };
+}
+
+// Where the picture of that name is: use(address), at once if it is known. The Mac's come with the
+// page; a server wants the page's key with each, so they are fetched, and kept (§23.7).
+let fetched = null;
+const had = new Map();
+export function from(f) { for (const s of had.values()) if (typeof s === 'string') URL.revokeObjectURL(s); had.clear(); fetched = f; }
+export function source(name, use) {
+  if (!fetched) return use('/api/picture/' + name);
+  let s = had.get(name);
+  if (typeof s === 'string') return use(s);
+  if (!s) {
+    const mine = fetched;
+    s = mine(name).then(async a => { if (!a.ok) throw a.status; const u = URL.createObjectURL(await a.blob()); if (mine === fetched) had.set(name, u); return u; });
+    had.set(name, s);
+    s.catch(() => had.delete(name));
+    if (had.size > 60) { const [k, u] = had.entries().next().value; if (typeof u === 'string') { URL.revokeObjectURL(u); had.delete(k); } }
+  }
+  // Nothing: whoever shows it finds that out.
+  s.then(use, () => use('data:,'));
 }
 
 // By how much the pictures of a line give way so that it fits: all of its rows alike.
@@ -111,8 +131,8 @@ export class Viewer {
     this.words.textContent = words;
     if (!this.box.open) this.box.showModal();
   }
-  // Takes the place of one that is shown, as large as that.
-  show(src, failed) {
+  // Takes the place of one that is shown, as large as that. of: its name, or where it is.
+  show(of, failed) {
     const i = new Image();
     this.asked = i;
     i.onload = () => {
@@ -124,7 +144,7 @@ export class Viewer {
       this.scale(this.by);
     };
     i.onerror = () => { if (this.asked === i) this.failed(failed); };
-    i.src = src;
+    if (/^[0-9a-f]{32}$/.test(of)) source(of, s => { i.src = s; }); else i.src = of;
   }
   failed(words) { if (!this.picture) this.words.textContent = words; }
   // 1: all of it.

@@ -110,6 +110,11 @@ pub fn restore(fd: RawFd, size: usize, all: &Arc<Service>) {
     let b = mapped(m.as_raw_fd(), size, |b| b.to_vec()).expect("what the version before left");
     let (head, mut rest) = b[8..].split_at(u64::from_be_bytes(b[..8].try_into().unwrap()) as usize);
     let list: Vec<Saved> = serde_json::from_slice(head).expect("what the version before left");
+    // Other children: Tailscale's line, which ends with the version that started it.
+    for p in crate::os::children(std::process::id() as i32).into_iter().filter(|p| list.iter().all(|s| s.pid != *p)) {
+        // SAFETY: nobody else waits for it.
+        std::thread::spawn(move || unsafe { libc::waitpid(p, std::ptr::null_mut(), 0) });
+    }
     for s in list {
         let mut core = Core::new(s.size);
         core.look(s.look);

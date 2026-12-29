@@ -17,7 +17,7 @@ const cube = [0, 95, 135, 175, 215, 255];
 import { links, open as openable, disguise } from './links.js';
 import { fold } from './fold.js';
 import { shapes, draw } from './shapes.js';
-import { isPlace, place, note, shrink, narrow, files } from './pictures.js';
+import { isPlace, place, note, shrink, narrow, files, source } from './pictures.js';
 
 export class Screen {
   // host: what of the page has this terminal's colours.
@@ -569,7 +569,7 @@ export class Screen {
         end0 = o + 1;
         if (run?.kind === 4 && run.q.id === q.id && run.q.row === q.row && run.q.column + run.n === q.column) { run.n++; continue; }
         const known = this.term.pictures.get(q.id);
-        run = { s: `${known?.src} ${q.row} ${q.column}`, kind: 4, a: 0, fg: '', bg: '', q, n: 1, known };
+        run = { s: `${known?.name} ${q.row} ${q.column}`, kind: 4, a: 0, fg: '', bg: '', q, n: 1, known };
         runs.push(run);
         k0 = 4;
         continue;
@@ -624,10 +624,9 @@ export class Screen {
     e.style.width = r.n * this.cw + 'px'; e.style.height = this.ch + 'px';
     if (!p) return e;
     const k = Math.min(p.columns * cw / p.width, p.rows * this.ch / p.height), w = p.width * k, h = p.height * k;
-    e.style.backgroundImage = `url(${p.src})`;
+    source(p.name, s => { e.style.backgroundImage = `url(${s})`; e.src = s; });
     e.style.backgroundSize = `${w}px ${h}px`;
     e.style.backgroundPosition = `${(p.columns * cw - w) / 2 - r.q.column * cw}px ${(p.rows * this.ch - h) / 2 - r.q.row * this.ch}px`;
-    e.src = p.src;
     return e;
   }
 

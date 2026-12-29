@@ -56,4 +56,5 @@ export VT_LIB=$LIB MACOSX_DEPLOYMENT_TARGET=15.0 RUSTFLAGS=$FLAGS
 if [ "${1:-}" = test ]; then exec cargo test --locked --manifest-path Service/Cargo.toml --target-dir build/service/target; fi
 cargo build --quiet --locked --release --manifest-path Service/Cargo.toml --target-dir build/service/target
 OUT=build/service/carterm-service
-cmp -s build/service/target/release/carterm-service $OUT || cp build/service/target/release/carterm-service $OUT
+# A new file: macOS does not run one that was written over while it ran.
+cmp -s build/service/target/release/carterm-service $OUT || { cp build/service/target/release/carterm-service $OUT.new && mv $OUT.new $OUT; }

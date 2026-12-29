@@ -217,10 +217,15 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         let colors = WebColors(terminal: .init(background: "#000000", text: "#ffffff", cursor: "#ffffff", selection: "#333333", ansi: [], others: [:]), ui: [:], dark: true)
         func launch(_ argv: [String]) -> WebAway.Launch { .init(argv: argv, env: ["ID": WebAway.sample], cwd: "/usr", status: page + "/exit/" + WebAway.sample) }
         let red = WebHost(name: "red", detail: "", shape: "circle", color: "#ff0000", readOnly: true), host = WebHost(name: "box", detail: "me@box", shape: "circle", color: "#00ff00", readOnly: nil)
-        relay.away(WebAway(mac: "Mac", tabs: [], hosts: [.init(web: red, colors: nil, look: nil, reach: [], sftp: [], launch: nil), .init(web: host, colors: nil, look: nil, reach: [], sftp: [], launch: launch(["/bin/sh", "-c", "echo hello $ID; read x; echo 255 > \(page)/exit/$ID"]))],
-                           shell: launch(["/bin/sh"]), env: ["PATH": "/usr/bin:/bin", "PS1": "% "], colors: colors, look: .init(foreground: [255, 255, 255], background: [0, 0, 0], dark: true, name: "x"), words: ["here": "本机", "lost": "已断开"],
-                           rules: .init(on: true, full: true, pattern: "(hel+o)", groups: ["info"], names: "^d (.*)", entries: ["info": 57, "warn": 55, "success": 56])))
         let h = ["Origin": "http://\(address)", "Cookie": try await pair()], file = page + "/s.json"
+        for _ in 0..<400 where lock.withLock({ _devices.isEmpty }) { try await Task.sleep(for: .milliseconds(5)) }
+        let keys = WebKeys(Data("k".utf8)), device = try #require(lock.withLock { _devices.first }), url = URL(string: "https://box.example.ts.net")!
+        var kit = WebAway(mac: "Mac", tabs: [], hosts: [.init(web: red, colors: nil, look: nil, reach: [], sftp: [], launch: nil), .init(web: host, colors: nil, look: nil, reach: [], sftp: [], launch: launch(["/bin/sh", "-c", "echo hello $ID; read x; echo 255 > \(page)/exit/$ID"]))],
+                           shell: launch(["/bin/sh"]), env: ["PATH": "/usr/bin:/bin", "PS1": "% "], colors: colors, look: .init(foreground: [255, 255, 255], background: [0, 0, 0], dark: true, name: "x"), words: ["here": "本机", "lost": "已断开"],
+                           rules: .init(on: true, full: true, pattern: "(hel+o)", groups: ["info"], names: "^d (.*)", entries: ["info": 57, "warn": 55, "success": 56]))
+        kit.machines = [keys.machine(host, url, for: [device])]
+        relay.away(kit)
+        for _ in 0..<400 where access(file, F_OK) != 0 { try await Task.sleep(for: .milliseconds(5)) }
         // Its file says who may connect, and how programs are started.
         #expect(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int == 0o600)
         line?.close()
@@ -231,6 +236,8 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
             return ""
         }
         #expect(try await until(#""t":"tabs""#).contains(#""name":"box""#))
+        // Servers that it can go to by itself, with its own key.
+        #expect(try await until(#""t":"machines""#).contains(keys.machine(host, url, for: device.id).key))
         func say(_ s: String) async throws { try await t.send(.string(s)) }
         try await say(#"{"t":"new","cols":60,"rows":20}"#)
         let shell = try next(of: await until("opened"), "tab")

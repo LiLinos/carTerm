@@ -163,16 +163,16 @@
     },
     "%@ 上的程序断线后不会继续运行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 上的程序断线后不会继续运行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Programs on %@ will not keep running when the connection drops"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上的程序断线后不会继续运行"
           }
         }
       }
@@ -281,16 +281,16 @@
     },
     "%@打开" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@打开"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opened %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@打开"
           }
         }
       }
@@ -423,50 +423,66 @@
         }
       }
     },
-    "%@：断线后程序不会继续运行。%@" : {
+    "%@：在网页左上角选它，就直接连到这台服务器" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@：断线后程序不会继续运行。%2$@"
+            "value" : "%@：在网页左上角选它，就直接连到这台服务器"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "%@: choose it at the top left of the page to connect to this server directly"
+          }
+        }
+      }
+    },
+    "%@：断线后程序不会继续运行。%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "%1$@: programs will not keep running when the connection drops. %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：断线后程序不会继续运行。%2$@"
           }
         }
       }
     },
     "%@：新开的标签页断线后会继续运行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@：新开的标签页断线后会继续运行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: new tabs keep running when the connection drops"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：新开的标签页断线后会继续运行"
           }
         }
       }
     },
     "%@：没有删掉。%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@：没有删掉。%2$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@: not removed. %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：没有删掉。%2$@"
           }
         }
       }
@@ -1961,32 +1977,32 @@
     },
     "上面没有正在运行的终端。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上面没有正在运行的终端。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No terminal is running there."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上面没有正在运行的终端。"
           }
         }
       }
     },
     "上面还有 %lld 个终端在运行，删掉后它们都会结束。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上面还有 %lld 个终端在运行，删掉后它们都会结束。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld terminals are still running there; removing it ends them all."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上面还有 %lld 个终端在运行，删掉后它们都会结束。"
           }
         }
       }
@@ -2071,18 +2087,34 @@
         }
       }
     },
-    "下次连接 %@ 时放上去，之后新开的标签页断线后会继续运行" : {
+    "下次连接 %@ 时放上去，之后手机和网页可以直接连它" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下次连接 %@ 时放上去，之后新开的标签页断线后会继续运行"
+            "value" : "下次连接 %@ 时放上去，之后手机和网页可以直接连它"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "It is put there the next time %@ is connected; after that, phones and browsers can reach it directly"
+          }
+        }
+      }
+    },
+    "下次连接 %@ 时放上去，之后新开的标签页断线后会继续运行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "It will be put there the next time %@ is connected; tabs opened after that keep running when the connection drops"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次连接 %@ 时放上去，之后新开的标签页断线后会继续运行"
           }
         }
       }
@@ -2455,6 +2487,22 @@
         }
       }
     },
+    "不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without going through this Mac, also while it is off. The server needs Tailscale; devices are paired in Settings ▸ Web Access"
+          }
+        }
+      }
+    },
     "不能把“%@”移到它自己里面" : {
       "localizations" : {
         "en" : {
@@ -2579,6 +2627,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中文字体："
+          }
+        }
+      }
+    },
+    "为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So that it starts again after the server restarts, one line is added to your crontab there, and taken out when this is switched off:"
           }
         }
       }
@@ -3709,6 +3773,22 @@
         }
       }
     },
+    "先打开 设置 ▸ 网页访问，给手机或浏览器配对。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先打开 设置 ▸ 网页访问，给手机或浏览器配对。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First turn on Settings ▸ Web Access and pair a phone or a browser."
+          }
+        }
+      }
+    },
     "先攒着 ⇧↩" : {
       "localizations" : {
         "en" : {
@@ -4443,16 +4523,16 @@
     },
     "删掉" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删掉"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删掉"
           }
         }
       }
@@ -6209,16 +6289,16 @@
     },
     "在别处打开着" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在别处打开着"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open elsewhere"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在别处打开着"
           }
         }
       }
@@ -6785,16 +6865,16 @@
     },
     "它约 6 MB，放在服务器的 ~/.carterm/ 里，不需要管理员权限，关掉这个开关时可以删掉。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它约 6 MB，放在服务器的 ~/.carterm/ 里，不需要管理员权限，关掉这个开关时可以删掉。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It takes about 6 MB in ~/.carterm/ on the server, needs no administrator rights, and can be removed when you turn this off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它约 6 MB，放在服务器的 ~/.carterm/ 里，不需要管理员权限，关掉这个开关时可以删掉。"
           }
         }
       }
@@ -7313,16 +7393,16 @@
     },
     "已从 %@ 上删掉" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已从 %@ 上删掉"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Removed from %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已从 %@ 上删掉"
           }
         }
       }
@@ -8263,6 +8343,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有者"
+          }
+        }
+      }
+    },
+    "手机和网页直接连这台服务器" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机和网页直接连这台服务器"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let phones and browsers connect to this server directly"
+          }
+        }
+      }
+    },
+    "手机和网页还不能直接连 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机和网页还不能直接连 %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phones and browsers cannot reach %@ directly yet"
           }
         }
       }
@@ -9309,16 +9421,16 @@
     },
     "放上去" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "放上去"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Install"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放上去"
           }
         }
       }
@@ -9517,32 +9629,32 @@
     },
     "断线后程序继续运行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "断线后程序继续运行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep programs running when the connection drops"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断线后程序继续运行"
           }
         }
       }
     },
     "断网、合上 Mac 或退出 carTerm，标签页里的程序在服务器上接着运行，重新连上后接着用" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "断网、合上 Mac 或退出 carTerm，标签页里的程序在服务器上接着运行，重新连上后接着用"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "When the network goes, the Mac sleeps or carTerm quits, programs in tabs go on running on the server; carry on once connected again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断网、合上 Mac 或退出 carTerm，标签页里的程序在服务器上接着运行，重新连上后接着用"
           }
         }
       }
@@ -11713,16 +11825,16 @@
     },
     "标签页里的程序由它保管：断网、合上 Mac、退出 carTerm，它们都接着运行，重新连上后画面和这段时间的输出都在。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "标签页里的程序由它保管：断网、合上 Mac、退出 carTerm，它们都接着运行，重新连上后画面和这段时间的输出都在。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It looks after the programs in your tabs: they go on running when the network goes, the Mac sleeps or carTerm quits, and once connected again the screen and everything printed meanwhile are there."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页里的程序由它保管：断网、合上 Mac、退出 carTerm，它们都接着运行，重新连上后画面和这段时间的输出都在。"
           }
         }
       }
@@ -11755,6 +11867,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "标记"
+          }
+        }
+      }
+    },
+    "标记为红色的主机在手机和网页上只能看" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记为红色的主机在手机和网页上只能看"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hosts tagged red are view only on phones and in browsers"
           }
         }
       }
@@ -12573,16 +12701,16 @@
     },
     "没有连着这台服务器。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有连着这台服务器。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This server is not connected."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有连着这台服务器。"
           }
         }
       }
@@ -13213,16 +13341,16 @@
     },
     "留着" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留着"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留着"
           }
         }
       }
@@ -13693,16 +13821,16 @@
     },
     "程序放不上去（状态 %d）。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "程序放不上去（状态 %d）。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The program could not be put there (status %d)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序放不上去（状态 %d）。"
           }
         }
       }
@@ -14885,32 +15013,32 @@
     },
     "要在 %@ 上放一个程序吗？" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要在 %@ 上放一个程序吗？"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Install a small program on %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在 %@ 上放一个程序吗？"
           }
         }
       }
     },
     "要把 %@ 上的程序也删掉吗？" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要把 %@ 上的程序也删掉吗？"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove the program from %@ as well?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要把 %@ 上的程序也删掉吗？"
           }
         }
       }
@@ -14959,6 +15087,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要用这次上传的文件覆盖它吗？"
+          }
+        }
+      }
+    },
+    "要让手机和网页直接连 %@ 吗？" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要让手机和网页直接连 %@ 吗？"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let phones and browsers connect to %@ directly?"
           }
         }
       }
@@ -15797,16 +15941,16 @@
     },
     "还在服务器上运行的" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还在服务器上运行的"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Still Running on the Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还在服务器上运行的"
           }
         }
       }
@@ -15941,16 +16085,16 @@
     },
     "这个 carTerm 没有带上给服务器用的程序。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这个 carTerm 没有带上给服务器用的程序。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This build of carTerm does not include the program for servers."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 carTerm 没有带上给服务器用的程序。"
           }
         }
       }
@@ -16005,16 +16149,16 @@
     },
     "这个终端已在别处接着用" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这个终端已在别处接着用"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This terminal is now in use elsewhere"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个终端已在别处接着用"
           }
         }
       }
@@ -16149,16 +16293,16 @@
     },
     "这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This server ends all your programs when you log out (KillUserProcesses in systemd), so they still end when the connection drops."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。"
           }
         }
       }
@@ -17043,6 +17187,70 @@
         }
       }
     },
+    "那边没有 Tailscale。在服务器上装好并登录，再连接一次。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边没有 Tailscale。在服务器上装好并登录，再连接一次。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no Tailscale on it. Install it on the server and log in, then connect again."
+          }
+        }
+      }
+    },
+    "那边的 Tailscale 只让管理员开放网页。在服务器上运行一次这一行，再连接一次：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边的 Tailscale 只让管理员开放网页。在服务器上运行一次这一行，再连接一次："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale there lets only administrators serve web pages. Run this line on the server once, then connect again:"
+          }
+        }
+      }
+    },
+    "那边的 Tailscale 没有回答，过一会儿再连接一次。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边的 Tailscale 没有回答，过一会儿再连接一次。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale there does not answer; connect again in a while."
+          }
+        }
+      }
+    },
+    "那边的 Tailscale 没有连接。在服务器上运行这一行，再连接一次：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边的 Tailscale 没有连接。在服务器上运行这一行，再连接一次："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale there is not connected. Run this line on the server, then connect again:"
+          }
+        }
+      }
+    },
     "配对新设备" : {
       "localizations" : {
         "en" : {
@@ -17055,6 +17263,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "配对新设备"
+          }
+        }
+      }
+    },
+    "配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired phones and browsers reach this server directly over Tailscale, without going through this Mac, also while it is off."
           }
         }
       }

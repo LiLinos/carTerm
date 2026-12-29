@@ -175,16 +175,16 @@
     },
     "（原来的程序已经不在了，这是新开的终端）" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "（原来的程序已经不在了，这是新开的终端）"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "(The earlier program is no longer there; this is a new terminal.)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（原来的程序已经不在了，这是新开的终端）"
           }
         }
       }

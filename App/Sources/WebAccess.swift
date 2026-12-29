@@ -47,6 +47,7 @@ final class WebAccess {
             Self.defaults.set(newValue, forKey: "webAccess")
             if newValue { start() } else { stop() }
             WebAtLogin.set(goesOn)
+            ServerPrograms.shared.tellServers()
         }
     }
 
@@ -211,7 +212,9 @@ final class WebAccess {
         changed()
     }
     private func keep(_ list: [WebDevice]) {
+        let others = Set(list.map(\.id)) != Set(devices.map(\.id))
         devices = list
+        defer { if others { ServerPrograms.shared.tellServers() } }
         if let d = try? JSONEncoder().encode(list) { Self.defaults.set(d, forKey: "webDevices") }
     }
     func isConnected(_ d: WebDevice) -> Bool { viewers.values.contains { $0.isHere && $0.peer.device == d.id } }
@@ -230,6 +233,42 @@ final class WebAccess {
         code = nil
         relay?.show(nil)
         changed()
+    }
+
+    // MARK: Servers that they reach without this Mac (§23.7)
+
+    /// Where their pages are, by the host's name: also of those that have to be told yet that
+    /// they are not wanted any more.
+    private(set) var servers: [String: URL] = (defaults.dictionary(forKey: "webServers") as? [String: String] ?? [:]).compactMapValues(URL.init) {
+        didSet { Self.defaults.set(servers.mapValues(\.absoluteString), forKey: "webServers") }
+    }
+    func setServer(_ name: String, _ url: URL?) {
+        guard servers[name] != url else { return }
+        servers[name] = url
+        look()
+        tellAway()
+    }
+    /// Nobody but this Mac has it.
+    private(set) lazy var keys: WebKeys = {
+        let d = Self.defaults.data(forKey: "webKey") ?? WebKeys.random()
+        Self.defaults.set(d, forKey: "webKey")
+        return WebKeys(d)
+    }()
+    func goesDirect(_ t: SSHTarget) -> Bool {
+        isOn && !t.isContainer && AppContext.shared.settings.hostSettings(for: t.value).webDirect && !AgentService.shared.isProduction(t)
+    }
+    private func direct() -> [(WebHost, URL)] {
+        servers.isEmpty ? [] : (hosts.isEmpty ? hostList() : hosts).compactMap { h in
+            guard let u = servers[h.name], let t = AppContext.shared.target(for: h.name), goesDirect(t) else { return nil }
+            return (h, u)
+        }
+    }
+    /// What the server of that host goes by (`WebKeys.told`).
+    func told(_ name: String) -> Data? {
+        guard let h = hostList().first(where: { $0.name == name }) else { return nil }
+        var k = kit(tabs: false)
+        k.words["large"] = L("文件太大，不能在这里显示")
+        return keys.told(h, lang: settings.lang, devices: devices, kit: k)
     }
 
     // MARK: Phones
@@ -285,8 +324,11 @@ final class WebAccess {
             return t
         }
         let colors = WebColors(Palette.current, Palette.currentTheme)
-        let hosts = hosts.map { var h = $0; h.detail = summaries[h.name] ?? ""; return h }
-        for v in viewers.values { v.look(tabs, hosts, colors) }
+        let direct = direct(), hosts = hosts.map { var h = $0; h.detail = summaries[h.name] ?? ""; return h }
+        for v in viewers.values {
+            v.look(tabs, hosts, colors)
+            v.look(direct.map { keys.machine($0.0, $0.1, for: v.peer.device) })
+        }
     }
 
     // MARK: Hosts, and what may only be looked at (§21.9)
@@ -418,9 +460,11 @@ final class WebAccess {
         for (k, state, kind) in [("blocked", .blocked, nil), ("permission", .blocked, .permission), ("question", .blocked, .question), ("auth", .blocked, .auth), ("error", .error, nil),
                                  ("done", .done, nil), ("working", .working, nil)] as [(String, ProgramReport.State, ProgramReport.Kind?)] { words[k] = ProgramReport(state: state, kind: kind).words }
         let r = OutputHighlighter.rules
-        return WebAway(mac: DemoMode.localName, tabs: own, hosts: there, shell: launch(DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
+        var kit = WebAway(mac: DemoMode.localName, tabs: own, hosts: there, shell: launch(DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
                        env: common, colors: WebColors(Palette.current, Palette.currentTheme), look: look(Palette.currentTheme), words: words,
                        rules: .init(on: HighlightSettings.isEnabled, full: HighlightSettings.fullScreen, pattern: r.pattern, groups: r.groups, names: r.names, entries: r.entries))
+        kit.machines = direct().map { keys.machine($0.0, $0.1, for: devices) }
+        return kit
     }
 
     /// In the order of the windows and their tab strips, then those of no window.
@@ -491,6 +535,7 @@ final class WebViewer {
     var tabs: [SessionViewController] { looking.values.map(\.tab) }
     fileprivate var marked: [SessionViewController] { looking.values.filter(\.marks.wanted).map(\.liner) }
     private var shown: ([WebTab], [WebHost], WebColors)?
+    private var machines: [WebMachine]?
 
     init(_ p: WebRelay.Peer) { peer = p }
 
@@ -626,6 +671,12 @@ final class WebViewer {
             peer.send(.tabs(mac: DemoMode.localName, tabs: tabs, hosts: hosts, colors: colors))
         }
         for l in looking.values { follow(l) }
+    }
+
+    func look(_ list: [WebMachine]) {
+        guard machines != list else { return }
+        machines = list
+        peer.send(.machines(list))
     }
 
     private func follow(_ l: Look) {

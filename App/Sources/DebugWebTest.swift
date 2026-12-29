@@ -58,6 +58,29 @@ extension DebugDesignTests {
                 for _ in 0..<100 where f.count > 2 ? center.active?.tmuxWindow == nil : center.sessions.count == before || center.active?.isConnected != true { await pause(0.1) }
                 await pause(1)
                 answer = "\(WebAccess.tabs.firstIndex { $0 === center.active } ?? -1)"
+            // direct <host> on|off (§23.7): with -selfTestAgentSSHFile and -selfTestServerHome.
+            case "direct":
+                guard let t = AppContext.shared.target(for: f[1]) else { answer = "no such host"; break }
+                var o = AppContext.shared.settings.hostSettings(for: f[1])
+                o.webDirect = f[2] == "on"
+                AppContext.shared.settings.setHostSettings(o, for: f[1])
+                if AppContext.shared.registry.connection(for: t).state == .ready { ServerPrograms.shared.connected(t) } else { center.openTab(t) }
+                for _ in 0..<300 where (WebAccess.shared.servers[f[1]] != nil) != o.webDirect { await pause(0.1) }
+                answer = WebAccess.shared.servers[f[1]]?.absoluteString ?? "none"
+            // hostsheet <host> <picture>: its settings, and what is asked before a program is put there.
+            case "hostsheet":
+                func sheet(_ name: String) async {
+                    await pause(1)
+                    guard let x = w.attachedSheet, let v = x.contentView?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name + ".png"))
+                    w.endSheet(x)
+                    await pause(0.5)
+                }
+                SessionSettingsSheet.present(alias: f[1], in: w) {}
+                await sheet(f[2])
+                ServerPrograms.shared.mayInstall(.init(keeps: true, direct: true), was: .init(keeps: false, direct: false), on: f[1], in: w) { _ in }
+                await sheet(f[2] + "-ask")
             case "theme":
                 var p = AppContext.shared.settings.preferences
                 p.themeID = f[1]

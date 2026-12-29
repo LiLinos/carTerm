@@ -174,6 +174,8 @@ public struct HostSettings: Codable, Equatable, Sendable {
     public var alternates: [String] = []
     /// The server keeps the programs of its tabs when the connection drops (§23.7).
     public var keepsRunning = false
+    /// Phones and browsers reach it without this Mac (§23.7).
+    public var webDirect = false
 
     public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil,
                 forwards: [SavedForward] = [], tmuxSession: String? = nil, profile: UUID? = nil) {
@@ -191,7 +193,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         return remoteCommand
     }
 
-    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates, keepsRunning }
+    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates, keepsRunning, webDirect }
 
     // Settings stored by earlier versions lack the newer keys.
     public init(from decoder: Decoder) throws {
@@ -204,6 +206,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         profile = try c.decodeIfPresent(UUID.self, forKey: .profile)
         alternates = try c.decodeIfPresent([String].self, forKey: .alternates) ?? []
         keepsRunning = try c.decodeIfPresent(Bool.self, forKey: .keepsRunning) ?? false
+        webDirect = try c.decodeIfPresent(Bool.self, forKey: .webDirect) ?? false
     }
 }
 

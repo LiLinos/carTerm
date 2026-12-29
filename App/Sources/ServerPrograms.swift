@@ -1,6 +1,7 @@
 import AppKit
 import SessionCore
 import SSHControl
+import WebRemote
 
 /// Programs that servers keep when the connection drops (technical-design.md §23.7): putting
 /// `carterm-service` on a server, ending what was closed here, and what still runs there.
@@ -33,16 +34,60 @@ final class ServerPrograms {
     /// A tab of this host is connected.
     func connected(_ t: SSHTarget) {
         guard !t.isContainer else { return }
-        let keeps = context.settings.hostSettings(for: t.value).keepsRunning
-        guard keeps || !toEnd(t.value).isEmpty else { return }
+        let keeps = context.settings.hostSettings(for: t.value).keepsRunning, direct = WebAccess.shared.goesDirect(t)
+        guard keeps || direct || !toEnd(t.value).isEmpty || WebAccess.shared.servers[t.value] != nil else { return }
         Task {
             await endThose(on: t)
-            guard keeps else { return }
+            if !direct { await closePage(on: t) }
+            guard keeps || direct else { return }
             let isNew = found[t] == nil
             if let why = await setUp(t) {
                 appLog.error("programs on \(t.value, privacy: .public): \(why, privacy: .public)")
-                if isNew { say(L("\(t.value)：断线后程序不会继续运行。\(why)"), 10) }
+                if isNew, keeps { say(L("\(t.value)：断线后程序不会继续运行。\(why)"), 10) }
             }
+            if direct, let no = await openPage(on: t) { appLog.error("page of \(t.value, privacy: .public): \(no.why, privacy: .public)") }
+        }
+    }
+
+    // MARK: The page for devices
+
+    /// Why there is none, and what helps: a line to copy, or a page of Tailscale's.
+    struct NoPage { var why: String, line: String? = nil, url: URL? = nil, go = "" }
+
+    /// Devices reach the server without this Mac from now on.
+    private func openPage(on t: SSHTarget) async -> NoPage? {
+        guard found[t]?.build.isEmpty == false, let d = WebAccess.shared.told(t.value) else { return NoPage(why: L("没有连着这台服务器。")) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard FileManager.default.createFile(atPath: file.path, contents: d, attributes: [.posixPermissions: 0o600]) else { return NoPage(why: String(cString: strerror(errno))) }
+        let r = await run(ServerService.pageOn(lang: context.settings.hostSettings(for: t.value).remoteLang), on: t, input: file)
+        guard r.status == 0, let w = WebWay(Data(r.stdout.utf8)) else { return NoPage(why: Self.last(r.stderr) ?? L("没有连着这台服务器。")) }
+        if !w.atBoot { appLog.error("page of \(t.value, privacy: .public): not started with the computer") }
+        switch w.address {
+        case .ready(let u):
+            WebAccess.shared.setServer(t.value, u)
+            return nil
+        case .off, .looking: return NoPage(why: L("那边的 Tailscale 没有回答，过一会儿再连接一次。"))
+        case .missing: return NoPage(why: L("那边没有 Tailscale。在服务器上装好并登录，再连接一次。"), url: URL(string: "https://tailscale.com/download/linux"), go: L("去下载"))
+        case .notConnected: return NoPage(why: L("那边的 Tailscale 没有连接。在服务器上运行这一行，再连接一次："), line: "sudo tailscale up")
+        case .noCertificates: return NoPage(why: L("要先在 Tailscale 的 DNS 页面打开 HTTPS Certificates"), url: URL(string: "https://login.tailscale.com/admin/dns"), go: L("去打开"))
+        case .toAllow(let u): return NoPage(why: L("要先在 Tailscale 网页上允许一次 Serve"), url: u, go: L("去允许"))
+        case .taken: return NoPage(why: L("Tailscale 没能转发：\(L("443、8443、10443 都已经被别的服务占用"))"))
+        case .failed where w.wantsOperator: return NoPage(why: L("那边的 Tailscale 只让管理员开放网页。在服务器上运行一次这一行，再连接一次："), line: "sudo tailscale set --operator=$USER")
+        case .failed(let why): return NoPage(why: L("Tailscale 没能转发：\(why.isEmpty ? L("Tailscale 没有说明原因") : why)"))
+        }
+    }
+    private func closePage(on t: SSHTarget) async {
+        guard WebAccess.shared.servers[t.value] != nil else { return }
+        // 126, 127: as below.
+        if [0, 126, 127].contains(await run(ServerService.pageOff(mac: WebAccess.shared.keys.mac), on: t).status) { WebAccess.shared.setServer(t.value, nil) }
+    }
+    /// A device has been paired or taken away, or the page is switched on or off: those that are
+    /// connected know at once, the others when they are.
+    func tellServers() {
+        for name in context.hostAliases() {
+            guard let t = context.target(for: name), !t.isContainer, context.registry.connection(for: t).state == .ready else { continue }
+            if WebAccess.shared.goesDirect(t), found[t] != nil { Task { _ = await openPage(on: t) } } else { Task { await closePage(on: t) } }
         }
     }
 
@@ -88,6 +133,7 @@ final class ServerPrograms {
     func remove(from t: SSHTarget) async -> String? {
         let r = await run(ServerService.remove, on: t)
         found[t] = nil
+        if r.status == 0 { WebAccess.shared.setServer(t.value, nil) }
         NotificationCenter.default.post(name: Self.didChange, object: nil)
         return r.status == 0 ? nil : Self.last(r.stderr) ?? L("没有连着这台服务器。")
     }
@@ -124,35 +170,59 @@ final class ServerPrograms {
 
     // MARK: The switch in 会话设置
 
-    /// Before it is switched on for a host the first time: what is put there. true: go on.
-    func mayInstall(on host: String, in window: NSWindow, _ done: @escaping (Bool) -> Void) {
+    /// The two switches.
+    struct Wants: Equatable { var keeps: Bool, direct: Bool; var any: Bool { keeps || direct } }
+
+    /// Before one is switched on: what is put there. true: go on. `was`: how they were.
+    func mayInstall(_ now: Wants, was: Wants, on host: String, in window: NSWindow, _ done: @escaping (Bool) -> Void) {
+        let isNew = !was.any
+        guard isNew || now.direct && !was.direct else { return done(true) }
         let a = NSAlert()
-        a.messageText = L("要在 \(host) 上放一个程序吗？")
-        a.informativeText = L("标签页里的程序由它保管：断网、合上 Mac、退出 carTerm，它们都接着运行，重新连上后画面和这段时间的输出都在。")
-            + "\n\n" + L("它约 6 MB，放在服务器的 ~/.carterm/ 里，不需要管理员权限，关掉这个开关时可以删掉。")
-        a.addButton(withTitle: L("放上去"))
+        a.messageText = isNew ? L("要在 \(host) 上放一个程序吗？") : L("要让手机和网页直接连 \(host) 吗？")
+        var said: [String] = []
+        if now.keeps, !was.keeps { said.append(L("标签页里的程序由它保管：断网、合上 Mac、退出 carTerm，它们都接着运行，重新连上后画面和这段时间的输出都在。")) }
+        if now.direct { said.append(L("配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。")) }
+        if isNew { said.append(L("它约 6 MB，放在服务器的 ~/.carterm/ 里，不需要管理员权限，关掉这个开关时可以删掉。")) }
+        if now.direct { said.append(L("为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉：") + "\n" + ServerService.atBoot) }
+        a.informativeText = said.joined(separator: "\n\n")
+        a.addButton(withTitle: isNew ? L("放上去") : L("打开"))
         a.addButton(withTitle: L("取消"))
         a.beginSheetModal(for: window) { done($0 == .alertFirstButtonReturn) }
     }
 
     /// Switched on: at once where the host is connected.
-    func switchedOn(_ host: String, in window: NSWindow) {
+    func switchedOn(_ now: Wants, was: Wants, _ host: String, in window: NSWindow) {
+        let keeps = now.keeps && !was.keeps, direct = now.direct && !was.direct
         guard let t = context.target(for: host), context.registry.connection(for: t).state == .ready else {
-            return say(L("下次连接 \(host) 时放上去，之后新开的标签页断线后会继续运行"), 8)
+            return say(keeps ? L("下次连接 \(host) 时放上去，之后新开的标签页断线后会继续运行") : L("下次连接 \(host) 时放上去，之后手机和网页可以直接连它"), 8)
+        }
+        func tell(_ title: String, _ no: NoPage) async {
+            let a = NSAlert()
+            a.messageText = title
+            a.informativeText = no.why + (no.line.map { "\n\n" + $0 } ?? "")
+            if no.line != nil { a.addButton(withTitle: L("拷贝")) } else if no.url != nil { a.addButton(withTitle: no.go) }
+            a.addButton(withTitle: L("好"))
+            guard no.line != nil || no.url != nil, await a.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
+            if let l = no.line { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(l, forType: .string) } else if let u = no.url { NSWorkspace.shared.open(u) }
         }
         Task {
-            guard let why = await setUp(t) else { return say(L("\(host)：新开的标签页断线后会继续运行"), 8) }
-            let a = NSAlert()
-            a.messageText = L("\(host) 上的程序断线后不会继续运行")
-            a.informativeText = why
-            a.beginSheetModal(for: window) { _ in }
+            if !now.direct { await closePage(on: t) }
+            let why = await setUp(t)
+            if keeps, let why { await tell(L("\(host) 上的程序断线后不会继续运行"), NoPage(why: why)) }
+            guard direct else { if keeps, why == nil { say(L("\(host)：新开的标签页断线后会继续运行"), 8) }; return }
+            let title = L("手机和网页还不能直接连 \(host)")
+            guard found[t] != nil else { if !keeps { await tell(title, NoPage(why: why ?? "")) }; return }
+            guard WebAccess.shared.isOn else { return await tell(title, NoPage(why: L("先打开 设置 ▸ 网页访问，给手机或浏览器配对。"))) }
+            if let no = await openPage(on: t) { await tell(title, no) } else { say(L("\(host)：在网页左上角选它，就直接连到这台服务器"), 10) }
         }
     }
 
-    /// Switched off: whether it stays there.
-    func switchedOff(_ host: String, in window: NSWindow) {
+    /// Switched off: whether it stays there, once nothing needs it.
+    func switchedOff(_ now: Wants, _ host: String, in window: NSWindow) {
         guard let t = context.target(for: host), context.registry.connection(for: t).state == .ready else { return }
         Task {
+            if !now.direct { await closePage(on: t) }
+            guard !now.any else { return }
             await refresh(t)
             guard let f = found[t], !f.build.isEmpty else { return }
             let n = f.terminals.count { !$0.ended }

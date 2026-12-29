@@ -286,6 +286,9 @@ impl Web {
     }
     fn write_down(&self) {
         let Some(file) = self.file.get() else { return };
+        // Several devices may change at once.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap();
         let Some(kit) = self.away.kit() else {
             let _ = std::fs::remove_file(file);
             return;

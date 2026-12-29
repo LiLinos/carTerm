@@ -28,6 +28,11 @@ enum SessionSettingsSheet {
         let keeps = NSButton(checkboxWithTitle: L("断线后程序继续运行"), target: nil, action: nil)
         keeps.state = s.keepsRunning ? .on : .off
         keeps.toolTip = L("断网、合上 Mac 或退出 carTerm，标签页里的程序在服务器上接着运行，重新连上后接着用")
+        let red = AppContext.shared.target(for: alias).map(AgentService.shared.isProduction) ?? false
+        let direct = NSButton(checkboxWithTitle: L("手机和网页直接连这台服务器"), target: nil, action: nil)
+        direct.state = s.webDirect ? .on : .off
+        direct.isEnabled = !red || s.webDirect
+        direct.toolTip = red ? L("标记为红色的主机在手机和网页上只能看") : L("不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对")
         let sync = ControlAction { command.isEnabled = tmux.state == .off; tmuxName.isEnabled = tmux.state == .on; keeps.isEnabled = tmux.state == .off }
         tmux.target = sync
         tmux.action = #selector(ControlAction.run)
@@ -48,12 +53,13 @@ enum SessionSettingsSheet {
             [NSTextField(labelWithString: L("自动执行命令：")), command],
             [NSGridCell.emptyContentView, tmuxRow],
             [NSGridCell.emptyContentView, keeps],
+            [NSGridCell.emptyContentView, direct],
             [NSTextField(labelWithString: L("远端 LANG：")), lang],
             [NSTextField(labelWithString: L("备用地址：")), alternates],
             [NSTextField(labelWithString: L("密码：")), password],
         ])
         // A container is entered without logging in.
-        if alias.hasPrefix(ContainerRef.namePrefix) { for i in [2, 5] { grid.row(at: i).isHidden = true } }
+        if alias.hasPrefix(ContainerRef.namePrefix) { for i in [2, 3, 6] { grid.row(at: i).isHidden = true } }
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
@@ -78,18 +84,21 @@ enum SessionSettingsSheet {
             s.remoteLang = l.isEmpty ? nil : l
             let parsed = HostAddress.parseList(alternates.stringValue)
             s.alternates = parsed.addresses.map(\.description)
-            let kept = s.keepsRunning, keep = keeps.state == .on
-            if kept, !keep { s.keepsRunning = false }
+            let was = ServerPrograms.Wants(keeps: s.keepsRunning, direct: s.webDirect), now = ServerPrograms.Wants(keeps: keeps.state == .on, direct: direct.state == .on)
+            // Off at once, on when that has been asked.
+            let still = ServerPrograms.Wants(keeps: was.keeps && now.keeps, direct: was.direct && now.direct)
+            (s.keepsRunning, s.webDirect) = (still.keeps, still.direct)
             store.setHostSettings(s, for: alias)
             onSave()
-            if kept, !keep { ServerPrograms.shared.switchedOff(alias, in: window) }
-            if keep, !kept {
-                ServerPrograms.shared.mayInstall(on: alias, in: window) { yes in
+            if now == still {
+                if still != was { ServerPrograms.shared.switchedOff(now, alias, in: window) }
+            } else {
+                ServerPrograms.shared.mayInstall(now, was: was, on: alias, in: window) { yes in
                     guard yes else { return }
-                    var now = store.hostSettings(for: alias)
-                    now.keepsRunning = true
-                    store.setHostSettings(now, for: alias)
-                    ServerPrograms.shared.switchedOn(alias, in: window)
+                    var s = store.hostSettings(for: alias)
+                    (s.keepsRunning, s.webDirect) = (now.keeps, now.direct)
+                    store.setHostSettings(s, for: alias)
+                    ServerPrograms.shared.switchedOn(now, was: was, alias, in: window)
                 }
             }
             do throws(PasswordStore.Problem) { try password.save(as: alias) } catch {

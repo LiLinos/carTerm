@@ -7,10 +7,11 @@ public enum ServerService {
     /// Status of an ssh session whose terminal another one shows now (`shell.rs`).
     public static let takenStatus: Int32 = 253
 
-    /// A self-test's home folder on a real server: nothing of its is put into the user's own.
+    /// A self-test's home folder on a real server: nothing of its is put into the user's own. Its
+    /// `bin` comes first: a stand-in for `crontab`.
     nonisolated(unsafe) public static var homeForTests: String?
     private static func sh(_ script: String) -> String {
-        SSHCommandLine.shCommand((homeForTests.map { "export HOME=\(SSHCommandLine.shellQuote($0)); " } ?? "") + script)
+        SSHCommandLine.shCommand((homeForTests.map { "export HOME=\(SSHCommandLine.shellQuote($0)); PATH=\"$HOME/bin:$PATH\"; " } ?? "") + script)
     }
 
     static let program = #""$HOME/.carterm/bin/carterm-service""#
@@ -110,6 +111,20 @@ public enum ServerService {
     public static func end(_ ids: [String]) -> String {
         sh("exec \(program) end " + ids.map(SSHCommandLine.shellQuote).joined(separator: " "))
     }
+
+    // MARK: The page for devices
+
+    /// The line in the user's table of cron while devices reach the server by themselves
+    /// (`with_line` in `shell.rs`).
+    public static let atBoot = #"@reboot "$HOME/.carterm/bin/carterm-service" again"#
+    /// Reads what it goes by (`WebKeys.told`). Says how devices get there. `lang`: for its
+    /// terminals, where the server sets none.
+    public static func pageOn(lang: String?) -> String {
+        sh((lang.map { "export LANG=\"${LANG:-\"\(SSHCommandLine.shellQuote($0))\"}\"; " } ?? "") + "exec \(program) page on")
+    }
+    /// Not for the devices of this Mac any more.
+    public static func pageOff(mac: String) -> String { sh("exec \(program) page off \(SSHCommandLine.shellQuote(mac))") }
+
     /// Ends all that it keeps, and takes away all that is there of it.
     public static var remove: String { sh("exec \(program) remove") }
 }

@@ -34,6 +34,7 @@ import Testing
                              SavedForward(PortForward(kind: .dynamic, listenPort: 1080)), SavedForward(PortForward(kind: .remote, listenPort: 9000, host: "fd00::5", hostPort: 80))], profile: prod.id)
         s.alternates = ["192.168.1.20", "nas.example.com:2222"]
         s.keepsRunning = true
+        s.webDirect = true
         v.hostSettings = ["web-01": s, "alias": HostSettings(tmuxSession: "main"), SettingsStore.localBookmarksKey: HostSettings(profile: prod.id)]
         v.bookmarks = [SettingsStore.localBookmarksKey: [Bookmark(path: "/Users/me/proj", name: "项目"), Bookmark(path: "/etc")], "docker:db": [Bookmark(path: "/srv")]]
         return v
@@ -118,6 +119,7 @@ import Testing
                 "remoteCommand": "zsh -l",
                 "remoteLang": "",
                 "keepsRunning": true,
+                "webDirect": true,
                 "alternates": ["192.168.1.20", "nas.example.com:2222"],
                 "forwards": [
                   { "forward": "-L 5432:localhost:5432", "autoStart": true },

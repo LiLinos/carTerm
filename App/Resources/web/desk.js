@@ -21,7 +21,7 @@ class Area {
 }
 
 export class Desk {
-  // page: as for a Pane, and { kept, front(pane), show(), list(on), listed(), sign(tab), end(tab), icons, add(like, room), close(tab), reconnect(tab), menu(tab, x, y) }.
+  // page: as for a Pane, and { layout: { get(), set(it) }, front(pane), show(), list(on), listed(), sign(tab), end(tab), icons, add(like, room), close(tab), reconnect(tab), menu(tab, x, y) }.
   constructor(page, host, stage) {
     Object.assign(this, { page, host });
     this.blank = stage.cloneNode(true);
@@ -34,18 +34,7 @@ export class Desk {
     this.status = el('span', 'status');
     this.zone = el('div', 'zone'); this.zone.hidden = true;
     host.append(this.zone);
-    // An area, or { way: 'row' | 'column', at: how much of it the first has, a, b, gap }.
-    const { tree, now = 0 } = page.kept.get('desk', {});
-    let first = stage;
-    const revive = n => {
-      if (n?.way) return this.join(n.way, n.at, revive(n.a), revive(n.b));
-      const a = this.area(first ?? this.blank.cloneNode(true), n);
-      first = null;
-      return a;
-    };
-    this.tree = revive(tree);
-    this.now = this.areas[now] ?? this.areas[0];
-    page.front(this.now.pane);
+    this.load(stage);
 
     const w = navigator.windowControlsOverlay, fit = () => {
       // What is left of the title bar between the window's buttons.
@@ -62,6 +51,23 @@ export class Desk {
     fit();
   }
 
+  // As it was left, of the machine that the page is with; what was there before goes.
+  // An area, or { way: 'row' | 'column', at: how much of it the first has, a, b, gap }.
+  load(stage) {
+    const { tree, now = 0 } = this.page.layout.get(), old = [], all = n => { if (n) old.push(n); if (n?.way) { all(n.a); all(n.b); } };
+    all(this.tree);
+    const revive = n => {
+      if (n?.way) return this.join(n.way, n.at, revive(n.a), revive(n.b));
+      const a = this.area(stage ?? this.blank.cloneNode(true), n);
+      stage = null;
+      return a;
+    };
+    this.tree = revive(tree);
+    this.now = this.areas[now] ?? this.areas[0];
+    this.page.front(this.now.pane);
+    for (const n of old) if (n.way) n.gap.remove(); else { n.pane.end(); n.el.remove(); }
+    if (old.length) this.lay();
+  }
   area(stage, kept) {
     const a = new Area(this.page, stage, kept);
     a.again.onclick = () => this.page.reconnect(a.pane.tab);
@@ -81,7 +87,7 @@ export class Desk {
   get panes() { return this.areas.map(a => a.pane); }
   parent(of, n = this.tree) { return !n.way ? null : n.a === of || n.b === of ? n : this.parent(of, n.a) ?? this.parent(of, n.b); }
   swap(old, now) { const p = this.parent(old); if (!p) this.tree = now; else if (p.a === old) p.a = now; else p.b = now; }
-  save() { const plain = n => (n.way ? { way: n.way, at: n.at, a: plain(n.a), b: plain(n.b) } : n); this.page.kept.set('desk', { tree: plain(this.tree), now: this.areas.indexOf(this.now) }); }
+  save() { const plain = n => (n.way ? { way: n.way, at: n.at, a: plain(n.a), b: plain(n.b) } : n); this.page.layout.set({ tree: plain(this.tree), now: this.areas.indexOf(this.now) }); }
 
   // Each has a place of its own, and stays where it is in the page: moved, it would lose where it was scrolled to.
   lay() {

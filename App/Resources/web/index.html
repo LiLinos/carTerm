@@ -40,7 +40,7 @@
 <div id="app" hidden>
   <nav id="list">
     <div class="top"><div id="which" class="seg"><button data-side="tabs"></button><button data-side="files"></button></div></div>
-    <header><div class="names"><h1 id="mac">carTerm</h1><p id="count"></p></div><button id="add"><svg viewBox="0 0 20 20"><path d="M10 2.5v15M2.5 10h15"/></svg></button></header>
+    <header><div class="names"><button id="machine" disabled><h1 id="mac">carTerm</h1><svg viewBox="0 0 10 10"><path d="m2 3.4 3 3 3-3"/></svg></button><p id="count"></p></div><button id="add"><svg viewBox="0 0 20 20"><path d="M10 2.5v15M2.5 10h15"/></svg></button></header>
     <div id="tabs"></div>
     <div id="files"></div>
   </nav>
@@ -80,6 +80,7 @@
   <form><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" enterkeyhint="done"></form>
   <p id="wrong" role="alert"></p>
   <p id="home"></p>
+  <div id="others"></div>
 </section>
 </body>
 </html>

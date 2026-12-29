@@ -1935,32 +1935,32 @@
     },
     "这台服务器是 %@，目前只支持 Linux。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台服务器是 %@，目前只支持 Linux。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This server runs %@; only Linux is supported for now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台服务器是 %@，目前只支持 Linux。"
           }
         }
       }
     },
     "这台服务器的处理器是 %@，目前只支持 x86-64 和 ARM64。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台服务器的处理器是 %@，目前只支持 x86-64 和 ARM64。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This server has a %@ processor; only x86-64 and ARM64 are supported for now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台服务器的处理器是 %@，目前只支持 x86-64 和 ARM64。"
           }
         }
       }

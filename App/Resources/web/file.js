@@ -1,6 +1,7 @@
 // One open file (technical-design.md §22.11): a page of its own on a phone, in the terminal's place
 // on a tablet, a tab on a computer. It is the Mac's, or a host's: nothing of it stays on this device,
 // and what is not saved yet is kept on the Mac.
+import { source } from './pictures.js';
 import { Text } from './text.js';
 import { prose } from './prose.js';
 import { keyOf, press, drag } from './typing.js';
@@ -130,7 +131,7 @@ export class Doc {
       e.asks = false;
       if (!p.name) return;
       const i = new Image();
-      i.src = e.src = '/api/picture/' + p.name;
+      source(p.name, s => { i.src = e.src = s; });
       e.replaceChildren(i);
     };
     const near = new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) get(x.target, x.target.n); }, { root: this.body, rootMargin: '700px 0px' });
@@ -256,7 +257,7 @@ export class Doc {
         go: p => this.page.open({ host: this.host, path: p[0] === '~' ? join(this.home, '.' + p.slice(1)) : join(dir, p) }, this),
         picture: (p, alt) => {
           const box = el('i', 'shot', alt || nameOf(p)), path = join(dir, p);
-          this.page.ask({ t: 'file', host: this.host ?? undefined, path }).then(r => { if (!r.name) return; const i = new Image(); i.alt = alt; i.onload = () => box.replaceChildren(i); i.src = '/api/picture/' + r.name; box.onclick = () => this.page.view({ path }, r.name); });
+          this.page.ask({ t: 'file', host: this.host ?? undefined, path }).then(r => { if (!r.name) return; const i = new Image(); i.alt = alt; i.onload = () => box.replaceChildren(i); source(r.name, s => { i.src = s; }); box.onclick = () => this.page.view({ path }, r.name); });
           return box;
         },
       });

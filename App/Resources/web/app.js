@@ -1,7 +1,7 @@
 // carTerm on a phone (technical-design.md §21): the Mac's tabs, and what one of them shows.
 import { Screen } from './screen.js';
 import { Typing } from './typing.js';
-import { Viewer } from './pictures.js';
+import { Viewer, from as picturesFrom } from './pictures.js';
 import { Keyboard, computer } from './keyboard.js';
 import { Pane } from './pane.js';
 import { Desk } from './desk.js';
@@ -11,8 +11,9 @@ import { Doc, idOf, placeOf } from './file.js';
 const words = {
   zh: {
     colon: '：',
-    tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', here: '设备上开的', macs: 'Mac 上的', readOnly: '只读', ms: n => `${n} ms`,
-    reconnecting: '正在重新连接…', offline: '连不上 Mac。它醒着吗？carTerm 开着吗？两边的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
+    tabs: n => `${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', here: '设备上开的', macs: 'Mac 上的', readOnly: '只读', ms: n => `${n} ms`,
+    reconnecting: '正在重新连接…', offline: m => (m ? `连不上 ${m}。它开着吗？两边的 Tailscale 都连上了吗？` : '连不上 Mac。它醒着吗？carTerm 开着吗？两边的 Tailscale 都连上了吗？'), noTabs: m => `${m || 'Mac'} 上没有打开的标签页`,
+    machine: '在哪台机器上', insteads: '改连',
     pick: '从左边选一个标签页', gone: '这个标签页已经关闭', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过',
     loadingPicture: '正在取图片…', noPicture: '取不到这张图片',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号', numbers: '行号和时间',
@@ -39,8 +40,9 @@ const words = {
   },
   en: {
     colon: ': ',
-    tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', here: 'Opened on a device', macs: 'On the Mac', readOnly: 'view only', ms: n => `${n} ms`,
-    reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is it awake, carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
+    tabs: n => `${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', here: 'Opened on a device', macs: 'On the Mac', readOnly: 'view only', ms: n => `${n} ms`,
+    reconnecting: 'Reconnecting…', offline: m => (m ? `${m} cannot be reached. Is it on, and Tailscale at both ends?` : 'The Mac cannot be reached. Is it awake, carTerm open, and Tailscale on at both ends?'), noTabs: m => `No tabs are open on ${m || 'the Mac'}`,
+    machine: 'On which machine', insteads: 'Connect instead',
     pick: 'Choose a tab on the left', gone: 'This tab has been closed', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size', numbers: 'Line numbers and times',
@@ -86,8 +88,18 @@ const kept = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window */ } },
 };
 
+// Where this page looks (§23.7): the Mac that it is from (null), or one of the servers that it
+// reaches without it: { name, url, shape, color, key }. The Mac says which there are.
+let machines = kept.get('machines', []), there = machines.find(m => m.name === kept.get('machine', '')) ?? null;
+const base = () => there?.url ?? location.origin, withKey = () => (there ? { headers: { Authorization: 'Bearer ' + there.key } } : {});
+// Known of each machine by itself.
+const own = k => (there ? `${k}@${there.name}` : k);
+const comesFrom = () => { const m = there; picturesFrom(m && (name => fetch(`${m.url}/api/picture/${name}`, withKey()))); };
+comesFrom();
+
 if (computer) Screen.high = 1.32;
 const state = {
+  there,
   tabs: [], hosts: [], mac: '', latency: null, online: false,
   // Lines longer than this screen: folded, or all as on the Mac, in small letters (§21.4).
   view: kept.get('view', 'fold'), size: kept.get('size', computer ? 13 : phone ? 12 : short < 800 ? 16 : 15),  // A point is smaller on an iPad mini.
@@ -96,7 +108,7 @@ const state = {
   // The list on a tablet: beside the terminal, as it was left; upright, and on a computer, over it, only to choose.
   beside: kept.get('list', true), over: false,
   // The tabs in this device's own order, by their ids (§21.9); the one whose menu is open.
-  order: kept.get('order', []), held: null,
+  order: kept.get(own('order'), []), held: null,
   // Of single tabs: what was chosen for a full-screen program; the size of text it was given by
   // two fingers.
   views: new Map(), zooms: new Map(),
@@ -108,7 +120,7 @@ if (computer) state.over = state.side === 'files' && kept.get('docked', false);
 // peer: what the Mac knows this page by, also after its line was cut: it goes on from the `got`th
 // message then (§23.8). life: another one, and nothing of the one before counts.
 let peer = '', got = 0, life = 0;
-let ws = null, tries = 0, retry = 0, pinger = 0, order = Promise.resolve(), away = 0, keyboard = null;
+let ws = null, last = null, tries = 0, retry = 0, pinger = 0, order = Promise.resolve(), away = 0, keyboard = null;
 const say = m => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
 
 // MARK: The terminals
@@ -116,7 +128,7 @@ const say = m => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringif
 // pane: the one that is typed in; on a phone and a tablet the only one.
 let pane = null;
 const page = {
-  computer, phone, kept, state, say, room, show, words: () => W, tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
+  computer, phone, kept, state, layout: { get: () => kept.get(own('desk'), {}), set: v => kept.set(own('desk'), v) }, say, room, show, words: () => W, tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
   drawn: p => { if (p === pane) keyboard.place(); },
   // What only the window of a computer needs.
   front: p => { pane = p; keyboard?.to(p.screen); }, take: () => keyboard.take(), list: showList, listed: () => state.over,
@@ -152,7 +164,9 @@ setInterval(() => { if (state.online && !document.hidden) for (const p of panes(
 function connect() {
   clearTimeout(retry);
   if (document.hidden || (ws && ws.readyState < 2)) return;
-  const s = ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`));
+  // A page can say nothing else to a server when it opens a line.
+  const s = ws = new WebSocket(base().replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`), there ? ['carterm', there.key] : []);
+  last = s;
   s.binaryType = 'arraybuffer';
   // A phone that has just woken may wait long for an old network.
   const patience = setTimeout(() => s.readyState === 0 && s.close(), 6000);
@@ -180,7 +194,8 @@ function connect() {
     if (document.hidden) return;
     // Not let in any more? Refused and unreachable look the same from here.
     const known = await session();
-    if (known && !known.paired) return askToPair();
+    if (s !== last) return;
+    if (known && !known.paired) return refused();
     show();
     clearTimeout(retry);
     retry = setTimeout(connect, Math.min(8000, 300 * 2 ** tries++));
@@ -234,7 +249,7 @@ function ping() {
 
 async function session() {
   try {
-    const a = await fetch('/api/session', { cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
+    const a = await fetch(base() + '/api/session', { ...withKey(), cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
     return a.ok ? await a.json() : null;
   } catch { return null; }
 }
@@ -247,6 +262,7 @@ function heard(m, mine) {
   switch (m.t) {
     case 'tabs':
       state.tabs = m.tabs; state.hosts = m.hosts; state.mac = m.mac;
+      if (!there) kept.set('mac', m.mac);
       paintPage(m.colors);
       state.colors = m.colors.terminal;
       for (const p of panes()) if (!p.own) p.screen.setColors(state.colors);
@@ -256,6 +272,7 @@ function heard(m, mine) {
       for (const p of panes()) p.lay();
       if (state.held && !state.tabs.some(t => t.id === state.held)) showMenu(false);
       break;
+    case 'machines': heardOf(m.list); break;
     case 'screen': then(p => { p.picture = m; }); break;
     case 'commands': then(p => p.commands(m)); break;
     case 'gone': if (desk) desk.gone(m.stream); else if (m.stream === pane.stream) leave(pane.id === shut ? undefined : W.gone); break;
@@ -269,6 +286,52 @@ function heard(m, mine) {
 }
 
 let shut = null;
+
+// MARK: Machines (§23.7)
+
+function heardOf(list) {
+  const was = JSON.stringify(machines), again = back;
+  machines = list; back = null;
+  if (JSON.stringify(list) !== was) { kept.set('machines', list); show(); }
+  // It did not let the page in: the Mac has another key for it, or it is no longer one of them.
+  const m = again && list.find(m => m.name === again.name);
+  if (m && m.key !== again.key) turn(m);
+}
+let back = null;
+function refused() {
+  if (!there) return askToPair();
+  back = there;
+  turn(null);
+}
+
+// The page goes to another one, null: the Mac. What it had of this one stays there.
+function turn(to) {
+  if ((to?.name ?? null) === (there?.name ?? null) && to?.key === there?.key) return;
+  for (const d of opened()) d.flush();
+  say({ t: 'bye' });
+  part(); clearTimeout(retry); clearTimeout(losing); typing.cut();
+  last = null; peer = ''; got = 0; life++; sent = settled = tries = 0;
+  for (const q of [...questions.values()]) q.end({ why: 'none' });
+  while (stack.length) stack.pop().end();
+  for (const d of docs.values()) d.end();
+  docs.clear();
+  if (!desk && pane.id) leave();
+  there = to;
+  kept.set('machine', to?.name ?? '');
+  // Opened again, it does not wait long for the Mac (sw.js).
+  globalThis.caches?.open('carterm').then(c => (to ? c.put('/with-a-server', new Response('')) : c.delete('/with-a-server'))).catch(() => {});
+  comesFrom();
+  Object.assign(state, { there, tabs: [], hosts: [], mac: to?.name ?? '', last: null, order: kept.get(own('order'), []) });
+  state.views.clear(); state.zooms.clear();
+  shown = '';
+  if (desk) desk.load();
+  files.clear();
+  $('pair').hidden = true; $('app').hidden = false;
+  show(); start();
+}
+// To choose from: under the name in the list, and where nothing can be reached.
+const each = act => [act(kept.get('mac', 'Mac'), null), ...machines.map(m => act(m.name, m))];
+$('machine').onclick = () => { showMenu(false); dropMenu(each((s, m) => item(s, () => turn(m), (m?.name ?? null) === (there?.name ?? null))), $('machine'), undefined, false); };
 
 // What this screen has room for, with the keyboard down and nothing written: a tab opened on a
 // device is as large as that (§22.5).
@@ -388,14 +451,14 @@ function paintPage(c) {
 function show() {
   // On a computer a tab keeps its place in the list, and says there that it waits.
   const tabs = sorted(), waiting = tabs.filter(t => !desk && t.state === 'blocked'), others = tabs.filter(t => !waiting.includes(t)), here = others.filter(t => t.loose), macs = others.filter(t => !t.loose);
-  $('mac').textContent = state.mac || 'carTerm';
+  $('mac').textContent = state.mac || 'carTerm'; $('machine').disabled = !machines.length;
   showLatency();
   const parts = [];
   const group = (title, l) => { if (l.length) { const g = el('div', l.length > 1 ? 'group' : 'group one'); g.append(el('h3', '', title), ...l.map((t, i) => row(t, i === l.length - 1))); parts.push(g); } };
   group(W.waiting, waiting);
   group(W.here, here);
   group(here.length ? W.macs : waiting.length ? W.others : W.all, macs);
-  if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs));
+  if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs(there?.name)));
   if (state.hosts.length) parts.push(el('h3', '', W.hosts), ...state.hosts.map((h, i) => host(h, i === state.hosts.length - 1)));
   const sign = JSON.stringify([tabs, state.hosts, pane.id, state.held, W === words.zh]);
   // Not under a finger: the row that is held or pulled would be gone.
@@ -413,10 +476,10 @@ let shown = '';
 
 function showLatency() {
   const now = state.latency != null ? ' · ' + W.ms(state.latency) : '';
-  $('count').replaceChildren(state.online || !state.mac ? desk ? W.number(state.tabs.length) : W.tabs(state.tabs.length) + now : warning(W.reconnecting));
+  $('count').replaceChildren(state.online || !state.mac && !there ? desk ? W.number(state.tabs.length) : W.tabs(state.tabs.length) + now : warning(W.reconnecting));
   if (desk) {
     const said = front()?.status;
-    return desk.status.replaceChildren(!state.online ? warning(W.reconnecting) : said ? el('span', 'now', said + (said === W.unsaved ? ` · ${apple ? '⌘' : 'Ctrl+'}S` : '')) : now.slice(3));
+    return desk.status.replaceChildren(!state.online ? warning(W.reconnecting) : said ? el('span', 'now', said + (said === W.unsaved ? ` · ${apple ? '⌘' : 'Ctrl+'}S` : '')) : (machines.length ? state.mac : '') + (machines.length ? now : now.slice(3)));
   }
   const t = tab();
   if (!t) return;
@@ -534,7 +597,7 @@ function pull(e, r) {
         const ids = all.map(o => o.dataset.id), order = sorted().map(t => t.id), places = ids.map(id => order.indexOf(id)).filter(i => i >= 0).sort((a, b) => a - b);
         ids.splice(to, 0, ...ids.splice(from, 1));
         ids.filter(id => order.includes(id)).forEach((id, i) => { order[places[i]] = id; });
-        state.order = order; kept.set('order', order);
+        state.order = order; kept.set(own('order'), order);
       }
       press = null; shown = ''; list.classList.remove('pulling');
       show();
@@ -716,11 +779,11 @@ const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const front = () => (desk ? desk.now?.file : stack.at(-1)) ?? null, opened = () => (desk ? [...docs.values()] : stack);
 // Of a red host: it is connected on the Mac only.
 const closed = host => !!state.hosts.find(h => h.name === host)?.readOnly;
-const trouble = (why, host) => (W.why[why === 'connect' && closed(host) ? 'closed' : why] ?? (() => why))(host);
+const trouble = (why, host) => (W.why[why === 'connect' && closed(host) ? 'closed' : why] ?? (() => why))(host ?? there?.name);
 Object.assign(page, {
   ask: question, wide, trouble, closed, item, sizes, ahead: front, choose: pick,
   last: () => state.tabs.find(t => t.id === state.last) ?? null,
-  open: openFile, view: (d, name, src) => { viewer.open(W.loadingPicture); viewer.show(src ?? '/api/picture/' + name, W.noPicture); },
+  open: openFile, view: (d, name, src) => { viewer.open(W.loadingPicture); viewer.show(src ?? name, W.noPicture); },
   connect: host => { if (host) say({ t: 'new', host, ...room() }); },
   side: () => showList($('app').classList.contains('away')), leave: leaveFile,
   copy: async s => { try { await navigator.clipboard.writeText(s); toast(W.copied, 1200); } catch { /* not allowed */ } },
@@ -763,7 +826,7 @@ async function look(p, r) {
   viewer.open(W.loadingPicture);
   r ??= await question({ t: 'file', host: p.host ?? undefined, path: p.path });
   if (!$('picture').open) return;
-  if (r.name) viewer.show('/api/picture/' + r.name, W.noPicture); else viewer.failed(r.why ? trouble(r.why, p.host) : W.noPicture);
+  if (r.name) viewer.show(r.name, W.noPicture); else viewer.failed(r.why ? trouble(r.why, p.host) : W.noPicture);
 }
 // A place in a terminal, or what stands in a conversation: the Mac knows which file that is.
 // shown: a small picture of it is shown large already.
@@ -772,7 +835,7 @@ async function follow(a, at, shown) {
   if (picture && !shown) viewer.open(W.loadingPicture);
   const r = await question({ t: 'file', tab: pane.id, at });
   if (late) { clearTimeout(late); toast(''); }
-  if (picture) { if ($('picture').open) r.name ? viewer.show('/api/picture/' + r.name, W.noPicture) : viewer.failed(W.noPicture); return; }
+  if (picture) { if ($('picture').open) r.name ? viewer.show(r.name, W.noPicture) : viewer.failed(W.noPicture); return; }
   if (r.why) return toast(trouble(r.why === 'missing' ? 'lost' : r.why, r.host), 2500);
   if (r.kind === 'folder') return page.folder(r.host ?? null, r.path);
   openFile({ host: r.host ?? null, path: r.path, line: r.line }, null, r);
@@ -801,7 +864,7 @@ $('more').onclick = () => showMenu($('menu').hidden);
 function askToPair() {
   $('app').hidden = true; $('pair').hidden = false; $('pair').querySelector('form').hidden = false;
   $('pair').querySelector('h1').textContent = W.pair;
-  $('how').textContent = W.how; $('wrong').textContent = '';
+  $('how').textContent = W.how; $('wrong').textContent = ''; $('others').replaceChildren();
   const installed = navigator.standalone || !matchMedia('(display-mode: browser)').matches;
   $('home').textContent = installed ? '' : computer ? W.install : W.home;
 }
@@ -809,7 +872,9 @@ function offline() {
   $('app').hidden = true; $('pair').hidden = false;
   $('pair').querySelector('h1').textContent = 'carTerm';
   $('pair').querySelector('form').hidden = true;
-  $('how').textContent = W.offline; $('home').textContent = ''; $('wrong').textContent = '';
+  $('how').textContent = W.offline(there?.name); $('home').textContent = ''; $('wrong').textContent = '';
+  const others = each((s, m) => { const b = el('button', 'act', s); b.onclick = () => turn(m); b.of = m; return b; }).filter(b => (b.of?.name ?? null) !== (there?.name ?? null));
+  $('others').replaceChildren(...(others.length ? [el('p', '', W.insteads), ...others] : []));
 }
 
 const deviceName = () => /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad'
@@ -832,16 +897,17 @@ $('pair').querySelector('form').addEventListener('submit', e => { e.preventDefau
 // MARK: Start
 
 async function start() {
-  const s = await session();
+  const mine = there, s = await session();
+  if (mine !== there) return;
   if (!s) { offline(); clearTimeout(retry); retry = setTimeout(start, 3000); return; }
   $('pair').querySelector('form').hidden = false;
   W = words[s.lang === 'zh' ? 'zh' : 'en'];
   document.documentElement.lang = s.lang === 'zh' ? 'zh-CN' : 'en';
-  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
+  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('machine').ariaLabel = $('machine').title = W.machine; $('again').textContent = W.again;
   $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; setSide(state.side);
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
-  if (!s.paired) return askToPair();
+  if (!s.paired) return refused();
   $('pair').hidden = true;
   connect();
 }

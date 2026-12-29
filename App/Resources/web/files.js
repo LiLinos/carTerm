@@ -114,13 +114,19 @@ export class Files {
     this.draw();
     this.rows.scrollTop = y;
   }
+  // Of another machine altogether.
+  clear() {
+    this.turn++; clearTimeout(this.next); this.next = 0; this.asks = this.held = false;
+    this.host = this.path = this.items = this.drafts = this.why = this.tag = null; this.tab = this.place = undefined; this.home = '';
+    this.scrolled.clear(); this.rows.replaceChildren(); this.crumbs.replaceChildren(); this.at.replaceChildren();
+  }
   get key() { return (this.host ?? '') + '\n' + this.path; }
 
   // MARK: How it looks
 
   draw() {
     const W = this.page.words(), { state, computer } = this.page, h = state.hosts.find(h => h.name === this.host);
-    this.at.replaceChildren(h ? this.page.sign(h) : icons.mac(), el('b', '', this.host ?? state.mac), icons.more());
+    this.at.replaceChildren(h ?? state.there ? this.page.sign(h ?? state.there) : icons.mac(), el('b', '', this.host ?? state.mac), icons.more());
     const crumb = (s, to, last) => { const b = el('button', last ? 'last' : '', s); b.onclick = () => this.go(this.host, to); return b; };
     const said = short(this.path, this.home), parts = said.split('/').filter(Boolean), out = [], root = said[0] === '/';
     if (root) out.push(crumb('/', '/', !parts.length));
