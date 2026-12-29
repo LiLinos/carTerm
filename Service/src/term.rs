@@ -98,6 +98,19 @@ pub struct Now {
     pub closed: bool,
     /// It ends when its line does.
     pub bound: bool,
+    /// Whether its output is searched for what it is called on a server that is a Mac (§7.7:
+    /// `TerminalMark` in the app), and the name.
+    pub hears: bool,
+    pub tty: Option<String>,
+}
+
+/// The name in a mark. One cut in two by a read is missed: it is asked for again.
+fn marked(b: &[u8]) -> Option<String> {
+    const MARK: &[u8] = b"\x1b]6973;carterm-tty=";
+    let at = b.windows(MARK.len()).position(|w| w == MARK)? + MARK.len();
+    let n = b[at..].iter().take(17).position(|c| *c == 7)?;
+    let n = std::str::from_utf8(&b[at..at + n]).ok()?;
+    (n.starts_with("tty") && n.bytes().all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())).then(|| n.into())
 }
 
 pub fn milliseconds() -> u64 {
@@ -111,12 +124,15 @@ fn nanoseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false }
+        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
         self.end += b.len() as u64;
         self.kept.extend(b);
+        if self.hears && let Some(n) = marked(b) {
+            (self.hears, self.tty) = (false, Some(n));
+        }
         let made = self.coloured(b, pty);
         let b = &made[..];
         self.core.write(b);
@@ -423,5 +439,18 @@ impl Service {
     }
     pub fn all(&self) -> Vec<Arc<Term>> {
         self.terms.lock().unwrap().values().cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_tells_the_terminal() {
+        assert_eq!(marked(b"ls\r\n\x1b]6973;carterm-tty=ttys012\x07$ ").as_deref(), Some("ttys012"));
+        for b in [&b"\x1b]6973;carterm-tty=ttys0"[..], b"\x1b]6973;carterm-tty=ttys0;rm\x07", b"\x1b]6973;carterm-tty=pts\x07", b"no mark"] {
+            assert_eq!(marked(b), None);
+        }
     }
 }

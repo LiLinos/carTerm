@@ -61,7 +61,8 @@ enum TabPast {
 }
 
 /// `CarTerm --for-page`: the service asks while carTerm is closed (technical-design.md §23.8). One
-/// question on the standard input, its answer on the standard output, and gone.
+/// question on the standard input, its answer on the standard output, and gone. Its status is the
+/// probe's when a server that is a Mac did not know which terminal is the tab's (§7.7).
 @MainActor
 enum PageHelper {
     private struct Question: Decodable {
@@ -82,7 +83,14 @@ enum PageHelper {
         var red: Bool?
     }
 
-    static func run() async {
+    private static var status: Int32 = 0
+
+    static func run() async -> Int32 {
+        await answer()
+        return status
+    }
+
+    private static func answer() async {
         // Whatever hangs: the page asks again.
         alarm(15)
         guard let q = try? JSONDecoder().decode(Question.self, from: FileHandle.standardInput.readDataToEndOfFile()), let r = WebRequest(q.said) else { return }
@@ -136,6 +144,7 @@ enum PageHelper {
         if let pid = q.pid { return await PageFiles.place(TerminalSurface.tmuxClient(from: pid), q.directory) }
         guard let reach = q.reach, let program = reach.first, let marker = q.marker else { return nil }
         let r = await TimedProcess.run(program, reach.dropFirst().map { $0.replacingOccurrences(of: WebAway.command, with: DirectoryProbe.command(marker: marker, tty: q.tty, sampleDir: nil)) }, timeout: 8)
+        if r.status == DirectoryProbe.askedStatus || q.tty != nil && r.status == DirectoryProbe.wrongTerminalStatus { status = r.status }
         return DirectoryProbe.parse(r.stdout)?.path
     }
 

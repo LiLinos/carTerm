@@ -21,7 +21,7 @@ if CommandLine.arguments.dropFirst().contains("--at-login") {
 
 // The service asks while carTerm is closed (§23.8).
 if CommandLine.arguments.dropFirst().contains("--for-page") {
-    Task { await PageHelper.run(); exit(0) }
+    Task { exit(await PageHelper.run()) }
     dispatchMain()
 }
 

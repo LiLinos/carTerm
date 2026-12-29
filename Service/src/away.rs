@@ -539,7 +539,6 @@ impl Away {
             }
             if let Some(t) = tab && t.host.is_some() {
                 (q["reach"], q["marker"]) = (on(&t.host).map(|h| h.reach.clone()).into(), t.id.to_lowercase().into());
-                q["tty"] = t.tty.clone().into();
             }
             k.env.clone()
         };
@@ -548,9 +547,39 @@ impl Away {
             (q["pid"], q["directory"]) = (f.pid.into(), f.directory().into());
         }
         let program = std::env::current_exe().ok()?.parent()?.parent()?.join("MacOS/CarTerm");
-        let mut c = Command::new(program).arg("--for-page").env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-        let _ = c.stdin.take()?.write_all(q.to_string().as_bytes());
-        c.wait_with_output().ok().map(|o| o.stdout)
+        let run = |q: &Value| {
+            let mut c = Command::new(&program).arg("--for-page").env_clear().envs(&env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+            let _ = c.stdin.take()?.write_all(q.to_string().as_bytes());
+            c.wait_with_output().ok()
+        };
+        let Some((t, term)) = tab.filter(|t| t.host.is_some()).and_then(|t| Some((t, t.term()?))) else { return run(&q).map(|o| o.stdout) };
+        // On a server that is a Mac (§7.7) the tab's terminal is found by a mark that comes back
+        // in its output; once it is another one than was known, it is asked for anew.
+        let mut tty = t.tty.clone();
+        for _ in 0..2 {
+            term.now.lock().unwrap().hears = tty.is_none();
+            q["tty"] = tty.clone().into();
+            let o = run(&q)?;
+            match o.status.code() {
+                Some(5) => {
+                    for _ in 0..20 {
+                        tty = term.now.lock().unwrap().tty.take();
+                        if tty.is_some() {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(25));
+                    }
+                }
+                Some(4) => tty = None,
+                _ => return Some(o.stdout),
+            }
+            if let Some(k) = self.kit.lock().unwrap().as_mut() && let Some(t) = k.tabs.iter_mut().find(|x| x.id == t.id) {
+                t.tty.clone_from(&tty);
+            }
+        }
+        term.now.lock().unwrap().hears = false;
+        q["tty"] = tty.into();
+        run(&q).map(|o| o.stdout)
     }
 
     /// A tab on this Mac or on a host, or where another one is. Returns its id.
