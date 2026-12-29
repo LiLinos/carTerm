@@ -129,6 +129,12 @@ targets:
           else
             rm -f "$to"
           fi
+      # The ones for servers (§23.7): packed, only sent there.
+      - name: carterm-service for servers
+        basedOnDependencyAnalysis: false
+        script: |
+          from="$SRCROOT/build/service/linux" to="$CODESIGNING_FOLDER_PATH/Contents/Resources/servers"
+          if [ -f "$from/build" ]; then mkdir -p "$to" && cp "$from"/carterm-service-*.gz "$from/build" "$to/"; fi
     info:
       path: App/Generated/Info.plist
       properties:

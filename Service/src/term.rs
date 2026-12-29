@@ -7,12 +7,14 @@ use crate::peer::Peer;
 use crate::pictures::Filter;
 use crate::procs::{self, Process};
 use crate::pty::Pty;
-use crate::wire::{self, Look, Size, Tell, What};
+use crate::wire::{self, Listed, Look, Size, Tell, What};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
+use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -21,6 +23,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const KEEP: usize = 256 << 10;
 /// And while it is away. After that there is only the picture.
 const AWAY: usize = 8 << 20;
+
+/// An ssh session that has taken nothing for so long has lost its connection: the program does
+/// not wait for it. If it was only slow, it comes back.
+const STUCK: Duration = Duration::from_secs(15);
 
 /// Shared while output is read and noted; alone when this process becomes another version.
 pub static GATE: RwLock<()> = RwLock::new(());
@@ -35,6 +41,10 @@ pub struct Line {
 impl Line {
     pub fn new(socket: UnixStream) -> Arc<Line> {
         Arc::new(Line { socket, out: Mutex::new(()) })
+    }
+    /// It is an ssh session on this server.
+    pub fn is_far(&self) {
+        let _ = self.socket.set_write_timeout(Some(STUCK));
     }
     pub fn json(&self, v: &impl Serialize) -> bool {
         let _one = self.out.lock().unwrap();
@@ -64,6 +74,7 @@ pub struct Term {
     /// Milliseconds since 1970.
     pub started: u64,
     pub now: Mutex<Now>,
+    tidies: AtomicBool,
 }
 
 /// A device that looks at a terminal while no carTerm is there.
@@ -241,9 +252,10 @@ impl Now {
     }
 
     /// What a carTerm that comes now is given first.
-    fn past(&mut self, want: What) -> (What, Vec<u8>) {
+    fn past(&mut self, want: What, since: Option<u64>) -> (What, Vec<u8>) {
         let from = self.end - self.kept.len() as u64;
         match (&self.away, want) {
+            _ if since.is_some_and(|s| s >= from && s <= self.end) => (What::Rest, self.kept.iter().skip((since.unwrap() - from) as usize).copied().collect()),
             (_, What::Nothing) => (What::Nothing, vec![]),
             (Some(a), What::Rest) if a.seen >= from && a.seen <= self.end => (What::Rest, self.kept.iter().skip((a.seen - from) as usize).copied().collect()),
             _ => (What::Picture, self.whole()),
@@ -253,7 +265,7 @@ impl Now {
 
 impl Term {
     pub fn new(id: String, pty: Pty, started: u64, now: Now) -> Arc<Term> {
-        Arc::new(Term { id, pty, started, now: Mutex::new(now) })
+        Arc::new(Term { id, pty, started, now: Mutex::new(now), tidies: AtomicBool::new(false) })
     }
 
     /// Reads the program's output on a thread of its own.
@@ -264,7 +276,7 @@ impl Term {
 
     fn read(self: Arc<Self>, all: &Arc<Service>) {
         let mut b = vec![0; 64 << 10];
-        let mut untidy = false;
+        let mut untidy = true;
         loop {
             if untidy && !self.pty.ready(libc::POLLIN, 2000) {
                 let _gate = GATE.read().unwrap();
@@ -295,6 +307,8 @@ impl Term {
             // Waits for a carTerm that is slow, and the program with it: it misses nothing.
             if let Some(l) = line && !l.bytes(&b[..n]) {
                 self.left_by(&l);
+                // Part of a message may be on its way: nothing can follow it.
+                let _ = l.socket.shutdown(Shutdown::Both);
             }
         }
         self.pty.ended();
@@ -318,16 +332,25 @@ impl Term {
         }
     }
 
-    /// A new carTerm shows it; false: another does, or there is no terminal any more.
-    pub fn attach(self: &Arc<Self>, line: &Arc<Line>, want: What, all: &Service) -> bool {
+    /// A new carTerm shows it; false: another does, or there is no terminal any more. An ssh
+    /// session takes the place of the one before, whose connection may be lost without anybody
+    /// having noticed.
+    pub fn attach(self: &Arc<Self>, line: &Arc<Line>, want: What, since: Option<u64>, far: bool, all: &Service) -> bool {
         let mut now = self.now.lock().unwrap();
-        if now.line.is_some() || now.closed {
+        if now.closed || now.line.is_some() && !far {
             return false;
         }
+        if let Some(old) = now.line.take() {
+            // Not in the middle of a message, and not waiting for one that is stuck.
+            if let Ok(_one) = old.out.try_lock() {
+                let _ = wire::tell(&old.socket, &Tell::Taken, None);
+            }
+            let _ = old.socket.shutdown(Shutdown::Both);
+        }
         let written = now.written();
-        let (what, past) = now.past(want);
+        let (what, past) = now.past(want, since);
         let (added, times) = if what == What::Rest { written.unwrap_or((-1, vec![])) } else { (-1, vec![]) };
-        let t = Tell::Attached { pid: self.pty.pid, size: now.size, what, length: past.len(), added, times };
+        let t = Tell::Attached { pid: self.pty.pid, size: now.size, what, length: past.len(), end: now.end, added, times };
         let ended = now.ended;
         now.away = None;
         now.from = now.end;
@@ -347,7 +370,20 @@ impl Term {
             all.forget(self);
             let _ = wire::tell(s, &Tell::Exit { status, ms }, None);
         }
+        self.tidy();
         true
+    }
+
+    /// The history has been read as a whole: packed again when nothing more happens.
+    pub fn tidy(self: &Arc<Self>) {
+        if !self.tidies.swap(true, SeqCst) {
+            let t = self.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(3));
+                t.tidies.store(false, SeqCst);
+                t.now.lock().unwrap().core.compress();
+            });
+        }
     }
 
     /// Its program has just been started for the carTerm on `line`.
@@ -374,6 +410,19 @@ impl Term {
     pub fn type_in(&self, f: impl FnOnce(&mut Core) -> Vec<u8>) -> bool {
         let b = f(&mut self.now.lock().unwrap().core);
         self.pty.typed(&b)
+    }
+    pub fn listed(&self) -> Listed<'_> {
+        let front = self.front();
+        let now = self.now.lock().unwrap();
+        Listed {
+            id: &self.id,
+            title: String::from_utf8_lossy(now.core.title()).into_owned(),
+            program: front.as_ref().map(Process::effective).unwrap_or_default(),
+            directory: front.as_ref().and_then(Process::directory).unwrap_or_default(),
+            started: self.started / 1000,
+            shown: now.line.is_some(),
+            ended: now.ended.is_some(),
+        }
     }
     pub fn front(&self) -> Option<Process> {
         if self.now.lock().unwrap().ended.is_some() { None } else { Process::find(self.pty.front()?) }

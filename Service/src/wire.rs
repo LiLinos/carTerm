@@ -60,9 +60,23 @@ pub enum Ask {
         cwd: String,
         #[serde(flatten)]
         size: Size,
+        /// On the line is an ssh session on this server (`shell.rs`).
+        #[serde(default)]
+        far: bool,
     },
-    /// The terminal of a program that was left.
-    Attach { id: String, want: What },
+    /// The terminal of a program that was left. `since`: its output has been shown up to there;
+    /// the rest is enough if it is still there.
+    Attach {
+        id: String,
+        want: What,
+        #[serde(default)]
+        since: Option<u64>,
+        /// It is to have that size first.
+        #[serde(default)]
+        size: Option<Size>,
+        #[serde(default)]
+        far: bool,
+    },
     /// One that carTerm started itself, with its descriptor. The next message, of bytes, is
     /// what it shows.
     Take {
@@ -75,8 +89,17 @@ pub enum Ask {
     Left,
     /// End those.
     End { ids: Vec<String> },
-    /// Go on as another version of this program.
-    Update { path: String },
+    /// Go on as another version of this program. `far`: also when it is in use: ssh sessions
+    /// come back by themselves.
+    Update {
+        path: String,
+        #[serde(default)]
+        far: bool,
+    },
+    /// What runs here, for the list in carTerm.
+    List,
+    /// End all, and yourself.
+    Quit,
     /// The page for other devices, which carTerm answers on this line.
     Web(crate::web::Config),
 
@@ -92,11 +115,28 @@ pub enum Ask {
 }
 
 #[derive(Serialize)]
+pub struct Listed<'a> {
+    pub id: &'a str,
+    pub title: String,
+    /// What runs in front, and where.
+    pub program: String,
+    pub directory: String,
+    /// Seconds since 1970.
+    pub started: u64,
+    /// A session shows it.
+    pub shown: bool,
+    pub ended: bool,
+}
+
+#[derive(Serialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum Tell<'a> {
     Hello { version: u32, build: &'a str },
     /// With the terminal's descriptor.
     Opened { pid: i32 },
+    /// Another session shows it from now on.
+    Taken,
+    Listed { terms: Vec<Listed<'a>> },
     Attached {
         pid: i32,
         #[serde(flatten)]
@@ -104,6 +144,8 @@ pub enum Tell<'a> {
         what: What,
         /// So many bytes of the past come first.
         length: usize,
+        /// Its output is that long with them.
+        end: u64,
         /// Rows its history has grown by since it was left, and when they were written: [first
         /// row, counted from the end, how many, seconds since 1970].
         added: i64,

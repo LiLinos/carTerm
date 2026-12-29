@@ -6,6 +6,7 @@ use std::mem::{size_of, zeroed};
 use std::ops::Range;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 
 /// To where whoever started us has sent it.
 pub fn log(s: &str, bad: bool) {
@@ -192,17 +193,33 @@ pub fn tty(pid: i32) -> Option<String> {
     (136..144).contains(&major).then(|| format!("/dev/pts/{}", (major - 136) << 20 | minor))
 }
 
-/// None yet: nothing is coloured.
-pub struct Regex;
+/// Regular expressions, as `NSRegularExpression` in the app has them: `tests/colour.json` is
+/// what the app makes of the same.
+pub struct Regex(Arc<fancy_regex::Regex>);
 impl Regex {
-    pub fn new(_: &str) -> Option<Regex> {
-        None
+    pub fn new(p: &str) -> Option<Regex> {
+        fancy_regex::Regex::new(p).map_err(|e| log(&format!("a rule for colours: {e}"), true)).ok().map(|r| Regex(r.into()))
     }
     pub fn copy(&self) -> Regex {
-        Regex
+        Regex(self.0.clone())
     }
-    pub fn all(&self, _: &[u16]) -> Vec<(Range<usize>, usize, Range<usize>)> {
-        vec![]
+    /// Of each match where it is, and the first group in it that is not empty.
+    pub fn all(&self, text: &[u16]) -> Vec<(Range<usize>, usize, Range<usize>)> {
+        let s = String::from_utf16_lossy(text);
+        // Where each letter begins in UTF-16.
+        let mut at = vec![0; s.len() + 1];
+        let mut n = 0;
+        for (i, c) in s.char_indices() {
+            at[i] = n;
+            n += c.len_utf16();
+        }
+        at[s.len()] = n;
+        let of = |m: fancy_regex::Match| at[m.start()]..at[m.end()];
+        // One that gives up on a line leaves the rest of it as it is.
+        self.0.captures_iter(&s).map_while(Result::ok).filter_map(|c| {
+            let (g, m) = (1..c.len()).find_map(|g| c.get(g).filter(|m| m.start() < m.end()).map(|m| (g, m)))?;
+            Some((of(c.get(0)?), g - 1, of(m)))
+        }).collect()
     }
 }
 

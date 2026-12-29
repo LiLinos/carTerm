@@ -54,8 +54,9 @@ fn main() {
     if args == ["--build"] {
         return println!("{}", wire::BUILD);
     }
-    if let ["shell", id] = args[..] {
-        shell::run(id);
+    // On a server: what carTerm and its ssh sessions run (§23.7).
+    if args.first().is_some_and(|a| !a.starts_with('-')) {
+        shell::run(&args);
     }
     std::panic::set_hook(Box::new(|p| log(&format!("broken: {p}"), true)));
     // SAFETY: before there are other threads; the lists are filled in here.
@@ -171,19 +172,35 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             }
         };
         match (ask, &mine) {
-            (Ask::Open { id, argv, env, cwd, size }, None) => match Pty::start(argv, cwd, env, size) {
+            (Ask::Open { id, argv, env, cwd, size, far }, None) => match Pty::start(argv, cwd, env, size) {
                 Ok(pty) => {
                     let t = Term::new(id, pty, term::milliseconds(), Now::new(Core::new(size), size));
                     all.add(&t);
+                    if far {
+                        line.is_far();
+                    }
                     t.open(&line, all);
                     mine = Some(t);
                 }
                 Err(e) => failed(e.to_string()),
             },
-            (Ask::Attach { id, want }, None) => match all.term(&id) {
-                Some(t) if t.attach(&line, want, all) => mine = Some(t),
-                _ => failed("no such terminal".into()),
-            },
+            (Ask::Attach { id, want, since, size, far }, None) => {
+                if far {
+                    line.is_far();
+                }
+                let t = all.term(&id);
+                if let (Some(t), Some(z)) = (&t, size) {
+                    t.resize(z);
+                }
+                match t {
+                    Some(t) if t.attach(&line, want, since, far, all) => mine = Some(t),
+                    _ => failed("no such terminal".into()),
+                }
+            }
+            (Ask::List, None) => {
+                let terms = all.all();
+                let _ = wire::tell(s, &Tell::Listed { terms: terms.iter().map(|t| t.listed()).collect() }, None);
+            }
             (Ask::Take { id, size, look }, None) => {
                 let (Some(master), Some(Frame::Bytes(shown))) = (from.fds.pop_front(), from.frame()) else { break };
                 let mut core = Core::new(size);
@@ -208,10 +225,25 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 }
                 let _ = wire::tell(s, &Tell::Done, None);
             }
-            (Ask::Update { path }, None) => {
+            (Ask::Quit, None) => {
+                web::web().quit();
+                all.all().iter().for_each(|t| _ = t.close());
+                let _ = wire::tell(s, &Tell::Done, None);
+                thread::spawn(move || {
+                    // Those that do not go are ended after a second.
+                    for _ in 0..30 {
+                        if all.all().iter().all(|t| t.now.lock().unwrap().ended.is_some()) {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(100));
+                    }
+                    end();
+                });
+            }
+            (Ask::Update { path, far }, None) => {
                 let _gate = GATE.write().unwrap();
                 // Not under the hands of another carTerm.
-                if LINES.load(SeqCst) > 1 {
+                if !far && LINES.load(SeqCst) > 1 {
                     failed("in use".into());
                     continue;
                 }

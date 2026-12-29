@@ -54,6 +54,9 @@ const FIRST: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 3000 }
 const MOST: Duration = Duration::from_secs(300);
 
 pub fn home() -> String {
+    if let Some(h) = std::env::var("HOME").ok().filter(|h| h.starts_with('/')) {
+        return h;
+    }
     // SAFETY: the entry is copied before anybody asks again; only its text is used.
     unsafe {
         let p = libc::getpwuid(libc::getuid());

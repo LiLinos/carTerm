@@ -37,6 +37,9 @@ service:
 	@if command -v cargo >/dev/null && command -v zig >/dev/null; then Service/build.sh; \
 	elif [ -n "$(NEEDS_SERVICE)" ]; then echo "carterm-service needs Rust and Zig: brew install rust zig" >&2; exit 1; \
 	else echo "without carterm-service (brew install rust zig)"; rm -f build/service/carterm-service; fi
+	@if command -v zig >/dev/null && [ "$$(rustup target list --installed --toolchain stable 2>/dev/null | grep -c linux-musl)" = 2 ]; then Service/build.sh linux; \
+	elif [ -n "$(NEEDS_SERVICE)" ]; then echo "the service for servers needs Rust's parts for Linux: see Service/build.sh" >&2; exit 1; \
+	else echo "without the service for servers (see Service/build.sh)"; fi
 
 build: project service
 	$(XCB) -configuration Debug build

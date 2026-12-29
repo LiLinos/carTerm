@@ -58,7 +58,9 @@ jobs:
           xcrun swift --version
 
       - name: Tools
-        run: brew install xcodegen zig
+        run: |
+          brew install xcodegen zig
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 
       - name: Cache Swift packages
         uses: actions/cache@v4

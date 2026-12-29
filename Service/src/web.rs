@@ -400,6 +400,13 @@ impl Web {
         self.tell(&Event::Ready { port });
     }
 
+    /// For good.
+    pub fn quit(&self) {
+        self.stays.store(false, SeqCst);
+        self.away.take(None);
+        self.write_down();
+        self.stop();
+    }
     fn stop(&self) {
         let (peers, port) = {
             let mut s = self.state.lock().unwrap();

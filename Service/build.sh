@@ -1,25 +1,59 @@
 #!/bin/bash
-# Service/build.sh [test]: carterm-service (technical-design.md §23.8) into build/service/. Its
-# terminal core, libghostty-vt, is built from Ghostty's source at one commit, once.
-# Needs Rust and Zig 0.17: brew install rust zig
+# Service/build.sh [test|linux]: carterm-service (technical-design.md §23.8) into build/service/;
+# `linux`: the ones for servers (§23.7), packed, into build/service/linux/. The terminal core of
+# all of them, libghostty-vt, is built from Ghostty's source at one commit, once.
+# Needs Rust and Zig 0.17: brew install rust zig. For Linux also Rust's parts for it:
+# brew install rustup && rustup toolchain install stable --profile minimal \
+#   --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TAG=vt-1.1.0 COMMIT=58deb5fb92503433c9da25047f9e7932b0ef1a2c MODE=ReleaseSafe
-LIB=$PWD/build/service/$TAG-$MODE OUT=build/service/carterm-service
-if [ ! -f "$LIB/libghostty-vt.a" ]; then
-  echo "building libghostty-vt $TAG (once)"
-  SRC=$(mktemp -d) && trap 'rm -rf "$SRC"' EXIT
-  git clone -q --depth 1 --branch $TAG https://github.com/ghostty-org/ghostty "$SRC/ghostty" 2> /dev/null
-  [ "$(git -C "$SRC/ghostty" rev-parse HEAD)" = $COMMIT ] || { echo "Ghostty's $TAG is not the commit expected" >&2; exit 1; }
-  (cd "$SRC/ghostty" && zig build -Demit-lib-vt=true -Doptimize=$MODE -Dtarget=aarch64-macos.15.0 --prefix "$SRC/out" > "$SRC/log" 2>&1) || { tail -20 "$SRC/log" >&2; exit 1; }
-  mkdir -p "$LIB" && cp "$SRC/out/lib/libghostty-vt.a" "$LIB/"
-fi
+# core <Zig's name of the target> <folder>
+core() {
+  [ ! -f "$2/libghostty-vt.a" ] || return 0
+  echo "building libghostty-vt $TAG for $1 (once)"
+  if [ -z "${SRC:-}" ]; then
+    SRC=$(mktemp -d) && trap 'rm -rf "$SRC"' EXIT
+    git clone -q --depth 1 --branch $TAG https://github.com/ghostty-org/ghostty "$SRC/ghostty" 2> /dev/null
+    [ "$(git -C "$SRC/ghostty" rev-parse HEAD)" = $COMMIT ] || { echo "Ghostty's $TAG is not the commit expected" >&2; exit 1; }
+  fi
+  (cd "$SRC/ghostty" && zig build -Demit-lib-vt=true -Doptimize=$MODE -Dtarget="$1" --prefix "$SRC/$1" > "$SRC/log" 2>&1) || { tail -20 "$SRC/log" >&2; exit 1; }
+  mkdir -p "$2" && cp "$SRC/$1/lib/libghostty-vt.a" "$2/"
+}
 # Which service is which: by what it is made of (§23.6).
 PTY=Packages/CarTermKit/Sources/CarTermPTY
-BUILD=$( (echo $COMMIT $MODE; cat Service/Cargo.* Service/build.rs Service/src/* $PTY/carterm_pty.c $PTY/carterm_line.c) | shasum -a 256 | cut -c1-12)
-export VT_LIB=$LIB SERVICE_BUILD=$BUILD MACOSX_DEPLOYMENT_TARGET=15.0
+SERVICE_BUILD=$( (echo $COMMIT $MODE; cat Service/Cargo.* Service/build.rs Service/src/* $PTY/carterm_pty.c $PTY/carterm_line.c) | shasum -a 256 | cut -c1-12)
+export SERVICE_BUILD
 # No folders of whoever builds it in the program.
-export RUSTFLAGS="--remap-path-prefix=$HOME="
+FLAGS="--remap-path-prefix=$HOME="
+LIB=$PWD/build/service/$TAG-$MODE
+
+if [ "${1:-}" = linux ]; then
+  TO=build/service/linux
+  [ -n "${2:-}" ] || [ "$(cat $TO/build 2> /dev/null)" != "$SERVICE_BUILD" ] || exit 0
+  R=$(rustup run stable rustc --print sysroot) W=$PWD/build/service/zig
+  mkdir -p "$W" "$TO"
+  # Zig as the C compiler: it wants its own names of targets.
+  printf '%s\n' '#!/bin/bash' 'a=(); for x in "$@"; do case "$x" in --target=*) ;; *) a+=("$x");; esac; done' 'exec zig cc -target "$ZIG_TARGET" "${a[@]}"' > "$W/cc"
+  printf '%s\n' '#!/bin/bash' 'exec zig ar "$@"' > "$W/ar"
+  chmod +x "$W/cc" "$W/ar"
+  for A in x86_64 aarch64; do
+    T=$A-unknown-linux-musl
+    core $A-linux-musl "$LIB-$A-linux"
+    # shellcheck disable=SC2097,SC2098
+    env PATH="$R/bin:$PATH" ZIG_TARGET=$A-linux-musl VT_LIB="$LIB-$A-linux" TARGET_CC="$W/cc" TARGET_AR="$W/ar" \
+      RUSTFLAGS="-Clinker=$R/lib/rustlib/$(uname -m | sed s/arm64/aarch64/)-apple-darwin/bin/rust-lld -Clinker-flavor=ld.lld -Crelocation-model=static $FLAGS" \
+      cargo "${2:-build}" ${3:-} --quiet --locked --release --target $T --manifest-path Service/Cargo.toml --target-dir build/service/target
+    [ -z "${2:-}" ] || continue
+    gzip -9nc build/service/target/$T/release/carterm-service > "$TO/carterm-service-$A.gz"
+  done
+  [ -n "${2:-}" ] || echo "$SERVICE_BUILD" > "$TO/build"
+  exit
+fi
+
+core aarch64-macos.15.0 "$LIB"
+export VT_LIB=$LIB MACOSX_DEPLOYMENT_TARGET=15.0 RUSTFLAGS=$FLAGS
 if [ "${1:-}" = test ]; then exec cargo test --locked --manifest-path Service/Cargo.toml --target-dir build/service/target; fi
 cargo build --quiet --locked --release --manifest-path Service/Cargo.toml --target-dir build/service/target
+OUT=build/service/carterm-service
 cmp -s build/service/target/release/carterm-service $OUT || cp build/service/target/release/carterm-service $OUT

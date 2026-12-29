@@ -90,11 +90,12 @@ pub fn become_version(path: &str, all: &Service, listener: RawFd) -> io::Error {
         open.push(m.as_raw_fd());
         let args = ["carterm-service".into(), "--resume".into(), m.as_raw_fd().to_string(), size.to_string()].map(|a: String| CString::new(a).unwrap());
         let argv: Vec<_> = args.iter().map(|a| a.as_ptr()).chain([std::ptr::null()]).collect();
-        let none = [std::ptr::null()];
+        let env: Vec<_> = crate::shell::own_env().filter_map(|(k, v)| CString::new(format!("{k}={v}")).ok()).collect();
+        let env: Vec<_> = env.iter().map(|e| e.as_ptr()).chain([std::ptr::null()]).collect();
         open.iter().for_each(|f| keep_open(*f, true));
         crate::pty::usual_files();
         // SAFETY: the lists end with null. Other threads end with this version.
-        unsafe { libc::execve(path.as_ptr(), argv.as_ptr(), none.as_ptr()) };
+        unsafe { libc::execve(path.as_ptr(), argv.as_ptr(), env.as_ptr()) };
         let e = io::Error::last_os_error();
         crate::pty::have_more_files();
         open.iter().for_each(|f| keep_open(*f, false));

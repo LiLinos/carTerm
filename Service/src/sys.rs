@@ -48,7 +48,10 @@ struct Stream {
     adler: c_ulong,
     reserved: c_ulong,
 }
-#[link(name = "z")]
+// Here so that it is linked.
+#[cfg(target_os = "linux")]
+use libz_sys as _;
+#[cfg_attr(target_os = "macos", link(name = "z"))]
 unsafe extern "C" {
     fn zlibVersion() -> *const c_char;
     fn deflateInit2_(z: *mut Stream, level: c_int, method: c_int, bits: c_int, memory: c_int, strategy: c_int, version: *const c_char, size: c_int) -> c_int;
