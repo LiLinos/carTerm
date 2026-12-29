@@ -805,7 +805,7 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         removeButton.target = self
         removeButton.action = #selector(removeRule)
         for b in [add, removeButton] { b.bezelStyle = .smallSquare; b.widthAnchor.constraint(equalToConstant: 24).isActive = true }
-        let hint = NSTextField(wrappingLabelWithString: L("后缀如 md、tar.gz，也可以是完整文件名（如 Makefile），不区分大小写；多条都匹配时取最长的。没有设置的文件：文本用终端编辑器，图片、PDF 等二进制文件用本机默认应用。远程文件用本机应用打开时是下载的副本；勾选“保存后上传”则在本机保存后自动传回服务器。"))
+        let hint = NSTextField(wrappingLabelWithString: L("双击文件、⌘ 点击终端里的路径都按这里打开。后缀如 md、tar.gz，也可以是完整文件名（如 Makefile），不区分大小写；多条都匹配时取最长的。没有设置的文件：文本用终端编辑器，图片、PDF 等二进制文件用本机默认应用。远程文件用本机应用打开时是下载的副本；勾选“保存后上传”则在本机保存后自动传回服务器。"))
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         let done = NSButton(title: L("完成"), target: self, action: #selector(close))

@@ -20,6 +20,7 @@ final class RemoteNode {
     let isParentLink: Bool
     /// Shown instead of `name` (a search result's path relative to the searched folder).
     var display: String?
+    var file: FileOpener.File { .init(path: path, size: attrs.size) }
     /// `du` result for a folder ("计算大小", §6.4), and when it was taken.
     var computedSize: (bytes: UInt64, at: Date)?
 
@@ -148,7 +149,7 @@ final class RemoteFilesViewController: NSViewController {
     /// Files open in running editor tabs on this panel's host (the window provides them).
     var editedFiles: (() -> [String])?
 
-    private static let sizeFormatter: ByteCountFormatter = {
+    static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter(); f.countStyle = .file; return f
     }()
     private static let clockFormatter: DateFormatter = {
@@ -1378,7 +1379,7 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     #if DEBUG
-    var openedForTests: [String] = []
+    var openedForTests: [String] { get { FileOpener.openedForTests } set { FileOpener.openedForTests = newValue } }
     var outlineRoots: [RemoteNode] { roots }
     var outlineForTests: NSOutlineView { outline }
     func setDraggedForTests(_ nodes: [RemoteNode]) { draggedNodes = nodes }
@@ -1429,7 +1430,7 @@ final class RemoteFilesViewController: NSViewController {
     func goUpForTests() { goUp() }
     func goBackForTests() { goBack() }
     func editLocallyForTests(_ path: String) {
-        if let n = findNode(path, in: roots) ?? roots.first(where: { $0.path == path }) { editLocally(n, app: nil) }
+        if let n = findNode(path, in: roots) ?? roots.first(where: { $0.path == path }) { opener?.edit(n.file) }
     }
     func copyForTests(_ paths: [String], cut: Bool) {
         outline.deselectAll(nil)
@@ -1538,24 +1539,18 @@ final class RemoteFilesViewController: NSViewController {
         guard let c = backend else { return }
         // The user's rule for this suffix comes first (§6.4).
         if let rule = OpenRule.match(node.name, in: AppContext.shared.settings.preferences.openRules) {
-            if rule.syncBack, !isLocal {
-                switch rule.action {
-                case .defaultApp: editLocally(node, app: nil); return
-                case .app(let path): editLocally(node, app: URL(fileURLWithPath: path)); return
-                case .editor: break
-                }
-            }
-            switch rule.action {
-            case .editor: onEditFile?(node.path)
-            case .defaultApp: openInDefaultApp([node])
-            case .app(let path): openInDefaultApp([node], app: URL(fileURLWithPath: path))
-            }
+            if rule.action == .editor { onEditFile?(node.path) } else { opener?.open(node.file, by: rule) }
             return
         }
         Task {
             let head = try? await c.readPrefix(node.path, length: FileSniff.prefixLength)
-            if let head, FileSniff.isBinary(head) { openInDefaultApp([node]) } else { onEditFile?(node.path) }
+            if let head, FileSniff.isBinary(head) { opener?.open([node.file]) } else { onEditFile?(node.path) }
         }
+    }
+
+    /// nil: not connected.
+    private var opener: FileOpener? {
+        isLocal ? FileOpener(service: nil, window: view.window) : service.map { FileOpener(service: $0, window: view.window) }
     }
 
     @objc private func editSelectedWithSudo() {
@@ -1567,70 +1562,11 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     @objc private func openSelectedInDefaultApp() {
-        openInDefaultApp(selectedNodes.filter { !$0.isDirectory })
-    }
-
-    /// Local files open directly; remote ones are downloaded to a cache folder first (a copy:
-    /// changes are not written back). Over 200 MB asks first.
-    private func openInDefaultApp(_ nodes: [RemoteNode], app: URL? = nil) {
-        guard !nodes.isEmpty else { return }
-        if isLocal {
-            for n in nodes { openLocally(URL(fileURLWithPath: n.path), app: app) }
-            return
-        }
-        guard let q = service?.queue else { return }
-        Task {
-            let total = nodes.reduce(UInt64(0)) { $0 + ($1.attrs.size ?? 0) }
-            if total > 200 << 20 {
-                let size = Self.sizeFormatter.string(fromByteCount: Int64(total))
-                guard await confirm(L("要下载 \(size) 后打开吗？"), detail: L("文件会下载到本机的缓存文件夹，用默认应用打开。在那里的修改不会写回服务器。"), ok: L("下载并打开"))
-                else { return }
-            }
-            let base = Self.openedCache()
-            for n in nodes {
-                let dir = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
-                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let job = q.download(n.path, toDirectory: dir, as: n.name)
-                Task {
-                    await job.wait()
-                    if job.state == .done, let u = job.resultURL { self.openLocally(u, app: app) }
-                }
-            }
-        }
-    }
-
-    /// `app`: that application; nil: the default one.
-    private func openLocally(_ u: URL, app: URL? = nil) {
-        #if DEBUG
-        // Self-tests record instead of launching Preview & co. on the author's desktop.
-        if UserDefaults.standard.bool(forKey: "selfTestNoOpen") {
-            openedForTests.append(u.path + (app.map { " with " + $0.lastPathComponent } ?? ""))
-            return
-        }
-        #endif
-        guard let app else { NSWorkspace.shared.open(u); return }
-        NSWorkspace.shared.open([u], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-            if let error { appLog.error("open with \(app.path, privacy: .public): \(String(describing: error), privacy: .public)") }
-        }
-    }
-
-    /// A local copy edited in a Mac app, uploaded on save (§6.4).
-    private func editLocally(_ node: RemoteNode, app: URL?) {
-        guard !isLocal else { openLocally(URL(fileURLWithPath: node.path), app: app); return }
-        guard let s = service else { return }
-        Task {
-            if (node.attrs.size ?? 0) > 200 << 20 {
-                let size = Self.sizeFormatter.string(fromByteCount: Int64(node.attrs.size ?? 0))
-                guard await confirm(L("要下载 \(size) 来编辑吗？"), detail: L("保存后会整份上传回服务器。"), ok: L("下载并编辑")) else { return }
-            }
-            if let e = await EditSync.shared.edit(node.path, service: s, open: { [weak self] u in self?.openLocally(u, app: app) }) {
-                showMessage(L("无法编辑“\(node.name)”"), e)
-            }
-        }
+        opener?.open(selectedNodes.filter { !$0.isDirectory }.map(\.file))
     }
 
     @objc private func editSelectedLocally() {
-        for n in selectedNodes where !n.isDirectory { editLocally(n, app: nil) }
+        for n in selectedNodes where !n.isDirectory { opener?.edit(n.file) }
     }
 
     /// Right-click "open with another app": pick one for this time only (§6.4).
@@ -1644,22 +1580,8 @@ final class RemoteFilesViewController: NSViewController {
         panel.message = isLocal ? L("选择用来打开的应用") : L("选择用来打开的应用（文件会先下载到本机，是副本）")
         panel.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .OK, let app = panel.url else { return }
-            self?.openInDefaultApp(nodes, app: app)
+            self?.opener?.open(nodes.map(\.file), app: app)
         }
-    }
-
-    /// `~/Library/Caches/<bundle id>/Opened`, emptied of copies older than a day.
-    static func openedCache() -> URL {
-        let fm = FileManager.default
-        let base = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "dev.carterm.CarTerm", isDirectory: true)
-            .appendingPathComponent("Opened", isDirectory: true)
-        let old = Date().addingTimeInterval(-86_400)
-        for u in (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
-            let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            if m < old { try? fm.removeItem(at: u) }
-        }
-        return base
     }
 
     /// To the download folder from the settings (§6.4).
@@ -2038,7 +1960,7 @@ final class RemoteFilesViewController: NSViewController {
         }
         var urls: [URL] = []
         for n in small {
-            let dir = Self.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let dir = FileOpener.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let job = q.download(n.path, toDirectory: dir, as: n.name)
             await job.wait()
@@ -2252,7 +2174,7 @@ final class RemoteFilesViewController: NSViewController {
             return nil
         }
         guard let tq = target.sftpService?.queue else { return L("目标主机已断开") }
-        let tmp = Self.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let tmp = FileOpener.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
         for (p, name) in zip(plan, names) {

@@ -55,3 +55,22 @@ public struct OpenRule: Codable, Equatable, Sendable, Identifiable {
             .max { $0.normalized.count < $1.normalized.count }
     }
 }
+
+/// What a ⌘-click on a file's name in a terminal does with it (technical-design.md §13 ⌘
+/// 点击路径): the user's rule for the suffix, as for a double click in the files panel.
+public enum ClickOpens: Equatable, Sendable {
+    /// A Mac app: the rule's, or without one the default app.
+    case app(OpenRule?)
+    /// The terminal editor.
+    case editor
+    /// Selected in the files panel: folders, and without a rule what the default app would
+    /// run or unpack. Any program can print the name of one.
+    case panel
+
+    public static func of(_ name: String, isDirectory: Bool, isBinary: Bool, rules: [OpenRule]) -> ClickOpens {
+        if isDirectory { return .panel }
+        if let r = OpenRule.match(name, in: rules) { return r.action == .editor ? .editor : .app(r) }
+        if !isBinary { return .editor }
+        return FileKind.isForLooking(name) ? .app(nil) : .panel
+    }
+}

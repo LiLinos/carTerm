@@ -175,14 +175,19 @@ struct ClickedPath {
     var path: String
     var isDirectory: Bool
     var isBinary: Bool
+    var size: UInt64?
     var line: Int?
+
+    var opens: ClickOpens {
+        .of((path as NSString).lastPathComponent, isDirectory: isDirectory, isBinary: isBinary, rules: AppContext.shared.settings.preferences.openRules)
+    }
 
     /// The first that exists; relative ones from each of `bases`.
     static func find(_ links: [TerminalLink], in backend: FileBackend, from bases: [String?]) async -> ClickedPath? {
         guard let (p, a, line) = await find(links, home: backend.home, from: bases, { try await backend.stat($0) }) else { return nil }
         var binary = false
         if !a.isDirectory, line == nil, let head = try? await backend.readPrefix(p, length: FileSniff.prefixLength) { binary = FileSniff.isBinary(head) }
-        return ClickedPath(path: p, isDirectory: a.isDirectory, isBinary: binary, line: line)
+        return ClickedPath(path: p, isDirectory: a.isDirectory, isBinary: binary, size: a.size, line: line)
     }
 
     /// The same, wherever they are.

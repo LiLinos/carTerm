@@ -29,6 +29,19 @@ import Testing
         #expect(OpenRule.match("my.Makefile.bak", in: rules) == nil)
     }
 
+    /// A ⌘-click in a terminal goes by the same rules (§13 ⌘ 点击路径).
+    @Test func whatAClickOpens() {
+        func of(_ name: String, folder: Bool = false, binary: Bool = false) -> ClickOpens { .of(name, isDirectory: folder, isBinary: binary, rules: rules) }
+        #expect(of("README.md") == .app(rules[0]))
+        #expect(of("log.gz", binary: true) == .editor)              // the rule, whatever is in it
+        #expect(of("src.tar.gz", binary: true) == .app(rules[2]))
+        #expect(of("main.c") == .editor)
+        #expect(of("shot.PNG", binary: true) == .app(nil) && of("paper.pdf", binary: true) == .app(nil))
+        // Without a rule nothing is unpacked or run by a click.
+        #expect(of("a.out", binary: true) == .panel && of("x.zip", binary: true) == .panel && of("setup.dmg", binary: true) == .panel)
+        #expect(of("notes.md", folder: true) == .panel)
+    }
+
     @Test func rulesWithoutSyncBackDecode() throws {
         let old = #"[{"id":"0A1B2C3D-0000-4000-8000-123456789ABC","suffix":"md","action":{"defaultApp":{}}}]"#
         let r = try JSONDecoder().decode([OpenRule].self, from: Data(old.utf8))

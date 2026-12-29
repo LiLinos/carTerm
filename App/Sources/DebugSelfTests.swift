@@ -2045,6 +2045,7 @@ extension MainWindowController {
             (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(4)       // 文件
             OpenRulesEditor.present(in: pw)
             try? await Task.sleep(for: .milliseconds(600))
+            if let sheet = pw.attachedSheet { _ = await DebugDesignTests.picture(sheet, "open-rules") }
             log("9 settings frame=\(NSStringFromRect(pw.frame)) sheet=\(pw.attachedSheet.map { NSStringFromRect($0.frame) } ?? "-") screenH=\(screen.frame.height)")
         }
         try? await Task.sleep(for: .seconds(6))
@@ -4115,6 +4116,76 @@ extension MainWindowController {
         try? await Task.sleep(for: .seconds(14))
         log("done")
         store.preferences = saved
+        NSApp.terminate(nil)
+    }
+}
+
+extension MainWindowController {
+    /// `-selfTest clickrules -demo YES -demoHome <dir> -selfTestNoOpen YES -selfTestEditor /bin/cat
+    /// [-selfTestRemote <alias> -selfTestRemoteDir <its folder, on this Mac>]`: ⌘-click on
+    /// files goes by the rules for suffixes (§13 ⌘ 点击路径). Opening is recorded, not done.
+    func selfTestClickRules() async {
+        func log(_ s: String) { appLog.info("SELFTEST clickrules: \(s, privacy: .public)") }
+        guard DemoMode.isOn, let home = DemoMode.home, UserDefaults.standard.bool(forKey: "selfTestNoOpen"), let w = window else { log("needs -demo, -selfTestNoOpen"); NSApp.terminate(nil); return }
+        w.orderFrontRegardless()
+        func round(_ tab: SessionViewController, _ dir: String, _ cd: String) async {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            for (name, d) in ["README.md": Data("# hi\n".utf8), "main.c": Data("int x;\n".utf8), "shot.png": Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0]),
+                              "报告.pdf": Data("%PDF-1.4".utf8), "a.zip": Data([0x50, 0x4B, 3, 4, 0]), "tool": Data([0xCF, 0xFA, 0xED, 0xFE, 0])] {
+                try? d.write(to: URL(fileURLWithPath: dir + "/" + name))
+            }
+            guard let surface = tab.surfaceForTests else { return log("no terminal") }
+            _ = tab.typeInTerminal("cd \(cd) && clear && printf 'see README.md:3 and\\n main.c:1: error\\n shot.png\\n 报告.pdf\\n a.zip\\n tool\\n'", pressReturn: true)
+            try? await Task.sleep(for: .seconds(2))
+            func click(_ needle: String) async {
+                FileOpener.openedForTests = []
+                let before = Set(centerForTests.sessions.map(\.id))
+                guard let (y, text) = (0..<surface.rowMetrics.rows).lazy.map({ ($0, surface.visibleRow($0)) }).first(where: { $1.contains(needle) && !$1.contains("printf") }),
+                      let r = text.range(of: needle) else { return log("\(needle): not on screen") }
+                let col = text[..<r.lowerBound].reduce(0) { $0 + ($1.unicodeScalars.first!.value >= 0x2E80 ? 2 : 1) }
+                let p = surface.view.convert(surface.pointForTests(row: y, column: col + 1), to: nil)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    NSEvent.mouseEvent(with: type, location: p, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map(w.sendEvent)
+                }
+                try? await Task.sleep(for: .seconds(tab.isLocal ? 1 : 2))
+                let new = centerForTests.sessions.first { !before.contains($0.id) }
+                log("  \(needle) -> app \(FileOpener.openedForTests.map { $0.replacingOccurrences(of: home, with: "~").replacingOccurrences(of: NSHomeDirectory(), with: "(real home)") }), editor \(new?.editingFile.map { ($0 as NSString).lastPathComponent } ?? "-"), panel \(filesForTests.selectedPathsForTests.map { ($0 as NSString).lastPathComponent })")
+                if let new { centerForTests.closeTab(new.id) }
+                centerForTests.select(tab.id)
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            func rules(_ r: [OpenRule]) { var p = AppContext.shared.settings.preferences; p.openRules = r; AppContext.shared.updatePreferences(p) }
+            rules([])
+            log("\(tab.displayName), no rules")
+            for n in ["README.md", "main.c", "shot.png", "报告", "a.zip", "tool"] { await click(n) }
+            let code = "/Applications/Visual Studio Code.app"
+            rules([OpenRule(suffix: "md", action: .defaultApp, syncBack: true), OpenRule(suffix: "c", action: .app(FileManager.default.fileExists(atPath: code) ? code : "/System/Applications/TextEdit.app")),
+                   OpenRule(suffix: "zip", action: .defaultApp), OpenRule(suffix: "png", action: .editor)])
+            log("\(tab.displayName), md, c, zip in apps, png in the editor")
+            for n in ["README.md", "main.c", "shot.png", "a.zip"] { await click(n) }
+            if tab.isLocal {
+                FileOpener.openedForTests = []
+                openOnThisMac(ClickedPath(path: dir + "/README.md", isDirectory: false, isBinary: false))
+                log("the dock's shell: \(FileOpener.openedForTests.count)")
+            }
+            filesForTests.openedForTests = []
+            filesForTests.navigate(to: tab.isLocal ? dir : cd)
+            try? await Task.sleep(for: .seconds(1.5))
+            for n in filesForTests.outlineRoots where n.name == "README.md" { filesForTests.openForTests(n.path) }
+            try? await Task.sleep(for: .seconds(1.5))
+            log("  double click in the panel -> \(filesForTests.openedForTests.map { ($0 as NSString).lastPathComponent })")
+        }
+        centerForTests.openTab(nil)
+        try? await Task.sleep(for: .seconds(2))
+        if let t = centerForTests.active { await round(t, home + "/clicks", "~/clicks") }
+        if let name = UserDefaults.standard.string(forKey: "selfTestRemote"), let dir = UserDefaults.standard.string(forKey: "selfTestRemoteDir"), let t = AppContext.shared.target(for: name) {
+            let tab = centerForTests.openTab(t)
+            for _ in 0..<50 where tab.isConnected != true { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(2))
+            await round(tab, dir, dir)
+        }
+        log("done")
         NSApp.terminate(nil)
     }
 }

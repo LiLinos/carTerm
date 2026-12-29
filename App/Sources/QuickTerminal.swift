@@ -163,9 +163,7 @@ final class QuickTerminal: NSObject, NSWindowDelegate {
         s.onNewWindow = { (NSApp.delegate as? AppDelegate)?.newWindow(nil) }
         // It has no tabs and no files panel: the window in front has.
         s.onNewTab = { (NSApp.delegate as? AppDelegate)?.windowInFront { $0.openLocal() } }
-        s.onOpenPath = { path, dir, binary, line in
-            (NSApp.delegate as? AppDelegate)?.windowInFront { $0.openOnThisMac(ClickedPath(path: path, isDirectory: dir, isBinary: binary, line: line)) }
-        }
+        s.onOpenPath = { p in (NSApp.delegate as? AppDelegate)?.windowInFront { $0.openOnThisMac(p) } }
         let v = s.view
         v.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()

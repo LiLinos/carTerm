@@ -76,7 +76,7 @@ final class CenterViewController: NSViewController {
     /// Dock shown/hidden or zoom changed: the window refreshes its layout buttons.
     var onLayoutChanged: (() -> Void)?
     /// A tab's ⌘-click found a path (§13 ⌘ 点击路径): (path, directory, binary, line).
-    var onOpenPath: ((String, Bool, Bool, Int?) -> Void)?
+    var onOpenPath: ((ClickedPath) -> Void)?
 
     /// What the user chose for the dock in this window, regardless of a zoom. New windows
     /// start from the shared setting; a restored window from what it was saved with.
@@ -585,7 +585,7 @@ final class CenterViewController: NSViewController {
         }
         s.onEqualizeSplits = { [weak self] in self?.tree.equalize() }
         s.onFocused = { [weak self] in self?.sessionFocused(id) }
-        s.onOpenPath = { [weak self] p, dir, bin, line in self?.onOpenPath?(p, dir, bin, line) }
+        s.onOpenPath = { [weak self] in self?.onOpenPath?($0) }
         s.onTmuxSession = { [weak self] c in
             c.center = self
             self?.tmuxSessions.append(c)

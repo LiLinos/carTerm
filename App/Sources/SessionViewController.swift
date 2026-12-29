@@ -91,7 +91,7 @@ final class SessionViewController: NSViewController {
     var onFollowTapped: (() -> Void)?
     /// ⌘-click found this path on the tab's host (§13 ⌘ 点击路径): (path, is a directory,
     /// is binary, line to open at).
-    var onOpenPath: ((String, Bool, Bool, Int?) -> Void)?
+    var onOpenPath: ((ClickedPath) -> Void)?
 
     private(set) var terminalTitle: String?
     private(set) var connectionState: ConnectionState = .idle {
@@ -1424,7 +1424,7 @@ final class SessionViewController: NSViewController {
         }
         appLog.info("cmd-click \(self.displayName, privacy: .public): \(p.path, privacy: .public)\(p.line.map { ":\($0)" } ?? "", privacy: .public)")
         HintBar.notFound(nil, in: view)
-        onOpenPath?(p.path, p.isDirectory, p.isBinary, p.line)
+        onOpenPath?(p)
     }
 
     /// Where it is now, for the list of files on a device (§22.11): a server is asked each time.
@@ -1750,7 +1750,7 @@ final class SessionViewController: NSViewController {
         c.onNewTab = { [weak self] in self?.onNewTab?() }
         c.onNewWindow = { [weak self] in self?.onNewWindow?() }
         c.onGotoTab = { [weak self] target in self?.onGotoTab?(target) }
-        c.onOpenPath = { [weak self] path, dir, bin, line in self?.onOpenPath?(path, dir, bin, line) }
+        c.onOpenPath = { [weak self] in self?.onOpenPath?($0) }
         c.onSplit = { [weak controller] d in controller?.splitPane(pane, d) }
         c.onGotoSplit = { [weak self] target in self?.onGotoSplit?(target) }
         c.onResizeSplit = { [weak controller] d, n in controller?.resizePane(pane, d, n) }

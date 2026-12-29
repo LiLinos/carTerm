@@ -287,6 +287,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.selfTestRestore() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "clickrules" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestClickRules() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "cmdclick" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestCommandClick() } }

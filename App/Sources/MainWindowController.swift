@@ -228,7 +228,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         center.setLayoutTarget(self)
         files.zoomTarget = self
         center.onLayoutChanged = { [weak self] in self?.updateLayoutIndicators() }
-        center.onOpenPath = { [weak self] p, dir, bin, line in self?.openClicked(p, isDirectory: dir, binary: bin, line: line) }
+        center.onOpenPath = { [weak self] in self?.openClicked($0) }
         center.dock.localShell.onOpenPath = { [weak self] in self?.openOnThisMac($0) }
         updateLayoutIndicators()
 
@@ -603,25 +603,39 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func newTabForCurrentHost() { center.newTabForCurrentHost() }
 
-    /// Opens a remote file in the user's editor in a new tab on the same host.
-    /// The file is on the files panel's host: the followed pane's.
-    /// ⌘-click on a path (§13 ⌘ 点击路径): text in the editor (at the line), a folder or a
-    /// binary file in the files panel.
-    private func openClicked(_ path: String, isDirectory: Bool, binary: Bool, line: Int?) {
-        guard isDirectory || binary else { edit(path, line: line); return }
-        showFiles()
-        Task { await files.reveal(path, isDirectory: isDirectory) }
+    /// ⌘-click on a path (§13 ⌘ 点击路径), on the followed pane's host.
+    private func openClicked(_ p: ClickedPath) {
+        guard let on = center.followed else { return }
+        switch p.opens {
+        case .app(let rule): openInApp(p, by: rule, on: on.target)
+        case .editor: edit(p.path, line: p.line)
+        case .panel:
+            showFiles()
+            Task { await files.reveal(p.path, isDirectory: p.isDirectory) }
+        }
     }
 
     /// A path clicked in a shell of this Mac that is no tab (the dock's, the quick terminal's),
     /// whatever host the files panel shows.
     func openOnThisMac(_ p: ClickedPath) {
-        if !p.isDirectory, !p.isBinary { editLocal(p.path, line: p.line) }
-        else if center.followed.map(\.isLocal) ?? false { openClicked(p.path, isDirectory: p.isDirectory, binary: p.isBinary, line: nil) }
-        else if p.isDirectory { NSWorkspace.shared.open(URL(fileURLWithPath: p.path, isDirectory: true)) }
-        else { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
+        switch p.opens {
+        case .app(let rule): openInApp(p, by: rule, on: nil)
+        case .editor: editLocal(p.path, line: p.line)
+        case .panel:
+            if center.followed.map(\.isLocal) ?? false { openClicked(p) }
+            else if p.isDirectory { NSWorkspace.shared.open(URL(fileURLWithPath: p.path, isDirectory: true)) }
+            else { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
+        }
     }
 
+    private func openInApp(_ p: ClickedPath, by rule: OpenRule?, on target: SSHTarget?) {
+        let opener = FileOpener(service: target.map { AppContext.shared.registry.sftp(for: $0) }, window: window)
+        let f = FileOpener.File(path: p.path, size: p.size, line: p.line)
+        if let rule { opener.open(f, by: rule) } else { opener.open([f]) }
+    }
+
+    /// Opens a file in the user's editor in a new tab. It is on the files panel's host: the
+    /// followed pane's.
     private func edit(_ path: String, line: Int? = nil, sudo: Bool = false) {
         guard let active = center.followed else { return }
         if sudo, let t = active.target {

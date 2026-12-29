@@ -679,7 +679,7 @@ final class AgentService {
             guard (attrs.size ?? 0) <= UInt64(max(1, most)) << 20 else {
                 throw ToolError("Not shown: \(path) has \((attrs.size ?? 0) >> 20) MB, and the user's limit for previews of remote files is \(most) MB (carTerm's settings, Files).")
             }
-            let dir = RemoteFilesViewController.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let dir = FileOpener.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let job = AppContext.shared.registry.sftp(for: t).queue.download(path, toDirectory: dir, as: (path as NSString).lastPathComponent)
             await job.wait()
