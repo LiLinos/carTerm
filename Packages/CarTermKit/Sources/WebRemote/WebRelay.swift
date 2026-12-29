@@ -92,7 +92,7 @@ public final class WebRelay: @unchecked Sendable {
         case gone(Peer)
     }
 
-    private let send: @Sendable (_ isBytes: Bool, Data) -> Void
+    let send: @Sendable (_ isBytes: Bool, Data) -> Void
     private let picture: @Sendable (String) -> (type: String, data: Data)?
     /// In the order things happen, on the thread of `received`.
     private let event: @Sendable (Event) -> Void

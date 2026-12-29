@@ -12,12 +12,13 @@ extension DebugDesignTests {
         let w = place(c, NSSize(width: 1240, height: 780)), center = c.centerForTests
         c.setZoom(.terminal)
         guard let dir = UserDefaults.standard.string(forKey: "selfTestWebDir") else { log("no folder"); return }
-        while center.sessions.count < 3 { center.openTab(nil); await pause(0.6) }
+        let again = UserDefaults.standard.bool(forKey: "selfTestAgain")
+        while !again, center.sessions.count < 3 { center.openTab(nil); await pause(0.6) }
         WebAccess.shared.isOn = true
         for _ in 0..<100 where WebAccess.shared.port == nil { await pause(0.05) }
         guard let port = WebAccess.shared.port else { log("no port: \(WebAccess.shared.failure ?? "")"); return }
         func write(_ name: String, _ s: String) { try? s.write(toFile: dir + "/" + name, atomically: true, encoding: .utf8) }
-        write("ready", "\(port) \(WebAccess.shared.showCode())")
+        write("ready", "\(port) \(again ? "" : WebAccess.shared.showCode())")
         var n = 1, settings: PreferencesWindowController?
         while true {
             guard let line = try? String(contentsOfFile: dir + "/cmd-\(n)", encoding: .utf8) else { await pause(0.02); continue }
@@ -68,6 +69,10 @@ extension DebugDesignTests {
             case "dock":
                 _ = (NSApp.delegate as? AppDelegate)?.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false); await pause(0.4)
                 answer = "on the screen \(w.isVisible), in the background \(BackgroundWindows.shared.all.count), windows \((NSApp.delegate as? AppDelegate)?.windowControllers.count ?? 0)"
+            // carTerm closed, the page goes on (§23.8).
+            case "alone": WebAccess.shared.goesOnAlone = f[1] == "on"; await pause(0.3)
+            case "leave": write("ans-\(n)", "ok"); await pause(0.2); NSApp.terminate(nil); await pause(20); log("still here"); return
+            case "sessions": answer = WebAccess.tabs.map { "\($0.id.uuidString.prefix(8)) \($0.plainTitle)\($0.isLoose ? " loose" : "")" }.joined(separator: ", ")
             case "pid": answer = "\(getpid())"
             case "active": answer = center.active?.plainTitle ?? ""
             case "tabs": answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle)" }.joined(separator: ", ")

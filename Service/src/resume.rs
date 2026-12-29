@@ -2,6 +2,7 @@
 //! number, the same children and descriptors; what it knows goes along in memory without a name.
 use crate::core::Core;
 use crate::pty::Pty;
+use crate::status::Board;
 use crate::term::{Away, Now, Service, Term};
 use crate::wire::{Look, Size};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,8 @@ struct Saved {
     ended: Option<(i32, u64)>,
     closed: bool,
     look: Look,
+    #[serde(default)]
+    board: Board,
     /// Lengths of what follows, one terminal after the other.
     kept: usize,
     picture: usize,
@@ -80,6 +83,7 @@ pub fn become_version(path: &str, all: &Service, listener: RawFd) -> io::Error {
             ended: now.ended,
             closed: now.closed,
             look: now.core.looks().clone(),
+            board: now.core.news().board.clone(),
             kept: now.kept.len(),
             picture: picture.len(),
         });
@@ -124,6 +128,7 @@ pub fn restore(fd: RawFd, size: usize, all: &Arc<Service>) {
         core.look(s.look);
         core.write(&rest[s.kept..s.kept + s.picture]);
         core.answers();
+        core.news().board = s.board;
         let mut now = Now::new(core, s.size);
         now.kept.extend(&rest[..s.kept]);
         rest = &rest[s.kept + s.picture..];

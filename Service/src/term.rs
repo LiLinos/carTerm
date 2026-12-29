@@ -2,6 +2,8 @@
 //! gate, then the list of terminals, then a terminal's, then a line's; none is held while a
 //! program or carTerm is waited for, but a line's.
 use crate::core::Core;
+use crate::peer::Peer;
+use crate::procs::Process;
 use crate::pty::Pty;
 use crate::wire::{self, Look, Size, Tell, What};
 use serde::{Deserialize, Serialize};
@@ -61,8 +63,20 @@ pub struct Term {
     pub now: Mutex<Now>,
 }
 
+/// A device that looks at a terminal while no carTerm is there.
+pub struct Watch {
+    pub peer: Arc<Peer>,
+    pub stream: u8,
+    pub id: u32,
+    /// Of the picture it was sent, or is being sent.
+    pub generation: u32,
+    /// The main screen was not in that.
+    pub left_out: bool,
+}
+
 pub struct Now {
     pub core: Core,
+    pub watch: Vec<Watch>,
     pub size: Size,
     /// The last of what the program wrote, and how much it was in all.
     pub kept: VecDeque<u8>,
@@ -85,7 +99,7 @@ pub fn milliseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false }
+        Now { core, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
@@ -96,6 +110,16 @@ impl Now {
         if self.line.is_none() {
             pty.answer(&answers);
             self.note();
+        }
+        if !self.watch.is_empty() {
+            let full = self.core.other_screen();
+            for w in &mut self.watch {
+                w.peer.output(w.stream, w.id, w.generation, b);
+                if w.left_out && !full {
+                    w.left_out = false;
+                    w.peer.main_screen_missing(w.stream, w.id);
+                }
+            }
         }
         self.trim();
     }
@@ -284,7 +308,17 @@ impl Term {
             // Before anything the program draws for it.
             now.core.answers();
             self.pty.resize(size);
+            now.watch.iter().for_each(|w| w.peer.resized(w.stream, w.id));
         }
+    }
+
+    /// What `f` makes of it, in the bytes that the terminal wants just now.
+    pub fn type_in(&self, f: impl FnOnce(&mut Core) -> Vec<u8>) -> bool {
+        let b = f(&mut self.now.lock().unwrap().core);
+        self.pty.typed(&b)
+    }
+    pub fn front(&self) -> Option<Process> {
+        if self.now.lock().unwrap().ended.is_some() { None } else { Process::find(self.pty.front()?) }
     }
 
     /// The carTerm on that line is gone, or has said that it goes.

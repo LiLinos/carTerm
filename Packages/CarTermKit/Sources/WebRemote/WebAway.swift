@@ -1,0 +1,72 @@
+import Foundation
+
+/// What the service goes by while carTerm is closed and the page goes on (technical-design.md
+/// §23.8): `Kit` in `Service/src/away.rs`.
+public struct WebAway: Encodable, Equatable, Sendable {
+    /// How a terminal's program is started. `sample` in any of it stands for the tab's id.
+    public struct Launch: Encodable, Equatable, Sendable {
+        public var argv: [String]
+        /// Besides what all of them have.
+        public var env: [String: String]
+        public var cwd: String
+        /// Where ssh's wrapper writes how it ended.
+        public var status: String?
+        public init(argv: [String], env: [String: String], cwd: String, status: String?) { self.argv = argv; self.env = env; self.cwd = cwd; self.status = status }
+    }
+    /// How the terminal looks, for programs that ask.
+    public struct Look: Encodable, Equatable, Sendable {
+        public var foreground, background: [Int]
+        public var dark: Bool
+        public var name: String
+        public init(foreground: [Int], background: [Int], dark: Bool, name: String) { self.foreground = foreground; self.background = background; self.dark = dark; self.name = name }
+    }
+    public struct Tab: Encodable, Equatable, Sendable {
+        public var id: UUID
+        public var web: WebTab
+        /// nil: this Mac.
+        public var host: String?
+        /// Its title is not the program's.
+        public var named: Bool
+        /// Its host's own.
+        public var colors: WebColors.Terminal?
+        public var status: String?
+        /// How large the device wants it, columns and rows; only of those that go by one.
+        public var grid: [Int]?
+        public init(id: UUID, web: WebTab, host: String?, named: Bool, colors: WebColors.Terminal?, status: String?, grid: [Int]?) {
+            self.id = id; self.web = web; self.host = host; self.named = named; self.colors = colors; self.status = status; self.grid = grid
+        }
+    }
+    public struct Host: Encodable, Equatable, Sendable {
+        public var name: String
+        public var web: WebHost
+        public var colors: WebColors.Terminal?
+        public var look: Look?
+        /// nil: only to be looked at.
+        public var launch: Launch?
+        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, launch: Launch?) { name = web.name; self.web = web; self.colors = colors; self.look = look; self.launch = launch }
+    }
+
+    public static let sample = "00000000-0000-4000-8000-000000000000"
+
+    public var mac: String
+    public var tabs: [Tab]
+    public var hosts: [Host]
+    /// A login shell of this Mac.
+    public var shell: Launch
+    /// The environment of all of them.
+    public var env: [String: String]
+    public var colors: WebColors
+    public var look: Look
+    /// In the Mac's language: here, ended, lost; blocked, permission, question, auth, error,
+    /// done, working.
+    public var words: [String: String]
+    public init(mac: String, tabs: [Tab], hosts: [Host], shell: Launch, env: [String: String], colors: WebColors, look: Look, words: [String: String]) {
+        self.mac = mac; self.tabs = tabs; self.hosts = hosts; self.shell = shell; self.env = env; self.colors = colors; self.look = look; self.words = words
+    }
+}
+
+extension WebRelay {
+    private struct Away: Encodable { var t = "away"; var kit: WebAway? }
+    /// What the page goes by when carTerm is closed; nil: it ends with it.
+    public func away(_ kit: WebAway?) { if let d = try? JSONEncoder().encode(Away(kit: kit)) { send(false, d) } }
+}

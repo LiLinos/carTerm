@@ -88,6 +88,18 @@ public struct RunState: Codable, Equatable, Sendable {
             + [quickTerminal].compactMap { $0 } + (deviceTabs ?? []).compactMap(\.tab.program)
     }
 
+    /// The tab that program `id` is in, wherever that is.
+    public mutating func changeTab(_ id: UUID, _ f: (inout SavedTab) -> Void) {
+        func change(_ groups: inout [SavedGroup]) {
+            for g in groups.indices { for t in groups[g].tabs.indices where groups[g].tabs[t].program?.id == id { f(&groups[g].tabs[t]) } }
+        }
+        for w in workspace.windows.indices {
+            change(&workspace.windows[w].groups)
+            for o in (workspace.windows[w].others ?? []).indices { change(&workspace.windows[w].others![o].groups) }
+        }
+        for i in (deviceTabs ?? []).indices where deviceTabs![i].tab.program?.id == id { f(&deviceTabs![i].tab) }
+    }
+
     /// One after the other: several runs may have ended without a word.
     public static func joined(_ all: [RunState]) -> RunState {
         var s = RunState(workspace: SavedWorkspace(windows: all.flatMap(\.workspace.windows)))

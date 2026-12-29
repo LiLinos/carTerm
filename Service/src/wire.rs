@@ -109,7 +109,11 @@ pub enum Tell<'a> {
         added: i64,
         times: Vec<[i64; 3]>,
     },
-    Left { ids: Vec<String> },
+    Left {
+        ids: Vec<String>,
+        /// What devices did meanwhile.
+        away: crate::away::Changes,
+    },
     Done,
     Failed { why: String },
     /// After all of its output.

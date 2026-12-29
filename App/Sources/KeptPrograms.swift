@@ -18,6 +18,8 @@ final class KeptPrograms {
     private var held: [UUID: LeftProgram] = [:]
     /// With what they showed; not when that may be what ended carTerm.
     private(set) var isShowing = true
+    /// Closed on a device while carTerm was.
+    private var shutAway = Set<UUID>()
     /// Counts the runs that took programs over and did not last (§20.5).
     private var attempts = 0
 
@@ -52,8 +54,8 @@ final class KeptPrograms {
         TerminalEngine.shared.service = service
         watchForTermination()
         // Also when it is switched off by now: what it has comes back.
-        let there = service?.left() ?? []
-        if !old.isEmpty { takeOver(old, k, there) }
+        let (there, away) = service?.left() ?? ([], AwayChanges())
+        if !old.isEmpty || away.tabs.contains(where: \.new) { takeOver(old, k, there, away) }
         // What no run knows of (its folder is gone): nobody would ever see it again.
         let unknown = there.filter { held[$0] == nil }
         if !unknown.isEmpty, RunFolder.count(in: base, prefix: Self.prefix) == 1 {
@@ -70,11 +72,21 @@ final class KeptPrograms {
         set { service?.isOn = newValue }
     }
 
-    /// `there`: what the service has.
-    private func takeOver(_ old: [RunFolder], _ k: ProgramKeeper, _ there: [UUID]) {
+    /// `there`: what the service has; `away`: what devices did while carTerm was closed.
+    private func takeOver(_ old: [RunFolder], _ k: ProgramKeeper, _ there: [UUID], _ away: AwayChanges) {
         let runs = old.map { (folder: $0, state: $0.state, taken: ProgramKeeper.take(from: $0.socket)) }
         for r in runs { for h in r.taken?.held ?? [] { held[h.id] = h } }
         var s = RunState.joined(runs.compactMap(\.state))
+        shutAway = Set(away.shut)
+        for id in away.shut { held.removeValue(forKey: id)?.close() }
+        for t in away.tabs {
+            if t.new { s.deviceTabs = (s.deviceTabs ?? []) + [.init(t)] }
+            s.changeTab(t.id) {
+                if let n = t.name { $0.name = SavedTab.cleanedName(n) }
+                if let f = t.status { $0.program?.exitStatusFile = f }
+            }
+            if let g = t.grid, g.count == 2, let i = s.deviceTabs?.firstIndex(where: { $0.tab.program?.id == t.id }) { (s.deviceTabs![i].columns, s.deviceTabs![i].rows) = (g[0], g[1]) }
+        }
         for id in Set(there).intersection(s.programs.map(\.id)) {
             if held[id] == nil { held[id] = LeftProgram(inService: id) } else { held[id]?.setInService() }
         }
@@ -123,6 +135,7 @@ final class KeptPrograms {
         (left?.workspace.windows ?? []).compactMap { w in
             var goesOn = w.dock.map { held[$0.id] != nil } ?? false
             var kept = w.keeping { t in
+                if let p = t.program, shutAway.contains(p.id) { return false }
                 let there = t.program.map { held[$0.id] != nil } ?? false
                 goesOn = goesOn || there
                 return there || (all && t.program?.readOnly != true)
@@ -130,6 +143,23 @@ final class KeptPrograms {
             // Nothing was going on in it any more: a window like the others.
             if !goesOn { kept?.background = nil }
             return kept
+        }
+    }
+
+    /// What devices did from when `begin` asked until this carTerm answered them.
+    func adopt(_ away: AwayChanges) {
+        let all = { (NSApp.delegate as? AppDelegate)?.everySession ?? [] }
+        for t in away.tabs {
+            if let s = all().first(where: { $0.id == t.id }) {
+                if let n = t.name, SavedTab.cleanedName(n) != s.givenName { s.rename(SavedTab.cleanedName(n)) }
+            } else if t.new {
+                held[t.id] = LeftProgram(inService: t.id)
+                DeviceTabs.shared.adopt(.init(t))
+            }
+        }
+        for s in all() where away.shut.contains(s.id) {
+            if s.isLoose { DeviceTabs.shared.close(s) }
+            (NSApp.delegate as? AppDelegate)?.windowControllers.first { $0.sessionControllers.contains { $0 === s } }?.close(s)
         }
     }
 
@@ -188,6 +218,7 @@ final class KeptPrograms {
         }
         write(s)
         written = (shape, .now)
+        WebAccess.shared.tellAway()
     }
 
     private func write(_ s: RunState) {
@@ -249,8 +280,8 @@ final class KeptPrograms {
     }
 
     private func handOver(soon: Bool) async {
-        // The phones come back to the next carTerm by themselves.
-        WebAccess.shared.stop()
+        // The phones come back to the next carTerm by themselves, or stay with the service.
+        let web = WebAccess.shared.leave(tabs: true)
         TerminalEngine.shared.stopReading()
         let windows = (NSApp.delegate as? AppDelegate)?.windowControllers ?? []
         let sessions = windows.flatMap(\.sessionControllers) + DeviceTabs.shared.sessions + [QuickTerminal.shared.session].compactMap { $0 }
@@ -263,6 +294,8 @@ final class KeptPrograms {
         attempts = 0
         write(state(times: true))
         if !soon { TerminalEngine.shared.closeWhatIsNotHandedOver() }
+        // Once it has all of them.
+        web?.close()
     }
 
     /// Whatever hangs: what programs printed last is with the keeper all the time (§20.5).
@@ -288,5 +321,14 @@ final class KeptPrograms {
     nonisolated private static func told() {
         goneBy(5)
         DispatchQueue.main.async { MainActor.assumeIsolated { shared.leave() } }
+    }
+}
+
+private extension RunState.DeviceTab {
+    init(_ t: AwayChanges.Tab) {
+        var x = SavedTab(host: t.host)
+        x.name = t.name.flatMap(SavedTab.cleanedName)
+        x.program = SavedProgram(id: t.id, exitStatusFile: t.status)
+        self.init(tab: x, columns: t.grid?.first ?? 80, rows: t.grid?.last ?? 24)
     }
 }

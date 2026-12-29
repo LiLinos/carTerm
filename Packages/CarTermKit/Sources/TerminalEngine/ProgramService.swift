@@ -3,10 +3,29 @@ import Darwin
 import Foundation
 
 /// How a terminal looks, for programs that ask while no carTerm shows it.
-struct TerminalLook: Encodable, Equatable {
-    var foreground: [Int], background: [Int]
-    var dark: Bool
-    var name: String
+public struct TerminalLook: Encodable, Equatable, Sendable {
+    public var foreground: [Int], background: [Int]
+    public var dark: Bool
+    public var name: String
+}
+
+/// What devices did with the terminals while no carTerm was there (technical-design.md §23.8).
+public struct AwayChanges: Decodable, Sendable {
+    public struct Tab: Decodable, Sendable {
+        public var id: UUID
+        /// nil: this Mac.
+        public var host: String?
+        /// Given there; "": taken back.
+        public var name: String?
+        /// Opened there.
+        public var new: Bool
+        /// Columns and rows, of those that go by a device.
+        public var grid: [Int]?
+        /// Where ssh's wrapper writes how it ended.
+        public var status: String?
+    }
+    public var tabs: [Tab] = [], shut: [UUID] = []
+    public init() {}
 }
 
 /// What a program printed before this carTerm came: the first bytes of its line.
@@ -182,10 +201,11 @@ public final class ProgramService: @unchecked Sendable {
 
     /// The programs that go on in one that runs, for a carTerm that has just been opened. One of
     /// another version is replaced first; programs do not notice.
-    public func left() -> [UUID] {
-        guard let l = connect().flatMap(updated)?.line else { return [] }
+    public func left() -> (ids: [UUID], away: AwayChanges) {
+        guard let l = connect().flatMap(updated)?.line else { return ([], .init()) }
         l.send(Word(t: "left"))
-        return (l.reply()?.ids ?? []).compactMap(UUID.init)
+        let r = l.reply()
+        return ((r?.ids ?? []).compactMap(UUID.init), r?.away ?? .init())
     }
 
     /// Its connections end when it becomes the new one; else it says why not.
@@ -235,7 +255,7 @@ final class ServiceLine: @unchecked Sendable {
         var version: Int?, build: String?
         var pid: pid_t?
         var cols: Int?, rows: Int?, what: ProgramPast.What?, length: Int?, added: Int?, times: [[Int]]?
-        var ids: [String]?
+        var ids: [String]?, away: AwayChanges?
         var why: String?
         var status: Int32?, ms: UInt64?
     }

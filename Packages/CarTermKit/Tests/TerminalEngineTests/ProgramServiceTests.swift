@@ -40,7 +40,7 @@ private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathCom
             let rest = await p.rest()
             p.leave(ProgramServiceTests.look, showing: nil, soon: false)
             // Its connection is closed when it goes.
-            for _ in 0..<400 { if service.left().contains(id) { return rest }; try? await Task.sleep(for: .milliseconds(5)) }
+            for _ in 0..<400 { if service.left().ids.contains(id) { return rest }; try? await Task.sleep(for: .milliseconds(5)) }
             return nil
         }
         var pid: pid_t? {
@@ -85,11 +85,11 @@ private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathCom
         #expect(await runs.leave(p, id) != nil)
         try await Task.sleep(for: .milliseconds(1200))
         try runs.next()
-        #expect(runs.service.left() == [id])
+        #expect(runs.service.left().ids == [id])
         let (again, past) = try #require(runs.attach(id)), next = Read()
         #expect(again.pid == p.pid)
         #expect(past.what == .rest)
-        #expect(runs.service.left() == [])
+        #expect(runs.service.left().ids == [])
         let written = try #require(past.written)
         start(again, next, first: { let d = past.bytes(); d.withUnsafeBytes(next.add); return Data() })
         #expect(await until(8) { next.exit != nil })
@@ -110,7 +110,7 @@ private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathCom
         #expect(await runs.leave(p, id) != nil)
         try await Task.sleep(for: .milliseconds(500))
         try runs.next()
-        #expect(runs.service.left() == [id])
+        #expect(runs.service.left().ids == [id])
         let (again, past) = try #require(runs.attach(id)), next = Read()
         start(again, next, first: { past.bytes() })
         #expect(await until { next.exit != nil })
@@ -195,7 +195,7 @@ private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathCom
         var s = TerminalScreen(columns: 80, rows: 24, main: .init(text: Data("shown".utf8)))
         s.unfinished = try #require(await p.rest())
         p.leave(Self.look, showing: s, soon: false)
-        #expect(runs.service.left() == [id])
+        #expect(runs.service.left().ids == [id])
         try await Task.sleep(for: .milliseconds(300))
         try runs.next()
         let (again, past) = try #require(runs.attach(id)), next = Read()
@@ -237,7 +237,7 @@ private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathCom
         try runs.next()
         #expect(runs.service.update() == nil)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(runs.service.left() == [id])
+        #expect(runs.service.left().ids == [id])
         #expect(runs.pid == pid)
         let (again, past) = try #require(runs.attach(id)), next = Read()
         #expect(past.what == .rest && past.written != nil)
@@ -267,6 +267,6 @@ private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathCom
         close(t!.master)
         t = nil
         #expect(await until { kill(pid, 0) != 0 })
-        #expect(runs.service.left() == [])
+        #expect(runs.service.left().ids == [])
     }
 }

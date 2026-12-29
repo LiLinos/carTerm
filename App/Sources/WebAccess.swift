@@ -56,6 +56,19 @@ final class WebAccess {
         set { Self.defaults.set(newValue, forKey: "webStaysAwake"); relay?.set(settings) }
     }
 
+    /// The page goes on while carTerm is closed: the service answers it (§23.8).
+    var goesOnAlone: Bool {
+        get { Self.defaults.bool(forKey: "webWithoutCarTerm") }
+        set {
+            Self.defaults.set(newValue, forKey: "webWithoutCarTerm")
+            // Else there would be no tabs to look at. It can be switched off again by itself.
+            var p = AppContext.shared.settings.preferences
+            if newValue, !p.keepProgramsOnQuit { p.keepProgramsOnQuit = true; AppContext.shared.updatePreferences(p) }
+            tellAway()
+        }
+    }
+    var goesOn: Bool { isOn && goesOnAlone && KeptPrograms.shared.canStay }
+
     // MARK: On and off
 
     /// At launch: only when it is switched on.
@@ -136,6 +149,8 @@ final class WebAccess {
     }
 
     func stop() {
+        // Switched off, and not only for now.
+        relay?.away(nil)
         end()
         losses = 0
         failure = nil
@@ -147,6 +162,7 @@ final class WebAccess {
         line?.close()
         line = nil
         relay = nil
+        isTold = false
         TerminalPictures.shared.isOn = false
         port = nil
         address = .off
@@ -219,6 +235,7 @@ final class WebAccess {
             port = p
             (losses, failure) = (0, nil)
             changed()
+            catchUp()
         case .broken(let why):
             if let relay { lost(relay, why == "in use" ? L("另一个正在运行的 carTerm 已经打开了网页访问") : why) }
         case .address(let a):
@@ -273,16 +290,17 @@ final class WebAccess {
     private var hosts: [WebHost] = []
     private var summaries: [String: String] = [:]
 
-    private func lookAtHosts() {
+    private func lookAtHosts() { hosts = hostList() }
+    private func hostList() -> [WebHost] {
         let ctx = AppContext.shared, registry = ctx.registry!
-        hosts = ctx.hostAliases().filter { !$0.hasPrefix(ContainerRef.namePrefix) }.compactMap { name in
+        return ctx.hostAliases().filter { !$0.hasPrefix(ContainerRef.namePrefix) }.compactMap { name in
             guard let t = ctx.target(for: name), let m = ctx.hostMark(name) else { return nil }
             if summaries[name] == nil {
                 let known = DemoMode.summary(name)
                 summaries[name] = known ?? ""
                 if known == nil { Task { summaries[name] = await registry.effectiveConfig(for: t)?.summary ?? "" } }
             }
-            return WebHost(name: name, detail: "", shape: "\(m.shape)", color: m.color.webHex, readOnly: AgentService.shared.isProduction(t) ? true : nil)
+            return WebHost(name: name, detail: summaries[name] ?? "", shape: "\(m.shape)", color: m.color.webHex, readOnly: AgentService.shared.isProduction(t) ? true : nil)
         }
     }
 
@@ -334,6 +352,66 @@ final class WebAccess {
             }
         }
         return destinations[line]?.red ?? true
+    }
+
+    // MARK: While carTerm is closed (§23.8)
+
+    /// The service knows what to go by, and carTerm what happened before it was there.
+    private var isTold = false
+
+    /// Devices may have gone on until this moment.
+    private func catchUp() {
+        guard !isTold, let relay, let service = KeptPrograms.shared.service else { return }
+        Task {
+            let away = await Task.detached { service.left().away }.value
+            guard self.relay === relay, !isTold else { return }
+            KeptPrograms.shared.adopt(away)
+            isTold = true
+            tellAway()
+        }
+    }
+
+    /// Something of what it has to know may have changed.
+    func tellAway() { if isTold { relay?.away(goesOn ? kit() : nil) } }
+
+    /// carTerm goes: from when this line is closed the service answers. `tabs`: their programs
+    /// go on. nil: the page ends here.
+    func leave(tabs: Bool) -> ServiceWebLine? {
+        guard goesOn, let relay, let line else { stop(); return nil }
+        // Else the service goes by what it had before.
+        if isTold { relay.away(kit(tabs: tabs)) }
+        self.line = nil
+        end()
+        return line
+    }
+
+    private func kit(tabs: Bool = true) -> WebAway {
+        let ctx = AppContext.shared, engine = TerminalEngine.shared
+        let common = engine.launch(command: "").environment
+        func launch(_ command: String?, _ env: [String: String], _ directory: String?, _ status: String? = nil) -> WebAway.Launch {
+            let l = engine.launch(command: command, environment: env, workingDirectory: directory)
+            return .init(argv: l.argv, env: l.environment.filter { common[$0.key] != $0.value }, cwd: l.directory, status: status)
+        }
+        func look(_ t: TerminalTheme) -> WebAway.Look { let l = engine.look(t); return .init(foreground: l.foreground, background: l.background, dark: l.dark, name: l.name) }
+        let status = (TerminalLaunch.newExitStatusFile() as NSString).deletingLastPathComponent + "/" + WebAway.sample
+        let there: [WebAway.Host] = hostList().compactMap { h in
+            guard let t = ctx.target(for: h.name) else { return nil }
+            var s = ctx.settings.hostSettings(for: h.name)
+            s.remoteCommand = s.launchCommand.map(TmuxLaunch.plain)
+            let l = TerminalLaunch(target: t, controlPath: ctx.controlPath, settings: s, exitStatusFile: status, sessionMarker: WebAway.sample)
+            let style = ctx.style(for: t), theme = style.config?.theme
+            return .init(web: h, colors: theme.map { .init(style.palette, $0) }, look: theme.map(look), launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status))
+        }
+        let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
+            guard let r = s.savedRun(times: false), let p = r.program else { return nil }
+            return .init(id: p.id, web: WebTab(s), host: r.host, named: r.name != nil || p.fixedTitle != nil, colors: s.ownColors.map { .init($0.0, $0.1) }, status: p.exitStatusFile,
+                         grid: s.deviceGrid.map { [$0.columns, $0.rows] })
+        }
+        var words = ["here": L("本机"), "ended": L("已结束"), "lost": L("已断开")]
+        for (k, state, kind) in [("blocked", .blocked, nil), ("permission", .blocked, .permission), ("question", .blocked, .question), ("auth", .blocked, .auth), ("error", .error, nil),
+                                 ("done", .done, nil), ("working", .working, nil)] as [(String, ProgramReport.State, ProgramReport.Kind?)] { words[k] = ProgramReport(state: state, kind: kind).words }
+        return WebAway(mac: DemoMode.localName, tabs: own, hosts: there, shell: launch(DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
+                       env: common, colors: WebColors(Palette.current, Palette.currentTheme), look: look(Palette.currentTheme), words: words)
     }
 
     /// In the order of the windows and their tab strips, then those of no window.

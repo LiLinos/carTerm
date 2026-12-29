@@ -211,6 +211,61 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         }
     }
 
+    /// It is to go on without carTerm (§23.8): it answers by itself, and a carTerm that comes
+    /// learns what happened.
+    @Test func itGoesOnAlone() async throws {
+        let colors = WebColors(terminal: .init(background: "#000000", text: "#ffffff", cursor: "#ffffff", selection: "#333333", ansi: [], others: [:]), ui: [:], dark: true)
+        func launch(_ argv: [String]) -> WebAway.Launch { .init(argv: argv, env: ["ID": WebAway.sample], cwd: "/usr", status: page + "/exit/" + WebAway.sample) }
+        let red = WebHost(name: "red", detail: "", shape: "circle", color: "#ff0000", readOnly: true), host = WebHost(name: "box", detail: "me@box", shape: "circle", color: "#00ff00", readOnly: nil)
+        relay.away(WebAway(mac: "Mac", tabs: [], hosts: [.init(web: red, colors: nil, look: nil, launch: nil), .init(web: host, colors: nil, look: nil, launch: launch(["/bin/sh", "-c", "echo hello $ID; read x; echo 255 > \(page)/exit/$ID"]))],
+                           shell: launch(["/bin/sh"]), env: ["PATH": "/usr/bin:/bin", "PS1": "% "], colors: colors, look: .init(foreground: [255, 255, 255], background: [0, 0, 0], dark: true, name: "x"), words: ["here": "本机", "lost": "已断开"]))
+        let h = ["Origin": "http://\(address)", "Cookie": try await pair()], file = page + "/s.json"
+        // Its file says who may connect, and how programs are started.
+        #expect(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int == 0o600)
+        line?.close()
+        await wait(2)
+        let t = socket(h)
+        func until(_ s: String) async throws -> String {
+            for _ in 0..<200 { let m = try await next(t); if m.contains(s) { return m } }
+            return ""
+        }
+        #expect(try await until(#""t":"tabs""#).contains(#""name":"box""#))
+        func say(_ s: String) async throws { try await t.send(.string(s)) }
+        try await say(#"{"t":"new","cols":60,"rows":20}"#)
+        let shell = try next(of: await until("opened"), "tab")
+        try await say(#"{"t":"open","stream":1,"tab":"\#(shell)"}"#)
+        #expect(try await until(#""t":"screen""#).contains(#""cols":60"#))
+        try await say(#"{"t":"text","stream":1,"n":5,"text":"cd /usr/share; echo in-$PWD-$((40+2))","enter":true}"#)
+        #expect(try await until("in-/usr/share-42") != "")
+        // A host tagged red is only to be looked at.
+        try await say(#"{"t":"new","host":"red"}"#)
+        try await say(#"{"t":"new","host":"box"}"#)
+        let box = try next(of: await until("opened"), "tab")
+        try await say(#"{"t":"open","stream":2,"tab":"\#(box)"}"#)
+        #expect(try await until("hello") .contains("hello \(box.lowercased())"))
+        try await say(#"{"t":"key","stream":2,"key":"enter"}"#)
+        #expect(try await until("broken").contains(#""over":true"#))
+        try await say(#"{"t":"reconnect","tab":"\#(box)"}"#)
+        #expect(try await until("hello") != "")
+        try await say(#"{"t":"rename","tab":"\#(shell)","name":"mine"}"#)
+        #expect(try await until("mine") != "")
+        // A carTerm that comes.
+        let service = try #require(ProgramService(program: program, path: page + "/s")), left = service.left(), away = left.away
+        #expect(Set(left.ids.map(\.uuidString)) == [shell, box] && away.shut.isEmpty)
+        #expect(away.tabs.map(\.new) == [true, true] && away.tabs.map(\.name) == ["mine", nil] && away.tabs.map(\.host) == [nil, "box"] && away.tabs[0].grid == [60, 20])
+        try await say(#"{"t":"shut","tab":"\#(box)"}"#)
+        #expect(try await until("tabs") != "")
+        // Switched off: it ends with the last program.
+        let again = service.webLine(WebRelay.Settings(page: page, lang: "zh", devices: [], tailscale: nil, awake: false).data, received: { _ in }, over: {})
+        again?.send(Data(#"{"t":"away","kit":null}"#.utf8))
+        for _ in 0..<400 where access(file, F_OK) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(access(file, F_OK) != 0)
+        service.end(left.ids)
+        again?.close()
+        for _ in 0..<800 where access(page + "/s", F_OK) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(access(page + "/s", F_OK) != 0)
+    }
+
     /// The service has no program to look after: it goes when carTerm does.
     @Test func itEndsWithCarTerm() async throws {
         let a = address

@@ -1,0 +1,662 @@
+//! While carTerm is not there: the page is answered from here, as far as programs of this
+//! service go (technical-design.md §23.8, step 3). carTerm says beforehand what it takes.
+//! Locks: this one, then a terminal's, then a device's.
+use crate::http::Message;
+use crate::input::Key;
+use crate::peer::{Open, Peer, Wanted};
+use crate::procs::{self, Process, Tmux};
+use crate::pty::Pty;
+use crate::status::{BLOCKED, DONE, ERROR, WORKING};
+use crate::term::{self, Now, Service, Term, Watch};
+use crate::wire::{Look, Size};
+use crate::{core::Core, log, sys};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::thread;
+use std::time::Duration;
+
+/// What carTerm leaves here for when it is closed.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Kit {
+    pub mac: String,
+    pub tabs: Vec<Tab>,
+    pub hosts: Vec<Host>,
+    /// A login shell of this Mac.
+    pub shell: Launch,
+    /// The environment of all of them.
+    pub env: BTreeMap<String, String>,
+    pub colors: Value,
+    pub look: Look,
+    /// carTerm's words, in its language: here, ended, lost; attention, blocked, permission,
+    /// question, auth, error, done, working.
+    pub words: BTreeMap<String, String>,
+    /// Closed on a device since.
+    #[serde(default)]
+    pub shut: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Tab {
+    /// That of its program.
+    pub id: String,
+    /// As the page is told of it (`WebTab` in the app).
+    pub web: Map<String, Value>,
+    /// None: this Mac.
+    pub host: Option<String>,
+    /// The user gave it its name.
+    #[serde(default)]
+    pub named: bool,
+    /// Its host has colours of its own.
+    pub colors: Option<Value>,
+    /// Where ssh's wrapper writes how it ended.
+    pub status: Option<String>,
+    /// Opened on a device since; given another name there.
+    #[serde(default)]
+    pub new: bool,
+    #[serde(default)]
+    pub renamed: bool,
+    /// Its connection was made anew there.
+    #[serde(default)]
+    pub again: bool,
+    /// How large the device wants it; only of those that go by one.
+    pub grid: Option<(u16, u16)>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Host {
+    pub name: String,
+    pub web: Map<String, Value>,
+    pub colors: Option<Value>,
+    #[serde(default)]
+    pub look: Option<Look>,
+    /// None: only to be looked at.
+    pub launch: Option<Launch>,
+}
+
+/// `SAMPLE` stands for the tab's id in all of it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Launch {
+    pub argv: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    pub cwd: String,
+    pub status: Option<String>,
+}
+const SAMPLE: &str = "00000000-0000-4000-8000-000000000000";
+
+/// What a carTerm that comes back is told, besides which programs there are.
+#[derive(Default, Serialize)]
+pub struct Changes {
+    /// Opened since, and those whose name or size is another.
+    pub tabs: Vec<Change>,
+    pub shut: Vec<String>,
+}
+#[derive(Serialize)]
+pub struct Change {
+    id: String,
+    host: Option<String>,
+    /// Given there; "": taken back.
+    name: Option<String>,
+    new: bool,
+    grid: Option<(u16, u16)>,
+    status: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Away {
+    kit: Mutex<Option<Kit>>,
+    /// The list of tabs as it was sent last.
+    told: Mutex<Vec<u8>>,
+}
+
+/// What a page asks for.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Asked {
+    t: String,
+    stream: Option<u8>,
+    tab: Option<String>,
+    n: Option<i64>,
+    text: Option<String>,
+    enter: bool,
+    key: Option<String>,
+    lines: Option<i64>,
+    col: Option<i64>,
+    row: Option<i64>,
+    cols: Option<i64>,
+    rows: Option<i64>,
+    host: Option<String>,
+    like: Option<String>,
+    name: Option<String>,
+}
+
+static LOOKS: AtomicU32 = AtomicU32::new(1 << 31);
+
+/// One thing after the other, whoever types.
+type Act = Box<dyn FnOnce() + Send>;
+fn later(a: Act) {
+    static TYPIST: OnceLock<mpsc::Sender<Act>> = OnceLock::new();
+    let to = TYPIST.get_or_init(|| {
+        let (s, r) = mpsc::channel::<Act>();
+        thread::spawn(move || r.into_iter().for_each(|a| a()));
+        s
+    });
+    let _ = to.send(a);
+}
+
+fn json(v: Value) -> Message {
+    Message::text(v.to_string())
+}
+
+/// What may be typed: without the control characters that would do something in a terminal.
+fn typable(s: &str) -> String {
+    s.replace("\r\n", "\n").replace('\r', "\n").chars().filter(|c| ['\n', '\t'].contains(c) || !c.is_control()).collect()
+}
+
+/// A title as programs write it, for a tab: without the spinner before it, and without the user
+/// and the computer (`AgentTabs.name` in the app).
+fn plain(title: &str) -> String {
+    let t: String = title.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !matches!(*c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfe00..=0xfe0f)).collect();
+    let t = t.trim_start_matches(|c: char| !(c.is_alphanumeric() || "~/([<$#.".contains(c)));
+    let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || "_.-".contains(c));
+    let t = match t.split_once(':') {
+        Some((who, rest)) if who.split_once('@').is_some_and(|(a, b)| word(a) && word(b)) => rest,
+        _ => t,
+    }
+    .trim();
+    let n = t.chars().count();
+    match n > 60 {
+        true if t.contains('/') && !t.contains(' ') => format!("…{}", t.chars().skip(n - 59).collect::<String>()),
+        true => format!("{}…", t.chars().take(59).collect::<String>()),
+        _ => t.into(),
+    }
+}
+/// The title says only that this user is on this Mac, in some folder.
+fn is_only_place(title: &str) -> bool {
+    title.trim().split_once('@').is_some_and(|(user, rest)| std::env::var("USER").is_ok_and(|u| u == user) && rest.split_once(':').is_some_and(|(_, p)| p.trim_start().is_empty() || p.trim_start().starts_with(['~', '/'])))
+}
+fn folder(path: &str, home: &str) -> String {
+    if path == home { "~".into() } else { path.trim_end_matches('/').rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("/").into() }
+}
+
+fn all() -> &'static Arc<Service> {
+    crate::ALL.get_or_init(Default::default)
+}
+
+impl Tab {
+    fn term(&self) -> Option<Arc<Term>> {
+        all().term(&self.id)
+    }
+    fn is_loose(&self) -> bool {
+        self.grid.is_some()
+    }
+    /// What cannot be known here is not to be typed in: a host tagged red, or an ssh of one's own
+    /// to somewhere else than a host that is none.
+    fn is_read_only(&self, front: Option<&Process>, hosts: &[Host]) -> bool {
+        if self.web.get("readOnly").is_some_and(|v| v == true) && self.host.is_some() {
+            return true;
+        }
+        let Some(p) = front.filter(|p| self.host.is_none() && p.name == "ssh") else { return false };
+        !hosts.iter().any(|h| h.launch.is_some() && p.args.iter().skip(1).any(|a| *a == h.name))
+    }
+}
+
+impl Now {
+    fn picture(&mut self, w: &Wanted, lines: usize) -> Option<(Vec<u8>, bool, Size)> {
+        if !self.core.rests() {
+            return None;
+        }
+        let (b, more) = self.core.picture_for(if w.brief { 0 } else { lines });
+        let full = self.core.other_screen();
+        for x in self.watch.iter_mut().filter(|x| x.stream == w.stream && x.id == w.id) {
+            (x.generation, x.left_out) = (w.generation, full);
+        }
+        Some((b, more, self.size))
+    }
+}
+
+impl Away {
+    // What carTerm says.
+
+    pub fn take(&self, k: Option<Kit>) {
+        *self.kit.lock().unwrap() = k;
+    }
+    pub fn kit(&self) -> Option<Kit> {
+        self.kit.lock().unwrap().clone()
+    }
+
+    pub fn changes(&self) -> Changes {
+        let kit = self.kit.lock().unwrap();
+        let Some(k) = kit.as_ref() else { return Changes::default() };
+        let tabs = k.tabs.iter().filter(|t| t.new || t.renamed || t.again || t.is_loose()).map(|t| Change {
+            id: t.id.clone(),
+            host: t.host.clone(),
+            name: t.renamed.then(|| if t.named { t.web.get("title").and_then(Value::as_str).unwrap_or("").into() } else { String::new() }),
+            new: t.new,
+            grid: t.grid,
+            status: t.status.clone(),
+        });
+        Changes { tabs: tabs.collect(), shut: k.shut.clone() }
+    }
+
+    // The list.
+
+    /// To everybody, if it is another than before; `anyway`: to this one.
+    pub fn tell(&self, peers: &[Arc<Peer>], anyway: Option<&Arc<Peer>>) {
+        let Some((list, gone)) = self.list() else { return };
+        {
+            let mut told = self.told.lock().unwrap();
+            if *told != list {
+                told.clone_from(&list);
+                peers.iter().filter(|p| anyway.is_none_or(|a| !Arc::ptr_eq(a, p))).for_each(|p| p.stands(Message::text(&list[..])));
+            }
+        }
+        if let Some(p) = anyway {
+            p.stands(Message::text(list));
+        }
+        for p in peers {
+            for (stream, _) in p.opens().iter().filter(|(_, o)| gone.contains(&o.tab)) {
+                p.looks(|o| o.remove(stream));
+                p.send(json(json!({ "t": "gone", "stream": stream })));
+            }
+        }
+    }
+
+    /// As the page is told, and those that are not there any more.
+    fn list(&self) -> Option<(Vec<u8>, Vec<String>)> {
+        let mut kit = self.kit.lock().unwrap();
+        let k = kit.as_mut()?;
+        let mut gone = vec![];
+        let tabs: Vec<Value> = k.tabs.iter().filter_map(|t| {
+            let w = k.now(t);
+            if w.is_none() {
+                gone.push(t.id.clone());
+            }
+            w.map(Value::Object)
+        }).collect();
+        // Its shell has ended, and nobody but devices ever saw it.
+        let over: Vec<_> = k.tabs.iter().filter(|t| t.new && gone.contains(&t.id)).filter_map(Tab::term).collect();
+        k.tabs.retain(|t| !(t.new && gone.contains(&t.id)));
+        let hosts: Vec<_> = k.hosts.iter().map(|h| &h.web).collect();
+        let list = json!({ "t": "tabs", "mac": k.mac, "tabs": tabs, "hosts": hosts, "colors": k.colors });
+        drop(kit);
+        over.iter().for_each(|t| all().forget(t));
+        Some((list.to_string().into_bytes(), gone))
+    }
+
+    // Looking.
+
+    /// A device looks at a tab.
+    pub fn open(&self, p: &Arc<Peer>, stream: u8, o: &Open) {
+        self.close(p, Some(stream));
+        let tab = self.tab(&o.tab);
+        let Some(t) = tab.as_ref().and_then(Tab::term) else {
+            p.looks(|o| o.remove(&stream));
+            return p.send(json(json!({ "t": "gone", "stream": stream })));
+        };
+        self.go_by(p, stream);
+        let id = LOOKS.fetch_add(1, SeqCst);
+        let mut now = t.now.lock().unwrap();
+        now.core.news().bell = false;
+        now.core.news().board.seen();
+        now.watch.push(Watch { peer: p.clone(), stream, id, generation: 0, left_out: false });
+        p.begin(stream, id);
+    }
+    /// None: at nothing any more.
+    pub fn close(&self, p: &Arc<Peer>, stream: Option<u8>) {
+        for t in all().all() {
+            t.now.lock().unwrap().watch.retain(|w| {
+                let its = Arc::ptr_eq(&w.peer, p) && stream.is_none_or(|s| s == w.stream);
+                if its {
+                    p.end(w.stream, w.id);
+                }
+                !its
+            });
+        }
+    }
+    pub fn picture(&self, p: &Peer, w: Wanted) {
+        let open = p.opens().remove(&w.stream);
+        let tab = open.as_ref().and_then(|o| self.tab(&o.tab));
+        let Some((o, tab)) = open.zip(tab) else { return };
+        let Some(t) = tab.term() else { return };
+        let lines = o.lines.clamp(0, 50_000) as usize;
+        let taken = t.now.lock().unwrap().picture(&w, lines);
+        let Some((b, more, z)) = taken else { return p.failed(w.stream, w.id, w.generation) };
+        let mut head = json!({ "t": "screen", "stream": w.stream, "cols": z.cols, "rows": z.rows, "more": more && !w.brief && lines < 50_000 });
+        if let Some(c) = tab.colors {
+            head["colors"] = c;
+        }
+        p.picture(Wanted { brief: w.brief && more, ..w }, head.to_string().into_bytes(), &b);
+    }
+
+    fn tab(&self, id: &str) -> Option<Tab> {
+        self.kit.lock().unwrap().as_ref()?.tabs.iter().find(|t| t.id.eq_ignore_ascii_case(id)).cloned()
+    }
+
+    /// Tabs opened on a device are as large as the one has room for that looked or typed last.
+    fn go_by(&self, p: &Peer, stream: u8) {
+        let Some(o) = p.opens().remove(&stream) else { return };
+        let Some((c, r)) = o.grid.map(|(c, r)| (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16)) else { return };
+        let t = {
+            let mut kit = self.kit.lock().unwrap();
+            let Some(t) = kit.as_mut().and_then(|k| k.tabs.iter_mut().find(|t| t.id.eq_ignore_ascii_case(&o.tab))) else { return };
+            if t.grid.is_none() {
+                return;
+            }
+            t.grid = Some((c, r));
+            t.term()
+        };
+        let Some(t) = t else { return };
+        let z = t.now.lock().unwrap().size;
+        let (w, h) = (z.width / z.cols.max(1) as u32, z.height / z.rows.max(1) as u32);
+        t.resize(Size { cols: c, rows: r, width: w * c as u32, height: h * r as u32 });
+    }
+
+    // Doing.
+
+    /// The terminal in that stream, if it may be typed in, and whether it goes by a device.
+    fn typed_in(&self, p: &Peer, stream: Option<u8>) -> Option<(Arc<Term>, bool)> {
+        let stream = stream?;
+        let tab = self.tab(&p.opens().remove(&stream)?.tab)?;
+        let t = tab.term()?;
+        let front = t.front();
+        let hosts = self.kit.lock().unwrap().as_ref().map(|k| k.hosts.clone())?;
+        if t.now.lock().unwrap().ended.is_some() || tab.is_read_only(front.as_ref(), &hosts) {
+            return None;
+        }
+        t.now.lock().unwrap().core.news().bell = false;
+        self.go_by(p, stream);
+        Some((t, tab.is_loose()))
+    }
+
+    /// true: the list of tabs is another now.
+    pub fn said(&'static self, p: &Arc<Peer>, text: &str) -> bool {
+        let Ok(a) = serde_json::from_str::<Asked>(text) else { return false };
+        match a.t.as_str() {
+            "open" => {
+                let Some(s) = a.stream else { return false };
+                let opens = p.opens();
+                // Those that it has left for this one.
+                for t in all().all() {
+                    t.now.lock().unwrap().watch.retain(|w| !Arc::ptr_eq(&w.peer, p) || opens.contains_key(&w.stream) || { p.end(w.stream, w.id); false });
+                }
+                if let Some(o) = opens.get(&s) {
+                    self.open(p, s, o);
+                }
+            }
+            "close" => self.close(p, a.stream),
+            "size" => _ = a.stream.map(|s| self.go_by(p, s)),
+            "text" => {
+                let (Some(n), Some(text)) = (a.n, a.text.map(|t| typable(&t)).filter(|t| !t.is_empty())) else { return false };
+                let (to, p, enter) = (self.typed_in(p, a.stream), p.clone(), a.enter);
+                later(Box::new(move || {
+                    let ok = to.as_ref().is_some_and(|(t, _)| t.type_in(|c| c.text(&text)));
+                    p.send(json(json!({ "t": "typed", "n": n, "ok": ok })));
+                    if let Some((t, _)) = to.filter(|_| ok && enter) {
+                        // A program that gets the text and Return at once may take both for a paste.
+                        thread::sleep(Duration::from_millis(200));
+                        t.type_in(|c| c.key(Key::named("enter").unwrap()));
+                    }
+                }));
+            }
+            "key" => {
+                let Some(k) = a.key.as_deref().and_then(Key::named) else { return false };
+                let Some((t, _)) = self.typed_in(p, a.stream) else { return false };
+                later(Box::new(move || _ = t.type_in(|c| c.key(k))));
+            }
+            "wheel" | "click" => {
+                let Some((x, y)) = a.col.zip(a.row) else { return false };
+                // One of the Mac's windows is for its own mouse.
+                let Some((t, true)) = self.typed_in(p, a.stream) else { return false };
+                let lines = if a.t == "wheel" { a.lines } else { None };
+                later(Box::new(move || _ = t.type_in(|c| match lines { Some(n) => c.wheel(n, x, y), None => c.click(x, y) })));
+            }
+            "new" => {
+                let Some(id) = self.start(a.host, a.like, a.cols.zip(a.rows)) else { return false };
+                // In its list first.
+                self.tell(&[], Some(p));
+                p.send(json(json!({ "t": "opened", "tab": id })));
+                return true;
+            }
+            "rename" => {
+                let mut kit = self.kit.lock().unwrap();
+                let t = kit.as_mut().and_then(|k| k.tabs.iter_mut().find(|t| Some(&t.id) == a.tab.as_ref()));
+                let Some(t) = t else { return false };
+                let name: String = typable(a.name.as_deref().unwrap_or("")).replace(['\n', '\t'], " ").trim().chars().take(80).collect();
+                (t.named, t.renamed) = (!name.is_empty(), true);
+                t.web.insert("title".into(), name.into());
+                return true;
+            }
+            "shut" => {
+                let mut kit = self.kit.lock().unwrap();
+                let Some(k) = kit.as_mut() else { return false };
+                let Some(i) = k.tabs.iter().position(|t| Some(&t.id) == a.tab.as_ref()) else { return false };
+                let term = k.tabs[i].term();
+                if k.tabs[i].is_read_only(term.as_ref().and_then(|t| t.front()).as_ref(), &k.hosts) {
+                    return false;
+                }
+                let t = k.tabs.remove(i);
+                if !t.new {
+                    k.shut.push(t.id);
+                }
+                drop(kit);
+                if let Some(t) = term && !t.close() {
+                    all().forget(&t);
+                }
+                return true;
+            }
+            "reconnect" => return a.tab.is_some_and(|t| self.again(&t).is_some()),
+            "detach" => {
+                let t = a.tab.as_ref().and_then(|t| self.tab(t)).and_then(|t| t.term());
+                if let Some(x) = t.and_then(|t| t.front()).and_then(|f| Tmux::find(f.pid)) {
+                    thread::spawn(move || x.detach());
+                }
+            }
+            // Nobody here can look for them yet.
+            "picture" => p.send(json(json!({ "t": "picture", "n": a.n }))),
+            "past" => p.send(json(json!({ "t": "past", "n": a.n }))),
+            _ => {}
+        }
+        false
+    }
+
+    /// A tab on this Mac or on a host, or where another one is. Returns its id.
+    fn start(&self, host: Option<String>, like: Option<String>, room: Option<(i64, i64)>) -> Option<String> {
+        let other = match like {
+            Some(l) => Some(self.tab(&l)?),
+            None => None,
+        };
+        let host = other.as_ref().map_or(host, |o| o.host.clone());
+        // Where the other one's shell is.
+        let there = other.filter(|o| o.host.is_none()).and_then(|o| o.term()?.front()?.directory()).filter(|d| std::path::Path::new(d).is_dir());
+        let mut kit = self.kit.lock().unwrap();
+        let k = kit.as_mut()?;
+        let id = sys::uuid();
+        let (c, r) = room.unwrap_or((100, 30));
+        let grid = (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16);
+        let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 })?;
+        let on = host.as_ref().and_then(|n| k.hosts.iter().find(|h| h.name == *n));
+        let mut web = Map::from_iter([("id".to_string(), Value::from(id.clone())), ("loose".into(), true.into())]);
+        web.insert("place".into(), host.clone().unwrap_or(k.word("here")).into());
+        for n in ["shape", "color"] {
+            if let Some(v) = on.and_then(|h| h.web.get(n)) {
+                web.insert(n.into(), v.clone());
+            }
+        }
+        let colors = on.and_then(|h| h.colors.clone());
+        k.tabs.push(Tab { id: id.clone(), web, host, named: false, colors, status, new: true, again: false, renamed: false, grid: Some(grid) });
+        Some(id)
+    }
+
+    /// Its connection is lost: another one, in the same tab.
+    fn again(&self, tab: &str) -> Option<()> {
+        let old = {
+            let mut kit = self.kit.lock().unwrap();
+            let k = kit.as_mut()?;
+            let i = k.tabs.iter().position(|t| t.id == tab)?;
+            let old = k.tabs[i].term().filter(|_| k.can_go_on(&k.tabs[i]))?;
+            let (size, ended) = { let n = old.now.lock().unwrap(); (n.size, n.ended.is_some()) };
+            if !ended {
+                return None;
+            }
+            let status = k.run(tab, k.tabs[i].host.clone().as_deref(), None, size)?;
+            (k.tabs[i].status, k.tabs[i].again) = (status, true);
+            old
+        };
+        let looks = std::mem::take(&mut old.now.lock().unwrap().watch);
+        for w in looks {
+            w.peer.end(w.stream, w.id);
+            if let Some(o) = w.peer.opens().get(&w.stream) {
+                self.open(&w.peer, w.stream, o);
+            }
+        }
+        Some(())
+    }
+}
+
+impl Kit {
+    fn word(&self, k: &str) -> String {
+        self.words.get(k).cloned().unwrap_or_default()
+    }
+    fn can_go_on(&self, t: &Tab) -> bool {
+        self.hosts.iter().any(|h| Some(&h.name) == t.host.as_ref() && h.launch.is_some())
+    }
+
+    /// Starts what a tab runs, and has the service look after it. Returns where ssh's status
+    /// goes; None: it does not start.
+    fn run(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size) -> Option<Option<String>> {
+        let on = match host {
+            Some(n) => Some(self.hosts.iter().find(|h| h.name == n)?),
+            None => None,
+        };
+        let l = on.map_or(Some(&self.shell), |h| h.launch.as_ref())?;
+        let own = |s: &String| s.replace(SAMPLE, &id.to_lowercase());
+        let mut env = self.env.clone();
+        // Another one since the Mac was started again.
+        env.extend(std::env::vars().filter(|(k, _)| k == "SSH_AUTH_SOCK"));
+        env.extend(l.env.iter().map(|(k, v)| (k.clone(), own(v))));
+        let status = l.status.as_ref().map(own);
+        if let Some(s) = &status {
+            let _ = std::path::Path::new(s).parent().map(std::fs::create_dir_all);
+            let _ = std::fs::remove_file(s);
+        }
+        let pty = match Pty::start(l.argv.iter().map(own).collect(), cwd.unwrap_or(l.cwd.clone()), env, size) {
+            Ok(p) => p,
+            Err(e) => {
+                log(&format!("web: no new tab: {e}"), true);
+                return None;
+            }
+        };
+        let mut now = Now::new(Core::new(size), size);
+        now.leave(0, on.and_then(|h| h.look.clone()).unwrap_or(self.look.clone()));
+        let t = Term::new(id.into(), pty, term::milliseconds(), now);
+        all().add(&t);
+        t.begin(all());
+        Some(status)
+    }
+
+    /// A tab as it stands; None: it is over.
+    fn now(&self, t: &Tab) -> Option<Map<String, Value>> {
+        let x = t.term()?;
+        let front = x.front();
+        let is_local = t.host.is_none();
+        let waits = is_local && front.as_ref().is_some_and(|p| procs::is_shell(&p.name));
+        let (title, full, at_prompt, ended, top, bell, progress) = {
+            let mut now = x.now.lock().unwrap();
+            if waits {
+                now.core.news().board.ended();
+                now.core.news().progress = None;
+            }
+            let title = String::from_utf8_lossy(now.core.title()).into_owned();
+            let (full, at_prompt, ended) = (now.core.other_screen(), now.core.at_prompt(), now.ended.is_some());
+            let n = now.core.news();
+            (title, full, at_prompt, ended, n.board.top().cloned(), n.bell, n.progress)
+        };
+        let mut w = t.web.clone();
+        for k in ["over", "broken", "busy", "secret", "tmux", "whole", "state", "words", "detail", "progress", "readOnly"] {
+            w.remove(k);
+        }
+        if ended {
+            // login says 0 whatever happened.
+            let how = t.status.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| s.trim().parse::<i32>().ok());
+            if how.unwrap_or(0) == 0 {
+                return None;
+            }
+            w.insert("broken".into(), self.word("lost").into());
+            if self.can_go_on(t) {
+                w.insert("over".into(), true.into());
+            }
+        }
+        if !t.named {
+            let said = if is_local && is_only_place(&title) { String::new() } else { plain(&title) };
+            let name = match () {
+                _ if !said.is_empty() => said,
+                _ if !is_local => t.host.clone().unwrap_or_default(),
+                _ if waits => front.as_ref().and_then(Process::directory).map_or(self.word("here"), |d| folder(&d, &self.shell.cwd)),
+                _ => front.as_ref().map(Process::effective).filter(|n| !n.is_empty()).unwrap_or(self.word("here")),
+            };
+            w.insert("title".into(), name.into());
+        }
+        if t.is_read_only(front.as_ref(), &self.hosts) {
+            w.insert("readOnly".into(), true.into());
+        }
+        if ended {
+            return Some(w);
+        }
+        if !waits && !at_prompt {
+            w.insert("busy".into(), true.into());
+        }
+        if x.pty.reads_secret() {
+            w.insert("secret".into(), true.into());
+        }
+        if full && is_local && let Some(p) = &front {
+            if Tmux::find(p.pid).is_some() {
+                w.insert("tmux".into(), true.into());
+            } else if !p.writes_text() {
+                w.insert("whole".into(), true.into());
+            }
+        }
+        let (state, words) = match top.as_ref().map(|r| (r.state, r.kind)) {
+            Some((BLOCKED, k)) => ("blocked", ["blocked", "permission", "question", "auth"].get(k as usize).copied().unwrap_or("blocked")),
+            Some((ERROR, _)) => ("error", "error"),
+            Some((DONE, _)) => ("done", "done"),
+            _ if bell => ("attention", ""),
+            Some((WORKING, _)) => ("working", "working"),
+            _ => ("", ""),
+        };
+        if !state.is_empty() {
+            w.insert("state".into(), state.into());
+        }
+        if !words.is_empty() {
+            w.insert("words".into(), self.word(words).into());
+        }
+        if ["blocked", "error"].contains(&state) && let Some(s) = top.as_ref().and_then(|r| r.says.as_ref()) {
+            w.insert("detail".into(), s.chars().take(200).collect::<String>().into());
+        }
+        if let Some(n) = progress.or(top.and_then(|r| r.progress)) {
+            w.insert("progress".into(), n.into());
+        }
+        Some(w)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        for (t, is) in [
+            ("✳ Fix the build", "Fix the build"), ("⠐ 正在写文档", "正在写文档"), ("ml@gpu-box: ~/train", "~/train"), ("~/src", "~/src"), ("", ""), ("a\tb", "a b"),
+            ("/very/long/path/that/goes/on/and/on/and/on/and/on/and/on/and/on/to/the/end.txt", "…/path/that/goes/on/and/on/and/on/and/on/and/on/and/on/to/the/end.txt"),
+        ] {
+            let p = plain(t);
+            assert!(p == is || p.chars().count() == 60 && is.ends_with(&p[p.char_indices().nth(1).unwrap().0..]), "{t}: {p}");
+        }
+        assert_eq!((folder("/Users/me", "/Users/me"), folder("/Users/me/src/", "/Users/me"), folder("/", "/Users/me")), ("~".into(), "src".into(), "/".into()));
+        assert_eq!(typable("a\r\nb\u{1b}[31m\u{7f}\t中"), "a\nb[31m\t中");
+    }
+}

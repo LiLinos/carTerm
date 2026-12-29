@@ -648,6 +648,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // What runs may go on without carTerm, if the user wants that (§23.8).
         let mayStay = KeptPrograms.shared.stays && KeptPrograms.shared.isActive && !isSystemGoing
+        // Then all tabs stay, with nothing running as well: they can be looked at from a phone.
+        let forPhones = mayStay && WebAccess.shared.goesOn
         var running = windows.reduce(0) { $0 + $1.runningCount } + DeviceTabs.shared.runningCount
         if mayStay { running += windows.count(where: \.dockShell.isBusy) }
         var confirm = AppContext.shared.settings.preferences.confirmCloseRunning
@@ -669,6 +671,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             CloseConfirmation.ask(L("退出 carTerm？"), L("退出"), detail: CloseConfirmation.detail(L("有 \(running) 个会话仍在运行，退出后都会断开。"), of: everySession), in: nil) { ok = $0 }
             if !ok { return .terminateCancel }
         }
+        if forPhones, running == 0 {
+            KeptPrograms.shared.leave(soon: false)
+            return .terminateCancel
+        }
         isTerminating = true
         saveWorkspace()
         let quitStart = ContinuousClock.now
@@ -676,7 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DeviceTabs.shared.closeAll()
         appLog.info("quit: sessions closed after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")
         AgentService.shared.stop()
-        WebAccess.shared.stop()
+        WebAccess.shared.leave(tabs: false)?.close()
         AppContext.shared.stopContainerEvents()
         let r = AppContext.shared.registry.closeAllMastersForQuit()
         appLog.info("quit: \(r.finished)/\(r.total) masters closed, terminating after \(String(describing: ContinuousClock.now - quitStart), privacy: .public)")

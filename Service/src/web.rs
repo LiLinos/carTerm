@@ -1,6 +1,7 @@
 //! The page and its connections (technical-design.md §21, §23.8): listens on this Mac only.
 //! While carTerm runs, it answers what devices ask; this passes it on, and sends what comes
 //! back as fast as each device keeps up.
+use crate::away::{Away, Kit};
 use crate::devices::{Device, Devices};
 use crate::http::{self, Bad, Message, Messages, Request, Requests, Response, Said};
 use crate::peer::{Open, Peer, Wanted};
@@ -13,8 +14,10 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::fd::AsRawFd;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -38,6 +41,8 @@ pub struct Config {
 #[serde(tag = "t", rename_all = "lowercase")]
 enum Word {
     Web(Config),
+    /// What it takes to answer while carTerm is closed; None: the page ends with it.
+    Away { kit: Option<Kit> },
     /// The digits that are shown on the Mac; None: no longer.
     Code { digits: Option<String> },
     Remove { device: String },
@@ -97,6 +102,21 @@ pub struct Web {
     /// Whether the Mac may sleep has to be looked at again.
     changed: Condvar,
     connections: AtomicUsize,
+    pub away: Away,
+    /// It is to go on without carTerm.
+    stays: AtomicBool,
+    /// Where that is written down.
+    file: OnceLock<PathBuf>,
+    /// The list of tabs is being looked after.
+    ticks: AtomicBool,
+}
+
+/// `~/.carterm/service.json`: what a service that is started without a carTerm goes by.
+#[derive(Deserialize, Serialize)]
+struct Saved {
+    config: Config,
+    port: u16,
+    kit: Kit,
 }
 
 /// A device that says nothing for so long is gone.
@@ -171,7 +191,9 @@ impl Web {
             }
             s.app = Some(line.clone());
         }
-        self.start(config);
+        // From here on it answers.
+        self.all_peers().iter().for_each(|p| self.away.close(p, None));
+        self.start(config, 0);
         self.introduce(line);
         while let Some(f) = from.frame() {
             match f {
@@ -184,7 +206,78 @@ impl Web {
             }
         }
         self.state.lock().unwrap().app = None;
-        self.stop();
+        if !self.stays() {
+            return self.stop();
+        }
+        self.all_peers().iter().for_each(|p| self.meanwhile(p));
+        self.tick();
+    }
+
+    // Without carTerm.
+
+    pub fn stays(&self) -> bool {
+        self.stays.load(SeqCst)
+    }
+    fn all_peers(&self) -> Vec<Arc<Peer>> {
+        self.state.lock().unwrap().peers.values().cloned().collect()
+    }
+    fn is_alone(&self) -> bool {
+        self.state.lock().unwrap().app.is_none() && self.stays()
+    }
+
+    /// Before anybody connects. `file`: where a service before this one, or this one, wrote how
+    /// it is to go on.
+    pub fn begin(&'static self, file: PathBuf) {
+        let saved = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok());
+        let _ = self.file.set(file);
+        if let Some(s) = saved {
+            self.away.take(Some(s.kit));
+            self.stays.store(true, SeqCst);
+            self.start(s.config, s.port);
+        }
+    }
+    fn write_down(&self) {
+        let Some(file) = self.file.get() else { return };
+        let Some(kit) = self.away.kit() else {
+            let _ = std::fs::remove_file(file);
+            return;
+        };
+        let (config, port) = {
+            let s = self.state.lock().unwrap();
+            let Some(c) = s.on.clone() else { return };
+            (Config { devices: s.devices.list.clone(), ..c }, s.port)
+        };
+        let new = file.with_extension("new");
+        let write = || {
+            let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?;
+            f.write_all(&serde_json::to_vec(&Saved { config, port, kit }).expect("plain values"))?;
+            std::fs::rename(&new, file)
+        };
+        if let Err(e) = write() {
+            log(&format!("web: {}: {e}", file.display()), true);
+        }
+    }
+
+    /// carTerm has gone: what this device looks at comes from here.
+    fn meanwhile(&self, p: &Arc<Peer>) {
+        p.opens().iter().for_each(|(s, o)| self.away.open(p, *s, o));
+    }
+    /// The list of tabs, twice a second while a device is here, and never else.
+    fn tick(&'static self) {
+        if self.ticks.swap(true, SeqCst) {
+            return;
+        }
+        thread::spawn(move || {
+            loop {
+                let peers = self.all_peers();
+                if !self.is_alone() || !peers.iter().any(|p| p.is_here()) {
+                    break;
+                }
+                self.away.tell(&peers, None);
+                thread::sleep(Duration::from_millis(500));
+            }
+            self.ticks.store(false, SeqCst);
+        });
     }
 
     /// How things stand, for a carTerm that comes.
@@ -210,7 +303,15 @@ impl Web {
     fn word(&'static self, w: Word) {
         let peer = |id: u32| self.peer(id);
         match w {
-            Word::Web(c) => self.start(c),
+            Word::Web(c) => {
+                self.start(c, 0);
+                self.write_down();
+            }
+            Word::Away { kit } => {
+                self.stays.store(kit.is_some(), SeqCst);
+                self.away.take(kit);
+                self.write_down();
+            }
             Word::Code { digits } => self.state.lock().unwrap().devices.show(digits),
             Word::Remove { device } => {
                 self.state.lock().unwrap().devices.remove(&device);
@@ -257,16 +358,20 @@ impl Web {
     fn keep_devices(&self) {
         let list = self.state.lock().unwrap().devices.list.clone();
         self.tell(&Event::Devices { devices: &list });
+        if self.is_alone() {
+            self.write_down();
+        }
     }
 
     // On and off.
 
-    fn start(&'static self, c: Config) {
+    /// `before`: the port that it had, to be had again if it is free.
+    fn start(&'static self, c: Config, before: u16) {
         let mut s = self.state.lock().unwrap();
         s.devices.take(c.devices.clone());
         let old = s.on.replace(c.clone());
         if s.port == 0 {
-            let l = match pty::alone(|| TcpListener::bind((Ipv4Addr::LOCALHOST, 0))) {
+            let l = match pty::alone(|| TcpListener::bind((Ipv4Addr::LOCALHOST, before)).or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))) {
                 Ok(l) => l,
                 Err(e) => {
                     s.on = None;
@@ -506,6 +611,11 @@ impl Web {
         self.keep_devices();
         self.tell(&Event::Peer { peer: peer.id, device: &peer.device, here: true });
         self.changed.notify_all();
+        if self.is_alone() {
+            // A new one, or one that has been away while carTerm went.
+            self.away.tell(&self.all_peers(), (!known).then_some(&peer));
+            self.tick();
+        }
         if let Ok(out) = s.try_clone() {
             let p = peer.clone();
             thread::spawn(move || p.write(turn, out, packs, |p, w| self.want(p, w)));
@@ -558,15 +668,17 @@ impl Web {
         });
     }
     fn leave(&self, p: &Peer) {
-        if self.state.lock().unwrap().peers.remove(&p.id).is_some() {
+        let its = self.state.lock().unwrap().peers.remove(&p.id);
+        if let Some(p) = its {
             p.leave();
+            self.away.close(&p, None);
             self.changed.notify_all();
             self.tell(&Event::Gone { peer: p.id });
         }
     }
 
     /// false: the page has been left for good.
-    fn said(&self, p: &Arc<Peer>, text: &str) -> bool {
+    fn said(&'static self, p: &Arc<Peer>, text: &str) -> bool {
         let Ok(h) = serde_json::from_str::<Heard>(text) else { return true };
         if let Some(n) = h.got {
             p.got(n);
@@ -589,13 +701,21 @@ impl Web {
                     ("close", None, _) => o.clear(),
                     _ => {}
                 });
-                self.tell(&Event::Said { peer: p.id, text });
+                if !self.is_alone() {
+                    self.tell(&Event::Said { peer: p.id, text });
+                } else if self.away.said(p, text) {
+                    self.away.tell(&self.all_peers(), None);
+                    self.write_down();
+                }
             }
         }
         true
     }
 
     fn want(&self, p: &Peer, w: Wanted) {
+        if self.is_alone() {
+            return self.away.picture(p, w);
+        }
         self.tell(&Event::Picture { peer: p.id, stream: w.stream, id: w.id, generation: w.generation, brief: w.brief });
     }
 }

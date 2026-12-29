@@ -135,6 +135,36 @@ impl Pty {
         }
     }
 
+    /// What somebody types: all of it, if the program makes room within two seconds.
+    pub fn typed(&self, mut b: &[u8]) -> bool {
+        while !b.is_empty() {
+            if !self.ready(libc::POLLOUT, 2000) {
+                return false;
+            }
+            // SAFETY: as much as is there. No more than the terminal surely takes: it is not to wait.
+            match unsafe { libc::write(self.master.as_raw_fd(), b.as_ptr().cast(), b.len().min(512)) } {
+                n if n > 0 => b = &b[n as usize..],
+                _ if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// It asks for something that is not shown.
+    pub fn reads_secret(&self) -> bool {
+        // SAFETY: filled in when it succeeds.
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            libc::tcgetattr(self.master.as_raw_fd(), &mut t) == 0 && t.c_lflag & libc::ICANON != 0 && t.c_lflag & libc::ECHO == 0
+        }
+    }
+    /// The process in front.
+    pub fn front(&self) -> Option<i32> {
+        // SAFETY: plain call.
+        Some(unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) }).filter(|p| *p > 0)
+    }
+
     /// Only while the program has not been waited for: its number is still its own. Of one that
     /// is not our child, the terminal tells.
     pub fn signal(&self, n: c_int) {

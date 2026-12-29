@@ -50,6 +50,9 @@ public enum TmuxLaunch {
         return words[i...].contains("-CC")
     }
 
+    /// The same for a terminal that nobody makes tabs of: tmux as it is by itself.
+    public static func plain(_ command: String) -> String { entersControlMode(command) ? command.replacingOccurrences(of: " -CC", with: "") : command }
+
     /// The sessions on the host, one per line in `TmuxSessionInfo.format`; no server is no sessions.
     /// `-u`: where the login has no UTF-8, tmux would print `_` for the tabs between the fields.
     public static func listCommand(socket: String? = nil, binary: String = "tmux") -> String {

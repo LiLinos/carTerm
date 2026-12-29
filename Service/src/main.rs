@@ -1,12 +1,16 @@
 //! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
+mod away;
 mod core;
 mod devices;
 mod downlink;
 mod http;
+mod input;
 mod peer;
+mod procs;
 mod pty;
 mod resume;
+mod status;
 mod sys;
 mod tailscale;
 mod term;
@@ -66,6 +70,9 @@ fn main() {
     if let ["--resume", fd, size] = args[..] {
         resume::restore(fd.parse().expect("a number"), size.parse().expect("a number"), all);
     }
+    if let Some(p) = listener.local_addr().ok().as_ref().and_then(|a| a.as_pathname()) {
+        web::web().begin(p.with_extension("json"));
+    }
     log(&format!("build {} runs, {} terminals", wire::BUILD, all.all().len()), false);
     thread::spawn(move || {
         let mut n = 0;
@@ -109,7 +116,7 @@ fn is_ours(s: &UnixStream) -> bool {
 }
 
 fn is_idle() -> bool {
-    LINES.load(SeqCst) == 0 && ALL.get().is_some_and(|a| a.terms.lock().unwrap().is_empty())
+    LINES.load(SeqCst) == 0 && !web::web().stays() && ALL.get().is_some_and(|a| a.terms.lock().unwrap().is_empty())
 }
 
 /// Something is over: with no terminal and no connection for a second, all is.
@@ -180,7 +187,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             }
             (Ask::Left, None) => {
                 let ids = all.all().iter().filter(|t| { let n = t.now.lock().unwrap(); n.line.is_none() && !n.closed }).map(|t| t.id.clone()).collect();
-                let _ = wire::tell(s, &Tell::Left { ids }, None);
+                let _ = wire::tell(s, &Tell::Left { ids, away: web::web().away.changes() }, None);
             }
             (Ask::End { ids }, None) => {
                 for t in ids.iter().filter_map(|i| all.term(i)) {

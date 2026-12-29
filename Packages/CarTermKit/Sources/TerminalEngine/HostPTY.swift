@@ -72,18 +72,24 @@ final class LocalPrograms: ProgramHost, @unchecked Sendable {
         self.integrationDir = integrationDir
     }
 
-    func start(_ r: ProgramRequest) -> (any TerminalProgram)? {
+    /// How a command, or nil: the login shell, is started.
+    func launch(_ command: String?, _ environment: [String: String], in directory: String?) -> (argv: [String], environment: [String: String], directory: String) {
         let user = HostLaunch.User.current
         // login's "Last login: … on ttys…" only belongs above the user's own shell; ssh and
         // docker tabs would start with it (§5.11).
-        let argv = HostLaunch.argv(command: r.command, user: user,
-                                   hushLogin: r.command != nil || FileManager.default.fileExists(atPath: user.home + "/.hushlogin"))
-        let env = HostLaunch.environment(base: ProcessInfo.processInfo.environment, command: r.command, user: user,
-                                         version: version, integrationDir: integrationDir, extra: r.environment)
-        if let service, let t = service.open(r.id, argv: argv, environment: env, directory: r.directory ?? user.home, size: r.size) {
+        let argv = HostLaunch.argv(command: command, user: user,
+                                   hushLogin: command != nil || FileManager.default.fileExists(atPath: user.home + "/.hushlogin"))
+        let env = HostLaunch.environment(base: ProcessInfo.processInfo.environment, command: command, user: user,
+                                         version: version, integrationDir: integrationDir, extra: environment)
+        return (argv, env, directory ?? user.home)
+    }
+
+    func start(_ r: ProgramRequest) -> (any TerminalProgram)? {
+        let (argv, env, directory) = launch(r.command, r.environment, in: r.directory)
+        if let service, let t = service.open(r.id, argv: argv, environment: env, directory: directory, size: r.size) {
             return HostPTY(t, id: r.id, keeper: keeper, service: service, stop: stop)
         }
-        let p = HostPTY.spawn(argv: argv, environment: env, cwd: r.directory ?? user.home, cols: r.size.cols, rows: r.size.rows,
+        let p = HostPTY.spawn(argv: argv, environment: env, cwd: directory, cols: r.size.cols, rows: r.size.rows,
                              pxWidth: r.size.pxWidth, pxHeight: r.size.pxHeight, id: r.id, keeper: keeper, stop: stop)
         p?.service = service
         return p

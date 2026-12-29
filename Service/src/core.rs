@@ -1,11 +1,12 @@
 //! A terminal without a picture: libghostty-vt, tag vt-1.1.0, through its C interface
 //! (technical-design.md §23.5). It knows what a terminal shows for a front end that comes
 //! later, and answers programs while nobody looks. The numbers are those of terminal.h.
+use crate::status::{Board, Report};
 use crate::wire::{Look, Size};
 use std::ffi::{c_int, c_void};
 use std::ptr::{null, null_mut};
 
-type Handle = *mut c_void;
+pub type Handle = *mut c_void;
 unsafe extern "C" {
     fn ghostty_terminal_new(a: *const c_void, t: *mut Handle, cols: u16, rows: u16) -> c_int;
     fn ghostty_terminal_free(t: Handle);
@@ -35,6 +36,17 @@ struct Own {
     answers: Vec<u8>,
     look: Look,
     size: Size,
+    news: News,
+}
+
+/// What a program has said of itself (technical-design.md §5.9).
+#[derive(Default)]
+pub struct News {
+    pub board: Board,
+    /// 0 to 100; -1: under way (OSC 9;4).
+    pub progress: Option<i8>,
+    /// Since somebody looked.
+    pub bell: bool,
 }
 
 #[repr(C)]
@@ -50,6 +62,9 @@ struct Point {
 }
 #[repr(C)]
 struct Place(*mut c_void, u16, u16);
+/// From one place to another; a rectangle.
+#[repr(C)]
+struct Part(Place, Place, bool);
 #[repr(C)]
 struct Cells {
     rows: u16,
@@ -76,7 +91,32 @@ unsafe extern "C" fn name(_: Handle, own: *mut c_void) -> Text {
     Text(n.as_ptr(), n.len())
 }
 /// That it is there makes the terminal say that it knows the protocol (§5.9).
-unsafe extern "C" fn status(_: Handle, _: *mut c_void, _: *const c_void) {}
+unsafe extern "C" fn status(_: Handle, own: *mut c_void, r: *const Status) {
+    let text = |t: &Text| if t.0.is_null() { String::new() } else { String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(t.0, t.1) }).into_owned() };
+    let r = unsafe { &*r };
+    let says = [&r.message, &r.title].map(text).into_iter().find(|t| !t.is_empty());
+    unsafe { (*own.cast::<Own>()).news.board.apply(text(&r.id), Report { state: r.state, kind: r.kind, progress: (r.progress >= 0).then_some(r.progress), says }) }
+}
+#[repr(C)]
+struct Status {
+    state: c_int,
+    kind: c_int,
+    progress: i8,
+    id: Text,
+    app: Text,
+    title: Text,
+    message: Text,
+}
+unsafe extern "C" fn bell(_: Handle, own: *mut c_void) {
+    unsafe { (*own.cast::<Own>()).news.bell = true }
+}
+unsafe extern "C" fn progress(_: Handle, own: *mut c_void, r: *const Progress) {
+    let r = unsafe { &*r };
+    // Removed, set, an error, under way, at rest.
+    unsafe { (*own.cast::<Own>()).news.progress = match r.0 { 0 => None, 3 => Some(-1), _ => Some(r.1.max(0)) } }
+}
+#[repr(C)]
+struct Progress(c_int, i8);
 
 unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> {
     // SAFETY: from a call that has just succeeded.
@@ -88,7 +128,7 @@ unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> {
 }
 
 pub struct Core {
-    t: Handle,
+    pub(crate) t: Handle,
     own: Box<Own>,
 }
 // SAFETY: used by one thread at a time (behind a lock).
@@ -113,6 +153,8 @@ impl Core {
             c.set(7, size as *const c_void);
             c.set(8, scheme as *const c_void);
             c.set(47, status as *const c_void);
+            c.set(3, bell as *const c_void);
+            c.set(31, progress as *const c_void);
             c.set(28, (&raw const bytes).cast());
             c.set(29, (&raw const LINES).cast());
             c.set(32, (&raw const unfinished).cast());
@@ -167,6 +209,33 @@ impl Core {
         unsafe { ghostty_terminal_get(self.t, what, (&raw mut v).cast()) };
         v
     }
+    pub fn news(&mut self) -> &mut News {
+        &mut self.own.news
+    }
+    pub fn columns(&self) -> u16 {
+        self.get(1)
+    }
+    pub fn lines(&self) -> u16 {
+        self.get(2)
+    }
+    pub fn wants_mouse(&self) -> bool {
+        self.get(11)
+    }
+    pub fn wants_kitty_keys(&self) -> bool {
+        self.get::<u8>(8) != 0
+    }
+    /// A mode that programs set (`CSI ? n h`).
+    pub fn mode(&self, n: u16) -> bool {
+        #[repr(C)]
+        struct Mode(u16, bool);
+        let mut m = Mode(n, false);
+        // SAFETY: as terminal.h has it.
+        unsafe { ghostty_terminal_get(self.t, 37, (&raw mut m).cast()) == 0 && m.1 }
+    }
+    /// The shell waits for a command, by its own marks.
+    pub fn at_prompt(&self) -> bool {
+        self.get(39)
+    }
     /// A full-screen program shows.
     pub fn other_screen(&self) -> bool {
         self.get::<c_int>(6) != 0
@@ -189,7 +258,8 @@ impl Core {
         // SAFETY: plain call.
         unsafe { ghostty_terminal_compress(self.t, 1, &mut r) };
     }
-    fn format(&self) -> Vec<u8> {
+    /// `last`: so many rows at the end, none before them.
+    fn format(&self, last: Option<usize>) -> Vec<u8> {
         // Everything but the table of colours, which each front end has its own of.
         static EXTRAS: u32 = 0xfff & !1;
         // SAFETY: the formatter lives no longer than this call.
@@ -200,12 +270,20 @@ impl Core {
             for (o, v) in [(1, (&raw const vt).cast::<c_void>()), (3, (&raw const trim).cast()), (5, (&raw const EXTRAS).cast())] {
                 assert_eq!(ghostty_formatter_set(f, o, v), 0, "option {o}");
             }
+            let (rows, place) = (self.get::<usize>(14), || Place(null_mut(), 0, 0));
+            let mut part = Part(place(), place(), false);
+            if let Some(n) = last.filter(|n| *n < rows) {
+                let at = |x, y: usize| Point { tag: 2, _gap: 0, x, y: y as u32, _room: 0 };
+                if ghostty_terminal_grid_ref(self.t, at(0, rows - n), &mut part.0) == 0 && ghostty_terminal_grid_ref(self.t, at(self.columns().max(1) - 1, rows - 1), &mut part.1) == 0 {
+                    assert_eq!(ghostty_formatter_set(f, 4, (&raw const part).cast()), 0);
+                }
+            }
             assert_eq!(ghostty_formatter_format_alloc(f, null(), &mut p, &mut n), 0);
             ghostty_formatter_free(f);
             taken(p, n)
         }
     }
-    fn title(&self) -> &[u8] {
+    pub fn title(&self) -> &[u8] {
         let mut t = Text(null(), 0);
         // SAFETY: borrowed until the terminal is written to again.
         unsafe {
@@ -254,7 +332,7 @@ impl Core {
             // SAFETY: as above.
             if ghostty_terminal_continuation_alloc(self.t, null(), &mut p, &mut n) == 0 { taken(p, n) } else { vec![] }
         };
-        let mut out = self.format();
+        let mut out = self.format(None);
         out.extend(self.prompt().bytes());
         if self.other_screen() {
             let front = out;
@@ -262,7 +340,7 @@ impl Core {
             // leaves it now; CAN ends what is unfinished there.
             let mut left = self.copy();
             left.write(b"\x18\x1b[?1049l");
-            out = left.format();
+            out = left.format(None);
             // Drawn with nothing set that moves or shifts text; `front` ends with what is set.
             out.extend(b"\x1b[?1049h\x1b[r\x1b[?6l\x1b[?69l\x1b[?7h\x1b[4l\x1b[20l\x1b(B\x1b)B\x0f\x1b[m\x1b[H");
             out.extend(front);
@@ -273,6 +351,22 @@ impl Core {
         out.extend(shape);
         out.extend(pending);
         out
+    }
+
+    /// For a device: the last `lines` lines, or while a full-screen program shows its screen
+    /// alone. And whether there is more.
+    pub fn picture_for(&mut self, lines: usize) -> (Vec<u8>, bool) {
+        let (shape, full, rows) = (self.shape(), self.other_screen(), self.rows() as usize);
+        let lines = lines.max(self.lines() as usize);
+        let mut out = if full { b"\x1b[?1049h\x1b[H".to_vec() } else { vec![] };
+        out.extend(self.format((!full).then_some(lines)));
+        out.extend(self.prompt().bytes());
+        out.extend(shape);
+        (out, !full && rows > lines)
+    }
+    /// Between two sequences, where a picture can be taken without what is unfinished.
+    pub fn rests(&self) -> bool {
+        self.get(38)
     }
 }
 
@@ -295,7 +389,7 @@ mod tests {
         let questions = modes.map(|m| format!("\x1b[?{m}$p")).concat() + "\x1b[4$p\x1b[20$p\x1bP$qr\x1b\\\x1bP$qm\x1b\\\x1b[?u\x1bP$q q\x1b\\\x1b[6n";
         let mut v = vec![format!("other screen {} rows {} title {}", c.other_screen(), c.rows(), String::from_utf8_lossy(c.title())), c.prompt()];
         // Said or not, that nothing is switched to line drawing is the same.
-        v.extend(String::from_utf8_lossy(&c.format()).replace("\x1b(B", "").replace("\x1b)B", "").lines().map(String::from));
+        v.extend(String::from_utf8_lossy(&c.format(None)).replace("\x1b(B", "").replace("\x1b)B", "").lines().map(String::from));
         c.answers();
         c.write(questions.as_bytes());
         v.extend(c.answers().split(|&b| b == 0x1b).map(|a| String::from_utf8_lossy(a).into_owned()));

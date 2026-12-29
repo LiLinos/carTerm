@@ -191,6 +191,11 @@ public final class TerminalEngine {
         }
     }
 
+    /// How a terminal's program is started, for whoever does it while carTerm is closed (§23.8).
+    public func launch(command: String?, environment: [String: String] = [:], workingDirectory: String? = nil) -> (argv: [String], environment: [String: String], directory: String) {
+        local.launch(command, environment, in: workingDirectory)
+    }
+
     /// Runs the programs of terminals while it is on; nil: this carTerm has none (§23.8).
     public var service: ProgramService? { didSet { local.service = service } }
 
@@ -285,8 +290,8 @@ public final class TerminalEngine {
     }
 
     /// What a program is told of a terminal while no carTerm shows it.
-    func look(of surface: TerminalSurface) -> TerminalLook {
-        let t = (own[ObjectIdentifier(surface)]?.config ?? applied)?.theme ?? .defaultDark
+    func look(of surface: TerminalSurface) -> TerminalLook { look((own[ObjectIdentifier(surface)]?.config ?? applied)?.theme ?? .defaultDark) }
+    public func look(_ t: TerminalTheme) -> TerminalLook {
         func rgb(_ s: String) -> [Int] { let c = Int(s.drop { $0 == "#" }, radix: 16) ?? 0; return [c >> 16 & 255, c >> 8 & 255, c & 255] }
         return TerminalLook(foreground: rgb(t.foreground ?? "#ffffff"), background: rgb(t.background ?? "#282c34"), dark: t.isDark, name: "ghostty " + Self.version)
     }
