@@ -137,6 +137,7 @@ impl Response {
             101 => "Switching Protocols",
             200 => "OK",
             204 => "No Content",
+            302 => "Found",
             304 => "Not Modified",
             400 => "Bad Request",
             401 => "Unauthorized",

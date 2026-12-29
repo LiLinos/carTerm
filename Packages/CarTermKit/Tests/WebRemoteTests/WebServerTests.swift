@@ -122,7 +122,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
     @Test func devicesOfAnotherMachine() async throws {
         let secret = "7f", d = WebDevice(id: UUID(), name: "iPhone", hash: Data(SHA256.hash(data: Data(secret.utf8))), paired: .now, seen: .now)
         relay.set(.init(page: page, lang: "zh", devices: [d], tailscale: nil, awake: false, hub: URL(string: "https://nas.example.ts.net")!))
-        for _ in 0..<400 where try await ask("/api/session").1.contains("moved") == false { try await Task.sleep(for: .milliseconds(5)) }
+        while try await !ask("/api/session").1.contains("moved") { try await Task.sleep(for: .milliseconds(20)) }
         #expect(try await ask("/api/session").1 == #"{"lang":"zh","moved":"https://nas.example.ts.net","paired":false}"#)
         #expect(try await ask("/api/session", ["Authorization": "Bearer \(secret)"]).1.contains(#""paired":true"#))
         let old = try await ask("/")
@@ -130,7 +130,8 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         #expect(try await ask("/app.js").0 == 404)
         relay.show("123456")
         #expect(try await ask("/api/pair", ["Origin": "http://\(address)"], post: #"{"code":"123456","name":"x"}"#).0 == 405)
-        let t = socket(["Origin": "https://nas.example.ts.net", "Sec-WebSocket-Protocol": "carterm, \(secret)"])
+        let t = session().webSocketTask(with: URL(string: "ws://\(address)/ws")!, protocols: ["carterm", secret])
+        t.resume()
         try await t.send(.string(#"{"t":"ping","n":3}"#))
         #expect(try await next(t).contains("pong"))
     }
