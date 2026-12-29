@@ -44,7 +44,9 @@ export class Screen {
     // above: what stands over the terminal's own lines (§21.13), in pixels; home: where the view
     // is by itself, the end unless a full-screen program has its cursor elsewhere. fromTop: one
     // without a cursor is looked at from its top. seeks: until when the cursor is kept in view.
-    this.colors = null; this.head = 0; this.above = 0; this.home = 0; this.stick = true; this.fromTop = false; this.seeks = 0;
+    // low: the end was scrolled to, where that is not home. due: home is another place now, and
+    // the view has not gone there yet. floor: the end, when it was last arrived at.
+    this.colors = null; this.head = 0; this.above = 0; this.home = 0; this.stick = true; this.low = false; this.due = false; this.floor = 0; this.fromTop = false; this.seeks = 0;
     this.probe = document.createElement('span');
     this.probe.className = 'row'; this.probe.style.visibility = 'hidden';
     this.probe.textContent = 'M'.repeat(100);
@@ -60,11 +62,14 @@ export class Screen {
     scroll.addEventListener('scroll', () => {
       // By the page itself; while something is written that is so for every row drawn.
       if (Math.abs(this.scroll.scrollTop - this.own) < 1) return;
+      // Not a finger, when the view has just become lower: the keyboard has come.
+      if (this.term && this.scroll.clientHeight !== this.tall) return this.later();
       this.scrolled = performance.now(); this.rests();
       // Not before there is anything to scroll: a browser puts back the place of the tab before.
       if (!this.term) return;
-      // Not a finger, when the view has just become lower: the keyboard has come.
-      if (this.scroll.clientHeight === this.tall) this.stick = this.isHomeEnd && this.atEnd();
+      // What is written meanwhile moves the end away from it, or from the spring back to it.
+      if (this.atEnd()) { this.stick = true; this.low = !this.isHomeEnd; this.floor = this.scroll.scrollHeight - this.scroll.clientHeight; }
+      else if (!this.isHomeEnd && !this.low || this.scroll.scrollTop < this.floor - this.ch) this.stick = false;
       this.catchUp();
       this.reach();
       this.later();
@@ -80,7 +85,7 @@ export class Screen {
     clearTimeout(this.resting);
     this.resting = setTimeout(() => {
       if (!this.still || !this.term) return;
-      if (Math.abs(this.scroll.scrollTop - this.home) < this.ch) this.stick = true;
+      if (!this.stick && Math.abs(this.scroll.scrollTop - this.home) < this.ch) { this.stick = true; this.low = false; }
       this.catchUp();
       this.reach();
       this.later();
@@ -96,7 +101,7 @@ export class Screen {
 
   // Back to where the program is; sideways as well, where that is needed, until what was typed
   // has come back.
-  follow() { this.stick = true; this.seeks = performance.now() + 1500; this.catchUp(); this.later(); }
+  follow() { this.stick = this.due = true; this.low = false; this.scrolled = 0; this.seeks = performance.now() + 1500; this.catchUp(); this.later(); }
 
   // Cells of a font size, in CSS pixels.
   measure(size) {
@@ -209,7 +214,7 @@ export class Screen {
   }
 
   clear() {
-    this.term?.dispose(); this.term = null; this.coming = null; this.stick = true; this.asked = false; this.groups = [];
+    this.term?.dispose(); this.term = null; this.coming = null; this.stick = this.due = true; this.low = this.asked = false; this.groups = [];
     this.clearRows();
     this.sheet.style.height = '0';
     this.onPaint?.(0, 0);
@@ -363,20 +368,30 @@ export class Screen {
     this.arrange(b, n);
     this.placed = this.ch;
     this.head = t.more && b.type === 'normal' ? 40 : 0;
+    const was = this.scroll.scrollTop;
     if (this.head) { if (!this.earlier.isConnected) this.sheet.append(this.earlier); } else this.earlier.remove();
     const base = this.base, count = this.count;
     this.sheet.style.height = this.head + count * this.ch + 4 + 'px';
     this.scroll.style.overflowX = this.wide ? 'hidden' : '';
     this.sheet.style.width = this.wide ? '100%' : this.columns * this.cw + this.left + Screen.margin + 'px';
     this.tall = this.scroll.clientHeight;
-    // To the end; with a keyboard over a full-screen program, to where its cursor is. A program
-    // that hides it is looked at from its top, unless there is something to read above that.
+    // To the end; with a keyboard over a full-screen program, to where its cursor is. One that is
+    // set by rows and columns and hides it is looked at from its top.
     const end = Math.max(0, this.scroll.scrollHeight - this.scroll.clientHeight), cursorTop = above + (this.placeOf(this.trimmed + b.baseY + b.cursorY, b.cursorX) - base - 2) * this.ch;
-    this.home = Math.max(0, b.type !== 'alternate' ? end : Math.min(end, !t.hidden ? cursorTop : (this.wide || this.fromTop) && !above ? 0 : end));
-    this.isHomeEnd = end - this.home < this.ch;
+    let home = Math.max(0, b.type !== 'alternate' ? end : Math.min(end, !t.hidden ? cursorTop : this.fromTop && !above ? 0 : end));
+    this.isHomeEnd = end - home < this.ch;
+    if (this.isHomeEnd) this.low = false; else if (this.low) home = end;
+    if (home !== this.home) { this.home = home; this.due = true; }
+    this.floor = Math.min(this.floor, end);
+    // Fewer lines than before: the browser has moved the view up to them, not a finger.
+    if (this.scroll.scrollTop !== was) this.own = this.scroll.scrollTop;
     if (this.stick) {
-      // Not under a finger: it may be about to scroll, which would end there.
-      if (!this.fingers.size && Math.abs(this.scroll.scrollTop - this.home) >= 1) this.scrollTo(this.home);
+      // Not under a finger, nor in the swing after it, nor while the page springs back from
+      // beyond its end: a place set then ends that at once. What is off by less than a line
+      // stays so until something is written: nobody asked for that little move.
+      const off = Math.abs(this.scroll.scrollTop - home);
+      if (this.still && off >= 1 && (this.due || off >= this.ch)) this.scrollTo(home);
+      if (this.still) { this.due = false; this.floor = home; } else this.rests();
     } else if (hold) {
       const gone = hold.row < this.trimmed + skip, told = gone ? live?.told(hold.row + Math.floor(hold.offset / this.columns)) : null;
       const y = (told ?? above + this.head + (gone ? 0 : this.placeOf(hold.row, hold.offset) - base) * this.ch) + hold.rest;
