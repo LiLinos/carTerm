@@ -324,7 +324,7 @@ export function blocks(text) {
   while (out[out.length - 1]?.matches?.('.gap')) out.pop();
   return out;
 }
-function cells(l) {
+export function cells(l) {
   const s = l.trim().replace(/^\|/, '').replace(/\|$/, ''), out = [''];
   let code = false;
   for (let i = 0; i < s.length; i++) {
