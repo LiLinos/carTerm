@@ -88,6 +88,11 @@ h1, h2 { font-weight: 600; }
 .sheet ::selection { background: var(--marked, #555); }
 .row { height: var(--row); white-space: pre; }
 .row i { display: inline-block; font-style: inherit; text-align: center; vertical-align: top; }
+/* As high as the row: without it what is behind the text is as high as its font, and stands out over what is drawn beside it. */
+.row .filled { display: inline-block; height: var(--row); vertical-align: top; }
+.row .drawn { position: relative; -webkit-text-fill-color: transparent; }
+.row .drawn::before { content: ""; position: absolute; inset: var(--in-); background: var(--fill-, currentColor); clip-path: var(--cut-, none); border-radius: var(--round-, 0); opacity: var(--dim-, 1); }
+.row .open::before { background: none; border: solid currentColor; border-width: var(--line-); }
 .row .picture { background: color-mix(in srgb, currentColor 9%, transparent) no-repeat; } .row .picture[style*=url] { background-color: transparent; }
 .row .u { text-decoration: underline; } .row .s { text-decoration: line-through; } .row .u.s { text-decoration: underline line-through; }
 .row a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: 2px; }

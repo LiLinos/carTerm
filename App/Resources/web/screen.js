@@ -16,6 +16,7 @@ const cube = [0, 95, 135, 175, 215, 255];
 
 import { links, open as openable, disguise } from './links.js';
 import { fold } from './fold.js';
+import { shapes, draw } from './shapes.js';
 import { isPlace, place, note, shrink, narrow, files, isFile } from './pictures.js';
 
 export class Screen {
@@ -564,14 +565,14 @@ export class Screen {
         continue;
       }
       const c = s.codePointAt(0), one = s.length === (c > 0xFFFF ? 2 : 1);
-      const kind = w === 2 ? (one && even(c) ? 1 : 2) : one && plain(c) ? 0 : 3;
+      const drawn = one && shapes.get(c), kind = w === 2 ? (one && even(c) ? 1 : 2) : drawn ? 5 : one && plain(c) ? 0 : 3;
       if (kind === 3 && one && picture.test(s) && !always.test(s)) s += '\uFE0E';
       const f = cell.getFgColorMode() + cell.getFgColor(), g = cell.getBgColorMode() + cell.getBgColor();
       const a = (cell.isBold() ? 1 : 0) | (cell.isDim() ? 2 : 0) | (cell.isItalic() ? 4 : 0) | (cell.isUnderline() ? 8 : 0) | (cell.isInverse() ? 16 : 0)
         | (cell.isInvisible() ? 32 : 0) | (cell.isStrikethrough() ? 64 : 0) | (o === cursor ? 128 : 0);
       const own = this.target(cell), l = own || (found.length && found.find(l => x >= l.from && x < l.to)?.url) || '';
-      if (run && kind < 2 && kind === k0 && f === f0 && g === b0 && a === a0 && l === l0) { run.s += s; continue; }
-      run = { s, kind, a, l, own: !!own, at: l.startsWith('picture:') ? [r + this.trimmed, x] : null, fg: this.color(cell, true), bg: this.color(cell, false) };
+      if (run && (kind < 2 || drawn?.runs && drawn === run.drawn) && kind === k0 && f === f0 && g === b0 && a === a0 && l === l0) { run.s += s; continue; }
+      run = { s, kind, drawn, a, l, own: !!own, at: l.startsWith('picture:') ? [r + this.trimmed, x] : null, fg: this.color(cell, true), bg: this.color(cell, false) };
       runs.push(run);
       f0 = f; b0 = g; a0 = a; k0 = kind; l0 = l;
     }
@@ -631,10 +632,11 @@ export class Screen {
     if (r.a & 128) { fg = c.background; bg = c.cursor; }
     if (fg !== c.text) e.style.color = fg;
     if (bg) e.style.backgroundColor = bg;
-    const names = (r.a & 1 ? ' b' : '') + (r.a & 4 ? ' t' : '') + (r.a & 8 ? ' u' : '') + (r.a & 64 ? ' s' : '') + (r.a & 128 ? ' cursor' : '');
+    const names = (bg && r.kind < 2 ? 'filled' : '') + (r.a & 1 ? ' b' : '') + (r.a & 4 ? ' t' : '') + (r.a & 8 ? ' u' : '') + (r.a & 64 ? ' s' : '') + (r.a & 128 ? ' cursor' : '');
     if (names) e.className = names.trim();
     if (r.kind === 1) e.style.letterSpacing = 2 * this.cw - this.fontSize + 'px';
-    if (r.kind > 1) { e.style.width = (r.kind === 2 ? 2 : 1) * this.cw + 'px'; e.style.height = this.ch + 'px'; }
+    if (r.kind > 1) { e.style.width = (r.kind === 2 ? 2 : r.drawn ? r.s.length : 1) * this.cw + 'px'; e.style.height = this.ch + 'px'; }
+    if (r.drawn) draw(e, r.drawn);
     return e;
   }
 }
