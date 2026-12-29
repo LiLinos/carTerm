@@ -420,12 +420,13 @@ final class LocalShellView: SolidView {
     /// §14.8.
     @objc func handToAgent(_ sender: Any?) {
         guard let surface else { return }
-        let sel = surface.selection.flatMap { $0.text.allSatisfy(\.isWhitespace) ? nil : $0.text }, last = sel == nil && !surface.isAlternateScreen ? surface.lastOutput() : nil
-        let what = (sel ?? last?.text).map {
+        let sel = surface.selectedPiece, last = sel == nil && !surface.isAlternateScreen ? surface.lastOutput() : nil
+        var what = (sel?.text ?? last?.text).map {
             Handoff(place: L("本机"), directory: surface.foregroundDirectory.map(SessionViewController.shortPath),
                     command: last.flatMap { $0.command.isEmpty ? nil : Handoff.withoutPrompt($0.command) }, text: $0)
         }
-        AgentHandoff.give(what, from: nil, in: surface.view.window)
+        if let d = sel?.diff, let f = d.file { what?.file = f; what?.line = d.line }
+        AgentHandoff.ask(what, selected: sel?.rows, isSelection: sel != nil, from: nil, over: surface, in: self)
     }
 
     @objc func terminalFind(_ sender: Any?) { search.find() }

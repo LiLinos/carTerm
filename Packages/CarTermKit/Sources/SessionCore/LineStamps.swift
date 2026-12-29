@@ -67,16 +67,23 @@ public final class LineStamps {
             // `clear`, sent at once: the prompt that stands there is the next one.
             t.text = ""
         } else if let line = rows.last, line.hasPrefix(t.text) {
+            t.skip = Self.skip(t, in: line)
             t.text = line
-            t.skip = !t.prompt.isEmpty && line.hasPrefix(t.prompt) ? t.prompt.count : nil
         } else {
             for (i, line) in rows.enumerated() where !line.isEmpty {
-                guard let skip = Self.prompt(of: line, typed: t.text) else { continue }
+                guard var skip = Self.prompt(of: line, typed: t.text) else { continue }
+                // A prompt that is wider than the terminal: the command is not on this row.
+                if t.text.count > line.count, t.text.hasPrefix(line), Self.isBare(t.text) || t.prompt.count >= line.count { skip = line.count }
                 (t.row, t.text, t.skip, t.above) = (first + i, line, skip, 0)
                 break
             }
         }
         typed = t
+    }
+
+    /// The same for a line that begins with what was there at Return.
+    private static func skip(_ t: Typed, in line: String) -> Int? {
+        !t.prompt.isEmpty && line.hasPrefix(t.prompt) ? t.prompt.count : isBare(t.text) && line.count > t.text.count ? t.text.count : nil
     }
 
     /// How many characters of `line` stand before the command that was typed as the end of
@@ -113,8 +120,9 @@ public final class LineStamps {
 
     public func commandEnded(code: Int?, seconds: Double? = nil) {
         if let t = typed, !t.text.isEmpty {
-            let now = texts[t.row] ?? ""
-            commands[t.row] = Command(text: now.hasPrefix(t.text) ? now : t.text, code: code, prompt: t.skip, seconds: seconds, above: t.above)
+            let now = texts[t.row] ?? "", line = now.hasPrefix(t.text) ? now : t.text
+            // Over before anyone looked where it stands.
+            commands[t.row] = Command(text: line, code: code, prompt: t.settled ? t.skip : Self.skip(t, in: line), seconds: seconds, above: t.above)
         }
         typed = nil
         if commands.count > 5000 { for r in commands.keys.sorted().prefix(1000) { commands[r] = nil } }
@@ -149,13 +157,17 @@ public final class LineStamps {
     public func command(on text: String) -> Line? {
         guard !text.isEmpty, let at = commands.lazy.filter({ !$0.value.text.isEmpty && (text.hasPrefix($0.value.text) || $0.value.text.hasPrefix(text)) }).map(\.key).max(),
               var c = commands[at] else { return nil }
-        if text.count > c.text.count { c.text = text }
+        if text.count > c.text.count {
+            // Only its prompt was seen before it was over.
+            if c.prompt == nil, Self.isBare(c.text) { c.prompt = c.text.count }
+            c.text = text
+        }
         return line(c, at: at)
     }
 
-    private func line(_ c: Command, at: Int) -> Line {
+    private func line(_ c: Command, at: Int) -> Line? {
         let command = c.text.dropFirst(c.prompt ?? Self.bare(c.text)).drop(while: \.isWhitespace)
-        return Line(row: at, command: String(command), number: number(at), time: times[at], code: c.code, failed: Self.failed(c.code), seconds: c.seconds)
+        return command.isEmpty ? nil : Line(row: at, command: String(command), number: number(at), time: times[at], code: c.code, failed: Self.failed(c.code), seconds: c.seconds)
     }
 
     /// A command and what it printed.

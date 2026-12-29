@@ -511,7 +511,7 @@ public final class TerminalSurface {
         LastOutput.find(lines: surfaceView.linesToCursor(), typed: surfaceView.typedLines, marks: surfaceView.commandMarks())
     }
     /// What is selected, and the row of the view it begins on (nil: it begins elsewhere).
-    public var selection: (text: String, row: Int?)? { surfaceView.selection }
+    public var selection: (text: String, row: Int?, last: Int?)? { surfaceView.selection }
     /// The live screen's row the cursor's line begins on.
     public var cursorRow: Int? { surfaceView.cursorLine()?.first }
 

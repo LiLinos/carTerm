@@ -13,6 +13,11 @@ public struct Handoff: Equatable, Sendable {
     public var text: String
     /// The tab's id as `list_tabs` gives it: where the rest is when the text is cut.
     public var tab: String?
+    /// The text is of a diff: the file, and the line of it that the text begins with.
+    public var file: String?
+    public var line: Int?
+    /// What the user says to it.
+    public var comment = ""
 
     public init(place: String, directory: String? = nil, command: String? = nil, code: Int? = nil, seconds: Double? = nil, text: String, tab: String? = nil) {
         self.place = place; self.directory = directory; self.command = command
@@ -28,16 +33,25 @@ public struct Handoff: Equatable, Sendable {
         return String(line[r.upperBound...])
     }
 
-    /// Ends with a new line: what the user types stands below it.
+    /// `src/cart.py:88`, for what is of a diff.
+    public var spot: String? { file.map { $0 + (line.map { ":\($0)" } ?? "") } }
+    public var lineCount: Int { Self.trimmed(Self.clean(text)).split(separator: "\n", omittingEmptySubsequences: false).count }
+
+    /// Several for one prompt, a blank line between them.
+    public static func prompt(_ all: [Handoff]) -> String {
+        all.map(\.prompt).reduce("") { $0.isEmpty ? $1 : $0 + ($0.hasSuffix("\n") ? "\n" : "\n\n") + $1 }
+    }
+
+    /// Ends with the comment, or a new line: what the user types stands below it.
     public var prompt: String {
-        var head = place + (directory.map { ":" + $0 } ?? "")
+        var head = place + (directory.map { ":" + $0 } ?? "") + (spot.map { " " + $0 } ?? "")
         if let c = command.map({ DisplayText.oneLine(Self.clean($0), limit: 200) }), !c.isEmpty { head += " " + Self.quoted(c) }
         let facts = [code.map { L("退出码 \($0)") }, seconds.flatMap { $0 < 1 ? nil : Self.duration($0) }].compactMap { $0 }
         if !facts.isEmpty { head += L("（\(facts.joined(separator: L("，")))）") }
         let body = Self.cut(Self.trimmed(Self.clean(text)), limit: Self.limit, tab: tab)
         // Longer than any run of them in the text, which would end it.
         let fence = String(repeating: "`", count: max(3, Self.longestRun(body) + 1))
-        return Self.clean(head) + "\n" + fence + "\n" + body + "\n" + fence + "\n"
+        return Self.clean(head) + "\n" + fence + "\n" + body + "\n" + fence + "\n" + Self.trimmed(Self.clean(comment))
     }
 
     /// Inline code, whatever backquotes the command has.
@@ -104,6 +118,36 @@ public struct Handoff: Equatable, Sendable {
 
     static func duration(_ s: Double) -> String {
         s < 60 ? String(format: L("%.0f 秒"), s) : String(format: L("%d 分 %02d 秒"), Int(s) / 60, Int(s) % 60)
+    }
+}
+
+/// Where in a file a piece of a diff on the screen is (technical-design.md §14.8).
+public enum DiffPlace {
+    /// `lines`: the screen's down to the first one of the piece. Nil when that is in no hunk
+    /// whose head is there; the file may be nil when only the hunk's head is.
+    public static func find(_ lines: [String]) -> (file: String?, line: Int)? {
+        // Lines of the new file between the hunk's head and the piece.
+        var n = 0, i = lines.count - 1
+        while i >= 0, start(of: lines[i]) == nil {
+            // An empty context line has lost its blank on the screen.
+            let c = lines[i].first ?? " "
+            guard " +-\\".contains(c) else { return nil }
+            if i < lines.count - 1, c == " " || c == "+" { n += 1 }
+            i -= 1
+        }
+        guard i >= 0, let first = start(of: lines[i]) else { return nil }
+        let file = lines[..<i].last { $0.hasPrefix("+++ ") }.flatMap { l -> String? in
+            let path = l.dropFirst(4).split(separator: "\t").first.map(String.init) ?? ""
+            guard !path.isEmpty, path != "/dev/null" else { return nil }
+            // a/ and b/, or git's i/, w/, c/ and o/.
+            return path.range(of: "^[abciow]/", options: .regularExpression).map { String(path[$0.upperBound...]) } ?? path
+        }
+        return (file, first + n)
+    }
+
+    private static func start(of line: String) -> Int? {
+        guard line.hasPrefix("@@ -"), let plus = line.range(of: #"^@@ -\d+(,\d+)? \+\d+"#, options: .regularExpression) else { return nil }
+        return line[plus].split(separator: "+").last.flatMap { Int($0) }
     }
 }
 

@@ -8,6 +8,9 @@ import TerminalEngine
 /// background work with its source and a way to stop it, tabs that wait said in the strip.
 /// `-selfTestClaude <dir>`: with a real Claude Code in that directory as well (nothing is sent).
 extension DebugDesignTests {
+    /// ⌘L twice.
+    static func handOver(_ s: SessionViewController) { s.handToAgent(nil); AgentHandoff.card?.handToAgent(nil) }
+
     static func handoff(_ c: MainWindowController) async {
         let w = place(c, NSSize(width: 1240, height: 700)), center = c.centerForTests, app = NSApp.delegate as! AppDelegate
         guard let dir = UserDefaults.standard.string(forKey: "selfTestAgentDir") else { log("needs -selfTestAgentDir"); return }
@@ -58,7 +61,7 @@ extension DebugDesignTests {
         await pause(0.8)
         _ = shell.typeInTerminal("make-test", focus: false)
         await pause(1.2)
-        shell.handToAgent(nil)
+        handOver(shell)
         await pause(0.8)
         log("1 output → \(center.active === first ? "the agent's tab" : "NOT the agent's tab"): \(shown(first)); strip \(strip())")
         await picture(w, "handoff-given")
@@ -97,7 +100,7 @@ extension DebugDesignTests {
         // 2. Nothing there; an agent that waits for an answer; none at all.
         let empty = center.openTab(nil)
         await pause(1)
-        empty.handToAgent(nil)
+        handOver(empty)
         await pause(0.4)
         log("2 nothing: still here \(center.active === empty), strip \(strip())")
         say("fix-discount", "blocked:kind=permission", "approve Bash: make release VERSION=2.14.0 && kubectl rollout restart deploy/checkout")
@@ -107,7 +110,7 @@ extension DebugDesignTests {
         await pause(0.2)
         board.clearContents()
         let before = shown(first)
-        shell.handToAgent(nil)
+        handOver(shell)
         await pause(0.6)
         log("2 blocked: at it \(center.active === first), pasted \(shown(first) != before), clipboard \((board.string(forType: .string) ?? "-").prefix(40).replacingOccurrences(of: "\n", with: "⏎"))…, strip \(strip())")
 
@@ -163,7 +166,7 @@ extension DebugDesignTests {
 
         // 4. The one used last, in this workspace first; one that has ended gets nothing.
         center.select(first.id); await pause(0.2); center.select(shell.id); await pause(0.2)
-        shell.handToAgent(nil)
+        handOver(shell)
         await pause(0.6)
         log("4 the one used last: \(center.active === first)")
         center.closeTab(first.id, quietly: true)
@@ -171,7 +174,7 @@ extension DebugDesignTests {
         center.select(shell.id)
         await pause(0.5)
         board.clearContents()
-        shell.handToAgent(nil)
+        handOver(shell)
         await pause(0.5)
         log("4 none left: still here \(center.active === shell), clipboard \((board.string(forType: .string) ?? "-").count) characters, strip \(strip())")
 
@@ -191,7 +194,7 @@ extension DebugDesignTests {
         log("5 an agent there is seen: \(remote.seemsToRunAgent)")
         center.select(shell.id)
         await pause(0.3)
-        shell.handToAgent(nil)
+        handOver(shell)
         await pause(1.5)
         log("5 given to it: \(center.active === remote) \(shown(remote).suffix(120))")
 
@@ -237,7 +240,7 @@ extension DebugDesignTests {
             log("7 seen: \(real.seemsToRunAgent), reports \(real.programStatus?.app ?? "-") \(real.programStatus?.state?.rawValue ?? "-")")
             center.select(shell.id)
             await pause(0.3)
-            shell.handToAgent(nil)
+            handOver(shell)
             await pause(1.5)
             log("7 given: \(center.active === real)")
             await picture(w, "handoff-claude")

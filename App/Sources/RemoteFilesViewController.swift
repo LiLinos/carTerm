@@ -48,7 +48,8 @@ final class RemoteFilesViewController: NSViewController {
     var onOpenTerminal: ((String) -> Void)?
     /// A command in a new tab on the panel's host, with this title (the Git view's diffs, §19.3).
     /// `whenClosed`: called once the tab is gone.
-    var onRunInTab: ((_ command: String, _ title: String, _ whenClosed: (() -> Void)?) -> Void)?
+    /// `diff`: the repository and the file in it, when that is what the tab shows.
+    var onRunInTab: ((_ command: String, _ title: String, _ diff: (root: String, file: String)?, _ whenClosed: (() -> Void)?) -> Void)?
 
     // MARK: Git (§19)
 
@@ -582,7 +583,7 @@ final class RemoteFilesViewController: NSViewController {
     private func runInstall(_ plan: SFTPServerInstall.Plan, on service: SFTPService) {
         let script = TabCommand.runner(plan.command, shown: plan.command,
                                        done: L("完成。按回车关闭，文件面板会重新连接。"), failed: L("没有成功。按回车关闭。"))
-        onRunInTab?(script, L("安装 SFTP")) { [weak service] in service?.reopen() }
+        onRunInTab?(script, L("安装 SFTP"), nil) { [weak service] in service?.reopen() }
     }
 
     #if DEBUG
@@ -993,7 +994,7 @@ final class RemoteFilesViewController: NSViewController {
             case .fetch: "↓ fetch"
             }
             // A push moves none of the files the panel watches: read again when the tab closes.
-            self.onRunInTab?(Git.runner(command, shown: "git " + words, done: L("完成。按回车关闭。"), failed: L("没有成功。按回车关闭。")), title) { [weak self] in
+            self.onRunInTab?(Git.runner(command, shown: "git " + words, done: L("完成。按回车关闭。"), failed: L("没有成功。按回车关闭。")), title, nil) { [weak self] in
                 self?.git.reload()
                 if sync == .pull { self?.relist() }
             }
@@ -1003,10 +1004,10 @@ final class RemoteFilesViewController: NSViewController {
         gitPane.onShowDiff = { [weak self] root, change, staged in
             let untracked = !staged && change.unstaged == .untracked
             self?.onRunInTab?(viewer(Git.diffCommand(root: root, path: change.path, staged: staged, untracked: untracked)),
-                              "± " + (change.path as NSString).lastPathComponent, nil)
+                              "± " + (change.path as NSString).lastPathComponent, (root, change.path), nil)
         }
         gitPane.onShowCommit = { [weak self] root, commit in
-            self?.onRunInTab?(viewer(Git.showCommand(root: root, hash: commit.hash)), "◆ " + commit.short, nil)
+            self?.onRunInTab?(viewer(Git.showCommand(root: root, hash: commit.hash)), "◆ " + commit.short, nil, nil)
         }
         gitChanged()
     }

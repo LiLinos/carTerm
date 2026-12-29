@@ -194,9 +194,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         files.onEditFileWithSudo = { [weak self] path in self?.edit(path, sudo: true) }
         // What the Git view shows of a file or a commit: git's own output, in a tab on the
         // panel's host that closes with the pager (§19.3).
-        files.onRunInTab = { [weak self] command, title, whenClosed in
+        files.onRunInTab = { [weak self] command, title, diff, whenClosed in
             guard let self, let f = self.center.followed else { return }
             let tab = self.center.openTab(f.target, remoteCommand: command, title: title)
+            tab.diff = diff
             guard let whenClosed else { return }
             Task { [weak self, weak tab] in
                 while let self, let tab, self.center.sessions.contains(where: { $0 === tab }) {

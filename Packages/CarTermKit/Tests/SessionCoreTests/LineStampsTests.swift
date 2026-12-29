@@ -62,6 +62,24 @@ import Testing
         let s = LineStamps()
         s.updatePrimary(rows: ["$ ls"] + Array(repeating: "", count: 9), offset: 0, total: 10, now: t0)
         s.commandTyped("$ ls", row: 0); s.typedStands(["$ ls"], now: t0); s.commandEnded(code: 0, seconds: 1)
+        // Sent at once with its Return: only the prompt was there, whatever words it has.
+        let sent = LineStamps()
+        sent.commandTyped("me@mac ~/shop %", row: 0); sent.typedStands(["me@mac ~/shop % make test"], now: t0); sent.commandEnded(code: 2)
+        #expect(sent.command(on: "me@mac ~/shop % make test")?.command == "make test")
+        // Over before anyone looked.
+        let quick = LineStamps()
+        quick.commandTyped("me@mac ~/shop %", row: 0, prompt: "me@mac ~/shop % ")
+        quick.updatePrimary(rows: ["me@mac ~/shop % seq 3", "1", ""], offset: 0, total: 3, now: t0); quick.commandEnded(code: 0)
+        #expect(quick.command(above: 1)?.command == "seq 3")
+        let quicker = LineStamps()
+        quicker.commandTyped("me@mac ~/shop %", row: 0, prompt: "me@mac ~/shop % "); quicker.commandEnded(code: 0)
+        #expect(quicker.command(on: "me@mac ~/shop % seq 3")?.command == "seq 3")
+        // The prompt alone fills the row: no word of it is taken for a command.
+        for typed in ["me@mac ~/a/very/long/way/to/shop %", "me@mac ~/a/very/long/way/to/shop % make"] {
+            let wide = LineStamps()
+            wide.commandTyped(typed, row: 0, prompt: "me@mac ~/a/very/long/way/to/shop %"); wide.typedStands(["me@mac ~/a/very/long/wa"], now: t0); wide.commandEnded(code: 0)
+            #expect(wide.command(above: 1) == nil && wide.primaryMarks(offset: 0, count: 1)[0].isCommand)
+        }
         s.updatePrimary(rows: ["$ ls", "a", "$ "] + Array(repeating: "", count: 7), offset: 0, total: 10, now: t0)
         s.updatePrimary(rows: ["$ ls", "a", "$ ", ""], offset: 0, total: 4, now: t1)
         #expect(s.primaryMarks(offset: 0, count: 4).map(\.time) == [t0, t0, t0, nil])

@@ -1671,6 +1671,8 @@ final class SessionViewController: NSViewController {
     // MARK: A tmux window's tab and its panes (§15.10)
 
     /// The pane the keyboard and the tab's title follow.
+    /// Opened from the Git panel to show what changed in a file of this repository.
+    var diff: (root: String, file: String)?
     var tmuxActive: SessionViewController? { tmuxPane.flatMap { tmuxPanes[$0] } ?? tmuxPanes.values.first }
 
     /// tmux's layout for the window: panes that appeared get a child session (returned, for
