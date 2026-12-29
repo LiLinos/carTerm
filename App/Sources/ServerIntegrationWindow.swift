@@ -40,7 +40,7 @@ final class ServerIntegrationWindow: NSWindowController {
         let title = NSTextField(labelWithString: L("服务器集成：\(target.value)"))
         title.font = .systemFont(ofSize: 14, weight: .semibold)
         let intro = NSTextField(wrappingLabelWithString:
-            L("让 shell 上报当前目录（文件面板跟随终端）和命令边界（⌘⇧↑/↓ 跳转、命令耗时）。会在 ~/.config/carterm/ 放一个脚本，并在 rc 文件与 ~/.tmux.conf 末尾追加带 “>>> carTerm >>>” 标记的一段；改动前备份到 ~/.config/carterm/backup/，可随时移除。"))
+            L("文件面板跟随目录，标出每条命令。\n会在 ~/.config/carterm/ 放一个脚本，在 rc 文件和 ~/.tmux.conf 末尾加一段；先备份，随时可以移除。"))
         intro.font = Fonts.uiSmall
         intro.textColor = .secondaryLabelColor
         intro.preferredMaxLayoutWidth = 520
@@ -136,7 +136,7 @@ final class ServerIntegrationWindow: NSWindowController {
         if s.tmuxVersion != nil {
             l.append(L("tmux 集成：") + (s.tmuxInstalled ? L("已写入 ~/.tmux.conf") : L("未写入")))
             if !s.tmuxHasAppSync {
-                l.append(L("  提示：tmux < 3.7 不支持应用内同步输出，Claude Code 等高频重绘可能撕裂（§8.1）"))
+                l.append(L("  tmux 低于 3.7，Claude Code 的画面可能撕裂"))
             }
         }
         let utf8 = s.locales.filter { $0.lowercased().contains("utf") }

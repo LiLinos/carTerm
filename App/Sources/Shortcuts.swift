@@ -314,7 +314,7 @@ final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewD
         clear.isEnabled = e.map { ShortcutCenter.shared.combo(for: $0) != nil } ?? false
         restore.isEnabled = e.map { map.isChanged($0.id) } ?? false
         restoreAll.isEnabled = !map.overrides.isEmpty
-        if recordingID == nil { hint.stringValue = L("选中一个命令，点“录制快捷键”（或双击），再按下新的组合键。要带 ⌘ 或 ⌃。") }
+        if recordingID == nil { hint.stringValue = L("双击一个命令，按下新的组合键（带 ⌘ 或 ⌃）") }
     }
 
     // MARK: Table

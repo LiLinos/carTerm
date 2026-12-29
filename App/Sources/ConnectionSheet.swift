@@ -63,7 +63,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         port.placeholderString = "22"
         identity.placeholderString = L("可选，例如 ~/.ssh/id_ed25519")
         jump.placeholderString = L("可选，多台用逗号隔开")
-        jump.toolTip = L("按经过的顺序填写 [user@]host[:port]，多台用逗号隔开。右边可以选 carTerm 中的连接（连同它的用户、端口和私钥）或 ~/.ssh/config 里的主机。")
+        jump.toolTip = L("按经过的顺序写 [user@]host[:port]，用逗号隔开")
         buildJumpPicker()
         proxyKind.addItems(withTitles: Self.proxyKinds.map(\.title))
         proxyKind.target = self
@@ -95,7 +95,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
 
         let title = NSTextField(labelWithString: editing == nil ? L("新建连接") : L("编辑连接"))
         title.font = .boldSystemFont(ofSize: 13)
-        let note = NSTextField(wrappingLabelWithString: L("存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。"))
+        let note = NSTextField(wrappingLabelWithString: L("不改 ~/.ssh/config；密码存进钥匙串"))
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.preferredMaxLayoutWidth = 420
@@ -233,8 +233,8 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         default: L("例如 127.0.0.1:7890")
         }
         var hint = kind == .command
-            ? L("%h、%p 是要连接的主机和端口。程序不在 /usr/bin 等系统目录时请写完整路径。")
-            : L("用 macOS 自带的 nc 连接，不支持需要用户名和口令的代理。")
+            ? L("%h、%p 是主机和端口；程序写完整路径。")
+            : L("不支持要用户名和口令的代理。")
         if !jump.stringValue.trimmingCharacters(in: .whitespaces).isEmpty { hint += L("有跳板机时，代理用于连接第一台跳板机。") }
         proxyHint.stringValue = hint
         fitWindow()
@@ -259,7 +259,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
         }
         let v = proxyValue.stringValue.trimmingCharacters(in: .whitespaces)
         if v.hasPrefix(name) { proxyValue.stringValue = found + v.dropFirst(name.count) }
-        return L("从访达打开的 carTerm 找不到 \(name)，已换成完整路径 \(found)，确认后再点一次。")
+        return L("找不到 \(name)，已换成 \(found)，确认后再点一次。")
     }
 
     private func fill(_ h: SavedHost) {
@@ -321,7 +321,7 @@ final class ConnectionSheet: NSWindowController, NSTextFieldDelegate {
     @objc private func chooseIdentity() {
         guard let window else { return }
         let panel = NSOpenPanel()
-        panel.message = L("选择私钥文件（carTerm 只记录路径，交给 ssh 使用）")
+        panel.message = L("选择私钥文件（只记录路径）")
         panel.showsHiddenFiles = true
         panel.canChooseDirectories = false
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/.ssh")

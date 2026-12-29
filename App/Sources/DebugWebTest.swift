@@ -20,6 +20,12 @@ extension DebugDesignTests {
         func write(_ name: String, _ s: String) { try? s.write(toFile: dir + "/" + name, atomically: true, encoding: .utf8) }
         write("ready", "\(port) \(again ? "" : WebAccess.shared.showCode())")
         var n = 1, settings: PreferencesWindowController?
+        // A window as it draws itself, without the screen.
+        func drawn(_ x: NSWindow, _ name: String) {
+            guard let v = x.contentView?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name + ".png"))
+        }
         while true {
             guard let line = try? String(contentsOfFile: dir + "/cmd-\(n)", encoding: .utf8) else { await pause(0.02); continue }
             let f = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: false).map(String.init), s = f.count > 1 ? WebAccess.tabs.dropFirst(Int(f[1]) ?? 0).first : nil
@@ -71,9 +77,8 @@ extension DebugDesignTests {
             case "hostsheet":
                 func sheet(_ name: String) async {
                     await pause(1)
-                    guard let x = w.attachedSheet, let v = x.contentView?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
-                    v.cacheDisplay(in: v.bounds, to: rep)
-                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name + ".png"))
+                    guard let x = w.attachedSheet else { return }
+                    drawn(x, name)
                     w.endSheet(x)
                     await pause(0.5)
                 }
@@ -105,8 +110,8 @@ extension DebugDesignTests {
             case "settings":
                 let p = settings ?? PreferencesWindowController()
                 settings = p
-                p.selectTab(p.tabTitles.firstIndex(of: L("网页访问")) ?? 0)
-                if let pw = p.window { pw.orderBack(nil); await pause(0.6); await picture(pw, f[1]) }
+                p.selectTab(f.count > 2 ? Int(f[2]) ?? 0 : p.tabTitles.firstIndex(of: L("网页访问")) ?? 0)
+                if let pw = p.window { pw.orderBack(nil); await pause(0.6); drawn(pw, f[1]) }
             case "cost":
                 let t = ContinuousClock.now
                 let p = await surface?.picture(lines: Int(f[2]) ?? 0, id: -1) { _ in }

@@ -175,10 +175,10 @@ final class ProfilesPane: NSViewController, NSTableViewDataSource, NSTableViewDe
         pick(theme) { ($0 as? String) == p?.themeID && p?.themeID != nil }
         pick(font) { ($0 as? String) == p?.fontFamily && p?.fontFamily != nil }
         pick(size) { ($0 as? Double) == p?.fontSize && p?.fontSize != nil }
-        lookHint.stringValue = isDefault ? L("默认方案的配色、字体和字号在“外观”页设置。") : ""
+        lookHint.stringValue = isDefault ? L("默认方案在“外观”页设置") : ""
         let count = (p?.triggers ?? AppContext.shared.triggers).count
         triggers.title = L("触发器…（\(count) 条）")
-        hostsHint.stringValue = isDefault ? L("没有指定方案的主机都用默认方案。") : L("勾选的主机用这个方案；一台主机只属于一个方案。")
+        hostsHint.stringValue = isDefault ? L("没有指定方案的主机都用默认方案。") : L("勾选的主机用这个方案")
         let ctx = AppContext.shared
         // Containers are listed under their own name, as in the sessions panel.
         hostRows = [(SettingsStore.localBookmarksKey, L("本机"))]

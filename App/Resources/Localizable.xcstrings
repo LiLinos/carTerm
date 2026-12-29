@@ -33,18 +33,18 @@
         }
       }
     },
-    "  提示：tmux < 3.7 不支持应用内同步输出，Claude Code 等高频重绘可能撕裂（§8.1）" : {
+    "  tmux 低于 3.7，Claude Code 的画面可能撕裂" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "  Note: tmux < 3.7 lacks synchronized output for programs inside it; fast redraws such as Claude Code's may tear"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "  提示：tmux < 3.7 不支持应用内同步输出，Claude Code 等高频重绘可能撕裂（§8.1）"
+            "value" : "  tmux 低于 3.7，Claude Code 的画面可能撕裂"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "  tmux older than 3.7: the picture of Claude Code may tear"
           }
         }
       }
@@ -503,18 +503,18 @@
         }
       }
     },
-    "%h、%p 是要连接的主机和端口。程序不在 /usr/bin 等系统目录时请写完整路径。" : {
+    "%h、%p 是主机和端口；程序写完整路径。" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%h and %p are the host and port to connect to. Give the full path of programs outside /usr/bin and the other system folders."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%h、%p 是要连接的主机和端口。程序不在 /usr/bin 等系统目录时请写完整路径。"
+            "value" : "%h、%p 是主机和端口；程序写完整路径。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%h and %p are host and port; give the program's full path."
           }
         }
       }
@@ -775,50 +775,50 @@
         }
       }
     },
-    "1. 手机装上 Tailscale，登录和这台 Mac 相同的账号" : {
+    "1. 手机装 Tailscale，登录同一个账号" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1. Install Tailscale on the phone, with the same account as on this Mac"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1. 手机装上 Tailscale，登录和这台 Mac 相同的账号"
+            "value" : "1. 手机装 Tailscale，登录同一个账号"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. Install Tailscale on the phone, same account"
           }
         }
       }
     },
-    "2. 用相机扫左边的码，在浏览器里打开" : {
+    "2. 用相机扫左边的码" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2. Scan the code with the camera and open it"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2. 用相机扫左边的码，在浏览器里打开"
+            "value" : "2. 用相机扫左边的码"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. Scan the code with the camera"
           }
         }
       }
     },
-    "3. 点分享，选“添加到主屏幕”，以后从图标打开" : {
+    "3. 点分享，选“添加到主屏幕”" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "3. Tap Share, “Add to Home Screen”; open that icon from now on"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "3. 点分享，选“添加到主屏幕”，以后从图标打开"
+            "value" : "3. 点分享，选“添加到主屏幕”"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. Share, then “Add to Home Screen”"
           }
         }
       }
@@ -839,18 +839,18 @@
         }
       }
     },
-    "4. 点下面的“配对新设备”，把数字输入到手机上" : {
+    "4. 从图标打开，输入“配对新设备”的数字" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "4. Click “Pair New Device” below and enter the digits there"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4. 点下面的“配对新设备”，把数字输入到手机上"
+            "value" : "4. 从图标打开，输入“配对新设备”的数字"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4. Open the icon, enter the digits of “Pair a device”"
           }
         }
       }
@@ -947,6 +947,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "HTTP 代理"
+          }
+        }
+      }
+    },
+    "Mac 关着也能用；服务器上要有 Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 关着也能用；服务器上要有 Tailscale"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Works with the Mac off; the server needs Tailscale"
           }
         }
       }
@@ -1351,18 +1367,18 @@
         }
       }
     },
-    "ssh 正常退出（exit）时自动关闭标签页" : {
+    "ssh 正常退出后关闭标签页" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close the tab when ssh exits normally (exit)"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh 正常退出（exit）时自动关闭标签页"
+            "value" : "ssh 正常退出后关闭标签页"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close the tab when ssh exits normally"
           }
         }
       }
@@ -1447,6 +1463,22 @@
         }
       }
     },
+    "tmux、vim 里也着色" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tmux、vim 里也着色"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In tmux and vim too"
+          }
+        }
+      }
+    },
     "tmux：" : {
       "localizations" : {
         "en" : {
@@ -1479,18 +1511,18 @@
         }
       }
     },
-    "~/.config/carterm 里的 settings.json（设置）和 hosts.json（连接）" : {
+    "vim 等程序自己处理横向滑动" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "settings.json (settings) and hosts.json (connections) in ~/.config/carterm"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.config/carterm 里的 settings.json（设置）和 hosts.json（连接）"
+            "value" : "vim 等程序自己处理横向滑动"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let programs such as vim handle sideways swipes"
           }
         }
       }
@@ -1639,22 +1671,6 @@
         }
       }
     },
-    "“可能直接执行时”：文本含换行、且当前程序没有开启 bracketed paste（换行会被当作回车直接执行）时询问。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“When it might run directly”: asks when the text has line breaks and the program has not turned on bracketed paste (line breaks would act as Return)."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“可能直接执行时”：文本含换行、且当前程序没有开启 bracketed paste（换行会被当作回车直接执行）时询问。"
-          }
-        }
-      }
-    },
     "…以及另外 %lld 个" : {
       "localizations" : {
         "en" : {
@@ -1689,16 +1705,16 @@
     },
     "。那边没有能用的 crontab，服务器重启后要先从 Mac 连一次" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "。那边没有能用的 crontab，服务器重启后要先从 Mac 连一次"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : ". It has no usable crontab: after it restarts, connect from the Mac once"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "。那边没有能用的 crontab，服务器重启后要先从 Mac 连一次"
           }
         }
       }
@@ -2135,6 +2151,22 @@
         }
       }
     },
+    "下次连接时生效" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次连接时生效"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the next connection on"
+          }
+        }
+      }
+    },
     "下移" : {
       "localizations" : {
         "en" : {
@@ -2311,18 +2343,18 @@
         }
       }
     },
-    "下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。" : {
+    "下载更快，要能免密登录" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Faster downloads, but the terminal still slows down when the link is full. There is no terminal to type a password in, so it needs key or ssh-agent login."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。"
+            "value" : "下载更快，要能免密登录"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faster downloads; needs a login without a password"
           }
         }
       }
@@ -2471,6 +2503,22 @@
         }
       }
     },
+    "不支持要用户名和口令的代理。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持要用户名和口令的代理。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxies with a user name and password are not supported."
+          }
+        }
+      }
+    },
     "不改" : {
       "localizations" : {
         "en" : {
@@ -2487,6 +2535,22 @@
         }
       }
     },
+    "不改 ~/.ssh/config；密码存进钥匙串" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不改 ~/.ssh/config；密码存进钥匙串"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "~/.ssh/config is left alone; passwords go to the keychain"
+          }
+        }
+      }
+    },
     "不等换行（Password: 这类后面不换行的提示）" : {
       "localizations" : {
         "en" : {
@@ -2499,22 +2563,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不等换行（Password: 这类后面不换行的提示）"
-          }
-        }
-      }
-    },
-    "不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Without going through this Mac, also while it is off. The server needs Tailscale; devices are paired in Settings ▸ Web Access"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对"
           }
         }
       }
@@ -2647,18 +2695,18 @@
         }
       }
     },
-    "为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉：" : {
+    "主地址连不上时依次试，用空格分隔" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "So that it starts again after the server restarts, one line is added to your crontab there, and taken out when this is switched off:"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉："
+            "value" : "主地址连不上时依次试，用空格分隔"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tried in turn when the main address does not answer; separated by spaces"
           }
         }
       }
@@ -2919,22 +2967,6 @@
         }
       }
     },
-    "从访达打开的 carTerm 找不到 %@，已换成完整路径 %@，确认后再点一次。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "carTerm opened from the Finder cannot find %@, so it was replaced with the full path %@. Check it and click again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从访达打开的 carTerm 找不到 %1$@，已换成完整路径 %2$@，确认后再点一次。"
-          }
-        }
-      }
-    },
     "从远程主机下载的文件放在这里" : {
       "localizations" : {
         "en" : {
@@ -3027,22 +3059,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "代理："
-          }
-        }
-      }
-    },
-    "以 stdio 方式运行下面的命令，并把环境变量 %@、%@ 传给它：" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Run this command over stdio and pass it the environment variables %@ and %@:"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以 stdio 方式运行下面的命令，并把环境变量 %1$@、%2$@ 传给它："
           }
         }
       }
@@ -3223,22 +3239,6 @@
         }
       }
     },
-    "会话设置是每台主机各自的（连接后自动执行的命令、tmux 集成、远端 LANG）。在会话列表里选中一台主机，或者切到连着主机的标签页，再点这个按钮。本机没有会话设置。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Session settings belong to one host (the command run after connecting, tmux integration, the remote LANG). Select a host in the session list, or switch to a tab connected to one, then click this button again. This Mac has no session settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会话设置是每台主机各自的（连接后自动执行的命令、tmux 集成、远端 LANG）。在会话列表里选中一台主机，或者切到连着主机的标签页，再点这个按钮。本机没有会话设置。"
-          }
-        }
-      }
-    },
     "会话设置：%@" : {
       "localizations" : {
         "en" : {
@@ -3325,18 +3325,18 @@
         }
       }
     },
-    "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）" : {
+    "传输使用独立连接" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separate connection for transfers (faster downloads; key login only)"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）"
+            "value" : "传输使用独立连接"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A connection of its own for transfers"
           }
         }
       }
@@ -3453,6 +3453,22 @@
         }
       }
     },
+    "例如 Claude Code：经已有的连接执行命令、读写文件" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如 Claude Code：经已有的连接执行命令、读写文件"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code, for example: runs commands and edits files over the connections there are"
+          }
+        }
+      }
+    },
     "例如 \\b(error|failed)\\b" : {
       "localizations" : {
         "en" : {
@@ -3501,18 +3517,18 @@
         }
       }
     },
-    "例如让 .md 文件双击后用本机的默认应用打开。没有设置的后缀：文本用终端编辑器，图片、PDF 等用本机默认应用。" : {
+    "例如让 .md 用本机的应用打开" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "For example, open .md files with the Mac's default app on double-click. Without a rule, text opens in a terminal editor; images, PDFs and the like open with the Mac's default app."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "例如让 .md 文件双击后用本机的默认应用打开。没有设置的后缀：文本用终端编辑器，图片、PDF 等用本机默认应用。"
+            "value" : "例如让 .md 用本机的应用打开"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For example .md with an app of this Mac"
           }
         }
       }
@@ -3645,6 +3661,22 @@
         }
       }
     },
+    "保存后自动传回服务器" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存后自动传回服务器"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploaded again whenever it is saved"
+          }
+        }
+      }
+    },
     "修改" : {
       "localizations" : {
         "en" : {
@@ -3757,34 +3789,50 @@
         }
       }
     },
-    "允许本地终端中的程序通过 carTerm 操作远程主机" : {
+    "允许手机和浏览器连接" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Let programs in local terminals work on remote hosts through carTerm"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允许本地终端中的程序通过 carTerm 操作远程主机"
+            "value" : "允许手机和浏览器连接"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let phones and browsers connect"
           }
         }
       }
     },
-    "允许用手机和平板的浏览器查看和操作 carTerm" : {
+    "允许本机终端里的 agent 操作服务器" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Let phones and tablets view and use carTerm in a browser"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允许用手机和平板的浏览器查看和操作 carTerm"
+            "value" : "允许本机终端里的 agent 操作服务器"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let agents in local terminals work on servers"
+          }
+        }
+      }
+    },
+    "先在列表里选中一台主机。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先在列表里选中一台主机。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a host in the list first."
           }
         }
       }
@@ -4121,18 +4169,18 @@
         }
       }
     },
-    "关掉后不响，标签上照样标出来。" : {
+    "关掉后标签上仍会标出来" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Silent when off; the tab is still marked."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关掉后不响，标签上照样标出来。"
+            "value" : "关掉后标签上仍会标出来"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tabs are still marked when this is off"
           }
         }
       }
@@ -4185,22 +4233,6 @@
         }
       }
     },
-    "关闭容器的最后一个标签页时，停止由 carTerm 启动的容器" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stop a container carTerm started when its last tab closes"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭容器的最后一个标签页时，停止由 carTerm 启动的容器"
-          }
-        }
-      }
-    },
     "关闭工作区" : {
       "localizations" : {
         "en" : {
@@ -4213,6 +4245,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭工作区"
+          }
+        }
+      }
+    },
+    "关闭最后一个标签页时停止容器" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭最后一个标签页时停止容器"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop a container when its last tab closes"
           }
         }
       }
@@ -4745,22 +4793,6 @@
         }
       }
     },
-    "加到 ~/.codex/config.toml。Codex 默认不把终端里的环境变量传给 MCP 服务，env_vars 这一行不能省；codex mcp add 设不了这一项，所以需要手动粘贴。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add to ~/.codex/config.toml. Codex does not pass the terminal's environment variables to MCP servers by default, so the env_vars line is required; codex mcp add cannot set it, so paste this by hand."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加到 ~/.codex/config.toml。Codex 默认不把终端里的环境变量传给 MCP 服务，env_vars 这一行不能省；codex mcp add 设不了这一项，所以需要手动粘贴。"
-          }
-        }
-      }
-    },
     "动作" : {
       "localizations" : {
         "en" : {
@@ -4777,18 +4809,18 @@
         }
       }
     },
-    "勾选的主机用这个方案；一台主机只属于一个方案。" : {
+    "勾选的主机用这个方案" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checked hosts use this profile; a host belongs to one profile."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "勾选的主机用这个方案；一台主机只属于一个方案。"
+            "value" : "勾选的主机用这个方案"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ticked hosts use this profile"
           }
         }
       }
@@ -5033,18 +5065,18 @@
         }
       }
     },
-    "双击文件、⌘ 点击终端里的路径都按这里打开。后缀如 md、tar.gz，也可以是完整文件名（如 Makefile），不区分大小写；多条都匹配时取最长的。没有设置的文件：文本用终端编辑器，图片、PDF 等二进制文件用本机默认应用。远程文件用本机应用打开时是下载的副本；勾选“保存后上传”则在本机保存后自动传回服务器。" : {
+    "双击一个命令，按下新的组合键（带 ⌘ 或 ⌃）" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Double-clicking a file and ⌘-clicking a path in a terminal both open it as set here. Extensions like md or tar.gz, or a whole file name (such as Makefile), case-insensitive; when several match, the longest wins. Files without a rule: text opens in a terminal editor; images, PDFs and other binary files open with the Mac's default app. A remote file opened with a Mac app is a downloaded copy; with “Upload on save” checked, saving it on the Mac sends it back to the server."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "双击文件、⌘ 点击终端里的路径都按这里打开。后缀如 md、tar.gz，也可以是完整文件名（如 Makefile），不区分大小写；多条都匹配时取最长的。没有设置的文件：文本用终端编辑器，图片、PDF 等二进制文件用本机默认应用。远程文件用本机应用打开时是下载的副本；勾选“保存后上传”则在本机保存后自动传回服务器。"
+            "value" : "双击一个命令，按下新的组合键（带 ⌘ 或 ⌃）"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double-click a command, then press the new keys (with ⌘ or ⌃)"
           }
         }
       }
@@ -5241,6 +5273,22 @@
         }
       }
     },
+    "只停止由 carTerm 启动的" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只停止由 carTerm 启动的"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only one that carTerm started"
+          }
+        }
+      }
+    },
     "只在 %@ 上" : {
       "localizations" : {
         "en" : {
@@ -5273,18 +5321,18 @@
         }
       }
     },
-    "只在这次编辑中有效，不改服务器上的 vim、nano 配置。" : {
+    "只在编辑时有效，不改服务器上的配置" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only for that edit; the server's vim and nano configuration is not changed."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只在这次编辑中有效，不改服务器上的 vim、nano 配置。"
+            "value" : "只在编辑时有效，不改服务器上的配置"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While editing only; nothing is changed on the server"
           }
         }
       }
@@ -5321,18 +5369,18 @@
         }
       }
     },
-    "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。" : {
+    "只给程序没有上色的文字着色" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only plain text the program did not color itself; full-screen programs like vim and htop and very large output are left alone."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。"
+            "value" : "只给程序没有上色的文字着色"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only text that programs left uncoloured"
           }
         }
       }
@@ -5349,6 +5397,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只能压缩同一个文件夹里的项目"
+          }
+        }
+      }
+    },
+    "只走你自己的 Tailscale，配对过的设备才能连。Mac 的名字会出现在公开的证书记录里。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只走你自己的 Tailscale，配对过的设备才能连。Mac 的名字会出现在公开的证书记录里。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only over your own Tailscale, only paired devices. The name of this Mac appears in the public certificate logs."
           }
         }
       }
@@ -5497,18 +5561,34 @@
         }
       }
     },
-    "合并到 ~/.gemini/settings.json 的最外层对象中。" : {
+    "合上盖子仍会睡眠" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Merge into the top-level object of ~/.gemini/settings.json."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "合并到 ~/.gemini/settings.json 的最外层对象中。"
+            "value" : "合上盖子仍会睡眠"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It still sleeps with the lid closed"
+          }
+        }
+      }
+    },
+    "合并到 ~/.gemini/settings.json 的最外层" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并到 ~/.gemini/settings.json 的最外层"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge into the outermost object of ~/.gemini/settings.json"
           }
         }
       }
@@ -6105,6 +6185,22 @@
         }
       }
     },
+    "回到原来的主机和目录，命令不会重新运行" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到原来的主机和目录，命令不会重新运行"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same hosts and folders; commands are not run again"
+          }
+        }
+      }
+    },
     "回到这条命令" : {
       "localizations" : {
         "en" : {
@@ -6201,34 +6297,18 @@
         }
       }
     },
-    "在 carTerm 本地标签里启动的 agent，可以通过 carTerm 已建立的连接在远程主机上执行命令、读写文件，并在 carTerm 里打开标签页或文件。每种 agent 需要添加一次；carTerm 不会自行修改 agent 的配置。" : {
+    "在 ~/.config/carterm" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agents started in a carTerm local tab can run commands and read and write files on remote hosts over carTerm's open connections, and open tabs or files in carTerm. Add each agent once; carTerm never changes an agent's configuration on its own."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 carTerm 本地标签里启动的 agent，可以通过 carTerm 已建立的连接在远程主机上执行命令、读写文件，并在 carTerm 里打开标签页或文件。每种 agent 需要添加一次；carTerm 不会自行修改 agent 的配置。"
+            "value" : "在 ~/.config/carterm"
           }
-        }
-      }
-    },
-    "在 carTerm 本地标签里启动的程序（例如 Claude Code，经 MCP：CarTerm --mcp）可以通过已建立的连接在远程主机上执行命令、读写文件，并打开标签页或文件。" : {
-      "localizations" : {
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Programs started in a carTerm local tab (such as Claude Code, through MCP: CarTerm --mcp) can run commands and read and write files on remote hosts over open connections, and open tabs or files."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 carTerm 本地标签里启动的程序（例如 Claude Code，经 MCP：CarTerm --mcp）可以通过已建立的连接在远程主机上执行命令、读写文件，并打开标签页或文件。"
+            "value" : "In ~/.config/carterm"
           }
         }
       }
@@ -6283,22 +6363,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在“%1$@”中搜索“%2$@”：前 %3$lld 个结果"
-          }
-        }
-      }
-    },
-    "在全屏程序（tmux、vim 等）中也着色" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Also highlight in full-screen programs (tmux, vim…)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在全屏程序（tmux、vim 等）中也着色"
           }
         }
       }
@@ -6479,22 +6543,6 @@
         }
       }
     },
-    "在终端或标签栏上左右滑动，切换这一区域的标签；上下滚动不受影响。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipe sideways over a terminal or its tab strip to switch that pane's tabs; scrolling up and down is unaffected."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在终端或标签栏上左右滑动，切换这一区域的标签；上下滚动不受影响。"
-          }
-        }
-      }
-    },
     "在访达中显示" : {
       "localizations" : {
         "en" : {
@@ -6507,22 +6555,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在访达中显示"
-          }
-        }
-      }
-    },
-    "在这里改和直接改文件都立刻生效，文件里只写和默认不同的。换台 Mac 时把文件放到同一个位置，carTerm 会自己用上。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Changes here and in the files both take effect at once; the files hold only what differs from the defaults. On another Mac, put the files in the same place and carTerm uses them."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在这里改和直接改文件都立刻生效，文件里只写和默认不同的。换台 Mac 时把文件放到同一个位置，carTerm 会自己用上。"
           }
         }
       }
@@ -6607,6 +6639,22 @@
         }
       }
     },
+    "填后缀（md、tar.gz）或文件名（Makefile）。没有设置的，文本用终端编辑器，其他用本机应用。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填后缀（md、tar.gz）或文件名（Makefile）。没有设置的，文本用终端编辑器，其他用本机应用。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A suffix (md, tar.gz) or a file name (Makefile). Without a rule, text opens in the terminal editor, the rest in an app of this Mac."
+          }
+        }
+      }
+    },
     "备用地址：" : {
       "localizations" : {
         "en" : {
@@ -6619,22 +6667,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "备用地址："
-          }
-        }
-      }
-    },
-    "备用地址：同一台机器的其他地址，空格分隔，可带端口。连接时先试主地址，连不上再依次用能连上的备用地址；主机指纹按主地址核对。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alternate addresses: other addresses of the same machine, separated by spaces, with a port if needed. Connecting tries the host’s own address first, then the alternates in order; the host key is checked as the main address’s."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "备用地址：同一台机器的其他地址，空格分隔，可带端口。连接时先试主地址，连不上再依次用能连上的备用地址；主机指纹按主地址核对。"
           }
         }
       }
@@ -6799,34 +6831,18 @@
         }
       }
     },
-    "存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。" : {
+    "存进登录钥匙串，连接时自动填上" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved in carTerm's own settings, not in ~/.ssh/config; the password in the keychain."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "存在 carTerm 自己的设置里，不改 ~/.ssh/config；密码存进钥匙串。"
+            "value" : "存进登录钥匙串，连接时自动填上"
           }
-        }
-      }
-    },
-    "存在这台 Mac 的登录钥匙串里，连接时自动填上。你运行的其他程序也能向钥匙串要到它；用“会话 ▸ 以后免密登录…”改用密钥更稳妥。" : {
-      "localizations" : {
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kept in this Mac's login keychain and filled in when connecting. Other programs you run can get it from the keychain too; a key is safer: Session ▸ Log In Without a Password…."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "存在这台 Mac 的登录钥匙串里，连接时自动填上。你运行的其他程序也能向钥匙串要到它；用“会话 ▸ 以后免密登录…”改用密钥更稳妥。"
+            "value" : "Kept in the login keychain, filled in when connecting"
           }
         }
       }
@@ -6875,22 +6891,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它的颜色标记、会话设置、端口转发、收藏目录和存下的密码也会一并删除。已打开的标签页不受影响。"
-          }
-        }
-      }
-    },
-    "它约 6 MB，放在服务器的 ~/.carterm/ 里，不需要管理员权限，关掉这个开关时可以删掉。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It takes about 6 MB in ~/.carterm/ on the server, needs no administrator rights, and can be removed when you turn this off."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它约 6 MB，放在服务器的 ~/.carterm/ 里，不需要管理员权限，关掉这个开关时可以删掉。"
           }
         }
       }
@@ -7167,22 +7167,6 @@
         }
       }
     },
-    "密码存在这台 Mac 的登录钥匙串里，连接时自动填上。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The password is kept in this Mac's login keychain and filled in when connecting."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密码存在这台 Mac 的登录钥匙串里，连接时自动填上。"
-          }
-        }
-      }
-    },
     "密码没有存下" : {
       "localizations" : {
         "en" : {
@@ -7259,22 +7243,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未添加。"
-          }
-        }
-      }
-    },
-    "屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How much output each terminal keeps above its screen. The rows are for about 130 columns; a wider terminal keeps fewer."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。"
           }
         }
       }
@@ -8251,6 +8219,22 @@
         }
       }
     },
+    "恢复了上次的标签页时不再另开" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复了上次的标签页时不再另开"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not when the tabs of last time came back"
+          }
+        }
+      }
+    },
     "恢复自动名称" : {
       "localizations" : {
         "en" : {
@@ -8395,22 +8379,6 @@
         }
       }
     },
-    "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The phone reaches this Mac through your own Tailscale network; nothing is open to the internet. Only devices paired here can view and type; hosts tagged red can only be viewed. This Mac’s name in Tailscale appears in public certificate logs."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"
-          }
-        }
-      }
-    },
     "手机网页：" : {
       "localizations" : {
         "en" : {
@@ -8491,18 +8459,18 @@
         }
       }
     },
-    "打开后，有程序在跑时按 ⌘Q 会问要不要留下它们。留下的继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。注销或关机时，它们会结束。" : {
+    "打开后，在这些程序里滑动不再切换标签页" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When this is on and programs are running, ⌘Q asks whether to leave them. Those you leave keep running, and their tabs come back with everything they printed the next time you open carTerm. Logging out or shutting down ends them."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开后，有程序在跑时按 ⌘Q 会问要不要留下它们。留下的继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。注销或关机时，它们会结束。"
+            "value" : "打开后，在这些程序里滑动不再切换标签页"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swiping in them then no longer switches tabs"
           }
         }
       }
@@ -8551,22 +8519,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开本地终端，或选择一台主机连接"
-          }
-        }
-      }
-    },
-    "打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Temporary editor settings for remote files (line numbers, syntax, mouse)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）"
           }
         }
       }
@@ -8711,6 +8663,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到 %@ 要用的密钥"
+          }
+        }
+      }
+    },
+    "找不到 %@，已换成 %@，确认后再点一次。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到 %1$@，已换成 %2$@，确认后再点一次。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ was not found; now %@. Check it and click again."
           }
         }
       }
@@ -8971,6 +8939,22 @@
         }
       }
     },
+    "按 ⌘Q 时先问，留下的下次打开时原样回来" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 ⌘Q 时先问，留下的下次打开时原样回来"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Q asks first; what stays comes back next time as it was"
+          }
+        }
+      }
+    },
     "按下新的快捷键…（Esc 取消）" : {
       "localizations" : {
         "en" : {
@@ -8987,18 +8971,18 @@
         }
       }
     },
-    "按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）" : {
+    "按内容给输出着色" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Highlight output by content (errors, warnings, numbers, paths…)"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）"
+            "value" : "按内容给输出着色"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colour output by its content"
           }
         }
       }
@@ -9035,34 +9019,34 @@
         }
       }
     },
-    "按空格预览远程文件时要先下载；超过这个大小的文件不下载、不预览。本机文件不受限制。" : {
+    "按经过的顺序写 [user@]host[:port]，用逗号隔开" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Previewing a remote file with Space downloads it first; larger files are neither downloaded nor previewed. Local files have no limit."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按空格预览远程文件时要先下载；超过这个大小的文件不下载、不预览。本机文件不受限制。"
+            "value" : "按经过的顺序写 [user@]host[:port]，用逗号隔开"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[user@]host[:port] in the order passed, separated by commas"
           }
         }
       }
     },
-    "按经过的顺序填写 [user@]host[:port]，多台用逗号隔开。右边可以选 carTerm 中的连接（连同它的用户、端口和私钥）或 ~/.ssh/config 里的主机。" : {
+    "换行会被当作回车时才问" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "List them in the order they are crossed, as [user@]host[:port] separated by commas. On the right you can pick a carTerm connection (with its user, port and key) or a host from ~/.ssh/config."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按经过的顺序填写 [user@]host[:port]，多台用逗号隔开。右边可以选 carTerm 中的连接（连同它的用户、端口和私钥）或 ~/.ssh/config 里的主机。"
+            "value" : "换行会被当作回车时才问"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asks when a line break would act as Return"
           }
         }
       }
@@ -9371,6 +9355,22 @@
         }
       }
     },
+    "改动标 M，新增标 A，未跟踪标 U" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改动标 M，新增标 A，未跟踪标 U"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "M changed, A added, U untracked"
+          }
+        }
+      }
+    },
     "改名" : {
       "localizations" : {
         "en" : {
@@ -9399,6 +9399,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改名…"
+          }
+        }
+      }
+    },
+    "改文件立刻生效，换 Mac 时放到同一位置即可" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改文件立刻生效，换 Mac 时放到同一位置即可"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edits apply at once; on another Mac, put the files in the same place"
           }
         }
       }
@@ -9579,6 +9595,22 @@
         }
       }
     },
+    "文件面板跟随目录，标出每条命令。\n会在 ~/.config/carterm/ 放一个脚本，在 rc 文件和 ~/.tmux.conf 末尾加一段；先备份，随时可以移除。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件面板跟随目录，标出每条命令。\n会在 ~/.config/carterm/ 放一个脚本，在 rc 文件和 ~/.tmux.conf 末尾加一段；先备份，随时可以移除。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file panel follows the folder, each command is marked.\nPuts a script into ~/.config/carterm/ and a block at the end of the rc file and ~/.tmux.conf; backed up first, removable at any time."
+          }
+        }
+      }
+    },
     "文件面板跟随这个分屏" : {
       "localizations" : {
         "en" : {
@@ -9659,18 +9691,34 @@
         }
       }
     },
-    "断网、合上 Mac 或退出 carTerm，标签页里的程序在服务器上接着运行，重新连上后接着用" : {
+    "断网、合上 Mac、退出 carTerm 都不影响" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When the network goes, the Mac sleeps or carTerm quits, programs in tabs go on running on the server; carry on once connected again"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "断网、合上 Mac 或退出 carTerm，标签页里的程序在服务器上接着运行，重新连上后接着用"
+            "value" : "断网、合上 Mac、退出 carTerm 都不影响"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes on without the network, with the Mac asleep, with carTerm closed"
+          }
+        }
+      }
+    },
+    "断网、合上 Mac、退出 carTerm，程序都接着运行。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断网、合上 Mac、退出 carTerm，程序都接着运行。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programs go on without the network, with the Mac asleep, with carTerm closed."
           }
         }
       }
@@ -10039,22 +10087,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新方案"
-          }
-        }
-      }
-    },
-    "新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New windows start with a local terminal; not when tabs from last time were reopened at launch."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。"
           }
         }
       }
@@ -10939,30 +10971,18 @@
         }
       }
     },
-    "有 %lld 个会话仍在运行。留在后台的会继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。" : {
+    "有 %lld 个会话仍在运行。留下的，下次打开时原样回来。" : {
       "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld session is still running. Left in the background, it keeps running, and its tab comes back with everything it printed the next time you open carTerm."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld sessions are still running. Left in the background, they keep running, and their tabs come back with everything they printed the next time you open carTerm."
-                }
-              }
-            }
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有 %lld 个会话仍在运行。留在后台的会继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。"
+            "value" : "有 %lld 个会话仍在运行。留下的，下次打开时原样回来。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sessions are still running. What you keep comes back next time as it was."
           }
         }
       }
@@ -11071,6 +11091,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器上已有“%@”"
+          }
+        }
+      }
+    },
+    "服务器上没有 rsync 时用 SFTP" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上没有 rsync 时用 SFTP"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP where the server has no rsync"
           }
         }
       }
@@ -11187,22 +11223,6 @@
         }
       }
     },
-    "服务器有 rsync 时用 rsync 传输（只传有变化的部分）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use rsync when the server has it (sends only what changed)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "服务器有 rsync 时用 rsync 传输（只传有变化的部分）"
-          }
-        }
-      }
-    },
     "服务器端口 → 本机的地址（-R）" : {
       "localizations" : {
         "en" : {
@@ -11215,6 +11235,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器端口 → 本机的地址（-R）"
+          }
+        }
+      }
+    },
+    "服务器自己设了语言时以它为准" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器自己设了语言时以它为准"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A language that the server sets itself wins"
+          }
+        }
+      }
+    },
+    "服务器重启后自己启动，要在那边的 crontab 里加一行，关掉时去掉：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器重启后自己启动，要在那边的 crontab 里加一行，关掉时去掉："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To start with the server, a line is added to your crontab there, and removed when switched off:"
           }
         }
       }
@@ -11763,22 +11815,6 @@
         }
       }
     },
-    "标签在后台、窗口不在最前或 carTerm 不在前台时，命令结束后发一条系统通知；点通知回到那个标签。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When its tab is in the background, its window is not in front or carTerm is not the active app, a command that ends posts a notification; click it to go back to that tab."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "标签在后台、窗口不在最前或 carTerm 不在前台时，命令结束后发一条系统通知；点通知回到那个标签。"
-          }
-        }
-      }
-    },
     "标签栏：" : {
       "localizations" : {
         "en" : {
@@ -11839,18 +11875,18 @@
         }
       }
     },
-    "标签页里的程序由它保管：断网、合上 Mac、退出 carTerm，它们都接着运行，重新连上后画面和这段时间的输出都在。" : {
+    "标签页里的程序不受影响。" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It looks after the programs in your tabs: they go on running when the network goes, the Mac sleeps or carTerm quits, and once connected again the screen and everything printed meanwhile are there."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "标签页里的程序由它保管：断网、合上 Mac、退出 carTerm，它们都接着运行，重新连上后画面和这段时间的输出都在。"
+            "value" : "标签页里的程序不受影响。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programs in the tabs go on."
           }
         }
       }
@@ -11963,22 +11999,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "检查更新…"
-          }
-        }
-      }
-    },
-    "横向滑动交给开启鼠标的程序（例如 vim 横向滚动长行）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send horizontal swipes to programs using the mouse (e.g. vim)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "横向滑动交给开启鼠标的程序（例如 vim 横向滚动长行）"
           }
         }
       }
@@ -12315,34 +12335,34 @@
         }
       }
     },
-    "每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。" : {
+    "每个终端各算各的；终端越宽，行数越少" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Each tab comes back on its host and in its folder (remote tabs reconnect), with the same splits. Commands that were running are not run again."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。"
+            "value" : "每个终端各算各的；终端越宽，行数越少"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For each terminal; the wider it is, the fewer lines"
           }
         }
       }
     },
-    "没变的文件跳过，变了的只传差异，中断后接着传。服务器上没有 rsync 时自动改用 SFTP；容器总是用 SFTP。" : {
+    "没在看那个标签页时才通知" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unchanged files are skipped, changed ones send only the difference, and interrupted transfers go on. Without rsync on the server carTerm uses SFTP; containers always use SFTP."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没变的文件跳过，变了的只传差异，中断后接着传。服务器上没有 rsync 时自动改用 SFTP；容器总是用 SFTP。"
+            "value" : "没在看那个标签页时才通知"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only while you are not looking at that tab"
           }
         }
       }
@@ -13083,6 +13103,22 @@
         }
       }
     },
+    "现在重启会关闭所有会话。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在重启会关闭所有会话。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restarting now closes all sessions."
+          }
+        }
+      }
+    },
     "生成密钥…" : {
       "localizations" : {
         "en" : {
@@ -13115,18 +13151,34 @@
         }
       }
     },
-    "用 macOS 自带的 nc 连接，不支持需要用户名和口令的代理。" : {
+    "用 rsync 只传有变化的部分" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connects with macOS's own nc; proxies that need a user name and password are not supported."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用 macOS 自带的 nc 连接，不支持需要用户名和口令的代理。"
+            "value" : "用 rsync 只传有变化的部分"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send only what changed, with rsync"
+          }
+        }
+      }
+    },
+    "用 stdio 运行，并传入环境变量 %@、%@：" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 stdio 运行，并传入环境变量 %1$@、%2$@："
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run over stdio, with the environment variables %@ and %@:"
           }
         }
       }
@@ -13303,38 +13355,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用编辑器打开（新标签页）"
-          }
-        }
-      }
-    },
-    "界面文字在启动时载入。标签里的程序继续运行，重启后接回来。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The interface language is loaded at launch. Programs in your tabs keep running and are back after the restart."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "界面文字在启动时载入。标签里的程序继续运行，重启后接回来。"
-          }
-        }
-      }
-    },
-    "界面文字在启动时载入。现在重启会关闭所有会话。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Interface text is loaded at launch. Restarting now closes all sessions."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "界面文字在启动时载入。现在重启会关闭所有会话。"
           }
         }
       }
@@ -13787,6 +13807,22 @@
         }
       }
     },
+    "程序可以自己换，例如 vim 的插入模式" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序可以自己换，例如 vim 的插入模式"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programs may change it, as vim does when inserting"
+          }
+        }
+      }
+    },
     "程序响铃时发出提示音" : {
       "localizations" : {
         "en" : {
@@ -13799,22 +13835,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "程序响铃时发出提示音"
-          }
-        }
-      }
-    },
-    "程序开了鼠标上报时（vim mouse=a、htop、Claude Code 等），终端上的横向滑动发给程序、不切换标签。多数这类程序不用横向滚动，所以默认关；在标签栏上滑动总是切换标签。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When a program turns on mouse reporting (vim mouse=a, htop, Claude Code…), horizontal swipes over the terminal go to it instead of switching tabs. Most such programs ignore horizontal scrolling, so this is off by default. Swiping on the tab bar always switches tabs."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "程序开了鼠标上报时（vim mouse=a、htop、Claude Code 等），终端上的横向滑动发给程序、不切换标签。多数这类程序不用横向滚动，所以默认关；在标签栏上滑动总是切换标签。"
           }
         }
       }
@@ -13847,22 +13867,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "程序放不上去（状态 %d）。"
-          }
-        }
-      }
-    },
-    "程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A program that sets the cursor itself, such as vim in insert mode, has its way."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。"
           }
         }
       }
@@ -14263,6 +14267,22 @@
         }
       }
     },
+    "粘贴到 ~/.codex/config.toml，env_vars 那一行不能省。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴到 ~/.codex/config.toml，env_vars 那一行不能省。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste into ~/.codex/config.toml; the env_vars line is needed."
+          }
+        }
+      }
+    },
     "粘贴到此处（⌘V）" : {
       "localizations" : {
         "en" : {
@@ -14327,6 +14347,22 @@
         }
       }
     },
+    "约 6 MB，放在 ~/.carterm/，不需要管理员权限，随时可以删掉。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "约 6 MB，放在 ~/.carterm/，不需要管理员权限，随时可以删掉。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About 6 MB in ~/.carterm/, no administrator needed, removed whenever you like."
+          }
+        }
+      }
+    },
     "组" : {
       "localizations" : {
         "en" : {
@@ -14359,18 +14395,18 @@
         }
       }
     },
-    "终端字体缺少的中文字符用这个字体显示（粗体用它的粗体）。只列出字库完整的中文字体。" : {
+    "终端字体里没有的中文用它显示" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chinese characters missing from the terminal font are drawn in this font (bold uses its bold). Only complete Chinese fonts are listed."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "终端字体缺少的中文字符用这个字体显示（粗体用它的粗体）。只列出字库完整的中文字体。"
+            "value" : "终端字体里没有的中文用它显示"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For the Chinese characters that the terminal font lacks"
           }
         }
       }
@@ -14695,6 +14731,22 @@
         }
       }
     },
+    "编辑远程文件时加上行号和语法高亮" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑远程文件时加上行号和语法高亮"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Line numbers and syntax colours when editing remote files"
+          }
+        }
+      }
+    },
     "编辑连接" : {
       "localizations" : {
         "en" : {
@@ -14759,18 +14811,18 @@
         }
       }
     },
-    "网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。" : {
+    "网页和其他应用里的链接，连接前先问你" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ssh:// links on web pages and in other apps come to carTerm, which asks before connecting. Turned off, they go back to the system's Terminal."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。"
+            "value" : "网页和其他应用里的链接，连接前先问你"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links in web pages and other apps; you are asked before it connects"
           }
         }
       }
@@ -14855,6 +14907,22 @@
         }
       }
     },
+    "自动下载，退出时安装" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动下载，退出时安装"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download by itself, install on quitting"
+          }
+        }
+      }
+    },
     "自动执行命令：" : {
       "localizations" : {
         "en" : {
@@ -14867,22 +14935,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动执行命令："
-          }
-        }
-      }
-    },
-    "自动更新：在后台下载，退出 carTerm 时安装" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update automatically: download in the background, install when carTerm quits"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动更新：在后台下载，退出 carTerm 时安装"
           }
         }
       }
@@ -15267,22 +15319,6 @@
         }
       }
     },
-    "让 shell 上报当前目录（文件面板跟随终端）和命令边界（⌘⇧↑/↓ 跳转、命令耗时）。会在 ~/.config/carterm/ 放一个脚本，并在 rc 文件与 ~/.tmux.conf 末尾追加带 “>>> carTerm >>>” 标记的一段；改动前备份到 ~/.config/carterm/backup/，可随时移除。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lets the shell report its current directory (the Files panel follows the terminal) and command boundaries (⌘⇧↑/↓ to jump, command durations). It puts a script in ~/.config/carterm/ and appends a block marked “>>> carTerm >>>” to your rc files and ~/.tmux.conf; they are backed up to ~/.config/carterm/backup/ first, and it can be removed at any time."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "让 shell 上报当前目录（文件面板跟随终端）和命令边界（⌘⇧↑/↓ 跳转、命令耗时）。会在 ~/.config/carterm/ 放一个脚本，并在 rc 文件与 ~/.tmux.conf 末尾追加带 “>>> carTerm >>>” 标记的一段；改动前备份到 ~/.config/carterm/backup/，可随时移除。"
-          }
-        }
-      }
-    },
     "让文件面板跟随这个分屏" : {
       "localizations" : {
         "en" : {
@@ -15295,6 +15331,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "让文件面板跟随这个分屏"
+          }
+        }
+      }
+    },
+    "让本机标签页里的 agent 在服务器上执行命令、读写文件。每种添加一次。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让本机标签页里的 agent 在服务器上执行命令、读写文件。每种添加一次。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lets agents in local tabs run commands and edit files on servers. Add each kind once."
           }
         }
       }
@@ -15407,22 +15459,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设置…"
-          }
-        }
-      }
-    },
-    "设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Takes effect at the next connection. If the server sets a default locale through PAM (such as Debian's /etc/default/locale), the server's wins."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。"
           }
         }
       }
@@ -15779,18 +15815,18 @@
         }
       }
     },
-    "输出里的一行匹配正则时，做勾选的那些事。高亮只改默认颜色的文字，程序自己上了色的不动；vim、htop 这类全屏程序里不匹配。通知的正文是匹配到的那一行，会出现在系统的通知中心里。" : {
+    "输出里有一行匹配时执行。通知里会写出那一行；vim 等全屏程序里不匹配。" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When a line of output matches the regular expression, what is checked happens. Highlighting changes only text in the default colour, not what a program coloured itself; nothing is matched in full-screen programs such as vim or htop. A notification shows the matched line, which then appears in the system’s Notification Center."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "输出里的一行匹配正则时，做勾选的那些事。高亮只改默认颜色的文字，程序自己上了色的不动；vim、htop 这类全屏程序里不匹配。通知的正文是匹配到的那一行，会出现在系统的通知中心里。"
+            "value" : "输出里有一行匹配时执行。通知里会写出那一行；vim 等全屏程序里不匹配。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs when a line of output matches. A notification quotes that line; not in full-screen programs such as vim."
           }
         }
       }
@@ -16499,22 +16535,6 @@
         }
       }
     },
-    "远程文件用本机应用编辑，保存后自动上传回服务器" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remote files edited with a Mac app are uploaded back to the server on save"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "远程文件用本机应用编辑，保存后自动上传回服务器"
-          }
-        }
-      }
-    },
     "远程文件预览上限" : {
       "localizations" : {
         "en" : {
@@ -16595,18 +16615,18 @@
         }
       }
     },
-    "连字（->、!= 这样的符号连成一个）" : {
+    "连字（-> 连成一个符号）" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ligatures (signs like -> and != drawn as one)"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "连字（->、!= 这样的符号连成一个）"
+            "value" : "连字（-> 连成一个符号）"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligatures (-> as one symbol)"
           }
         }
       }
@@ -16819,54 +16839,6 @@
         }
       }
     },
-    "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：没能在“资源库/LaunchAgents”文件夹里写入启动文件。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After you quit carTerm, the programs in its tabs go on, and you can still watch them, type and open tabs from your phone. After a restart of this Mac, open carTerm once first: its start file could not be written to the Library/LaunchAgents folder."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：没能在“资源库/LaunchAgents”文件夹里写入启动文件。"
-          }
-        }
-      }
-    },
-    "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：系统设置 ▸ 通用 ▸ 登录项里没有允许它在后台运行。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After you quit carTerm, the programs in its tabs go on, and you can still watch them, type and open tabs from your phone. After a restart of this Mac, open carTerm once first: it is not allowed to run in the background in System Settings ▸ General ▸ Login Items."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：系统设置 ▸ 通用 ▸ 登录项里没有允许它在后台运行。"
-          }
-        }
-      }
-    },
-    "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页；重启 Mac 后登录进系统就能连。打开时 macOS 会提示添加了后台项目。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After you quit carTerm, the programs in its tabs go on, and you can still watch them, type and open tabs from your phone; after a restart of this Mac, logging in is enough. macOS will tell you that a background item was added."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页；重启 Mac 后登录进系统就能连。打开时 macOS 会提示添加了后台项目。"
-          }
-        }
-      }
-    },
     "退出 carTerm？" : {
       "localizations" : {
         "en" : {
@@ -16911,22 +16883,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "退出状态 %d"
-          }
-        }
-      }
-    },
-    "选中一个命令，点“录制快捷键”（或双击），再按下新的组合键。要带 ⌘ 或 ⌃。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select a command, click “Record Shortcut” (or double-click), then press the new keys. A shortcut needs ⌘ or ⌃."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选中一个命令，点“录制快捷键”（或双击），再按下新的组合键。要带 ⌘ 或 ⌃。"
           }
         }
       }
@@ -17091,18 +17047,18 @@
         }
       }
     },
-    "选择私钥文件（carTerm 只记录路径，交给 ssh 使用）" : {
+    "选择私钥文件（只记录路径）" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a private key (carTerm only records the path and hands it to ssh)"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择私钥文件（carTerm 只记录路径，交给 ssh 使用）"
+            "value" : "选择私钥文件（只记录路径）"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the private key file (only its path is kept)"
           }
         }
       }
@@ -17283,18 +17239,18 @@
         }
       }
     },
-    "配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。" : {
+    "配对过的设备直接连到它，Mac 关着也能用。" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paired phones and browsers reach this server directly over Tailscale, without going through this Mac, also while it is off."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。"
+            "value" : "配对过的设备直接连到它，Mac 关着也能用。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired devices connect to it directly, with the Mac off too."
           }
         }
       }
@@ -17359,6 +17315,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重启"
+          }
+        }
+      }
+    },
+    "重启 Mac 后登录即可，不用先打开 carTerm" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启 Mac 后登录即可，不用先打开 carTerm"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After a restart of the Mac too, once you have logged in"
+          }
+        }
+      }
+    },
+    "重启 Mac 后要先打开 carTerm：没能写入启动文件" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启 Mac 后要先打开 carTerm：没能写入启动文件"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After a restart of the Mac, open carTerm first: the start file could not be written"
+          }
+        }
+      }
+    },
+    "重启 Mac 后要先打开 carTerm：登录项里没有允许它" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启 Mac 后要先打开 carTerm：登录项里没有允许它"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After a restart of the Mac, open carTerm first: Login Items does not allow it"
           }
         }
       }
@@ -17683,22 +17687,6 @@
         }
       }
     },
-    "闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Once the Mac has gone to sleep, the phone cannot reach it. The display still turns off, and closing the lid still puts the Mac to sleep."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。"
-          }
-        }
-      }
-    },
     "降序" : {
       "localizations" : {
         "en" : {
@@ -17827,22 +17815,6 @@
         }
       }
     },
-    "面板显示的目录在 git 仓库里时，名字后面标出改动（M）、新增（A）、未跟踪（U）等。关掉后只有打开 Git 面板才运行 git。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When the panel’s folder is in a git repository, names are marked as modified (M), added (A), untracked (U) and so on. Off: git runs only while the Git pane is open."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "面板显示的目录在 git 仓库里时，名字后面标出改动（M）、新增（A）、未跟踪（U）等。关掉后只有打开 Git 面板才运行 git。"
-          }
-        }
-      }
-    },
     "面板跟随的是编辑器标签（%@），里面没有 shell。请先切换到一个终端标签。" : {
       "localizations" : {
         "en" : {
@@ -17887,6 +17859,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "面板跟随的标签正在运行全屏程序（如 vim、htop），退出后再试。"
+          }
+        }
+      }
+    },
+    "预览要先下载，更大的文件不预览" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预览要先下载，更大的文件不预览"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previews are downloaded first; larger files are not shown"
           }
         }
       }
@@ -17955,18 +17943,18 @@
         }
       }
     },
-    "默认方案的配色、字体和字号在“外观”页设置。" : {
+    "默认方案在“外观”页设置" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The default profile’s theme, font and size are set on the Appearance page."
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "默认方案的配色、字体和字号在“外观”页设置。"
+            "value" : "默认方案在“外观”页设置"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The default is set in Appearance"
           }
         }
       }

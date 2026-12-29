@@ -182,10 +182,10 @@ final class ServerPrograms {
         let a = NSAlert()
         a.messageText = isNew ? L("要在 \(host) 上放一个程序吗？") : L("要让手机和网页直接连 \(host) 吗？")
         var said: [String] = []
-        if now.keeps, !was.keeps { said.append(L("标签页里的程序由它保管：断网、合上 Mac、退出 carTerm，它们都接着运行，重新连上后画面和这段时间的输出都在。")) }
-        if now.direct { said.append(L("配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。")) }
-        if isNew { said.append(L("它约 6 MB，放在服务器的 ~/.carterm/ 里，不需要管理员权限，关掉这个开关时可以删掉。")) }
-        if now.direct { said.append(L("为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉：") + "\n" + ServerService.atBoot) }
+        if now.keeps, !was.keeps { said.append(L("断网、合上 Mac、退出 carTerm，程序都接着运行。")) }
+        if now.direct { said.append(L("配对过的设备直接连到它，Mac 关着也能用。")) }
+        if isNew { said.append(L("约 6 MB，放在 ~/.carterm/，不需要管理员权限，随时可以删掉。")) }
+        if now.direct { said.append(L("服务器重启后自己启动，要在那边的 crontab 里加一行，关掉时去掉：") + "\n" + ServerService.atBoot) }
         a.informativeText = said.joined(separator: "\n\n")
         a.addButton(withTitle: isNew ? L("放上去") : L("打开"))
         a.addButton(withTitle: L("取消"))

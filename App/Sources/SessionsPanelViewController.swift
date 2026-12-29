@@ -444,7 +444,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         guard !fromMenu, let w = view.window else { return }
         let a = NSAlert()
         a.messageText = L("先选一台主机")
-        a.informativeText = L("会话设置是每台主机各自的（连接后自动执行的命令、tmux 集成、远端 LANG）。在会话列表里选中一台主机，或者切到连着主机的标签页，再点这个按钮。本机没有会话设置。")
+        a.informativeText = L("先在列表里选中一台主机。")
         a.addButton(withTitle: L("好"))
         a.beginSheetModal(for: w)
     }

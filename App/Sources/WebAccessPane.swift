@@ -7,7 +7,7 @@ import WebRemote
 /// and the devices that may look.
 @MainActor
 final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-    private let on = NSButton(checkboxWithTitle: L("允许用手机和平板的浏览器查看和操作 carTerm"), target: nil, action: nil)
+    private let on = NSButton(checkboxWithTitle: L("允许手机和浏览器连接"), target: nil, action: nil)
     private let awake = NSButton(checkboxWithTitle: L("插着电源时不让这台 Mac 自动睡眠"), target: nil, action: nil)
     private let alone = NSButton(checkboxWithTitle: L("carTerm 不开时也能连"), target: nil, action: nil)
     private let aloneNote = NSTextField(wrappingLabelWithString: "")
@@ -52,8 +52,8 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         qr.wantsLayer = true
         qr.layer?.cornerRadius = 8
         qr.setAccessibilityLabel(L("地址的二维码"))
-        steps.stringValue = [L("1. 手机装上 Tailscale，登录和这台 Mac 相同的账号"), L("2. 用相机扫左边的码，在浏览器里打开"),
-                             L("3. 点分享，选“添加到主屏幕”，以后从图标打开"), L("4. 点下面的“配对新设备”，把数字输入到手机上")].joined(separator: "\n")
+        steps.stringValue = [L("1. 手机装 Tailscale，登录同一个账号"), L("2. 用相机扫左边的码"),
+                             L("3. 点分享，选“添加到主屏幕”"), L("4. 从图标打开，输入“配对新设备”的数字")].joined(separator: "\n")
         steps.font = .systemFont(ofSize: 12)
         steps.isSelectable = false
         let p = NSMutableParagraphStyle()
@@ -102,9 +102,9 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         let none = NSGridCell.emptyContentView
         let grid = NSGridView(views: [
             [label(L("手机网页：")), on],
-            [none, small(L("手机经过你自己的 Tailscale 网络连到这台 Mac，不对公网开放；只有在这里配对过的设备能看、能打字，红色主机只能看。这台 Mac 在 Tailscale 里的名字会出现在公开的证书记录里。"))],
+            [none, small(L("只走你自己的 Tailscale，配对过的设备才能连。Mac 的名字会出现在公开的证书记录里。"))],
             [none, awake],
-            [none, small(L("闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。"))],
+            [none, small(L("合上盖子仍会睡眠"))],
             [none, alone],
             [none, small(Self.about(nil), aloneNote)],
             [label(L("地址：")), addressRow],
@@ -209,9 +209,9 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     @objc private func toggleAlone() { web.goesOnAlone = alone.state == .on; update() }
     private static func about(_ trouble: WebAtLogin.Trouble?) -> String {
         switch trouble {
-        case nil: L("退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页；重启 Mac 后登录进系统就能连。打开时 macOS 会提示添加了后台项目。")
-        case .switchedOff: L("退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：系统设置 ▸ 通用 ▸ 登录项里没有允许它在后台运行。")
-        case .notWritten: L("退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：没能在“资源库/LaunchAgents”文件夹里写入启动文件。")
+        case nil: L("重启 Mac 后登录即可，不用先打开 carTerm")
+        case .switchedOff: L("重启 Mac 后要先打开 carTerm：登录项里没有允许它")
+        case .notWritten: L("重启 Mac 后要先打开 carTerm：没能写入启动文件")
         }
     }
     @objc private func doAct() { action?() }

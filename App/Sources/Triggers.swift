@@ -187,7 +187,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         grid.rowAlignment = .firstBaseline
         for f in [name, pattern, sample] { f.widthAnchor.constraint(equalToConstant: 500).isActive = true }
 
-        let hint = NSTextField(wrappingLabelWithString: L("输出里的一行匹配正则时，做勾选的那些事。高亮只改默认颜色的文字，程序自己上了色的不动；vim、htop 这类全屏程序里不匹配。通知的正文是匹配到的那一行，会出现在系统的通知中心里。"))
+        let hint = NSTextField(wrappingLabelWithString: L("输出里有一行匹配时执行。通知里会写出那一行；vim 等全屏程序里不匹配。"))
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         let logTitle = NSTextField(labelWithString: L("最近触发"))

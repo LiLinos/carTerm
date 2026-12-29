@@ -19,7 +19,7 @@ final class PasswordRow: NSStackView {
         setViews([field, delete], in: .leading)
         widthAnchor.constraint(equalToConstant: width).isActive = true
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.toolTip = L("存在这台 Mac 的登录钥匙串里，连接时自动填上。你运行的其他程序也能向钥匙串要到它；用“会话 ▸ 以后免密登录…”改用密钥更稳妥。")
+        field.toolTip = L("存进登录钥匙串，连接时自动填上")
         delete.target = self
         delete.action = #selector(deleteTapped)
         update()

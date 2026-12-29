@@ -8,7 +8,8 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 
 - Use the hosts in `~/.ssh/config` as they are, create connections in carTerm (host, user, port, key, jump hosts), or type `user@host:port` into the session list's search box and press Return for a one-off connection.
 - Public keys, passwords, ssh-agent, ProxyJump and Tailscale SSH all work.
-- Passwords can be saved ahead of time in this Mac's keychain: in the connection itself, or in **Session Settings…** for hosts from `~/.ssh/config`. They are then filled in when you connect, reconnect or pass through a jump host. A key is safer still: after a login with a password, **Sessions → Log In Without a Password…** adds this Mac's key to the server.
+- Passwords can be saved ahead of time in this Mac's keychain: in the connection itself, or in **Session Settings…** for hosts from `~/.ssh/config`. They are then filled in when you connect, reconnect or pass through a jump host. A key is safer still: after a login with a password, **Sessions → Log In Without a Password…** adds this Mac's key to the server, since other programs that you run can ask the keychain for a password too.
+- When one machine has several addresses (local network, Tailscale, a domain), list the others under “Alternate addresses” in **Session Settings…**, separated by spaces, each with a port if needed: they are tried in turn when the main one does not answer, and the host key is checked under the main one. “Remote LANG” there is the language told to the server at login; a server that sets a default of its own (`/etc/default/locale` on Debian, for example) wins.
 - `user@host` typed into the command palette connects too. carTerm can also open the `ssh://` links of web pages (**Settings → General**); it asks before connecting.
 - Servers you can't reach directly can be reached through jump hosts or an HTTP / SOCKS proxy, or a proxy command such as Cloudflare Access; proxies and jump hosts work together, and a jump host can be a connection saved in carTerm.
 - Docker containers on this Mac (OrbStack, Docker Desktop, colima) are in the list too: double-click to get in; stopped containers are started for you.
@@ -33,7 +34,7 @@ A training run, a build or Claude Code on a server usually needs tmux to survive
 
 - Built on Ghostty's renderer: GPU drawing, true color, ligatures and input methods; tmux, vim, Claude Code and other full-screen programs look right.
 - Output is highlighted by content: errors, warnings, successes, permissions, paths, IPs, dates and numbers stand out; text a program colored itself is left alone.
-- Triggers: when output matches a regular expression of yours, carTerm highlights it, posts a notification, marks the tab or rings the bell (**Settings → Profiles → Triggers…**).
+- Triggers: when output matches a regular expression of yours, carTerm highlights it, posts a notification, marks the tab or rings the bell (**Settings → Profiles → Triggers…**). Colours that a program sets itself are left alone, and nothing is matched in full-screen programs such as vim or htop.
 - Git: in a repository the file tree marks modified, added and untracked files, and the Files panel has a Git view with the branch, the changes and a history with coloured branch lines; a click shows a diff or a commit in a tab. Stage, commit, switch or create a branch, pull and push from there.
 - Profiles: a theme, font and size of their own, and their own triggers, for the hosts you assign — production in a light theme, say (**Settings → Profiles**).
 - Each line shows its time and line number on the left; toggle them with ⌃⌘L. Where the shell integration is on, commands and their output stand apart: a faint band on the command’s line (red if it failed) with the time it took and its exit code at the right, and a bracket down to the last line it printed. The line you are typing on is magenta.
@@ -110,7 +111,7 @@ Every shortcut can be changed. **Settings → Shortcuts** lists all menu command
 
 ![Open rules by extension](images/en/settings-open-rules.png)
 
-**Move files.** Drag to and from the Finder; ⌘C / ⌘V between two servers or between a server and this Mac; drop a file on a server's terminal, or paste a screenshot there, and it is uploaded first, with its path on the server put on the command line. When the server has rsync, transfers use it: unchanged files are skipped and only the differences are sent; otherwise carTerm uses SFTP. A file of 4 MB or more cut off halfway is not sent again from the start: Retry, or the host reconnecting, continues from where it stopped. `rz` and `sz` work in the terminal, and there is a way to transfer through the terminal alone when the server has neither those nor SFTP.
+**Move files.** Drag to and from the Finder; ⌘C / ⌘V between two servers or between a server and this Mac; drop a file on a server's terminal, or paste a screenshot there, and it is uploaded first, with its path on the server put on the command line. When the server has rsync, transfers use it: unchanged files are skipped and only the differences are sent; otherwise carTerm uses SFTP. “A connection of its own for transfers” in **Settings → Files** makes downloads faster, though the terminal still slows down while the link is full; it needs a login without a password. A file of 4 MB or more cut off halfway is not sent again from the start: Retry, or the host reconnecting, continues from where it stopped. `rz` and `sz` work in the terminal, and there is a way to transfer through the terminal alone when the server has neither those nor SFTP.
 
 ## Bottom panel
 
@@ -144,7 +145,7 @@ See this Mac's tabs in the browser of an iPhone or iPad, and type in them: answe
 **Setting it up**
 
 1. Install [Tailscale](https://tailscale.com/download) on the Mac and on the phone, with the same account. The phone reaches the Mac through your own Tailscale network; nothing is open to the internet.
-2. On the Mac, open **Settings → Web Access** and tick “Let phones and tablets view and use carTerm in a browser”. If an option in Tailscale is still off, the “Address” line says which, with a button that takes you there.
+2. On the Mac, open **Settings → Web Access** and tick “Let phones and browsers connect”. If an option in Tailscale is still off, the “Address” line says which, with a button that takes you there.
 3. Scan the code with the phone's camera and open it in the browser. Tap Share, then “Add to Home Screen”, and open that icon from now on: it has no address bar or tab bar.
 4. Click “Pair New Device” on the Mac, open the page from the icon and enter the 6 digits. The icon and the browser are paired separately.
 

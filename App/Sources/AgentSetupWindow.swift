@@ -49,21 +49,21 @@ final class AgentSetupWindowController: NSWindowController {
         claudeStatus.textColor = .secondaryLabelColor
 
         let stack = NSStackView(views: [
-            Self.wrapping(L("在 carTerm 本地标签里启动的 agent，可以通过 carTerm 已建立的连接在远程主机上执行命令、读写文件，并在 carTerm 里打开标签页或文件。每种 agent 需要添加一次；carTerm 不会自行修改 agent 的配置。")),
+            Self.wrapping(L("让本机标签页里的 agent 在服务器上执行命令、读写文件。每种添加一次。")),
             Self.heading("Claude Code"),
             Self.code(claudeCommand),
             NSStackView(views: [copyButton(claudeCommand), addButton, removeButton]),
             claudeStatus,
             Self.heading("Codex"),
-            Self.wrapping(L("加到 ~/.codex/config.toml。Codex 默认不把终端里的环境变量传给 MCP 服务，env_vars 这一行不能省；codex mcp add 设不了这一项，所以需要手动粘贴。")),
+            Self.wrapping(L("粘贴到 ~/.codex/config.toml，env_vars 那一行不能省。")),
             Self.code(AgentRegistration.codexSnippet(executable: executable)),
             copyButton(AgentRegistration.codexSnippet(executable: executable)),
             Self.heading(L("Gemini CLI（未实测）")),
-            Self.wrapping(L("合并到 ~/.gemini/settings.json 的最外层对象中。")),
+            Self.wrapping(L("合并到 ~/.gemini/settings.json 的最外层")),
             Self.code(AgentRegistration.geminiSnippet(executable: executable)),
             copyButton(AgentRegistration.geminiSnippet(executable: executable)),
             Self.heading(L("其他支持 MCP 的 agent")),
-            Self.wrapping(L("以 stdio 方式运行下面的命令，并把环境变量 \(AgentWire.socketVariable)、\(AgentWire.tokenVariable) 传给它：")),
+            Self.wrapping(L("用 stdio 运行，并传入环境变量 \(AgentWire.socketVariable)、\(AgentWire.tokenVariable)：")),
             Self.code(AgentRegistration.shellLine(executable, ["--mcp"])),
         ])
         stack.orientation = .vertical

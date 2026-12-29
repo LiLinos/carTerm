@@ -27,12 +27,12 @@ enum SessionSettingsSheet {
         // §23.7: a tmux session is kept by tmux.
         let keeps = NSButton(checkboxWithTitle: L("断线后程序继续运行"), target: nil, action: nil)
         keeps.state = s.keepsRunning ? .on : .off
-        keeps.toolTip = L("断网、合上 Mac 或退出 carTerm，标签页里的程序在服务器上接着运行，重新连上后接着用")
+        keeps.toolTip = L("断网、合上 Mac、退出 carTerm 都不影响")
         let red = AppContext.shared.target(for: alias).map(AgentService.shared.isProduction) ?? false
         let direct = NSButton(checkboxWithTitle: L("手机和网页直接连这台服务器"), target: nil, action: nil)
         direct.state = s.webDirect ? .on : .off
         direct.isEnabled = !red || s.webDirect
-        direct.toolTip = red ? L("标记为红色的主机在手机和网页上只能看") : L("不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对")
+        direct.toolTip = red ? L("标记为红色的主机在手机和网页上只能看") : L("Mac 关着也能用；服务器上要有 Tailscale")
         let sync = ControlAction { command.isEnabled = tmux.state == .off; tmuxName.isEnabled = tmux.state == .on; keeps.isEnabled = tmux.state == .off }
         tmux.target = sync
         tmux.action = #selector(ControlAction.run)
@@ -40,13 +40,12 @@ enum SessionSettingsSheet {
         let tmuxRow = NSStackView(views: [tmux, tmuxName])
         tmuxRow.spacing = 4
 
-        let note = NSTextField(wrappingLabelWithString:
-            L("设置在下次连接时生效。若服务器经 PAM 设置了默认 locale（如 Debian 的 /etc/default/locale），以服务器为准。")
-            + "\n" + L("备用地址：同一台机器的其他地址，空格分隔，可带端口。连接时先试主地址，连不上再依次用能连上的备用地址；主机指纹按主地址核对。")
-            + "\n" + L("密码存在这台 Mac 的登录钥匙串里，连接时自动填上。"))
+        lang.toolTip = L("服务器自己设了语言时以它为准")
+        alternates.toolTip = L("主地址连不上时依次试，用空格分隔")
+
+        let note = NSTextField(labelWithString: L("下次连接时生效"))
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        note.preferredMaxLayoutWidth = 420
 
         let password = PasswordRow(name: alias, width: 320)
         let grid = NSGridView(views: [
@@ -136,7 +135,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let cjkPopup = NSPopUpButton()
     private let sizeField = NSTextField()
     private let sizeStepper = NSStepper()
-    private let ligatures = NSButton(checkboxWithTitle: L("连字（->、!= 这样的符号连成一个）"), target: nil, action: nil)
+    private let ligatures = NSButton(checkboxWithTitle: L("连字（-> 连成一个符号）"), target: nil, action: nil)
     private let themePopup = NSPopUpButton()
     private let cursorPopup = NSPopUpButton()
     private let cursorBlink = NSButton(checkboxWithTitle: L("闪烁"), target: nil, action: nil)
@@ -156,11 +155,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     static let pasteChoices: [(TerminalConfig.PasteProtection, String)] = [
         (.unsafe, L("可能直接执行时（推荐）")), (.multiline, L("总是")), (.off, L("从不")),
     ]
-    private let closeOnExit = NSButton(checkboxWithTitle: L("ssh 正常退出（exit）时自动关闭标签页"), target: nil, action: nil)
+    private let closeOnExit = NSButton(checkboxWithTitle: L("ssh 正常退出后关闭标签页"), target: nil, action: nil)
     private let copyOnSelect = NSButton(checkboxWithTitle: L("选中文字即复制到剪贴板"), target: nil, action: nil)
     private let rightClickPaste = NSButton(checkboxWithTitle: L("右键粘贴"), target: nil, action: nil)
     private let swipeTabs = NSButton(checkboxWithTitle: L("触控板双指左右滑动切换标签页"), target: nil, action: nil)
-    private let mouseAppsScroll = NSButton(checkboxWithTitle: L("横向滑动交给开启鼠标的程序（例如 vim 横向滚动长行）"), target: nil, action: nil)
+    private let mouseAppsScroll = NSButton(checkboxWithTitle: L("vim 等程序自己处理横向滑动"), target: nil, action: nil)
     private let confirmClose = NSButton(checkboxWithTitle: L("有程序在跑时，退出前先确认"), target: nil, action: nil)
     private let notifyLong = NSButton(checkboxWithTitle: L("命令运行超过"), target: nil, action: nil)
     private let notifyAfter = NSPopUpButton()
@@ -168,21 +167,21 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let openLocal = NSButton(checkboxWithTitle: L("启动时打开本地终端"), target: nil, action: nil)
     private let keepPrograms = NSButton(checkboxWithTitle: L("退出时可以让正在运行的程序留在后台"), target: nil, action: nil)
     private let restoreTabs = NSButton(checkboxWithTitle: L("启动时恢复上次退出时的窗口和标签"), target: nil, action: nil)
-    private let editorConveniences = NSButton(checkboxWithTitle: L("打开远程文件时使用临时编辑器设置（vim 行号、语法高亮、鼠标等；不改服务器上的配置）"), target: nil, action: nil)
-    private let agentEnabled = NSButton(checkboxWithTitle: L("允许本地终端中的程序通过 carTerm 操作远程主机"), target: nil, action: nil)
+    private let editorConveniences = NSButton(checkboxWithTitle: L("编辑远程文件时加上行号和语法高亮"), target: nil, action: nil)
+    private let agentEnabled = NSButton(checkboxWithTitle: L("允许本机终端里的 agent 操作服务器"), target: nil, action: nil)
     private let agentConfirm = NSPopUpButton()
     private let agentSetup = NSButton(title: L("接入 agent…"), target: nil, action: nil)
     static let agentConfirmChoices: [(String, String)] = [("production", L("仅红色标记的主机需要确认")), ("all", L("所有写入与命令都需要确认")), ("never", L("不需要确认"))]
-    private let outputHighlighting = NSButton(checkboxWithTitle: L("按内容给输出着色（错误、警告、权限、数字、日期、路径等，参照 WindTerm）"), target: nil, action: nil)
-    private let highlightFullScreen = NSButton(checkboxWithTitle: L("在全屏程序（tmux、vim 等）中也着色"), target: nil, action: nil)
+    private let outputHighlighting = NSButton(checkboxWithTitle: L("按内容给输出着色"), target: nil, action: nil)
+    private let highlightFullScreen = NSButton(checkboxWithTitle: L("tmux、vim 里也着色"), target: nil, action: nil)
     private let lineGutter = NSButton(checkboxWithTitle: L("终端左侧显示时间戳与行号"), target: nil, action: nil)
     private let settingsFiles = NSButton(checkboxWithTitle: L("保存为文本文件，可以放进 git"), target: nil, action: nil)
     private let editFiles = NSButton(title: L("编辑"), target: nil, action: nil)
     private let filesNote = NSTextField(wrappingLabelWithString: "")
-    private let autoUpdate = NSButton(checkboxWithTitle: L("自动更新：在后台下载，退出 carTerm 时安装"), target: nil, action: nil)
+    private let autoUpdate = NSButton(checkboxWithTitle: L("自动下载，退出时安装"), target: nil, action: nil)
     /// ssh:// links of other apps (§13 与系统配合): macOS keeps who opens them.
     private let sshLinks = NSButton(checkboxWithTitle: L("用 carTerm 打开"), target: nil, action: nil)
-    private let stopContainers = NSButton(checkboxWithTitle: L("关闭容器的最后一个标签页时，停止由 carTerm 启动的容器"), target: nil, action: nil)
+    private let stopContainers = NSButton(checkboxWithTitle: L("关闭最后一个标签页时停止容器"), target: nil, action: nil)
     private let serverLoad = NSButton(checkboxWithTitle: L("显示服务器负载（CPU、内存）"), target: nil, action: nil)
     /// Files (§6.4): the download folder and the per-suffix open rules.
     private let downloadPath = NSTextField(labelWithString: "")
@@ -190,8 +189,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let downloadReset = NSButton(title: L("恢复默认"), target: nil, action: nil)
     private let openRulesButton = NSButton(title: L("按后缀设置打开方式…"), target: nil, action: nil)
     private let previewLimit = NSTextField()
-    private let separateTransfers = NSButton(checkboxWithTitle: L("传输使用独立连接（需免密登录；下载更快，但链路跑满时终端仍会变慢）"), target: nil, action: nil)
-    private let useRsync = NSButton(checkboxWithTitle: L("服务器有 rsync 时用 rsync 传输（只传有变化的部分）"), target: nil, action: nil)
+    private let separateTransfers = NSButton(checkboxWithTitle: L("传输使用独立连接"), target: nil, action: nil)
+    private let useRsync = NSButton(checkboxWithTitle: L("用 rsync 只传有变化的部分"), target: nil, action: nil)
     private let gitMarks = NSButton(checkboxWithTitle: L("在文件列表里显示 git 状态"), target: nil, action: nil)
 
     private static let optionChoices: [(String, String)] = [
@@ -229,7 +228,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         fontPopup.addItem(withTitle: L("默认（JetBrains Mono）"))
         fontPopup.menu?.addItem(.separator())
         for f in Self.monospacedFamilies() { fontPopup.addItem(withTitle: f) }
-        cjkPopup.toolTip = L("终端字体缺少的中文字符用这个字体显示（粗体用它的粗体）。只列出字库完整的中文字体。")
+        cjkPopup.toolTip = L("终端字体里没有的中文用它显示")
         fillCJKPopup(families: [], selected: AppContext.shared.settings.preferences.cjkFontFamily)
         Task.detached {
             let list = TerminalFonts.completeCJKFamilies()
@@ -246,11 +245,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         sizeStepper.minValue = 6; sizeStepper.maxValue = 72; sizeStepper.increment = 1
         let sizeRow = NSStackView(views: [sizeField, sizeStepper, NSTextField(labelWithString: "pt")])
 
-        cursorBlink.toolTip = L("程序自己指定光标的样子时（例如 vim 的插入模式）以程序为准。")
+        cursorBlink.toolTip = L("程序可以自己换，例如 vim 的插入模式")
         for (_, title) in Self.cursorChoices { cursorPopup.addItem(withTitle: title) }
         let cursorRow = NSStackView(views: [cursorPopup, cursorBlink])
-        bellSound.toolTip = L("关掉后不响，标签上照样标出来。")
-        historyPopup.toolTip = L("屏幕上方保留多少输出，每个终端各算各的。行数按 130 列估算，终端越宽行数越少。")
+        bellSound.toolTip = L("关掉后标签上仍会标出来")
+        historyPopup.toolTip = L("每个终端各算各的；终端越宽，行数越少")
         historyPopup.target = self; historyPopup.action = #selector(changed)
         let historyNote = NSTextField(labelWithString: L("之后打开的终端生效"))
         historyNote.textColor = .secondaryLabelColor
@@ -264,10 +263,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         for (_, title) in Self.themeChoices { themePopup.addItem(withTitle: title) }
         for (_, title) in Self.optionChoices { optionPopup.addItem(withTitle: title) }
         for (_, title) in Self.pasteChoices { pastePopup.addItem(withTitle: title) }
-        pastePopup.toolTip = L("“可能直接执行时”：文本含换行、且当前程序没有开启 bracketed paste（换行会被当作回车直接执行）时询问。")
+        pastePopup.toolTip = L("换行会被当作回车时才问")
 
         for (_, title) in Self.agentConfirmChoices { agentConfirm.addItem(withTitle: title) }
-        agentEnabled.toolTip = L("在 carTerm 本地标签里启动的程序（例如 Claude Code，经 MCP：CarTerm --mcp）可以通过已建立的连接在远程主机上执行命令、读写文件，并打开标签页或文件。")
+        agentEnabled.toolTip = L("例如 Claude Code：经已有的连接执行命令、读写文件")
         for c in [fontPopup, cjkPopup, themePopup, cursorPopup, optionPopup, pastePopup, agentConfirm] as [NSControl] { c.target = self; c.action = #selector(changed) }
         agentSetup.target = self; agentSetup.action = #selector(showAgentSetup)
         agentSetup.toolTip = L("把 carTerm 添加到 Claude Code、Codex 等 agent")
@@ -278,37 +277,37 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         downloadChoose.target = self; downloadChoose.action = #selector(chooseDownloadFolder)
         downloadReset.target = self; downloadReset.action = #selector(resetDownloadFolder)
         openRulesButton.target = self; openRulesButton.action = #selector(showOpenRules)
-        openRulesButton.toolTip = L("例如让 .md 文件双击后用本机的默认应用打开。没有设置的后缀：文本用终端编辑器，图片、PDF 等用本机默认应用。")
+        openRulesButton.toolTip = L("例如让 .md 用本机的应用打开")
         let downloadRow = NSStackView(views: [NSTextField(labelWithString: L("下载到")), downloadPath, downloadChoose, downloadReset])
         previewLimit.formatter = { let n = NumberFormatter(); n.minimum = 1; n.maximum = 10_000; n.maximumFractionDigits = 0; return n }()
         previewLimit.widthAnchor.constraint(equalToConstant: 64).isActive = true
         previewLimit.target = self; previewLimit.action = #selector(changed)
-        previewLimit.toolTip = L("按空格预览远程文件时要先下载；超过这个大小的文件不下载、不预览。本机文件不受限制。")
+        previewLimit.toolTip = L("预览要先下载，更大的文件不预览")
         let previewRow = NSStackView(views: [NSTextField(labelWithString: L("远程文件预览上限")), previewLimit, NSTextField(labelWithString: "MB")])
         sizeField.target = self; sizeField.action = #selector(sizeFieldChanged)
         sizeStepper.target = self; sizeStepper.action = #selector(stepperChanged)
-        swipeTabs.toolTip = L("在终端或标签栏上左右滑动，切换这一区域的标签；上下滚动不受影响。")
-        mouseAppsScroll.toolTip = L("程序开了鼠标上报时（vim mouse=a、htop、Claude Code 等），终端上的横向滑动发给程序、不切换标签。多数这类程序不用横向滚动，所以默认关；在标签栏上滑动总是切换标签。")
-        outputHighlighting.toolTip = L("只给程序没有自己上色的普通文字着色；vim、htop 等全屏程序和大量输出不着色。")
-        separateTransfers.toolTip = L("下载更快，但链路跑满时终端仍会变慢。没有终端可以输入口令，所以需要公钥或 ssh-agent 免密登录。")
-        editorConveniences.toolTip = L("只在这次编辑中有效，不改服务器上的 vim、nano 配置。")
-        gitMarks.toolTip = L("面板显示的目录在 git 仓库里时，名字后面标出改动（M）、新增（A）、未跟踪（U）等。关掉后只有打开 Git 面板才运行 git。")
-        useRsync.toolTip = L("没变的文件跳过，变了的只传差异，中断后接着传。服务器上没有 rsync 时自动改用 SFTP；容器总是用 SFTP。")
+        stopContainers.toolTip = L("只停止由 carTerm 启动的")
+        mouseAppsScroll.toolTip = L("打开后，在这些程序里滑动不再切换标签页")
+        outputHighlighting.toolTip = L("只给程序没有上色的文字着色")
+        separateTransfers.toolTip = L("下载更快，要能免密登录")
+        editorConveniences.toolTip = L("只在编辑时有效，不改服务器上的配置")
+        gitMarks.toolTip = L("改动标 M，新增标 A，未跟踪标 U")
+        useRsync.toolTip = L("服务器上没有 rsync 时用 SFTP")
         for s in CommandWatch.thresholdChoices { notifyAfter.addItem(withTitle: s < 60 ? L("\(s) 秒") : L("\(s / 60) 分钟")) }
         notifyAfter.target = self; notifyAfter.action = #selector(changed)
-        notifyLong.toolTip = L("标签在后台、窗口不在最前或 carTerm 不在前台时，命令结束后发一条系统通知；点通知回到那个标签。")
+        notifyLong.toolTip = L("没在看那个标签页时才通知")
         let notifyRow = NSStackView(views: [notifyLong, notifyAfter, NSTextField(labelWithString: L("后结束时通知"))])
         notifyRow.spacing = 6
         self.notifyRow = notifyRow
-        keepPrograms.toolTip = L("打开后，有程序在跑时按 ⌘Q 会问要不要留下它们。留下的继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。注销或关机时，它们会结束。")
-        restoreTabs.toolTip = L("每个标签回到原来的主机和目录（远程标签会重新连接），分屏布局不变。正在运行的命令不会重新运行。")
-        openLocal.toolTip = L("新窗口先打开一个本地终端；启动时恢复了上次的标签就不再另开。")
+        keepPrograms.toolTip = L("按 ⌘Q 时先问，留下的下次打开时原样回来")
+        restoreTabs.toolTip = L("回到原来的主机和目录，命令不会重新运行")
+        openLocal.toolTip = L("恢复了上次的标签页时不再另开")
         for b in [ligatures, cursorBlink, bellSound, keepPrograms, restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
 
         sshLinks.target = self; sshLinks.action = #selector(sshLinksChanged)
-        sshLinks.toolTip = L("网页和其他应用里的 ssh:// 链接交给 carTerm，连接前会先问你。取消后交还给系统的“终端”。")
+        sshLinks.toolTip = L("网页和其他应用里的链接，连接前先问你")
         settingsFiles.target = self; settingsFiles.action = #selector(settingsFilesChanged)
-        settingsFiles.toolTip = L("在这里改和直接改文件都立刻生效，文件里只写和默认不同的。换台 Mac 时把文件放到同一个位置，carTerm 会自己用上。")
+        settingsFiles.toolTip = L("改文件立刻生效，换 Mac 时放到同一位置即可")
         editFiles.target = self; editFiles.action = #selector(editSettingsFiles)
         let filesHelp = NSButton(title: "", target: self, action: #selector(showFilesReference))
         filesHelp.bezelStyle = .helpButton
@@ -507,7 +506,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         settingsFiles.state = files.isOn ? .on : .off
         editFiles.isEnabled = files.isOn
         let more = files.problems.count - 2
-        filesNote.stringValue = files.problems.isEmpty ? L("~/.config/carterm 里的 settings.json（设置）和 hosts.json（连接）")
+        filesNote.stringValue = files.problems.isEmpty ? L("在 ~/.config/carterm")
             : files.problems.prefix(2).joined(separator: "\n") + (more > 0 ? L("（还有 \(more) 处）") : "")
         filesNote.toolTip = files.problems.isEmpty ? nil : files.problems.joined(separator: "\n")
         filesNote.textColor = files.problems.isEmpty ? .secondaryLabelColor : .systemRed
@@ -630,8 +629,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         guard AppLanguage.wouldShow(l) != AppLanguage.running, let window else { return }
         let alert = NSAlert()
         alert.messageText = L("重启 carTerm 后切换语言")
-        alert.informativeText = KeptPrograms.shared.isActive ? L("界面文字在启动时载入。标签里的程序继续运行，重启后接回来。")
-            : L("界面文字在启动时载入。现在重启会关闭所有会话。")
+        alert.informativeText = KeptPrograms.shared.isActive ? L("标签页里的程序不受影响。")
+            : L("现在重启会关闭所有会话。")
         alert.addButton(withTitle: L("现在重启"))
         alert.addButton(withTitle: L("稍后"))
         alert.beginSheetModal(for: window) { resp in
@@ -773,7 +772,7 @@ enum CloseConfirmation {
     static func whatStays(_ running: Int, transfers: Int, of tabs: [SessionViewController]) -> NSAlert {
         let a = NSAlert()
         a.messageText = L("退出 carTerm？")
-        a.informativeText = detail(L("有 \(running) 个会话仍在运行。留在后台的会继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。")
+        a.informativeText = detail(L("有 \(running) 个会话仍在运行。留下的，下次打开时原样回来。")
             + (transfers > 0 ? L("正在进行的 \(transfers) 个传输会中断。") : ""), of: tabs)
         a.addButton(withTitle: L("留在后台"))
         a.addButton(withTitle: L("全部结束")).hasDestructiveAction = true
@@ -831,7 +830,7 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         removeButton.target = self
         removeButton.action = #selector(removeRule)
         for b in [add, removeButton] { b.bezelStyle = .smallSquare; b.widthAnchor.constraint(equalToConstant: 24).isActive = true }
-        let hint = NSTextField(wrappingLabelWithString: L("双击文件、⌘ 点击终端里的路径都按这里打开。后缀如 md、tar.gz，也可以是完整文件名（如 Makefile），不区分大小写；多条都匹配时取最长的。没有设置的文件：文本用终端编辑器，图片、PDF 等二进制文件用本机默认应用。远程文件用本机应用打开时是下载的副本；勾选“保存后上传”则在本机保存后自动传回服务器。"))
+        let hint = NSTextField(wrappingLabelWithString: L("填后缀（md、tar.gz）或文件名（Makefile）。没有设置的，文本用终端编辑器，其他用本机应用。"))
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         let done = NSButton(title: L("完成"), target: self, action: #selector(close))
@@ -902,7 +901,7 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
             b.state = r.syncBack ? .on : .off
             b.isEnabled = r.action != .editor
             b.tag = row
-            b.toolTip = L("远程文件用本机应用编辑，保存后自动上传回服务器")
+            b.toolTip = L("保存后自动传回服务器")
             let cell = NSTableCellView()
             b.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(b)
