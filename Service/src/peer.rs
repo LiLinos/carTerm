@@ -158,9 +158,6 @@ impl Peer {
     pub fn end(&self, stream: u8, id: u32) {
         self.change(|n| if n.streams.get(&stream).is_some_and(|s| s.id == id) { n.streams.remove(&stream); });
     }
-    pub fn end_all(&self) {
-        self.change(|n| n.streams.clear());
-    }
     pub fn output(&self, stream: u8, id: u32, generation: u32, b: &[u8]) {
         self.link(stream, id, |l, now| l.add(b, generation, now));
     }
@@ -239,7 +236,7 @@ impl Peer {
                     s.link.resumed(left, now);
                 }
             }
-            let hello = serde_json::json!({ "t": "hello", "peer": self.token, "resumed": resumed.is_some() });
+            let hello = serde_json::json!({ "t": "hello", "peer": self.token, "resumed": resumed.is_some(), "opens": n.opens.keys().collect::<Vec<_>>() });
             n.out.push_front(Out { m: Arc::new(Message::text(hello.to_string())), latest: false, counts: false });
             n.turn
         })
@@ -338,7 +335,7 @@ mod tests {
     fn it_comes_back_to_where_it_was() {
         let p = Peer::new(1, "d".into(), "iPhone".into());
         let mut s = connect(&p, None);
-        let hello = |r: bool| format!(r#"{{"peer":"{}","resumed":{r},"t":"hello"}}"#, p.token);
+        let hello = |r: bool| format!(r#"{{"opens":[],"peer":"{}","resumed":{r},"t":"hello"}}"#, p.token);
         assert_eq!(next(&mut s), hello(false));
         p.begin(3, 7);
         assert_eq!([next(&mut s), next(&mut s), next(&mut s)], ["{}", "picture", "after"]);

@@ -80,6 +80,9 @@ const state = {
   views: new Map(), zooms: new Map(),
 };
 
+// peer: what the Mac knows this page by, also after its line was cut: it goes on from the `got`th
+// message then (§23.8). life: another one, and nothing of the one before counts.
+let peer = '', got = 0, life = 0;
 let ws = null, tries = 0, retry = 0, pinger = 0, order = Promise.resolve(), away = 0, keyboard = null;
 const say = m => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
 
@@ -121,7 +124,7 @@ setInterval(() => { if (state.online && !document.hidden) for (const p of panes(
 function connect() {
   clearTimeout(retry);
   if (document.hidden || (ws && ws.readyState < 2)) return;
-  const s = ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
+  const s = ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`));
   s.binaryType = 'arraybuffer';
   // A phone that has just woken may wait long for an old network.
   const patience = setTimeout(() => s.readyState === 0 && s.close(), 6000);
@@ -129,21 +132,23 @@ function connect() {
     clearTimeout(patience);
     tries = 0; state.online = true; lastHeard = performance.now();
     ping(); clearInterval(pinger); pinger = setInterval(ping, 5000);
-    for (const p of panes()) p.again();
     show();
   };
   s.onmessage = m => {
     if (s !== ws) return;
     lastHeard = performance.now();
-    if (typeof m.data === 'string') return heard(JSON.parse(m.data), s);
+    const said = typeof m.data === 'string' && JSON.parse(m.data), mine = life;
+    if (said.t === 'hello') return hello(said);
+    got++;
+    if (said) return heard(said, mine);
     const b = new Uint8Array(m.data);
-    order = order.then(() => { if (s === ws) return of(b[1])?.bytes(b, () => s === ws); }).catch(e => console.error(e));
+    order = order.then(() => { if (mine === life) return of(b[1])?.bytes(b, () => mine === life); }).catch(e => console.error(e));
   };
   s.onclose = async () => {
     clearTimeout(patience);
     if (s !== ws) return;
     ws = null; state.online = false; state.latency = null; clearInterval(pinger);
-    typing.cut();
+    lose();
     if (document.hidden) return;
     // Not let in any more? Refused and unreachable look the same from here.
     const known = await session();
@@ -155,11 +160,29 @@ function connect() {
   };
 }
 
+// The first thing said on a line: the Mac goes on where this page was, or does not know it any more.
+function hello(m) {
+  peer = m.peer;
+  if (!m.resumed) {
+    got = 0; life++;
+    typing.cut();
+    for (const p of panes()) p.again();
+    return;
+  }
+  // What was said just before the line was cut may not have arrived.
+  for (const p of panes()) p.resume(m.opens);
+  for (const n of m.opens) if (!of(n)) say({ t: 'close', stream: n });
+  settled = number;
+}
+// Typed, and nobody has said that it arrived: known when the line is there again, or it takes too long.
+let losing = 0, settled = 0;
+function lose() { clearTimeout(losing); losing = setTimeout(() => { if (!state.online) typing.cut(); }, 3000); }
+
 let sent = 0, number = 0, lastHeard = 0;
 function ping() {
   // Nothing heard since the last but one: this connection is dead, whatever the browser thinks.
   if (sent && performance.now() - lastHeard > 11000) { ws?.close(); return; }
-  sent = performance.now(); say({ t: 'ping', n: ++number });
+  sent = performance.now(); say({ t: 'ping', n: ++number, got });
 }
 
 async function session() {
@@ -171,9 +194,9 @@ async function session() {
 
 // The terminal that a stream is for.
 const of = stream => panes().find(p => p.stream === stream);
-function heard(m, s) {
+function heard(m, mine) {
   // In their order with the bytes.
-  const then = act => { order = order.then(() => { const p = s === ws && of(m.stream); if (p) act(p); }); };
+  const then = act => { order = order.then(() => { const p = mine === life && of(m.stream); if (p) act(p); }); };
   switch (m.t) {
     case 'tabs':
       state.tabs = m.tabs; state.hosts = m.hosts; state.mac = m.mac;
@@ -193,7 +216,8 @@ function heard(m, s) {
     case 'picture': if (m.n === asked && $('picture').open) m.name ? viewer.show('/api/picture/' + m.name, W.noPicture) : viewer.failed(W.noPicture); break;
     case 'past': for (const p of panes()) p.talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;
-    case 'pong': if (m.n === number) { state.latency = Math.round(performance.now() - sent); showLatency(); } break;
+    // After all that this page had missed.
+    case 'pong': if (settled && m.n >= settled) { settled = 0; typing.cut(); } if (m.n === number) { state.latency = Math.round(performance.now() - sent); showLatency(); } break;
   }
 }
 
@@ -276,19 +300,21 @@ $('view').addEventListener('touchcancel', () => { edge = null; });
 $('view').addEventListener('touchend', e => { const t = e.changedTouches[0], from = edge; edge = null; if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) wide.matches ? showList(true) : $('back').click(); });
 
 function part() {
-  say({ t: 'close' });
   clearInterval(pinger);
   const s = ws; ws = null; state.online = false; s?.close();
-  typing.cut();
+  lose();
 }
+// Closed or loaded again: this page does not come back.
+addEventListener('pagehide', e => { if (!e.persisted) { say({ t: 'bye' }); peer = ''; } });
 document.addEventListener('visibilitychange', () => {
   clearTimeout(away);
   // iOS cuts the line soon after anyway. A window that is covered goes on for a while; for the
   // whole night it would keep the Mac awake.
   if (document.hidden) { if (computer) away = setTimeout(part, 300000); else part(); return; }
   tries = 0;
-  if (!ws) for (const p of panes()) p.stage.classList.toggle('old', !!p.id);
   show(); connect();
+  // Out of date, as far as anybody knows.
+  setTimeout(() => { if (!state.online) for (const p of panes()) p.stage.classList.toggle('old', !!p.id); }, 400);
 });
 addEventListener('online', () => { tries = 0; connect(); });
 

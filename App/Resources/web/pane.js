@@ -69,7 +69,14 @@ export class Pane {
     this.told = JSON.stringify(r);
     say({ t: 'open', stream: this.stream, tab: this.id, lines: this.lines, ...r, ...(computer && { beside: true, marks: true }) });
   }
-  // The connection is a new one.
+  // The line is there again, and the Mac knows of these streams.
+  resume(streams) {
+    this.stage.classList.remove('old');
+    if (!this.id) return;
+    if (!streams.includes(this.stream)) return this.open();
+    this.told = ''; this.tell();
+  }
+  // The Mac knows nothing of what was on this page.
   again() { if (this.screen.stick) this.lines = HISTORY; this.stream = null; this.open(); }
 
   // All the lines there are.

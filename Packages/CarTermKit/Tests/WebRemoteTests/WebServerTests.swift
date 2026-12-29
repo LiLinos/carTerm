@@ -135,7 +135,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
             await #expect(throws: (any Error).self) { try await self.socket(h).receive() }
         }
         let t = socket(["Origin": origin, "Cookie": cookie]), id = UUID()
-        #expect(try await next(t).hasPrefix(#"{"peer":""#))
+        #expect(try await next(t).hasPrefix(#"{"opens":[],"peer":""#))
         try await t.send(.string(#"{"t":"ping","n":3}"#))
         #expect(try await next(t) == #"{"n":3,"t":"pong"}"#)
         try await t.send(.string(#"{"t":"open","stream":7,"tab":"\#(id)"}"#))
