@@ -1,0 +1,213 @@
+diff --git a/Packages/CarTermKit/Sources/TerminalEngine/HostPTY.swift b/Packages/CarTermKit/Sources/TerminalEngine/HostPTY.swift
+index 95208eb..36c25e9 100644
+--- a/Packages/CarTermKit/Sources/TerminalEngine/HostPTY.swift
++++ b/Packages/CarTermKit/Sources/TerminalEngine/HostPTY.swift
+@@ -71,6 +71,8 @@ final class HostPTY: @unchecked Sendable {
+     private let writes = DispatchQueue(label: "dev.carterm.pty-write")
+     private let started = ContinuousClock.now
+ 
++    private var line: ServiceLine?
++
+     private init(pid: pid_t, isChild: Bool, master: Int32, id: UUID, keeper: ProgramKeeper?) {
+         self.pid = pid
+         self.isChild = isChild
+@@ -88,6 +90,7 @@ final class HostPTY: @unchecked Sendable {
+ 
+     /// The keeper holds this terminal too, with what it shows.
+     func keep(_ memory: TerminalMemory?) {
++        guard line == nil else { return }
+         lock.withLock { if masterOpen, !hungUp { keeper?.keep(id, master: master, memory: memory?.fd) } }
+     }
+     /// Its program is not to outlive carTerm (tmux in control mode, §15).
+@@ -108,6 +111,12 @@ final class HostPTY: @unchecked Sendable {
+                       cols: UInt16, rows: UInt16, pxWidth: UInt32 = 0, pxHeight: UInt32 = 0,
+                       id: UUID = UUID(), keeper: ProgramKeeper? = nil) -> HostPTY? {
+         guard let path = argv.first else { return nil }
++        if let service = getenv("CARTERM_S9_SERVICE") {
++            guard let l = ServiceLine(String(cString: service), argv: argv, environment: environment, cwd: cwd, cols: max(cols, 1), rows: max(rows, 1)) else { return nil }
++            let h = HostPTY(pid: -1, isChild: false, master: l.fd, id: id, keeper: nil)
++            h.line = l
++            return h
++        }
+         // C strings, built before fork (the child may not allocate).
+         let cArgs = argv.map { strdup($0) } + [nil]
+         let cEnv = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+@@ -150,7 +159,7 @@ final class HostPTY: @unchecked Sendable {
+             var patience = Self.patience
+             while true {
+                 if kept == 0 { waiting?(hasMore) }
+-                if kept == 0, stop.comesBefore(master) {
++                if kept == 0, line?.ready(within: 0) != true, stop.comesBefore(master) {
+                     let cut = buf.withUnsafeBytes { TerminalScreen.unfinished(UnsafeRawBufferPointer(rebasing: $0[0..<last])) }
+                     // A sequence that began before the last read (an image, a long copy): its
+                     // end comes first, if it comes soon.
+@@ -161,7 +170,7 @@ final class HostPTY: @unchecked Sendable {
+                         park(Data(buf[(last - cut)..<last]))
+                     }
+                 }
+-                let first = kept > 0 ? kept : buf.withUnsafeMutableBytes { read(master, $0.baseAddress, $0.count) }
++                let first = kept > 0 ? kept : buf.withUnsafeMutableBytes { take($0.baseAddress!, $0.count) }
+                 if first > 0 {
+                     let n = buf.withUnsafeMutableBytes { gather(first, into: $0) }
+                     // Full: the line cut there goes with what follows.
+@@ -193,7 +202,7 @@ final class HostPTY: @unchecked Sendable {
+             rest.withLock { hasEnded = true }
+             let code: Int32
+             let sig = status & 0x7f
+-            if sig == 0 { code = (status >> 8) & 0xff } else { code = 128 + sig }
++            if let l = line { code = l.status } else if sig == 0 { code = (status >> 8) & 0xff } else { code = 128 + sig }
+             let ms = UInt64(max(0, (ContinuousClock.now - started).components.seconds) * 1000)
+             exit(code, ms)
+         }
+@@ -242,6 +251,7 @@ final class HostPTY: @unchecked Sendable {
+ 
+     private static let patience = 20
+     private func hasMore(within ms: Int32) -> Bool {
++        if let line { return line.ready(within: ms) }
+         var p = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
+         return poll(&p, 1, ms) > 0
+     }
+@@ -270,15 +280,15 @@ final class HostPTY: @unchecked Sendable {
+         let typed = isEchoing
+         let deadline = DispatchTime.now().uptimeNanoseconds + Self.gatherTime
+         while n < Self.gatherLimit {
+-            var p = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
+             let wait = !typed && buf[n - 1] != 0x0A && DispatchTime.now().uptimeNanoseconds < deadline
+-            guard poll(&p, 1, wait ? 1 : 0) > 0, p.revents & Int16(POLLIN) != 0 else { break }
+-            let more = read(master, buf.baseAddress! + n, Self.gatherLimit - n)
++            guard hasMore(within: wait ? 1 : 0) else { break }
++            let more = take(buf.baseAddress! + n, Self.gatherLimit - n)
+             guard more > 0 else { break }        // the end of the output: the next read meets it again
+             n += more
+         }
+         return n
+     }
++    private func take(_ p: UnsafeMutableRawPointer, _ n: Int) -> Int { line?.read(p, n) ?? read(master, p, n) }
+     static let gatherLimit = 8 * 1024
+     private static let gatherTime: UInt64 = 2_000_000       // ns, for all waits of one read together
+ 
+@@ -308,6 +318,7 @@ final class HostPTY: @unchecked Sendable {
+     private func put(_ data: Data) {
+         lock.withLock {
+             guard masterOpen else { return }
++            if let line { line.typed(data); return }
+             data.withUnsafeBytes { raw in
+                 var off = 0
+                 while off < raw.count {
+@@ -322,6 +333,7 @@ final class HostPTY: @unchecked Sendable {
+     func resize(cols: UInt16, rows: UInt16, pxWidth: UInt32, pxHeight: UInt32) {
+         lock.withLock {
+             guard masterOpen else { return }
++            if let line { line.want(cols, rows); return }
+             _ = carterm_pty_resize(master, cols, rows, UInt16(clamping: pxWidth), UInt16(clamping: pxHeight))
+         }
+     }
+@@ -352,6 +364,7 @@ final class HostPTY: @unchecked Sendable {
+     /// still there a second later. The reader thread then finishes on its own.
+     func terminate() {
+         leaveKeeper()
++        if let line { lock.withLock { if masterOpen { line.hangUp() } }; return }
+         signal(SIGHUP)
+         Self.timers.asyncAfter(deadline: .now() + 1) { [self] in signal(SIGKILL) }
+     }
+diff --git a/Packages/CarTermKit/Sources/TerminalEngine/ServiceLine.swift b/Packages/CarTermKit/Sources/TerminalEngine/ServiceLine.swift
+new file mode 100644
+index 0000000..49d5c85
+--- /dev/null
++++ b/Packages/CarTermKit/Sources/TerminalEngine/ServiceLine.swift
+@@ -0,0 +1,95 @@
++import Darwin
++import Foundation
++
++/// S9, third experiment: a terminal whose program a service has (Spikes/S9-service-steps).
++/// One connection for each; read on the terminal's reader thread only.
++final class ServiceLine: @unchecked Sendable {
++    let fd: Int32
++    private(set) var status: Int32 = -1
++    private var term: UInt32 = 0
++    private var buf = UnsafeMutableRawBufferPointer.allocate(byteCount: 256 * 1024, alignment: 8)
++    private var from = 0, to = 0
++    /// What is left of the piece of output that `from` is in.
++    private var left = 0
++    private var over = false
++
++    init?(_ path: String, argv: [String], environment: [String: String], cwd: String, cols: UInt16, rows: UInt16) {
++        fd = socket(AF_UNIX, SOCK_STREAM, 0)
++        var a = sockaddr_un()
++        a.sun_family = sa_family_t(AF_UNIX)
++        withUnsafeMutableBytes(of: &a.sun_path) { p in p.copyBytes(from: path.utf8.prefix(p.count - 1)) }
++        let r = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
++        guard r == 0 else { close(fd); return nil }
++        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
++        send(["t": "open", "n": 1, "cols": cols, "rows": rows, "argv": argv, "cwd": cwd, "env": environment])
++        while term == 0, !over { _ = ready(within: -1, answer: true) }
++        guard term != 0 else { close(fd); return nil }
++        send(["t": "attach", "term": term, "cols": cols, "rows": rows])
++    }
++    deinit { buf.deallocate() }
++
++    private func number(_ at: Int) -> Int { (0..<4).reduce(0) { $0 << 8 | Int(buf[at + $1]) } }
++
++    /// Output is there, or comes within so many milliseconds (-1: however long), or the end has come.
++    func ready(within ms: Int32, answer: Bool = false) -> Bool {
++        while true {
++            let have = to - from
++            if left > 0, have > 0 { return true }
++            if over { return true }
++            if left == 0, have >= 5 {
++                let n = number(from)
++                if buf[from + 4] == 1 {
++                    if have >= 9 { from += 9; left = n - 5; continue }
++                } else if have >= 4 + n {
++                    let j = try? JSONSerialization.jsonObject(with: Data(buf[(from + 5)..<(from + 4 + n)])) as? [String: Any]
++                    from += 4 + n
++                    switch j?["t"] as? String {
++                    case "opened": term = (j?["term"] as? NSNumber)?.uint32Value ?? 0
++                    case "failed": over = true
++                    case "skipped": engineLog.error("SELFTEST notification: S9 SKIPPED, terminal \(self.term), from \((j?["from"] as? NSNumber)?.intValue ?? -1)")
++                    case "exit": status = (j?["status"] as? NSNumber)?.int32Value ?? -1; over = true
++                    default: break
++                    }
++                    if answer { return true }
++                    continue
++                }
++            }
++            if from == to { from = 0; to = 0 } else if from > 0, buf.count - to < 65536 {
++                memmove(buf.baseAddress!, buf.baseAddress! + from, have); from = 0; to = have
++            }
++            var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
++            let k = poll(&p, 1, ms)
++            if k < 0, errno == EINTR { continue }
++            guard k > 0 else { return false }
++            let n = Darwin.read(fd, buf.baseAddress! + to, buf.count - to)
++            if n > 0 { to += n } else if n == 0 || errno != EINTR { over = true }
++        }
++    }
++
++    func read(_ p: UnsafeMutableRawPointer, _ max: Int) -> Int {
++        _ = ready(within: -1)
++        let n = min(max, left, to - from)
++        guard n > 0 else { return 0 }
++        memcpy(p, buf.baseAddress! + from, n)
++        from += n; left -= n
++        return n
++    }
++
++    private func send(kind: UInt8, _ parts: [Data]) {
++        let n = UInt32(parts.reduce(1) { $0 + $1.count })
++        var d = withUnsafeBytes(of: n.bigEndian) { Data($0) }
++        d.append(kind); parts.forEach { d.append($0) }
++        d.withUnsafeBytes { raw in
++            var off = 0
++            while off < raw.count {
++                let k = Darwin.write(fd, raw.baseAddress! + off, raw.count - off)
++                if k < 0 { if errno == EINTR { continue }; return }
++                off += k
++            }
++        }
++    }
++    private func send(_ j: [String: Any]) { if let d = try? JSONSerialization.data(withJSONObject: j) { send(kind: 0, [d]) } }
++    func typed(_ d: Data) { send(kind: 1, [withUnsafeBytes(of: term.bigEndian) { Data($0) }, d]) }
++    func want(_ cols: UInt16, _ rows: UInt16) { send(["t": "want", "term": term, "cols": max(cols, 1), "rows": max(rows, 1)]) }
++    func hangUp() { send(["t": "close", "term": term]) }
++}
