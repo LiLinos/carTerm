@@ -37,10 +37,11 @@ run path = do
     all' <- newService
     usual <- setFileCreationMask 0o177
     s <- new
+    withFdSocket s setCloseOnExecIfNeeded
     bind s address
     _ <- setFileCreationMask usual
     listen s 128
-    _ <- forkIO $ forever $ try (mask_ (accept s >>= \(c, _) -> forkFinally (serve all' c) (const (close c)))) >>= \case
+    _ <- forkIO $ forever $ try (mask_ (accept s >>= \(c, _) -> withFdSocket c setCloseOnExecIfNeeded >> forkFinally (serve all' c) (const (close c)))) >>= \case
         Right _ -> pure ()
         -- No descriptor left, perhaps.
         Left (_ :: IOException) -> threadDelay 100000
@@ -61,4 +62,4 @@ tmuxEvents = do
             let (p', events) = feed p (unhex l)
             forM_ events $ \e -> hPutBuilder stdout (render e <> "\n")
             pure p'
-    unhex l = B.pack [fst (head (readHex (C.unpack (B.take 2 (B.drop i l))))) | i <- [0, 2 .. B.length l - 1]]
+    unhex l = B.pack [b | i <- [0, 2 .. B.length l - 1], (b, _) <- readHex (C.unpack (B.take 2 (B.drop i l)))]

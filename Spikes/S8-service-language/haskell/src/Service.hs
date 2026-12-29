@@ -43,7 +43,7 @@ data Now = Now
     , viewers :: Map Int (Client, Size)
     }
 
-data Typed = Typed { waitingInput :: Seq ByteString, inputSize :: Int }
+data Typed = Typed { waitingInput :: Seq ByteString, _inputSize :: Int }
 
 data Client = Client { clientId :: Int, outbox :: TVar Outbox }
 
@@ -69,8 +69,16 @@ written :: TermId -> ByteString -> Outbox -> Outbox
 written t b o
     | Set.member t (behind o) || B.null b = o
     | n > limit = let o' = forget t o in o' { behind = Set.insert t (behind o') }
-    | otherwise = o { queue = queue o |> Written t b, waiting = Map.insert t n (waiting o) }
-  where n = Map.findWithDefault 0 t (waiting o) + B.length b
+    | otherwise = o { queue = more, waiting = Map.insert t n (waiting o) }
+  where
+    n = Map.findWithDefault 0 t (waiting o) + B.length b
+    -- A terminal gives a line at a time: small pieces go together.
+    more = case queue o of
+        q :|> Written u l | u == t, small l b -> q |> Written t (l <> b)
+        q -> q |> Written t b
+
+small :: ByteString -> ByteString -> Bool
+small a b = B.length a + B.length b <= 1024
 
 forget :: TermId -> Outbox -> Outbox
 forget t o = o { queue = Seq.filter other (queue o), waiting = Map.delete t (waiting o), behind = Set.delete t (behind o) }
@@ -93,9 +101,8 @@ to c = modifyTVar' (outbox c)
 note :: ByteString -> Now -> Now
 note b s = trim s { kept = more, keptSize = keptSize s + B.length b, end = end s + B.length b }
   where
-    -- Small pieces go together.
     more = case kept s of
-        q :|> l | B.length l + B.length b < 4096 -> q |> (l <> b)
+        q :|> l | small l b, let !b' = l <> b -> q |> b'
         q -> q |> b
     trim x = case Seq.viewl (kept x) of
         l :< q | keptSize x > keep -> trim x { kept = q, keptSize = keptSize x - B.length l }
@@ -236,7 +243,7 @@ begin all' p size said = do
         modifyTVar' (terms all') (Map.insert i t)
         t <$ said i
     void $ async $ do
-        Pty.withBoth p $ \get put -> race_ (reading t get) (forever (writing t put))
+        Pty.withBoth p $ \get put -> race_ (reading t get) (writing t put)
         status <- Pty.finish p
         atomically $ do
             modifyTVar' (terms all') (Map.delete (termId t))
@@ -253,6 +260,7 @@ begin all' p size said = do
         b <- atomically $ waitingInput <$> readTVar (typed t) >>= \case { b :<| _ -> pure b; Empty -> retry }
         put b
         atomically $ modifyTVar' (typed t) $ \(Typed q k) -> Typed (Seq.drop 1 q) (k - B.length b)
+        writing t put
 
 endAll :: Service -> IO ()
 endAll all' = readTVarIO (terms all') >>= mapM_ (Pty.hangUp . pty)

@@ -9,7 +9,6 @@ import Data.ByteString qualified as B
 import Data.ByteString.Builder
 import Data.ByteString.Char8 qualified as C
 import Data.Maybe (fromMaybe)
-import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Word (Word8)
 
 -- | Texts are UTF-8 with what was not replaced.
@@ -64,8 +63,35 @@ line block raw = case block of
         | B.null text -> (Nothing, Nothing)
         | otherwise -> (Nothing, Just (Other text))
   where
-    text = encodeUtf8 (decodeUtf8Lenient raw)
+    text = repaired raw
     parts = splitAtMost 4 text
+
+-- | What is not UTF-8 is replaced as Swift does it: as much as could begin a character by one
+-- U+FFFD (the text package puts one for each byte).
+repaired :: ByteString -> ByteString
+repaired b
+    | B.isValidUtf8 b = b
+    | otherwise = B.concat (go b)
+  where
+    go s = case B.uncons s of
+        Nothing -> []
+        Just (c, rest) ->
+            let (more, second) = if
+                    | c < 0x80 -> (0, any')
+                    | c >= 0xC2 && c <= 0xDF -> (1, any')
+                    | c == 0xE0 -> (2, between 0xA0 0xBF)
+                    | c == 0xED -> (2, between 0x80 0x9F)
+                    | c >= 0xE1 && c <= 0xEF -> (2, any')
+                    | c == 0xF0 -> (3, between 0x90 0xBF)
+                    | c >= 0xF1 && c <= 0xF3 -> (3, any')
+                    | c == 0xF4 -> (3, between 0x80 0x8F)
+                    | otherwise -> (-1, any')
+                found = length (takeWhile id (zipWith ($) (second : repeat any') (B.unpack (B.take more rest))))
+                (this, next) = B.splitAt (1 + found) s
+             in (if found == more then this else "\xEF\xBF\xBD") : go next
+    any' = between 0x80 0xBF
+    between :: Word8 -> Word8 -> Word8 -> Bool
+    between x y c = c >= x && c <= y
 
 notice :: ByteString -> [ByteString] -> Maybe Event
 notice text = \case

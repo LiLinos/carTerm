@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
 const KEEP: usize = 256 << 10;
+const PIECE: usize = 16 << 10;
 
 #[derive(Default)]
 pub struct Service {
@@ -67,7 +68,7 @@ struct Outbox {
 
 enum Item {
     Json(Vec<u8>),
-    Bytes(u32, Arc<[u8]>),
+    Bytes(u32, Vec<u8>),
 }
 
 impl Outbox {
@@ -78,7 +79,7 @@ impl Outbox {
         self.closed |= self.messages > LIMIT;
         self.queue.push_back(Item::Json(j));
     }
-    fn bytes(&mut self, term: u32, b: Arc<[u8]>) {
+    fn bytes(&mut self, term: u32, b: &[u8]) {
         if self.behind.contains(&term) || b.is_empty() {
             return;
         }
@@ -88,7 +89,11 @@ impl Outbox {
             self.behind.insert(term);
         } else {
             *n += b.len();
-            self.queue.push_back(Item::Bytes(term, b));
+            // A terminal gives a line at a time: small pieces go together.
+            match self.queue.back_mut() {
+                Some(Item::Bytes(t, last)) if *t == term && last.len() + b.len() <= PIECE => last.extend(b),
+                _ => self.queue.push_back(Item::Bytes(term, b.into())),
+            }
         }
     }
     fn forget(&mut self, term: u32) {
@@ -116,12 +121,13 @@ impl Now {
     fn from(&self) -> u64 {
         self.end - self.kept.len() as u64
     }
-    fn kept(&mut self) -> Arc<[u8]> {
-        (&*self.kept.make_contiguous()).into()
+    fn kept(&mut self) -> &[u8] {
+        self.kept.make_contiguous()
     }
     /// A client that fell behind goes on with what is kept.
     fn catch_up(&mut self, term: u32, c: &Client) {
-        let (from, kept) = (self.from(), self.kept());
+        let from = self.from();
+        let kept = self.kept();
         c.with(|o| {
             if o.behind.remove(&term) {
                 o.tell(&Tell::Skipped { term, from });
@@ -150,13 +156,13 @@ impl Term {
         let mut b = vec![0; 64 << 10];
         while let Ok(n @ 1..) = from.read(&mut b) {
             let mut now = self.now.lock().unwrap();
-            let new: Arc<[u8]> = b[..n].into();
+            let new = &b[..n];
             now.end += n as u64;
-            now.kept.extend(&new[..]);
+            now.kept.extend(new);
             let over = now.kept.len().saturating_sub(KEEP);
             now.kept.drain(..over);
             for (c, _) in now.viewers.values() {
-                c.with(|o| o.bytes(self.id, new.clone()));
+                c.with(|o| o.bytes(self.id, new));
             }
         }
         self.pty.ended();
@@ -283,11 +289,11 @@ impl Service {
                     return Err(format!("no terminal {term}"));
                 }
                 now.viewers.insert(c.id, (c.clone(), Size { cols, rows }));
-                let (from, kept) = (now.from(), now.kept());
+                let attached = Tell::Attached { term, cols: now.size.cols, rows: now.size.rows, mine: now.hands == Some(c.id), from: now.from() };
                 c.with(|o| {
                     o.behind.remove(&term);
-                    o.tell(&Tell::Attached { term, cols: now.size.cols, rows: now.size.rows, mine: now.hands == Some(c.id), from });
-                    o.bytes(term, kept);
+                    o.tell(&attached);
+                    o.bytes(term, now.kept());
                 });
             }
             Ask::Want { term, cols, rows } => {

@@ -7,7 +7,6 @@ import Control.Exception
 import Control.Monad
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Internal (createAndTrim)
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.Map.Strict qualified as Map
 import Foreign hiding (void)
@@ -60,14 +59,15 @@ start argv cwd more (Size c r) = do
 
 -- | Reads what the program writes and writes what it is to read, until it has closed the terminal.
 withBoth :: Pty -> (IO (Maybe ByteString) -> (ByteString -> IO ()) -> IO a) -> IO a
-withBoth Pty {..} f = f get put
+withBoth Pty {..} f = allocaBytes room $ \buffer -> f (get buffer) put
   where
-    get = do
+    room = 65536
+    get buffer = do
         threadWaitRead master
-        try (createAndTrim 65536 (\p -> fromIntegral <$> fdReadBuf master p 65536)) >>= \case
-            Right b | B.null b -> pure Nothing
-                    | otherwise -> pure (Just b)
-            Left e | again e -> get
+        try (fdReadBuf master buffer (fromIntegral room)) >>= \case
+            Right 0 -> pure Nothing
+            Right k -> Just <$> B.packCStringLen (castPtr buffer, fromIntegral k)
+            Left e | again e -> get buffer
                    | otherwise -> pure Nothing
     put b | B.null b = pure ()
           | otherwise = try (unsafeUseAsCStringLen b (\(p, k) -> fdWriteBuf master (castPtr p) (fromIntegral k))) >>= \case

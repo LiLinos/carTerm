@@ -14,4 +14,4 @@ executable service
     -- carTerm's own C code opens the terminals.
     c-sources:        ../../../Packages/CarTermKit/Sources/CarTermPTY/carterm_pty.c
     include-dirs:     ../../../Packages/CarTermKit/Sources/CarTermPTY/include
-    ghc-options:      -O2 -threaded -Wall -Werror=incomplete-patterns -Werror=missing-fields
+    ghc-options:      -O2 -threaded -Wall -Werror=incomplete-patterns -Werror=missing-fields -rtsopts "-with-rtsopts=-A1m" -optl-Wl,-dead_strip
