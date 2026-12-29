@@ -29,7 +29,7 @@ What I do every day is mostly connecting to servers and developing with AI CLIs,
 - **Paste a screenshot to a CLI on the server.** carTerm uploads the image first and then fills in its path there. Dragging a file in from the Finder works the same way.
 - **AI tools can use the servers you are connected to.** Claude Code or Codex in a local tab runs commands and edits files on them through [carTerm's MCP server](#connect-ai-tools). On hosts you tagged red, it has to ask you first.
 - **Carry on from your phone.** See the Mac's tabs in the browser of an iPhone or iPad, answer the Claude Code that is waiting, or run a few commands. The phone connects through your own Tailscale network. It is off by default; [how to set it up](docs/guide.md#on-a-phone-or-tablet).
-- **Updates don't interrupt anything.** While a new version is installed, ssh sessions, an unsaved vim or a half-finished AI task in your tabs keep running.
+- **Updates don't interrupt anything.** While a new version is installed, ssh sessions, an unsaved vim or a half-finished AI task in your tabs keep running. Turn on a setting and they can stay after you quit, too, and come back with everything they printed.
 
 ## As an everyday terminal
 
