@@ -38,9 +38,8 @@ import Testing
         #expect(shown(c.read()) == ["tool: AskUserQuestion Which one? · How many?", "you: B", "you: Two"])
     }
 
-    @Test func whatIsShown() throws {
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let c = try made([
+    private var session: [String] {
+        [
             line("mode", ["mode": "normal"]),
             you("Fix the <b>bug</b>\nplease", after: "a", ["origin": ["kind": "human"]]),
             you("not mine", ["isMeta": true]),
@@ -65,8 +64,12 @@ import Testing
             you("see <pasted_content id=\"9\">a log</pasted_content>\n<system-reminder>\nsecret\n</system-reminder>"),
             "not json", "{}",
             says("Done."),
-        ])
-        #expect(shown(c.read()) == [
+        ]
+    }
+
+    @Test func whatIsShown() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(shown(try made(session).read()) == [
             "you: Fix the <b>bug</b>\nplease", "claude: Looking.", "tool: Read src/a.swift", "tool: Bash Run the tests", "tool: carterm · list_tabs ",
             "you: and this", "you: [Image #1] what is this?", "note: [Request interrupted by user]", "cut: ", "you: /model opus", "note: Set to opus",
             "you: ! ls", "note: a\nb", "you: see a log", "claude: Done.",
@@ -77,6 +80,29 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         let c = try made([says("start"), you("first try", after: "p"), says("wrong"), says("more"), you("second try", after: "p"), says("right"), you("next", after: "q")])
         #expect(shown(c.read()) == ["claude: start", "you: second try", "claude: right", "you: next"])
+    }
+
+    /// The service on a server reads them itself (§23.7): its tests check what it makes of the same.
+    @Test func forTheService() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        struct Case: Codable, Equatable { var lines: [String], `is`: [Conversation.Item] }
+        let asks = claude([["type": "tool_use", "name": "AskUserQuestion", "input": ["questions": [["question": "Which one?"], ["question": "How many?"]]]]])
+        let chosen = ##"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"answered"}]},"toolUseResult":{"questions":[{"question":"Which one?"},{"question":"How many?"}],"answers":{"How many?":"Two","Which one?":"B"}}}"##
+        let again = [says("start"), you("first try", after: "p"), says("wrong"), says("more"), you("second try", after: "p"), says("right"), you("next", after: "q")]
+        let long = [says(String(repeating: "长", count: 20_010)), claude([["type": "tool_use", "name": "Bash", "input": ["command": "\n" + String(repeating: "x", count: 300)]]])]
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../Service/tests/said.json").standardizedFileURL
+        let old = try? JSONDecoder().decode([Case].self, from: Data(contentsOf: file))
+        // Numbers and the order of keys are others each time: what it was made of stays, as long as it says the same.
+        let now = try [session, [asks, chosen], again, long].enumerated().map { i, lines in
+            let lines = (old?.indices.contains(i) == true ? old?[i].lines : nil) ?? lines
+            return Case(lines: lines, is: try #require(try made(lines).read()).items)
+        }
+        #expect(try made(session).read()?.items == now[0].is)
+        guard old != now else { return }
+        let j = JSONEncoder()
+        j.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try (j.encode(now) + Data("\n".utf8)).write(to: file)
+        Issue.record("Service/tests/said.json was behind; it is written anew: run Service/build.sh test")
     }
 
     @Test func inPieces() throws {

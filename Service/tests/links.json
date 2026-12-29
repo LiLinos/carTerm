@@ -1,0 +1,436 @@
+[
+  {
+    "column" : 4,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "src/main.c @42"
+    ],
+    "rows" : [
+      "src/main.c:42:5: error: expected ';'"
+    ]
+  },
+  {
+    "column" : 10,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "src/lib.rs @10"
+    ],
+    "rows" : [
+      "  --> src/lib.rs:10:3"
+    ]
+  },
+  {
+    "column" : 2,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "./cmd/app/main.go @12"
+    ],
+    "rows" : [
+      "./cmd/app/main.go:12: undefined: x"
+    ]
+  },
+  {
+    "column" : 0,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "README.md @7"
+    ],
+    "rows" : [
+      "README.md:7:## Install"
+    ]
+  },
+  {
+    "column" : 4,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "src/app.ts @10"
+    ],
+    "rows" : [
+      "src/app.ts(10,5): error TS2304"
+    ]
+  },
+  {
+    "column" : 4,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "src/app.ts @10"
+    ],
+    "rows" : [
+      "src/app.ts(10): x"
+    ]
+  },
+  {
+    "column" : 4,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "src/app.ts"
+    ],
+    "rows" : [
+      "src/app.ts(x): x"
+    ]
+  },
+  {
+    "column" : 17,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "/srv/app/train.py @88"
+    ],
+    "rows" : [
+      "  File \"/srv/app/train.py\", line 88, in <module>"
+    ]
+  },
+  {
+    "column" : 41,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "docs"
+    ],
+    "rows" : [
+      "drwxr-xr-x  5 me staff  160 Nov 27 10:02 docs"
+    ]
+  },
+  {
+    "column" : 6,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "~/notes/todo.txt"
+    ],
+    "rows" : [
+      "see ~/notes/todo.txt."
+    ]
+  },
+  {
+    "column" : 16,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "App/Sources/MainMenu.swift"
+    ],
+    "rows" : [
+      "modified:   App/Sources/MainMenu.swift"
+    ]
+  },
+  {
+    "column" : 6,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "a/docs/x.md",
+      "docs/x.md"
+    ],
+    "rows" : [
+      "--- a/docs/x.md"
+    ]
+  },
+  {
+    "column" : 3,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "/etc/ssh/sshd_config"
+    ],
+    "rows" : [
+      "cp=/etc/ssh/sshd_config"
+    ]
+  },
+  {
+    "column" : 4,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "写在docs/x.md里了",
+      "docs/x.md"
+    ],
+    "rows" : [
+      "写在docs/x.md里了"
+    ]
+  },
+  {
+    "column" : 3,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "src/中文.c @3",
+      "src/"
+    ],
+    "rows" : [
+      "见 src/中文.c:3 处"
+    ]
+  },
+  {
+    "column" : 12,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "src/中文.c @3"
+    ],
+    "rows" : [
+      "错误：src/中文.c:3:1 不对"
+    ]
+  },
+  {
+    "column" : 14,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "url"
+    ],
+    "rows" : [
+      "go to https://a.com/b"
+    ]
+  },
+  {
+    "column" : 14,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "url"
+    ],
+    "rows" : [
+      "docs: https://example.com/a?b=1&c=(2)). more"
+    ]
+  },
+  {
+    "column" : 5,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+
+    ],
+    "rows" : [
+      "took 12:30 total"
+    ]
+  },
+  {
+    "column" : 3,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+
+    ],
+    "rows" : [
+      "ls --color=auto"
+    ]
+  },
+  {
+    "column" : 1,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+
+    ],
+    "rows" : [
+      "a  b"
+    ]
+  },
+  {
+    "column" : 3,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+
+    ],
+    "rows" : [
+      "ok ... done"
+    ]
+  },
+  {
+    "column" : 1,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+
+    ],
+    "rows" : [
+      "~user/x ~/y"
+    ]
+  },
+  {
+    "column" : 8,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "me@nas:/srv/app"
+    ],
+    "rows" : [
+      "me@nas:/srv/app"
+    ]
+  },
+  {
+    "column" : 0,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "a:b @3"
+    ],
+    "rows" : [
+      "a:b:3:4"
+    ]
+  },
+  {
+    "column" : 4,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "été/x.c @1"
+    ],
+    "rows" : [
+      "été/x.c:1"
+    ]
+  },
+  {
+    "column" : 3,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "out/a.png"
+    ],
+    "rows" : [
+      "👍 out/a.png"
+    ]
+  },
+  {
+    "column" : 8,
+    "columns" : 80,
+    "index" : 0,
+    "is" : [
+      "url"
+    ],
+    "rows" : [
+      "file:///tmp/x%20y.txt"
+    ]
+  },
+  {
+    "column" : 12,
+    "columns" : 40,
+    "index" : 0,
+    "is" : [
+      "/Users/me/proj/app/docs/technical-design.md @12",
+      "/Users/me/proj/app/docs/technical-des"
+    ],
+    "rows" : [
+      "  /Users/me/proj/app/docs/technical-des",
+      "  ign.md:12 has it"
+    ]
+  },
+  {
+    "column" : 2,
+    "columns" : 40,
+    "index" : 1,
+    "is" : [
+      "/Users/me/proj/app/docs/technical-design.md @12",
+      "ign.md @12"
+    ],
+    "rows" : [
+      "  /Users/me/proj/app/docs/technical-des",
+      "  ign.md:12 has it"
+    ]
+  },
+  {
+    "column" : 1,
+    "columns" : 40,
+    "index" : 2,
+    "is" : [
+      "/Users/me/proj/app/docs/technical-design.md",
+      ".md"
+    ],
+    "rows" : [
+      "no/such.txt",
+      "/Users/me/proj/app/docs/technical-design",
+      ".md"
+    ]
+  },
+  {
+    "column" : 3,
+    "columns" : 40,
+    "index" : 0,
+    "is" : [
+      "/Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/c.txt",
+      "/Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "rows" : [
+      "│ /Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaa │",
+      "│ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb │",
+      "│ /c.txt                               │"
+    ]
+  },
+  {
+    "column" : 2,
+    "columns" : 40,
+    "index" : 1,
+    "is" : [
+      "/Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/c.txt",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/c.txt",
+      "/Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    "rows" : [
+      "│ /Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaa │",
+      "│ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb │",
+      "│ /c.txt                               │"
+    ]
+  },
+  {
+    "column" : 3,
+    "columns" : 40,
+    "index" : 2,
+    "is" : [
+      "/Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/c.txt",
+      "/c.txt"
+    ],
+    "rows" : [
+      "│ /Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaa │",
+      "│ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb │",
+      "│ /c.txt                               │"
+    ]
+  },
+  {
+    "column" : 0,
+    "columns" : 40,
+    "index" : 0,
+    "is" : [
+      "foo",
+      "foobar"
+    ],
+    "rows" : [
+      "foo",
+      "bar"
+    ]
+  },
+  {
+    "column" : 4,
+    "columns" : 40,
+    "index" : 0,
+    "is" : [
+      "docs/a.md"
+    ],
+    "rows" : [
+      "see docs/a.md for it",
+      "x"
+    ]
+  },
+  {
+    "column" : 3,
+    "columns" : 40,
+    "index" : 1,
+    "is" : [
+      "/srv/项目/很长的名字/再长一点的名字/文件.txt @9",
+      ".txt @9",
+      "件.txt @9"
+    ],
+    "rows" : [
+      "/srv/项目/很长的名字/再长一点的名字/文",
+      "件.txt:9"
+    ]
+  }
+]

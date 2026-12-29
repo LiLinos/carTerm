@@ -148,18 +148,18 @@ pub fn directory(pid: i32) -> Option<String> {
     }
 }
 
-/// Its command line; empty when it cannot be read.
-pub fn arguments(pid: i32) -> Vec<String> {
+/// Its command line, and after so many words its environment; empty when it cannot be read.
+fn words(pid: i32) -> (usize, Vec<String>) {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size = 0;
     // SAFETY: first how large it is, then with that much room.
     let b = unsafe {
         if libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) != 0 {
-            return vec![];
+            return (0, vec![]);
         }
         let mut b = vec![0u8; size];
         if libc::sysctl(mib.as_mut_ptr(), 3, b.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) != 0 || size < 5 {
-            return vec![];
+            return (0, vec![]);
         }
         b.truncate(size);
         b
@@ -169,7 +169,25 @@ pub fn arguments(pid: i32) -> Vec<String> {
     let rest = &b[4..];
     let rest = &rest[rest.iter().position(|c| *c == 0).unwrap_or(rest.len())..];
     let rest = &rest[rest.iter().position(|c| *c != 0).unwrap_or(rest.len())..];
-    rest.split(|c| *c == 0).take(count).map(|w| String::from_utf8_lossy(w).into_owned()).collect()
+    (count, rest.split(|c| *c == 0).map(|w| String::from_utf8_lossy(w).into_owned()).collect())
+}
+pub fn arguments(pid: i32) -> Vec<String> {
+    let (n, mut w) = words(pid);
+    w.truncate(n);
+    w
+}
+pub fn environment(pid: i32, name: &str) -> Option<String> {
+    let (n, w) = words(pid);
+    w.into_iter().skip(n).find_map(|w| w.strip_prefix(name)?.strip_prefix('=').map(String::from))
+}
+
+/// Owner, permissions, access lists and extended attributes of a file for another one.
+pub fn copy_attributes(from: &CStr, to: &CStr) -> bool {
+    // SAFETY: both end with a zero. The time comes along: it is now.
+    unsafe {
+        libc::copyfile(from.as_ptr(), to.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_SECURITY | libc::COPYFILE_XATTR) == 0
+            && libc::utimes(to.as_ptr(), std::ptr::null()) == 0
+    }
 }
 
 /// The terminal it belongs to.

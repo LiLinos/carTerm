@@ -229,6 +229,7 @@ impl Web {
     /// it is to go on.
     pub fn begin(&'static self, file: PathBuf) {
         let saved = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok());
+        let _ = self.away.drafts.set(file.with_file_name("drafts"));
         let _ = self.file.set(file);
         if let Some(s) = saved {
             self.away.take(Some(s.kit));

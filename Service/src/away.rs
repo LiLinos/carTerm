@@ -1,5 +1,6 @@
 //! While carTerm is not there: the page is answered from here, as far as programs of this
-//! service go (technical-design.md §23.8, step 3). carTerm says beforehand what it takes.
+//! service go (technical-design.md §23.8, step 3). carTerm says beforehand what it takes. On a
+//! server it is always so (§23.7): the tabs are the terminals there are.
 //! Locks: this one, then a terminal's, then a device's.
 use crate::colour::{self, Rules};
 use crate::http::Message;
@@ -8,13 +9,15 @@ use crate::peer::{Open, Peer, Wanted};
 use crate::procs::{self, Process, Tmux};
 use crate::pty::Pty;
 use crate::status::{BLOCKED, DONE, ERROR, WORKING};
+use crate::tailscale::home;
 use crate::term::{self, Now, Service, Term, Watch};
 use crate::wire::{Look, Size};
-use crate::{core::Core, log, pictures, sys};
+use crate::{core::Core, files::Files, here, log, pictures, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
@@ -42,6 +45,9 @@ pub struct Kit {
     /// Closed on a device since.
     #[serde(default)]
     pub shut: Vec<String>,
+    /// On a server: what the page is told of each of its tabs.
+    #[serde(default)]
+    pub server: Option<Map<String, Value>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -125,6 +131,8 @@ pub struct Away {
     kit: Mutex<Option<Kit>>,
     /// The list of tabs as it was sent last.
     told: Mutex<Vec<u8>>,
+    /// Where a server keeps what was written on a page and not saved yet.
+    pub drafts: OnceLock<PathBuf>,
 }
 
 /// What a page asks for.
@@ -214,17 +222,9 @@ impl Tab {
     fn term(&self) -> Option<Arc<Term>> {
         all().term(&self.id)
     }
+    /// It goes by the device that looks at it: opened on one, and in no ssh session.
     fn is_loose(&self) -> bool {
-        self.grid.is_some()
-    }
-    /// What cannot be known here is not to be typed in: a host tagged red, or an ssh of one's own
-    /// to somewhere else than a host that is none.
-    fn is_read_only(&self, front: Option<&Process>, hosts: &[Host]) -> bool {
-        if self.web.get("readOnly").is_some_and(|v| v == true) && self.host.is_some() {
-            return true;
-        }
-        let Some(p) = front.filter(|p| self.host.is_none() && p.name == "ssh") else { return false };
-        !hosts.iter().any(|h| h.launch.is_some() && p.args.iter().skip(1).any(|a| *a == h.name))
+        self.grid.is_some() && self.term().is_none_or(|t| t.now.lock().unwrap().line.is_none())
     }
 }
 
@@ -262,7 +262,7 @@ impl Away {
     pub fn changes(&self) -> Changes {
         let kit = self.kit.lock().unwrap();
         let Some(k) = kit.as_ref() else { return Changes::default() };
-        let tabs = k.tabs.iter().filter(|t| t.new || t.renamed || t.again || t.is_loose()).map(|t| Change {
+        let tabs = k.tabs.iter().filter(|t| t.new || t.renamed || t.again || t.grid.is_some()).map(|t| Change {
             id: t.id.clone(),
             host: t.host.clone(),
             name: t.renamed.then(|| if t.named { t.web.get("title").and_then(Value::as_str).unwrap_or("").into() } else { String::new() }),
@@ -300,6 +300,7 @@ impl Away {
     fn list(&self) -> Option<(Vec<u8>, Vec<String>)> {
         let mut kit = self.kit.lock().unwrap();
         let k = kit.as_mut()?;
+        k.find_all();
         let mut gone = vec![];
         let tabs: Vec<Value> = k.tabs.iter().filter_map(|t| {
             let w = k.now(t);
@@ -310,7 +311,7 @@ impl Away {
         }).collect();
         // Its shell has ended, and nobody but devices ever saw it.
         let over: Vec<_> = k.tabs.iter().filter(|t| t.new && gone.contains(&t.id)).filter_map(Tab::term).collect();
-        k.tabs.retain(|t| !(t.new && gone.contains(&t.id)));
+        k.tabs.retain(|t| !((t.new || k.server.is_some()) && gone.contains(&t.id)));
         let hosts: Vec<_> = k.hosts.iter().map(|h| &h.web).collect();
         let list = json!({ "t": "tabs", "mac": k.mac, "tabs": tabs, "hosts": hosts, "colors": k.colors });
         drop(kit);
@@ -381,7 +382,10 @@ impl Away {
             t.term()
         };
         let Some(t) = t else { return };
-        let z = t.now.lock().unwrap().size;
+        let (z, is_shown) = { let n = t.now.lock().unwrap(); (n.size, n.line.is_some()) };
+        if is_shown {
+            return;
+        }
         let (w, h) = (z.width / z.cols.max(1) as u32, z.height / z.rows.max(1) as u32);
         t.resize(Size { cols: c, rows: r, width: w * c as u32, height: h * r as u32 });
     }
@@ -394,8 +398,8 @@ impl Away {
         let tab = self.tab(&p.opens().remove(&stream)?.tab)?;
         let t = tab.term()?;
         let front = t.front();
-        let hosts = self.kit.lock().unwrap().as_ref().map(|k| k.hosts.clone())?;
-        if t.now.lock().unwrap().ended.is_some() || tab.is_read_only(front.as_ref(), &hosts) {
+        let is_read_only = self.kit.lock().unwrap().as_ref()?.is_read_only(&tab, front.as_ref());
+        if is_read_only || t.now.lock().unwrap().ended.is_some() {
             return None;
         }
         t.now.lock().unwrap().core.news().bell = false;
@@ -466,11 +470,11 @@ impl Away {
                 let Some(k) = kit.as_mut() else { return false };
                 let Some(i) = k.tabs.iter().position(|t| Some(&t.id) == a.tab.as_ref()) else { return false };
                 let term = k.tabs[i].term();
-                if k.tabs[i].is_read_only(term.as_ref().and_then(|t| t.front()).as_ref(), &k.hosts) {
+                if k.is_read_only(&k.tabs[i], term.as_ref().and_then(|t| t.front()).as_ref()) {
                     return false;
                 }
                 let t = k.tabs.remove(i);
-                if !t.new {
+                if !t.new && k.server.is_none() {
                     k.shut.push(t.id);
                 }
                 drop(kit);
@@ -526,6 +530,10 @@ impl Away {
     /// what a path means, and to files (`PageHelper` in the app). `host`: whose files; None: this
     /// Mac's.
     fn ask(&self, tab: Option<&Tab>, host: Option<String>, said: &str) -> Option<Vec<u8>> {
+        let server = self.kit.lock().unwrap().as_ref()?.server.as_ref().map(|_| ());
+        if server.is_some() {
+            return self.ask_here(tab, said);
+        }
         let mut q = json!({ "said": said });
         let env = {
             let kit = self.kit.lock().unwrap();
@@ -582,6 +590,21 @@ impl Away {
         run(&q).map(|o| o.stdout)
     }
 
+    /// There is no carTerm on a server.
+    fn ask_here(&self, tab: Option<&Tab>, said: &str) -> Option<Vec<u8>> {
+        let home = std::fs::canonicalize(home()).ok()?.to_string_lossy().into_owned();
+        let files = Files { home, drafts: self.drafts.get()?.clone() };
+        let too_large = self.kit.lock().unwrap().as_ref()?.word("large");
+        let front = tab.and_then(Tab::term).and_then(|t| t.front());
+        let (v, picture) = here::answer(said, front.as_ref(), &files, &too_large)?;
+        let mut b = v.to_string().into_bytes();
+        if let Some(p) = picture {
+            b.push(b'\n');
+            b.extend(p);
+        }
+        Some(b)
+    }
+
     /// A tab on this Mac or on a host, or where another one is. Returns its id.
     fn start(&self, host: Option<String>, like: Option<String>, room: Option<(i64, i64)>) -> Option<String> {
         let other = match like {
@@ -598,8 +621,8 @@ impl Away {
         let grid = (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16);
         let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 })?;
         let on = host.as_ref().and_then(|n| k.hosts.iter().find(|h| h.name == *n));
-        let mut web = Map::from_iter([("id".to_string(), Value::from(id.clone())), ("loose".into(), true.into())]);
-        web.insert("place".into(), host.clone().unwrap_or(k.word("here")).into());
+        let mut web = k.server.clone().unwrap_or_default();
+        web.extend([("id".to_string(), id.clone().into()), ("loose".into(), true.into()), ("place".into(), host.clone().unwrap_or(k.word("here")).into())]);
         for n in ["shape", "color"] {
             if let Some(v) = on.and_then(|h| h.web.get(n)) {
                 web.insert(n.into(), v.clone());
@@ -639,6 +662,26 @@ impl Away {
 impl Kit {
     fn word(&self, k: &str) -> String {
         self.words.get(k).cloned().unwrap_or_default()
+    }
+    /// What cannot be known here is not to be typed in: a host tagged red, or an ssh of one's own
+    /// to somewhere else than a host that is none. A server that is tagged so has no page.
+    fn is_read_only(&self, t: &Tab, front: Option<&Process>) -> bool {
+        if t.web.get("readOnly").is_some_and(|v| v == true) && t.host.is_some() {
+            return true;
+        }
+        let Some(p) = front.filter(|p| self.server.is_none() && t.host.is_none() && p.name == "ssh") else { return false };
+        !self.hosts.iter().any(|h| h.launch.is_some() && p.args.iter().skip(1).any(|a| *a == h.name))
+    }
+    /// On a server: tabs of the terminals that ssh sessions have opened, in their order.
+    fn find_all(&mut self) {
+        let Some(web) = &self.server else { return };
+        let mut new: Vec<_> = all().all().into_iter().filter(|t| !self.tabs.iter().any(|x| x.id == t.id)).filter(|t| { let n = t.now.lock().unwrap(); n.ended.is_none() && !n.closed }).collect();
+        new.sort_by_key(|t| t.started);
+        for t in new {
+            let mut web = web.clone();
+            web.extend([("id".to_string(), t.id.clone().into()), ("place".into(), self.word("here").into())]);
+            self.tabs.push(Tab { id: t.id.clone(), web, host: None, named: false, colors: None, status: None, new: false, again: false, renamed: false, tty: None, grid: None });
+        }
     }
     fn can_go_on(&self, t: &Tab) -> bool {
         self.hosts.iter().any(|h| Some(&h.name) == t.host.as_ref() && h.launch.is_some())
@@ -717,7 +760,10 @@ impl Kit {
             };
             w.insert("title".into(), name.into());
         }
-        if t.is_read_only(front.as_ref(), &self.hosts) {
+        if self.server.is_some() {
+            w.insert("loose".into(), t.is_loose().into());
+        }
+        if self.is_read_only(t, front.as_ref()) {
             w.insert("readOnly".into(), true.into());
         }
         if ended {

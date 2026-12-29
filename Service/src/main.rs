@@ -5,8 +5,11 @@ mod colour;
 mod core;
 mod devices;
 mod downlink;
+mod files;
+mod here;
 mod http;
 mod input;
+mod links;
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 mod os;
@@ -15,6 +18,7 @@ mod pictures;
 mod procs;
 mod pty;
 mod resume;
+mod said;
 mod shell;
 mod status;
 mod sys;

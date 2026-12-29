@@ -1,7 +1,14 @@
 //! What runs in a terminal, while no carTerm is there to look: as `TerminalSurface` and
 //! `WorkActivity` do it in the app.
-use crate::os::{arguments, children, directory, name, path, tty};
+use crate::os::{arguments, children, directory, environment, name, path, tty};
+use crate::pty;
+use serde::Serialize;
 use std::collections::VecDeque;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 #[derive(Clone, Debug, Default)]
 pub struct Process {
@@ -22,26 +29,66 @@ impl Process {
     }
 }
 
+/// Of a program and those below it, the first that `f` has something for.
+pub fn first<T>(from: i32, f: impl Fn(i32) -> Option<T>) -> Option<T> {
+    let mut queue = VecDeque::from([from]);
+    for _ in 0..200 {
+        let pid = queue.pop_front()?;
+        if let Some(t) = f(pid) {
+            return Some(t);
+        }
+        queue.extend(children(pid));
+    }
+    None
+}
+
+/// What it prints; None: it does not end in time.
+pub fn output(c: &mut Command, within: Duration) -> Option<Vec<u8>> {
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = pty::alone(|| c.spawn()).ok()?;
+    let (tell, told) = mpsc::channel();
+    let mut out = child.stdout.take()?;
+    thread::spawn(move || {
+        let mut b = vec![];
+        let _ = out.read_to_end(&mut b);
+        let _ = tell.send(b);
+    });
+    let b = told.recv_timeout(within).ok();
+    if b.is_none() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    b
+}
+
 /// A tmux client that draws in the terminal: the program in front, or one below it that passes
 /// tmux through. Control-mode clients draw nothing.
 pub struct Tmux {
-    pub program: String,
-    pub args: Vec<String>,
-    pub tty: String,
+    pid: i32,
+    program: String,
+    args: Vec<String>,
+}
+
+/// What has gone off the top of the pane that a client shows, for a device that looks at it
+/// (§21.13; `TmuxRows` in the app).
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Rows {
+    pane: String,
+    /// How many rows tmux had when this was taken, and rows of its status line under the pane.
+    to: i64,
+    under: i64,
+    /// There is nothing before these.
+    end: bool,
+    /// Not what comes after or before what was seen, but the last rows: too much has come since.
+    fresh: bool,
+    /// A line that goes on in the next row as one.
+    text: String,
 }
 
 impl Tmux {
     pub fn find(from: i32) -> Option<Tmux> {
-        let mut queue = VecDeque::from([from]);
-        for _ in 0..200 {
-            let pid = queue.pop_front()?;
-            if let Some(program) = path(pid).filter(|p| p.ends_with("/tmux")) {
-                let args = arguments(pid);
-                return (!args.iter().any(|a| a.starts_with("-C"))).then_some(()).and_then(|_| Some(Tmux { program, args, tty: tty(pid)? }));
-            }
-            queue.extend(children(pid));
-        }
-        None
+        let t = first(from, |pid| path(pid).filter(|p| p.ends_with("/tmux")).map(|program| Tmux { pid, program, args: arguments(pid) }));
+        t.filter(|t| !t.args.iter().any(|a| a.starts_with("-C")))
     }
     /// The socket of its own tmux.
     fn socket(&self) -> Vec<&str> {
@@ -61,10 +108,100 @@ impl Tmux {
         }
         out
     }
+    fn say(&self, words: &[&str]) -> Option<String> {
+        let mut c = Command::new(&self.program);
+        c.arg("-u").args(self.socket()).args(words);
+        if let Some(d) = environment(self.pid, "TMUX_TMPDIR") {
+            c.env("TMUX_TMPDIR", d);
+        }
+        output(&mut c, Duration::from_secs(3)).map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
     /// Ends this client only; the session goes on (§21.11).
     pub fn detach(&self) {
-        let _one = std::process::Command::new(&self.program).args(self.socket()).args(["detach-client", "-t", &self.tty]).output();
+        let _ = tty(self.pid).map(|t| self.say(&["detach-client", "-t", &t]));
     }
+    /// The words that `format` gives for this client, behind its number.
+    fn own(&self, format: &str) -> Option<String> {
+        let (s, own) = (self.say(&["list-clients", "-F", &format!("#{{client_pid}} {format}")])?, format!("{} ", self.pid));
+        s.lines().find_map(|l| l.strip_prefix(&own)).map(String::from)
+    }
+    /// The process its pane was made with.
+    pub fn process(&self) -> Option<i32> {
+        self.own("#{pane_pid}")?.parse().ok()
+    }
+    /// The directory of the pane at a row and column of the client's terminal; of the active
+    /// pane when there is none.
+    pub fn directory(&self, at: Option<(i64, i64)>) -> Option<String> {
+        directory_at(&self.own(PANES)?, at)
+    }
+
+    /// The last rows; what has come since tmux had `seen` of them; or, with `have` of those
+    /// already shown, what comes before them. One of these comes along, to tell whether it fits:
+    /// the oldest go a tenth at a time, uncounted. None: a full-screen program, several panes.
+    pub fn rows(&self, seen: Option<i64>, have: Option<i64>) -> Option<Rows> {
+        let pane = self.own("#{pane_id}")?;
+        for last in [false, false, true] {
+            let s = self.say(&["display-message", "-p", "-t", &pane, "#{history_size} #{history_limit} #{alternate_on} #{window_panes} #{window_zoomed_flag} #{status-position} #{status}"])?;
+            let w: Vec<&str> = s.split_whitespace().collect();
+            let [had, limit, "0", panes, zoomed, position, status] = w[..] else { return None };
+            let under = match status { "off" => 0, "on" => 1, n => n.parse().ok()? };
+            if panes != "1" && zoomed != "1" || under != 0 && position != "bottom" {
+                return None;
+            }
+            let (had, limit): (i64, i64) = (had.parse().ok()?, limit.parse().ok()?);
+            let (mut fresh, mut s, mut e) = (true, 1000, 1);
+            if let Some(seen) = seen {
+                let mut new = had - seen.max(0);
+                if new < 0 {
+                    new += limit / 10;
+                }
+                if (0..=3000).contains(&new) {
+                    fresh = false;
+                    match have.unwrap_or(0) {
+                        h if h > 0 => (s, e) = (h + new + 2000, h + new),
+                        _ => s = if new > 0 { new + 1 } else { 0 },
+                    }
+                }
+            }
+            let end = s >= had;
+            s = s.min(had);
+            let mut text = String::new();
+            if s >= e {
+                let (from, to) = (format!("-{s}"), format!("-{e}"));
+                let said = self.say(&["display-message", "-p", "-t", &pane, "#{history_size}", ";", "capture-pane", "-p", "-e", "-J", "-q", "-t", &pane, "-S", &from, "-E", &to]);
+                let (n, t) = said.as_ref().and_then(|s| s.split_once('\n')).unwrap_or_default();
+                // Written to in between: once more.
+                if n != had.to_string() && !last {
+                    continue;
+                }
+                text = t.strip_suffix('\n').unwrap_or(t).into();
+            }
+            return Some(Rows { pane, to: had, under, end, fresh, text });
+        }
+        None
+    }
+}
+
+const PANES: &str = "#{window_zoomed_flag}\t#{status}\t#{status-position}#{P:\t#{pane_active} #{pane_left} #{pane_top} #{pane_right} #{pane_bottom} #{pane_current_path}}";
+fn directory_at(line: &str, at: Option<(i64, i64)>) -> Option<String> {
+    let f: Vec<&str> = line.split('\t').collect();
+    let (zoomed, status, position, panes) = (*f.first()?, *f.get(1)?, *f.get(2)?, f.get(3..)?);
+    // Status lines above the panes: "on" is one, else their number.
+    let top = match status { _ if position != "top" => 0, "on" => 1, n => n.parse().unwrap_or(0) };
+    let mut active = None;
+    for p in panes {
+        let p: Vec<&str> = p.splitn(6, ' ').collect();
+        let [is_active, x0, y0, x1, y1, path] = p[..] else { continue };
+        let n = |s: &str| s.parse::<i64>().unwrap_or(-1);
+        if is_active == "1" {
+            active = Some(path);
+        }
+        // A zoomed window shows the active pane alone.
+        if let Some((row, column)) = at && zoomed != "1" && (n(x0)..=n(x1)).contains(&column) && (n(y0)..=n(y1)).contains(&(row - top)) {
+            return Some(path.into());
+        }
+    }
+    active.map(String::from)
 }
 
 // Names of programs (`WorkActivity`, `AgentPrograms`, `RunningText`).
@@ -195,6 +332,14 @@ mod tests {
         assert!(p("node", "node /x/node_modules/@google/gemini-cli/dist/index.js").is_agent() && !p("node", "node server.js").is_agent());
         assert!(p("less", "less x").writes_text() && !p("vim", "vim x").writes_text());
         assert!(is_shell("-zsh") && is_shell("login") && !is_shell("vim"));
+    }
+
+    #[test]
+    fn where_a_pane_is() {
+        let at = |l: &str, p| directory_at(l, p);
+        let two = "0\ton\ttop\t0 0 0 49 20 /srv/left\t1 51 0 99 20 /srv/my right";
+        assert_eq!([at(two, Some((1, 3))), at(two, Some((21, 60))), at(two, Some((0, 3))), at(two, None)].map(Option::unwrap), ["/srv/left", "/srv/my right", "/srv/my right", "/srv/my right"]);
+        assert_eq!(at("1\ton\tbottom\t0 0 0 49 20 /a\t1 0 0 99 20 /zoomed", Some((1, 3))).unwrap(), "/zoomed");
     }
 
     #[test]

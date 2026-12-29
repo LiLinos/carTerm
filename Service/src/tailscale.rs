@@ -1,6 +1,6 @@
 //! The way from the user's devices to the page (technical-design.md §21.5): `tailscale serve` in
 //! the foreground, which leaves nothing behind in Tailscale's settings.
-use crate::{log, pty, sys};
+use crate::{log, procs, pty, sys};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -71,22 +71,9 @@ fn command(program: &str) -> Command {
     c
 }
 
-/// What it prints within ten seconds.
 fn ask(program: &str, args: &[&str]) -> String {
-    let mut c = command(program);
-    c.args(args).stdin(Stdio::null()).stdout(Stdio::piped());
-    let Ok(mut child) = pty::alone(|| c.spawn()) else { return String::new() };
-    let (tell, told) = mpsc::channel();
-    let mut out = child.stdout.take().expect("piped");
-    thread::spawn(move || {
-        let mut s = vec![];
-        let _ = out.read_to_end(&mut s);
-        let _ = tell.send(String::from_utf8_lossy(&s).into_owned());
-    });
-    let s = told.recv_timeout(Duration::from_secs(10)).unwrap_or_default();
-    let _ = child.kill();
-    let _ = child.wait();
-    s
+    let b = procs::output(command(program).args(args), Duration::from_secs(10));
+    String::from_utf8_lossy(&b.unwrap_or_default()).into_owned()
 }
 
 /// Of `status --json`: this Mac's name in the tailnet.

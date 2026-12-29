@@ -1,11 +1,14 @@
 //! What only Linux does so; `mac.rs` has the same for macOS.
-use std::ffi::c_int;
+use std::ffi::{CStr, OsStr, c_int};
 use std::fs;
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::ops::Range;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::sync::Arc;
 
 /// To where whoever started us has sent it.
@@ -179,6 +182,37 @@ pub fn arguments(pid: i32) -> Vec<String> {
     let b = of(pid, "cmdline").unwrap_or_default();
     let b = b.strip_suffix(&[0]).unwrap_or(&b);
     if b.is_empty() { vec![] } else { b.split(|c| *c == 0).map(|w| String::from_utf8_lossy(w).into_owned()).collect() }
+}
+pub fn environment(pid: i32, name: &str) -> Option<String> {
+    of(pid, "environ")?.split(|c| *c == 0).find_map(|w| w.strip_prefix(name.as_bytes())?.strip_prefix(b"=")).map(|v| String::from_utf8_lossy(v).into_owned())
+}
+
+/// Owner, permissions, access lists and extended attributes of a file for another one.
+pub fn copy_attributes(from: &CStr, to: &CStr) -> bool {
+    let (Ok(f), Ok(t)) = (fs::metadata(Path::new(OsStr::from_bytes(from.to_bytes()))), fs::metadata(Path::new(OsStr::from_bytes(to.to_bytes())))) else { return false };
+    // SAFETY: all end with a zero, and there is room for as much as is said.
+    unsafe {
+        if (f.uid(), f.gid()) != (t.uid(), t.gid()) && libc::chown(to.as_ptr(), f.uid(), f.gid()) != 0 || libc::chmod(to.as_ptr(), f.mode() & 0o7777) != 0 {
+            return false;
+        }
+        // Access lists are among them.
+        let mut names = vec![0u8; 64 << 10];
+        let n = libc::listxattr(from.as_ptr(), names.as_mut_ptr().cast(), names.len());
+        if n < 0 {
+            return io::Error::last_os_error().raw_os_error() == Some(libc::ENOTSUP);
+        }
+        names[..n as usize].split_inclusive(|c| *c == 0).all(|name| {
+            let mut v = vec![0u8; 64 << 10];
+            let name = name.as_ptr().cast();
+            let n = libc::getxattr(from.as_ptr(), name, v.as_mut_ptr().cast(), v.len());
+            n >= 0 && (libc::setxattr(to.as_ptr(), name, v.as_ptr().cast(), n as usize, 0) == 0 || {
+                // Given to every file there: it may have the same by itself.
+                let mut w = vec![0u8; 64 << 10];
+                let m = libc::getxattr(to.as_ptr(), name, w.as_mut_ptr().cast(), w.len());
+                m == n && v[..n as usize] == w[..n as usize]
+            })
+        })
+    }
 }
 pub fn children(pid: i32) -> Vec<i32> {
     let threads = fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten();

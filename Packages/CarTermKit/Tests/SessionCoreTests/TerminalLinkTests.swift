@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SessionCore
 
@@ -67,6 +68,34 @@ import Testing
         #expect(tried(["a  b"], 0, at: "  ") == [])
     }
 
+    /// The service on a server reads them itself (§23.7): its tests check what it makes of the same.
+    @Test func forTheService() throws {
+        struct Case: Codable, Equatable { var rows: [String], index, column, columns: Int, `is`: [String] }
+        var cases: [Case] = []
+        func add(_ rows: [String], _ index: Int = 0, at needle: String, columns: Int = 40) {
+            let row = rows[index], column = TerminalLink.width(of: String(row[..<row.range(of: needle)!.lowerBound]))
+            let l = TerminalLink.readings(rows: rows, index: index, column: column, columns: columns).flatMap { l -> [String] in
+                guard case .path(let c, let line, _) = l else { return ["url"] }
+                return c.map { p in line.map { "\(p) @\($0)" } ?? p }
+            }
+            cases.append(.init(rows: rows, index: index, column: column, columns: columns, is: l))
+        }
+        for (row, needle) in [("src/main.c:42:5: error: expected ';'", "main"), ("  --> src/lib.rs:10:3", "lib.rs"), ("./cmd/app/main.go:12: undefined: x", "cmd"), ("README.md:7:## Install", "README"),
+                              ("src/app.ts(10,5): error TS2304", "app"), ("src/app.ts(10): x", "app"), ("src/app.ts(x): x", "app"), (#"  File "/srv/app/train.py", line 88, in <module>"#, "train"), ("drwxr-xr-x  5 me staff  160 Nov 27 10:02 docs", "docs"),
+                              ("see ~/notes/todo.txt.", "notes"), ("modified:   App/Sources/MainMenu.swift", "Sources"), ("--- a/docs/x.md", "docs"), ("cp=/etc/ssh/sshd_config", "/etc"), ("写在docs/x.md里了", "docs"),
+                              ("见 src/中文.c:3 处", "src"), ("错误：src/中文.c:3:1 不对", "文.c"), ("go to https://a.com/b", "a.com"), ("docs: https://example.com/a?b=1&c=(2)). more", "example"), ("took 12:30 total", "12"),
+                              ("ls --color=auto", "--color"), ("a  b", "  "), ("ok ... done", "..."), ("~user/x ~/y", "user"), ("me@nas:/srv/app", "srv"), ("a:b:3:4", "a"), ("e\u{301}te\u{301}/x.c:1", "x.c"), ("👍 out/a.png", "out"), ("file:///tmp/x%20y.txt", "tmp")] {
+            add([row], at: needle, columns: 80)
+        }
+        let cut = ["  /Users/me/proj/app/docs/technical-des", "  ign.md:12 has it"]
+        add(cut, 0, at: "proj"); add(cut, 1, at: "ign")
+        add(["no/such.txt", "/Users/me/proj/app/docs/technical-design", ".md"], 2, at: "md")
+        let three = ["│ /Users/me/aaaaaaaaaaaaaaaaaaaaaaaaaa │", "│ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb │", "│ /c.txt                               │"]
+        for (i, n) in ["Users", "bbb", "c.txt"].enumerated() { add(three, i, at: n) }
+        add(["foo", "bar"], at: "foo"); add(["see docs/a.md for it", "x"], at: "docs"); add(["/srv/项目/很长的名字/再长一点的名字/文", "件.txt:9"], 1, at: "txt")
+        try Shared.check(cases, "links.json")
+    }
+
     @Test func tmuxPaneDirectory() {
         let out = "7\t0\ton\tbottom\t1 0 0 9 9 /other\n"
             + "42\t0\ton\ttop\t0 0 0 49 20 /srv/left\t1 51 0 99 20 /srv/my right\n"
@@ -131,5 +160,17 @@ import Testing
         #expect(link("错误：src/中文.c:3:1 不对", at: "文.c") == path("src/中文.c", 3, 1))
         #expect(TerminalLink.parse("file:///tmp/x%20y.txt") == path("/tmp/x y.txt"))
         #expect(TerminalLink.parse("/var/log/syslog") == path("/var/log/syslog"))
+    }
+}
+
+/// Examples that the service checks as well; written anew when they were behind.
+enum Shared {
+    static func check<T: Codable & Equatable>(_ now: T, _ name: String) throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../Service/tests/" + name).standardizedFileURL
+        guard (try? JSONDecoder().decode(T.self, from: Data(contentsOf: file))) != now else { return }
+        let j = JSONEncoder()
+        j.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try (j.encode(now) + Data("\n".utf8)).write(to: file)
+        Issue.record("Service/tests/\(name) was behind; it is written anew: run Service/build.sh test")
     }
 }

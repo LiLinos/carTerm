@@ -2816,7 +2816,10 @@ Mac 上的 carTerm ──ssh──┐
 
 **后台里要补的**
 
-- 服务器上没有 carTerm 可以代答，所以文件、图片路径、更早的内容要后台自己回答。更早的内容（Claude Code 的对话、tmux 的历史）本来就有在服务器上运行的脚本，由 app 作为数据交给它；文件用 Rust 写，规矩与 §22.11 相同，用同一套例子核对。
+- 服务器上没有 carTerm 可以代答，所以文件（`files.rs`）、点终端里的路径（`links.rs`）、更早的内容（`said.rs`：Claude Code 的对话；`procs.rs`：tmux 的历史）由后台自己回答，都用 Rust 写，不借脚本。规矩与 §22.11、§21.13 相同：点路径和对话的例子由 Swift 的测试生成（`Service/tests/links.json`、`said.json`），文件的例子两边各写一份、内容相同。
+- 服务器上不带图片库：PNG、JPEG、GIF、WebP 原样发给设备（最大 20 MB），不先缩小；PDF、HEIC 等照实说不能在这里显示（经 Mac 看这台主机的文件时照旧能看）。
+- 没保存的草稿放在 `~/.carterm/<机器名>/drafts/`，30 天后删，与 Mac 上的草稿分开。
+- 网页上的标签页就是后台保管的终端：ssh 会话开的都列出来，不用 app 逐个告诉它。有 ssh 会话显示着的终端按 Mac 的大小，设备只看、不改；设备上开的按设备的大小，被 Mac 打开后改按 Mac 的，Mac 走了再按设备的。
 - 名字、配色、着色规则、界面文字仍由 app 交给它，写在 `~/.carterm/<机器名>/service.json`，格式与 Mac 上的相同。
 - Linux 版多两个静态链接的库：fancy-regex（着色，MIT）和 zlib（压缩，与 macOS 自带的是同一个，zlib 许可证）。Mac 版不变。
 - 与 Mac 上不同：Linux 上不管睡眠；日志写在 `~/.carterm/<机器名>/service.log`。

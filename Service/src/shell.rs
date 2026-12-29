@@ -162,8 +162,12 @@ fn remove() {
     for f in ["carterm-service", "version", "new"] {
         let _ = fs::remove_file(all.join("bin").join(f));
     }
+    let drafts = dir.join("drafts");
+    for f in fs::read_dir(&drafts).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json" || x == "new")) {
+        let _ = fs::remove_file(f);
+    }
     // Only when they are empty.
-    for d in [dir, all.join("bin"), all] {
+    for d in [drafts, dir, all.join("bin"), all] {
         let _ = fs::remove_dir(d);
     }
 }
