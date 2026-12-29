@@ -11,6 +11,7 @@ final class KeptPrograms {
 
     private var folder: RunFolder?
     private var keeper: ProgramKeeper?
+    private var service: ProgramService?
     /// What earlier runs left: their windows and tabs.
     private(set) var left: RunState?
     /// Their programs, until a tab has taken them.
@@ -47,18 +48,41 @@ final class KeptPrograms {
         let k = ProgramKeeper(program: Bundle.main.bundlePath + "/Contents/Helpers/carterm-keeper", path: folder!.socket)
         keeper = k
         TerminalEngine.shared.keeper = k
+        service = ProgramService(program: Bundle.main.bundlePath + "/Contents/Helpers/carterm-service", path: base + "/" + Self.prefix.replacingOccurrences(of: "run", with: "service").dropLast())
+        TerminalEngine.shared.service = service
         watchForTermination()
-        if !old.isEmpty { takeOver(old, k) }
+        // Also when it is switched off by now: what it has comes back.
+        let there = service?.left() ?? []
+        if !old.isEmpty { takeOver(old, k, there) }
+        // What no run knows of (its folder is gone): nobody would ever see it again.
+        let unknown = there.filter { held[$0] == nil }
+        if !unknown.isEmpty, RunFolder.count(in: base, prefix: Self.prefix) == 1 {
+            appLog.info("the service has \(unknown.count) programs of no run: they end")
+            service?.end(unknown)
+        }
     }
 
-    private func takeOver(_ old: [RunFolder], _ k: ProgramKeeper) {
+    /// There is a service that could have the programs (technical-design.md §23.8).
+    var canStay: Bool { service != nil && folder != nil }
+    /// Programs may go on after carTerm is quit; those started from now on, and those there are.
+    var stays: Bool {
+        get { service?.isOn ?? false }
+        set { service?.isOn = newValue }
+    }
+
+    /// `there`: what the service has.
+    private func takeOver(_ old: [RunFolder], _ k: ProgramKeeper, _ there: [UUID]) {
         let runs = old.map { (folder: $0, state: $0.state, taken: ProgramKeeper.take(from: $0.socket)) }
         for r in runs { for h in r.taken?.held ?? [] { held[h.id] = h } }
         var s = RunState.joined(runs.compactMap(\.state))
+        for id in Set(there).intersection(s.programs.map(\.id)) {
+            if held[id] == nil { held[id] = LeftProgram(inService: id) } else { held[id]?.setInService() }
+        }
         let tries = s.attempts ?? 0
-        appLog.info("left by \(runs.count) earlier runs: \(self.held.count) programs in \(s.workspace.windows.count) windows (attempt \(tries + 1))")
+        appLog.info("left by \(runs.count) earlier runs: \(self.held.count) programs (\(there.count) in the service) in \(s.workspace.windows.count) windows (attempt \(tries + 1))")
         if !held.isEmpty, tries >= 2, !asksToTryAgain() {
             held.values.forEach { $0.close() }
+            service?.end(Array(held.keys))
             held = [:]
         }
         isShowing = tries == 0
@@ -89,6 +113,7 @@ final class KeptPrograms {
     func end(_ h: LeftProgram) {
         appLog.info("no tab for a program that was left: it ends")
         keeper?.drop(h.id)
+        service?.end([h.id])
         h.close()
     }
 
@@ -190,6 +215,7 @@ final class KeptPrograms {
     /// carTerm quits, and its programs with it.
     func end() {
         timer?.invalidate()
+        service?.endAll()
         keeper?.end()
         folder?.remove()
         folder = nil
@@ -204,13 +230,15 @@ final class KeptPrograms {
     /// carTerm goes, and comes back (an update, another language, `make install`): programs go
     /// on, and what their terminals show is taken along. It ends right here once that is done:
     /// on the ordinary way out AppKit closes the windows, and their programs end with them.
-    func leave() {
+    /// `soon`: false when the user quits, and programs are to go on until carTerm is opened
+    /// again (§23.8).
+    func leave(soon: Bool = true) {
         guard !isLeaving else { return }
         isLeaving = true
         Self.goneBy(5)
         Task {
             let start = ContinuousClock.now
-            await handOver()
+            await handOver(soon: soon)
             let app = NSApp.delegate as? AppDelegate
             app?.saveWorkspace()
             AppContext.shared.stopContainerEvents()
@@ -220,7 +248,7 @@ final class KeptPrograms {
         }
     }
 
-    private func handOver() async {
+    private func handOver(soon: Bool) async {
         // The phones come back to the next carTerm by themselves.
         WebAccess.shared.stop()
         TerminalEngine.shared.stopReading()
@@ -228,8 +256,8 @@ final class KeptPrograms {
         let sessions = windows.flatMap(\.sessionControllers) + DeviceTabs.shared.sessions + [QuickTerminal.shared.session].compactMap { $0 }
         let shells = windows.map(\.dockShell)
         await withTaskGroup(of: Void.self) { g in
-            for s in sessions { g.addTask { await s.handOver() } }
-            for s in shells { g.addTask { await s.handOver() } }
+            for s in sessions { g.addTask { await s.handOver(soon: soon) } }
+            for s in shells { g.addTask { await s.handOver(soon: soon) } }
         }
         keeper?.flush()
         attempts = 0

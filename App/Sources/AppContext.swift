@@ -63,6 +63,10 @@ final class AppContext {
             UserDefaults.standard.removeObject(forKey: key)
         }
         KeptPrograms.shared.begin()
+        KeptPrograms.shared.stays = settings.preferences.keepProgramsOnQuit
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "selfTestStays") { KeptPrograms.shared.stays = true }
+        #endif
         // Exit-status files from a previous run (a closing tab's wrapper may write late), but
         // those of programs that went on (§20).
         let fm = FileManager.default, kept = Set((KeptPrograms.shared.left?.programs ?? []).compactMap(\.exitStatusFile))
@@ -119,6 +123,7 @@ final class AppContext {
             NotificationCenter.default.post(name: Self.preferencesDidChange, object: nil)
         }
         settings.preferences = p
+        KeptPrograms.shared.stays = p.keepProgramsOnQuit
         applyAppAppearance(p)
         registry.separateTransferConnection = p.separateTransferConnection
         registry.useRsync = p.useRsync

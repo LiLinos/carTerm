@@ -317,7 +317,7 @@ final class LocalShellView: SolidView {
     /// A program runs in it, besides the shell.
     var isBusy: Bool { surface != nil && exited.isHidden && surface?.atShellPrompt != true }
     var savedProgram: SavedProgram? { surface == nil ? nil : SavedProgram(id: id) }
-    func handOver() async { _ = await surface?.handOver(reports: []) }
+    func handOver(soon: Bool) async { _ = await surface?.handOver(reports: [], soon: soon) }
     func adopt(_ p: SavedProgram, _ held: LeftProgram) {
         // One that the window's own settings showed as it was made.
         if surface != nil { stop() }

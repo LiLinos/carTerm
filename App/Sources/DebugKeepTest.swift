@@ -11,6 +11,10 @@ import TerminalEngine
 /// what the terminals showed. `-selfTestAgentSSHFile <ssh config>` with a host `keep-server`:
 /// ssh tabs, a port forwarding and the files panel too; `-selfTestMCPClient <script>`: a
 /// program that keeps asking `CarTerm --mcp`, as Claude Code does.
+///
+/// With the service (§23.8; `-selfTestStays YES` runs the four above on it as well): `stay`
+/// quits as ⌘Q does and leaves the programs running, `stayed` finds them some seconds later and
+/// quits for good. `-selfTestCrash YES`: `stay` ends without a word instead.
 extension DebugDesignTests {
     private static var home: String { DemoMode.home ?? NSTemporaryDirectory() }
     private static var scratch: String { home + "/keep" }
@@ -26,6 +30,8 @@ extension DebugDesignTests {
         case "update", "restart": await keepUpdate(c, center)
         case "updated": await keepUpdated(c, center)
         case "gaps": await keepGaps(c, center)
+        case "stay": await keepStay(c, center)
+        case "stayed": await keepStayed(c, center)
         // For Scripts/dev/install.sh: a tab, and time to be replaced.
         case "wait": _ = place(c, NSSize(width: 700, height: 400)); c.newLocalTab(nil); await pause(20)
         default: log("tabs: \(center.sessions.map(\.tabTitle)), with programs of before: \(center.sessions.filter { $0.surfaceForTests?.isAdoptedForTests == true }.count)")
@@ -197,6 +203,72 @@ extension DebugDesignTests {
             }
         }
         try? FileManager.default.removeItem(atPath: home + "/updated.txt")
+    }
+
+    private static let away: [(name: String, lines: [String])] = [
+        ("count", ["i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.02; done"]),
+        ("late", [#"(sleep 7; seq 1 60; echo 'error: late words'; printf '\e]2;named meanwhile\a\e[38;5;208morange\e[0m \a') & sleep 9; echo done; cd /usr/share"#]),
+        ("vim", ["/usr/bin/vim -Nu NONE -i NONE -n \(scratch)/written.txt"]),
+        ("draws", [#"printf '\e[?1049h\e[?25l'; for i in $(seq 1 100000); do printf "\e[H\e[2J\e[3;5Hframe \e[1m$i\e[0m of a program\e[20;1H\e[7m status 中文 \e[0m"; sleep 0.1; done"#]),        // l10n: ignore
+        ("much", ["sleep 6; yes 'much too much of it, and all the same: 0123456789' | head -200000; echo the last line"]),
+        ("ends", ["sleep 6; echo last words; sleep 0.2; exit 3"]),
+        ("asks", [#"sleep 6; printf '\e[6n\e]11;?\a'; read -t 1 -s -d R a; echo "answer ${#a}""#]),
+    ]
+
+    private static func keepStay(_ c: MainWindowController, _ center: CenterViewController) async {
+        let w = place(c, NSSize(width: 1100, height: 640))
+        try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(atPath: scratch + "/written.txt")
+        // One that carTerm starts itself: before the setting was switched on.
+        KeptPrograms.shared.stays = false
+        c.newLocalTab(nil); await pause(0.6)
+        center.active?.typeInTerminal("# tab-own"); await pause(0.2)
+        center.active?.typeInTerminal(away[0].lines[0])
+        KeptPrograms.shared.stays = true
+        for a in away {
+            c.newLocalTab(nil); await pause(0.6)
+            center.active?.typeInTerminal("# tab-\(a.name)"); await pause(0.2)
+            for l in a.lines { center.active?.typeInTerminal(l) }
+            if a.name == "vim" { await pause(0.4); center.active?.typeInTerminal("ihello", pressReturn: false) }
+        }
+        c.centerForTests.dock.show(.localShell); await pause(0.5)
+        c.centerForTests.dock.shellForTests.surfaceForTests?.typeText("i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.05; done", pressReturn: true)
+        await pause(0.4)
+        if let t = tab(center, "vim") { center.select(t.id) }
+        await picture(w, "stay-before")
+        if UserDefaults.standard.bool(forKey: "selfTestCrash") { log("killed"); kill(getpid(), SIGKILL) }
+        log("quits")
+        NSApp.terminate(nil)
+        await pause(6)
+        log("still here")
+    }
+
+    private static func keepStayed(_ c: MainWindowController, _ center: CenterViewController) async {
+        guard let w = c.window else { return }
+        TerminalEngine.coveredWindowsDrawForTests = true
+        w.orderBack(nil)
+        await pause(1.5)
+        log("tabs: \(center.sessions.map(\.tabTitle)); adopted \(center.sessions.filter { $0.surfaceForTests?.isAdoptedForTests == true }.count); own \(tab(center, "own") != nil)")
+        for (i, s) in center.sessions.enumerated() {
+            center.select(s.id); await pause(0.3)
+            let text = s.surfaceForTests?.text(history: true) ?? "none", name = text.firstRange(of: "tab-").map { text[$0.upperBound...].prefix { $0.isLetter } } ?? "\(i)"
+            await picture(w, "stayed-\(name)")
+            log("\(name): \(s.surfaceForTests?.gridForTests ?? "") \(s.stateText), rows \(text.split(separator: "\n").count), times \(s.gutterForTests)")
+            log("  \(end(of: s.surfaceForTests, 3)); by the second \(s.secondsForTests)")
+            if s.surfaceForTests?.isAlternateScreen == true, name != "draws" {
+                s.typeInTerminal(" again\u{1B}:wq"); await pause(0.4)
+                log("  vim wrote: \((try? String(contentsOfFile: scratch + "/written.txt", encoding: .utf8)) ?? "nothing"); after it \(end(of: s.surfaceForTests, 2))")
+            } else if text.contains("while :") {
+                await stopCounting(s)
+                log("  counted \(gaps(s))")
+                s.typeInTerminal("echo alive $((40+2))"); await pause(0.3)
+                log("  \(end(of: s.surfaceForTests, 2)), at a prompt \(s.isAtPrompt)")
+            }
+        }
+        log("dock: \(end(of: c.centerForTests.dock.shellForTests.surfaceForTests, 2))")
+        KeptPrograms.shared.stays = false
+        log("quits for good")
+        NSApp.terminate(nil)
     }
 
     private static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?" }

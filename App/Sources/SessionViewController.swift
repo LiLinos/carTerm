@@ -337,17 +337,18 @@ final class SessionViewController: NSViewController {
     /// A file is on its way through this tab's terminal (§6.6).
     var isTransferring: Bool { surface?.port.isTakenOver == true || tmuxPanes.values.contains(where: \.isTransferring) }
 
-    func handOver() async {
+    /// `soon`: carTerm comes back at once.
+    func handOver(soon: Bool) async {
         guard !isTmux, tmuxSession == nil, ended == nil, let s = surface else { return }
         // Its rows as they are now, for their times.
         lastHiddenStamp = .now - .seconds(2)
         refreshGutter()
-        if !(await s.handOver(reports: statusBoard.all)) { appLog.info("tab \(self.id.uuidString, privacy: .public): handed over without its picture") }
+        if !(await s.handOver(reports: statusBoard.all, soon: soon)) { appLog.info("tab \(self.id.uuidString, privacy: .public): handed over without its picture") }
     }
 
     /// Its program goes on here, in a terminal that shows what the last one showed.
     private func adoptTerminal(_ tab: SavedTab, _ held: LeftProgram) {
-        guard let p = tab.program, let (s, isExact) = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing, grid: deviceGrid) else {
+        guard let p = tab.program, let t = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing, grid: deviceGrid) else {
             KeptPrograms.shared.end(held)
             showBar(message: L("无法创建终端"))
             return
@@ -355,8 +356,8 @@ final class SessionViewController: NSViewController {
         launchCommand = claimTmux(p.command) ?? p.command
         exitStatusFile = p.exitStatusFile
         terminalTitle = p.title
-        stamps.carry(isExact ? p.times : nil)
-        attach(s)
+        stamps.carry(t.added.flatMap { p.times?.adding(rows: $0.rows, times: $0.times) })
+        attach(t.surface)
         connection?.send(.terminalStarted)
         onChange?()
     }
@@ -2148,6 +2149,13 @@ final class SessionViewController: NSViewController {
             .map { "\($1.number ?? 0)\($1.failed ? " failed" : "") “\(s.visibleRow($0).suffix(16))”" }.joined(separator: ", ")
     }
     /// The times beside the visible rows, and how many rows share each.
+    /// How many rows were written in each second, the last ten.
+    var secondsForTests: String {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+        var n: [Int: Int] = [:]
+        for r in stamps.saved.runsForTests { n[r[2], default: 0] += r[1] }
+        return n.sorted { $0.key < $1.key }.suffix(12).map { f.string(from: Date(timeIntervalSince1970: Double($0.key))) + "×\($0.value)" }.joined(separator: " ")
+    }
     var gutterForTests: String {
         let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
         var out: [(String, Int, Int?)] = []

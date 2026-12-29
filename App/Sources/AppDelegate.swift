@@ -646,13 +646,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return .terminateCancel
         }
-        let running = windows.reduce(0) { $0 + $1.runningCount } + DeviceTabs.shared.runningCount
+        // What runs may go on without carTerm, if the user wants that (§23.8).
+        let mayStay = KeptPrograms.shared.stays && KeptPrograms.shared.isActive && !isSystemGoing
+        var running = windows.reduce(0) { $0 + $1.runningCount } + DeviceTabs.shared.runningCount
+        if mayStay { running += windows.count(where: \.dockShell.isBusy) }
         var confirm = AppContext.shared.settings.preferences.confirmCloseRunning
         #if DEBUG
         // Self-tests end with tabs open and nobody to answer (a window never activated).
         if UserDefaults.standard.string(forKey: "selfTest") != nil { confirm = false }
         #endif
-        if running > 0 && confirm {
+        if running > 0, mayStay {
+            switch confirm ? CloseConfirmation.askWhatStays(running, transfers: transfersUnderWay, of: everySession) : .stay {
+            case .cancel: return .terminateCancel
+            case .stay:
+                KeptPrograms.shared.leave(soon: false)
+                return .terminateCancel
+            case .end: break
+            }
+        } else if running > 0 && confirm {
             // No window: the alert runs modally and answers synchronously.
             var ok = false
             CloseConfirmation.ask(L("退出 carTerm？"), L("退出"), detail: CloseConfirmation.detail(L("有 \(running) 个会话仍在运行，退出后都会断开。"), of: everySession), in: nil) { ok = $0 }
@@ -678,14 +689,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// whatever was asked for before.
     private var comesBack: Bool {
         guard AppLanguage.relaunchOnQuit || AppContext.shared.updater?.isRelaunching == true else { return false }
+        return !isSystemGoing
+    }
+    private var isSystemGoing: Bool {
         let why = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.typeCodeValue
-        return ![kAELogOut, kAEReallyLogOut, kAEShowRestartDialog, kAERestart, kAEShowShutdownDialog, kAEShutDown].contains { $0 == why }
+        return [kAELogOut, kAEReallyLogOut, kAEShowRestartDialog, kAERestart, kAEShowShutdownDialog, kAEShutDown].contains { $0 == why }
     }
 
     /// Transfers are carTerm's own work and end with it.
-    private func mayInterruptTransfers() -> Bool {
-        let n = AppContext.shared.registry.allSFTPServices.reduce(0) { $0 + $1.queue.jobs.filter { !$0.state.isFinished }.count }
+    private var transfersUnderWay: Int {
+        AppContext.shared.registry.allSFTPServices.reduce(0) { $0 + $1.queue.jobs.filter { !$0.state.isFinished }.count }
             + allSessions.filter(\.isTransferring).count
+    }
+    private func mayInterruptTransfers() -> Bool {
+        let n = transfersUnderWay
         guard n > 0 else { return true }
         var ok = false
         CloseConfirmation.ask(L("现在重启 carTerm？"), L("重启"), detail: L("标签里的程序继续运行，正在进行的 \(n) 个传输会中断。"), in: nil) { ok = $0 }

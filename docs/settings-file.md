@@ -61,6 +61,7 @@ Not in the files, as they belong to each Mac: language, window and panel sizes, 
 | `historyMB` | `50` | 每个终端保留多少历史（MB，1–1000；50 约 4 万行），之后打开的终端生效 · history of each terminal, for those opened from now on; 50 MB are some 40,000 rows |
 | `closeTabOnCleanExit` | `true` | `exit` 后自动关闭标签 · close the tab after `exit` |
 | `confirmCloseRunning` | `true` | 有程序在跑时，退出前先确认 · ask before quitting while programs run |
+| `keepProgramsOnQuit` | `false` | 退出时可以把正在运行的程序留在后台 · quitting can leave running programs in the background |
 | `restoreWorkspace` | `true` | 启动时恢复窗口和标签 · reopen windows and tabs |
 | `openLocalOnLaunch` | `true` | 新窗口先开一个本地终端 · new windows start with a local terminal |
 | `notifyLongCommands` | `true` | 长命令结束时通知 · notify when a long command ends |
