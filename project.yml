@@ -74,7 +74,6 @@ targets:
           - "fonts/**"
           - "web/**"
           - "AppIcon.icon/**"
-          - "LaunchAgents/**"
       # The app icon as an Icon Composer document (technical-design.md §13 图标): one file to
       # Xcode, not a folder of resources.
       - path: App/Resources/AppIcon.icon
@@ -92,12 +91,6 @@ targets:
       - path: App/Resources/web
         type: folder
         buildPhase: resources
-      # What macOS starts at login, once the user has asked for it (§23.8).
-      - path: App/Resources/LaunchAgents/dev.carterm.CarTerm.web.plist
-        buildPhase:
-          copyFiles:
-            destination: wrapper
-            subpath: Contents/Library/LaunchAgents
       # Shipped inside the app; the About window links to them.
       - path: LICENSE
         buildPhase: resources

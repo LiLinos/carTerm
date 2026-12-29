@@ -106,7 +106,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
             [none, awake],
             [none, small(L("闲置睡着后，手机就连不上了。屏幕照常熄灭；合上盖子仍会睡眠。"))],
             [none, alone],
-            [none, small(Self.about(refused: false), aloneNote)],
+            [none, small(Self.about(nil), aloneNote)],
             [label(L("地址：")), addressRow],
             [none, codeRow],
             [label(L("设备：")), list],
@@ -157,7 +157,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         awake.isEnabled = web.isOn
         alone.state = web.goesOnAlone ? .on : .off
         alone.isEnabled = web.isOn
-        let note = Self.about(refused: web.goesOn && WebAtLogin.isRefused)
+        let note = Self.about(web.goesOn ? WebAtLogin.trouble : nil)
         if aloneNote.stringValue != note { aloneNote.stringValue = note }
         var url: URL?
         func say(_ s: String, _ title: String = "", _ go: (() -> Void)? = nil) {
@@ -207,9 +207,12 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     @objc private func toggle() { web.isOn = on.state == .on; update() }
     @objc private func toggleAwake() { web.staysAwake = awake.state == .on }
     @objc private func toggleAlone() { web.goesOnAlone = alone.state == .on; update() }
-    private static func about(refused: Bool) -> String {
-        refused ? L("退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：系统设置 ▸ 通用 ▸ 登录项里没有允许它在后台运行。")
-            : L("退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页；重启 Mac 后登录进系统就能连。打开时 macOS 会提示添加了后台项目。")
+    private static func about(_ trouble: WebAtLogin.Trouble?) -> String {
+        switch trouble {
+        case nil: L("退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页；重启 Mac 后登录进系统就能连。打开时 macOS 会提示添加了后台项目。")
+        case .switchedOff: L("退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：系统设置 ▸ 通用 ▸ 登录项里没有允许它在后台运行。")
+        case .notWritten: L("退出 carTerm 后，标签页里的程序继续运行，手机上照样能看、能打字、开新标签页。重启 Mac 后要先打开一次 carTerm：没能在“资源库/LaunchAgents”文件夹里写入启动文件。")
+        }
     }
     @objc private func doAct() { action?() }
     @objc private func startPairing() { _ = web.showCode(); update() }

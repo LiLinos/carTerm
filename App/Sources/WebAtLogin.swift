@@ -4,34 +4,55 @@ import SessionCore
 import TerminalEngine
 
 /// The page can be reached from login on, before carTerm is opened (technical-design.md §23.8):
-/// macOS runs carTerm's program once, which starts the service and is gone.
+/// macOS runs carTerm's program once, which starts the service and is gone. A file of carTerm's own
+/// in ~/Library/LaunchAgents: `SMAppService` goes by the one record macOS keeps for a bundle
+/// identifier, and refuses the installed app where that record is of another build.
 enum WebAtLogin {
-    private static var agent: SMAppService { .agent(plistName: "dev.carterm.CarTerm.web.plist") }
+    private static let label = "dev.carterm.CarTerm.web"
 
-    private static var isReal: Bool {
+    private static var file: URL? {
         #if DEBUG
-        // Never by itself from a build that is not installed: macOS would tell the author each time.
-        return UserDefaults.standard.bool(forKey: "selfTestAtLogin")
+        // Never by itself from a build that is not installed; a test names a folder of its own.
+        guard let folder = UserDefaults.standard.string(forKey: "selfTestAtLogin") else { return nil }
+        return URL(fileURLWithPath: folder).appendingPathComponent(label + ".plist")
         #else
-        return !DemoMode.isOn
+        guard !DemoMode.isOn else { return nil }
+        return URL(fileURLWithPath: NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist")
         #endif
     }
 
     /// macOS says once that something was added; the user may switch it off there.
     static func set(_ on: Bool) {
-        guard isReal else { return }
+        guard let file, let program = Bundle.main.executablePath else { return }
+        let old = NSDictionary(contentsOf: file)
         do {
-            switch (on, agent.status) {
-            case (true, .notRegistered), (true, .notFound): try agent.register()
-            case (false, .enabled), (false, .requiresApproval): try agent.unregister()
-            default: return
-            }
-            appLog.info("at login: \(on ? "registered" : "unregistered", privacy: .public), status \(agent.status.rawValue)")
+            if on {
+                let new: NSDictionary = [
+                    "Label": label, "ProgramArguments": [program, "--at-login"], "RunAtLoad": true,
+                    // The service it starts is to outlive it.
+                    "AbandonProcessGroup": true, "ProcessType": "Background",
+                    // Whose it is, for the list in System Settings.
+                    "AssociatedBundleIdentifiers": Bundle.main.bundleIdentifier ?? "dev.carterm.CarTerm",
+                ]
+                // Not again at every launch: macOS would take it for something new.
+                if new == old { return }
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try new.write(to: file)
+            } else if old != nil {
+                try FileManager.default.removeItem(at: file)
+            } else { return }
+            appLog.info("at login: \(on ? "added" : "removed", privacy: .public)")
         } catch { appLog.error("at login: \(error.localizedDescription, privacy: .public)") }
     }
 
-    /// Registered as it should be, but switched off in System Settings, or not to be had.
-    static var isRefused: Bool { isReal && agent.status != .enabled }
+    enum Trouble { case switchedOff, notWritten }
+    /// Why it will not be started at login although it is asked for: switched off in System
+    /// Settings, or the file could not be written.
+    static var trouble: Trouble? {
+        guard let file else { return nil }
+        guard FileManager.default.fileExists(atPath: file.path) else { return .notWritten }
+        return SMAppService.statusForLegacyPlist(at: file) == .requiresApproval ? .switchedOff : nil
+    }
 
     /// `CarTerm --at-login`: the service, if it is to go on without carTerm.
     static func start() {
