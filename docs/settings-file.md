@@ -105,6 +105,8 @@ One entry for each host. With `hostName` it is a connection made in carTerm; wit
 | `tmuxSession` | tmux 集成的会话名 · session for tmux integration |
 | `remoteCommand` | 连接后运行的命令 · command to run |
 | `remoteLang` | 默认 `"C.UTF-8"`；`""` 不设置 · `""`: not set |
+| `keepsRunning` | `true`：断线后程序继续运行 · programs go on when the connection drops |
+| `webDirect` | `true`：手机和网页直接连这台服务器 · phones and browsers connect to it directly |
 | `alternates` | 备用地址 · other addresses of the same machine |
 | `forwards` | 端口转发，写法同 ssh：`"-L 5432:localhost:5432"`、`"-D 1080"`；连接后自动开启：`{ "forward": "-L …", "autoStart": true }` · port forwards as for ssh |
 | `bookmarks` | 收藏的目录：路径，或 `{ "name": …, "path": … }` · bookmarked folders |

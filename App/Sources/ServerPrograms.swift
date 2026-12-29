@@ -54,6 +54,8 @@ final class ServerPrograms {
     /// Why there is none, and what helps: a line to copy, or a page of Tailscale's.
     struct NoPage { var why: String, line: String? = nil, url: URL? = nil, go = "" }
 
+    /// Whether the page is there again when the server has restarted, as `openPage` found.
+    private var startsAlone: [SSHTarget: Bool] = [:]
     /// Devices reach the server without this Mac from now on.
     private func openPage(on t: SSHTarget) async -> NoPage? {
         guard found[t]?.build.isEmpty == false, let d = WebAccess.shared.told(t.value) else { return NoPage(why: L("没有连着这台服务器。")) }
@@ -62,7 +64,7 @@ final class ServerPrograms {
         guard FileManager.default.createFile(atPath: file.path, contents: d, attributes: [.posixPermissions: 0o600]) else { return NoPage(why: String(cString: strerror(errno))) }
         let r = await run(ServerService.pageOn(lang: context.settings.hostSettings(for: t.value).remoteLang), on: t, input: file)
         guard r.status == 0, let w = WebWay(Data(r.stdout.utf8)) else { return NoPage(why: Self.last(r.stderr) ?? L("没有连着这台服务器。")) }
-        if !w.atBoot { appLog.error("page of \(t.value, privacy: .public): not started with the computer") }
+        startsAlone[t] = w.atBoot
         switch w.address {
         case .ready(let u):
             WebAccess.shared.setServer(t.value, u)
@@ -213,7 +215,8 @@ final class ServerPrograms {
             let title = L("手机和网页还不能直接连 \(host)")
             guard found[t] != nil else { if !keeps { await tell(title, NoPage(why: why ?? "")) }; return }
             guard WebAccess.shared.isOn else { return await tell(title, NoPage(why: L("先打开 设置 ▸ 网页访问，给手机或浏览器配对。"))) }
-            if let no = await openPage(on: t) { await tell(title, no) } else { say(L("\(host)：在网页左上角选它，就直接连到这台服务器"), 10) }
+            if let no = await openPage(on: t) { return await tell(title, no) }
+            say(L("\(host)：在网页左上角选它，就直接连到这台服务器") + (startsAlone[t] == false ? L("。那边没有能用的 crontab，服务器重启后要先从 Mac 连一次") : ""), 10)
         }
     }
 

@@ -425,16 +425,16 @@
     },
     "%@：在网页左上角选它，就直接连到这台服务器" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@：在网页左上角选它，就直接连到这台服务器"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: choose it at the top left of the page to connect to this server directly"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：在网页左上角选它，就直接连到这台服务器"
           }
         }
       }
@@ -1687,6 +1687,22 @@
         }
       }
     },
+    "。那边没有能用的 crontab，服务器重启后要先从 Mac 连一次" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "。那边没有能用的 crontab，服务器重启后要先从 Mac 连一次"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ". It has no usable crontab: after it restarts, connect from the Mac once"
+          }
+        }
+      }
+    },
     "上一个区域" : {
       "localizations" : {
         "en" : {
@@ -2089,16 +2105,16 @@
     },
     "下次连接 %@ 时放上去，之后手机和网页可以直接连它" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下次连接 %@ 时放上去，之后手机和网页可以直接连它"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It is put there the next time %@ is connected; after that, phones and browsers can reach it directly"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次连接 %@ 时放上去，之后手机和网页可以直接连它"
           }
         }
       }
@@ -2489,16 +2505,16 @@
     },
     "不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Without going through this Mac, also while it is off. The server needs Tailscale; devices are paired in Settings ▸ Web Access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不经过这台 Mac，Mac 关着也能用。服务器上要有 Tailscale，设备在 设置 ▸ 网页访问 里配对"
           }
         }
       }
@@ -2633,16 +2649,16 @@
     },
     "为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "So that it starts again after the server restarts, one line is added to your crontab there, and taken out when this is switched off:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为了在服务器重启后自己启动，你在那边的 crontab 里会多一行，关掉开关时去掉："
           }
         }
       }
@@ -3775,16 +3791,16 @@
     },
     "先打开 设置 ▸ 网页访问，给手机或浏览器配对。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "先打开 设置 ▸ 网页访问，给手机或浏览器配对。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "First turn on Settings ▸ Web Access and pair a phone or a browser."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先打开 设置 ▸ 网页访问，给手机或浏览器配对。"
           }
         }
       }
@@ -8349,32 +8365,32 @@
     },
     "手机和网页直接连这台服务器" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手机和网页直接连这台服务器"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Let phones and browsers connect to this server directly"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机和网页直接连这台服务器"
           }
         }
       }
     },
     "手机和网页还不能直接连 %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手机和网页还不能直接连 %@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phones and browsers cannot reach %@ directly yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机和网页还不能直接连 %@"
           }
         }
       }
@@ -11873,16 +11889,16 @@
     },
     "标记为红色的主机在手机和网页上只能看" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "标记为红色的主机在手机和网页上只能看"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hosts tagged red are view only on phones and in browsers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记为红色的主机在手机和网页上只能看"
           }
         }
       }
@@ -15093,16 +15109,16 @@
     },
     "要让手机和网页直接连 %@ 吗？" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要让手机和网页直接连 %@ 吗？"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Let phones and browsers connect to %@ directly?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要让手机和网页直接连 %@ 吗？"
           }
         }
       }
@@ -17189,64 +17205,64 @@
     },
     "那边没有 Tailscale。在服务器上装好并登录，再连接一次。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "那边没有 Tailscale。在服务器上装好并登录，再连接一次。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "There is no Tailscale on it. Install it on the server and log in, then connect again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边没有 Tailscale。在服务器上装好并登录，再连接一次。"
           }
         }
       }
     },
     "那边的 Tailscale 只让管理员开放网页。在服务器上运行一次这一行，再连接一次：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "那边的 Tailscale 只让管理员开放网页。在服务器上运行一次这一行，再连接一次："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale there lets only administrators serve web pages. Run this line on the server once, then connect again:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边的 Tailscale 只让管理员开放网页。在服务器上运行一次这一行，再连接一次："
           }
         }
       }
     },
     "那边的 Tailscale 没有回答，过一会儿再连接一次。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "那边的 Tailscale 没有回答，过一会儿再连接一次。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale there does not answer; connect again in a while."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边的 Tailscale 没有回答，过一会儿再连接一次。"
           }
         }
       }
     },
     "那边的 Tailscale 没有连接。在服务器上运行这一行，再连接一次：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "那边的 Tailscale 没有连接。在服务器上运行这一行，再连接一次："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale there is not connected. Run this line on the server, then connect again:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边的 Tailscale 没有连接。在服务器上运行这一行，再连接一次："
           }
         }
       }
@@ -17269,16 +17285,16 @@
     },
     "配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Paired phones and browsers reach this server directly over Tailscale, without going through this Mac, also while it is off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对过的手机和浏览器经 Tailscale 直接连到这台服务器，不经过这台 Mac，Mac 关着也能用。"
           }
         }
       }

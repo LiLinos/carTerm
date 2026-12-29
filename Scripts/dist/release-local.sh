@@ -28,6 +28,7 @@ offline="连不上 GitHub，试了 10 次。先看看网络，再运行一次。
 
 for f in carTerm-signing.p12 sparkle-ed25519.key; do [ -r "$keys/$f" ] || stop "没有 $keys/$f"; done
 for t in xcodegen cargo zig; do command -v $t > /dev/null || stop "缺少 ${t}：brew install xcodegen rust zig"; done
+[ "$(rustup target list --installed --toolchain stable 2> /dev/null | grep -c linux-musl)" = 2 ] || stop "缺少给服务器编译用的部分：brew install rustup && rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl"
 commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || stop "本地没有标签 ${tag}"
 remote=$(again git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}") || stop "$offline"
 remote=$(printf '%s\n' "$remote" | tail -1 | cut -f1)

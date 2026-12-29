@@ -18,6 +18,17 @@ Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃
 
 ![Right-click "+" to choose where the new tab opens](images/en/new-tab-menu.png)
 
+### Programs that go on when the connection drops
+
+A training run, a build or Claude Code on a server usually needs tmux to survive a dropped connection or a closed lid. carTerm can take care of that itself: right-click the host, choose **Session Settings…** and tick “Keep programs running when the connection drops”. It is off by default.
+
+- In tabs you open on that server from then on, programs go on when the network drops, the Mac sleeps or you quit carTerm. When it is connected again, the same tabs come back with their screen, their scrollback and everything printed in the meantime.
+- Closing a tab or typing `exit` ends its programs as usual.
+- The first time, carTerm asks and then puts a program of about 6 MB into `~/.carterm/` on the server; no administrator rights are needed. When you switch this off, you can have it deleted too. It is updated along with carTerm, without interrupting what is running.
+- A terminal is shown in one place at a time. If you open it on another Mac, this one says that it is used elsewhere; Reconnect takes it back.
+- To see what is still running there, right-click the host and look under **Still Running on the Server**.
+- Programs do not come back after the server restarts. It works on Linux with x86-64 or ARM; not yet in containers, on servers that are Macs, or in tabs of the tmux integration.
+
 ## Terminal
 
 - Built on Ghostty's renderer: GPU drawing, true color, ligatures and input methods; tmux, vim, Claude Code and other full-screen programs look right.
@@ -126,7 +137,7 @@ The bottom panel also holds transfers and a local shell.
 
 ## On a phone or tablet
 
-See this Mac's tabs in the browser of an iPhone or iPad, and type in them: answer Claude Code, look how far a training run is, or run a few commands on a server while you are away from the desk. The programs stay on the Mac and the page only shows them and takes what you type, so the Mac has to be awake, with carTerm open unless you turn on the switch described below.
+See this Mac's tabs in the browser of an iPhone or iPad, and type in them: answer Claude Code, look how far a training run is, or run a few commands on a server while you are away from the desk. The programs stay on the Mac and the page only shows them and takes what you type, so the Mac has to be awake, with carTerm open unless you turn on a switch. Linux servers can also be reached directly, without the Mac. Both are described below.
 
 <img src="images/en/phone.png" width="560" alt="Left: the list of tabs, those waiting for you first. Right: Claude Code waiting for an approval">
 
@@ -157,7 +168,17 @@ Tap the pencil to change a file, and “Save” to write it back where it is, on
 
 **While carTerm is closed.** Off by default; turn on “Also reachable while carTerm is closed” in **Settings → Web Access**. When you then quit carTerm on the Mac, the programs in its tabs go on and phones, tablets and browsers stay connected: watch Claude Code, answer it, open tabs, connect to hosts, rename and close tabs as usual. When you open carTerm again, tabs opened, renamed or closed on a device are so on the Mac too. After a restart of the Mac, it can be reached about half a minute after you log in; carTerm need not be opened first. The switch also turns on “Quitting can leave running programs in the background”, and macOS tells you once that a background item was added; turning it off removes the item (do so before you delete carTerm). A few things need carTerm open: passwords kept in the keychain (type them on the page instead), tabs of the tmux integration, triggers, and pairing a new device.
 
-- Hosts tagged red can only be viewed from the phone.
+**Connecting to a server directly.** Normally everything on the phone goes through the Mac. To let it reach a Linux server by itself, also while the Mac is off:
+
+1. Install Tailscale on that server with the same account, and run `sudo tailscale set --operator=$USER` there once, which allows your user to serve web pages.
+2. On the Mac, right-click the host, choose **Session Settings…** and tick “Let phones and browsers connect to this server directly”. It is off by default. If something is still missing, carTerm says what.
+3. On the phone, tablet or other computer, tap the name of the machine at the top left and choose the server.
+
+Paired devices need no second pairing and use the same icon; the page opens on the machine you chose last. Each machine has its own tabs and files. Tabs opened on the server do not appear on the Mac by themselves: right-click the host there and look under **Still Running on the Server** to go on with one. When you remove a device on the Mac, the server stops letting it in as soon as the Mac connects to that server again.
+
+So that it starts again after the server restarts, carTerm adds one line to your crontab there. It is shown to you before you turn the switch on and removed when you turn it off. As with the Mac, the server's name appears in public certificate logs. Servers without Tailscale are reached through the Mac as before. PDF files and HEIC pictures on the server cannot be shown this way, only through the Mac.
+
+- Hosts tagged red can only be viewed from the phone, and not be connected to directly.
 - While a phone is connected, the Mac does not go to sleep from being idle. To reach it after a long while too, turn on “Keep this Mac from going to sleep while it is plugged in” on the same page. A Mac with its lid closed cannot be reached.
 - Tabs of the tmux integration show the current pane.
 - In tabs opened on the Mac, swiping does not turn pages in full-screen programs such as vim and less; use the arrows key.
