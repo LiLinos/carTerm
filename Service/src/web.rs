@@ -25,7 +25,7 @@ use std::time::Duration;
 /// How carTerm wants it.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Config {
-    /// The folder of the page's files.
+    /// The folder of the page's files; "": the page is a Mac's (§23.7).
     pub page: String,
     pub lang: String,
     pub devices: Vec<Device>,
@@ -213,6 +213,53 @@ impl Web {
         self.tick();
     }
 
+    // On a server (§23.7).
+
+    /// Answers from here on, by what it is told now; the tabs are its own.
+    pub fn serve(&'static self, mac: &str, lang: String, devices: Vec<Device>, tailscale: Option<String>, mut kit: Kit) {
+        if let Some(k) = self.away.kit() {
+            kit.tabs = k.tabs;
+        }
+        self.away.take(Some(kit));
+        self.stays.store(true, SeqCst);
+        let (lost, devices) = {
+            let mut s = self.state.lock().unwrap();
+            (s.devices.of(mac, devices), s.devices.list.clone())
+        };
+        self.start(Config { page: String::new(), lang, devices, tailscale, awake: false }, 0);
+        lost.iter().for_each(|d| self.part_with(d));
+        self.keep_devices();
+        self.write_down();
+        self.tick();
+    }
+    /// Whether that was the last Mac: then it is over.
+    pub fn serves_no_more(&self, mac: &str) -> bool {
+        let (lost, is_over) = {
+            let mut s = self.state.lock().unwrap();
+            (s.devices.of(mac, vec![]), s.devices.list.is_empty())
+        };
+        lost.iter().for_each(|d| self.part_with(d));
+        self.keep_devices();
+        if is_over {
+            self.quit();
+        } else {
+            self.write_down();
+        }
+        is_over
+    }
+    /// The way to it, once that is known.
+    pub fn way(&self) -> tailscale::State {
+        for _ in 0..100 {
+            let s = self.state.lock().unwrap();
+            if s.on.is_none() || s.way != tailscale::State::Looking {
+                return s.way.clone();
+            }
+            drop(s);
+            thread::sleep(Duration::from_millis(100));
+        }
+        tailscale::State::Looking
+    }
+
     // Without carTerm.
 
     pub fn stays(&self) -> bool {
@@ -314,12 +361,7 @@ impl Web {
                 self.write_down();
             }
             Word::Code { digits } => self.state.lock().unwrap().devices.show(digits),
-            Word::Remove { device } => {
-                self.state.lock().unwrap().devices.remove(&device);
-                self.keep_devices();
-                let its: Vec<_> = self.state.lock().unwrap().peers.values().filter(|p| p.device == device).cloned().collect();
-                its.iter().for_each(|p| self.leave(p));
-            }
+            Word::Remove { device } => self.part_with(&device),
             Word::Begin { peer: p, stream, id } => _ = peer(p).map(|p| p.begin(stream, id)),
             Word::End { peer: p, stream, id } => _ = peer(p).map(|p| p.end(stream, id)),
             Word::Resized { peer: p, stream, id } => _ = peer(p).map(|p| p.resized(stream, id)),
@@ -327,6 +369,13 @@ impl Web {
             Word::Failed { peer: p, stream, id, generation } => _ = peer(p).map(|p| p.failed(stream, id, generation)),
             Word::Nothing { n } => self.fetched(n, None),
         }
+    }
+
+    fn part_with(&self, device: &str) {
+        self.state.lock().unwrap().devices.remove(device);
+        self.keep_devices();
+        let its: Vec<_> = self.state.lock().unwrap().peers.values().filter(|p| p.device == device).cloned().collect();
+        its.iter().for_each(|p| self.leave(p));
     }
 
     /// kind, peer (4), stream, id (4), generation (4), flag, and the rest: text for a device
@@ -512,10 +561,25 @@ impl Web {
 
     /// Err: from here on it is a WebSocket, of that device.
     fn answer(&self, r: &Request) -> Result<Response, (Response, Device)> {
+        let server = self.state.lock().unwrap().on.as_ref().is_some_and(|c| c.page.is_empty());
+        let a = self.reply(r, server);
+        // It is a Mac's page that asks. Whatever other page does has no secret: a browser never
+        // sends that by itself, as it does with a cookie.
+        let open = |a: Response| a.with("Access-Control-Allow-Origin", "*").with("Access-Control-Allow-Headers", "Authorization").with("Access-Control-Max-Age", "86400");
+        if server { a.map(open) } else { a }
+    }
+    fn reply(&self, r: &Request, server: bool) -> Result<Response, (Response, Device)> {
         let Some((host, local)) = self.origin(r) else { return Ok(Response::status(403)) };
         // What changes or tells something is only for the page itself.
-        let own = r.header("origin").to_lowercase() == format!("{}://{host}", if local { "http" } else { "https" });
-        let device = || self.state.lock().unwrap().devices.with(r.cookie("carterm")).cloned();
+        let own = server || r.header("origin").to_lowercase() == format!("{}://{host}", if local { "http" } else { "https" });
+        const ITS: &str = "carterm";
+        let secret = if server {
+            // A page can give a WebSocket nothing else along.
+            r.header("authorization").strip_prefix("Bearer ").or_else(|| r.header("sec-websocket-protocol").split(',').map(str::trim).find(|w| *w != ITS))
+        } else {
+            r.cookie(ITS)
+        };
+        let device = || self.state.lock().unwrap().devices.with(secret).cloned();
         const PICTURES: &str = "/api/picture/";
         Ok(match (r.method.as_str(), r.path.as_str()) {
             ("GET", "/ws") => {
@@ -529,13 +593,17 @@ impl Web {
                 if http::packs(r.header("sec-websocket-extensions")) {
                     a = a.with("Sec-WebSocket-Extensions", http::PACKED);
                 }
+                if server {
+                    a = a.with("Sec-WebSocket-Protocol", ITS);
+                }
                 return Err((a, d));
             }
             ("GET", "/api/session") => {
                 let lang = self.state.lock().unwrap().on.as_ref().map_or(String::new(), |c| c.lang.clone());
                 Response::json(200, json!({ "paired": device().is_some(), "lang": lang }))
             }
-            ("POST", "/api/pair") => {
+            ("OPTIONS", _) if server => Response::status(204),
+            ("POST", "/api/pair") if !server => {
                 let asked: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
                 let (true, Some(code)) = (own, asked["code"].as_str()) else { return Ok(Response::status(403)) };
                 let (paired, shown) = {
@@ -562,6 +630,7 @@ impl Web {
                 Some(None) => Response::status(404).with("Cache-Control", "no-store"),
                 Some(Some((kind, body))) => Response { status: 200, headers: vec![("Content-Type", kind), ("Cache-Control", "private, max-age=86400, immutable".into())], body },
             },
+            ("GET" | "HEAD", _) if server => Response::status(404),
             ("GET" | "HEAD", p) => {
                 let page = self.state.lock().unwrap().on.as_ref().map(|c| c.page.clone());
                 let Some((body, kind)) = file(p).zip(page).and_then(|((name, kind), page)| Some((std::fs::read(format!("{page}/{name}")).ok()?, kind))) else {

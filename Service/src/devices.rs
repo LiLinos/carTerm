@@ -14,6 +14,9 @@ pub struct Device {
     /// Seconds since 2001.
     paired: f64,
     pub seen: f64,
+    /// On a server: the Mac that lets it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac: Option<String>,
 }
 
 const VALID: Duration = Duration::from_secs(300);
@@ -47,6 +50,15 @@ impl Devices {
         }
         self.list = list;
     }
+    /// On a server: those of one Mac, as it knows them. Those that it knew before and does not now
+    /// are returned.
+    pub fn of(&mut self, mac: &str, mut its: Vec<Device>) -> Vec<String> {
+        its.iter_mut().for_each(|d| d.mac = Some(mac.into()));
+        let lost = self.list.iter().filter(|d| d.mac.as_deref() == Some(mac) && !its.iter().any(|n| n.id == d.id && n.hash == d.hash)).map(|d| d.id.clone()).collect();
+        self.list.retain(|d| d.mac.as_deref() != Some(mac));
+        self.list.append(&mut its);
+        lost
+    }
     pub fn show(&mut self, digits: Option<String>) {
         self.code = digits.map(|d| (d, Instant::now() + VALID, TRIES));
     }
@@ -67,7 +79,7 @@ impl Devices {
         if shown.is_empty() {
             shown = "?".into();
         }
-        let d = Device { id: sys::uuid(), name: shown, hash: hash(&secret), paired: at, seen: at };
+        let d = Device { id: sys::uuid(), name: shown, hash: hash(&secret), paired: at, seen: at, mac: None };
         self.list.push(d.clone());
         Ok((secret, d))
     }
@@ -127,5 +139,17 @@ mod tests {
         let mut all = Devices::default();
         all.take(serde_json::from_str(s).unwrap());
         assert_eq!(all.with(Some("abc")).unwrap().name, "iPad");
+    }
+
+    #[test]
+    fn those_of_several_macs() {
+        let d = |id: &str, secret: &str| Device { id: id.into(), name: "x".into(), hash: hash(secret), paired: 0.0, seen: 0.0, mac: None };
+        let mut all = Devices::default();
+        assert!(all.of("A", vec![d("1", "a"), d("2", "b")]).is_empty() && all.of("B", vec![d("3", "c")]).is_empty());
+        // One is gone, one has another key.
+        assert_eq!(all.of("A", vec![d("2", "new"), d("4", "e")]), ["1", "2"]);
+        assert_eq!(["a", "b", "new", "e", "c"].map(|s| all.with(Some(s)).is_some()), [false, false, true, true, true]);
+        assert_eq!(all.of("A", vec![]).len(), 2);
+        assert_eq!(all.list.len(), 1);
     }
 }

@@ -102,6 +102,18 @@ pub enum Ask {
     Quit,
     /// The page for other devices, which carTerm answers on this line.
     Web(crate::web::Config),
+    /// On a server: the page for the devices of a Mac, which it answers itself (§23.7).
+    Page {
+        mac: String,
+        lang: String,
+        devices: Vec<crate::devices::Device>,
+        tailscale: Option<String>,
+        kit: Box<crate::away::Kit>,
+    },
+    /// Not for that Mac's any more.
+    PageOff { mac: String },
+    /// How devices get there.
+    PageState,
 
     // On a terminal's line.
     Size(Size),
@@ -157,6 +169,8 @@ pub enum Tell<'a> {
         away: crate::away::Changes,
     },
     Done,
+    /// `state`, and what goes with it.
+    Page(&'a crate::tailscale::State),
     Failed { why: String },
     /// After all of its output.
     Exit { status: i32, ms: u64 },

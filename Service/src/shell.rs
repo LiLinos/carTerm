@@ -2,12 +2,13 @@
 //! `shell <id> [again] [run <command>]` in place of the login shell shows the terminal with that
 //! id, or a new one. The session may break off at any time: the terminal is the service's.
 //! `again`: carTerm knows of one with that id. `list`, `end <id>…`, `update`, `quit`: about them.
+//! `page …`: the page for the user's devices; `again`: when the computer has started.
 use crate::tailscale::home;
 use crate::wire::{self, BUILD, Frame, Incoming};
 use serde_json::{Map, Value, json};
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -36,6 +37,10 @@ pub fn run(args: &[&str]) -> ! {
         ["update"] => update().map(|()| 0),
         ["quit"] => quit().map(|()| 0),
         ["remove"] => quit().map(|()| remove()).map(|()| 0),
+        ["page", "on"] => page_on().map(|()| 0),
+        ["page", "off", mac] => page_off(mac).map(|()| 0),
+        ["page"] => about("pagestate", json!({})).map(|a| println!("{}", a.unwrap_or_default())).map(|()| 0),
+        ["again"] => again().map(|()| 0),
         _ => Err(io::Error::other("unknown words")),
     };
     mode(false);
@@ -153,8 +158,91 @@ fn quit() -> io::Result<()> {
     Err(io::Error::other("the service does not end"))
 }
 
+// The page for devices.
+
+/// The way there is Tailscale's, whose command only its own folders have.
+fn tailscale() -> Option<String> {
+    let path = env::var("PATH").unwrap_or_default();
+    path.split(':').chain(["/usr/bin", "/usr/local/bin", "/usr/sbin", "/snap/bin"]).map(|d| format!("{d}/tailscale")).find(|p| p.starts_with('/') && fs::metadata(p).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0))
+}
+
+/// What carTerm has said on the input, with what only this server knows: its shell, and what
+/// programs find in their environment when somebody logs in.
+fn page_on() -> io::Result<()> {
+    let mut v: Value = serde_json::from_reader(io::stdin().lock())?;
+    let its: Map<String, Value> = env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).filter(|(k, _)| !k.starts_with("SSH_") && k != MARKER && k != "_").map(|(k, v)| (k, v.into())).collect();
+    v["kit"]["env"] = its.into();
+    v["kit"]["shell"] = json!({ "argv": argv(None), "cwd": home(), "env": { "TERM": "xterm-256color", "COLORTERM": "truecolor" } });
+    v["tailscale"] = tailscale().into();
+    let (line, mut from, _) = service(true)?;
+    ask(&line, "page", v)?;
+    let (mut a, ..) = next(&mut from).ok_or_else(gone)?;
+    if a["t"] != "page" {
+        return Err(io::Error::other(a["why"].to_string()));
+    }
+    a["boot"] = (a["state"] != "missing" && at_boot(true)).into();
+    println!("{a}");
+    Ok(())
+}
+
+/// Not for that Mac's devices any more.
+fn page_off(mac: &str) -> io::Result<()> {
+    if folder().join("service.json").exists() {
+        let (line, mut from, _) = service(true)?;
+        ask(&line, "pageoff", json!({ "mac": mac }))?;
+        if next(&mut from).ok_or_else(gone)?.0["t"] == "page" {
+            return Ok(());
+        }
+    }
+    at_boot(false);
+    Ok(())
+}
+
+/// The computer has started: devices find what they had, but for the programs.
+fn again() -> io::Result<()> {
+    if env::var_os("USER").is_none() && let Some(n) = env::var_os("LOGNAME") {
+        // SAFETY: there are no other threads yet.
+        unsafe { env::set_var("USER", n) };
+    }
+    if folder().join("service.json").exists() { service(true).map(|_| ()) } else { Ok(()) }
+}
+
+/// The user's table of cron with our line in it, or without; None: as it is.
+fn with_line(table: &str, on: bool) -> Option<String> {
+    const LINE: &str = r#"@reboot "$HOME/.carterm/bin/carterm-service" again"#;
+    let (is_ours, has) = (|l: &str| l.trim() == LINE, table.lines().any(|l| l.trim() == LINE));
+    if has == on {
+        return None;
+    }
+    Some(match on {
+        true => format!("{table}{}{LINE}\n", if table.is_empty() || table.ends_with('\n') { "" } else { "\n" }),
+        false => table.split_inclusive('\n').filter(|l| !is_ours(l)).collect(),
+    })
+}
+/// Whether it is so now. A table that cannot be read is left alone.
+fn at_boot(on: bool) -> bool {
+    let cron = || { let mut c = Command::new("crontab"); c.env("LC_ALL", "C"); c };
+    let Ok(old) = cron().arg("-l").output() else { return !on };
+    let said = String::from_utf8_lossy(&old.stderr).to_lowercase();
+    if !old.status.success() && !said.contains("no crontab") && !said.contains("no such file") {
+        return !on;
+    }
+    let Ok(table) = String::from_utf8(old.stdout) else { return !on };
+    let Some(new) = with_line(&table, on) else { return true };
+    if new.is_empty() {
+        return cron().arg("-r").status().is_ok_and(|s| s.success());
+    }
+    let write = || -> io::Result<bool> {
+        let mut c = cron().arg("-").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        c.stdin.take().ok_or_else(gone)?.write_all(new.as_bytes())?;
+        Ok(c.wait()?.success())
+    };
+    write().unwrap_or(false)
+}
+
 /// All that was put or written here, by name: nothing else in these folders is ours.
 fn remove() {
+    at_boot(false);
     let (dir, all) = (folder(), PathBuf::from(home()).join(".carterm"));
     for f in ["service", "service.lock", "service.log", "service.json", "agent"] {
         let _ = fs::remove_file(dir.join(f));
@@ -360,5 +448,23 @@ fn show(id: &str, again: bool, command: Option<&str>) -> io::Result<i32> {
         // It goes on as another version, or we took nothing for too long.
         at = Some(shown);
         (line, from, _) = service(false)?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_line_in_the_table_of_cron() {
+        let ours = "@reboot \"$HOME/.carterm/bin/carterm-service\" again\n";
+        assert_eq!(with_line("", true).unwrap(), ours);
+        for t in ["# mine\n0 3 * * * /srv/backup.sh\n", "0 3 * * * x %a\n\n"] {
+            let with = with_line(t, true).unwrap();
+            assert_eq!(with, t.to_string() + ours);
+            assert_eq!((with_line(&with, true), with_line(&with, false), with_line(t, false)), (None, Some(t.into()), None));
+        }
+        assert_eq!(with_line("@daily x", true).unwrap(), "@daily x\n".to_string() + ours);
+        assert_eq!(with_line(&format!("{ours}@daily x"), false).unwrap(), "@daily x");
     }
 }

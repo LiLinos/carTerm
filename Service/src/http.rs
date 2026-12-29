@@ -117,8 +117,9 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
-/// Nothing but the page's own files, in no other page, and terminal text is never markup.
-const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// Nothing but the page's own files, in no other page, and terminal text is never markup. The
+/// servers that it goes to directly (§23.7) are in the user's own tailnet.
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' https://*.ts.net wss://*.ts.net; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 impl Response {
     pub fn status(status: u16) -> Response {
@@ -135,6 +136,7 @@ impl Response {
         let reason = match self.status {
             101 => "Switching Protocols",
             200 => "OK",
+            204 => "No Content",
             304 => "Not Modified",
             400 => "Bad Request",
             401 => "Unauthorized",

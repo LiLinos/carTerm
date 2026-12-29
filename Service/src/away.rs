@@ -48,6 +48,10 @@ pub struct Kit {
     /// On a server: what the page is told of each of its tabs.
     #[serde(default)]
     pub server: Option<Map<String, Value>>,
+    /// On the Mac: the servers that devices reach without it (§23.7); `keys`: what lets each
+    /// device in, by its number.
+    #[serde(default)]
+    pub machines: Vec<Map<String, Value>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -287,6 +291,9 @@ impl Away {
         }
         if let Some(p) = anyway {
             p.stands(Message::text(list));
+            if let Some(l) = self.kit.lock().unwrap().as_ref().filter(|k| k.server.is_none()).map(|k| k.machines_for(&p.device)) {
+                p.send(json(json!({ "t": "machines", "list": l })));
+            }
         }
         for p in peers {
             for (stream, _) in p.opens().iter().filter(|(_, o)| gone.contains(&o.tab)) {
@@ -621,8 +628,8 @@ impl Away {
         let grid = (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16);
         let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 })?;
         let on = host.as_ref().and_then(|n| k.hosts.iter().find(|h| h.name == *n));
-        let mut web = k.server.clone().unwrap_or_default();
-        web.extend([("id".to_string(), id.clone().into()), ("loose".into(), true.into()), ("place".into(), host.clone().unwrap_or(k.word("here")).into())]);
+        let mut web = Map::from_iter([("id".to_string(), Value::from(id.clone())), ("loose".into(), true.into())]);
+        web.insert("place".into(), host.clone().unwrap_or(k.word("here")).into());
         for n in ["shape", "color"] {
             if let Some(v) = on.and_then(|h| h.web.get(n)) {
                 web.insert(n.into(), v.clone());
@@ -660,6 +667,14 @@ impl Away {
 }
 
 impl Kit {
+    fn machines_for(&self, device: &str) -> Vec<Map<String, Value>> {
+        self.machines.iter().filter_map(|m| {
+            let mut m = m.clone();
+            let key = m.remove("keys")?.get(device)?.clone();
+            m.insert("key".into(), key);
+            Some(m)
+        }).collect()
+    }
     fn word(&self, k: &str) -> String {
         self.words.get(k).cloned().unwrap_or_default()
     }
@@ -674,12 +689,13 @@ impl Kit {
     }
     /// On a server: tabs of the terminals that ssh sessions have opened, in their order.
     fn find_all(&mut self) {
-        let Some(web) = &self.server else { return };
+        if self.server.is_none() {
+            return;
+        }
         let mut new: Vec<_> = all().all().into_iter().filter(|t| !self.tabs.iter().any(|x| x.id == t.id)).filter(|t| { let n = t.now.lock().unwrap(); n.ended.is_none() && !n.closed }).collect();
         new.sort_by_key(|t| t.started);
         for t in new {
-            let mut web = web.clone();
-            web.extend([("id".to_string(), t.id.clone().into()), ("place".into(), self.word("here").into())]);
+            let web = Map::from_iter([("id".to_string(), t.id.clone().into())]);
             self.tabs.push(Tab { id: t.id.clone(), web, host: None, named: false, colors: None, status: None, new: false, again: false, renamed: false, tty: None, grid: None });
         }
     }
@@ -760,8 +776,9 @@ impl Kit {
             };
             w.insert("title".into(), name.into());
         }
-        if self.server.is_some() {
-            w.insert("loose".into(), t.is_loose().into());
+        if let Some(s) = &self.server {
+            w.extend(s.clone());
+            w.extend([("place".to_string(), self.word("here").into()), ("loose".into(), t.is_loose().into())]);
         }
         if self.is_read_only(t, front.as_ref()) {
             w.insert("readOnly".into(), true.into());

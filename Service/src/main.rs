@@ -259,6 +259,15 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 web::web().app(&line, config, &mut from);
                 break;
             }
+            (Ask::Page { mac, lang, devices, tailscale, kit }, None) => {
+                web::web().serve(&mac, lang, devices, tailscale, *kit);
+                let _ = wire::tell(s, &Tell::Page(&web::web().way()), None);
+            }
+            (Ask::PageOff { mac }, None) => {
+                let (is_over, way) = (web::web().serves_no_more(&mac), web::web().way());
+                let _ = wire::tell(s, &if is_over { Tell::Done } else { Tell::Page(&way) }, None);
+            }
+            (Ask::PageState, None) => _ = wire::tell(s, &Tell::Page(&web::web().way()), None),
             (Ask::Size(z), Some(t)) => t.resize(z),
             (Ask::Leave { seen, look }, Some(t)) => {
                 t.now.lock().unwrap().leave(seen, look);
