@@ -161,6 +161,10 @@ export class Screen {
     const t = new Terminal({ cols, rows, scrollback, allowProposedApi: true });
     t.loadAddon(new Unicode11Addon());
     t.unicode.activeVersion = '11';
+    // Decoded here: given the bytes, xterm loses “ 。 者 (every character whose second byte is
+    // 0x80) when what comes in one piece ends just after that byte.
+    const d = new TextDecoder('utf-8', { ignoreBOM: true });
+    t.read = (data, then) => t.write(d.decode(data, { stream: true }), then);
     return t;
   }
   // A new picture: a new terminal, shown once it has read all of it. Not while somebody reads
@@ -183,7 +187,7 @@ export class Screen {
     t.cut = 0;
     t._core._bufferService.buffers.normal.lines.onTrim(n => { t.cut += n; });
     this.coming = t;
-    t.write(data, () => {
+    t.read(data, () => {
       if (this.coming !== t) { t.dispose(); return; }
       t.size = [columns, lines]; t.more = more; t.isRead = true;
       ready?.(t);
@@ -211,7 +215,7 @@ export class Screen {
   write(data, done) {
     const t = this.coming ?? this.term;
     if (!t) return done();
-    t.write(data, () => {
+    t.read(data, () => {
       t.marks?.written();
       if (t === this.term) { this.version++; this.later(); }
       done();
