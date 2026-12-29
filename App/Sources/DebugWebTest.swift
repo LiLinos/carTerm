@@ -57,6 +57,11 @@ extension DebugDesignTests {
             // reach on|off, power plug|battery|real
             case "reach": WebAccess.shared.staysAwake = f[1] == "on"
             case "power": WebAccess.shared.isPluggedInForTests = f[1] == "real" ? nil : f[1] == "plug"
+            // The window closed with what runs in it; the Dock icon.
+            case "away": w.performClose(nil); await pause(0.4); answer = "on the screen \(w.isVisible), in the background \(BackgroundWindows.shared.all.count)"
+            case "dock":
+                _ = (NSApp.delegate as? AppDelegate)?.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false); await pause(0.4)
+                answer = "on the screen \(w.isVisible), in the background \(BackgroundWindows.shared.all.count), windows \((NSApp.delegate as? AppDelegate)?.windowControllers.count ?? 0)"
             case "pid": answer = "\(getpid())"
             case "active": answer = center.active?.plainTitle ?? ""
             case "tabs": answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle)" }.joined(separator: ", ")
