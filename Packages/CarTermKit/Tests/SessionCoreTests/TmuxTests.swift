@@ -241,6 +241,14 @@ import Testing
 }
 
 @Suite struct TmuxRestoreTests {
+    @Test func whatTheProgramSaidLast() {
+        #expect(TmuxRestore.report("blocked permission claude-code run: make test?")
+            == "\u{1B}]7501;state=blocked:kind=permission:app=claude-code:msg=\(Data("run: make test?".utf8).base64EncodedString())\u{1B}\\")
+        #expect(TmuxRestore.report("working  codex ") == "\u{1B}]7501;state=working:app=codex\u{1B}\\")
+        // Before 3.9, or nothing said.
+        for l in ["   ", "", "work;ing  x "] { #expect(TmuxRestore.report(l) == "") }
+    }
+
     let e = "\u{1B}"
 
     @Test func stateParses() throws {
@@ -281,7 +289,7 @@ import Testing
 
     @Test func commandsAskForOneMoment() {
         let c = TmuxRestore.commands(pane: 4, history: 2000)
-        #expect(c.count == 4)
+        #expect(c.count == 5)
         #expect(c[1] == "capture-pane -p -e -q -J -t %4 -S -2000 -E -1")
         #expect(c[3] == "capture-pane -p -e -q -a -t %4 -S 0")
     }

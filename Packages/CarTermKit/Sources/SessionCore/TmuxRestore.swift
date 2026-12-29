@@ -47,17 +47,30 @@ public enum TmuxRestore {
     /// One command line; tmux runs its parts in one go, so the answers describe one moment
     /// [S4: each part is answered with its own block, in order; a failing part ends the list].
     /// Blocks: state; history (lines above the screen, wrapped lines joined); the visible
-    /// screen, row by row; the normal screen kept aside while the alternate one is shown.
+    /// screen, row by row; the normal screen kept aside while the alternate one is shown; what
+    /// the program in it last said it is doing (OSC 7501), which tmux keeps from 3.9 on.
     public static func commands(pane: Int, history: Int) -> [String] {
         ["display-message -p -t %\(pane) '\(TmuxPaneState.format)'",
          "capture-pane -p -e -q -J -t %\(pane) -S -\(max(1, history)) -E -1",
          "capture-pane -p -e -q -t %\(pane) -S 0",
-         "capture-pane -p -e -q -a -t %\(pane) -S 0"]
+         "capture-pane -p -e -q -a -t %\(pane) -S 0",
+         "display-message -p -t %\(pane) '#{pane_program_state} #{pane_program_kind} #{pane_program_name} #{pane_program_message}'"]
+    }
+
+    /// The report again, from tmux's words for it; empty when there is none, or an older tmux.
+    static func report(_ line: String) -> String {
+        let v = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        guard v.count == 4, !v[0].isEmpty, v[0...2].joined().range(of: "[^A-Za-z0-9_.+-]", options: .regularExpression) == nil else { return "" }
+        var out = "\u{1B}]7501;state=\(v[0])"
+        if !v[1].isEmpty { out += ":kind=\(v[1])" }
+        if !v[2].isEmpty { out += ":app=\(v[2])" }
+        if !v[3].isEmpty { out += ":msg=" + Data(v[3].utf8.prefix(2000)).base64EncodedString() }
+        return out + "\u{1B}\\"
     }
 
     /// The bytes that bring a terminal to the pane's state: a full reset, the history, the
     /// screen, then modes and the cursor.
-    public static func bytes(state s: TmuxPaneState, history: [String], screen: [String], saved: [String]) -> Data {
+    public static func bytes(state s: TmuxPaneState, history: [String], screen: [String], saved: [String], program: String = "") -> Data {
         var out = "\u{1B}c"
         // tmux prints the first screen row for "history" when there is none [measured, 3.3a].
         if s.historySize > 0 {
@@ -93,6 +106,7 @@ public enum TmuxRestore {
             out += "\u{1B}[\(s.cursorY + 1);\(s.cursorX + 1)H"
         }
         if !s.cursorVisible { out += "\u{1B}[?25l" }
+        out += report(program)
         return Data(out.utf8)
     }
 }

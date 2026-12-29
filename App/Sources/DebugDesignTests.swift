@@ -17,6 +17,7 @@ enum DebugDesignTests {
         "settingsFiles": settingsFiles,
         "keep": keep,
         "background": background,
+        "tmuxStatus": tmuxStatus,
         "handoffCard": handoffCard,
         "agents": agents,
         "agentWork": agentWork,

@@ -325,7 +325,8 @@ final class TmuxSessionController {
                 return
             }
             let saved = r.count > 3 && r[3].ok ? r[3].lines : []
-            let bytes = TmuxRestore.bytes(state: state, history: r[1].lines, screen: r[2].lines, saved: saved)
+            let bytes = TmuxRestore.bytes(state: state, history: r[1].lines, screen: r[2].lines, saved: saved,
+                                           program: r.count > 4 && r[4].ok ? r[4].lines.first ?? "" : "")
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "selfTestTmuxTrace") {
                 appLog.info("tmux trace restore %\(pane): state \(r[0].lines.first ?? "", privacy: .public) | \(String(decoding: bytes.suffix(400), as: UTF8.self).debugDescription, privacy: .public)")
