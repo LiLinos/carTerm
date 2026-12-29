@@ -227,7 +227,11 @@ extension DebugDesignTests {
         c.newLocalTab(nil); await pause(0.6)
         center.active?.typeInTerminal("# tab-own"); await pause(0.2)
         center.active?.typeInTerminal(away[0].lines[0])
+        // `-selfTestRun <command>`: once for a program carTerm starts, once for one the service does.
+        let extra = UserDefaults.standard.string(forKey: "selfTestRun")
+        if let extra { c.newLocalTab(nil); await pause(0.6); center.active?.typeInTerminal("export BY=carterm; " + extra); await pause(0.2) }
         KeptPrograms.shared.stays = true
+        if let extra { c.newLocalTab(nil); await pause(0.6); center.active?.typeInTerminal("export BY=service; " + extra) }
         for a in away {
             c.newLocalTab(nil); await pause(0.6)
             center.active?.typeInTerminal("# tab-\(a.name)"); await pause(0.2)
