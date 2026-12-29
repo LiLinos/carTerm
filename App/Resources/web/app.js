@@ -10,7 +10,7 @@ const words = {
   zh: {
     colon: '：',
     tabs: n => `carTerm · ${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', here: '设备上开的', macs: 'Mac 上的', readOnly: '只读', ms: n => `${n} ms`,
-    reconnecting: '正在重新连接…', offline: '连不上 Mac。carTerm 开着吗？手机和 Mac 的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
+    reconnecting: '正在重新连接…', offline: '连不上 Mac。它醒着吗？carTerm 开着吗？两边的 Tailscale 都连上了吗？', noTabs: 'Mac 上没有打开的标签页',
     pick: '从左边选一个标签页', gone: '这个标签页已经关闭', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过',
     loadingPicture: '正在取图片…', noPicture: '取不到这张图片',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号', numbers: '行号和时间',
@@ -28,7 +28,7 @@ const words = {
   en: {
     colon: ': ',
     tabs: n => `carTerm · ${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', here: 'Opened on a device', macs: 'On the Mac', readOnly: 'view only', ms: n => `${n} ms`,
-    reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
+    reconnecting: 'Reconnecting…', offline: 'The Mac cannot be reached. Is it awake, carTerm open, and Tailscale on at both ends?', noTabs: 'No tabs are open on the Mac',
     pick: 'Choose a tab on the left', gone: 'This tab has been closed', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size', numbers: 'Line numbers and times',
