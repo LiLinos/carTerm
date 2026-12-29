@@ -46,6 +46,7 @@ let package = Package(
         .testTarget(name: "SSHControlTests", dependencies: ["SSHControl"]),
         .testTarget(name: "SFTPKitTests", dependencies: ["SFTPKit"]),
         .testTarget(name: "SessionCoreTests", dependencies: ["SessionCore", "SFTPKit"]),
-        .testTarget(name: "WebRemoteTests", dependencies: ["WebRemote"]),
+        // Against the service itself (`make service`).
+        .testTarget(name: "WebRemoteTests", dependencies: ["WebRemote", "TerminalEngine"]),
     ]
 )

@@ -1,6 +1,7 @@
 import Foundation
 
-/// What a phone asks for (technical-design.md §21.6). Whatever does not fit is dropped.
+/// What a phone asks for (technical-design.md §21.6), but for what the service answers itself.
+/// Whatever does not fit is dropped.
 public enum WebRequest: Equatable, Sendable {
     /// Look at a tab, with so many lines of history; `beside` those it looks at already, or in
     /// their place. `grid`: what the device has room for, for tabs that go by it (§22.5).
@@ -10,9 +11,6 @@ public enum WebRequest: Equatable, Sendable {
     case size(stream: UInt8, grid: Grid)
     /// nil: at none of them any more.
     case close(stream: UInt8? = nil)
-    /// So many bytes of the stream are on its screen.
-    case confirmed(stream: UInt8, bytes: Int)
-    case ping(Int)
     /// Typed in the tab being looked at (§21.9); `enter`: and Return after it. `n` is answered.
     case text(stream: UInt8, n: Int, text: String, enter: Bool)
     case key(stream: UInt8, name: String)
@@ -69,7 +67,7 @@ public enum WebRequest: Equatable, Sendable {
 
     private struct Raw: Decodable {
         var t: String
-        var stream: UInt8?, tab: String?, lines: Int?, bytes: Int?, n: Int?
+        var stream: UInt8?, tab: String?, lines: Int?, n: Int?
         var beside: Bool?, marks: Bool?, before: Int?, after: Int?, seen: Int?, have: Int?
         var cols: Int?, rows: Int?, col: Int?, row: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
@@ -92,10 +90,6 @@ public enum WebRequest: Equatable, Sendable {
             guard let s = r.stream, let c = r.col, let y = r.row else { return nil }
             self = .click(stream: s, column: c, row: y)
         case "close": self = .close(stream: r.stream)
-        case "ack":
-            guard let s = r.stream, let b = r.bytes, b >= 0 else { return nil }
-            self = .confirmed(stream: s, bytes: b)
-        case "ping": self = .ping(r.n ?? 0)
         case "text":
             guard let s = r.stream, let n = r.n, let t = r.text.map(Self.typable), !t.isEmpty else { return nil }
             self = .text(stream: s, n: n, text: t, enter: r.enter ?? false)
@@ -231,7 +225,6 @@ public enum WebReply: Sendable {
     /// Commands typed or ended since, and whether the shell waits for one.
     case commands(stream: UInt8, WebMarks)
     case gone(stream: UInt8)
-    case pong(Int)
     /// Whether a text has gone into the terminal.
     case typed(Int, Bool)
     /// Look at this tab: it was asked for, or has taken the place of the one in `stream`.
@@ -247,7 +240,6 @@ public enum WebReply: Sendable {
     private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? }
     private struct Commands: Encodable { var t = "commands", stream: UInt8, commands: [WebMarks.Command], waiting: Int? }
     private struct Gone: Encodable { var t = "gone", stream: UInt8 }
-    private struct Pong: Encodable { var t = "pong", n: Int }
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
     private struct Opened: Encodable { var t = "opened", tab: String, stream: UInt8? }
     private struct Picture: Encodable { var t = "picture", n: Int, name: String? }
@@ -264,7 +256,6 @@ public enum WebReply: Sendable {
             d = try? e.encode(Screen(stream: s, cols: c, rows: r, more: more, colors: colors, marks: marks))
         case .commands(let s, let m): d = try? e.encode(Commands(stream: s, commands: m.commands, waiting: m.waiting))
         case .gone(let s): d = try? e.encode(Gone(stream: s))
-        case .pong(let n): d = try? e.encode(Pong(n: n))
         case .typed(let n, let ok): d = try? e.encode(Typed(n: n, ok: ok))
         case .opened(let id, let s): d = try? e.encode(Opened(tab: id.uuidString, stream: s))
         case .picture(let n, let name): d = try? e.encode(Picture(n: n, name: name))
@@ -272,15 +263,5 @@ public enum WebReply: Sendable {
         case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
         }
         return d ?? Data("{}".utf8)
-    }
-}
-
-/// The binary messages: kind, stream, bytes.
-enum WebBytes {
-    static func output(_ stream: UInt8, _ d: Data) -> Data { Data([0, stream]) + d }
-    /// Pictures are mostly repetition: compressed when it pays.
-    static func picture(_ stream: UInt8, _ d: Data) -> Data {
-        if d.count > 1024, let z = try? (d as NSData).compressed(using: .zlib), z.count < d.count { return Data([2, stream]) + (z as Data) }
-        return Data([1, stream]) + d
     }
 }

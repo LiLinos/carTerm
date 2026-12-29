@@ -17,7 +17,7 @@ extension DebugDesignTests {
         for _ in 0..<100 where WebAccess.shared.port == nil { await pause(0.05) }
         guard let port = WebAccess.shared.port else { log("no port: \(WebAccess.shared.failure ?? "")"); return }
         func write(_ name: String, _ s: String) { try? s.write(toFile: dir + "/" + name, atomically: true, encoding: .utf8) }
-        write("ready", "\(port) \(WebAccess.shared.devices.showCode().digits)")
+        write("ready", "\(port) \(WebAccess.shared.showCode())")
         var n = 1, settings: PreferencesWindowController?
         while true {
             guard let line = try? String(contentsOfFile: dir + "/cmd-\(n)", encoding: .utf8) else { await pause(0.02); continue }
@@ -37,13 +37,13 @@ extension DebugDesignTests {
             case "rename": s?.rename(f[2])
             case "larger": surface?.runBindingAction("increase_font_size:2")
             case "size": w.setContentSize(NSSize(width: Double(f[1]) ?? 1240, height: Double(f[2]) ?? 780))
-            case "forget": WebAccess.shared.devices.all.forEach(WebAccess.shared.remove)
+            case "forget": WebAccess.shared.devices.forEach(WebAccess.shared.remove)
             case "off": WebAccess.shared.isOn = false
             case "on":
                 WebAccess.shared.isOn = true
                 for _ in 0..<100 where WebAccess.shared.port == nil { await pause(0.05) }
                 answer = "\(WebAccess.shared.port ?? 0)"
-            case "devices": answer = WebAccess.shared.devices.all.map { "\($0.name) \(WebAccess.shared.isConnected($0))" }.joined(separator: ", ")
+            case "devices": answer = WebAccess.shared.devices.map { "\($0.name) \(WebAccess.shared.isConnected($0))" }.joined(separator: ", ")
             case "tmux":
                 c.attachTmux(session: f[1], on: nil)
                 for _ in 0..<60 where center.active?.tmuxWindow == nil { await pause(0.1) }
@@ -62,9 +62,7 @@ extension DebugDesignTests {
                 p.themeID = f[1]
                 AppContext.shared.updatePreferences(p)
             case "awake": answer = "\(WebAccess.shared.isAwakeForTests)"
-            // reach on|off, power plug|battery|real
             case "reach": WebAccess.shared.staysAwake = f[1] == "on"
-            case "power": WebAccess.shared.isPluggedInForTests = f[1] == "real" ? nil : f[1] == "plug"
             // The window closed with what runs in it; the Dock icon.
             case "away": w.performClose(nil); await pause(0.4); answer = "on the screen \(w.isVisible), in the background \(BackgroundWindows.shared.all.count)"
             case "dock":
@@ -74,7 +72,7 @@ extension DebugDesignTests {
             case "active": answer = center.active?.plainTitle ?? ""
             case "tabs": answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle)" }.joined(separator: ", ")
             case "live": answer = s?.liveSurface?.visibleTextForTests ?? ""
-            case "code": answer = WebAccess.shared.devices.showCode().digits
+            case "code": answer = WebAccess.shared.showCode()
             case "picture": await picture(w, f[1])
             case "settings":
                 let p = settings ?? PreferencesWindowController()

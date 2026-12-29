@@ -1,0 +1,601 @@
+//! The page and its connections (technical-design.md §21, §23.8): listens on this Mac only.
+//! While carTerm runs, it answers what devices ask; this passes it on, and sends what comes
+//! back as fast as each device keeps up.
+use crate::devices::{Device, Devices};
+use crate::http::{self, Bad, Message, Messages, Request, Requests, Response, Said};
+use crate::peer::{Open, Peer, Wanted};
+use crate::tailscale::{self, Tailscale};
+use crate::term::Line;
+use crate::wire::{Frame, Incoming};
+use crate::{log, pty, sys};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
+use std::thread;
+use std::time::Duration;
+
+/// How carTerm wants it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct Config {
+    /// The folder of the page's files.
+    pub page: String,
+    pub lang: String,
+    pub devices: Vec<Device>,
+    /// The command; None: there is none.
+    pub tailscale: Option<String>,
+    /// Plugged in, this Mac does not go to sleep by itself.
+    #[serde(default)]
+    pub awake: bool,
+}
+
+/// What carTerm says on its line, after the first message.
+#[derive(Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+enum Word {
+    Web(Config),
+    /// The digits that are shown on the Mac; None: no longer.
+    Code { digits: Option<String> },
+    Remove { device: String },
+    /// A look at a tab: `id` is carTerm's number for it.
+    Begin { peer: u32, stream: u8, id: u32 },
+    End { peer: u32, stream: u8, id: u32 },
+    Resized { peer: u32, stream: u8, id: u32 },
+    Missing { peer: u32, stream: u8, id: u32 },
+    Failed { peer: u32, stream: u8, id: u32, generation: u32 },
+    /// No such picture.
+    Nothing { n: u32 },
+}
+
+/// What it is told.
+#[derive(Serialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+enum Event<'a> {
+    Ready { port: u16 },
+    Broken { why: String },
+    Tailscale {
+        #[serde(flatten)]
+        state: tailscale::State,
+    },
+    /// The list as it is to be kept.
+    Devices { devices: &'a [Device] },
+    /// The digits were used, or guessed at too often.
+    Used,
+    Peer { peer: u32, device: &'a str, here: bool },
+    Gone { peer: u32 },
+    Said { peer: u32, text: &'a str },
+    Picture { peer: u32, stream: u8, id: u32, generation: u32, brief: bool },
+    /// For the page: `/api/picture/<name>`.
+    Fetch { n: u32, name: &'a str },
+}
+
+type File = Option<(String, Vec<u8>)>;
+
+#[derive(Default)]
+struct State {
+    /// None: switched off.
+    on: Option<Config>,
+    port: u16,
+    way: tailscale::State,
+    tailscale: Option<Arc<Tailscale>>,
+    devices: Devices,
+    /// The carTerm that answers.
+    app: Option<Arc<Line>>,
+    peers: BTreeMap<u32, Arc<Peer>>,
+    peers_ever: u32,
+    fetches: BTreeMap<u32, mpsc::Sender<File>>,
+    fetches_ever: u32,
+}
+
+#[derive(Default)]
+pub struct Web {
+    state: Mutex<State>,
+    /// Whether the Mac may sleep has to be looked at again.
+    changed: Condvar,
+    connections: AtomicUsize,
+}
+
+/// A device that says nothing for so long is gone.
+const SILENCE: Duration = Duration::from_secs(20);
+/// And after that it has so long to come back to where it was.
+const AWAY: Duration = Duration::from_secs(180);
+const MOST: usize = 64;
+
+pub fn web() -> &'static Web {
+    static WEB: OnceLock<Web> = OnceLock::new();
+    WEB.get_or_init(Web::default)
+}
+
+/// The page's files: these and no others.
+fn file(path: &str) -> Option<(String, &'static str)> {
+    const SCRIPTS: &str = "app screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk sw lib/xterm-headless lib/addon-unicode11";
+    const FONTS: &str = "Regular Bold Italic BoldItalic";
+    let p = path.strip_prefix('/')?;
+    let kind = match p {
+        "" => return Some(("web/index.html".into(), "text/html; charset=utf-8")),
+        "app.css" => "text/css; charset=utf-8",
+        "manifest.webmanifest" => "application/manifest+json",
+        "icon-180.png" | "icon-512.png" => "image/png",
+        "lib/symbols.woff2" | "lib/symbols-md.woff2" => "font/woff2",
+        _ if p.strip_suffix(".js").is_some_and(|s| SCRIPTS.split(' ').any(|k| k == s)) => "text/javascript; charset=utf-8",
+        _ if p.strip_prefix("fonts/JetBrainsMono-").and_then(|s| s.strip_suffix(".ttf")).is_some_and(|s| FONTS.split(' ').any(|k| k == s)) => return Some((p.into(), "font/ttf")),
+        _ => return None,
+    };
+    Some((format!("web/{p}"), kind))
+}
+
+/// What a page says, as far as it matters here.
+#[derive(Deserialize)]
+struct Heard {
+    t: String,
+    stream: Option<u8>,
+    tab: Option<String>,
+    lines: Option<i64>,
+    bytes: Option<usize>,
+    n: Option<i64>,
+    /// Messages that it has.
+    got: Option<u64>,
+    #[serde(default)]
+    beside: bool,
+    #[serde(default)]
+    marks: bool,
+    cols: Option<i64>,
+    rows: Option<i64>,
+}
+
+impl Web {
+    fn tell(&self, e: &Event) {
+        let app = self.state.lock().unwrap().app.clone();
+        if let Some(a) = app {
+            a.json(e);
+        }
+    }
+    fn peer(&self, id: u32) -> Option<Arc<Peer>> {
+        self.state.lock().unwrap().peers.get(&id).cloned()
+    }
+
+    // carTerm.
+
+    /// Its line, until it ends.
+    pub fn app(&'static self, line: &Arc<Line>, config: Config, from: &mut Incoming) {
+        {
+            let mut s = self.state.lock().unwrap();
+            if s.app.is_some() {
+                drop(s);
+                line.json(&json!({ "t": "failed", "why": "in use" }));
+                return;
+            }
+            s.app = Some(line.clone());
+        }
+        self.start(config);
+        self.introduce(line);
+        while let Some(f) = from.frame() {
+            match f {
+                Frame::Json(j) => match serde_json::from_slice(&j) {
+                    Ok(w) => self.word(w),
+                    Err(e) => log(&format!("web: {e}"), true),
+                },
+                Frame::Web(b) => self.bytes(&b),
+                Frame::Bytes(_) => break,
+            }
+        }
+        self.state.lock().unwrap().app = None;
+        self.stop();
+    }
+
+    /// How things stand, for a carTerm that comes.
+    fn introduce(&self, line: &Line) {
+        let (peers, way) = {
+            let s = self.state.lock().unwrap();
+            line.json(&Event::Devices { devices: &s.devices.list });
+            (s.peers.values().cloned().collect::<Vec<_>>(), s.way.clone())
+        };
+        line.json(&Event::Tailscale { state: way });
+        for p in peers {
+            line.json(&Event::Peer { peer: p.id, device: &p.device, here: p.is_here() });
+            for (stream, o) in p.opens() {
+                let mut m = json!({ "t": "open", "stream": stream, "tab": o.tab, "lines": o.lines, "marks": o.marks, "beside": true });
+                if let Some((c, r)) = o.grid {
+                    (m["cols"], m["rows"]) = (c.into(), r.into());
+                }
+                line.json(&Event::Said { peer: p.id, text: &m.to_string() });
+            }
+        }
+    }
+
+    fn word(&'static self, w: Word) {
+        let peer = |id: u32| self.peer(id);
+        match w {
+            Word::Web(c) => self.start(c),
+            Word::Code { digits } => self.state.lock().unwrap().devices.show(digits),
+            Word::Remove { device } => {
+                self.state.lock().unwrap().devices.remove(&device);
+                self.keep_devices();
+                let its: Vec<_> = self.state.lock().unwrap().peers.values().filter(|p| p.device == device).cloned().collect();
+                its.iter().for_each(|p| self.leave(p));
+            }
+            Word::Begin { peer: p, stream, id } => _ = peer(p).map(|p| p.begin(stream, id)),
+            Word::End { peer: p, stream, id } => _ = peer(p).map(|p| p.end(stream, id)),
+            Word::Resized { peer: p, stream, id } => _ = peer(p).map(|p| p.resized(stream, id)),
+            Word::Missing { peer: p, stream, id } => _ = peer(p).map(|p| p.main_screen_missing(stream, id)),
+            Word::Failed { peer: p, stream, id, generation } => _ = peer(p).map(|p| p.failed(stream, id, generation)),
+            Word::Nothing { n } => self.fetched(n, None),
+        }
+    }
+
+    /// kind, peer (4), stream, id (4), generation (4), flag, and the rest: text for a device
+    /// (0; flag: how things stand), output (1), a picture after its head and how long that is
+    /// (2; flag: brief), a picture's file after its type and how long that is (3; peer: its number).
+    fn bytes(&self, b: &[u8]) {
+        let Some((h, rest)) = b.split_at_checked(15) else { return };
+        let four = |i: usize| u32::from_be_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
+        let (peer, stream, id, generation, flag) = (four(1), h[5], four(6), four(10), h[14] != 0);
+        let parts = || rest.split_at_checked(4).and_then(|(n, r)| r.split_at_checked(u32::from_be_bytes([n[0], n[1], n[2], n[3]]) as usize));
+        if h[0] == 3 {
+            return self.fetched(peer, parts().map(|(t, b)| (String::from_utf8_lossy(t).into_owned(), b.to_vec())));
+        }
+        let Some(p) = self.peer(peer) else { return };
+        match h[0] {
+            0 if flag => p.stands(Message::text(rest)),
+            0 => p.send(Message::text(rest)),
+            1 => p.output(stream, id, generation, rest),
+            2 => _ = parts().map(|(head, b)| p.picture(Wanted { stream, id, generation, brief: flag }, head.to_vec(), b)),
+            _ => {}
+        }
+    }
+
+    fn fetched(&self, n: u32, f: File) {
+        if let Some(t) = self.state.lock().unwrap().fetches.remove(&n) {
+            let _ = t.send(f);
+        }
+    }
+
+    fn keep_devices(&self) {
+        let list = self.state.lock().unwrap().devices.list.clone();
+        self.tell(&Event::Devices { devices: &list });
+    }
+
+    // On and off.
+
+    fn start(&'static self, c: Config) {
+        let mut s = self.state.lock().unwrap();
+        s.devices.take(c.devices.clone());
+        let old = s.on.replace(c.clone());
+        if s.port == 0 {
+            let l = match pty::alone(|| TcpListener::bind((Ipv4Addr::LOCALHOST, 0))) {
+                Ok(l) => l,
+                Err(e) => {
+                    s.on = None;
+                    drop(s);
+                    log(&format!("web: {e}"), true);
+                    return self.tell(&Event::Broken { why: e.to_string() });
+                }
+            };
+            s.port = l.local_addr().map_or(0, |a| a.port());
+            thread::spawn(move || self.listen(l));
+            thread::spawn(move || self.watch());
+        }
+        let port = s.port;
+        if s.tailscale.is_none() || old.is_some_and(|o| o.tailscale != c.tailscale) {
+            if let Some(t) = s.tailscale.take() {
+                t.stop();
+            }
+            s.way = tailscale::State::Looking;
+            s.tailscale = Some(Tailscale::start(c.tailscale, port, move |way| {
+                self.state.lock().unwrap().way = way.clone();
+                self.tell(&Event::Tailscale { state: way });
+            }));
+        }
+        drop(s);
+        self.changed.notify_all();
+        self.tell(&Event::Ready { port });
+    }
+
+    fn stop(&self) {
+        let (peers, port) = {
+            let mut s = self.state.lock().unwrap();
+            s.on = None;
+            if let Some(t) = s.tailscale.take() {
+                t.stop();
+            }
+            s.devices.show(None);
+            s.fetches.clear();
+            (std::mem::take(&mut s.peers), std::mem::take(&mut s.port))
+        };
+        peers.values().for_each(|p| p.leave());
+        self.changed.notify_all();
+        // Whoever waits for connections sees that it is over.
+        let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+    }
+
+    /// Keeps this Mac from going to sleep by itself while a device is connected, and as long as
+    /// it is plugged in when that is wanted.
+    fn watch(&self) {
+        let mut s = self.state.lock().unwrap();
+        while let Some(c) = &s.on {
+            let wants = c.awake;
+            sys::stay_awake(s.peers.values().any(|p| p.is_here()) || wants && sys::is_plugged_in());
+            s = if wants { self.changed.wait_timeout(s, Duration::from_secs(20)).unwrap().0 } else { self.changed.wait(s).unwrap() };
+        }
+        sys::stay_awake(false);
+    }
+
+    // Connections.
+
+    fn listen(&'static self, l: TcpListener) {
+        let port = l.local_addr().map_or(0, |a| a.port());
+        loop {
+            let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: one entry.
+            unsafe { libc::poll(&mut p, 1, -1) };
+            let new = pty::alone(|| l.accept());
+            if self.state.lock().unwrap().port != port {
+                return;
+            }
+            match new {
+                Ok((s, _)) if self.connections.load(SeqCst) < MOST => {
+                    self.connections.fetch_add(1, SeqCst);
+                    thread::spawn(move || {
+                        self.connection(s);
+                        self.connections.fetch_sub(1, SeqCst);
+                    });
+                }
+                Ok(_) => {}
+                Err(_) => thread::sleep(Duration::from_millis(100)),
+            }
+        }
+    }
+
+    fn connection(&'static self, mut s: TcpStream) {
+        let _ = s.set_nodelay(true);
+        let (mut requests, mut b) = (Requests::default(), vec![0; 64 << 10]);
+        loop {
+            let r = match requests.next() {
+                Ok(Some(r)) => r,
+                Ok(None) => {
+                    // A half-sent request does not take long.
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(if requests.0.is_empty() { 120 } else { 10 })));
+                    match s.read(&mut b) {
+                        Ok(n) if n > 0 => requests.0.extend(&b[..n]),
+                        _ => return,
+                    }
+                    continue;
+                }
+                Err(e) => {
+                    let _ = s.write_all(&Response::status(if e == Bad::TooLarge { 413 } else { 400 }).data(false));
+                    return;
+                }
+            };
+            match self.answer(&r) {
+                Ok(a) => {
+                    let last = r.closes() || a.status >= 400 && a.status != 404;
+                    if s.write_all(&a.data(r.method == "HEAD")).is_err() || last {
+                        return;
+                    }
+                }
+                Err((a, d)) => {
+                    if s.write_all(&a.data(false)).is_ok() {
+                        self.talk(&r, d, s, requests.0);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Whether this Mac's page was asked for, under one of its names: another site's name that
+    /// points here gets nothing (DNS rebinding). And whether the browser is on this Mac.
+    fn origin(&self, r: &Request) -> Option<(String, bool)> {
+        let (host, s) = (r.header("host").to_lowercase(), self.state.lock().unwrap());
+        if [format!("127.0.0.1:{}", s.port), format!("localhost:{}", s.port)].contains(&host) {
+            return Some((host, true));
+        }
+        matches!(&s.way, tailscale::State::Ready { url } if url.strip_prefix("https://").is_some_and(|u| u.eq_ignore_ascii_case(&host))).then_some((host, false))
+    }
+
+    /// Err: from here on it is a WebSocket, of that device.
+    fn answer(&self, r: &Request) -> Result<Response, (Response, Device)> {
+        let Some((host, local)) = self.origin(r) else { return Ok(Response::status(403)) };
+        // What changes or tells something is only for the page itself.
+        let own = r.header("origin").to_lowercase() == format!("{}://{host}", if local { "http" } else { "https" });
+        let device = || self.state.lock().unwrap().devices.with(r.cookie("carterm")).cloned();
+        const PICTURES: &str = "/api/picture/";
+        Ok(match (r.method.as_str(), r.path.as_str()) {
+            ("GET", "/ws") => {
+                let (true, Some(d)) = (own, device()) else { return Ok(Response::status(if own { 401 } else { 403 })) };
+                let key = r.header("sec-websocket-key");
+                let sound = key.len() == 24 && key.ends_with("==") && key[..22].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/');
+                if r.header("upgrade").to_lowercase() != "websocket" || r.header("sec-websocket-version") != "13" || !sound {
+                    return Ok(Response::status(400));
+                }
+                let mut a = Response::status(101).with("Upgrade", "websocket").with("Connection", "Upgrade").with("Sec-WebSocket-Accept", http::accept(key));
+                if http::packs(r.header("sec-websocket-extensions")) {
+                    a = a.with("Sec-WebSocket-Extensions", http::PACKED);
+                }
+                return Err((a, d));
+            }
+            ("GET", "/api/session") => {
+                let lang = self.state.lock().unwrap().on.as_ref().map_or(String::new(), |c| c.lang.clone());
+                Response::json(200, json!({ "paired": device().is_some(), "lang": lang }))
+            }
+            ("POST", "/api/pair") => {
+                let asked: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+                let (true, Some(code)) = (own, asked["code"].as_str()) else { return Ok(Response::status(403)) };
+                let (paired, shown) = {
+                    let mut s = self.state.lock().unwrap();
+                    (s.devices.pair(code, asked["name"].as_str().unwrap_or("")), s.devices.is_shown())
+                };
+                if !shown {
+                    self.tell(&Event::Used);
+                }
+                match paired {
+                    Err(why) => Response::json(403, json!({ "error": why })),
+                    Ok((secret, d)) => {
+                        log(&format!("web: paired {}", d.name), false);
+                        self.keep_devices();
+                        // Longer than browsers keep any cookie: 400 days is their limit.
+                        let secure = if local { "" } else { "; Secure" };
+                        Response::json(200, json!({ "paired": true })).with("Set-Cookie", format!("carterm={secret}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict{secure}"))
+                    }
+                }
+            }
+            // What a terminal shows: for paired devices only. The name tells the content.
+            ("GET", p) if p.starts_with(PICTURES) => match device().map(|_| self.fetch(&p[PICTURES.len()..])) {
+                None => Response::status(401),
+                Some(None) => Response::status(404).with("Cache-Control", "no-store"),
+                Some(Some((kind, body))) => Response { status: 200, headers: vec![("Content-Type", kind), ("Cache-Control", "private, max-age=86400, immutable".into())], body },
+            },
+            ("GET" | "HEAD", p) => {
+                let page = self.state.lock().unwrap().on.as_ref().map(|c| c.page.clone());
+                let Some((body, kind)) = file(p).zip(page).and_then(|((name, kind), page)| Some((std::fs::read(format!("{page}/{name}")).ok()?, kind))) else {
+                    return Ok(Response::status(404));
+                };
+                // The page asks each time whether it is still the one; fonts stay.
+                let tag = format!("\"{}\"", sys::hex(&sys::sha256(&body)[..8]));
+                let keep = if kind.starts_with("font/") { "public, max-age=604800" } else { "no-cache" };
+                let a = Response::status(200).with("Content-Type", kind).with("ETag", tag.clone()).with("Cache-Control", keep);
+                if r.header("if-none-match") == tag { Response { status: 304, ..a } } else { Response { body, ..a } }
+            }
+            _ => Response::status(405),
+        })
+    }
+
+    fn fetch(&self, name: &str) -> File {
+        let (tell, told) = mpsc::channel();
+        let n = {
+            let mut s = self.state.lock().unwrap();
+            s.fetches_ever += 1;
+            let n = s.fetches_ever;
+            s.fetches.insert(n, tell);
+            n
+        };
+        self.tell(&Event::Fetch { n, name });
+        let f = told.recv_timeout(Duration::from_secs(10)).ok().flatten();
+        self.state.lock().unwrap().fetches.remove(&n);
+        f
+    }
+
+    // Devices.
+
+    /// A page has connected: a new one, or one that comes back.
+    fn talk(&'static self, r: &Request, d: Device, mut s: TcpStream, rest: Vec<u8>) {
+        let got = r.asked("got").and_then(|g| g.parse().ok()).unwrap_or(0);
+        let (peer, known) = {
+            let mut all = self.state.lock().unwrap();
+            if all.on.is_none() {
+                return;
+            }
+            let known = r.asked("peer").and_then(|t| all.peers.values().find(|p| p.token == t && p.device == d.id && p.can_resume(got)).cloned());
+            let is_known = known.is_some();
+            let p = known.unwrap_or_else(|| {
+                all.peers_ever += 1;
+                let p = Peer::new(all.peers_ever, d.id.clone(), d.name.clone());
+                all.peers.insert(p.id, p.clone());
+                p
+            });
+            all.devices.seen(&d.id);
+            (p, is_known)
+        };
+        let packs = http::packs(r.header("sec-websocket-extensions"));
+        let turn = peer.connect(&s, known.then_some(got));
+        log(&format!("web: {} {}, {}", peer.name, if known { "is back" } else { "connected" }, if packs { "compressed" } else { "not compressed" }), false);
+        self.keep_devices();
+        self.tell(&Event::Peer { peer: peer.id, device: &peer.device, here: true });
+        self.changed.notify_all();
+        if let Ok(out) = s.try_clone() {
+            let p = peer.clone();
+            thread::spawn(move || p.write(turn, out, packs, |p, w| self.want(p, w)));
+        }
+        let mut m = Messages::new(rest, packs);
+        let _ = s.set_read_timeout(Some(SILENCE));
+        let mut b = vec![0; 16 << 10];
+        let over = 'all: loop {
+            loop {
+                match m.next() {
+                    Ok(Some(Said::Text(t))) => {
+                        if !self.said(&peer, &t) {
+                            break 'all true;
+                        }
+                    }
+                    Ok(Some(Said::Ping(p))) => peer.control(10, p),
+                    Ok(Some(Said::Close)) => break 'all false,
+                    Ok(Some(Said::Other)) => {}
+                    Ok(None) => break,
+                    Err(_) => break 'all true,
+                }
+            }
+            match s.read(&mut b) {
+                Ok(n) if n > 0 => m.buf.extend(&b[..n]),
+                _ => break false,
+            }
+        };
+        self.parted(&peer, turn, over);
+        let _ = s.shutdown(Shutdown::Read);
+    }
+
+    /// Its connection is over; `over`: and it does not come back.
+    fn parted(&'static self, p: &Arc<Peer>, turn: u32, over: bool) {
+        if over {
+            return self.leave(p);
+        }
+        if !p.part(turn) {
+            return;
+        }
+        self.state.lock().unwrap().devices.seen(&p.device);
+        self.keep_devices();
+        self.tell(&Event::Peer { peer: p.id, device: &p.device, here: false });
+        self.changed.notify_all();
+        let (p, since) = (p.clone(), p.parted());
+        thread::spawn(move || {
+            thread::sleep(AWAY);
+            if p.parted() == since {
+                self.leave(&p);
+            }
+        });
+    }
+    fn leave(&self, p: &Peer) {
+        if self.state.lock().unwrap().peers.remove(&p.id).is_some() {
+            p.leave();
+            self.changed.notify_all();
+            self.tell(&Event::Gone { peer: p.id });
+        }
+    }
+
+    /// false: the page has been left for good.
+    fn said(&self, p: &Arc<Peer>, text: &str) -> bool {
+        let Ok(h) = serde_json::from_str::<Heard>(text) else { return true };
+        if let Some(n) = h.got {
+            p.got(n);
+        }
+        match h.t.as_str() {
+            "ping" => p.send(Message::text(json!({ "t": "pong", "n": h.n.unwrap_or(0) }).to_string())),
+            "ack" => _ = h.stream.zip(h.bytes).map(|(s, b)| p.confirmed(s, b)),
+            "bye" => return false,
+            _ => {
+                let grid = h.cols.zip(h.rows);
+                p.looks(|o| match (h.t.as_str(), h.stream, h.tab) {
+                    ("open", Some(s), Some(tab)) => {
+                        if !h.beside {
+                            o.clear();
+                        }
+                        o.insert(s, Open { tab, lines: h.lines.unwrap_or(2000), grid, marks: h.marks });
+                    }
+                    ("size", Some(s), _) => _ = o.get_mut(&s).map(|o| o.grid = grid),
+                    ("close", Some(s), _) => _ = o.remove(&s),
+                    ("close", None, _) => o.clear(),
+                    _ => {}
+                });
+                self.tell(&Event::Said { peer: p.id, text });
+            }
+        }
+        true
+    }
+
+    fn want(&self, p: &Peer, w: Wanted) {
+        self.tell(&Event::Picture { peer: p.id, stream: w.stream, id: w.id, generation: w.generation, brief: w.brief });
+    }
+}

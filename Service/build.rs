@@ -7,8 +7,10 @@ fn main() {
         b.file(format!("{c}/{f}"));
         println!("cargo:rerun-if-changed={c}/{f}");
     }
-    b.file("src/log.c").include(format!("{c}/include")).compile("carterm");
-    println!("cargo:rerun-if-changed=src/log.c");
+    b.file("src/mac.c").include(format!("{c}/include")).compile("carterm");
+    println!("cargo:rerun-if-changed=src/mac.c");
+    println!("cargo:rustc-link-lib=framework=IOKit");
+    println!("cargo:rustc-link-lib=framework=CoreFoundation");
     println!("cargo:rustc-link-search=native={}", std::env::var("VT_LIB").expect("VT_LIB (see build.sh)"));
     println!("cargo:rustc-link-lib=static=ghostty-vt");
     println!("cargo:rerun-if-env-changed=VT_LIB");

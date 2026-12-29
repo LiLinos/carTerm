@@ -88,13 +88,40 @@ public final class ProgramService: @unchecked Sendable {
     }
 
     /// Started if need be. One that was just about to end is asked in vain, once.
-    private func connectStarting() -> ServiceLine? {
+    private func connectStarting(_ mayStart: Bool? = nil) -> (line: ServiceLine, build: String)? {
         for _ in 0..<2 {
-            if let c = connect() { return c.line }
-            guard isOn else { return nil }
+            if let c = connect() { return c }
+            guard mayStart ?? isOn else { return nil }
             start()
         }
-        return connect()?.line
+        return connect()
+    }
+
+    /// The build that belongs to this carTerm, whichever one was there.
+    private func updated(_ c: (line: ServiceLine, build: String)) -> (line: ServiceLine, build: String)? {
+        guard let build = ownBuild, build != c.build else { return c }
+        let why = update(c.line)
+        guard let again = connect() else { return nil }
+        engineLog.info("service: build \(c.build, privacy: .public) became \(again.build, privacy: .public)\(why.map { ": " + $0 } ?? "", privacy: .public)")
+        return again
+    }
+
+    // MARK: The page for other devices
+
+    /// A line for the page (technical-design.md §23.8), which the service has whether programs
+    /// are its or not; `first` says how carTerm wants it. Takes a moment: not on the main
+    /// thread. `received`: each message, on a thread of its own; `over`: once, at the end.
+    public func webLine(_ first: Data, received: @escaping @Sendable (Data) -> Void, over: @escaping @Sendable () -> Void) -> ServiceWebLine? {
+        guard let l = connectStarting(true).flatMap(updated)?.line else { return nil }
+        l.send(kind: 0, first)
+        let t = Thread {
+            while let m = l.message() { received(m) }
+            over()
+        }
+        t.name = "carterm-web"
+        t.qualityOfService = .userInitiated
+        t.start()
+        return ServiceWebLine(l)
     }
 
     private struct Open: Encodable {
@@ -107,7 +134,7 @@ public final class ProgramService: @unchecked Sendable {
 
     func open(_ id: UUID, argv: [String], environment: [String: String], directory: String, size z: TerminalSize) -> Terminal? {
         guard isOn else { return nil }
-        guard let l = connectStarting() else { failed("does not answer"); return nil }
+        guard let l = connectStarting()?.line else { failed("does not answer"); return nil }
         l.send(Open(id: id, argv: argv, env: environment, cwd: directory, cols: z.cols, rows: z.rows, width: z.pxWidth, height: z.pxHeight))
         guard let r = l.reply(), let pid = r.pid, let master = l.descriptor() else { failed("starts no program"); return nil }
         lock.withLock { _ = mine.insert(id) }
@@ -136,7 +163,7 @@ public final class ProgramService: @unchecked Sendable {
     /// The terminal of a program that carTerm started itself: it is to go on there. `shown`:
     /// what it shows.
     func take(_ id: UUID, master: Int32, size z: TerminalSize, look: TerminalLook, shown: Data) {
-        guard isOn, let l = connectStarting() else { return }
+        guard isOn, let l = connectStarting()?.line else { return }
         l.send(Take(id: id, cols: z.cols, rows: z.rows, width: z.pxWidth, height: z.pxHeight, look: look), descriptor: master)
         l.send(bytes: shown)
         if l.reply() == nil { failed("does not take \(id)") }
@@ -156,15 +183,9 @@ public final class ProgramService: @unchecked Sendable {
     /// The programs that go on in one that runs, for a carTerm that has just been opened. One of
     /// another version is replaced first; programs do not notice.
     public func left() -> [UUID] {
-        guard var c = connect() else { return [] }
-        if let build = ownBuild, build != c.build {
-            let why = update(c.line)
-            guard let again = connect() else { return [] }
-            engineLog.info("service: build \(c.build, privacy: .public) became \(again.build, privacy: .public)\(why.map { ": " + $0 } ?? "", privacy: .public)")
-            c = again
-        }
-        c.line.send(Word(t: "left"))
-        return (c.line.reply()?.ids ?? []).compactMap(UUID.init)
+        guard let l = connect().flatMap(updated)?.line else { return [] }
+        l.send(Word(t: "left"))
+        return (l.reply()?.ids ?? []).compactMap(UUID.init)
     }
 
     /// Its connections end when it becomes the new one; else it says why not.
@@ -193,6 +214,16 @@ public final class ProgramService: @unchecked Sendable {
 
     /// carTerm ends, and its programs with it.
     public func endAll() { end(lock.withLock { Array(mine) }) }
+}
+
+/// What carTerm says to devices goes over this one (`Service/src/web.rs`). From any thread.
+public final class ServiceWebLine: Sendable {
+    private let line: ServiceLine
+    fileprivate init(_ l: ServiceLine) { line = l }
+    public func send(_ message: Data) { line.send(kind: 0, message) }
+    /// What is for a device: `WebRelay` puts it together.
+    public func send(bytes: Data) { line.send(kind: 2, bytes) }
+    public func close() { line.finish() }
 }
 
 /// One connection to the service: for a terminal's line, for as long as carTerm shows it. Read
@@ -254,7 +285,7 @@ final class ServiceLine: @unchecked Sendable {
                 json.append(contentsOf: buf[from..<(from + n)])
                 from += n; rest -= n
                 if rest == 0 {
-                    if let r = try? JSONDecoder().decode(Reply.self, from: json) {
+                    if messages != nil { messages!.append(json) } else if let r = try? JSONDecoder().decode(Reply.self, from: json) {
                         if r.t == "exit" { exit = (r.status ?? 0, r.ms ?? 0); isOver = true } else { replies.append(r) }
                     }
                     json = Data()
@@ -285,6 +316,14 @@ final class ServiceLine: @unchecked Sendable {
         return n
     }
 
+    /// The next message as it came, waiting for it; nil: this line is over.
+    func message() -> Data? {
+        if messages == nil { messages = [] }
+        guard wait(-1, or: { !messages!.isEmpty }), !messages!.isEmpty else { return nil }
+        return messages!.removeFirst()
+    }
+    private var messages: [Data]?
+
     /// The first `n` bytes: those from before this carTerm came.
     func past(_ n: Int) -> Data {
         var d = Data(count: n), got = 0
@@ -311,7 +350,7 @@ final class ServiceLine: @unchecked Sendable {
     // MARK: Sending
 
     @discardableResult
-    private func send(kind: UInt8, _ body: Data, descriptor: Int32? = nil) -> Bool {
+    fileprivate func send(kind: UInt8, _ body: Data, descriptor: Int32? = nil) -> Bool {
         var d = withUnsafeBytes(of: UInt32(body.count + 1).bigEndian) { Data($0) }
         d.append(kind)
         d.append(body)

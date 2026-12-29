@@ -1,5 +1,6 @@
 //! What goes over the socket (technical-design.md §23.3). Each message: how many bytes follow
-//! (4, the highest first), its kind (0: JSON, 1: what a terminal prints), and the rest.
+//! (4, the highest first), its kind (0: JSON, 1: what a terminal prints, 2: for a device, `Web::bytes`),
+//! and the rest.
 //! Descriptors travel beside it. Fields that are not known are ignored.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -76,6 +77,8 @@ pub enum Ask {
     End { ids: Vec<String> },
     /// Go on as another version of this program.
     Update { path: String },
+    /// The page for other devices, which carTerm answers on this line.
+    Web(crate::web::Config),
 
     // On a terminal's line.
     Size(Size),
@@ -116,6 +119,7 @@ pub enum Tell<'a> {
 pub enum Frame {
     Json(Vec<u8>),
     Bytes(Vec<u8>),
+    Web(Vec<u8>),
 }
 
 unsafe extern "C" {
@@ -163,6 +167,7 @@ impl Incoming {
         match head[4] {
             0 => Some(Frame::Json(body)),
             1 => Some(Frame::Bytes(body)),
+            2 => Some(Frame::Web(body)),
             _ => None,
         }
     }

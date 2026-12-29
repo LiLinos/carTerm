@@ -141,7 +141,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         super.viewDidDisappear()
         clock?.invalidate()
         clock = nil
-        web.devices.hideCode()
+        web.hideCode()
         update()
     }
 
@@ -157,7 +157,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
             action = go
         }
         func open(_ s: String) -> () -> Void { { URL(string: s).map { _ = NSWorkspace.shared.open($0) } } }
-        switch web.tailscale.state {
+        switch web.address {
         case _ where web.failure != nil: say(L("没能启动：\(web.failure!)"))
         case .off: say(web.isOn ? L("正在准备…") : L("打开后显示在这里"))
         case .looking: say(L("正在准备…"))
@@ -168,12 +168,13 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         case .notConnected: say(L("Tailscale 没有连接，请在菜单栏里打开它"))
         case .noCertificates: say(L("要先在 Tailscale 的 DNS 页面打开 HTTPS Certificates"), L("去打开"), open("https://login.tailscale.com/admin/dns"))
         case .toAllow(let page): say(L("要先在 Tailscale 网页上允许一次 Serve"), L("去允许")) { NSWorkspace.shared.open(page) }
-        case .failed(let why): say(L("Tailscale 没能转发：\(why)"))
+        case .taken: say(L("Tailscale 没能转发：\(L("443、8443、10443 都已经被别的服务占用"))"))
+        case .failed(let why): say(L("Tailscale 没能转发：\(why.isEmpty ? L("Tailscale 没有说明原因") : why)"))
         }
         if shownURL != url || qr.image == nil { shownURL = url; qr.image = url.map { Self.code($0.absoluteString) } ?? Self.blank }
         steps.alphaValue = url == nil ? 0.5 : 1
 
-        let list = web.devices.all.sorted { $0.seen > $1.seen }
+        let list = web.devices.sorted { $0.seen > $1.seen }
         if list != devices || table.numberOfRows != list.count || !connected.elementsEqual(list.map(web.isConnected)) {
             devices = list
             connected = list.map(web.isConnected)
@@ -181,7 +182,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         noDevices.isHidden = !list.isEmpty
         pair.isEnabled = web.port != nil
-        if let c = web.devices.shownCode {
+        if let c = web.code {
             digits.stringValue = c.digits.prefix(3) + " " + c.digits.suffix(3)
             let s = max(0, Int(c.expires.timeIntervalSinceNow.rounded()))
             left.stringValue = L("\(s / 60):\(String(format: "%02d", s % 60)) 后失效")
@@ -196,7 +197,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     @objc private func toggle() { web.isOn = on.state == .on; update() }
     @objc private func toggleAwake() { web.staysAwake = awake.state == .on }
     @objc private func doAct() { action?() }
-    @objc private func startPairing() { _ = web.devices.showCode(); update() }
+    @objc private func startPairing() { _ = web.showCode(); update() }
 
     /// Dark on light in either appearance: cameras expect it so.
     private static func code(_ s: String) -> NSImage {

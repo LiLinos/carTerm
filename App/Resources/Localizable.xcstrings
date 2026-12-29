@@ -3743,16 +3743,16 @@
     },
     "全部结束" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全部结束"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "End All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部结束"
           }
         }
       }
@@ -4949,6 +4949,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消暂存"
+          }
+        }
+      }
+    },
+    "另一个正在运行的 carTerm 已经打开了网页访问" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web access is already on in another running carTerm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个正在运行的 carTerm 已经打开了网页访问"
           }
         }
       }
@@ -8141,16 +8157,16 @@
     },
     "打开后，有程序在跑时按 ⌘Q 会问要不要留下它们。留下的继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。注销或关机时，它们会结束。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开后，有程序在跑时按 ⌘Q 会问要不要留下它们。留下的继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。注销或关机时，它们会结束。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "When this is on and programs are running, ⌘Q asks whether to leave them. Those you leave keep running, and their tabs come back with everything they printed the next time you open carTerm. Logging out or shutting down ends them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后，有程序在跑时按 ⌘Q 会问要不要留下它们。留下的继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。注销或关机时，它们会结束。"
           }
         }
       }
@@ -10525,12 +10541,6 @@
     },
     "有 %lld 个会话仍在运行。留在后台的会继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有 %lld 个会话仍在运行。留在后台的会继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。"
-          }
-        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -10547,6 +10557,12 @@
                 }
               }
             }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 个会话仍在运行。留在后台的会继续运行，下次打开 carTerm 时，标签页连同这段时间的输出一起回来。"
           }
         }
       }
@@ -11809,12 +11825,6 @@
     },
     "正在进行的 %lld 个传输会中断。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在进行的 %lld 个传输会中断。"
-          }
-        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -11831,6 +11841,12 @@
                 }
               }
             }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在进行的 %lld 个传输会中断。"
           }
         }
       }
@@ -12877,16 +12893,16 @@
     },
     "留在后台" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留在后台"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Leave Running"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留在后台"
           }
         }
       }
@@ -14295,6 +14311,38 @@
         }
       }
     },
+    "网页访问意外停止" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web access stopped unexpectedly"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页访问意外停止"
+          }
+        }
+      }
+    },
+    "网页访问没能启动" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web access could not start"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页访问没能启动"
+          }
+        }
+      }
+    },
     "背景" : {
       "localizations" : {
         "en" : {
@@ -15491,6 +15539,22 @@
         }
       }
     },
+    "这个 carTerm 构建时没有带上网页访问" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This carTerm was built without web access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 carTerm 构建时没有带上网页访问"
+          }
+        }
+      }
+    },
     "这个分支没有上游，无从拉取" : {
       "localizations" : {
         "en" : {
@@ -16165,16 +16229,16 @@
     },
     "退出时可以让正在运行的程序留在后台" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "退出时可以让正在运行的程序留在后台"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitting can leave running programs in the background"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出时可以让正在运行的程序留在后台"
           }
         }
       }

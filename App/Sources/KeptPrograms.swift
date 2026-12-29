@@ -11,7 +11,7 @@ final class KeptPrograms {
 
     private var folder: RunFolder?
     private var keeper: ProgramKeeper?
-    private var service: ProgramService?
+    private(set) var service: ProgramService?
     /// What earlier runs left: their windows and tabs.
     private(set) var left: RunState?
     /// Their programs, until a tab has taken them.

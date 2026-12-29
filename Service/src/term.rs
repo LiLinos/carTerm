@@ -31,6 +31,10 @@ impl Line {
     pub fn new(socket: UnixStream) -> Arc<Line> {
         Arc::new(Line { socket, out: Mutex::new(()) })
     }
+    pub fn json(&self, v: &impl Serialize) -> bool {
+        let _one = self.out.lock().unwrap();
+        wire::send(&self.socket, 0, &serde_json::to_vec(v).expect("plain values"), None).is_ok()
+    }
     fn bytes(&self, b: &[u8]) -> bool {
         let _one = self.out.lock().unwrap();
         wire::send(&self.socket, 1, b, None).is_ok()

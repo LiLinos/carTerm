@@ -1,6 +1,5 @@
 import AppKit
 import ImageIO
-import IOKit.ps
 import SessionCore
 import SSHControl
 import TerminalEngine
@@ -14,16 +13,20 @@ final class WebAccess {
     static let shared = WebAccess()
     static let didChange = Notification.Name("CarTermWebAccessDidChange")
 
-    let devices: WebDevices
-    let tailscale = TailscaleServe()
+    /// The devices that may look.
+    private(set) var devices: [WebDevice]
+    /// The digits that pair another one, while they are shown and good.
+    private(set) var code: (digits: String, expires: Date)?
+    private(set) var address = WebAddress.off
     /// Where the page is on this Mac; nil while off.
     private(set) var port: UInt16?
     private(set) var failure: String?
-    private var server: WebServer?
-    private var viewers: [ObjectIdentifier: WebViewer] = [:]
+    /// The service's side of it: it has the devices' connections (§23.8).
+    private var relay: WebRelay?
+    private var line: ServiceWebLine?
+    private var viewers: [UInt32: WebViewer] = [:]
     private var timer: Timer?
-    /// The Mac does not go to sleep by itself under a phone that is connected (§21.9), nor is
-    /// carTerm slowed down for being in the background.
+    /// carTerm is not slowed down for being in the background while a phone looks.
     private var awake: NSObjectProtocol?
     private static let defaults: UserDefaults = {
         #if DEBUG
@@ -35,13 +38,7 @@ final class WebAccess {
 
     private init() {
         // Settings of this Mac, not of the settings files (§16.4): who may look.
-        nonisolated(unsafe) let store = Self.defaults
-        devices = WebDevices(saved: store.data(forKey: "webDevices")) { store.set($0, forKey: "webDevices") }
-        tailscale.onChange = { [weak self] s in
-            guard let self else { return }
-            if case .ready(let url) = s, let host = url.host() { self.server?.serve(under: [url.port.map { "\(host):\($0)" } ?? host]) } else { self.server?.serve(under: []) }
-            self.changed()
-        }
+        devices = Self.defaults.data(forKey: "webDevices").flatMap { try? JSONDecoder().decode([WebDevice].self, from: $0) } ?? []
     }
 
     var isOn: Bool {
@@ -52,87 +49,110 @@ final class WebAccess {
         }
     }
 
-    // MARK: Within reach while it charges (§21.9)
-
     /// While this Mac is plugged in it does not go to sleep by itself: a phone that comes back
-    /// after an hour would find nobody.
+    /// after an hour would find nobody (§21.9).
     var staysAwake: Bool {
         get { Self.defaults.bool(forKey: "webStaysAwake") }
-        set { Self.defaults.set(newValue, forKey: "webStaysAwake"); keepAwake() }
+        set { Self.defaults.set(newValue, forKey: "webStaysAwake"); relay?.set(settings) }
     }
-    private var reachable: NSObjectProtocol?
-    private var powerChanges: CFRunLoopSource?
-    private var isPluggedIn: Bool {
-        #if DEBUG
-        if let p = isPluggedInForTests { return p }
-        #endif
-        let now = IOPSCopyPowerSourcesInfo().takeRetainedValue()
-        return IOPSGetProvidingPowerSourceType(now)?.takeUnretainedValue() as String? == kIOPSACPowerValue
-    }
-    #if DEBUG
-    var isPluggedInForTests: Bool? { didSet { keepAwake() } }
-    #endif
 
-    private func keepAwake() {
-        let wanted = port != nil && staysAwake
-        if wanted, powerChanges == nil, let s = IOPSNotificationCreateRunLoopSource({ _ in MainActor.assumeIsolated { WebAccess.shared.keepAwake() } }, nil)?.takeRetainedValue() {
-            CFRunLoopAddSource(CFRunLoopGetMain(), s, .commonModes)
-            powerChanges = s
-        } else if !wanted, let s = powerChanges {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes)
-            powerChanges = nil
-        }
-        if wanted, isPluggedIn {
-            if reachable == nil { reachable = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "carTerm can be reached from a phone") }
-        } else if let a = reachable {
-            ProcessInfo.processInfo.endActivity(a)
-            reachable = nil
-        }
-    }
+    // MARK: On and off
 
     /// At launch: only when it is switched on.
     func startIfOn() { if isOn { start() } }
 
+    private var settings: WebRelay.Settings {
+        .init(page: Bundle.main.resourcePath ?? "", lang: Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en",
+              devices: devices, tailscale: tailscale, awake: staysAwake)
+    }
+    private var tailscale: String? {
+        #if DEBUG
+        // A stand-in: tests leave the author's Tailscale alone.
+        if let p = UserDefaults.standard.string(forKey: "selfTestTailscale") { return p }
+        if UserDefaults.standard.string(forKey: "selfTest") != nil || DemoMode.isOn { return nil }
+        #endif
+        return WebAddress.places.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
     private func start() {
-        guard server == nil else { return }
+        guard relay == nil else { return }
         failure = nil
-        let s = WebServer(devices: devices, language: { Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en" }, files: WebPage.file, pictures: WebPicture.file, event: { e in
-            DispatchQueue.main.async { MainActor.assumeIsolated { WebAccess.shared.handle(e) } }
-        })
-        server = s
+        guard let service = KeptPrograms.shared.service else {
+            failure = L("这个 carTerm 构建时没有带上网页访问")
+            return changed()
+        }
+        let (events, tell) = AsyncStream.makeStream(of: WebRelay.Event?.self)
+        let out = Outlet()
+        let r = WebRelay(send: { out.send($0, $1) }, picture: WebPicture.file, event: { tell.yield($0) })
+        relay = r
+        address = .looking
         TerminalPictures.shared.isOn = true
+        let first = settings.data
         Task {
-            do {
-                let p = try await s.start(port: 0)
-                guard server === s else { s.stop(); return }
-                port = p
-                keepAwake()
-                tailscale.start(port: p)
-            } catch {
-                guard server === s else { return }
-                server = nil
-                TerminalPictures.shared.isOn = false
-                failure = error.localizedDescription
-                appLog.error("web access: \(error.localizedDescription, privacy: .public)")
+            let line = await Task.detached { service.webLine(first, received: { r.received($0) }, over: { tell.yield(nil); tell.finish() }) }.value
+            guard relay === r else { line?.close(); return }
+            guard let line else { return lost(r, L("网页访问没能启动")) }
+            self.line = line
+            out.open(line)
+            for await e in events {
+                guard relay === r else { break }
+                if let e { handle(e) } else { lost(r, L("网页访问意外停止")) }
             }
-            changed()
         }
         changed()
     }
 
+    /// What is said before the line is there waits for it.
+    private final class Outlet: @unchecked Sendable {
+        private let lock = NSLock()
+        private var line: ServiceWebLine?, waiting: [(Bool, Data)] = []
+        func send(_ isBytes: Bool, _ d: Data) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let line else { waiting.append((isBytes, d)); return }
+            if isBytes { line.send(bytes: d) } else { line.send(d) }
+        }
+        func open(_ l: ServiceWebLine) {
+            lock.lock()
+            defer { lock.unlock() }
+            line = l
+            for (isBytes, d) in waiting { if isBytes { l.send(bytes: d) } else { l.send(d) } }
+            waiting = []
+        }
+    }
+
+    /// The service has gone, or is another carTerm's: again in a while.
+    private var losses = 0
+    private func lost(_ r: WebRelay, _ why: String) {
+        guard relay === r else { return }
+        appLog.error("web access: \(why, privacy: .public)")
+        end()
+        losses += 1
+        if losses > 2 { failure = why }
+        changed()
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(30, Double(losses * losses))) {
+            MainActor.assumeIsolated { if self.isOn, self.relay == nil { self.start() } }
+        }
+    }
+
     func stop() {
-        tailscale.stop()
-        devices.hideCode()
+        end()
+        losses = 0
+        failure = nil
+        changed()
+    }
+    private func end() {
         for v in viewers.values { v.end() }
         viewers = [:]
-        server?.stop()
-        server = nil
+        line?.close()
+        line = nil
+        relay = nil
         TerminalPictures.shared.isOn = false
         port = nil
-        keepAwake()
+        address = .off
+        code = nil
         phonesChanged()
         nobodyLooks()
-        changed()
     }
 
     #if DEBUG
@@ -155,33 +175,68 @@ final class WebAccess {
             let t = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { WebAccess.shared.look() } }
             RunLoop.main.add(t, forMode: .common)
             timer = t
-            awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "A phone looks at carTerm")
+            awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "A phone looks at carTerm")
             (looks, summaries) = (0, [:])
         }
     }
 
     private func changed() { NotificationCenter.default.post(name: Self.didChange, object: nil) }
 
+    // MARK: Devices
+
     func remove(_ d: WebDevice) {
-        if let server { server.remove(device: d.id) } else { devices.remove(d.id) }
+        keep(devices.filter { $0.id != d.id })
+        relay?.remove(d.id)
         changed()
     }
-    func isConnected(_ d: WebDevice) -> Bool { viewers.values.contains { $0.peer.device.id == d.id } }
+    private func keep(_ list: [WebDevice]) {
+        devices = list
+        if let d = try? JSONEncoder().encode(list) { Self.defaults.set(d, forKey: "webDevices") }
+    }
+    func isConnected(_ d: WebDevice) -> Bool { viewers.values.contains { $0.isHere && $0.peer.device == d.id } }
+
+    /// New digits; those before them are void.
+    func showCode() -> String {
+        let digits = String(format: "%06d", Int.random(in: 0..<1_000_000)), expires = Date(timeIntervalSinceNow: 300)
+        code = (digits, expires)
+        relay?.show(digits)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 300) { MainActor.assumeIsolated { if self.code?.expires == expires { self.hideCode() } } }
+        changed()
+        return digits
+    }
+    func hideCode() {
+        guard code != nil else { return }
+        code = nil
+        relay?.show(nil)
+        changed()
+    }
 
     // MARK: Phones
 
-    private func handle(_ e: WebServer.Event) {
-        guard server != nil else { return }
+    private func handle(_ e: WebRelay.Event) {
         switch e {
-        case .paired: changed()
-        case .connected(let p):
-            viewers[ObjectIdentifier(p)] = WebViewer(p)
+        case .ready(let p):
+            port = p
+            (losses, failure) = (0, nil)
+            changed()
+        case .broken(let why):
+            if let relay { lost(relay, why == "in use" ? L("另一个正在运行的 carTerm 已经打开了网页访问") : why) }
+        case .address(let a):
+            guard address != a else { return }
+            address = a
+            changed()
+        case .devices(let list): keep(list); changed()
+        case .used: code = nil; changed()
+        case .peer(let p, let isHere):
+            let v = viewers[p.id] ?? WebViewer(p)
+            v.isHere = isHere
+            viewers[p.id] = v
             phonesChanged()
             look()
             changed()
-        case .request(let p, let r): viewers[ObjectIdentifier(p)]?.handle(r)
-        case .disconnected(let p):
-            viewers.removeValue(forKey: ObjectIdentifier(p))?.end()
+        case .request(let p, let r): viewers[p.id]?.handle(r)
+        case .gone(let p):
+            viewers.removeValue(forKey: p.id)?.end()
             phonesChanged()
             if viewers.isEmpty { nobodyLooks() } else { look() }
             changed()
@@ -285,24 +340,6 @@ final class WebAccess {
     static var tabs: [SessionViewController] { (NSApp.delegate as? AppDelegate)?.everySession ?? [] }
 }
 
-/// The page's files, out of the app: these and no others.
-enum WebPage {
-    private static let files: [String: (name: String, type: String)] = {
-        var f = ["/": ("web/index.html", "text/html; charset=utf-8"), "/app.css": ("web/app.css", "text/css; charset=utf-8"),
-                 "/manifest.webmanifest": ("web/manifest.webmanifest", "application/manifest+json"),
-                 "/icon-180.png": ("web/icon-180.png", "image/png"), "/icon-512.png": ("web/icon-512.png", "image/png"),
-                 "/lib/symbols.woff2": ("web/lib/symbols.woff2", "font/woff2"), "/lib/symbols-md.woff2": ("web/lib/symbols-md.woff2", "font/woff2")]
-        for s in ["app.js", "screen.js", "links.js", "fold.js", "typing.js", "pictures.js", "shapes.js", "rows.js", "keyboard.js", "talk.js", "hand.js", "lines.js", "find.js", "pane.js", "desk.js", "sw.js", "lib/xterm-headless.js", "lib/addon-unicode11.js"] { f["/" + s] = ("web/" + s, "text/javascript; charset=utf-8") }
-        for s in ["Regular", "Bold", "Italic", "BoldItalic"] { f["/fonts/JetBrainsMono-\(s).ttf"] = ("fonts/JetBrainsMono-\(s).ttf", "font/ttf") }
-        return f
-    }()
-
-    static let file: @Sendable (String) -> WebFile? = { path in
-        guard let f = files[path], let d = try? Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/" + f.name)) else { return nil }
-        return WebFile(data: d, type: f.type)
-    }
-}
-
 /// Pictures on their way to a phone (§21.10).
 enum WebPicture {
     /// What browsers show as it is.
@@ -315,9 +352,9 @@ enum WebPicture {
         return nil
     }
 
-    static let file: @Sendable (String) -> WebFile? = { name in
+    static let file: @Sendable (String) -> (type: String, data: Data)? = { name in
         guard let d = TerminalPictures.shared.data(name), let t = type(d) else { return nil }
-        return WebFile(data: d, type: t)
+        return (t, d)
     }
 
     private static let most = 40 << 20, light = 1_500_000, side = 2560
@@ -345,12 +382,14 @@ enum WebPicture {
 /// One phone: the list it shows, and the tabs it looks at.
 @MainActor
 final class WebViewer {
-    let peer: WebServer.Peer
+    let peer: WebRelay.Peer
+    /// Connected now, and not just away for a while.
+    var isHere = true
     /// A tab on its way to the phone.
     private struct Look {
+        /// Its number is that of the terminal's copy for this phone (`TerminalSurface.picture`).
         var stream: WebStream
-        /// The terminal's copy for this phone (`TerminalSurface.picture`).
-        var mirror: Int
+        var mirror: Int { Int(stream.id) }
         var tab: SessionViewController
         weak var surface: TerminalSurface?
         var lines: Int
@@ -366,9 +405,8 @@ final class WebViewer {
     var tabs: [SessionViewController] { looking.values.map(\.tab) }
     fileprivate var marked: [SessionViewController] { looking.values.filter(\.marks.wanted).map(\.liner) }
     private var shown: ([WebTab], [WebHost], WebColors)?
-    private static var mirrors = 0
 
-    init(_ p: WebServer.Peer) { peer = p }
+    init(_ p: WebRelay.Peer) { peer = p }
 
     func handle(_ r: WebRequest) {
         switch r {
@@ -377,8 +415,6 @@ final class WebViewer {
             looking[s]?.grid = TerminalGrid(g)
             goBy(s)
         case .close(let n): if let n { end(n) } else { end() }
-        case .confirmed(let n, let bytes): looking[n]?.stream.confirmed(bytes)
-        case .ping(let n): peer.send(.pong(n))
         case .text(let s, let n, let text, let enter): type(s, n, text, enter)
         case .key(let s, let name):
             guard let k = TerminalKey(name, typed: true), let t = terminal(s) else { return }
@@ -481,14 +517,11 @@ final class WebViewer {
     private func open(_ number: UInt8, _ id: UUID, _ lines: Int, _ beside: Bool, _ grid: TerminalGrid?, _ marks: Bool) {
         if beside { end(number) } else { end() }
         guard let tab = tab(id) else { peer.send(.gone(stream: number)); return }
-        Self.mirrors += 1
-        let mirror = Self.mirrors
-        let stream = WebStream(number: number, queue: peer.queue, send: { [peer] in peer.send($0) }, picture: { [weak self] g, brief in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.takePicture(number, mirror, g, brief) } }
-        })
-        looking[number] = Look(stream: stream, mirror: mirror, tab: tab, surface: tab.liveSurface, lines: lines, grid: grid, marks: (marks, nil, nil))
+        let stream = peer.stream(number) { [weak self] id, g, brief in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.takePicture(number, id, g, brief) } }
+        }
+        looking[number] = Look(stream: stream, tab: tab, surface: tab.liveSurface, lines: lines, grid: grid, marks: (marks, nil, nil))
         goBy(number)
-        stream.start()
     }
 
     func end() { for n in looking.keys { end(n) } }
@@ -528,10 +561,10 @@ final class WebViewer {
         }
     }
 
-    private func takePicture(_ number: UInt8, _ mirror: Int, _ generation: Int, _ brief: Bool) {
-        guard let l = looking[number], l.mirror == mirror else { return }
+    private func takePicture(_ number: UInt8, _ id: UInt32, _ generation: UInt32, _ brief: Bool) {
+        guard let l = looking[number], l.stream.id == id else { return }
         guard let surface = l.surface else { l.stream.failed(generation); return }
-        let stream = l.stream, main = MainScreen()
+        let stream = l.stream, mirror = l.mirror, main = MainScreen()
         Task {
             // On its way to another size: the picture is of that one.
             if let g = l.tab.deviceGrid { for _ in 0..<60 where surface.gridSize != (g.columns, g.rows) { try? await Task.sleep(for: .milliseconds(5)) } }

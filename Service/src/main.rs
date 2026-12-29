@@ -1,9 +1,16 @@
 //! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
 mod core;
+mod devices;
+mod downlink;
+mod http;
+mod peer;
 mod pty;
 mod resume;
+mod sys;
+mod tailscale;
 mod term;
+mod web;
 mod wire;
 
 use crate::core::Core;
@@ -193,6 +200,10 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 let e = resume::become_version(&path, all, LISTENER);
                 log(&format!("no other version: {e}"), true);
                 failed(e.to_string());
+            }
+            (Ask::Web(config), None) => {
+                web::web().app(&line, config, &mut from);
+                break;
             }
             (Ask::Size(z), Some(t)) => t.resize(z),
             (Ask::Leave { seen, look }, Some(t)) => {
