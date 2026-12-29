@@ -2,15 +2,16 @@
 // Mac has a record of it. The terminal shows only what is not in there yet, right below.
 import { open as openable, disguise } from './links.js';
 
-const EVERY = 1000, AHEAD = 4;
+// A server is asked less often; least where no Claude Code was found.
+const EVERY = 1000, THERE = 2500, NONE = 5000, AHEAD = 4;
 // A line across Claude Code's screen: above and under what is typed, or over a question.
 const line = /[─━]{8,}/;
 const el = (tag, name, ...inside) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...inside); return e; };
 
 export class Talk {
-  // ask(m): to the Mac; false: cut off. words(): the page's.
-  constructor(screen, ask, words) {
-    Object.assign(this, { screen, ask, words });
+  // ask(m): to the Mac; false: cut off. words(): the page's. far(): the terminal is a server's.
+  constructor(screen, ask, words, far) {
+    Object.assign(this, { screen, ask, words, far });
     this.first = el('p', 'first'); this.list = el('div', ''); this.said = el('div', 'said', this.first, this.list);
     this.box = el('div', '', this.said);
     this.box.className = 'past'; this.box.hidden = true;
@@ -32,8 +33,8 @@ export class Talk {
     this.settle();
     const on = s.term.buffer.active.type === 'alternate' && !!this.list.firstChild;
     if (this.box.hidden === on) this.change(() => { this.box.hidden = !on; });
-    if (this.come.length || this.waits && now - this.waits.at < 8000 || s.term.buffer.active.type !== 'alternate') return;
-    if (this.seen !== s.version && now - this.at > EVERY) {
+    if (this.come.length || this.waits && now - this.waits.at < 10000 || s.term.buffer.active.type !== 'alternate') return;
+    if (this.seen !== s.version && now - this.at > (!this.far() ? EVERY : this.id ? THERE : NONE)) {
       this.seen = s.version; this.at = now;
       this.send('after', this.id ? this.to : undefined);
     } else if (on && this.from > 0 && s.scroll.scrollTop < AHEAD * s.scroll.clientHeight) this.send('before', this.from);

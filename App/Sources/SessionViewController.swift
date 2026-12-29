@@ -267,6 +267,8 @@ final class SessionViewController: NSViewController {
     private(set) var tmuxFeed: TerminalFeed?
     let tmuxInput = TmuxInput()
     private var tmuxPaneSize: (cols: Int, rows: Int)?
+    /// The process its pane was made with, there.
+    var tmuxPID: Int32?
     /// Either role.
     var isTmux: Bool { tmuxWindow != nil || tmuxPaneOf != nil }
     /// Watches this tab's own terminal for `tmux -CC`; the session it then becomes the gateway of.
@@ -1111,15 +1113,45 @@ final class SessionViewController: NSViewController {
                        directory: found.path)
     }
 
-    /// The session of the Claude Code that a tab of this Mac shows, in tmux or not (§21.13).
-    func conversation() async -> Conversation? {
-        guard isLocal, !isTmux, let s = surface, let p = s.foregroundProcess?.pid else { return nil }
+    /// What was said with the Claude Code that this tab shows, on this Mac or on a server, in tmux
+    /// or not (§21.13): its session, and a part of it. No session: it is not Claude Code. nil: the
+    /// server did not answer.
+    func said(before: Int?, after: Int?) async -> (id: String?, piece: Conversation.Piece?)? {
+        if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.said(before: before, after: after) }
+        guard isRunning else { return (nil, nil) }
+        guard let target else {
+            guard let c = await conversation() else { return (nil, nil) }
+            return (c.id, await Task.detached { c.read(before: before, after: after) }.value)
+        }
+        guard isTmux || isConnected == true else { return nil }
+        let say = Conversation.script(before: before, after: after)
+        for _ in 0..<2 {
+            let find = isTmux ? tmuxPID.map { "said \($0)" } : DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, purpose: .front(then: "said"))
+            guard let find else { return (nil, nil) }
+            let ssh = SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: SSHCommandLine.shCommand(say + find))
+            let r = await TimedProcess.run(ssh.executable, ssh.arguments, timeout: 8)
+            switch r.status {
+            case 0: return Conversation.there(r.stdout).map { ($0.id, $0.piece) }
+            case DirectoryProbe.askedStatus where !isTmux: guard await hearsTTY() else { return (nil, nil) }
+            case DirectoryProbe.wrongTerminalStatus where !isTmux && remoteTTY != nil: remoteTTY = nil
+            // No connection, or no answer in time.
+            case 255, _ where r.timedOut: return nil
+            default: return (nil, nil)
+            }
+        }
+        return nil
+    }
+
+    /// That of a tab of this Mac.
+    private func conversation() async -> Conversation? {
         func below(_ p: Int32) -> Conversation? {
             TerminalSurface.first(from: p) { pid in
                 let own = TerminalSurface.environment(of: pid, "CLAUDE_CONFIG_DIR").map { URL(fileURLWithPath: $0) }
                 return Conversation.of(pid, config: own ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"))
             }
         }
+        if isTmux { return tmuxPID.flatMap(below) }
+        guard let s = surface, let p = s.foregroundProcess?.pid else { return nil }
         if let c = below(p) { return c }
         guard let t = s.tmuxClient else { return nil }
         let r = await TimedProcess.run(t.executable, TmuxClientPanes.processes(client: t.args), timeout: 2)
@@ -1148,7 +1180,7 @@ final class SessionViewController: NSViewController {
             guard let c = surface?.tmuxClient else { return }
             _ = await TimedProcess.run(c.executable, TmuxClientPanes.detach(client: c.args, tty: c.tty), timeout: 3)
         } else if isConnected == true, let target {
-            let script = DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, leavesTmux: true)
+            let script = DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, purpose: .leaveTmux)
             _ = await ImpatientRunner().run(SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: SSHCommandLine.shCommand(script)))
         }
     }
@@ -1163,15 +1195,19 @@ final class SessionViewController: NSViewController {
         }
         var a = await run()
         if a.wrongTerminal { remoteTTY = nil }
-        guard a.asked, remoteTTYAsked < 3 else { return a }
-        remoteTTYAsked += 1
-        // The mark comes back through this tab's own output.
-        for _ in 0..<10 where remoteTTY == nil { try? await Task.sleep(for: .milliseconds(50)) }
-        guard remoteTTY != nil else { return a }
+        guard a.asked, await hearsTTY() else { return a }
         let sample = a.sample
         a = await run()
         if a.sample == nil { a.sample = sample }
         return a
+    }
+
+    /// The mark that a Mac server was asked for comes back through this tab's own output.
+    private func hearsTTY() async -> Bool {
+        guard remoteTTYAsked < 3 else { return false }
+        remoteTTYAsked += 1
+        for _ in 0..<10 where remoteTTY == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        return remoteTTY != nil
     }
 
     /// For a probe somebody waits for.

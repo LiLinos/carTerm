@@ -52,13 +52,11 @@ public struct Conversation: Equatable, Sendable {
 
     /// Backwards, line by line.
     private static func read(_ h: FileHandle, _ least: Int, _ end: Int, all: Bool) -> Piece? {
-        var out: [Item] = [], weight = 0, position = end, from = end, to: Int?, block = 1 << 20
+        var told = Told(), position = end, from = end, to: Int?, block = 1 << 20
         /// The beginning of a line whose end was read before.
         var rest = Data()
-        /// By what each question follows, the number of items from it on.
-        var asked: [String: Int] = [:]
         // Not one whole line: nothing yet.
-        func piece() -> Piece { Piece(from: to == nil ? least : from, to: to ?? least, items: out.reversed()) }
+        func piece() -> Piece { Piece(from: to == nil ? least : from, to: to ?? least, items: told.items.reversed()) }
         while position > least {
             let n = min(block, position - least)
             position -= n
@@ -86,14 +84,8 @@ public struct Conversation: Equatable, Sendable {
                     let line = autoreleasepool { Line(UnsafeRawBufferPointer(rebasing: b[s..<(e - 1)])) }
                     e = s
                     from = position + s
-                    if let p = line.follows {
-                        // Asked again after going back: the first try, and what came of it, is gone.
-                        if let n = asked[p] { out.removeSubrange(n...); continue }
-                        out += line.items.reversed()
-                        asked[p] = out.count
-                    } else { out += line.items.reversed() }
-                    weight += line.items.reduce(0) { $0 + $1.s.utf16.count + 40 }
-                    enough = !all && (weight >= characters || out.count >= count || end - from >= most)
+                    told.add(line)
+                    enough = !all && (told.weight >= characters || told.items.count >= count || end - from >= most)
                 }
                 return e
             }
@@ -105,12 +97,30 @@ public struct Conversation: Equatable, Sendable {
     }
 }
 
+/// What lines say, the last one first.
+struct Told {
+    var items: [Conversation.Item] = [], weight = 0
+    /// By what each question follows, the number of items from it on.
+    private var asked: [String: Int] = [:]
+
+    mutating func add(_ line: Line) {
+        if let p = line.follows {
+            // Asked again after going back: the first try, and what came of it, is gone.
+            if let n = asked[p] { items.removeSubrange(n...); return }
+            items += line.items.reversed()
+            asked[p] = items.count
+        } else { items += line.items.reversed() }
+        weight += line.items.reduce(0) { $0 + $1.s.utf16.count + 40 }
+    }
+}
+
 /// One line of the file.
-private struct Line {
+struct Line {
     var items: [Conversation.Item] = []
     /// A question: what it follows.
     var follows: String?
 
+    init(_ d: Data) { self = d.withUnsafeBytes { Line($0) } }
     init(_ b: UnsafeRawBufferPointer) {
         func has(_ s: StaticString) -> Bool { memmem(b.baseAddress!, b.count, s.utf8Start, s.utf8CodeUnitCount) != nil }
         // Most of the file are results of tools, often with pictures: not even parsed, but for

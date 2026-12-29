@@ -414,8 +414,8 @@ final class WebViewer {
         case .past(let n, let id, let before, let after):
             guard let t = tab(id) else { return }
             Task {
-                let c = await t.conversation()
-                peer.send(.past(n, c?.id, await Task.detached { c?.read(before: before, after: after) }.value))
+                // No answer from a server: the page asks again.
+                if let c = await t.said(before: before, after: after) { peer.send(.past(n, c.id, c.piece)) }
             }
         case .reconnect(let id): if let t = tab(id), t.canReconnect, !WebAccess.shared.isReadOnly(t) { t.reconnect() }
         }

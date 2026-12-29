@@ -117,6 +117,69 @@ import Testing
         #expect(c.read(after: 0) == .init(from: 0, to: 0, items: []))
     }
 
+    /// Of a server: the script, run here, finds and sends the same.
+    @Test func onAServer() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for d in ["sessions", "projects/-a"] { try FileManager.default.createDirectory(at: folder.appendingPathComponent(d), withIntermediateDirectories: true) }
+        // It is a child of what is in front.
+        let front = Process()
+        front.executableURL = URL(fileURLWithPath: "/bin/sh")
+        front.arguments = ["-c", "sleep 60 & echo $!; wait"]
+        let said = Pipe()
+        front.standardOutput = said
+        try front.run()
+        let child = Int32(String(decoding: said.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .newlines)) ?? 0
+        defer { kill(child, SIGTERM); front.terminate() }
+        try #require(child > 0)
+        func run(before: Int? = nil, after: Int? = nil) throws -> (status: Int32, piece: Conversation.Piece?) {
+            let p = Process(), o = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/bin/dash")
+            p.arguments = ["-c", Conversation.script(before: before, after: after) + "said \(front.processIdentifier)"]
+            p.environment = ["PATH": "/usr/bin:/bin", "HOME": "/var/empty", "CLAUDE_CONFIG_DIR": folder.path]
+            p.standardOutput = o
+            try p.run()
+            let d = o.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            let r = Conversation.there(String(decoding: d, as: UTF8.self))
+            #expect(r == nil || r?.id == id)
+            return (p.terminationStatus, r?.piece)
+        }
+        #expect(try run().status == Conversation.noneStatus)
+        try "{\"pid\":\(child),\"sessionId\":\"\(id)\",\"cwd\":\"/a\"}".write(to: folder.appendingPathComponent("sessions/\(child).json"), atomically: true, encoding: .utf8)
+        #expect(try run().status == Conversation.noneStatus)
+
+        let big = you([["type": "tool_result", "content": String(repeating: "x", count: 3 << 20)]])
+        let picture = you([["type": "text", "text": "look 中文"], ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": String(repeating: "iVB+/w==", count: 40_000)]]], after: "p1")
+        let write = claude([["type": "tool_use", "name": "Write", "input": ["file_path": "/Users/me/project/a.c", "content": String(repeating: "say(\"hi\\n\");\n", count: 9000)]]])
+        var lines = [picture, write]
+        for i in 0..<400 { lines.append(says("answer \(i)")); if i % 150 == 0 { lines.append(big) } }
+        let c = try made(lines, end: "\n{\"type\":\"assis"), size = try Data(contentsOf: c.file).count, file = folder.appendingPathComponent("projects/-a/\(id).jsonl")
+        try FileManager.default.moveItem(at: c.file, to: file)
+        let here = Conversation(id: id, file: file)
+        var p = try #require(try run().piece), all = p.items
+        #expect(p.to == size - 14 && 60...150 ~= p.items.count && p.items.last?.s == "answer 399")
+        while p.from > 0 {
+            let e = try #require(try run(before: p.from).piece)
+            #expect(e.to == p.from && e.from < e.to)
+            all = e.items + all
+            p = e
+        }
+        #expect(all.map(\.s) == ["look 中文", "a.c"] + (0..<400).map { "answer \($0)" })
+        let to = size - 14, h = try FileHandle(forWritingTo: file)
+        #expect(try run(after: to).piece == .init(from: to, to: to, items: []))
+        try h.truncate(atOffset: UInt64(to))
+        #expect(try run(after: to).piece == .init(from: to, to: to, items: []))
+        try h.seekToEnd()
+        try h.write(contentsOf: Data((says("answer 400") + "\n" + big + "\n" + says("answer 401") + "\n").utf8))
+        let new = try #require(try run(after: to).piece)
+        #expect(new == here.read(after: to) && new.items.map(\.s) == ["answer 400", "answer 401"])
+        #expect(try run(after: 1 << 40).piece?.items.last?.s == "answer 401")
+        #expect(try run(before: 0).piece == .init(from: 0, to: 0, items: []))
+        try h.truncate(atOffset: 9)
+        #expect(try run().piece == .init(from: 0, to: 0, items: []))
+        #expect(Conversation.there("") == nil && Conversation.there("x 1 2\n") == nil && Conversation.there("\(id) 5 2\n") == nil)
+    }
+
     @Test func foundByItsProcess() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let sessions = folder.appendingPathComponent("sessions"), a = folder.appendingPathComponent("projects/-a"), b = folder.appendingPathComponent("projects/-b")

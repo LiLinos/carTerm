@@ -17,7 +17,7 @@ export class Pane {
     this.clean();
     const s = this.screen = new Screen(part('scroll'), part('sheet'), host);
     if (page.computer) this.column = new Column(s, page.words);
-    this.talk = new Talk(s, m => !!this.id && page.say({ tab: this.id, ...m }), page.words);
+    this.talk = new Talk(s, m => !!this.id && page.say({ tab: this.id, ...m }), page.words, () => !!this.tab?.shape);
     this.hand = new Hand(s, { on: () => !!this.tab?.loose && !this.tab.readOnly, turns: () => this.talk.box.hidden, wheel: (n, c) => page.say({ t: 'wheel', stream: this.stream, lines: n, col: c.column, row: c.row }) });
     new Pinch(s, {
       range: () => this.grid && !s.wide ? [Math.max(4, Math.min(this.fitting(), this.across())), 28] : null,

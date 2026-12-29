@@ -49,6 +49,14 @@ extension DebugDesignTests {
                 for _ in 0..<60 where center.active?.tmuxWindow == nil { await pause(0.1) }
                 await pause(0.6)
                 answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle) \($0.element.tmuxWindow == nil ? "shell" : "window")" }.joined(separator: ", ")
+            // server <host> [<session>]: a tab on a server, or a tmux session there.
+            case "server":
+                guard let t = AppContext.shared.target(for: f[1]) else { answer = "no such host"; break }
+                let before = center.sessions.count
+                if f.count > 2 { c.attachTmux(session: f[2], on: t) } else { center.openTab(t) }
+                for _ in 0..<100 where f.count > 2 ? center.active?.tmuxWindow == nil : center.sessions.count == before || center.active?.isConnected != true { await pause(0.1) }
+                await pause(1)
+                answer = "\(WebAccess.tabs.firstIndex { $0 === center.active } ?? -1)"
             case "theme":
                 var p = AppContext.shared.settings.preferences
                 p.themeID = f[1]

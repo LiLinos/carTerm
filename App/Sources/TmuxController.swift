@@ -148,7 +148,8 @@ final class TmuxSessionController {
             restore(p)
         case .subscription(Self.subscription, let pane?, let value):
             guard let tab = paneSession(pane) else { return }
-            let parts = value.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+            let parts = value.split(separator: "\t", omittingEmptySubsequences: false)
+            if parts.count > 2, let pid = Int32(parts[2]) { tab.tmuxPID = pid }
             tab.tmuxReport(path: String(parts.first ?? ""), command: parts.count > 1 ? String(parts[1]) : nil)
         case .sessionChanged(_, let name), .sessionRenamed(let name):
             sessionName = name
@@ -184,7 +185,7 @@ final class TmuxSessionController {
         // Fall behind and tmux pauses the pane instead of buffering without end (§15.5).
         link.channel.send("refresh-client -f pause-after=5")
         // Directory and foreground program of every pane, pushed when they change (§15.7).
-        link.channel.send("refresh-client -B " + TmuxCommand.quote("\(Self.subscription):%*:#{pane_current_path}\t#{pane_current_command}"))
+        link.channel.send("refresh-client -B " + TmuxCommand.quote("\(Self.subscription):%*:#{pane_current_path}\t#{pane_current_command}\t#{pane_pid}"))
         listWindows()
         scheduleSize()
     }
