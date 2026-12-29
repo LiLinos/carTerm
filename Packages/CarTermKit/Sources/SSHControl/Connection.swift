@@ -68,7 +68,10 @@ extension SSHRunner {
 public struct ProcessSSHRunner: SSHRunner {
     public var environment: [String: String]?
 
-    public init(environment: [String: String]? = nil) { self.environment = environment }
+    /// A file that the program reads.
+    public var input: URL?
+
+    public init(environment: [String: String]? = nil, input: URL? = nil) { self.environment = environment; self.input = input }
 
     public func run(_ arguments: [String]) async -> SSHRunResult {
         await run(Invocation(SSHCommandLine.sshPath, arguments))
@@ -83,7 +86,7 @@ public struct ProcessSSHRunner: SSHRunner {
             let out = Pipe(), err = Pipe()
             p.standardOutput = out
             p.standardError = err
-            p.standardInput = FileHandle.nullDevice
+            p.standardInput = input.flatMap { try? FileHandle(forReadingFrom: $0) } ?? FileHandle.nullDevice
             p.terminationHandler = { proc in
                 let o = out.fileHandleForReading.readDataToEndOfFile()
                 let e = err.fileHandleForReading.readDataToEndOfFile()

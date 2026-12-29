@@ -12,6 +12,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     /// Row id of the pinned "本机" entry.
     static let localRow = "\u{0}local"
     var onEditSettings: ((String) -> Void)?
+    /// A tab for a program that the host keeps (§23.7).
+    var onOpenThere: ((SSHTarget, UUID) -> Void)?
     /// The host of the tab in front (nil: this Mac, or no tab): what the header's settings
     /// button means when no host is selected in the list.
     var currentHost: (() -> String?)?
@@ -22,6 +24,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private var shown: [String] = []
     private var summaries: [String: String] = [:]
     /// The row menu's 编辑连接… / 在 … 中编辑… and 删除连接…, set per host (§5.5).
+    private var stillItem: NSMenuItem!
     private var editItem: NSMenuItem!
     private var deleteItem: NSMenuItem!
     /// Modification dates of the ssh config files when the list was last read (§5.5).
@@ -61,6 +64,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         table.doubleAction = #selector(doubleClicked)
         let menu = NSMenu()
         menu.addItem(withTitle: L("连接（新标签页）"), action: #selector(menuConnect), keyEquivalent: "").target = self
+        stillItem = menu.addItem(withTitle: L("还在服务器上运行的"), action: nil, keyEquivalent: "")
         menu.addItem(withTitle: L("会话设置…"), action: #selector(menuSettings), keyEquivalent: "").target = self
         editItem = menu.addItem(withTitle: L("编辑连接…"), action: #selector(menuEdit), keyEquivalent: "")
         editItem.target = self
@@ -111,6 +115,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: ServerPrograms.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.showStillThere() } })
         observers.append(NotificationCenter.default.addObserver(
             forName: Palette.didChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
@@ -388,6 +395,29 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         editItem.title = loc.map { L("在 \(($0.path as NSString).abbreviatingWithTildeInPath) 中编辑…") } ?? L("编辑连接…")
         editItem.isHidden = !saved && loc == nil
         deleteItem.isHidden = !saved
+        showStillThere()
+        // As it was when the host was asked last; what it says now follows.
+        if let t = a.flatMap(AppContext.shared.target(for:)), ServerPrograms.shared.found[t] != nil { Task { await ServerPrograms.shared.refresh(t) } }
+    }
+
+    /// Programs that the host keeps and no tab here shows (§23.7).
+    private func showStillThere() {
+        let t = selectedAlias.flatMap(AppContext.shared.target(for:))
+        let left = t.map(ServerPrograms.shared.left(on:)) ?? []
+        stillItem.isHidden = left.isEmpty
+        let m = NSMenu()
+        for x in left {
+            let i = m.addItem(withTitle: x.title.isEmpty ? x.program : x.title, action: #selector(menuStillThere(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = x.id
+            i.subtitle = [x.directory, L("\(Date(timeIntervalSince1970: x.started).formatted(.relative(presentation: .named)))打开"), x.shown ? L("在别处打开着") : ""]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        stillItem.submenu = m
+    }
+    @objc private func menuStillThere(_ sender: NSMenuItem) {
+        guard let t = selectedAlias.flatMap(AppContext.shared.target(for:)), let id = (sender.representedObject as? String).flatMap(UUID.init) else { return }
+        onOpenThere?(t, id)
     }
 
     @objc private func menuDelete() {

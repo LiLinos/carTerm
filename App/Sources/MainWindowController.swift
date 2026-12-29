@@ -158,6 +158,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         sessions.onConnect = { [weak self] t in self?.center.openTab(t) }
         sessions.onOpenLocal = { [weak self] in self?.openLocal() }
         sessions.onEditSettings = { [weak self] alias in self?.editSettings(alias: alias) }
+        sessions.onOpenThere = { [weak self] t, id in self?.center.openTab(t, onServer: id) }
         sessions.onEditConfig = { [weak self] path, line in self?.editLocal(path, line: line) }
         sessions.currentHost = { [weak self] in self?.center.active?.target?.value }
         // The files panel follows one pane per tab (top-left by default, §13 标签页分屏);

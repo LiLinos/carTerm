@@ -66,7 +66,10 @@ final class DeviceTabs: NSObject, NSMenuDelegate {
         s.closeSession()
         remove(s)
     }
-    func closeAll() { sessions.forEach(close) }
+    /// carTerm quits: these do not come back, so what servers keep for them ends too.
+    func closeAll() {
+        for s in sessions { s.closeSession(byUser: true); remove(s) }
+    }
 
     /// It becomes a tab of a window here, as large as there is room.
     func hand(_ s: SessionViewController, to w: MainWindowController, select: Bool = true) {

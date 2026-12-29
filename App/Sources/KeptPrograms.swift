@@ -82,6 +82,8 @@ final class KeptPrograms {
         for r in runs { for h in r.taken?.held ?? [] { held[h.id] = h } }
         var s = RunState.joined(runs.compactMap(\.state))
         shutAway = Set(away.shut)
+        // Their ssh has ended; what the server kept has not (§23.7).
+        for (id, host) in s.onServers where shutAway.contains(id) { ServerPrograms.shared.end(id, on: host) }
         for id in away.shut { held.removeValue(forKey: id)?.close() }
         for t in away.tabs {
             if t.new { s.deviceTabs = (s.deviceTabs ?? []) + [.init(t)] }

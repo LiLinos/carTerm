@@ -172,6 +172,8 @@ public struct HostSettings: Codable, Equatable, Sendable {
     /// Other addresses the same machine answers at, tried when connecting (§5.12), as typed:
     /// `192.168.1.20`, `nas.example.com:2222`, `[fd00::5]:22`.
     public var alternates: [String] = []
+    /// The server keeps the programs of its tabs when the connection drops (§23.7).
+    public var keepsRunning = false
 
     public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil,
                 forwards: [SavedForward] = [], tmuxSession: String? = nil, profile: UUID? = nil) {
@@ -189,7 +191,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         return remoteCommand
     }
 
-    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates }
+    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates, keepsRunning }
 
     // Settings stored by earlier versions lack the newer keys.
     public init(from decoder: Decoder) throws {
@@ -201,6 +203,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         tmuxSession = try c.decodeIfPresent(String.self, forKey: .tmuxSession)
         profile = try c.decodeIfPresent(UUID.self, forKey: .profile)
         alternates = try c.decodeIfPresent([String].self, forKey: .alternates) ?? []
+        keepsRunning = try c.decodeIfPresent(Bool.self, forKey: .keepsRunning) ?? false
     }
 }
 
@@ -523,11 +526,14 @@ public struct TerminalLaunch: Equatable, Sendable {
     /// child's exit status on: `SHOW_CHILD_EXITED` always reports 0 (M1 finding). With
     /// `exitStatusFile`, the ssh runs inside `/bin/sh -c '…; echo $? > file'` — still a
     /// single simple command for libghostty's `exec -l` — and the status is read back.
+    /// `again`: the server may have this tab's program from before (§23.7).
     public init(target: SSHTarget, controlPath: String, settings: HostSettings, exitStatusFile: String? = nil,
-                sessionMarker: String? = nil) {
+                sessionMarker: String? = nil, again: Bool = false) {
         let lang = settings.remoteLang.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
-        let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: settings.remoteCommand,
-                                                     sessionMarker: sessionMarker)
+        var command = settings.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if command?.isEmpty == true { command = nil }
+        if let m = sessionMarker, again || Self.isKept(target, settings) { command = ServerService.shell(id: m, again: again, command: command) }
+        let options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: command, sessionMarker: sessionMarker)
         if let c = target.container {
             // Container (§5.11): start it if needed, then a shell (or the remote command) in it.
             var env: [(String, String)] = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
@@ -536,7 +542,7 @@ public struct TerminalLaunch: Equatable, Sendable {
             let cmd = settings.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines)
             let script = Docker.terminalScript(c, environment: env, command: cmd?.isEmpty == false ? cmd : nil)
             let full = exitStatusFile.map { "\(script); echo $? > \(SSHCommandLine.shellQuote($0))" } ?? script
-            command = "/bin/sh -c \(SSHCommandLine.shellQuote(full))"
+            self.command = "/bin/sh -c \(SSHCommandLine.shellQuote(full))"
             self.exitStatusFile = exitStatusFile
             environment = [:]
             return
@@ -544,14 +550,19 @@ public struct TerminalLaunch: Equatable, Sendable {
         let ssh = SSHCommandLine.terminalCommand(target, controlPath: controlPath, options: options)
         if let exitStatusFile {
             let script = "\(ssh); echo $? > \(SSHCommandLine.shellQuote(exitStatusFile))"
-            command = "/bin/sh -c \(SSHCommandLine.shellQuote(script))"
+            self.command = "/bin/sh -c \(SSHCommandLine.shellQuote(script))"
         } else {
-            command = ssh
+            self.command = ssh
         }
         self.exitStatusFile = exitStatusFile
         environment = ChildEnvironment.terminalVariables(remoteLang: lang)
         // Sent with SendEnv from this ssh's own environment (§7.6).
         if let m = sessionMarker, !m.isEmpty { environment[SSHCommandLine.sessionMarkerVariable] = m }
+    }
+
+    /// The server may keep what this runs. Not tmux's own connection: the session is kept by tmux.
+    public static func isKept(_ target: SSHTarget, _ settings: HostSettings) -> Bool {
+        settings.keepsRunning && !target.isContainer && !TmuxLaunch.entersControlMode(settings.remoteCommand)
     }
 
     /// A new place for a status file.

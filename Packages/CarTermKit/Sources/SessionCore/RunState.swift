@@ -88,6 +88,13 @@ public struct RunState: Codable, Equatable, Sendable {
             + [quickTerminal].compactMap { $0 } + (deviceTabs ?? []).compactMap(\.tab.program)
     }
 
+    /// Tabs whose programs a server keeps (§23.7), and which: those are not over when their ssh is.
+    public var onServers: [(id: UUID, host: String)] {
+        (workspace.windows.flatMap(\.tabs) + (deviceTabs ?? []).map(\.tab)).compactMap { t in
+            t.onServer.flatMap { id in t.host.map { (id, $0) } }
+        }
+    }
+
     /// The tab that program `id` is in, wherever that is.
     public mutating func changeTab(_ id: UUID, _ f: (inout SavedTab) -> Void) {
         func change(_ groups: inout [SavedGroup]) {

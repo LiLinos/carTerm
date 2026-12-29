@@ -35,6 +35,7 @@ pub fn run(args: &[&str]) -> ! {
         // The one that runs goes on as this one; ssh sessions come back to it by themselves.
         ["update"] => update().map(|()| 0),
         ["quit"] => quit().map(|()| 0),
+        ["remove"] => quit().map(|()| remove()).map(|()| 0),
         _ => Err(io::Error::other("unknown words")),
     };
     mode(false);
@@ -150,6 +151,21 @@ fn quit() -> io::Result<()> {
         thread::sleep(Duration::from_millis(100));
     }
     Err(io::Error::other("the service does not end"))
+}
+
+/// All that was put or written here, by name: nothing else in these folders is ours.
+fn remove() {
+    let (dir, all) = (folder(), PathBuf::from(home()).join(".carterm"));
+    for f in ["service", "service.lock", "service.log", "service.json", "agent"] {
+        let _ = fs::remove_file(dir.join(f));
+    }
+    for f in ["carterm-service", "version", "new"] {
+        let _ = fs::remove_file(all.join("bin").join(f));
+    }
+    // Only when they are empty.
+    for d in [dir, all.join("bin"), all] {
+        let _ = fs::remove_dir(d);
+    }
 }
 
 type Said = (Value, Option<OwnedFd>, Option<Vec<u8>>);
@@ -288,9 +304,7 @@ fn show(id: &str, again: bool, command: Option<&str>) -> io::Result<i32> {
             (v["id"], v["argv"], v["env"], v["cwd"], v["far"]) = (id.into(), argv(command).into(), its.into(), home().into(), true.into());
             ask(&line, "open", v)?;
             (said, master, _) = next(&mut from).ok_or_else(gone)?;
-            if again {
-                write!(out, "\x1b]6973;carterm-again=none\x07")?;
-            }
+            write!(out, "\x1b]6973;carterm-again={}\x07", if again { "none" } else { "new" })?;
         } else if at.is_none() {
             agent();
         }
@@ -313,15 +327,19 @@ fn show(id: &str, again: bool, command: Option<&str>) -> io::Result<i32> {
             });
         }
         // What it showed: carTerm neither answers nor counts it as new.
-        let past = said["length"].as_u64().unwrap_or(0) as usize;
-        if said["what"] == "picture" {
-            let fresh = if at.is_some() { "\x1bc" } else { "" };
-            write!(out, "\x1b]6973;carterm-again={}\x07{fresh}", past + fresh.len())?;
-        }
-        if past > 0 {
+        // Packed: a long history takes a while on its way.
+        let mut past = vec![];
+        if said["length"].as_u64().unwrap_or(0) > 0 {
             let Some((_, _, Some(b))) = next(&mut from) else { return Err(gone()) };
-            out.write_all(&b)?;
+            past = b;
         }
+        if said["what"] == "picture" {
+            // In place of what this session has shown before.
+            past.splice(..0, if at.is_some() { &b"\x1bc"[..] } else { b"" }.iter().copied());
+            past = crate::sys::packed(&past);
+            write!(out, "\x1b]6973;carterm-again={}\x07", past.len())?;
+        }
+        out.write_all(&past)?;
         out.flush()?;
         let mut shown = said["end"].as_u64().unwrap_or(0);
         while let Some((v, _, b)) = next(&mut from) {

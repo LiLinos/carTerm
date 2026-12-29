@@ -145,6 +145,7 @@ public struct SettingsValues: Equatable, Sendable {
                 o["tmuxSession"] = s.tmuxSession.map(JSON.string)
                 o["remoteCommand"] = s.remoteCommand.map(JSON.string)
                 if s.remoteLang != HostSettings().remoteLang { o["remoteLang"] = .string(s.remoteLang ?? "") }
+                if s.keepsRunning { o["keepsRunning"] = .bool(true) }
                 if !s.alternates.isEmpty { o["alternates"] = .array(s.alternates.map(JSON.string)) }
                 if !s.forwards.isEmpty {
                     o["forwards"] = .array(s.forwards.map { f in
@@ -273,6 +274,7 @@ public struct SettingsValues: Equatable, Sendable {
             if let lang = f.string("remoteLang") { s.remoteLang = lang.isEmpty ? nil : lang }
             if let p = f.string("profile") { s.profile = profiles[p]; if s.profile == nil { f.problems.append(Fields.place(name) + L("没有叫“\(p)”的配置方案")) } }
             s.alternates = f.strings("alternates")
+            s.keepsRunning = f.bool("keepsRunning") ?? false
             s.forwards = f.items("forwards").compactMap { v in
                 var text: String?, auto = false
                 switch v {

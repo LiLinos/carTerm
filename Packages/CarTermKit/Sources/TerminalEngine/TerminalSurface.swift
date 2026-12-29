@@ -72,6 +72,16 @@ public enum TerminalEvent: Sendable, Equatable {
     case scrollbar(total: Int, offset: Int, length: Int)
     /// The lines stand as another size cuts them, and the shell has drawn its prompt for it.
     case redrawn
+    /// A server that keeps its programs has said which one this terminal shows (§23.7).
+    case onServer(ServerTerminal)
+}
+
+public enum ServerTerminal: Sendable, Equatable {
+    case new
+    /// The one it was to show is gone: this is a new one.
+    case missing
+    /// As it was left; all that it showed is there again.
+    case back
 }
 
 public enum SplitDirection: Sendable, Equatable {

@@ -434,8 +434,37 @@ final class HostIOBridge: @unchecked Sendable {
         onRedrawn?()
     }
 
+    // MARK: Programs a server keeps (technical-design.md §23.7)
+
+    /// Told of what is in the output for carTerm; `true`: what the terminal showed is about to
+    /// be written, `false`: it has been. Reader thread; set before the program starts.
+    private var serverPast: (scanner: ServerPast, missing: Data, told: @Sendable (ServerTerminal, Bool) -> Void)?
+    /// `missing`: said in place of what the terminal showed when that is gone.
+    func watchForPast(missing: Data, _ told: @escaping @Sendable (ServerTerminal, Bool) -> Void) { serverPast = (ServerPast(), missing, told) }
+
     /// Child → terminal, on the reader thread. Colouring happens before the write lock.
     func output(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
+        guard let told = serverPast?.told, let (chunk, pieces) = serverPast?.scanner.take(bytes) else { return printed(bytes, write: write) }
+        guard let chunk else { return printed(bytes, write: write) }
+        for p in pieces {
+            switch p {
+            case .output(let r): chunk.withUnsafeBytes { printed(UnsafeRawBufferPointer(rebasing: $0[r]), write: write) }
+            case .new: told(.new, false)
+            case .missing:
+                replay(serverPast?.missing ?? Data())
+                told(.missing, false)
+            case .past(let d):
+                guard let past = ServerPast.unpacked(d) else { continue }
+                waitWhileHeld()
+                told(.back, true)
+                let rest = catchUp(TerminalScreen.following(past, palette: [:]))
+                if !rest.isEmpty { replay(rest) }
+                told(.back, false)
+            }
+        }
+    }
+
+    private func printed(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
         waitWhileHeld()
         if let t = stateLock.withLock({ tap }), let own = t(bytes) {
             if !own.isEmpty { own.withUnsafeBytes { deliver($0, write: write) } }

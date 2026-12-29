@@ -62,6 +62,7 @@ final class SessionViewController: NSViewController {
         recentOutput.loginOver()
         surface?.alwaysOutputLines = false
         AutoReconnect.shared.connected(self)
+        if let target { ServerPrograms.shared.connected(target) }
     }
     /// Closed for good (tab gone).
     private(set) var isClosed = false
@@ -290,8 +291,9 @@ final class SessionViewController: NSViewController {
          readOnly: Bool = false, startDirectory: String? = nil,
          tmux: (controller: TmuxSessionController, window: Int)? = nil,
          tmuxPane: (controller: TmuxSessionController, pane: Int)? = nil,
-         kept: (tab: SavedTab, held: LeftProgram)? = nil) {
-        self.id = kept?.tab.program?.id ?? UUID()
+         kept: (tab: SavedTab, held: LeftProgram)? = nil, onServer: UUID? = nil) {
+        self.id = kept?.tab.program?.id ?? onServer ?? UUID()
+        self.isOnServer = onServer != nil || kept?.tab.onServer != nil
         self.kept = kept
         self.tmuxWindow = tmux
         self.tmuxPaneOf = tmuxPane
@@ -315,8 +317,15 @@ final class SessionViewController: NSViewController {
         if editingReadOnly { return nil }
         var t = SavedTab(host: target?.value, directory: editingFile == nil ? currentDirectory : nil, editing: editingFile)
         t.name = givenName
+        t.onServer = isOnServer ? id : nil
         return t
     }
+
+    /// The server keeps this tab's program when the connection drops (§23.7), under the tab's
+    /// own id.
+    private(set) var isOnServer: Bool
+    /// Another carTerm has it now: closing this tab does not end it, reconnecting takes it back.
+    private var isTaken = false
 
     // MARK: Over to the next run (technical-design.md §20)
 
@@ -329,6 +338,7 @@ final class SessionViewController: NSViewController {
         guard !isTmux, tmuxSession == nil, surface != nil, ended == nil else { return savedTab }
         var t = SavedTab(host: target?.value, directory: currentDirectory, editing: editingFile)
         t.name = givenName
+        t.onServer = isOnServer ? id : nil
         t.program = SavedProgram(id: id, title: terminalTitle, fixedTitle: fixedTitle, readOnly: editingReadOnly ? true : nil,
                                  command: launchCommand, exitStatusFile: exitStatusFile, times: times ? stamps.saved : nil)
         return t
@@ -348,7 +358,7 @@ final class SessionViewController: NSViewController {
 
     /// Its program goes on here, in a terminal that shows what the last one showed.
     private func adoptTerminal(_ tab: SavedTab, _ held: LeftProgram) {
-        guard let p = tab.program, let t = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing, grid: deviceGrid) else {
+        guard let p = tab.program, let t = TerminalEngine.shared.adoptSurface(held, showing: KeptPrograms.shared.isShowing, grid: deviceGrid, onServer: isOnServer) else {
             KeptPrograms.shared.end(held)
             showBar(message: L("无法创建终端"))
             return
@@ -704,6 +714,9 @@ final class SessionViewController: NSViewController {
         var settings = AppContext.shared.settings.hostSettings(for: target.value)
         if let remoteCommandOverride { settings.remoteCommand = remoteCommandOverride } else { settings.remoteCommand = settings.launchCommand }
         settings.remoteCommand = claimTmux(settings.remoteCommand)
+        // A file only shown does not come back in the next run: nothing to keep.
+        if editingReadOnly { settings.keepsRunning = false }
+        if isTaken { isOnServer = true; isTaken = false }
         launchCommand = settings.remoteCommand
         tmuxFailure = nil
         remoteTTY = nil
@@ -711,11 +724,12 @@ final class SessionViewController: NSViewController {
         let statusFile = TerminalLaunch.newExitStatusFile()
         exitStatusFile = statusFile
         var launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
-                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker)
+                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker, again: isOnServer)
         launch.environment.merge(Askpass.environment(for: logins ?? [], answered: TerminalLaunch.answeredFile(beside: statusFile), store: AppContext.shared.passwords,
                                                      program: Bundle.main.executablePath ?? CommandLine.arguments[0])) { $1 }
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
-        guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment, grid: deviceGrid, id: id) else {
+        guard let s = TerminalEngine.shared.makeSurface(command: launch.command, environment: launch.environment, grid: deviceGrid, id: id,
+                                                        onServer: isOnServer || TerminalLaunch.isKept(target, settings)) else {
             showBar(message: L("无法创建终端"))
             return
         }
@@ -823,11 +837,13 @@ final class SessionViewController: NSViewController {
     private func newStart() -> Int { starts += 1; return starts }
     private func isCurrent(_ n: Int) -> Bool { n == starts && !isClosed }
 
-    /// Ends the session for good (tab closing).
-    func closeSession() {
+    /// Ends the session for good (tab closing). `byUser`: also what a server keeps (§23.7)
+    /// when carTerm is just being quit.
+    func closeSession(byUser: Bool = false) {
         isClosed = true
         styleObservers.forEach(NotificationCenter.default.removeObserver)
         styleObservers = []
+        if isOnServer, byUser || !ServerPrograms.shared.isQuitting, let target { ServerPrograms.shared.end(id, on: target.value) }
         for c in tmuxPanes.values {
             c.closeSession()
             c.view.removeFromSuperview()
@@ -1507,6 +1523,11 @@ final class SessionViewController: NSViewController {
             // A local shell has no wrapper: its end is always "clean".
             let status = isLocal ? 0 : exitStatusFile.flatMap(TerminalLaunch.consumeExitStatus(at:))
             let end = SessionEnd(status: status)
+            // Anything but a lost connection: it has ended, or another carTerm has it.
+            if isOnServer, end != .connectionLost, end != .unknown {
+                isOnServer = false
+                isTaken = status == ServerService.takenStatus
+            }
             appLog.info("session ended \(self.displayName, privacy: .public) status=\(status.map(String.init) ?? "unknown", privacy: .public)")
             ended = end
             connection?.send(.terminalExited(code: status ?? 255))
@@ -1522,6 +1543,7 @@ final class SessionViewController: NSViewController {
             switch end {
             case .clean: showBar(message: L("会话已结束"))
             case .connectionLost: showBar(message: L("连接已断开"))
+            case .remoteFailure where isTaken: showBar(message: L("这个终端已在别处接着用"))
             case .remoteFailure(let s): showBar(message: tmuxFailure.map { L("tmux：\($0)") } ?? L("远端命令已退出（状态 \(s)）"))
             case .unknown: showBar(message: L("会话已结束（状态未知）"))
             }
@@ -1579,6 +1601,11 @@ final class SessionViewController: NSViewController {
             // Events arrive after the fact: one for a terminal that has since lost the
             // keyboard again must not make its tab the selected one (§15.10 焦点不能来回弹).
             if f, let v = surface?.view, let r = v.window?.firstResponder as? NSView, r.isDescendant(of: v) { onFocused?() }
+        case .onServer(let what):
+            isOnServer = true
+            // Nobody knows when its rows were written.
+            if what == .back { stamps.carry(nil) }
+            KeptPrograms.shared.changed()
         case .output:
             lastOutput = Date()
             refreshGutter()

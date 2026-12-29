@@ -433,16 +433,16 @@ final class CenterViewController: NSViewController {
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
-                 in group: TabGroup? = nil, after: UUID? = nil, atEnd: Bool = false, select selecting: Bool = true) -> SessionViewController {
+                 in group: TabGroup? = nil, after: UUID? = nil, atEnd: Bool = false, select selecting: Bool = true, onServer: UUID? = nil) -> SessionViewController {
         // A host that connects through tmux and is attached already: a new window of that
         // session, not a second client showing the same windows (§15).
-        if remoteCommand == nil, editing == nil, startDirectory == nil, let c = tmuxSession(for: target),
+        if remoteCommand == nil, editing == nil, startDirectory == nil, onServer == nil, let c = tmuxSession(for: target),
            let shown = c.allTabs.last {
             c.newWindow(after: nil)
             return shown
         }
         let s = makeSession(target, remoteCommand: remoteCommand, title: title, editing: editing, readOnly: readOnly,
-                            startDirectory: startDirectory)
+                            startDirectory: startDirectory, onServer: onServer)
         let g = group ?? focusedGroup ?? groups[0]
         let i = atEnd ? nil : g.sessions.firstIndex { $0.id == after ?? g.activeID }.map { $0 + 1 }
         g.insert(s, at: i)
@@ -544,19 +544,19 @@ final class CenterViewController: NSViewController {
         if let f = t.editing {
             let cmd = target == nil ? RemoteEditor.localCommand(for: f)
                 : RemoteEditor.command(for: f, conveniences: AppContext.shared.settings.preferences.editorConveniences)
-            return makeSession(target, remoteCommand: cmd, title: "✎ " + (f as NSString).lastPathComponent, editing: f)
+            return makeSession(target, remoteCommand: cmd, title: "✎ " + (f as NSString).lastPathComponent, editing: f, onServer: t.onServer)
         }
         var dir = t.directory
         // A local folder that is gone: the home folder. A remote one says so and stays home.
         if target == nil, let d = dir, !FileManager.default.fileExists(atPath: d) { dir = nil }
-        return makeSession(target, startDirectory: dir)
+        return makeSession(target, startDirectory: dir, onServer: t.onServer)
     }
 
     /// A session wired to this column; the caller puts it into a group.
     private func makeSession(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
-                             editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil) -> SessionViewController {
+                             editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil, onServer: UUID? = nil) -> SessionViewController {
         let s = SessionViewController(target: target, remoteCommand: remoteCommand, title: title, editing: editing,
-                                      readOnly: readOnly, startDirectory: startDirectory)
+                                      readOnly: readOnly, startDirectory: startDirectory, onServer: onServer)
         s.takeTextSize(of: active)
         wire(s)
         return s
@@ -1005,7 +1005,7 @@ final class CenterViewController: NSViewController {
 
     private final class ClosedTab: Closed {
         /// nil: nothing to open again once the program is gone (a file only shown).
-        let tab: SavedTab?
+        private(set) var tab: SavedTab?
         weak var group: TabGroup?
         let index: Int
         /// The tab itself, off the strip, its program going on, for the first seconds.
@@ -1016,6 +1016,7 @@ final class CenterViewController: NSViewController {
 
         init(tab: SavedTab?, group: TabGroup?, index: Int, live: SessionViewController?, center: CenterViewController) {
             self.tab = tab; self.group = group; self.index = index; self.live = live; self.center = center
+            if live == nil { self.tab?.onServer = nil }
         }
 
         var isSpent: Bool { tab == nil && live == nil }
@@ -1028,8 +1029,9 @@ final class CenterViewController: NSViewController {
         }
 
         func end() {
-            live?.closeSession()
+            live?.closeSession(byUser: true)
             live = nil
+            tab?.onServer = nil
         }
 
         func reopen(in c: CenterViewController) -> Bool {

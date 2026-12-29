@@ -137,8 +137,9 @@ public final class TerminalEngine {
     /// carTerm's own (technical-design.md §4.7).
     /// `workingDirectory`: where the process starts (default: home). login(1) with `-l` keeps it.
     /// `id`: what the program is known by if it outlives this run (technical-design.md §20).
+    /// `onServer`: a server may keep what runs in it (§23.7).
     public func makeSurface(command: String?, environment: [String: String] = [:], initialInput: String? = nil,
-                            workingDirectory: String? = nil, grid: TerminalGrid? = nil, id: UUID = UUID()) -> TerminalSurface? {
+                            workingDirectory: String? = nil, grid: TerminalGrid? = nil, id: UUID = UUID(), onServer: Bool = false) -> TerminalSurface? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
@@ -155,9 +156,25 @@ public final class TerminalEngine {
         bridge.attach(program: program)
         let surface = finish(view, bridge)
         remember(program, bridge)
+        if onServer { watchForPast(view, bridge) }
         start(program, view, bridge)
         if let initialInput { program.write(Data(initialInput.utf8)) }
         return surface
+    }
+
+    private func watchForPast(_ view: SurfaceView, _ bridge: HostIOBridge) {
+        let viewRef = MainThreadRef(view)
+        bridge.watchForPast(missing: Data("\u{1B}[2m\(L("（原来的程序已经不在了，这是新开的终端）"))\u{1B}[0m\r\n".utf8)) { what, begins in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    // As for a program that is taken over (`adoptSurface`): nothing in it is news.
+                    if begins { viewRef.value?.isReplaying = true; return }
+                    if what == .back { TerminalEngine.shared.tick(); viewRef.value?.isReplaying = false }
+                    _ = viewRef.value?.emit?(.onServer(what))
+                    _ = viewRef.value?.emit?(.output)
+                }
+            }
+        }
     }
 
     private func start(_ program: any TerminalProgram, _ view: SurfaceView, _ bridge: HostIOBridge, first: (@Sendable () -> Data)? = nil) {
@@ -213,7 +230,7 @@ public final class TerminalEngine {
 
     /// The terminal of a program an earlier run left; `showing`: with what it showed. Its view
     /// is to get its place in a window right after: the program goes on once it has its size.
-    public func adoptSurface(_ held: LeftProgram, showing: Bool = true, grid: TerminalGrid? = nil) -> AdoptedTerminal? {
+    public func adoptSurface(_ held: LeftProgram, showing: Bool = true, grid: TerminalGrid? = nil, onServer: Bool = false) -> AdoptedTerminal? {
         guard let app else { return nil }
         let bridge = HostIOBridge()
         let view = SurfaceView(app: app, hostIO: bridge)
@@ -256,6 +273,7 @@ public final class TerminalEngine {
         view.isReplaying = true
         let viewRef = MainThreadRef(view)
         remember(program, bridge)
+        if onServer { watchForPast(view, bridge) }
         DispatchQueue.main.async { bridge.placed() }
         start(program, view, bridge) { [size, unfinished, redraws, content] in
             bridge.waitForGrid(columns: size.columns, rows: size.rows, limit: 0.6)

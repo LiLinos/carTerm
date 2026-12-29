@@ -24,7 +24,11 @@ enum SessionSettingsSheet {
         tmux.state = s.tmuxSession == nil ? .off : .on
         let tmuxName = NSTextField(string: s.tmuxSession ?? "main")
         tmuxName.widthAnchor.constraint(equalToConstant: 120).isActive = true
-        let sync = ControlAction { command.isEnabled = tmux.state == .off; tmuxName.isEnabled = tmux.state == .on }
+        // §23.7: a tmux session is kept by tmux.
+        let keeps = NSButton(checkboxWithTitle: L("断线后程序继续运行"), target: nil, action: nil)
+        keeps.state = s.keepsRunning ? .on : .off
+        keeps.toolTip = L("断网、合上 Mac 或退出 carTerm，标签页里的程序在服务器上接着运行，重新连上后接着用")
+        let sync = ControlAction { command.isEnabled = tmux.state == .off; tmuxName.isEnabled = tmux.state == .on; keeps.isEnabled = tmux.state == .off }
         tmux.target = sync
         tmux.action = #selector(ControlAction.run)
         sync.run()
@@ -43,12 +47,13 @@ enum SessionSettingsSheet {
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: L("自动执行命令：")), command],
             [NSGridCell.emptyContentView, tmuxRow],
+            [NSGridCell.emptyContentView, keeps],
             [NSTextField(labelWithString: L("远端 LANG：")), lang],
             [NSTextField(labelWithString: L("备用地址：")), alternates],
             [NSTextField(labelWithString: L("密码：")), password],
         ])
         // A container is entered without logging in.
-        if alias.hasPrefix(ContainerRef.namePrefix) { grid.row(at: 4).isHidden = true }
+        if alias.hasPrefix(ContainerRef.namePrefix) { for i in [2, 5] { grid.row(at: i).isHidden = true } }
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
@@ -73,8 +78,20 @@ enum SessionSettingsSheet {
             s.remoteLang = l.isEmpty ? nil : l
             let parsed = HostAddress.parseList(alternates.stringValue)
             s.alternates = parsed.addresses.map(\.description)
+            let kept = s.keepsRunning, keep = keeps.state == .on
+            if kept, !keep { s.keepsRunning = false }
             store.setHostSettings(s, for: alias)
             onSave()
+            if kept, !keep { ServerPrograms.shared.switchedOff(alias, in: window) }
+            if keep, !kept {
+                ServerPrograms.shared.mayInstall(on: alias, in: window) { yes in
+                    guard yes else { return }
+                    var now = store.hostSettings(for: alias)
+                    now.keepsRunning = true
+                    store.setHostSettings(now, for: alias)
+                    ServerPrograms.shared.switchedOn(alias, in: window)
+                }
+            }
             do throws(PasswordStore.Problem) { try password.save(as: alias) } catch {
                 let a = NSAlert()
                 a.messageText = L("密码没有存下")

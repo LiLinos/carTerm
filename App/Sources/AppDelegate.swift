@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var updates = !DemoMode.isOn
         #if DEBUG
         if UserDefaults.standard.string(forKey: "selfTestPhase") == "update" { updates = true }
+        ServerService.homeForTests = UserDefaults.standard.string(forKey: "selfTestServerHome")
         #endif
         if updates, let u = AppContext.shared.updater {
             u.onWaiting = { MainMenu.showUpdate($0) }
@@ -655,7 +656,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let mayStay = KeptPrograms.shared.stays && KeptPrograms.shared.isActive && !isSystemGoing
         // Then all tabs stay, with nothing running as well: they can be looked at from a phone.
         let forPhones = mayStay && WebAccess.shared.goesOn
-        var running = windows.reduce(0) { $0 + $1.runningCount } + DeviceTabs.shared.runningCount
+        // What servers keep (§23.7) goes on whatever is answered here.
+        let ending = everySession.filter { !$0.isOnServer }
+        var running = windows.reduce(0) { $0 + $1.runningCount } + DeviceTabs.shared.runningCount - everySession.count { $0.isOnServer && $0.isRunning && !$0.isAtPrompt }
         if mayStay { running += windows.count(where: \.dockShell.isBusy) }
         var confirm = AppContext.shared.settings.preferences.confirmCloseRunning
         #if DEBUG
@@ -663,7 +666,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.string(forKey: "selfTest") != nil { confirm = false }
         #endif
         if running > 0, mayStay {
-            switch confirm ? CloseConfirmation.askWhatStays(running, transfers: transfersUnderWay, of: everySession) : .stay {
+            switch confirm ? CloseConfirmation.askWhatStays(running, transfers: transfersUnderWay, of: ending) : .stay {
             case .cancel: return .terminateCancel
             case .stay:
                 KeptPrograms.shared.leave(soon: false)
@@ -673,7 +676,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if running > 0 && confirm {
             // No window: the alert runs modally and answers synchronously.
             var ok = false
-            CloseConfirmation.ask(L("退出 carTerm？"), L("退出"), detail: CloseConfirmation.detail(L("有 \(running) 个会话仍在运行，退出后都会断开。"), of: everySession), in: nil) { ok = $0 }
+            CloseConfirmation.ask(L("退出 carTerm？"), L("退出"), detail: CloseConfirmation.detail(L("有 \(running) 个会话仍在运行，退出后都会断开。"), of: ending), in: nil) { ok = $0 }
             if !ok { return .terminateCancel }
         }
         if forPhones, running == 0 {
@@ -681,6 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         isTerminating = true
+        ServerPrograms.shared.isQuitting = true
         saveWorkspace()
         let quitStart = ContinuousClock.now
         for w in windows { w.closeAllSessions() }
@@ -727,7 +731,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func saveWorkspace() {
         #if DEBUG
         // Other self-tests leave the saved windows alone; the restore test saves only in its first run.
-        if UserDefaults.standard.string(forKey: "selfTest").map({ $0 != "restore" && $0 != "panelState" }) ?? false { return }
+        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "onServer"].contains($0) }) ?? false { return }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "check" { return }
         #endif
         let store = AppContext.shared.settings
@@ -758,7 +762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// for one host, so only what still runs comes back.
     private func restoreWorkspace(connecting: Bool) -> Bool {
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "keep"].contains($0) }) ?? false, !UserDefaults.standard.bool(forKey: "selfTestKeeper") { return false }
+        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "keep", "onServer"].contains($0) }) ?? false, !UserDefaults.standard.bool(forKey: "selfTestKeeper") { return false }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "save" { return false }
         #endif
         let store = AppContext.shared.settings
