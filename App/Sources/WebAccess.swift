@@ -444,17 +444,11 @@ enum WebPicture {
         return (t, d)
     }
 
-    private static let most = 40 << 20, light = 1_500_000, side = 2560
+    private static let light = 1_500_000, side = 2560
 
     /// What the text around a place the page was tapped at may mean.
     static func links(_ at: WebRequest.Place) -> [TerminalLink] {
         at.link.map { [TerminalLink.parse($0)].compactMap(\.self) } ?? TerminalLink.readings(rows: at.rows, index: at.index, column: at.column, columns: at.columns)
-    }
-
-    @MainActor
-    static func read(_ path: String, _ backend: FileBackend) async -> Data? {
-        guard let size = try? await backend.stat(path).size, size <= most, let d = try? await backend.readPrefix(path, length: Int(size)) else { return nil }
-        return await Task.detached { prepared(d) }.value
     }
 
     /// nil: no picture. Large ones, and those only a Mac can read, are made smaller first.
@@ -530,13 +524,6 @@ final class WebViewer {
             Task {
                 await t.leaveTmux()
                 WebAccess.shared.hasLeftTmux(t)
-            }
-        case .picture(let n, let id, let at):
-            guard let t = tab(id) else { return }
-            Task {
-                var name: String?
-                if let (p, files) = await t.locate(WebPicture.links(at), at: (at.row, at.column)), !p.isDirectory, let d = await WebPicture.read(p.path, files) { name = TerminalPictures.shared.add(d) }
-                peer.send(.picture(n, name))
             }
         case .past(let n, let id, let before, let after, let seen, let have):
             guard let t = tab(id) else { return }

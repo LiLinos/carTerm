@@ -52,10 +52,9 @@ import Testing
         #expect(WebRequest(#"{"t":"rename","tab":"\#(id)","name":"训练"}"#) == .rename(tab: id, name: "训练"))
         #expect(WebRequest(#"{"t":"shut","tab":"\#(id)"}"#) == .shut(tab: id) && WebRequest(#"{"t":"reconnect","tab":"\#(id)"}"#) == .reconnect(tab: id))
         #expect(WebRequest(#"{"t":"detach","tab":"\#(id)"}"#) == .detach(tab: id) && WebRequest(#"{"t":"detach"}"#) == nil)
-        #expect(WebRequest(#"{"t":"picture","n":3,"tab":"\#(id)","at":{"rows":["a","see x.png"],"index":1,"row":7,"column":5,"columns":80}}"#)
-            == .picture(n: 3, tab: id, at: .init(rows: ["a", "see x.png"], index: 1, row: 7, column: 5, columns: 80)))
-        #expect(WebRequest(#"{"t":"picture","n":3,"tab":"\#(id)","at":{"rows":["a"],"index":1,"row":7,"column":5,"columns":80}}"#) == nil)
-        #expect(String(decoding: WebReply.picture(3, "abc").json, as: UTF8.self) == #"{"n":3,"name":"abc","t":"picture"}"#)
+        #expect(WebRequest(#"{"t":"file","n":3,"tab":"\#(id)","at":{"rows":["a","see x.png"],"index":1,"row":7,"column":5,"columns":80}}"#)
+            == .file(n: 3, .init(tab: id, at: .init(rows: ["a", "see x.png"], index: 1, row: 7, column: 5, columns: 80))))
+        #expect(WebRequest(#"{"t":"file","n":3,"tab":"\#(id)","at":{"rows":["a"],"index":1,"row":7,"column":5,"columns":80}}"#) == nil)
         #expect(WebRequest(#"{"t":"shut"}"#) == nil && WebRequest(#"{"t":"rename","tab":"x"}"#) == nil)
     }
 }

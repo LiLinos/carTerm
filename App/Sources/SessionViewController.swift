@@ -1427,14 +1427,14 @@ final class SessionViewController: NSViewController {
         onOpenPath?(p.path, p.isDirectory, p.isBinary, p.line)
     }
 
-    /// Where it is now, for the list of files on a device (§22.11). `asking`: a server is asked,
-    /// else it is what was heard last.
-    func placeNow(asking: Bool) async -> String? {
-        if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.placeNow(asking: asking) }
+    /// Where it is now, for the list of files on a device (§22.11): a server is asked each time.
+    /// `first`: if it does not say, what was heard last will do.
+    func placeNow(first: Bool) async -> String? {
+        if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.placeNow(first: first) }
         if let f = editingFile { return RemotePath.parent(f) }
         if isLocal { return await PageFiles.place(surface?.tmuxClient, currentDirectory) }
-        guard asking, !isTmux, let t = target, isConnected == true else { return currentDirectory }
-        return await remoteProbe(t, runner: ImpatientRunner()).result?.path ?? currentDirectory
+        guard !isTmux, let t = target, isConnected == true else { return currentDirectory }
+        return await remoteProbe(t, runner: ImpatientRunner()).result?.path ?? (first ? currentDirectory : nil)
     }
 
     /// The file or folder a word in this terminal means, and where it is.

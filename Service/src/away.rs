@@ -483,16 +483,13 @@ impl Away {
                     thread::spawn(move || x.detach());
                 }
             }
-            "picture" | "past" => {
-                let (p, text, is_past) = (p.clone(), text.to_string(), a.t == "past");
-                let tab = a.tab.and_then(|t| self.tab(&t));
+            "past" => {
+                let (p, text) = (p.clone(), text.to_string());
+                let Some(tab) = a.tab.and_then(|t| self.tab(&t)) else { return false };
                 thread::spawn(move || {
-                    let said = tab.and_then(|t| self.ask(Some(&t), None, &text));
-                    match said.filter(|b| !b.is_empty()) {
-                        Some(b) if is_past => p.send(Message::text(b)),
-                        // No answer from a host: the page asks again.
-                        None if is_past => {}
-                        b => p.send(json(json!({ "t": "picture", "n": a.n, "name": b.map(pictures::add) }))),
+                    // No answer from a host: the page asks again.
+                    if let Some(b) = self.ask(Some(&tab), None, &text).filter(|b| !b.is_empty()) {
+                        p.send(Message::text(b));
                     }
                 });
             }
@@ -502,8 +499,10 @@ impl Away {
                 let tab = a.tab.and_then(|t| self.tab(&t));
                 // A place in a terminal, or where a tab is now, is of the tab's host.
                 let host = match &tab { Some(t) if a.was.is_none() => t.host.clone(), _ => a.host };
+                let reply = if a.t == "save" { "saved" } else { &a.t };
+                let failed = a.n.map(|n| json!({ "t": reply, "n": n, "why": "none" }));
                 let answer = move || {
-                    let Some(b) = self.ask(tab.as_ref(), host, &text).filter(|b| !b.is_empty()) else { return };
+                    let Some(b) = self.ask(tab.as_ref(), host, &text).filter(|b| !b.is_empty()) else { return failed.into_iter().for_each(|f| p.send(json(f))) };
                     // Behind a file's answer there may be its picture.
                     let (said, picture) = b.iter().position(|c| is_file && *c == b'\n').map_or((&b[..], &[][..]), |i| (&b[..i], &b[i + 1..]));
                     let mut said: Value = match serde_json::from_slice(said) { Ok(v) => v, Err(_) => return };

@@ -25,16 +25,14 @@ public enum WebRequest: Equatable, Sendable {
     case reconnect(tab: UUID)
     /// Leave the tmux session it shows; that goes on (§21.11).
     case detach(tab: UUID)
-    /// The picture whose path was tapped (§21.10). `n` is answered.
-    case picture(n: Int, tab: UUID, at: Place)
     /// What was said in the tab's Claude Code (§21.13): the latest, or what comes before or after a
     /// place. `n` is answered.
     /// seen, have: of the rows that tmux keeps, how many there were, and how many are here (§21.13).
     case past(n: Int, tab: UUID, before: Int?, after: Int?, seen: Int?, have: Int?)
-    /// Files (§22.11). A folder: of a host, nil: this Mac; or, with `tab`, where that tab is now,
-    /// unless that is still `was`. `tag`: of what the page has.
+    /// Files (§22.11). A folder: of a host, nil: this Mac; or, with `tab` and no `was`, where that
+    /// tab is now. With `was` the answer only says so. `tag`: of what the page has.
     case folder(n: Int, tab: UUID?, was: String?, host: String?, path: String?, tag: String?)
-    /// A file, or what a place in a terminal means; a part of a large one, a page of a PDF.
+    /// A file, or what a tapped place in a terminal means; a part of a large one, a page of a PDF.
     case file(n: Int, WebFileAsked)
     case save(n: Int, host: String?, path: String, text: String, tag: String, crlf: Bool, over: Bool)
     /// Written and not saved; nil: not any more.
@@ -123,9 +121,6 @@ public enum WebRequest: Equatable, Sendable {
         case "detach":
             guard let id else { return nil }
             self = .detach(tab: id)
-        case "picture":
-            guard let id, let n = r.n, let at = r.at, at.isSound else { return nil }
-            self = .picture(n: n, tab: id, at: at)
         case "past":
             guard let id, let n = r.n else { return nil }
             self = .past(n: n, tab: id, before: r.before, after: r.after, seen: r.seen, have: r.have)
@@ -258,8 +253,6 @@ public enum WebReply: Sendable {
     case typed(Int, Bool)
     /// Look at this tab: it was asked for, or has taken the place of the one in `stream`.
     case opened(UUID, stream: UInt8? = nil)
-    /// The picture asked for, by name; nil: it is not there, or no picture.
-    case picture(Int, String?)
     /// The session's name and the part asked for; nil: no Claude Code there.
     case past(Int, String?, Conversation.Piece?)
     /// Instead of that, what tmux keeps of the tab's pane.
@@ -274,7 +267,6 @@ public enum WebReply: Sendable {
     private struct Gone: Encodable { var t = "gone", stream: UInt8 }
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
     private struct Opened: Encodable { var t = "opened", tab: String, stream: UInt8? }
-    private struct Picture: Encodable { var t = "picture", n: Int, name: String? }
     private struct Rows: Encodable { var t = "past", n: Int, rows: TmuxRows }
     private struct Past: Encodable { var t = "past", n: Int, id: String?, from: Int?, to: Int?, items: [Conversation.Item]? }
 
@@ -290,7 +282,6 @@ public enum WebReply: Sendable {
         case .gone(let s): d = try? e.encode(Gone(stream: s))
         case .typed(let n, let ok): d = try? e.encode(Typed(n: n, ok: ok))
         case .opened(let id, let s): d = try? e.encode(Opened(tab: id.uuidString, stream: s))
-        case .picture(let n, let name): d = try? e.encode(Picture(n: n, name: name))
         case .rows(let n, let r): d = try? e.encode(Rows(n: n, rows: r))
         case .folder(let f): d = try? e.encode(f)
         case .file(let f): d = try? e.encode(f)

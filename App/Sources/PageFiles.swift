@@ -49,15 +49,11 @@ enum PageFiles {
 
     // MARK: In carTerm
 
+    /// `was` nil: where the tab is; else `path`, and only told where the tab is.
     static func folder(_ n: Int, tab: SessionViewController?, was: String?, host: String?, path: String?, tag: String?) async -> WebFolder {
-        let place = await tab?.placeNow(asking: was == nil), moved = tab != nil && (was == nil || place != nil && place != was)
-        let t = moved ? tab?.target : host.flatMap(AppContext.shared.target(for:))
-        do {
-            var r = await (try of(t)).folder(n, moved ? place : path, place: place, tag: moved ? nil : tag)
-            // It was there a moment ago, or is no folder of this host.
-            if moved, r.why == "missing" { r = await (try of(t)).folder(n, nil, place: place, tag: nil) }
-            return r
-        } catch {
+        let asks = tab != nil && was == nil, place = await tab?.placeNow(first: asks)
+        let t = asks ? tab?.target : host.flatMap(AppContext.shared.target(for:))
+        do { return await (try of(t)).folder(n, asks ? place : path, place: place, orHome: asks, tag: tag) } catch {
             var r = WebFolder(n, host: t?.value)
             (r.place, r.why) = (place, (error as? WebTrouble)?.why ?? "\(error)")
             return r
@@ -66,12 +62,13 @@ enum PageFiles {
 
     static func file(_ n: Int, _ a: WebFileAsked, tab: SessionViewController?) async -> (WebFile, Data?) {
         var t = a.host.flatMap(AppContext.shared.target(for:)), path = a.path, line = a.line
-        if path == nil, let tab, let at = a.at {
-            t = tab.target
-            let found = await tab.locate(WebPicture.links(at), at: (at.row, at.column))?.0
-            (path, line) = (found?.path, found?.line)
-        }
         do {
+            if path == nil, let tab, let at = a.at {
+                t = tab.target
+                if t != nil, tab.isConnected != true { throw WebTrouble("connect") }
+                let found = await tab.locate(WebPicture.links(at), at: (at.row, at.column))?.0
+                (path, line) = (found?.path, found?.line)
+            }
             guard let path else { throw WebTrouble("missing") }
             return await shown(try await of(t), n, a, path, line)
         } catch {

@@ -88,19 +88,12 @@ enum PageHelper {
         switch r {
         case .past(let n, _, let before, let after, let seen, let have):
             if let p = await past(q, .init(before: before, after: after, seen: seen, have: have)) { FileHandle.standardOutput.write(p.reply(n).json) }
-        case .picture(_, _, let at):
-            guard let pid = q.pid else { return }
-            let l = WebPicture.links(at), files = LocalBackend()
-            let bases = await ClickedPath.localBases(TerminalSurface.tmuxClient(from: pid), q.directory, l, at: (at.row, at.column))
-            if let p = await ClickedPath.find(l, in: files, from: bases), !p.isDirectory, let d = await WebPicture.read(p.path, files) { FileHandle.standardOutput.write(d) }
         case .folder(let n, let id, let was, _, let path, let tag):
-            let place = id == nil ? nil : await place(q, asking: was == nil), moved = id != nil && (was == nil || place != nil && place != was)
+            let asks = id != nil && was == nil, place = id == nil ? nil : await place(q)
             var r = WebFolder(n, host: q.host)
-            do {
-                let a = try await files(q)
-                r = await a.folder(n, moved ? place : path, place: place, tag: moved ? nil : tag)
-                if moved, r.why == "missing" { r = await a.folder(n, nil, place: place, tag: nil) }
-            } catch { r.why = (error as? WebTrouble)?.why ?? "\(error)" }
+            do { r = await (try files(q)).folder(n, asks ? place : path, place: place, orHome: asks, tag: tag) } catch {
+                (r.place, r.why) = (place, (error as? WebTrouble)?.why ?? "\(error)")
+            }
             FileHandle.standardOutput.write(WebReply.folder(r).json)
         case .file(let n, let a):
             var r = WebFile(n, host: q.host), picture: Data?
@@ -109,7 +102,7 @@ enum PageHelper {
                 var path = a.path, line = a.line
                 if path == nil, let at = a.at {
                     let l = WebPicture.links(at)
-                    let bases = q.host != nil ? [await place(q, asking: true)]
+                    let bases = q.host != nil ? [await place(q)]
                         : await ClickedPath.localBases(q.pid.flatMap(TerminalSurface.tmuxClient(from:)), q.directory, l, at: (at.row, at.column))
                     (path, line) = await ClickedPath.find(l, home: there.files.home, from: bases, there.files.stat).map { ($0.path, $0.line) } ?? (nil, nil)
                 }
@@ -138,9 +131,9 @@ enum PageHelper {
     }
 
     /// Where the tab is.
-    private static func place(_ q: Question, asking: Bool) async -> String? {
+    private static func place(_ q: Question) async -> String? {
         if let pid = q.pid { return await PageFiles.place(TerminalSurface.tmuxClient(from: pid), q.directory) }
-        guard asking, let reach = q.reach, let program = reach.first, let marker = q.marker else { return nil }
+        guard let reach = q.reach, let program = reach.first, let marker = q.marker else { return nil }
         let r = await TimedProcess.run(program, reach.dropFirst().map { $0.replacingOccurrences(of: WebAway.command, with: DirectoryProbe.command(marker: marker, tty: nil, sampleDir: nil)) }, timeout: 8)
         return DirectoryProbe.parse(r.stdout)?.path
     }

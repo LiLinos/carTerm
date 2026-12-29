@@ -315,8 +315,9 @@ public struct WebFileAnswers: Sendable {
         }
     }
 
-    /// `path`: nil: the user's folder. `place`: where the tab is that was asked about.
-    public func folder(_ n: Int, _ path: String?, place: String? = nil, tag: String?) async -> WebFolder {
+    /// `path`: nil: the user's folder; also if it is not there and `orHome`. `place`: where the tab
+    /// is that was asked about.
+    public func folder(_ n: Int, _ path: String?, place: String? = nil, orHome: Bool = false, tag: String?) async -> WebFolder {
         var r = WebFolder(n, host: host)
         r.home = files.home; r.place = place; r.red = red ? true : nil
         r.path = files.absolute(path ?? files.home)
@@ -328,7 +329,10 @@ public struct WebFileAnswers: Sendable {
             e.outputFormatting = .sortedKeys
             r.tag = (try? e.encode(r.items)).map(WebFiles.hash).map { h in ([h, r.path] + waiting.map { "\($0.host ?? "") \($0.path)" }).joined(separator: " ") }.map { WebFiles.hash(Data($0.utf8)) }
             if let tag, tag == r.tag { (r.items, r.drafts, r.same) = (nil, nil, true) }
-        } catch { r.why = Self.why(error) }
+        } catch {
+            r.why = Self.why(error)
+            if orHome, path != nil, r.why == "missing" { return await folder(n, nil, place: place, tag: tag) }
+        }
         return r
     }
 
