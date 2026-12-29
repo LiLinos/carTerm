@@ -30,7 +30,10 @@ enum WebAtLogin {
                 let new: NSDictionary = [
                     "Label": label, "ProgramArguments": [program, "--at-login"], "RunAtLoad": true,
                     // The service it starts is to outlive it.
-                    "AbandonProcessGroup": true, "ProcessType": "Background",
+                    "AbandonProcessGroup": true,
+                    // As an app. All that runs in the service's terminals inherits this: as
+                    // "Background" it is six times slower, and nothing in there can shake it off.
+                    "ProcessType": "Interactive",
                     // Whose it is, for the list in System Settings.
                     "AssociatedBundleIdentifiers": Bundle.main.bundleIdentifier ?? "dev.carterm.CarTerm",
                 ]
