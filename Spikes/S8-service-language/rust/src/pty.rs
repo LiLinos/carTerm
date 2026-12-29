@@ -57,7 +57,12 @@ impl Pty {
 
     pub fn hang_up(&self) {
         // SAFETY: only while the program has not been waited for: its number is still its own.
-        unsafe { libc::kill(-self.pid, libc::SIGHUP) };
+        // One that has only just started has no group yet.
+        unsafe {
+            if libc::kill(-self.pid, libc::SIGHUP) != 0 {
+                libc::kill(self.pid, libc::SIGHUP);
+            }
+        }
     }
 
     /// Waits until it has ended, but leaves its number taken.

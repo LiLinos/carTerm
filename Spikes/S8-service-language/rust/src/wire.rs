@@ -70,14 +70,16 @@ pub enum Frame {
 
 /// The next frame; None: the client has gone, or does not keep to the protocol.
 pub fn read(from: &mut impl Read) -> Option<Frame> {
-    let mut head = [0; 5];
+    let mut head = [0; 4];
     from.read_exact(&mut head).ok()?;
-    let n = u32::from_be_bytes(head[..4].try_into().unwrap()) as usize;
+    let n = u32::from_be_bytes(head) as usize;
     if n == 0 || n > LIMIT {
         return None;
     }
+    let mut kind = [0];
+    from.read_exact(&mut kind).ok()?;
     let mut body = vec![0; n - 1];
-    match head[4] {
+    match kind[0] {
         0 => {
             from.read_exact(&mut body).ok()?;
             Some(Frame::Json(body))

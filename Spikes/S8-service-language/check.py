@@ -22,7 +22,11 @@ class Client:
                 n = struct.unpack(">I", self.buf[:4])[0]
                 if len(self.buf) >= 4 + n:
                     f, self.buf = self.buf[4:4 + n], self.buf[4 + n:]
-                    if f[0] == 0: m = json.loads(f[1:]); self.msgs.append(m); return (0, m)
+                    if f[0] == 0:
+                        m = json.loads(f[1:]); self.msgs.append(m)
+                        # What was on its way from an earlier look ends here.
+                        if m["t"] == "attached": self.data[m["term"]] = b""
+                        return (0, m)
                     t = struct.unpack(">I", f[1:5])[0]; self.data[t] = self.data.get(t, b"") + f[5:]; return (1, t, f[5:])
             left = end - time.time()
             if left <= 0: raise TimeoutError()
@@ -52,7 +56,7 @@ class Client:
         except TimeoutError: return got
     def open(self, argv, cols=80, rows=24, **m):
         n = random.randrange(1 << 30); self.json(t="open", n=n, cols=cols, rows=rows, argv=argv if isinstance(argv, list) else ["/bin/sh", "-c", argv], **m); return self.want("opened", n=n)["term"]
-    def attach(self, term, cols=80, rows=24): self.data[term] = b""; self.json(t="attach", term=term, cols=cols, rows=rows); return self.want("attached", term=term)
+    def attach(self, term, cols=80, rows=24): self.json(t="attach", term=term, cols=cols, rows=rows); return self.want("attached", term=term)
     def list(self): self.json(t="list"); return self.want("list")["terms"]
     def close(self): self.s.close()
 
@@ -147,17 +151,17 @@ def t_in_pieces(v):
     c.want("list"); c.want("list"); c.until(t, "ab"); c.s.sendall(b * 50); [c.want("list") for _ in range(100)]; c.until(t, "ab" * 51); big = b"x" * ((1 << 20) - 5); t = c.open("stty raw -echo; echo up; head -c %d | wc -c; read x" % len(big)); c.attach(t); c.until(t, "up"); c.type(t, big); c.until(t, str(len(big)), 20)
 
 def t_slow_client(v):
-    a, b = v.client(), v.client(); n = 3000000; t = a.open(f"read x; seq 1 {n}; read x; seq 1 10; read x"); a.attach(t); b.attach(t); before = v.footprint(); b.type(t, "\n"); b.want("size"); t0 = time.time()
-    got = b""; end = b"\r\n%d\r\n" % n
-    while not got.endswith(end): f = b.frame(10); assert f[0] == 1, f; got += f[2]
-    took = time.time() - t0; numbers(got[got.index(b"1\r\n"):], 1); grew = v.footprint() - before; assert grew < 24 << 20, f"{grew >> 20} MB more"
+    a, b = v.client(), v.client(); n = 3000000; t = a.open(f"read x; seq -f %.0f 1 {n}; read x; seq 1 10; read x"); a.attach(t); b.attach(t); before = v.footprint(); b.type(t, "\n"); b.want("size"); t0 = time.time()
+    got = []; tail = b""; end = b"\r\n%d\r\n" % n; b.data = {}
+    while not tail.endswith(end): f = b.frame(10); assert f[0] == 1, f; got.append(f[2]); tail = (tail + f[2])[-20:]; b.data = {}
+    took = time.time() - t0; got = b"".join(got); numbers(got[got.index(b"1\r\n"):], 1); grew = v.footprint() - before; assert grew < 24 << 20, f"{grew >> 20} MB more"
     # The one who did not read: what it had, then the end, with a gap that is told.
-    at = 0; pos = None; parts = [b""]; a.data = {}; a.want("attached") if not any(m["t"] == "attached" for m in a.msgs) else None
+    at = 0; pos = None; parts = [b""]; a.want("attached") if not any(m["t"] == "attached" for m in a.msgs) else None
     while not parts[-1].endswith(end):
         f = a.frame(10)
         if f[0] == 0:
             if f[1]["t"] == "skipped": assert f[1]["from"] > at, f; at = f[1]["from"]; parts.append(b"")
-        else: parts[-1] += f[2]; at += len(f[2])
+        else: parts[-1] += f[2]; at += len(f[2]); a.data = {}
     assert len(parts) >= 2, "nothing was left out?"; eq(at, len(got) , "where it ends"); [numbers(p) for p in parts[1:]]; b.type(t, "\n"); a.until(t, "9\r\n10\r\n"); print(f"      {len(got) >> 20} MB in {took:.2f} s, {len(parts) - 1} gaps, {grew >> 10} KB more", end="")
 
 def t_program_that_does_not_read(v):
@@ -178,7 +182,7 @@ def t_nothing_left_behind(v):
     eq(c.list(), []); eq(v.children(), []); assert v.fds() <= base, (v.fds(), base)
 
 def t_programs_get_no_descriptors(v):
-    c = v.client(); d = v.client(); a = c.open(["/bin/cat"]); c.attach(a); d.attach(a); t = c.open("ls /dev/fd; read x"); c.attach(t); o = c.until(t, "3\r\n").split(); eq(o, [b"0", b"1", b"2", b"3"], "open in the program")
+    c = v.client(); d = v.client(); a = c.open(["/bin/cat"]); c.attach(a); d.attach(a); t = c.open("ls /dev/fd; echo .; read x"); c.attach(t); o = c.until(t, ".\r\n").split(); eq(o, [b"0", b"1", b"2", b"3", b"4", b"."], "open in the program (two are its own)")
 
 def t_clients_that_vanish(v):
     c = v.client(); t = c.open("while :; do seq 1 2000; sleep .01; done"); c.attach(t)

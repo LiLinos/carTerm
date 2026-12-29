@@ -46,9 +46,13 @@ fn serve(path: std::path::PathBuf) -> io::Result<()> {
             std::process::exit(0);
         }
     });
-    for s in listener.incoming().flatten() {
+    for s in listener.incoming() {
         let all = all.clone();
-        std::thread::spawn(move || all.serve(s));
+        match s {
+            Ok(s) => _ = std::thread::spawn(move || all.serve(s)),
+            // No descriptor left, perhaps.
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
     }
     Ok(())
 }
