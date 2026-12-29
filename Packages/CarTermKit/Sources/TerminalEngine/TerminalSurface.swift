@@ -557,6 +557,7 @@ public final class TerminalSurface {
     /// (§5.9). `soon`: carTerm comes back at once. false: the program goes on without its
     /// picture (or has just ended).
     public func handOver(reports: [ProgramReport], soon: Bool = true) async -> Bool {
+        isHandedOver = true
         let io = surfaceView.hostIO
         // A picker (§13 快速选取) may hold the output back.
         io.resumeAll()
@@ -588,6 +589,9 @@ public final class TerminalSurface {
     public var rowMetrics: (rows: Int, columns: Int, cellHeight: CGFloat, top: CGFloat) { surfaceView.rowMetrics }
 
     /// Frees the libghostty surface (terminating its child) and ends the event stream.
+    /// Its program is to go on without this carTerm.
+    private(set) var isHandedOver = false
+
     public func close() {
         guard !isClosed else { return }
         isClosed = true

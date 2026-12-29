@@ -294,6 +294,12 @@ public final class TerminalEngine {
     /// Every reader stops between two reads: what programs print from now on stays for the
     /// next run (§20.3).
     public func stopReading() { programs.stopReading() }
+    /// Quitting, with programs left behind: the rest end, as at any quit (the connection to a
+    /// tmux session, a closed tab that could have been taken back). The service would keep
+    /// them, as after a crash.
+    public func closeWhatIsNotHandedOver() {
+        for s in surfaces.values.compactMap(\.surface) where !s.isHandedOver { s.close() }
+    }
 
     /// The colours of a terminal's table, for putting an export back on the theme.
     func palette(of surface: TerminalSurface) -> [UInt32: Int] {

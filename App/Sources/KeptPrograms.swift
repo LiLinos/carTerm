@@ -262,6 +262,7 @@ final class KeptPrograms {
         keeper?.flush()
         attempts = 0
         write(state(times: true))
+        if !soon { TerminalEngine.shared.closeWhatIsNotHandedOver() }
     }
 
     /// Whatever hangs: what programs printed last is with the keeper all the time (§20.5).

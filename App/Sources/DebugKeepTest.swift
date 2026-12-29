@@ -235,6 +235,16 @@ extension DebugDesignTests {
             if a.name == "vim" { await pause(0.4); center.active?.typeInTerminal("ihello", pressReturn: false) }
         }
         if let server { await keepServer(c, center, server) }
+        // Neither stays: a tab's connection to tmux (the session does), and a tab closed a
+        // moment ago, whose program goes on until the closing cannot be undone any more.
+        if let tmux = UserDefaults.standard.string(forKey: "selfTestTmux") {
+            c.newLocalTab(nil); await pause(0.6)
+            center.active?.typeInTerminal("\(tmux) -f /dev/null -CC new -s keep"); await pause(1.5)
+            log("tmux: \(center.sessions.filter(\.isTmux).count) windows")
+        }
+        c.newLocalTab(nil); await pause(0.6)
+        center.active?.typeInTerminal("sleep 4321"); await pause(0.3)
+        center.closeTab()
         c.centerForTests.dock.show(.localShell); await pause(0.5)
         c.centerForTests.dock.shellForTests.surfaceForTests?.typeText("i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.05; done", pressReturn: true)
         await pause(0.4)

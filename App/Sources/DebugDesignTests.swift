@@ -343,6 +343,7 @@ enum DebugDesignTests {
         log("column: \(center.active?.gutterForTests ?? "-")")
         await picture(w, "prompt-0")
         if phase == "leave" {
+            if UserDefaults.standard.bool(forKey: "selfTestCrash") { await pause(1); log("killed"); kill(getpid(), SIGKILL) }
             // `-selfTestTyped`: what the shells have run, or are at, by then; nothing: a first prompt.
             let typed = UserDefaults.standard.string(forKey: "selfTestTyped") ?? ""
             if !typed.isEmpty { for (_, t) in both { t.typeText(typed, pressReturn: true) } }
