@@ -415,8 +415,10 @@ final class WebAccess {
         var words = ["here": L("本机"), "ended": L("已结束"), "lost": L("已断开")]
         for (k, state, kind) in [("blocked", .blocked, nil), ("permission", .blocked, .permission), ("question", .blocked, .question), ("auth", .blocked, .auth), ("error", .error, nil),
                                  ("done", .done, nil), ("working", .working, nil)] as [(String, ProgramReport.State, ProgramReport.Kind?)] { words[k] = ProgramReport(state: state, kind: kind).words }
+        let r = OutputHighlighter.rules
         return WebAway(mac: DemoMode.localName, tabs: own, hosts: there, shell: launch(DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
-                       env: common, colors: WebColors(Palette.current, Palette.currentTheme), look: look(Palette.currentTheme), words: words)
+                       env: common, colors: WebColors(Palette.current, Palette.currentTheme), look: look(Palette.currentTheme), words: words,
+                       rules: .init(on: HighlightSettings.isEnabled, full: HighlightSettings.fullScreen, pattern: r.pattern, groups: r.groups, names: r.names, entries: r.entries))
     }
 
     /// In the order of the windows and their tab strips, then those of no window.

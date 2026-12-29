@@ -1,6 +1,7 @@
 //! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
 mod away;
+mod colour;
 mod core;
 mod devices;
 mod downlink;

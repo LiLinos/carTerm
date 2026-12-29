@@ -218,7 +218,8 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         func launch(_ argv: [String]) -> WebAway.Launch { .init(argv: argv, env: ["ID": WebAway.sample], cwd: "/usr", status: page + "/exit/" + WebAway.sample) }
         let red = WebHost(name: "red", detail: "", shape: "circle", color: "#ff0000", readOnly: true), host = WebHost(name: "box", detail: "me@box", shape: "circle", color: "#00ff00", readOnly: nil)
         relay.away(WebAway(mac: "Mac", tabs: [], hosts: [.init(web: red, colors: nil, look: nil, launch: nil), .init(web: host, colors: nil, look: nil, launch: launch(["/bin/sh", "-c", "echo hello $ID; read x; echo 255 > \(page)/exit/$ID"]))],
-                           shell: launch(["/bin/sh"]), env: ["PATH": "/usr/bin:/bin", "PS1": "% "], colors: colors, look: .init(foreground: [255, 255, 255], background: [0, 0, 0], dark: true, name: "x"), words: ["here": "本机", "lost": "已断开"]))
+                           shell: launch(["/bin/sh"]), env: ["PATH": "/usr/bin:/bin", "PS1": "% "], colors: colors, look: .init(foreground: [255, 255, 255], background: [0, 0, 0], dark: true, name: "x"), words: ["here": "本机", "lost": "已断开"],
+                           rules: .init(on: true, full: true, pattern: "(hel+o)", groups: ["info"], names: "^d (.*)", entries: ["info": 57, "warn": 55, "success": 56])))
         let h = ["Origin": "http://\(address)", "Cookie": try await pair()], file = page + "/s.json"
         // Its file says who may connect, and how programs are started.
         #expect(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int == 0o600)
@@ -242,7 +243,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         try await say(#"{"t":"new","host":"box"}"#)
         let box = try next(of: await until("opened"), "tab")
         try await say(#"{"t":"open","stream":2,"tab":"\#(box)"}"#)
-        #expect(try await until("hello") .contains("hello \(box.lowercased())"))
+        #expect(try await until("hello").contains("\u{1B}[38;5;57mhello\u{1B}[39m \(box.lowercased())"))
         try await say(#"{"t":"key","stream":2,"key":"enter"}"#)
         #expect(try await until("broken").contains(#""over":true"#))
         try await say(#"{"t":"reconnect","tab":"\#(box)"}"#)

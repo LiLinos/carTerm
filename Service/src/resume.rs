@@ -70,7 +70,7 @@ pub fn become_version(path: &str, all: &Service, listener: RawFd) -> io::Error {
     let (mut list, mut rest, mut open) = (vec![], vec![], vec![listener]);
     for t in all.all() {
         let mut now = t.now.lock().unwrap();
-        let picture = now.core.picture();
+        let picture = now.whole();
         list.push(Saved {
             id: t.id.clone(),
             master: t.pty.master.as_raw_fd(),

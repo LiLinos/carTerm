@@ -1,18 +1,20 @@
 //! Terminals, each with the program in it, and the carTerm that shows it or none. Locks: the
 //! gate, then the list of terminals, then a terminal's, then a line's; none is held while a
 //! program or carTerm is waited for, but a line's.
+use crate::colour::{self, Tint};
 use crate::core::Core;
 use crate::peer::Peer;
-use crate::procs::Process;
+use crate::procs::{self, Process};
 use crate::pty::Pty;
 use crate::wire::{self, Look, Size, Tell, What};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Output that is kept while carTerm looks: more than can be on its way to it.
 const KEEP: usize = 256 << 10;
@@ -76,6 +78,8 @@ pub struct Watch {
 
 pub struct Now {
     pub core: Core,
+    /// Colours what it and the devices get, if carTerm has said how.
+    pub tint: Option<Tint>,
     pub watch: Vec<Watch>,
     pub size: Size,
     /// The last of what the program wrote, and how much it was in all.
@@ -97,14 +101,21 @@ pub fn milliseconds() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+fn nanoseconds() -> u64 {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    BEGAN.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false }
+        Now { core, tint: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
         self.end += b.len() as u64;
         self.kept.extend(b);
+        let made = self.coloured(b, pty);
+        let b = &made[..];
         self.core.write(b);
         let answers = self.core.answers();
         if self.line.is_none() {
@@ -122,6 +133,28 @@ impl Now {
             }
         }
         self.trim();
+    }
+
+    fn coloured<'a>(&mut self, b: &'a [u8], pty: &Pty) -> Cow<'a, [u8]> {
+        let by = colour::ready();
+        let same = match (&self.tint, &by) {
+            (Some(t), Some(b)) => Arc::ptr_eq(&t.by, b),
+            (t, b) => t.is_none() && b.is_none(),
+        };
+        if !same && self.tint.as_ref().is_none_or(Tint::rests) && self.core.rests() {
+            let pen = self.core.pen();
+            self.tint = by.map(|b| Tint::new(b, &pen, self.core.other_screen(), |m| self.core.mode(m)));
+        }
+        match &mut self.tint {
+            Some(t) => Cow::Owned(t.process(b, nanoseconds(), || pty.front().and_then(Process::find).is_some_and(|p| procs::is_shell(&p.name)))),
+            None => Cow::Borrowed(b),
+        }
+    }
+    /// The whole picture for another terminal.
+    pub fn whole(&mut self) -> Vec<u8> {
+        let mut p = self.core.picture();
+        p.extend(self.tint.iter().flat_map(|t| &t.held));
+        p
     }
 
     fn trim(&mut self) {
@@ -188,7 +221,7 @@ impl Now {
         match (&self.away, want) {
             (_, What::Nothing) => (What::Nothing, vec![]),
             (Some(a), What::Rest) if a.seen >= from && a.seen <= self.end => (What::Rest, self.kept.iter().skip((a.seen - from) as usize).copied().collect()),
-            _ => (What::Picture, self.core.picture()),
+            _ => (What::Picture, self.whole()),
         }
     }
 }

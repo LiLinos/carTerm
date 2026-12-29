@@ -103,7 +103,7 @@ public enum HighlightSettings {
         lock.withLock { enabled = e; inFullScreen = f }
     }
 
-    static var isEnabled: Bool { lock.withLock { enabled } }
+    public static var isEnabled: Bool { lock.withLock { enabled } }
     public static var fullScreen: Bool { lock.withLock { inFullScreen } }
 }
 
@@ -746,7 +746,7 @@ public final class OutputHighlighter: @unchecked Sendable {
 
     // MARK: Rules
 
-    enum Rule: Sendable {
+    enum Rule: String, CaseIterable, Sendable {
         case permissions, error, warn, success, info, url, datetime, address, path, option, string, number
 
         var role: HighlightPalette.Role {
@@ -763,6 +763,12 @@ public final class OutputHighlighter: @unchecked Sendable {
             case .number: .number
             }
         }
+    }
+
+    /// The built-in rules for the service, which goes by them while carTerm is closed
+    /// (`Service/src/colour.rs`, technical-design.md §23.8); `entries`: of the colour table.
+    public static var rules: (pattern: String, groups: [String], names: String, entries: [String: Int]) {
+        (regex.pattern, groups.map(\.rawValue), lsDirName.pattern, Dictionary(uniqueKeysWithValues: Rule.allCases.map { ($0.rawValue, $0.role.index) }))
     }
 
     /// What stands right before a run of text: the word it may go on with, and that word's

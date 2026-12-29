@@ -332,6 +332,54 @@ import Testing
         #expect(out == Data(c(.error, "error").utf8) + Data([0x20, 0xE4, 0xBD]))
     }
 
+    /// What the service has to make of the same output (`Service/src/colour.rs`, §23.8): it goes by
+    /// these rules, but reads output with a program of its own. `make service` and
+    /// `Service/build.sh test` once the file has changed.
+    @Test func theServicesExamples() throws {
+        struct Case: Codable, Equatable { var full = true; var pieces: [String], said: [String] }
+        struct Rules: Codable, Equatable { var on = true, full = true; var pattern: String, groups: [String], names: String, entries: [String: Int] }
+        struct All: Codable, Equatable { var rules: Rules, cases: [Case] }
+        // A character for each byte.
+        func text(_ d: some Sequence<UInt8>) -> String { String(String.UnicodeScalarView(d.map { Unicode.Scalar($0) })) }
+        func made(_ pieces: [[UInt8]], full: Bool = true) -> Case {
+            let h = OutputHighlighter(), n = Ticks()
+            h.clock = { n.next() }
+            h.shellInFront = { true }
+            return Case(full: full, pieces: pieces.map(text), said: pieces.map { p in text(p.withUnsafeBytes { h.process($0, colours: true, fullScreen: full) } ?? Data(p)) })
+        }
+        let e = "\u{1B}", login = """
+        total 1744\r\ndrwxr-xr-x@  9 africarlee  staff   288 Oct 14 10:54 .android\r\n-rwsr-xr-T  1 root wheel  41 Mar  4  2026 run.sh\r\n
+        lrwxrwxrwx 1 a a 2048 12-20 09:12 x -> /srv/x\r\ndrwxr-xr-x  2 root root 4096 12月 20 09:12 数据 备份\r\n
+        Error: permission denied, listen 192.168.1.20:22 on 2026-11-25 04:46:24, see https://example.com/a?b=1 now\r\n
+        cat /etc/hosts ~/x ./a ../b --color=auto -al "hi there" 'x' 42% of 0x1F v2 abc123 file.txt web-01 6c:4b:90:11:22:33\r\n
+        ls: 无法访问 'x': 没有那个文件或目录\r\n发生error了，共3个文件，监听127.0.0.1，见https://example.com/a?b=1，修改/etc/hosts即可\r\n
+        0 errors, no errors, 10 errors, error.log, 没有error, 0 个失败, 构建失败\r\n警告：已弃用 naïf éerror 👍 done\r\n
+        """.replacingOccurrences(of: "\n\r", with: "\r")
+        let all = Array(login.utf8)
+        var cases = [made([all]), made([all], full: false)] + [1, 7, 64].map { n in made(stride(from: 0, to: all.count, by: n).map { Array(all[$0..<min($0 + n, all.count)]) }) }
+        for p in [
+            ["\(e)[01;34merror_dir\(e)[0m error \(e)[38;5;208merror\(e)[39m \(e)[48;5;1merror\(e)[m \(e)[7merror\(e)[27m \(e)[1man error\(e)[22m error \(e)[38;2;1;2;3merror\(e)[39;4merror"],
+            ["a\(e)[3", "1merror", "\(e)[0m error \(e)]0;error ", "42\u{07}ok \(e)(0error\(e)(B \(e)Perror\(e)\\ok"],
+            ["\(e)[38;5;57mx\(e)[1;48;5;54;38;5;15mx\(e)[38:5:63mx\(e)[4;58;5;55mx\(e)[38;5;53m\(e)[38;2;5;57;54m\(e)[5;57m\(e)[38:2::5:57:54m\(e)[>4;2m", "a \(e)[38;5;5", "7mb"],
+            ["ssh ", "w", "e", "b", "1 port 80", "80 open web\(e)[31m\(e)[0m1", " web\r\n", "1 web\(e)[5G", "1 web1", "\u{08}2", "\(e)[2Db3 1", "\u{08}\u{08}\u{08}7"],
+            ["\(e)[3J\(e)[H\(e)[2J", "\(e)[H\(e)[2J\(e)[3Jx\(e)[2J"],
+            ["\(e)]133;C\u{07}\(e)[?1000h\(e)[?1006h\(e)[?2004h\(e)[?25l\(e)[>1u", "\(e)]133;D;137\u{07}", "\(e)]133;C\u{07}\(e)]133;D\u{07}\(e)]133;C\u{07}\(e)[?1003h\(e)]133;D\(e)\\$ "],
+            ["\(e)[?2031h\(e)]133;C\u{07}\(e)[?1049h\(e)[?1002h\(e)[>5u ok", "\(e)]133;D\u{07}ok"],
+        ] { cases += [made(p.map { Array($0.utf8) }), made(p.map { Array($0.utf8) }, full: false)] }
+        let r = OutputHighlighter.rules
+        let now = All(rules: .init(pattern: r.pattern, groups: r.groups, names: r.names, entries: r.entries), cases: cases)
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../Service/tests/colour.json").standardizedFileURL
+        guard (try? JSONDecoder().decode(All.self, from: Data(contentsOf: file))) != now else { return }
+        let j = JSONEncoder()
+        j.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try (j.encode(now) + Data("\n".utf8)).write(to: file)
+        Issue.record("Service/tests/colour.json was behind; it is written anew: run Service/build.sh test")
+    }
+    final class Ticks: @unchecked Sendable {
+        private var n: UInt64 = 0
+        func next() -> UInt64 { n += 1_000_000_000; return n }
+    }
+
     // MARK: Triggers (technical-design.md §17.3)
 
     typealias Tap = (highlights: [UserHighlight], lines: Bool, partial: Bool)

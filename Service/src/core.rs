@@ -311,17 +311,24 @@ impl Core {
         let marks: String = (first..=y).map(|r| format!("\x1b[{};1H\x1b]133;{}\x07", r + 1, if r == first { "A" } else { "P;k=s" })).collect();
         format!("{marks}\x1b[{};{}H\x1b]133;B\x07", y + 1, x + 1)
     }
-    /// The cursor's shape, as a program sets it. The terminal is asked as a program would ask,
-    /// between two sequences only.
-    fn shape(&mut self) -> Vec<u8> {
-        if !self.get::<bool>(38) {
+    /// What is set, asked as a program would ask, between two sequences only.
+    fn setting(&mut self, what: &str) -> Vec<u8> {
+        if !self.rests() {
             return vec![];
         }
         let before = self.answers();
-        self.write(b"\x1bP$q q\x1b\\");
+        self.write(format!("\x1bP$q{what}\x1b\\").as_bytes());
         let said = std::mem::replace(&mut self.own.answers, before);
-        let n = said.strip_prefix(b"\x1bP1$r").and_then(|s| s.first()).filter(|n| n.is_ascii_digit());
-        n.map_or(vec![], |n| vec![0x1b, b'[', *n, b' ', b'q'])
+        said.strip_prefix(b"\x1bP1$r").map_or(vec![], <[u8]>::to_vec)
+    }
+    /// The cursor's shape, as a program sets it.
+    fn shape(&mut self) -> Vec<u8> {
+        let said = self.setting(" q");
+        said.first().filter(|n| n.is_ascii_digit()).map_or(vec![], |n| vec![0x1b, b'[', *n, b' ', b'q'])
+    }
+    /// How text looks now: what stands in `CSI … m`.
+    pub fn pen(&mut self) -> String {
+        String::from_utf8_lossy(&self.setting("m")).split('m').next().unwrap_or("").into()
     }
     /// What brings another terminal of this size to where this one is: both screens, what is
     /// set, and the beginning of a sequence that has not ended yet.

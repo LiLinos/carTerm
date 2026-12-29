@@ -1,6 +1,7 @@
 //! While carTerm is not there: the page is answered from here, as far as programs of this
 //! service go (technical-design.md §23.8, step 3). carTerm says beforehand what it takes.
 //! Locks: this one, then a terminal's, then a device's.
+use crate::colour::{self, Rules};
 use crate::http::Message;
 use crate::input::Key;
 use crate::peer::{Open, Peer, Wanted};
@@ -33,6 +34,9 @@ pub struct Kit {
     /// carTerm's words, in its language: here, ended, lost; attention, blocked, permission,
     /// question, auth, error, done, working.
     pub words: BTreeMap<String, String>,
+    /// How plain output is coloured.
+    #[serde(default)]
+    pub rules: Option<Rules>,
     /// Closed on a device since.
     #[serde(default)]
     pub shut: Vec<String>,
@@ -222,6 +226,7 @@ impl Away {
     // What carTerm says.
 
     pub fn take(&self, k: Option<Kit>) {
+        colour::set(k.as_ref().and_then(|k| k.rules.clone()));
         *self.kit.lock().unwrap() = k;
     }
     pub fn kit(&self) -> Option<Kit> {

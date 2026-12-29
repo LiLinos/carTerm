@@ -46,6 +46,18 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, launch: Launch?) { name = web.name; self.web = web; self.colors = colors; self.look = look; self.launch = launch }
     }
 
+    /// The built-in colouring of plain output (`OutputHighlighter`).
+    public struct Rules: Encodable, Equatable, Sendable {
+        public var on, full: Bool
+        public var pattern: String
+        public var groups: [String]
+        public var names: String
+        public var entries: [String: Int]
+        public init(on: Bool, full: Bool, pattern: String, groups: [String], names: String, entries: [String: Int]) {
+            self.on = on; self.full = full; self.pattern = pattern; self.groups = groups; self.names = names; self.entries = entries
+        }
+    }
+
     public static let sample = "00000000-0000-4000-8000-000000000000"
 
     public var mac: String
@@ -60,8 +72,9 @@ public struct WebAway: Encodable, Equatable, Sendable {
     /// In the Mac's language: here, ended, lost; blocked, permission, question, auth, error,
     /// done, working.
     public var words: [String: String]
-    public init(mac: String, tabs: [Tab], hosts: [Host], shell: Launch, env: [String: String], colors: WebColors, look: Look, words: [String: String]) {
-        self.mac = mac; self.tabs = tabs; self.hosts = hosts; self.shell = shell; self.env = env; self.colors = colors; self.look = look; self.words = words
+    public var rules: Rules?
+    public init(mac: String, tabs: [Tab], hosts: [Host], shell: Launch, env: [String: String], colors: WebColors, look: Look, words: [String: String], rules: Rules?) {
+        self.mac = mac; self.tabs = tabs; self.hosts = hosts; self.shell = shell; self.env = env; self.colors = colors; self.look = look; self.words = words; self.rules = rules
     }
 }
 
