@@ -386,7 +386,7 @@ final class LocalShellView: SolidView {
         guard !links.isEmpty else { return }
         Task { [weak self] in
             guard let self else { return }
-            let bases = await ClickedPath.localBases(surface, surface?.foregroundDirectory, links, at: cell)
+            let bases = await ClickedPath.localBases(surface?.tmuxClient, surface?.foregroundDirectory, links, at: cell)
             if let p = await ClickedPath.find(links, in: LocalBackend(), from: bases) { onOpenPath?(p) }
             else if let m = ClickedPath.missing(links) { HintBar.notFound(m, in: self) }
         }

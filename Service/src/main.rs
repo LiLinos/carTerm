@@ -8,6 +8,7 @@ mod downlink;
 mod http;
 mod input;
 mod peer;
+mod pictures;
 mod procs;
 mod pty;
 mod resume;

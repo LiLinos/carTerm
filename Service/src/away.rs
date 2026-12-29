@@ -10,10 +10,12 @@ use crate::pty::Pty;
 use crate::status::{BLOCKED, DONE, ERROR, WORKING};
 use crate::term::{self, Now, Service, Term, Watch};
 use crate::wire::{Look, Size};
-use crate::{core::Core, log, sys};
+use crate::{core::Core, log, pictures, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::io::Write;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
@@ -76,6 +78,9 @@ pub struct Host {
     pub colors: Option<Value>,
     #[serde(default)]
     pub look: Option<Look>,
+    /// Runs `COMMAND` there over the connection it has.
+    #[serde(default)]
+    pub reach: Vec<String>,
     /// None: only to be looked at.
     pub launch: Option<Launch>,
 }
@@ -213,7 +218,10 @@ impl Now {
         if !self.core.rests() {
             return None;
         }
-        let (b, more) = self.core.picture_for(if w.brief { 0 } else { lines });
+        let (mut b, more) = self.core.picture_for(if w.brief { 0 } else { lines });
+        if let Some(f) = &self.pictures {
+            b.extend(f.notes());
+        }
         let full = self.core.other_screen();
         for x in self.watch.iter_mut().filter(|x| x.stream == w.stream && x.id == w.id) {
             (x.generation, x.left_out) = (w.generation, full);
@@ -226,6 +234,9 @@ impl Away {
     // What carTerm says.
 
     pub fn take(&self, k: Option<Kit>) {
+        if k.is_none() {
+            pictures::forget();
+        }
         colour::set(k.as_ref().and_then(|k| k.rules.clone()));
         *self.kit.lock().unwrap() = k;
     }
@@ -460,12 +471,45 @@ impl Away {
                     thread::spawn(move || x.detach());
                 }
             }
-            // Nobody here can look for them yet.
-            "picture" => p.send(json(json!({ "t": "picture", "n": a.n }))),
-            "past" => p.send(json(json!({ "t": "past", "n": a.n }))),
+            "picture" | "past" => {
+                let (p, text, is_past) = (p.clone(), text.to_string(), a.t == "past");
+                let tab = a.tab.and_then(|t| self.tab(&t));
+                thread::spawn(move || {
+                    let said = tab.and_then(|t| self.ask(&t, &text));
+                    match said.filter(|b| !b.is_empty()) {
+                        Some(b) if is_past => p.send(Message::text(b)),
+                        // No answer from a host: the page asks again.
+                        None if is_past => {}
+                        b => p.send(json(json!({ "t": "picture", "n": a.n, "name": b.map(pictures::add) }))),
+                    }
+                });
+            }
             _ => {}
         }
         false
+    }
+
+    /// What carTerm's own program says to a page: it has the ways to find what was said before
+    /// and what a path means (`PageHelper` in the app).
+    fn ask(&self, tab: &Tab, said: &str) -> Option<Vec<u8>> {
+        let (env, reach) = {
+            let kit = self.kit.lock().unwrap();
+            let k = kit.as_ref()?;
+            let on = k.hosts.iter().find(|h| Some(&h.name) == tab.host.as_ref());
+            (k.env.clone(), on.map(|h| h.reach.clone()))
+        };
+        let mut q = json!({ "said": said });
+        match &tab.host {
+            None => {
+                let f = tab.term()?.front()?;
+                (q["pid"], q["directory"]) = (f.pid.into(), f.directory().into());
+            }
+            Some(_) => (q["reach"], q["marker"]) = (reach.into(), tab.id.to_lowercase().into()),
+        }
+        let program = std::env::current_exe().ok()?.parent()?.parent()?.join("MacOS/CarTerm");
+        let mut c = Command::new(program).arg("--for-page").env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+        let _ = c.stdin.take()?.write_all(q.to_string().as_bytes());
+        c.wait_with_output().ok().map(|o| o.stdout)
     }
 
     /// A tab on this Mac or on a host, or where another one is. Returns its id.

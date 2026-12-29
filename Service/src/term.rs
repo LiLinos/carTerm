@@ -4,6 +4,7 @@
 use crate::colour::{self, Tint};
 use crate::core::Core;
 use crate::peer::Peer;
+use crate::pictures::Filter;
 use crate::procs::{self, Process};
 use crate::pty::Pty;
 use crate::wire::{self, Look, Size, Tell, What};
@@ -80,6 +81,8 @@ pub struct Now {
     pub core: Core,
     /// Colours what it and the devices get, if carTerm has said how.
     pub tint: Option<Tint>,
+    /// What of it devices do not get.
+    pub pictures: Option<Filter>,
     pub watch: Vec<Watch>,
     pub size: Size,
     /// The last of what the program wrote, and how much it was in all.
@@ -108,7 +111,7 @@ fn nanoseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, tint: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false }
+        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
@@ -122,10 +125,16 @@ impl Now {
             pty.answer(&answers);
             self.note();
         }
-        if !self.watch.is_empty() {
+        // For a device that may come later as well: a picture is sent once.
+        self.pictures = self.tint.as_ref().map(|_| self.pictures.take().unwrap_or_default());
+        let left = match &mut self.pictures {
+            Some(f) => f.take(Cow::Borrowed(b)),
+            None => Cow::Borrowed(b),
+        };
+        if !self.watch.is_empty() && !left.is_empty() {
             let full = self.core.other_screen();
             for w in &mut self.watch {
-                w.peer.output(w.stream, w.id, w.generation, b);
+                w.peer.output(w.stream, w.id, w.generation, &left);
                 if w.left_out && !full {
                     w.left_out = false;
                     w.peer.main_screen_missing(w.stream, w.id);

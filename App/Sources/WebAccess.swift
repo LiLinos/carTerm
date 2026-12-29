@@ -404,8 +404,9 @@ final class WebAccess {
             var s = ctx.settings.hostSettings(for: h.name)
             s.remoteCommand = s.launchCommand.map(TmuxLaunch.plain)
             let l = TerminalLaunch(target: t, controlPath: ctx.controlPath, settings: s, exitStatusFile: status, sessionMarker: WebAway.sample)
+            let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
             let style = ctx.style(for: t), theme = style.config?.theme
-            return .init(web: h, colors: theme.map { .init(style.palette, $0) }, look: theme.map(look), launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status))
+            return .init(web: h, colors: theme.map { .init(style.palette, $0) }, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status))
         }
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
             guard let r = s.savedRun(times: false), let p = r.program else { return nil }
@@ -443,6 +444,11 @@ enum WebPicture {
     }
 
     private static let most = 40 << 20, light = 1_500_000, side = 2560
+
+    /// What the text around a place the page was tapped at may mean.
+    static func links(_ at: WebRequest.Place) -> [TerminalLink] {
+        at.link.map { [TerminalLink.parse($0)].compactMap(\.self) } ?? TerminalLink.readings(rows: at.rows, index: at.index, column: at.column, columns: at.columns)
+    }
 
     @MainActor
     static func read(_ path: String, _ backend: FileBackend) async -> Data? {
@@ -527,21 +533,15 @@ final class WebViewer {
         case .picture(let n, let id, let at):
             guard let t = tab(id) else { return }
             Task {
-                let l = at.link.map { [TerminalLink.parse($0)].compactMap(\.self) } ?? TerminalLink.readings(rows: at.rows, index: at.index, column: at.column, columns: at.columns)
                 var name: String?
-                if let (p, files) = await t.locate(l, at: (at.row, at.column)), !p.isDirectory, let d = await WebPicture.read(p.path, files) { name = TerminalPictures.shared.add(d) }
+                if let (p, files) = await t.locate(WebPicture.links(at), at: (at.row, at.column)), !p.isDirectory, let d = await WebPicture.read(p.path, files) { name = TerminalPictures.shared.add(d) }
                 peer.send(.picture(n, name))
             }
         case .past(let n, let id, let before, let after, let seen, let have):
             guard let t = tab(id) else { return }
             Task {
                 // No answer from a server: the page asks again.
-                switch await t.past(before: before, after: after, seen: seen, have: have) {
-                case .said(let id, let p): peer.send(.past(n, id, p))
-                case .rows(let r): peer.send(.rows(n, r))
-                case .nothing: peer.send(.past(n, nil, nil))
-                case nil: break
-                }
+                if let p = await t.past(.init(before: before, after: after, seen: seen, have: have)) { peer.send(p.reply(n)) }
             }
         case .reconnect(let id): if let t = tab(id), t.canReconnect, !WebAccess.shared.isReadOnly(t) { t.reconnect() }
         }

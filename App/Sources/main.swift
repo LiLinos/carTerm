@@ -19,6 +19,12 @@ if CommandLine.arguments.dropFirst().contains("--at-login") {
     exit(0)
 }
 
+// The service asks while carTerm is closed (§23.8).
+if CommandLine.arguments.dropFirst().contains("--for-page") {
+    Task { await PageHelper.run(); exit(0) }
+    dispatchMain()
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate()

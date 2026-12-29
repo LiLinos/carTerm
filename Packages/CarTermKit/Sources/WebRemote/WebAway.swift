@@ -41,9 +41,13 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var web: WebHost
         public var colors: WebColors.Terminal?
         public var look: Look?
+        /// Runs `command` there over the connection it has.
+        public var reach: [String]
         /// nil: only to be looked at.
         public var launch: Launch?
-        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, launch: Launch?) { name = web.name; self.web = web; self.colors = colors; self.look = look; self.launch = launch }
+        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], launch: Launch?) {
+            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.launch = launch
+        }
     }
 
     /// The built-in colouring of plain output (`OutputHighlighter`).
@@ -58,7 +62,7 @@ public struct WebAway: Encodable, Equatable, Sendable {
         }
     }
 
-    public static let sample = "00000000-0000-4000-8000-000000000000"
+    public static let sample = "00000000-0000-4000-8000-000000000000", command = "CARTERM-COMMAND"
 
     public var mac: String
     public var tabs: [Tab]

@@ -210,8 +210,8 @@ struct ClickedPath {
     }
 
     /// Where relative paths in a terminal of this Mac start: in tmux, at the pane clicked.
-    static func localBases(_ surface: TerminalSurface?, _ directory: String?, _ links: [TerminalLink], at cell: (row: Int, column: Int)?) async -> [String?] {
-        guard isRelative(links), let cell, let client = surface?.tmuxClient else { return [directory] }
+    static func localBases(_ client: @autoclosure () -> TerminalSurface.TmuxClient?, _ directory: String?, _ links: [TerminalLink], at cell: (row: Int, column: Int)?) async -> [String?] {
+        guard isRelative(links), let cell, let client = client() else { return [directory] }
         let r = await TimedProcess.run(client.executable, TmuxClientPanes.arguments(client: client.args), timeout: 2)
         guard let d = TmuxClientPanes.directory(in: r.stdout, client: client.pid, row: cell.row, column: cell.column) else { return [directory] }
         return [d, directory]

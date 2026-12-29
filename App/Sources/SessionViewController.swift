@@ -1094,55 +1094,29 @@ final class SessionViewController: NSViewController {
                        directory: found.path)
     }
 
-    /// What a device shows above this tab's full-screen program (§21.13).
-    enum Past { case said(String, Conversation.Piece?), rows(TmuxRows), nothing }
-
-    /// Of Claude Code, on this Mac or on a server, in tmux or not, a part of what was said; of
-    /// anything else in tmux, rows that have gone off its top. nil: the server did not answer.
-    func past(before: Int?, after: Int?, seen: Int?, have: Int?) async -> Past? {
-        if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.past(before: before, after: after, seen: seen, have: have) }
+    /// What a device shows above this tab's full-screen program (§21.13). nil: the server did not
+    /// answer.
+    func past(_ p: TabPast.Place) async -> TabPast? {
+        if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.past(p) }
         guard isRunning else { return .nothing }
         guard let target else {
-            if let c = await conversation() { return .said(c.id, await Task.detached { c.read(before: before, after: after) }.value) }
-            guard !isTmux, let t = surface?.tmuxClient else { return .nothing }
-            let script = TmuxRows.here(client: t.pid, command: [t.executable] + TmuxClientPanes.socket(of: t.args), seen: seen, have: have)
-            return TmuxRows(await TimedProcess.run("/bin/sh", ["-c", script], timeout: 3).stdout).map { .rows($0) } ?? .nothing
+            if isTmux, let c = tmuxPID.flatMap(TabPast.below) { return await TabPast.said(c, p) }
+            guard !isTmux, let front = surface?.foregroundProcess?.pid else { return .nothing }
+            return await TabPast.here(front, p)
         }
         guard isTmux || isConnected == true else { return nil }
-        // First the one, then the other: `front <process> [<pane>]`.
-        let say = Conversation.script(before: before, after: after) + TmuxRows.script(seen: seen, have: have)
-            + "front() { said \"$1\"; s=$?; [ $s -eq \(Conversation.noneStatus) ] && [ -n \"$2\" ] || return $s; rows \"$2\"; }\n"
         for _ in 0..<2 {
             let find = isTmux ? tmuxPID.map { "front \($0)" } : DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, purpose: .front(then: "front"))
             guard let find else { return .nothing }
-            let ssh = SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: SSHCommandLine.shCommand(say + find))
+            let ssh = SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: TabPast.script(p, find: find))
             let r = await TimedProcess.run(ssh.executable, ssh.arguments, timeout: 8)
             switch r.status {
-            case 0: return TmuxRows(r.stdout).map { .rows($0) } ?? Conversation.there(r.stdout).map { .said($0.id, $0.piece) }
             case DirectoryProbe.askedStatus where !isTmux: guard await hearsTTY() else { return .nothing }
             case DirectoryProbe.wrongTerminalStatus where !isTmux && remoteTTY != nil: remoteTTY = nil
-            // No connection, or no answer in time.
-            case 255, _ where r.timedOut: return nil
-            default: return .nothing
+            default: return TabPast.there(r.status, r.stdout, timedOut: r.timedOut)
             }
         }
         return nil
-    }
-
-    /// That of a tab of this Mac.
-    private func conversation() async -> Conversation? {
-        func below(_ p: Int32) -> Conversation? {
-            TerminalSurface.first(from: p) { pid in
-                let own = TerminalSurface.environment(of: pid, "CLAUDE_CONFIG_DIR").map { URL(fileURLWithPath: $0) }
-                return Conversation.of(pid, config: own ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"))
-            }
-        }
-        if isTmux { return tmuxPID.flatMap(below) }
-        guard let s = surface, let p = s.foregroundProcess?.pid else { return nil }
-        if let c = below(p) { return c }
-        guard let t = s.tmuxClient else { return nil }
-        let r = await TimedProcess.run(t.executable, TmuxClientPanes.processes(client: t.args), timeout: 2)
-        return TmuxClientPanes.process(in: r.stdout, client: t.pid).flatMap(below)
     }
 
     // MARK: Leaving tmux from a phone (technical-design.md §21.11)
@@ -1458,7 +1432,7 @@ final class SessionViewController: NSViewController {
         let backend: FileBackend, bases: [String?]
         if isLocal {
             backend = LocalBackend()
-            bases = await ClickedPath.localBases(surface, editingFile.map(RemotePath.parent) ?? currentDirectory, links, at: cell)
+            bases = await ClickedPath.localBases(surface?.tmuxClient, editingFile.map(RemotePath.parent) ?? currentDirectory, links, at: cell)
         } else {
             guard let t = target, isConnected == true else { return nil }
             backend = RemoteBackend(service: AppContext.shared.registry.sftp(for: t), controlPath: AppContext.shared.controlPath)

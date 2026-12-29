@@ -202,9 +202,10 @@ public final class TerminalSurface {
     /// The tmux client drawing in this terminal: the foreground process, or one below it that
     /// runs tmux in a terminal of its own and passes it through (agent-deck). Control-mode
     /// clients draw nothing.
-    public var tmuxClient: (pid: Int32, tty: String, executable: String, args: [String])? {
-        guard let first = surfaceView.foregroundPID else { return nil }
-        return Self.first(from: first) { pid in
+    public var tmuxClient: TmuxClient? { surfaceView.foregroundPID.flatMap { Self.tmuxClient(from: $0) } }
+    public typealias TmuxClient = (pid: Int32, tty: String, executable: String, args: [String])
+    public static func tmuxClient(from first: Int32) -> TmuxClient? {
+        self.first(from: first) { pid in
             var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
             guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
             let executable = String(cString: path)

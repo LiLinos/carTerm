@@ -73,7 +73,7 @@ public enum WebRequest: Equatable, Sendable {
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
     }
 
-    init?(_ text: String) {
+    public init?(_ text: String) {
         guard let r = try? JSONDecoder().decode(Raw.self, from: Data(text.utf8)) else { return nil }
         let id = r.tab.flatMap(UUID.init(uuidString:))
         switch r.t {

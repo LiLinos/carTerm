@@ -8,7 +8,7 @@ use crate::peer::{Open, Peer, Wanted};
 use crate::tailscale::{self, Tailscale};
 use crate::term::Line;
 use crate::wire::{Frame, Incoming};
-use crate::{log, pty, sys};
+use crate::{log, pictures, pty, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -570,6 +570,12 @@ impl Web {
     }
 
     fn fetch(&self, name: &str) -> File {
+        if let Some((kind, d)) = pictures::find(name) {
+            return Some((kind.into(), d.to_vec()));
+        }
+        if self.is_alone() {
+            return None;
+        }
         let (tell, told) = mpsc::channel();
         let n = {
             let mut s = self.state.lock().unwrap();

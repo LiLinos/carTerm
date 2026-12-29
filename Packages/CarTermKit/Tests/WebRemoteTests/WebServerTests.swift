@@ -217,7 +217,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         let colors = WebColors(terminal: .init(background: "#000000", text: "#ffffff", cursor: "#ffffff", selection: "#333333", ansi: [], others: [:]), ui: [:], dark: true)
         func launch(_ argv: [String]) -> WebAway.Launch { .init(argv: argv, env: ["ID": WebAway.sample], cwd: "/usr", status: page + "/exit/" + WebAway.sample) }
         let red = WebHost(name: "red", detail: "", shape: "circle", color: "#ff0000", readOnly: true), host = WebHost(name: "box", detail: "me@box", shape: "circle", color: "#00ff00", readOnly: nil)
-        relay.away(WebAway(mac: "Mac", tabs: [], hosts: [.init(web: red, colors: nil, look: nil, launch: nil), .init(web: host, colors: nil, look: nil, launch: launch(["/bin/sh", "-c", "echo hello $ID; read x; echo 255 > \(page)/exit/$ID"]))],
+        relay.away(WebAway(mac: "Mac", tabs: [], hosts: [.init(web: red, colors: nil, look: nil, reach: [], launch: nil), .init(web: host, colors: nil, look: nil, reach: [], launch: launch(["/bin/sh", "-c", "echo hello $ID; read x; echo 255 > \(page)/exit/$ID"]))],
                            shell: launch(["/bin/sh"]), env: ["PATH": "/usr/bin:/bin", "PS1": "% "], colors: colors, look: .init(foreground: [255, 255, 255], background: [0, 0, 0], dark: true, name: "x"), words: ["here": "本机", "lost": "已断开"],
                            rules: .init(on: true, full: true, pattern: "(hel+o)", groups: ["info"], names: "^d (.*)", entries: ["info": 57, "warn": 55, "success": 56])))
         let h = ["Origin": "http://\(address)", "Cookie": try await pair()], file = page + "/s.json"
