@@ -67,6 +67,9 @@ pub struct Tab {
     /// Its connection was made anew there.
     #[serde(default)]
     pub again: bool,
+    /// Its terminal on a server that is a Mac (§7.7).
+    #[serde(default)]
+    pub tty: Option<String>,
     /// How large the device wants it; only of those that go by one.
     pub grid: Option<(u16, u16)>,
 }
@@ -536,6 +539,7 @@ impl Away {
             }
             if let Some(t) = tab && t.host.is_some() {
                 (q["reach"], q["marker"]) = (on(&t.host).map(|h| h.reach.clone()).into(), t.id.to_lowercase().into());
+                q["tty"] = t.tty.clone().into();
             }
             k.env.clone()
         };
@@ -573,7 +577,7 @@ impl Away {
             }
         }
         let colors = on.and_then(|h| h.colors.clone());
-        k.tabs.push(Tab { id: id.clone(), web, host, named: false, colors, status, new: true, again: false, renamed: false, grid: Some(grid) });
+        k.tabs.push(Tab { id: id.clone(), web, host, named: false, colors, status, new: true, again: false, renamed: false, tty: None, grid: Some(grid) });
         Some(id)
     }
 
@@ -589,7 +593,7 @@ impl Away {
                 return None;
             }
             let status = k.run(tab, k.tabs[i].host.clone().as_deref(), None, size)?;
-            (k.tabs[i].status, k.tabs[i].again) = (status, true);
+            (k.tabs[i].status, k.tabs[i].again, k.tabs[i].tty) = (status, true, None);
             old
         };
         let looks = std::mem::take(&mut old.now.lock().unwrap().watch);

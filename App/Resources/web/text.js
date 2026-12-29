@@ -4,8 +4,17 @@
 const BLOCK = 200, MANY = 3000;
 const el = (tag, name, ...inside) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...inside); return e; };
 const tall = s => { let n = 0; for (let i = 0; i < s.length; i++) n += s.charCodeAt(i) > 0x2E7F ? 2 : 1; return n; };
-// iOS has room of its own inside a text field.
-const inset = /iPhone|iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+// Some versions of iOS keep 3 px free inside a text field, whatever its padding.
+let inset = null;
+function isInset() {
+  const e = el('div'), a = el('textarea'), t = el('span', '', 'mmmm');
+  e.style.cssText = 'position:absolute;visibility:hidden;font:20px/20px monospace;white-space:pre'; e.append(t, a); document.body.append(e);
+  a.style.cssText = `box-sizing:content-box;font:inherit;height:0;width:${t.getBoundingClientRect().width + 2}px;padding:0;border:0;margin:0;resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-appearance:none`;
+  a.value = 'mmmm';
+  const is = a.scrollHeight > 30;
+  e.remove();
+  return is;
+}
 
 export class Text {
   // changed(): something was typed. more(way): 'up' or 'down', close to an end that is not the file's.
@@ -14,12 +23,15 @@ export class Text {
     this.area = el('textarea');
     Object.assign(this.area, { spellcheck: false, autocapitalize: 'off', autocomplete: 'off', hidden: true, rows: 1 });
     this.area.setAttribute('autocorrect', 'off');
-    if (inset) this.area.classList.add('inset');
+    if (inset ??= isInset()) this.area.classList.add('inset');
     this.sheet = el('div', 'written', this.area);
     this.el = el('div', 'text', this.sheet);
     this.lines = ['']; this.blocks = []; this.first = 1; this.value = '';
     this.area.addEventListener('input', () => this.typed());
     this.area.addEventListener('keydown', e => this.key(e));
+    // The keyboard comes up where the cursor was put.
+    let high = 0;
+    new ResizeObserver(() => { const h = this.el.clientHeight; if (h < high && document.activeElement === this.area) this.reveal(); high = h; }).observe(this.el);
     let waits = 0;
     this.el.addEventListener('scroll', () => { waits ||= requestAnimationFrame(() => { waits = 0; this.near(); }); }, { passive: true });
   }
@@ -121,11 +133,12 @@ export class Text {
     const e = this.at(Math.max(0, Math.min(this.lines.length - 1, number - (this.first ?? 1))));
     if (!e) return;
     this.sheet.querySelector('.at')?.classList.remove('at');
-    if (mark) e.classList.add('at');
+    if (mark) { e.classList.add('at'); if (this.editing) this.cursor(number - (this.first ?? 1)); }
     // Once more when what was guessed on the way is laid out.
     const put = () => { this.el.scrollTop += e.getBoundingClientRect().top - this.el.getBoundingClientRect().top + (mark ? this.el.clientHeight * -.33 : off); };
     put(); requestAnimationFrame(put);
   }
+  cursor(i) { const at = this.lines.slice(0, Math.max(0, i)).reduce((n, l) => n + l.length + 1, 0); this.area.setSelectionRange(at, at); }
   end() { const put = () => { this.el.scrollTop = this.el.scrollHeight; }; put(); requestAnimationFrame(put); }
   get isAtEnd() { return this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 40; }
   near() {
@@ -146,14 +159,12 @@ export class Text {
     this.blocks.forEach(b => { b.e.inert = on; });
     if (on) {
       this.area.value = this.value;
-      let at = 0;
-      for (let i = 0; i < line; i++) at += this.lines[i].length + 1;
-      this.area.setSelectionRange(at, at);
+      this.cursor(line);
     } else this.area.blur();
     this.many();
     this.go(line + (this.first ?? 1), false, off);
   }
-  typed() { this.follow(this.area.value); this.changed(); }
+  typed() { this.follow(this.area.value); this.changed(); this.reveal(); }
   // Only the lines that are others are made anew.
   follow(now) {
     const old = this.value, most = Math.min(now.length, old.length);
@@ -243,7 +254,7 @@ export class Text {
     a.setSelectionRange(to, to);
     this.reveal();
   }
-  // The cursor is seen: a browser sees to that itself only when a key was pressed.
+  // The cursor is seen: a browser sees to that itself only when a key was pressed, and not all of them do then.
   reveal() {
     if (!this.editing) return;
     const p = this.area.selectionEnd, [i, from] = this.lineOf(p), e = this.at(i);

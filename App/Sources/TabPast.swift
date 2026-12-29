@@ -74,6 +74,7 @@ enum PageHelper {
         /// stands for it), and how to find the tab's shell there.
         var reach: [String]?
         var marker: String?
+        var tty: String?
         /// The host whose files are meant (nil: this Mac's), what reaches them, and whether they
         /// are only to be looked at (§22.11).
         var host: String?
@@ -134,14 +135,14 @@ enum PageHelper {
     private static func place(_ q: Question) async -> String? {
         if let pid = q.pid { return await PageFiles.place(TerminalSurface.tmuxClient(from: pid), q.directory) }
         guard let reach = q.reach, let program = reach.first, let marker = q.marker else { return nil }
-        let r = await TimedProcess.run(program, reach.dropFirst().map { $0.replacingOccurrences(of: WebAway.command, with: DirectoryProbe.command(marker: marker, tty: nil, sampleDir: nil)) }, timeout: 8)
+        let r = await TimedProcess.run(program, reach.dropFirst().map { $0.replacingOccurrences(of: WebAway.command, with: DirectoryProbe.command(marker: marker, tty: q.tty, sampleDir: nil)) }, timeout: 8)
         return DirectoryProbe.parse(r.stdout)?.path
     }
 
     private static func past(_ q: Question, _ p: TabPast.Place) async -> TabPast? {
         if let pid = q.pid { return await TabPast.here(pid, p) }
         guard let reach = q.reach, let program = reach.first, let marker = q.marker else { return .nothing }
-        let script = TabPast.script(p, find: DirectoryProbe.script(marker: marker, tty: nil, purpose: .front(then: "front")))
+        let script = TabPast.script(p, find: DirectoryProbe.script(marker: marker, tty: q.tty, purpose: .front(then: "front")))
         let r = await TimedProcess.run(program, reach.dropFirst().map { $0.replacingOccurrences(of: WebAway.command, with: script) }, timeout: 8)
         return TabPast.there(r.status, r.stdout, timedOut: r.timedOut)
     }

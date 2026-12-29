@@ -153,7 +153,7 @@ final class SessionViewController: NSViewController {
     var sessionMarker: String { id.uuidString.lowercased() }
     /// On a Mac server, the tab's terminal there (`ttys003`): the marker cannot be read on
     /// macOS (§7.7). Learnt once per connection, from a mark the probe sends it.
-    private var remoteTTY: String?
+    private(set) var remoteTTY: String?
     private var remoteTTYAsked = 0
     private var probing = false
     /// Return pressed in this tab, and the probe's answer changing: while either is recent the

@@ -91,10 +91,10 @@ export class Files {
   later() { clearTimeout(this.next); this.next = this.seen ? setTimeout(() => this.poll(), Math.max(4000, 20 * this.took)) : 0; }
   // The same again: what is new in it, and whether the tab is somewhere else now.
   async poll() {
-    if (!this.seen || !this.path) { this.next = 0; return; }
+    if (!this.seen || this.path === null) { this.next = 0; return; }
     const turn = this.turn;
     this.next = -1;
-    const r = await this.timed({ t: 'folder', host: this.host ?? undefined, path: this.path, tag: this.tag, ...(this.tab && { tab: this.tab, was: this.place ?? '' }) });
+    const r = await this.timed({ t: 'folder', host: this.host ?? undefined, path: this.path || undefined, tag: this.tag, ...(this.tab && { tab: this.tab, was: this.place ?? '' }) });
     if (turn !== this.turn) return;
     if (this.place === undefined) { this.place = r.place; } else if (r.place && r.place !== this.place) return this.follow();
     if (!r.same && r.why !== 'none') this.heard(r);
@@ -106,7 +106,9 @@ export class Files {
     if (this.held && r.path === this.path) return;
     const other = r.path !== this.path || (r.host ?? null) !== this.host;
     if (other && this.path) this.scrolled.set(this.key, this.rows.scrollTop);
-    this.host = r.host ?? null; this.path = r.path || this.path || '/'; this.home = r.home || this.home; this.why = r.why; this.tag = r.tag;
+    // Of another machine nothing is known yet when it does not answer.
+    if ((r.host ?? null) !== this.host) this.path = this.home = '';
+    this.host = r.host ?? null; this.path = r.path || this.path; this.home = r.home || this.home; this.why = r.why; this.tag = r.tag;
     if (r.why) this.items = null; else { this.items = r.items; this.all = r.all; this.drafts = r.drafts ?? []; }
     const y = other ? this.scrolled.get(this.key) ?? 0 : this.rows.scrollTop;
     this.draw();
@@ -119,7 +121,6 @@ export class Files {
   draw() {
     const W = this.page.words(), { state, computer } = this.page, h = state.hosts.find(h => h.name === this.host);
     this.at.replaceChildren(h ? this.page.sign(h) : icons.mac(), el('b', '', this.host ?? state.mac), icons.more());
-    if (!this.path) return;
     const crumb = (s, to, last) => { const b = el('button', last ? 'last' : '', s); b.onclick = () => this.go(this.host, to); return b; };
     const said = short(this.path, this.home), parts = said.split('/').filter(Boolean), out = [], root = said[0] === '/';
     if (root) out.push(crumb('/', '/', !parts.length));
@@ -134,9 +135,9 @@ export class Files {
     const rows = [], now = Date.now() / 1000;
     if (this.drafts?.length) {
       rows.push(el('h3', '', W.drafts), ...this.drafts.map(d => this.row(icons.file(), nameOf(d.path), `${d.host ?? state.mac} · ${short(folderOf(d.path), d.host === (this.host ?? undefined) ? this.home : '')}`, () => this.page.open({ host: d.host ?? null, path: d.path }), 'file draft', d)));
-      rows.push(el('h3', '', W.here));
+      rows.push(el('h3', '', W.folder));
     }
-    if (this.path !== '/') rows.push(this.row(icons.up(), '..', '', () => this.go(this.host, folderOf(this.path)), 'up'));
+    if (this.path && this.path !== '/') rows.push(this.row(icons.up(), '..', '', () => this.go(this.host, folderOf(this.path)), 'up'));
     if (this.why) rows.push(this.trouble());
     for (const i of this.items ?? []) {
       if (i.n[0] === '.' && !this.hidden) continue;
@@ -165,9 +166,9 @@ export class Files {
     for (const b of this.rows.children) if (b.of) b.classList.toggle('on', !!f && b.of.path === f.path && (b.of.host ?? null) === (f.host ?? null));
   }
   trouble() {
-    const W = this.page.words(), b = el('button', 'act', this.why === 'connect' ? W.connect(this.host) : W.retry);
-    b.onclick = () => (this.why === 'connect' ? this.page.connect(this.host) : this.go(this.host, this.path));
-    return el('div', 'trouble', el('p', '', this.page.trouble(this.why, this.host)), b);
+    const W = this.page.words(), off = this.why === 'connect' && this.host, b = el('button', 'act', off ? W.connect(this.host) : W.retry);
+    b.onclick = () => (off ? this.page.connect(this.host) : this.go(this.host, this.path));
+    return el('div', 'trouble', el('p', '', this.page.trouble(this.why, this.host)), ...(off && this.page.closed(this.host) ? [] : [b]));
   }
 
   // Another machine; hidden files.

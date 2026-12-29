@@ -327,7 +327,8 @@ export class Doc {
     this.keys.append(el('span', 'gap'));
     // A click, not the touch: only then does iOS hand over the clipboard.
     add('paste', 'plain').onclick = async () => { let t = ''; try { t = await navigator.clipboard.readText(); } catch { /* not allowed */ } if (t) v().put(t.replace(/\r\n?/g, '\n')); };
-    add('down', 'plain').onclick = () => v().area.blur();
+    const down = add('down', 'plain');
+    down.ariaLabel = W.lower; down.onclick = () => v().area.blur();
     // Tapped, they do not take the keyboard away.
     this.keys.addEventListener('mousedown', e => e.preventDefault());
   }

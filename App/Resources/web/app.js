@@ -27,12 +27,12 @@ const words = {
     wrong: '数字不对，再看一下', none: '这组数字已经失效，请在 Mac 上再点一次“配对新设备”', failed: '没有连上 Mac，请再试一次',
     home: '想要没有地址栏的整屏画面：先点分享按钮，选“添加到主屏幕”，再从主屏幕的图标打开并配对。图标和浏览器要各配对一次。',
     locale: 'zh-CN', month: 'long', files: '文件', justNow: '刚刚', minutesAgo: n => `${n} 分钟前`, today: t => `今天 ${t}`, yesterday: t => `昨天 ${t}`,
-    drafts: '没保存的改动', here: '这个文件夹', empty: '空文件夹', onlyHidden: '只有隐藏文件', notAll: (n, all) => `只列出前 ${n} 个，一共 ${all} 个`, hidden: '显示隐藏文件', toTab: '回到标签页所在的文件夹',
-    connect: h => `连接 ${h}`, retry: '再试一次', opening: '正在打开…', back: '返回', change: '修改', more: '更多', save: '保存', saving: '正在保存…', unsaved: '未保存', undo: '撤销', redo: '重做', down: '收起键盘',
+    drafts: '没保存的改动', folder: '这个文件夹', empty: '空文件夹', onlyHidden: '只有隐藏文件', notAll: (n, all) => `只列出前 ${n} 个，一共 ${all} 个`, hidden: '显示隐藏文件', toTab: '回到标签页所在的文件夹',
+    connect: h => `连接 ${h}`, retry: '再试一次', opening: '正在打开…', back: '返回', change: '修改', more: '更多', save: '保存', saving: '正在保存…', unsaved: '未保存', undo: '撤销', redo: '重做', lower: '收起键盘',
     set: '排版', plain: '原文', toStart: '到开头', toEnd: '到末尾', copyPath: '复制路径', showInList: '在文件列表里显示', copied: '已复制',
     unknown: size => `这种文件不能在这里看（${size}）`,
     fixed: { red: () => '这台主机在 carTerm 里设成了只读，文件只能看', big: size => `文件有 ${size}，在这里只能看`, encoding: () => '不是 UTF-8 编码，只能看，有些字可能不对', long: () => '有一行特别长，在这里只能看', ends: () => '换行方式不统一，在这里改会全部变掉，所以只能看', denied: () => '没有写入权限，只能看' },
-    why: { connect: h => (h ? `${h} 没有连接` : '连不上 Mac'), missing: () => '文件不在了', denied: () => '没有权限', none: () => '没有得到回答，请再试一次', red: () => '这台主机只能看', big: () => '文件太大', lost: () => '没有找到这个文件' },
+    why: { connect: h => (h ? `${h} 没有连接` : '连不上 Mac'), closed: h => `${h} 只能在 Mac 上连接，连上后可以在这里看它的文件`, missing: () => '文件不在了', denied: () => '没有权限', none: () => '没有得到回答，请再试一次', red: () => '这台主机只能看', big: () => '文件太大', lost: () => '没有找到这个文件' },
     notSaved: '没有存进去', changedTitle: n => `“${n}”刚刚被改过`, changedText: (h, at) => `你打开它之后，${h} 上的这个文件又有了新内容（${at}），可能是正在运行的程序改的。`, lookNow: '先看它现在的内容', overwrite: '用我的版本覆盖',
     goneTitle: n => `“${n}”已经不在了`, goneText: '你打开它之后，它被删除或改了名字。你的改动还在。', makeAgain: '用我的内容重新建一个', theirs: '这是文件现在的内容，你的改动还留着', toMine: '回到我的改动',
     discard: n => `放弃对“${n}”的改动？`, discardText: '文件保持原来的样子。', throwAway: '放弃改动', goOn: '继续改', saveFirst: n => `保存对“${n}”的改动？`, dontSave: '不保存',
@@ -55,12 +55,12 @@ const words = {
     wrong: 'Those are not the digits', none: 'These digits are no longer valid: click “Pair New Device” on the Mac again', failed: 'The Mac could not be reached; try again',
     home: 'For a full screen without the address bar: tap Share, choose “Add to Home Screen”, then open and pair from the icon. The icon and the browser are paired separately.',
     locale: 'en', month: 'short', files: 'Files', justNow: 'just now', minutesAgo: n => `${n} min ago`, today: t => `today ${t}`, yesterday: t => `yesterday ${t}`,
-    drafts: 'Unsaved changes', here: 'This folder', empty: 'Empty folder', onlyHidden: 'Only hidden files', notAll: (n, all) => `The first ${n} of ${all}`, hidden: 'Show hidden files', toTab: 'Back to the tab’s folder',
-    connect: h => `Connect ${h}`, retry: 'Try again', opening: 'Opening…', back: 'Back', change: 'Edit', more: 'More', save: 'Save', saving: 'Saving…', unsaved: 'Not saved', undo: 'Undo', redo: 'Redo', down: 'Hide keyboard',
+    drafts: 'Unsaved changes', folder: 'This folder', empty: 'Empty folder', onlyHidden: 'Only hidden files', notAll: (n, all) => `The first ${n} of ${all}`, hidden: 'Show hidden files', toTab: 'Back to the tab’s folder',
+    connect: h => `Connect ${h}`, retry: 'Try again', opening: 'Opening…', back: 'Back', change: 'Edit', more: 'More', save: 'Save', saving: 'Saving…', unsaved: 'Not saved', undo: 'Undo', redo: 'Redo', lower: 'Hide keyboard',
     set: 'Typeset', plain: 'Source', toStart: 'Go to the beginning', toEnd: 'Go to the end', copyPath: 'Copy path', showInList: 'Show in the list of files', copied: 'Copied',
     unknown: size => `This kind of file cannot be shown here (${size})`,
     fixed: { red: () => 'This host is set to view only in carTerm: its files can only be read', big: size => `The file has ${size} and can only be read here`, encoding: () => 'Not UTF-8: it can only be read, and some characters may be wrong', long: () => 'One line is very long: it can only be read here', ends: () => 'Its line endings are mixed, and editing it here would change them all: it can only be read', denied: () => 'You may not write to it: it can only be read' },
-    why: { connect: h => (h ? `${h} is not connected` : 'The Mac cannot be reached'), missing: () => 'The file is no longer there', denied: () => 'Permission denied', none: () => 'No answer; try again', red: () => 'This host is view only', big: () => 'The file is too large', lost: () => 'No such file was found' },
+    why: { connect: h => (h ? `${h} is not connected` : 'The Mac cannot be reached'), closed: h => `${h} can only be connected on the Mac; its files can be read here after that`, missing: () => 'The file is no longer there', denied: () => 'Permission denied', none: () => 'No answer; try again', red: () => 'This host is view only', big: () => 'The file is too large', lost: () => 'No such file was found' },
     notSaved: 'It was not saved', changedTitle: n => `“${n}” has just been changed`, changedText: (h, at) => `Since you opened it, this file on ${h} has new contents (${at}), perhaps from a program that is running.`, lookNow: 'See what is in it now', overwrite: 'Replace it with my version',
     goneTitle: n => `“${n}” is no longer there`, goneText: 'Since you opened it, it was deleted or renamed. Your changes are still here.', makeAgain: 'Create it again with my text', theirs: 'This is what the file has now; your changes are kept', toMine: 'Back to my changes',
     discard: n => `Discard your changes to “${n}”?`, discardText: 'The file stays as it was.', throwAway: 'Discard', goOn: 'Keep editing', saveFirst: n => `Save your changes to “${n}”?`, dontSave: 'Don’t save',
@@ -714,9 +714,11 @@ const viewer = new Viewer($('picture'));
 
 const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const front = () => (desk ? desk.now?.file : stack.at(-1)) ?? null, opened = () => (desk ? [...docs.values()] : stack);
-const trouble = (why, host) => (W.why[why] ?? (() => why))(host);
+// Of a red host: it is connected on the Mac only.
+const closed = host => !!state.hosts.find(h => h.name === host)?.readOnly;
+const trouble = (why, host) => (W.why[why === 'connect' && closed(host) ? 'closed' : why] ?? (() => why))(host);
 Object.assign(page, {
-  ask: question, wide, trouble, item, sizes, ahead: front, choose: pick,
+  ask: question, wide, trouble, closed, item, sizes, ahead: front, choose: pick,
   last: () => state.tabs.find(t => t.id === state.last) ?? null,
   open: openFile, view: (d, name, src) => { viewer.open(W.loadingPicture); viewer.show(src ?? '/api/picture/' + name, W.noPicture); },
   connect: host => { if (host) say({ t: 'new', host, ...room() }); },

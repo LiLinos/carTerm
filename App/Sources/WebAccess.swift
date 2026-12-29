@@ -412,7 +412,7 @@ final class WebAccess {
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
             guard let r = s.savedRun(times: false), let p = r.program else { return nil }
             return .init(id: p.id, web: WebTab(s), host: r.host, named: r.name != nil || p.fixedTitle != nil, colors: s.ownColors.map { .init($0.0, $0.1) }, status: p.exitStatusFile,
-                         grid: s.deviceGrid.map { [$0.columns, $0.rows] })
+                         grid: s.deviceGrid.map { [$0.columns, $0.rows] }, tty: s.remoteTTY)
         }
         var words = ["here": L("本机"), "ended": L("已结束"), "lost": L("已断开")]
         for (k, state, kind) in [("blocked", .blocked, nil), ("permission", .blocked, .permission), ("question", .blocked, .question), ("auth", .blocked, .auth), ("error", .error, nil),

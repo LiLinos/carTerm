@@ -32,8 +32,10 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var status: String?
         /// How large the device wants it, columns and rows; only of those that go by one.
         public var grid: [Int]?
-        public init(id: UUID, web: WebTab, host: String?, named: Bool, colors: WebColors.Terminal?, status: String?, grid: [Int]?) {
-            self.id = id; self.web = web; self.host = host; self.named = named; self.colors = colors; self.status = status; self.grid = grid
+        /// Its terminal on a server that is a Mac, once it is known (§7.7).
+        public var tty: String?
+        public init(id: UUID, web: WebTab, host: String?, named: Bool, colors: WebColors.Terminal?, status: String?, grid: [Int]?, tty: String? = nil) {
+            self.id = id; self.web = web; self.host = host; self.named = named; self.colors = colors; self.status = status; self.grid = grid; self.tty = tty
         }
     }
     public struct Host: Encodable, Equatable, Sendable {
