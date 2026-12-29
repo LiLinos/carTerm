@@ -23,6 +23,9 @@ unsafe extern "C" {
     fn ghostty_snapshot_decoder_new_buf(a: *const c_void, d: *mut Handle, p: *const u8, n: usize) -> c_int;
     fn ghostty_snapshot_decoder_decode(d: Handle, t: *mut Handle) -> c_int;
     fn ghostty_snapshot_decoder_free(d: Handle);
+    fn ghostty_terminal_grid_ref(t: Handle, p: Point, r: *mut Place) -> c_int;
+    fn ghostty_grid_ref_row(r: *const Place, row: *mut u64) -> c_int;
+    fn ghostty_row_get(row: u64, data: c_int, out: *mut c_void) -> c_int;
     fn ghostty_free(a: *const c_void, p: *mut u8, n: usize);
 }
 
@@ -36,6 +39,17 @@ struct Own {
 
 #[repr(C)]
 struct Text(*const u8, usize);
+#[repr(C)]
+struct Point {
+    tag: c_int,
+    /// Before a union that is aligned to 8.
+    _gap: u32,
+    x: u16,
+    y: u32,
+    _room: u64,
+}
+#[repr(C)]
+struct Place(*mut c_void, u16, u16);
 #[repr(C)]
 struct Cells {
     rows: u16,
@@ -191,15 +205,57 @@ impl Core {
             taken(p, n)
         }
     }
+    fn title(&self) -> &[u8] {
+        let mut t = Text(null(), 0);
+        // SAFETY: borrowed until the terminal is written to again.
+        unsafe {
+            ghostty_terminal_get(self.t, 12, (&raw mut t).cast());
+            if t.0.is_null() { &[] } else { std::slice::from_raw_parts(t.0, t.1) }
+        }
+    }
+    /// 1: a prompt begins in this row of the screen; 2: it goes on there.
+    fn prompt_in(&self, y: u16) -> c_int {
+        let (mut p, mut row, mut kind) = (Place(null_mut(), 0, 0), 0, 0);
+        // SAFETY: nothing is written to the terminal before the row is asked.
+        unsafe {
+            if ghostty_terminal_grid_ref(self.t, Point { tag: 0, _gap: 0, x: 0, y: y as u32, _room: 0 }, &mut p) == 0 && ghostty_grid_ref_row(&p, &mut row) == 0 {
+                ghostty_row_get(row, 6, (&raw mut kind).cast());
+            }
+        }
+        kind
+    }
+    /// The shell stands at its prompt: says so, row by row. At a new width a terminal clears
+    /// the prompt for the shell to draw again, if it knows it (technical-design.md §4.4).
+    fn prompt(&self) -> String {
+        let (x, y) = (self.get::<u16>(3), self.get::<u16>(4));
+        let first = (0..=y).rev().find(|r| self.prompt_in(*r) == 1);
+        let (true, Some(first)) = (self.get::<bool>(39), first) else { return String::new() };
+        let marks: String = (first..=y).map(|r| format!("\x1b[{};1H\x1b]133;{}\x07", r + 1, if r == first { "A" } else { "P;k=s" })).collect();
+        format!("{marks}\x1b[{};{}H\x1b]133;B\x07", y + 1, x + 1)
+    }
+    /// The cursor's shape, as a program sets it. The terminal is asked as a program would ask,
+    /// between two sequences only.
+    fn shape(&mut self) -> Vec<u8> {
+        if !self.get::<bool>(38) {
+            return vec![];
+        }
+        let before = self.answers();
+        self.write(b"\x1bP$q q\x1b\\");
+        let said = std::mem::replace(&mut self.own.answers, before);
+        let n = said.strip_prefix(b"\x1bP1$r").and_then(|s| s.first()).filter(|n| n.is_ascii_digit());
+        n.map_or(vec![], |n| vec![0x1b, b'[', *n, b' ', b'q'])
+    }
     /// What brings another terminal of this size to where this one is: both screens, what is
     /// set, and the beginning of a sequence that has not ended yet.
-    pub fn picture(&self) -> Vec<u8> {
+    pub fn picture(&mut self) -> Vec<u8> {
+        let shape = self.shape();
         let pending = unsafe {
             let (mut p, mut n) = (null_mut(), 0);
             // SAFETY: as above.
             if ghostty_terminal_continuation_alloc(self.t, null(), &mut p, &mut n) == 0 { taken(p, n) } else { vec![] }
         };
         let mut out = self.format();
+        out.extend(self.prompt().bytes());
         if self.other_screen() {
             let front = out;
             // The other screen as it will be when the program leaves this one, from a copy that
@@ -211,6 +267,10 @@ impl Core {
             out.extend(b"\x1b[?1049h\x1b[r\x1b[?6l\x1b[?69l\x1b[?7h\x1b[4l\x1b[20l\x1b(B\x1b)B\x0f\x1b[m\x1b[H");
             out.extend(front);
         }
+        if !self.title().is_empty() {
+            out.splice(0..0, [b"\x1b]2;", self.title(), b"\x1b\\"].concat());
+        }
+        out.extend(shape);
         out.extend(pending);
         out
     }
@@ -220,5 +280,88 @@ impl Drop for Core {
     fn drop(&mut self) {
         // SAFETY: made in `new` or `copy`, freed once.
         unsafe { ghostty_terminal_free(self.t) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: Size = Size { cols: 80, rows: 24, width: 800, height: 480 };
+
+    /// All that can be asked of a terminal from outside.
+    fn state(c: &mut Core) -> Vec<String> {
+        let modes = [1, 6, 7, 9, 12, 25, 45, 66, 69, 1000, 1002, 1003, 1004, 1006, 1007, 2004, 2026, 2027, 2031, 2048];
+        let questions = modes.map(|m| format!("\x1b[?{m}$p")).concat() + "\x1b[4$p\x1b[20$p\x1bP$qr\x1b\\\x1bP$qm\x1b\\\x1b[?u\x1bP$q q\x1b\\\x1b[6n";
+        let mut v = vec![format!("other screen {} rows {} title {}", c.other_screen(), c.rows(), String::from_utf8_lossy(c.title())), c.prompt()];
+        // Said or not, that nothing is switched to line drawing is the same.
+        v.extend(String::from_utf8_lossy(&c.format()).replace("\x1b(B", "").replace("\x1b)B", "").lines().map(String::from));
+        c.answers();
+        c.write(questions.as_bytes());
+        v.extend(c.answers().split(|&b| b == 0x1b).map(|a| String::from_utf8_lossy(a).into_owned()));
+        v
+    }
+
+    /// Wherever it is taken, a picture and the rest lead to where all of it does.
+    fn check(name: &str, z: Size, b: &[u8]) {
+        let mut all = Core::new(z);
+        all.write(b);
+        let want = state(&mut all);
+        let mut x = 1u64;
+        for i in 0..120 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let cut = if i == 0 { b.len() } else { (x >> 20) as usize % b.len() };
+            let (mut early, mut late) = (Core::new(z), Core::new(z));
+            early.write(&b[..cut]);
+            let ground = early.get::<bool>(38);
+            late.write(&early.picture());
+            late.write(&b[cut..]);
+            let mut got = state(&mut late);
+            if !ground && let (Some(a), Some(b)) = (got.iter_mut().find(|l| l.ends_with(" q")), want.iter().find(|l| l.ends_with(" q"))) {
+                // Not asked in the middle of a sequence.
+                a.clone_from(b);
+            }
+            if let Some(i) = (0..got.len().max(want.len())).find(|&i| got.get(i) != want.get(i)) {
+                panic!("{name}, cut at {cut} after {:?}: {:?} is not {:?}", String::from_utf8_lossy(&b[cut.saturating_sub(24)..cut]), got.get(i), want.get(i));
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_shows_all() {
+        let mut b = "\x1b]2;a shell\x07".to_string();
+        for i in 0..120 {
+            b += &format!("\x1b]133;D\x07\x1b]133;A\x07\x1b[32m~/src\x1b[0m on main\r\n\x1b]133;P;k=s\x07$ \x1b]133;B\x07make {i}\x1b]133;C\x07\r\n\x1b[38;5;{i}m中文 {i}\x1b[0m \x1b[48;2;1;{i};3m{}\x1b[0m\r\n", "wide ".repeat(i % 40));
+        }
+        b += "\x1b]133;A\x07~/src on main\r\n\x1b]133;P;k=s\x07$ \x1b]133;B\x07vi\x1b]133;C\x07\r\n";
+        b += "\x1b[?1049h\x1b[?25l\x1b[2;20r\x1b[?1002h\x1b[?1006h\x1b[>5u\x1b[3;4H\x1b[7mstatus\x1b[0m\x1b[5 q\x1b[?2004h";
+        for i in 0..60 {
+            b += &format!("\x1b[{};{}H\x1b[1m{i}\x1b[0m line\x1b[K", i % 24 + 1, i % 70 + 1);
+        }
+        check("a full-screen program", SIZE, b.as_bytes());
+        b += "\x1b[?1002l\x1b[?1006l\x1b[<u\x1b[r\x1b[?25h\x1b[?1049l\x1b]133;D\x07\x1b]133;A\x07~/src on main\r\n\x1b]133;P;k=s\x07$ \x1b]133;B\x07git st";
+        check("a shell", SIZE, b.as_bytes());
+    }
+
+    /// RECORDINGS: a folder of `*.rec`, "cols rows\n" and then what a program wrote.
+    #[test]
+    fn recordings() {
+        let Ok(dir) = std::env::var("RECORDINGS") else { return };
+        for f in std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "rec")) {
+            let b = std::fs::read(&f).unwrap();
+            let i = b.iter().position(|&c| c == b'\n').unwrap();
+            let head = std::str::from_utf8(&b[..i]).unwrap().split_once(' ').unwrap();
+            let z = Size { cols: head.0.parse().unwrap(), rows: head.1.parse().unwrap(), width: 0, height: 0 };
+            check(f.file_name().unwrap().to_str().unwrap(), z, &b[i + 1..]);
+        }
+    }
+
+    #[test]
+    fn marks_the_prompt() {
+        let mut c = Core::new(SIZE);
+        c.write(b"\x1b]133;A\x07one\r\n\x1b]133;P;k=s\x07two $ \x1b]133;B\x07ls");
+        assert_eq!(c.prompt(), "\x1b[1;1H\x1b]133;A\x07\x1b[2;1H\x1b]133;P;k=s\x07\x1b[2;9H\x1b]133;B\x07");
+        c.write(b"\x1b]133;C\x07\r\nfile\r\n");
+        assert_eq!(c.prompt(), "");
     }
 }

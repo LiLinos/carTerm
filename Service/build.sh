@@ -1,5 +1,5 @@
 #!/bin/bash
-# Service/build.sh: carterm-service (technical-design.md §23.8) into build/service/. Its
+# Service/build.sh [test]: carterm-service (technical-design.md §23.8) into build/service/. Its
 # terminal core, libghostty-vt, is built from Ghostty's source at one commit, once.
 # Needs Rust and Zig 0.17: brew install rust zig
 set -euo pipefail
@@ -17,6 +17,7 @@ fi
 # Which service is which: by what it is made of (§23.6).
 PTY=Packages/CarTermKit/Sources/CarTermPTY
 BUILD=$( (echo $COMMIT $MODE; cat Service/Cargo.* Service/build.rs Service/src/* $PTY/carterm_pty.c $PTY/carterm_line.c) | shasum -a 256 | cut -c1-12)
-VT_LIB=$LIB SERVICE_BUILD=$BUILD MACOSX_DEPLOYMENT_TARGET=15.0 \
-  cargo build --quiet --locked --release --manifest-path Service/Cargo.toml --target-dir build/service/target
+export VT_LIB=$LIB SERVICE_BUILD=$BUILD MACOSX_DEPLOYMENT_TARGET=15.0
+if [ "${1:-}" = test ]; then exec cargo test --locked --manifest-path Service/Cargo.toml --target-dir build/service/target; fi
+cargo build --quiet --locked --release --manifest-path Service/Cargo.toml --target-dir build/service/target
 cmp -s build/service/target/release/carterm-service $OUT || cp build/service/target/release/carterm-service $OUT
