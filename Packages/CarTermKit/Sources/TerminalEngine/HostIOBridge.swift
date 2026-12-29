@@ -203,14 +203,16 @@ final class HostIOBridge: @unchecked Sendable {
                 from = to
                 autoreleasepool {
                     note(piece, answering: false)
-                    replay(transformPast?(piece) ?? Data(piece))
+                    replay(transformPast?(piece, from > end - Self.colouredPast) ?? Data(piece))
                 }
             }
             return Data(all[end...])
         }
     }
-    /// As `transform`, for `catchUp`.
-    var transformPast: (@Sendable (UnsafeRawBufferPointer) -> Data?)?
+    /// Of a long time away, the last: colouring takes far longer than the terminal does.
+    private static let colouredPast = 1 << 20
+    /// As `transform`, for `catchUp`; false: too long ago to be coloured.
+    var transformPast: (@Sendable (UnsafeRawBufferPointer, Bool) -> Data?)?
 
     // MARK: Output held back (technical-design.md §13 快速选取)
 

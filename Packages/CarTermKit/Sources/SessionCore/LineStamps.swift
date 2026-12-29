@@ -297,6 +297,9 @@ public final class LineStamps {
         var joined: [Int]?
         var uncounted: [Int]?
         var commands: [Int: Command]?
+        #if DEBUG
+        public var runsForTests: [[Int]] { runs }
+        #endif
 
         /// With `rows` more, written while nobody looked: `times` as `runs`, but counted from
         /// the new end (technical-design.md §23.8).

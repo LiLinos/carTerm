@@ -139,6 +139,10 @@ public final class RunFolder {
             .compactMap { n in locked(base + "/" + n, creating: false).map { RunFolder(path: base + "/" + n, lock: $0) } }
             .sorted { $0.date > $1.date }
     }
+    /// Those of runs that go on as well.
+    public static func count(in base: String, prefix: String) -> Int {
+        ((try? FileManager.default.contentsOfDirectory(atPath: base)) ?? []).filter { $0.hasPrefix(prefix) && $0.utf8.count == prefix.utf8.count + 6 }.count
+    }
     private var date: Date { (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate]) as? Date ?? .distantPast }
 
     /// Not inherited by what carTerm starts, or it would be locked for as long as that runs.

@@ -31,7 +31,7 @@ public struct SettingsValues: Equatable, Sendable {
         "theme", "font", "chineseFont", "fontSize", "ligatures", "cursorShape", "cursorBlink", "outputHighlighting", "highlightFullScreen", "showLineGutter", "showServerLoad",
         "optionAsAlt", "copyOnSelect", "rightClickPaste", "pasteProtection", "swipeBetweenTabs", "horizontalScrollToMouseApps",
         "bellSound", "historyMB",
-        "closeTabOnCleanExit", "confirmCloseRunning", "restoreWorkspace", "openLocalOnLaunch", "notifyLongCommands", "longCommandSeconds",
+        "closeTabOnCleanExit", "confirmCloseRunning", "keepProgramsOnQuit", "restoreWorkspace", "openLocalOnLaunch", "notifyLongCommands", "longCommandSeconds",
         "stopStartedContainers", "downloadDirectory", "openRules", "previewMaxMB", "editorConveniences", "gitMarks", "useRsync",
         "separateTransferConnection",
     ]

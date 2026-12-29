@@ -262,15 +262,17 @@ public final class TerminalEngine {
             case nil: break
             }
             var unfinished = unfinished
-            switch past?.what {
-            case .rest?: if past!.length > 0 { unfinished = bridge.catchUp(unfinished + past!.bytes()) }
-            case .picture?: unfinished = bridge.catchUp(TerminalScreen.following(past!.bytes(), palette: [:]))
-            default: break
+            if let past, past.length > 0 {
+                let start = ContinuousClock.now
+                unfinished = bridge.catchUp(past.what == .rest ? unfinished + past.bytes() : TerminalScreen.following(past.bytes(), palette: [:]))
+                engineLog.info("\(past.length) bytes (\(past.what.rawValue, privacy: .public)) of the time away in \(String(describing: ContinuousClock.now - start), privacy: .public)")
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     TerminalEngine.shared.tick()
                     viewRef.value?.isReplaying = false
+                    // For the time column, which has let everything pass until now.
+                    viewRef.value?.emit?(.output)
                 }
             }
             // From here on what is typed reaches the program, and it learns of a new size.
@@ -341,9 +343,9 @@ public final class TerminalEngine {
             return highlighter.process(bytes, colours: HighlightSettings.isEnabled,
                                        triggers: (s.highlights.filter { !TriggerTap.isSlow($0.id) }, s.lines, s.partial))
         }
-        bridge.transformPast = { bytes in
+        bridge.transformPast = { bytes, recent in
             let rules = style.value.map { $0.highlights.filter { !TriggerTap.isSlow($0.id) } } ?? TriggerTap.current.highlights
-            return highlighter.processPast(bytes, colours: HighlightSettings.isEnabled, highlights: rules)
+            return highlighter.processPast(bytes, colours: recent && HighlightSettings.isEnabled, highlights: recent ? rules : [])
         }
         bridge.modesNow = { highlighter.outputState }
         bridge.isMidway = { highlighter.isMidway }

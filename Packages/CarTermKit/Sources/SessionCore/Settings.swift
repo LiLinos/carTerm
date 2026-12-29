@@ -44,6 +44,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var horizontalScrollToMouseApps: Bool = false
     /// Ask before closing a tab, window or the app while sessions are still running.
     public var confirmCloseRunning: Bool = true
+    /// Quitting may leave programs running, for the next launch (§23.8).
+    public var keepProgramsOnQuit: Bool = false
     /// Reopen the windows and tabs open at quit (§13 恢复窗口和标签).
     public var restoreWorkspace: Bool = true
     /// A command that ran at least this long and ends out of sight posts a notification (§13).
@@ -105,6 +107,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         swipeBetweenTabs = try c.decodeIfPresent(Bool.self, forKey: .swipeBetweenTabs) ?? d.swipeBetweenTabs
         horizontalScrollToMouseApps = try c.decodeIfPresent(Bool.self, forKey: .horizontalScrollToMouseApps) ?? d.horizontalScrollToMouseApps
         confirmCloseRunning = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunning) ?? d.confirmCloseRunning
+        keepProgramsOnQuit = try c.decodeIfPresent(Bool.self, forKey: .keepProgramsOnQuit) ?? d.keepProgramsOnQuit
         restoreWorkspace = try c.decodeIfPresent(Bool.self, forKey: .restoreWorkspace) ?? d.restoreWorkspace
         notifyLongCommands = try c.decodeIfPresent(Bool.self, forKey: .notifyLongCommands) ?? d.notifyLongCommands
         longCommandSeconds = try c.decodeIfPresent(Int.self, forKey: .longCommandSeconds) ?? d.longCommandSeconds

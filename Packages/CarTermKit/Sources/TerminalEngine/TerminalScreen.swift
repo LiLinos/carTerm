@@ -181,7 +181,7 @@ public struct TerminalScreen: Codable, Equatable, Sendable {
         while let esc = b[i...].firstIndex(of: 0x1B), esc + 1 < b.count {
             i = esc + 2
             if b[esc + 1] == 0x5D {
-                guard i + 2 < b.count, b[i] == 0x31, (0x30...0x39).contains(b[i + 1]),
+                guard i + 2 < b.count, b[i] == 0x31, (0x30...0x39).contains(b[i + 1]), b[i + 2] == 0x3B,
                       let end = b[i...].firstIndex(where: { $0 == 0x07 || $0 == 0x1B }) else { continue }
                 out.append(contentsOf: b[from..<esc])
                 i = min(b[end] == 0x07 ? end + 1 : end + 2, b.count)
