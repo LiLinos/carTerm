@@ -2,14 +2,20 @@
 
 每个版本的变化；还没发布的改动先记在“未发布”一节，发版时改成版本号。发版时，GitHub Release 页面上的“更新内容”就取自这里对应版本的一节（`Scripts/dist/release-notes.sh`）。
 
-## 未发布
+## 0.18.0（2026-12-30）
+
+Windows 上也能用了：在 PowerShell 里运行一条命令，以后从开始菜单打开，手机也能连。用电脑打开网页，一打开就有终端，直接打字。
 
 ### 新功能
 - **Windows 上也能用**：在 PowerShell 里运行 `irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex`，借 Windows 自带的 WSL2 运行，不需要管理员权限。装好窗口就打开，以后在开始菜单里；登录 Windows 后它自己在后台运行，手机经 Windows 上的 Tailscale 就能连。
 
 ### 改进
+- **用电脑打开网页，一打开就有终端**，不用先点 +。手机和平板不变。
 - 装在 WSL2 里的后台不再因为 WSL 闲置而停下，标签页里也能运行 `explorer.exe`、`code` 等 Windows 程序。
 - `carterm | head` 这样只看开头几行时，不再冒出一段报错。
+
+### 修复
+- 后台在 Linux 上，或 Mac 上退出 carTerm 网页照用时，在网页上关掉最后一个标签页，窗口里不再留着它的内容。
 
 ## 0.17.1（2026-12-30）
 

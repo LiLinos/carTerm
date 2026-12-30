@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | 日期 | 2026-12-30 |
-| 状态 | 已实现，未发布，待作者在自己的 Windows 上验收 |
+| 状态 | 已实现，随 0.18.0 发布，待作者在自己的 Windows 上验收 |
 | 技术方案 | §23.13 第 2 步 |
 
 ## 做了什么
@@ -17,7 +17,11 @@
 
 Windows 上只多三样，都在用户自己的文件夹里：开始菜单的 carTerm、启动应用里的 carTerm、一个图标。不改 `.wslconfig`，不建计划任务。
 
-顺带：`carterm | head` 不再冒出一段报错。
+顺带：
+
+- 用电脑打开网页，一打开就有终端（作者定），Mac、Linux 上的后台也一样。
+- 在网页上关掉最后一个标签页，窗口里不再留着它的内容。
+- `carterm | head` 不再冒出一段报错。
 
 ## 实测
 
@@ -34,6 +38,7 @@ Windows 上只多三样，都在用户自己的文件夹里：开始菜单的 ca
 | 后台启动的 Windows 程序有没有控制台窗口 | 没有，不会闪 |
 | Windows 自带的杀毒 | 开着，没有报 |
 | 守着的进程占用 | 三个，合计约 5 MB；WSL 的虚拟机另占约 1.5 GB |
+| 一打开就有终端，再打开还是那一个；全关掉后不再冒出来（Debian 虚拟机，电脑、手机、平板三种宽度） | 通过 |
 | 卸载 | 两个快捷方式、图标和 `~/.carterm` 都没有了 |
 
 `Service/build.sh test` 69 项通过，`make test`、`make l10n-check`、`make release` 通过。
@@ -48,9 +53,9 @@ Windows 上只多三样，都在用户自己的文件夹里：开始菜单的 ca
 
 ## 验收清单
 
-在你自己的 Windows 账户里，发布以后：
+在你自己的 Windows 账户里：
 
-- [ ] PowerShell 里运行 `irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex`，窗口自己打开，不用输数字。
+- [ ] PowerShell 里运行 `irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex`，窗口自己打开，不用输数字，里面已经有一个终端。
 - [ ] 窗口里用中文输入法打字；`Ctrl+C`、`Ctrl+V`、`Ctrl+Shift+T` 新开标签页。标题栏单独占一行，看顺不顺眼；要合成一行，按手册在 Chrome 里装成应用。
 - [ ] 用十分钟，看有没有黑框闪过。
 - [ ] 关掉窗口，等一分钟，从开始菜单再打开，标签页还在。
