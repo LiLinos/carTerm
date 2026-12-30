@@ -92,6 +92,7 @@ jobs:
           Scripts/dist/make-updates.sh build/DerivedData/Build/Products/Release/CarTerm.app "$VERSION" \
             "$RUNNER_TEMP/previous" "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
           Scripts/dist/server-files.sh build/DerivedData/Build/Products/Release/CarTerm.app "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
+          Scripts/dist/linux-package.sh "$VERSION" "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
 
       - name: Publish release
         env:

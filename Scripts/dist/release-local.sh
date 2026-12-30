@@ -91,6 +91,8 @@ SPARKLE_ED_KEY=$(cat "$keys/sparkle-ed25519.key") \
 
 rm -rf "$out"; mkdir -p "$out"
 Scripts/dist/server-files.sh "$app" "$repo" "$tag" "$out"
+step "Linux 版"
+SPARKLE_ED_KEY=$(cat "$keys/sparkle-ed25519.key") Scripts/dist/linux-package.sh "$version" "$repo" "$tag" "$out"
 cp "build/dist/carTerm-$version.dmg" "build/dist/carTerm-$version.dmg.sha256" build/dist/updates/* "$out/"
 cp "$work/notes.md" "$out.notes.md"
 step "做好了：$out"
