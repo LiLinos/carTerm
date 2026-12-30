@@ -18,7 +18,7 @@ while :; do
   elif ! grep -qv '^completed ' <<< "$runs"; then
     stop "GitHub 上没有编译成：$(head -1 <<< "$runs" | cut -d' ' -f4)" 3
   fi
-  [ -n "$told" ] || { echo "GitHub 还在编译，等它做完…"; told=1; }
+  [ -n "$told" ] || { echo "等 GitHub 编译，一次大约 7 分钟…"; told=1; }
   sleep 10
 done
 again gh run download "$run" -R "$repo" -n linux -D "$out" || stop "下载不下来，再运行一次。"
