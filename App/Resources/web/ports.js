@@ -7,8 +7,8 @@ import { place } from './links.js';
 const el = (tag, name, ...inside) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...inside); return e; };
 const EVERY = 5000, number = to => to.slice(to.lastIndexOf(':') + 1);
 // Safari, and every browser of a phone or a tablet of Apple's, opens a window in the tap itself or
-// not at all; the others also a few seconds later.
-const now = 'GestureEvent' in window && !navigator.standalone;
+// not at all, also from the home screen; the others also a few seconds later.
+const now = 'GestureEvent' in window;
 
 export class Ports {
   // page: as for Files, and { near(): this browser is on the machine with the service, has(): it has the cookie that goes to every port there, sure(q), toast(text, time) }.
