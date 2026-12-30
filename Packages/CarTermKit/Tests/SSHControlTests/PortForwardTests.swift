@@ -19,6 +19,12 @@ import Testing
                 ["-o", "ControlPath=/cp/%C", "-O", "cancel", "-D", "127.0.0.1:1080", "--", "nas"])
     }
 
+    /// For the service, which puts in what is to be done and where to (§22.12).
+    @Test func aSocketThatLeadsToAProgram() throws {
+        let l = try #require(SSHCommandLine.lead(try SSHTarget("nas"), controlPath: "/cp/%C", "forward", "/d/door-1:localhost:5173"))
+        #expect(l.executable == SSHCommandLine.sshPath && l.arguments == ["-o", "ControlPath=/cp/%C", "-O", "forward", "-L", "/d/door-1:localhost:5173", "--", "nas"])
+    }
+
     @Test func validation() {
         #expect(PortForward.local(8080, 3000).isValid)
         #expect(!PortForward.local(0, 3000).isValid)

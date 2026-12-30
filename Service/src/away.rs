@@ -106,6 +106,9 @@ pub struct Host {
     /// Its files, over the same.
     #[serde(default)]
     pub sftp: Vec<String>,
+    /// Tells ssh to lead to a program there, over the same (`doors.rs`). Empty: it cannot.
+    #[serde(default)]
+    pub lead: Vec<String>,
     /// None: only to be looked at.
     pub launch: Option<Launch>,
     /// Runs `COMMAND` there in a terminal.
@@ -317,7 +320,7 @@ impl Away {
                     web.extend(o.sign(h, None));
                 }
                 let t = &mut k.tabs[i];
-                ["shape", "color", "light", "readOnly", "place"].iter().for_each(|w| _ = t.web.remove(*w));
+                ["shape", "color", "light", "readOnly", "place", "host"].iter().for_each(|w| _ = t.web.remove(*w));
                 t.web.extend(web);
                 t.colors = colors;
             }
@@ -607,15 +610,17 @@ impl Away {
                     }
                 });
             }
-            "git" => {
-                let (Some(n), Some(changes)) = (a.n, a.asks.changes()) else { return false };
+            "git" | "ports" => {
+                let is_git = a.t == "git";
+                let (Some(n), Some(changes)) = (a.n, if is_git { a.asks.changes() } else { Some(false) }) else { return false };
                 let p = p.clone();
                 thread::spawn(move || {
-                    let mut said = self.git(a.host, &a.asks, changes);
-                    (said["t"], said["n"]) = ("git".into(), n.into());
+                    let argv = if is_git { a.asks.argv() } else { ["/bin/sh", "-c", &own::built().ports].map(String::from).into() };
+                    let mut said = self.run(a.host, argv, changes, a.asks.patience());
                     if a.tag.is_some() && said["tag"].as_str() == a.tag.as_deref() {
-                        said = json!({ "t": "git", "n": n, "same": true });
+                        said = json!({ "same": true });
                     }
+                    (said["t"], said["n"]) = (a.t.into(), n.into());
                     p.send(json(said));
                 });
             }
@@ -645,21 +650,32 @@ impl Away {
         false
     }
 
-    /// A repository, here or on another machine over the connection it has.
-    fn git(&self, host: Option<String>, q: &git::Asked, changes: bool) -> Value {
+    /// How ssh is told to lead to a program there; nothing, when that is this machine.
+    pub fn leads(&self, host: Option<&str>) -> Result<Vec<String>, &'static str> {
+        let Some(name) = host else { return Ok(vec![]) };
+        let kit = self.kit.lock().unwrap();
+        let h = kit.as_ref().and_then(|k| k.hosts.iter().find(|h| h.name == name)).ok_or("connect")?;
+        if h.launch.is_none() { Err("red") } else if h.lead.is_empty() { Err("box") } else { Ok(h.lead.clone()) }
+    }
+
+    /// One of our scripts, here or on another machine over the connection it has.
+    fn run(&self, host: Option<String>, argv: Vec<String>, changes: bool, within: Duration) -> Value {
         let (argv, env) = {
             let kit = self.kit.lock().unwrap();
             let Some(k) = kit.as_ref() else { return json!({ "why": "none" }) };
             let on = |n: &String| k.hosts.iter().find(|h| h.name == *n);
             match host.as_ref().map(on) {
-                None => (q.argv(), k.env.clone()),
+                None => (argv, k.env.clone()),
                 Some(None) => return json!({ "why": "connect" }),
                 Some(Some(h)) if changes && h.launch.is_none() => return json!({ "why": "red" }),
-                Some(Some(h)) => (h.reach.iter().map(|w| w.replace(COMMAND, &q.command())).collect(), Default::default()),
+                Some(Some(h)) => {
+                    let command = git::command(&argv);
+                    (h.reach.iter().map(|w| w.replace(COMMAND, &command)).collect(), Default::default())
+                }
             }
         };
         let Some((program, args)) = argv.split_first() else { return json!({ "why": "connect" }) };
-        match procs::ended(Command::new(program).args(args).envs(env), q.patience()) {
+        match procs::ended(Command::new(program).args(args).envs(env), within) {
             None => json!({ "why": "none" }),
             Some((255, _)) if host.is_some() => json!({ "why": "connect" }),
             Some((status, out)) => json!({ "status": status, "tag": git::tag(status, &out), "out": String::from_utf8_lossy(&out) }),
@@ -904,6 +920,9 @@ impl Kit {
     fn told(&self, id: &str, host: Option<&str>) -> (Map<String, Value>, Option<Value>) {
         let on = host.and_then(|n| self.hosts.iter().find(|h| h.name == n));
         let mut web = Map::from_iter([("id".to_string(), Value::from(id)), ("place".into(), host.map_or(self.word("here"), String::from).into())]);
+        if let Some(h) = host {
+            web.insert("host".into(), h.into());
+        }
         for n in ["shape", "color", "light", "readOnly"] {
             if let Some(v) = on.and_then(|h| h.web.get(n)) {
                 web.insert(n.into(), v.clone());

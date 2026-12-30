@@ -40,10 +40,14 @@ impl Asked {
     pub fn argv(&self) -> Vec<String> {
         ["/bin/sh", "-c", &own::built().git, "sh", &self.what, &self.path].into_iter().chain(self.args.iter().map(String::as_str)).map(String::from).collect()
     }
-    /// For the login shell of any machine.
+    /// The same elsewhere.
     pub fn command(&self) -> String {
-        "exec ".to_string() + &self.argv().iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" ")
+        command(&self.argv())
     }
+}
+/// For the login shell of any machine.
+pub fn command(argv: &[String]) -> String {
+    "exec ".to_string() + &argv.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" ")
 }
 
 /// Read back the same by every login shell: inside single quotes fish still takes `\\` and `\'`
@@ -91,12 +95,13 @@ mod tests {
         let sh = |c: &str| Command::new("/bin/sh").args(["-c", c]).env("GIT_CONFIG_GLOBAL", "/dev/null").output().unwrap();
         let path = dir.to_str().unwrap();
         if sh("command -v git").status.success() {
-            assert_eq!(sh(&asked("look", path, &["", "60", ""]).command()).status.code(), Some(3));
+            let asked = |what, args| asked(what, path, args).command();
+            assert_eq!(sh(&asked("look", &["", "60", ""])).status.code(), Some(3));
             assert!(Command::new("git").args(["init", "-q", path]).env("GIT_CONFIG_GLOBAL", "/dev/null").status().unwrap().success());
             std::fs::write(dir.join("a'\\b"), "1").unwrap();
-            let o = sh(&asked("look", path, &["", "60", ""]).command());
+            let o = sh(&asked("look", &["", "60", ""]));
             assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("\0? a'\\b\0"));
-            assert!(sh(&asked("stage", path, &["a'\\b"]).command()).status.success());
+            assert!(sh(&asked("stage", &["a'\\b"])).status.success());
         }
         std::fs::remove_dir_all(dir).unwrap();
         assert!(tag(0, b"a") == tag(0, b"a") && tag(0, b"a") != tag(1, b"a"));

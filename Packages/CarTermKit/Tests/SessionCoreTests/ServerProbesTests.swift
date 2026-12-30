@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Testing
 @testable import SessionCore
 
@@ -25,40 +26,83 @@ import Testing
         #expect(l.first { $0.port == 61944 }!.address == "10.1.2.3")   // %iface dropped
     }
 
+    static let proc = """
+    #proc
+      sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+       0: 0100007F:20C0 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 17515 1
+       1: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 1 1
+      sl  local_address                         remote_address                        st tx_queue
+       0: 00000000000000000000000000000000:0BB8 00000000000000000000000000000000:0000 0A 00000000:00000000
+       1: 00000000000000000000000001000000:1F91 00000000000000000000000000000000:0000 0A 00000000:00000000
+    """
+
     @Test func parsesProcTables() {
-        let proc = """
-        #proc
-          sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-           0: 0100007F:20C0 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 17515 1
-           1: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 1 1
-          sl  local_address                         remote_address                        st tx_queue
-           0: 00000000000000000000000000000000:0BB8 00000000000000000000000000000000:0000 0A 00000000:00000000
-           1: 00000000000000000000000001000000:1F91 00000000000000000000000000000000:0000 0A 00000000:00000000
-        """
-        let l = RemoteListeners.parse(proc)
+        let l = RemoteListeners.parse(Self.proc)
         #expect(l == [RemoteListener(address: "::", port: 3000), RemoteListener(address: "::1", port: 8081),
                       RemoteListener(address: "127.0.0.1", port: 8384)])
     }
 
     /// As macOS 27 prints it (§7.7).
+    static let netstat = """
+    #netstat
+    tcp4       0      0  *.22                   *.*                    LISTEN                 0            0  131072  131072          launchd:1      00180 00000006 000000000000b0ea 00000000 00000800      1      0 000000
+    tcp6       0      0  *.22                   *.*                    LISTEN                 0            0  131072  131072          launchd:1      00180 00000006 000000000000b0e9 00000000 00000800      1      0 000000
+    tcp4       0      0  127.0.0.1.8384         *.*                    LISTEN                 0            0  131072  131072    Google Chrome H:583    00180 00000006 000000000000843c 00000001 00000800      1      0 000000
+    tcp6       0      0  ::1.631                *.*                    LISTEN                 0            0  131072  131072    583      0 00180 00000006
+    tcp6       0      0  fe80::1%lo0.5000       *.*                    LISTEN                 0            0  131072  131072    node:9   00180 00000006
+    """
+
     @Test func parsesMacNetstat() {
-        let l = RemoteListeners.parse("""
-        #netstat
-        tcp4       0      0  *.22                   *.*                    LISTEN                 0            0  131072  131072          launchd:1      00180 00000006 000000000000b0ea 00000000 00000800      1      0 000000
-        tcp6       0      0  *.22                   *.*                    LISTEN                 0            0  131072  131072          launchd:1      00180 00000006 000000000000b0e9 00000000 00000800      1      0 000000
-        tcp4       0      0  127.0.0.1.8384         *.*                    LISTEN                 0            0  131072  131072    Google Chrome H:583    00180 00000006 000000000000843c 00000001 00000800      1      0 000000
-        tcp6       0      0  ::1.631                *.*                    LISTEN                 0            0  131072  131072    583      0 00180 00000006
-        tcp6       0      0  fe80::1%lo0.5000       *.*                    LISTEN                 0            0  131072  131072    node:9   00180 00000006
-        """)
+        let l = RemoteListeners.parse(Self.netstat)
         #expect(l == [RemoteListener(address: "0.0.0.0", port: 22, process: "launchd"), RemoteListener(address: "::", port: 22, process: "launchd"),
                       RemoteListener(address: "::1", port: 631), RemoteListener(address: "fe80::1", port: 5000, process: "node"),
                       RemoteListener(address: "127.0.0.1", port: 8384, process: "Google Chrome H")])
     }
 
+    static let lsof = "#lsof\np767\ncControlCenter\nf9\nn*:7000\nf10\nn*:7000\np9\ncnode\nf20\nn127.0.0.1:3000\nf21\nn[::1]:3000\n"
+
     @Test func parsesMacLsof() {
-        let l = RemoteListeners.parse("#lsof\np767\ncControlCenter\nf9\nn*:7000\nf10\nn*:7000\np9\ncnode\nf20\nn127.0.0.1:3000\nf21\nn[::1]:3000\n")
+        let l = RemoteListeners.parse(Self.lsof)
         #expect(l == [RemoteListener(address: "127.0.0.1", port: 3000, process: "node"), RemoteListener(address: "::1", port: 3000, process: "node"),
                       RemoteListener(address: "0.0.0.0", port: 7000, process: "ControlCenter")])
+    }
+
+    /// The page on a device reads the same lists itself (§22.12): to the same end.
+    @Test func thePageReadsTheSame() throws {
+        let c = try #require(JSContext()), file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../App/Resources/web/listeners.js")
+        c.evaluateScript(try String(contentsOf: file, encoding: .utf8).replacingOccurrences(of: "export function", with: "function"))
+        func js(_ code: String, _ out: String) throws -> String {
+            c.setObject(out, forKeyedSubscript: "out" as NSString)
+            let s = c.evaluateScript(code)?.toString()
+            #expect(c.exception == nil, "\(String(describing: c.exception))")
+            return try #require(s)
+        }
+        // Also what this Mac says of itself.
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", RemoteListeners.script]
+        p.standardOutput = out
+        try p.run()
+        let here = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        let others = """
+        LISTEN 0 5 [fe80::1]%eth0:8000 [::]:* users:(("python3",pid=1,fd=3),("python3",pid=2,fd=3))
+        LISTEN\t0\t5\t[::ffff:127.0.0.1]:8001\t*:*
+        ESTAB 0 0 10.0.0.1:22 10.0.0.2:5000
+        LISTEN 0 5 nonsense
+        LISTEN 0 5 *:8002 *:* users:(("my prog",pid=1,fd=3))
+        LISTEN 0 5 *:8002 *:*
+        """
+        for s in [Self.ss, Self.proc, Self.netstat, Self.lsof, here, others, "", "#proc\n", "#proc\n 1: 0000000000000000FFFF00000100007F:1F90 0:0 0A\n"] {
+            let page = try js("listeners(out).map(l => [l.address, l.port, l.process ?? '-'].join(' ')).join('\\n')", s)
+            #expect(page == RemoteListeners.parse(s).map { "\($0.address) \($0.port) \($0.process ?? "-")" }.joined(separator: "\n"))
+        }
+        // Whatever is a system service on the Mac is no page here either.
+        for s in PortRow.systemServices { #expect(try js("places(out)[0].isPage", "LISTEN 0 5 *:8002 *:* users:((\"\(s)\",pid=1,fd=3))") == "false") }
+        let shown = "places(out).map(p => [p.to, p.name, p.isPage ? '' : '-'].join(' ').trim()).join('\\n')"
+        #expect(try js(shown, Self.ss) == "localhost:3000 node\nlocalhost:8384 syncthing\n10.1.2.3:61944\nlocalhost:22 ssh -\n10.1.2.3:5432 postgres -")
+        #expect(try js(shown, others) == "localhost:8002 my prog\n[::ffff:127.0.0.1]:8001")
+        #expect(try js(shown, "#lsof\np1\nccarterm-service\nn*:7788\np2\ncnginx\nn*:443\nn*:80\np3\ncpostgres\nn127.0.0.1:5433\n") == "localhost:80 nginx\nlocalhost:443 nginx -\nlocalhost:5433 postgres -")
     }
 
     /// The script as it runs on a Mac: this one.

@@ -22,8 +22,9 @@ public struct RemoteListener: Equatable, Hashable, Sendable {
 
 public enum RemoteListeners {
     /// Read-only; `ss` when present, else the kernel tables; on a Mac netstat, or lsof where
-    /// that shows nothing (§7.7).
-    public static let command = SSHCommandLine.shCommand(#"""
+    /// that shows nothing (§7.7). Both may be where only root's PATH leads.
+    public static let script = #"""
+    PATH=$PATH:/usr/sbin:/sbin
     ss -Hltnp 2>/dev/null && exit 0
     if [ "$(uname)" = Darwin ]; then
       n=$(netstat -anv -p tcp 2>/dev/null | grep LISTEN)
@@ -32,7 +33,8 @@ public enum RemoteListeners {
       exit 0
     fi
     echo '#proc'; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null
-    """#)
+    """#
+    public static let command = SSHCommandLine.shCommand(script)
 
     /// Output of `command`, deduplicated by (address, port), sorted by port.
     public static func parse(_ output: String) -> [RemoteListener] {

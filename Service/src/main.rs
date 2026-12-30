@@ -5,6 +5,7 @@ mod boot;
 mod colour;
 mod core;
 mod devices;
+mod doors;
 mod downlink;
 mod files;
 mod git;

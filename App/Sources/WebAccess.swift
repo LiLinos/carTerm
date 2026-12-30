@@ -501,7 +501,8 @@ final class WebAccess {
             let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
             let see = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command, terminal: true)
             let files = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: ctx.registry.sftp(for: t).route == .direct)
-            return .init(web: h, colors: colors, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status),
+            let lead = SSHCommandLine.lead(t, controlPath: ctx.controlPath, WebAway.command, WebAway.way).map { [$0.executable] + $0.arguments } ?? []
+            return .init(web: h, colors: colors, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, lead: lead, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status),
                          see: h.readOnly == true ? nil : .init(argv: [see.executable] + see.arguments, env: l.environment, cwd: NSHomeDirectory(), status: nil))
         }
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
@@ -645,11 +646,14 @@ final class WebViewer {
         case .save(let n, let host, let path, let text, let tag, let crlf, let over):
             let device = WebAccess.shared.devices.first { $0.id == peer.device }?.name ?? ""
             Task { peer.send(.saved(await PageFiles.save(n, host: host, path, text, tag: tag, crlf: crlf, over: over, by: device))) }
-        case .git(let n, let host, let asked, let tag):
+        case .git(let n, let host, let asked, let tag): says(n, tag) { await PageFiles.git(asked, host: host) }
+        case .ports(let n, let host, let tag): says(n, tag) { await PageFiles.ports(host: host) }
+        case .port(let n, let host, let to, let path):
             Task {
-                var r = await PageFiles.git(asked, host: host)
-                r.n = n
-                peer.send(.git(tag != nil && r.tag == tag ? .init(n, same: true) : r))
+                switch await PageFiles.lead(host: host) {
+                case .success(let reach): peer.open(n, host: host, to: to, path: path, reach: reach)
+                case .failure(let e): peer.send(.answer("port", n, ["why": .string(e.why)]))
+                }
             }
         case .draft(let host, let path, let text, let tag): PageFiles.draft(host: host, path, text, tag: tag)
         // What is set there (§23.12).
@@ -658,6 +662,15 @@ final class WebViewer {
         }
     }
 
+    /// `tag`: what the page has already.
+    private func says(_ n: Int, _ tag: String?, _ ask: @escaping () async -> WebSaid) {
+        Task {
+            var r = await ask()
+            if tag != nil, r.tag == tag { (r.status, r.out, r.tag, r.same) = (nil, nil, nil, true) }
+            r.n = n
+            peer.send(.said(r))
+        }
+    }
     private func tab(_ id: UUID) -> SessionViewController? { WebAccess.tabs.first { $0.id == id } }
     private func show(_ t: SessionViewController) {
         // In the phone's list first.
@@ -906,7 +919,7 @@ extension WebTab {
         let machine = s.isLocal ? DemoMode.localName : s.displayName, where_ = [machine, s.tmuxLabel].compactMap { $0 }.joined(separator: " · ")
         self.init(id: s.id, title: s.plainTitle == s.displayName ? machine : s.plainTitle, place: where_)
         let m = WebAccess.shared.paint.mark(Machines.key(s.target))
-        (shape, color, light) = (m.shape, m.color, m.light)
+        (host, shape, color, light) = (s.target?.value, m.shape, m.color, m.light)
         if title == where_, let d = s.currentDirectory { place = s.isLocal ? (d as NSString).abbreviatingWithTildeInPath : d }
         if s.isLive == false || !s.isRunning { broken = s.stateText }
         if s.canReconnect { over = true }

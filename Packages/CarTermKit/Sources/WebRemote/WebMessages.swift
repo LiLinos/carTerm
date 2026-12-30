@@ -40,6 +40,10 @@ public enum WebRequest: Equatable, Sendable {
     case draft(host: String?, path: String, text: String?, tag: String)
     /// A repository of a host, nil: this Mac (§22.12). `tag`: of what the page has.
     case git(n: Int, host: String?, WebGitAsked, tag: String?)
+    /// Which ports programs listen on there; and to see what one of them shows, seen from there
+    /// at `to` (§22.12). To close it again is for the service.
+    case ports(n: Int, host: String?, tag: String?)
+    case port(n: Int, host: String?, to: String, path: String)
     /// What is set on the page (§23.12); `n` is answered. A machine as it is kept, "" for a new
     /// one; what was changed of it, by the names of hosts.json, `was` its name until now.
     case machine(n: Int, name: String)
@@ -91,7 +95,7 @@ public enum WebRequest: Equatable, Sendable {
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
         var path: String?, tag: String?, was: String?, from: Int?, until: Int?, line: Int?, page: Int?, crlf: Bool?, over: Bool?
         var set: JSONValue?, what: String?, value: String?
-        var `do`: String?, args: [String]?, title: String?, git: WebGitAsked?
+        var `do`: String?, args: [String]?, title: String?, git: WebGitAsked?, to: String?
     }
 
     public init?(_ text: String) {
@@ -153,6 +157,12 @@ public enum WebRequest: Equatable, Sendable {
             let a = WebGitAsked(path: r.path ?? "", do: r.do ?? "", args: r.args ?? [])
             guard let n = r.n, a.changes != nil else { return nil }
             self = .git(n: n, host: r.host, a, tag: r.tag)
+        case "ports":
+            guard let n = r.n else { return nil }
+            self = .ports(n: n, host: r.host, tag: r.tag)
+        case "port":
+            guard let n = r.n, let to = r.to, r.do == "open" else { return nil }
+            self = .port(n: n, host: r.host, to: to, path: r.path ?? "/")
         case "machine", "keep", "drop", "settings", "set":
             guard let n = r.n else { return nil }
             let name = r.name ?? ""
@@ -188,9 +198,10 @@ public struct WebGitAsked: Codable, Equatable, Sendable {
     public var shows: Bool { isSound && GitPage.shows.contains(self.do) }
 }
 
-public struct WebGit: Encodable, Equatable, Sendable {
+/// What one of the page's scripts said.
+public struct WebSaid: Encodable, Equatable, Sendable {
+    /// `git` or `ports`.
     public var t = "git", n: Int
-    /// Of the script, and what it said.
     public var status: Int?, out: String?
     public var tag: String?, same: Bool?, why: String?
     public init(_ n: Int, status: Int? = nil, out: String? = nil, same: Bool? = nil, why: String? = nil) {
@@ -205,6 +216,8 @@ public struct WebTab: Codable, Equatable, Sendable {
     public var title: String
     /// Where it is: the host, or this Mac; and the program, if known.
     public var place: String
+    /// By its name in the list; nil: on the machine that says it.
+    public var host: String?
     /// The host's sign (§13 主机记号): circle, square, diamond, triangle; nil on this Mac.
     public var shape: String?
     public var color: String?
@@ -337,8 +350,8 @@ public enum WebReply: Sendable {
     case folder(WebFolder)
     case file(WebFile)
     case saved(WebSaved)
-    case git(WebGit)
-    /// To one of those about settings: `what` was asked.
+    case said(WebSaid)
+    /// To one of those about settings, or a port: `what` was asked.
     case answer(String, Int, [String: JSONValue])
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, mark: WebMark, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
@@ -366,7 +379,7 @@ public enum WebReply: Sendable {
         case .folder(let f): d = try? e.encode(f)
         case .file(let f): d = try? e.encode(f)
         case .saved(let s): d = try? e.encode(s)
-        case .git(let g): d = try? e.encode(g)
+        case .said(let s): d = try? e.encode(s)
         case .answer(let what, let n, let a): d = try? e.encode(a.merging(["t": .string(what), "n": .number(Double(n))]) { _, b in b })
         case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
         }

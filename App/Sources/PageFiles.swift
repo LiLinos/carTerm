@@ -110,19 +110,40 @@ enum PageFiles {
 
     // MARK: Git (§22.12)
 
-    static func git(_ a: WebGitAsked, host: String?) async -> WebGit {
+    static func git(_ a: WebGitAsked, host: String?) async -> WebSaid {
+        guard let changes = a.changes else { return .init(0, why: "none") }
+        return await said(host, changes: changes, there: GitWatcher.tabEnvironment + GitPage.command(a.do, in: a.path, a.args), here: GitWatcher.testEnvironment + ["/bin/sh"] + GitPage.arguments(a.do, in: a.path, a.args))
+    }
+    /// What a script of ours says, on that host or on this Mac (what `env` is given).
+    private static func said(_ host: String?, changes: Bool, there: String, here: [String]) async -> WebSaid {
         let t: SSHTarget?
         do { t = try target(host) } catch { return .init(0, why: "connect") }
-        guard let changes = a.changes else { return .init(0, why: "none") }
         if let t {
             let ctx = AppContext.shared
             guard !changes || !AgentService.shared.isProduction(t) else { return .init(0, why: "red") }
             guard await ctx.registry.connection(for: t).verify() else { return .init(0, why: "connect") }
-            let r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: GitWatcher.tabEnvironment + GitPage.command(a.do, in: a.path, a.args)))
+            let r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: there))
             return r.status == 255 ? .init(0, why: "connect") : .init(0, status: Int(r.status), out: r.stdout)
         }
-        let r = await TimedProcess.run("/usr/bin/env", GitWatcher.testEnvironment + ["/bin/sh"] + GitPage.arguments(a.do, in: a.path, a.args), timeout: changes ? 70 : 20)
+        let r = await TimedProcess.run("/usr/bin/env", here, timeout: changes ? 70 : 20)
         return r.timedOut ? .init(0, why: "none") : .init(0, status: Int(r.status), out: r.stdout)
+    }
+
+    // MARK: Ports (§22.12)
+
+    static func ports(host: String?) async -> WebSaid {
+        var r = await said(host, changes: false, there: RemoteListeners.command, here: ["/bin/sh", "-c", RemoteListeners.script])
+        r.t = "ports"
+        return r
+    }
+    /// How ssh is told to lead to a program there; nothing, when that is this Mac.
+    static func lead(host: String?) async -> Result<[String], WebTrouble> {
+        guard let t = try? target(host) else { return host == nil ? .success([]) : .failure(.init("connect")) }
+        let ctx = AppContext.shared
+        guard !AgentService.shared.isProduction(t) else { return .failure(.init("red")) }
+        guard await ctx.registry.connection(for: t).verify() else { return .failure(.init("connect")) }
+        guard let l = SSHCommandLine.lead(t, controlPath: ctx.controlPath, WebAway.command, WebAway.way) else { return .failure(.init("box")) }
+        return .success([l.executable] + l.arguments)
     }
 
     // MARK: What is no text

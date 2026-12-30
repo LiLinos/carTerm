@@ -106,4 +106,10 @@ extension SSHCommandLine {
                                         _ op: ForwardOperation, _ f: PortForward) -> [String] {
         controlPathOption(controlPath) + ["-O", op.rawValue, f.flag, f.spec] + target.destination
     }
+
+    /// The same from a Unix socket, for a program's page on a device (§22.12). `what`: one of
+    /// the operations; `way`: `/a/socket:host:port`. nil: a container, which has no such way.
+    public static func lead(_ target: SSHTarget, controlPath: String, _ what: String, _ way: String) -> Invocation? {
+        target.container != nil ? nil : Invocation(sshPath, controlPathOption(controlPath) + ["-O", what, "-L", way] + target.destination)
+    }
 }

@@ -6,6 +6,7 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::ffi::CStr;
 use std::io::Read;
+use std::net::{IpAddr, TcpStream};
 use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
@@ -29,7 +30,22 @@ pub enum State {
     Failed { why: String },
 }
 
+/// On which port it is there: the first of these that is free.
+pub struct Outside {
+    pub ports: Vec<u16>,
+    /// The first of them was ours before: it may only not be let go of yet.
+    pub was: bool,
+    /// One that a program of this machine answers on is not: the tailnet has that already.
+    pub gives_way: bool,
+}
+impl Outside {
+    pub fn page() -> Outside {
+        Outside { ports: vec![443, 8443, 10443], was: true, gives_way: false }
+    }
+}
+
 pub struct Tailscale {
+    outside: Outside,
     /// Stopped; and `serve`, while it runs.
     now: Mutex<(bool, Option<Child>)>,
     more: Condvar,
@@ -89,12 +105,17 @@ fn name(json: &str) -> Result<String, State> {
     Ok(name.into())
 }
 
-/// The first of our ports that nothing is served on yet, of `serve status --json`.
-fn free_port(json: &str) -> Option<u16> {
+/// The ports that something is served on, of `serve status --json`.
+fn used(json: &str) -> BTreeSet<u16> {
     let v: Value = serde_json::from_str(json).unwrap_or_default();
     let nested = v["Foreground"].as_object().into_iter().flat_map(|o| o.values());
-    let used: BTreeSet<&str> = std::iter::once(&v).chain(nested).filter_map(|o| o["TCP"].as_object()).flat_map(|o| o.keys()).map(String::as_str).collect();
-    [443, 8443, 10443].into_iter().find(|p| !used.contains(p.to_string().as_str()))
+    std::iter::once(&v).chain(nested).filter_map(|o| o["TCP"].as_object()).flat_map(|o| o.keys()).filter_map(|p| p.parse().ok()).collect()
+}
+/// Whether something of this machine's answers there, as the tailnet has it (`status --json`).
+fn answers(json: &str, port: u16) -> bool {
+    let v: Value = serde_json::from_str(json).unwrap_or_default();
+    let own = v["Self"]["TailscaleIPs"].as_array().into_iter().flatten().filter_map(|a| a.as_str()?.parse::<IpAddr>().ok()).next();
+    own.is_some_and(|a| TcpStream::connect_timeout(&(a, port).into(), Duration::from_millis(300)).is_ok())
 }
 
 /// From what `serve` has printed so far.
@@ -110,8 +131,8 @@ fn outcome(out: &str) -> Option<Result<(), String>> {
 
 impl Tailscale {
     /// `program`: None: there is no Tailscale here.
-    pub fn start(program: Option<String>, port: u16, tell: impl Fn(State) + Send + Sync + 'static) -> Arc<Tailscale> {
-        let t = Arc::new(Tailscale { now: Mutex::default(), more: Condvar::new(), tell: Box::new(tell) });
+    pub fn start(program: Option<String>, port: u16, outside: Outside, tell: impl Fn(State) + Send + Sync + 'static) -> Arc<Tailscale> {
+        let t = Arc::new(Tailscale { outside, now: Mutex::default(), more: Condvar::new(), tell: Box::new(tell) });
         let me = t.clone();
         thread::spawn(move || {
             let mut last = State::Looking;
@@ -153,18 +174,19 @@ impl Tailscale {
 
     /// Returns why it is over.
     fn serve(&self, program: &str, port: u16) -> State {
-        let name = match name(&ask(program, &["status", "--json"])) {
+        let status = ask(program, &["status", "--json"]);
+        let name = match name(&status) {
             Ok(n) => n,
             Err(s) => return s,
         };
-        let free = || free_port(&ask(program, &["serve", "status", "--json"]));
-        let mut outside = free();
-        if outside != Some(443) {
+        let look = || used(&ask(program, &["serve", "status", "--json"]));
+        let (o, mut taken) = (&self.outside, look());
+        if o.was && o.ports.first().is_some_and(|p| taken.contains(p)) {
             // Perhaps by the carTerm before this one, which is just leaving.
             thread::sleep(Duration::from_secs(2));
-            outside = free();
+            taken = look();
         }
-        let Some(outside) = outside else { return State::Taken };
+        let Some(outside) = o.ports.iter().copied().find(|p| !taken.contains(p) && !(o.gives_way && answers(&status, *p))) else { return State::Taken };
         let url = if outside == 443 { format!("https://{name}") } else { format!("https://{name}:{outside}") };
         let mut c = command("/bin/sh");
         c.args(["-c", SERVE, program, &outside.to_string(), &port.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -209,7 +231,7 @@ impl Tailscale {
                 }
                 match &now {
                     Some(Ok(())) => {
-                        log("web: served by Tailscale", false);
+                        log(&format!("web: served by Tailscale, {outside}"), false);
                         (pause, next) = (FIRST, Instant::now() + FIRST);
                         self.say(State::Ready { url: url.clone() });
                     }
@@ -268,9 +290,8 @@ mod tests {
         assert_eq!(name(&on.replace("Running", "Stopped")), Err(State::NotConnected));
         assert_eq!(name(r#"{"BackendState":"Running","Self":{"DNSName":"mac."},"CertDomains":null}"#), Err(State::NoCertificates));
         assert_eq!(name("no JSON"), Err(State::NotConnected));
-        assert_eq!(free_port("{}"), Some(443));
-        assert_eq!(free_port(r#"{"TCP":{"443":{"HTTPS":true}}}"#), Some(8443));
-        assert_eq!(free_port(r#"{"TCP":{"443":{}},"Foreground":{"a":{"TCP":{"8443":{}}},"b":{"TCP":{"10443":{}}}}}"#), None);
+        assert!(used("{}").is_empty() && used("").is_empty());
+        assert_eq!(used(r#"{"TCP":{"443":{}},"Foreground":{"a":{"TCP":{"8443":{}}},"b":{"TCP":{"10443":{}}}}}"#), BTreeSet::from([443, 8443, 10443]));
         assert_eq!(outcome("Available within your tailnet:\n\nhttps://mac/\n|-- proxy"), Some(Ok(())));
         assert_eq!(outcome("Serve is not enabled on your tailnet.\nTo enable, visit:\n\n  https://login.tailscale.com/f/serve?node=1\n"), Some(Err("https://login.tailscale.com/f/serve?node=1".into())));
         assert_eq!(outcome("Serve is not en"), None);
@@ -278,6 +299,9 @@ mod tests {
 
     /// A Tailscale whose `serve` does `serves`, in a folder of its own ($d).
     fn fake(serves: &str) -> (std::path::PathBuf, Arc<Tailscale>, mpsc::Receiver<State>) {
+        fake_at(serves, Outside::page())
+    }
+    fn fake_at(serves: &str, outside: Outside) -> (std::path::PathBuf, Arc<Tailscale>, mpsc::Receiver<State>) {
         let dir = std::env::temp_dir().join(format!("ts-{}", sys::uuid()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("tailscale");
@@ -285,7 +309,7 @@ mod tests {
             r#"#!/bin/sh
 d='{}'
 case "$1 $2" in
-"status --json") echo '{{"BackendState":"Running","Self":{{"DNSName":"m."}},"CertDomains":["m"]}}';;
+"status --json") echo '{{"BackendState":"Running","Self":{{"DNSName":"m.","TailscaleIPs":["127.0.0.1"]}},"CertDomains":["m"]}}';;
 "serve status") cat $d/list 2>/dev/null || echo '{{}}';;
 *) echo "$@" > $d/args; echo $$ >> $d/pids; {serves};;
 esac
@@ -296,7 +320,7 @@ esac
         std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
         let (tell, told) = mpsc::channel();
         let tell = Mutex::new(tell);
-        let t = Tailscale::start(Some(p.display().to_string()), 4567, move |s| _ = tell.lock().unwrap().send(s));
+        let t = Tailscale::start(Some(p.display().to_string()), 4567, outside, move |s| _ = tell.lock().unwrap().send(s));
         (dir, t, told)
     }
     fn next(told: &mpsc::Receiver<State>) -> State {
@@ -321,6 +345,18 @@ esac
         assert_eq!(std::fs::read_to_string(dir.join("args")).unwrap(), "serve --https=443 4567\n");
         t.stop();
         assert!(is_gone(pids(&dir)[0]));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Not where a program listens for all: devices would no longer reach that.
+    #[test]
+    fn it_gives_way() {
+        let (l, free) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+        let ports = [&l, &free].map(|l| l.local_addr().unwrap().port()).to_vec();
+        drop(free);
+        let (dir, t, told) = fake_at("echo '|-- proxy'; exec sleep 60", Outside { ports: ports.clone(), was: false, gives_way: true });
+        assert_eq!(next(&told), State::Ready { url: format!("https://m:{}", ports[1]) });
+        t.stop();
         std::fs::remove_dir_all(dir).unwrap();
     }
 

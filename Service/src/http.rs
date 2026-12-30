@@ -39,7 +39,7 @@ fn value<'a>(s: &'a str, between: char, name: &str) -> Option<&'a str> {
     s.split(between).filter_map(|p| p.split_once('=')).find(|p| p.0.trim() == name).map(|p| p.1)
 }
 
-fn plain(s: &str) -> Option<String> {
+pub fn plain(s: &str) -> Option<String> {
     let (mut out, mut b) = (vec![], s.bytes());
     while let Some(c) = b.next() {
         out.push(if c == b'%' {
@@ -52,7 +52,8 @@ fn plain(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-const HEAD: usize = 16 << 10;
+/// Cookies of programs on other ports of this name are in it, too (`doors.rs`).
+const HEAD: usize = 64 << 10;
 const BODY: usize = 4 << 10;
 
 /// What has come in, until it makes a request.
@@ -67,7 +68,7 @@ impl Requests {
         if end > HEAD {
             return Err(Bad::TooLarge);
         }
-        let mut r = Self::head(std::str::from_utf8(&self.0[..end]).map_err(|_| Bad::Malformed)?).ok_or(Bad::Malformed)?;
+        let mut r = Self::head(&String::from_utf8_lossy(&self.0[..end])).ok_or(Bad::Malformed)?;
         let length = match r.headers.get("content-length") {
             None => 0,
             Some(l) if !l.is_empty() && l.bytes().all(|b| b.is_ascii_digit()) => l.parse().map_err(|_| Bad::TooLarge)?,
@@ -330,11 +331,14 @@ mod tests {
         p.0.extend(b"}1rest");
         assert_eq!(p.next().unwrap().unwrap().body, b"{\"}1");
         assert_eq!(p.0, b"rest");
+        // With cookies of others: a great many, and bytes that are no text.
+        let mut p = Requests([&b"GET / HTTP/1.1\r\nCookie: x=\xe9; y="[..], &[b'y'; 40_000], b"; carterm=abc\r\n\r\n"].concat());
+        assert_eq!(p.next().unwrap().unwrap().cookie("carterm"), Some("abc"));
     }
 
     #[test]
     fn requests_that_are_none() {
-        let long = format!("GET /{}", "x".repeat(17000));
+        let long = format!("GET /{}", "x".repeat(HEAD));
         for s in [
             "GET / HTTP/1.0\r\n\r\n", "GET  HTTP/1.1\r\n\r\n", "GET http://x/ HTTP/1.1\r\n\r\n", "GET / HTTP/1.1\r\nno colon\r\n\r\n", "GET / HTTP/1.1\r\nA: 1\r\n folded\r\n\r\n",
             "GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", "POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n",

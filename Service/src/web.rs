@@ -3,16 +3,17 @@
 //! back as fast as each device keeps up.
 use crate::away::{Away, Kit, Launch};
 use crate::devices::{Device, Devices};
+use crate::doors::{Doors, Plan};
 use crate::http::{self, Bad, Message, Messages, Request, Requests, Response, Said};
 use crate::peer::{Open, Peer, Wanted};
-use crate::tailscale::{self, Tailscale};
+use crate::tailscale::{self, Outside, Tailscale};
 use crate::term::Line;
 use crate::wire::{Frame, Incoming, Tell};
 use crate::{files, log, pictures, pty, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::fd::AsRawFd;
@@ -58,6 +59,9 @@ enum Word {
     Failed { peer: u32, stream: u8, id: u32, generation: u32 },
     /// No such picture.
     Nothing { n: u32 },
+    /// A device wants to see a program's page (§22.12): how ssh is told to lead there, if it is
+    /// on another machine.
+    Door { peer: u32, n: i64, host: Option<String>, to: String, #[serde(default)] path: String, #[serde(default)] reach: Vec<String> },
 }
 
 /// What it is told.
@@ -107,6 +111,8 @@ pub struct Web {
     changed: Condvar,
     connections: AtomicUsize,
     pub away: Away,
+    /// Programs' own pages (§22.12).
+    pub doors: Doors,
     /// It is to go on without carTerm.
     stays: AtomicBool,
     /// Where that is written down.
@@ -121,6 +127,8 @@ struct Saved {
     config: Config,
     port: u16,
     kit: Kit,
+    #[serde(default)]
+    doors: Vec<Plan>,
 }
 
 /// A device that says nothing for so long is gone.
@@ -136,9 +144,17 @@ pub fn web() -> &'static Web {
     WEB.get_or_init(Web::default)
 }
 
+/// The next that connects.
+pub fn next(l: &TcpListener) -> io::Result<TcpStream> {
+    let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    // SAFETY: one entry.
+    unsafe { libc::poll(&mut p, 1, -1) };
+    pty::alone(|| l.accept()).map(|s| s.0)
+}
+
 /// The page's files: these and no others.
 fn file(path: &str) -> Option<(String, &'static str)> {
-    const SCRIPTS: &str = "early app screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file git commits text prose sheet sw lib/xterm-headless lib/addon-unicode11";
+    const SCRIPTS: &str = "early app screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file git commits ports listeners text prose sheet sw lib/xterm-headless lib/addon-unicode11";
     const FONTS: &str = "Regular Bold Italic BoldItalic";
     let p = path.strip_prefix('/')?;
     let kind = match p {
@@ -302,12 +318,14 @@ impl Web {
         let drafts = file.with_file_name("drafts");
         let _ = std::fs::remove_dir_all(files::shown(&drafts));
         let _ = self.away.drafts.set(drafts);
+        self.doors.begin(file.parent().map(PathBuf::from).unwrap_or_default());
         let _ = self.file.set(file);
         if let Some(s) = saved {
             self.away.take(Some(s.kit));
             self.away.read(true);
             self.stays.store(true, SeqCst);
             self.start(s.config, s.port);
+            self.doors.again(s.doors);
         }
     }
     fn write_down(&self) {
@@ -327,7 +345,7 @@ impl Web {
         let new = file.with_extension("new");
         let write = || {
             let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?;
-            f.write_all(&serde_json::to_vec(&Saved { config, port, kit }).expect("plain values"))?;
+            f.write_all(&serde_json::to_vec(&Saved { config, port, kit, doors: self.doors.plans() }).expect("plain values"))?;
             std::fs::rename(&new, file)
         };
         if let Err(e) = write() {
@@ -397,6 +415,10 @@ impl Web {
             Word::Missing { peer: p, stream, id } => _ = peer(p).map(|p| p.main_screen_missing(stream, id)),
             Word::Failed { peer: p, stream, id, generation } => _ = peer(p).map(|p| p.failed(stream, id, generation)),
             Word::Nothing { n } => self.fetched(n, None),
+            Word::Door { peer: p, n, host, to, path, reach } => {
+                let Some(p) = peer(p) else { return };
+                thread::spawn(move || self.doors.open(&p, n, host, &to, &path, reach));
+            }
         }
     }
 
@@ -405,6 +427,42 @@ impl Web {
         self.keep_devices();
         let its: Vec<_> = self.state.lock().unwrap().peers.values().filter(|p| p.device == device).cloned().collect();
         its.iter().for_each(|p| self.leave(p));
+        self.doors.part_with(device);
+    }
+
+    // For the doors (§22.12).
+
+    /// The device with this secret.
+    pub fn device(&self, secret: &str) -> Option<String> {
+        self.state.lock().unwrap().devices.with(Some(secret)).map(|d| d.id.clone())
+    }
+    pub fn knows(&self, device: &str) -> bool {
+        self.state.lock().unwrap().devices.list.iter().any(|d| d.id == device)
+    }
+    #[cfg(test)]
+    pub fn pair_for_tests(&self) -> (String, String) {
+        let mut s = self.state.lock().unwrap();
+        s.devices.show(Some("123456".into()));
+        s.devices.pair("123456", "iPhone", None).map(|(k, d)| (k, d.id)).unwrap()
+    }
+    pub fn tailscale(&self) -> Option<String> {
+        self.state.lock().unwrap().on.as_ref().and_then(|c| c.tailscale.clone())
+    }
+    /// Where devices have this page.
+    pub fn url(&self) -> Option<String> {
+        match &self.state.lock().unwrap().way {
+            tailscale::State::Ready { url } => Some(url.clone()),
+            _ => None,
+        }
+    }
+    /// Others are open now, or have another address.
+    pub fn doors_changed(&self) {
+        self.all_peers().iter().for_each(|p| p.send(self.doors.list(p.is_near())));
+        self.write_down();
+    }
+    /// Somebody looks at one of them.
+    pub fn look_awake(&self) {
+        self.changed.notify_all();
     }
 
     /// kind, peer (4), stream, id (4), generation (4), flag, and the rest: text for a device
@@ -474,7 +532,7 @@ impl Web {
                 t.stop();
             }
             s.way = tailscale::State::Looking;
-            s.tailscale = Some(Tailscale::start(c.tailscale, port, move |way| {
+            s.tailscale = Some(Tailscale::start(c.tailscale, port, Outside::page(), move |way| {
                 self.state.lock().unwrap().way = way.clone();
                 self.tell(&Event::Tailscale { state: way });
             }));
@@ -503,6 +561,7 @@ impl Web {
             s.fetches.clear();
             (std::mem::take(&mut s.peers), std::mem::take(&mut s.port))
         };
+        self.doors.end();
         peers.values().for_each(|p| p.leave());
         self.changed.notify_all();
         // Whoever waits for connections sees that it is over.
@@ -514,9 +573,9 @@ impl Web {
     fn watch(&self) {
         let mut s = self.state.lock().unwrap();
         while let Some(c) = &s.on {
-            let wants = c.awake;
-            sys::stay_awake(s.peers.values().any(|p| p.is_here()) || wants && sys::is_plugged_in());
-            s = if wants { self.changed.wait_timeout(s, Duration::from_secs(20)).unwrap().0 } else { self.changed.wait(s).unwrap() };
+            let (wants, looks) = (c.awake, self.doors.are_used());
+            sys::stay_awake(looks || s.peers.values().any(|p| p.is_here()) || wants && sys::is_plugged_in());
+            s = if wants || looks { self.changed.wait_timeout(s, Duration::from_secs(20)).unwrap().0 } else { self.changed.wait(s).unwrap() };
         }
         sys::stay_awake(false);
     }
@@ -526,15 +585,12 @@ impl Web {
     fn listen(&'static self, l: TcpListener) {
         let port = l.local_addr().map_or(0, |a| a.port());
         loop {
-            let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-            // SAFETY: one entry.
-            unsafe { libc::poll(&mut p, 1, -1) };
-            let new = pty::alone(|| l.accept());
+            let new = next(&l);
             if self.state.lock().unwrap().port != port {
                 return;
             }
             match new {
-                Ok((s, _)) if self.connections.load(SeqCst) < MOST => {
+                Ok(s) if self.connections.load(SeqCst) < MOST => {
                     self.connections.fetch_add(1, SeqCst);
                     thread::spawn(move || {
                         self.connection(s);
@@ -738,7 +794,9 @@ impl Web {
             (p, is_known)
         };
         let packs = http::packs(r.header("sec-websocket-extensions"));
+        peer.comes(self.origin(r).is_some_and(|o| o.1));
         let turn = peer.connect(&s, known.then_some(got));
+        peer.send(self.doors.list(peer.is_near()));
         log(&format!("web: {} {}, {}", peer.name, if known { "is back" } else { "connected" }, if packs { "compressed" } else { "not compressed" }), false);
         self.keep_devices();
         self.tell(&Event::Peer { peer: peer.id, device: &peer.device, here: true });
@@ -833,7 +891,8 @@ impl Web {
                     ("close", None, _) => o.clear(),
                     _ => {}
                 });
-                if !self.is_alone() {
+                if h.t == "port" && self.doors.said(p, text, self.is_alone()) {
+                } else if !self.is_alone() {
                     self.tell(&Event::Said { peer: p.id, text });
                 } else if crate::settings::said(self, p, text) {
                 } else if self.away.said(p, text) {

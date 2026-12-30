@@ -6,6 +6,7 @@ use crate::sys::{self, Packer};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -72,6 +73,8 @@ pub struct Peer {
     pub name: String,
     /// Tells it from others when it comes back.
     pub token: String,
+    /// Its browser is on this machine.
+    near: AtomicBool,
     now: Mutex<Now>,
     more: Condvar,
 }
@@ -123,7 +126,7 @@ impl Now {
 
 impl Peer {
     pub fn new(id: u32, device: String, name: String) -> Arc<Peer> {
-        Arc::new(Peer { id, device, name, token: sys::hex(&sys::random::<16>()), now: Mutex::default(), more: Condvar::new() })
+        Arc::new(Peer { id, device, name, token: sys::hex(&sys::random::<16>()), near: AtomicBool::new(false), now: Mutex::default(), more: Condvar::new() })
     }
 
     fn change<R>(&self, f: impl FnOnce(&mut Now) -> R) -> R {
@@ -202,6 +205,12 @@ impl Peer {
 
     pub fn is_here(&self) -> bool {
         self.now.lock().unwrap().socket.is_some()
+    }
+    pub fn is_near(&self) -> bool {
+        self.near.load(SeqCst)
+    }
+    pub fn comes(&self, near: bool) {
+        self.near.store(near, SeqCst);
     }
     /// Since when it has been away.
     pub fn parted(&self) -> Option<Instant> {

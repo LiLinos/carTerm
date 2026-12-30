@@ -47,12 +47,14 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var reach: [String]
         /// Its files, over the same.
         public var sftp: [String]
+        /// Tells ssh to lead to a program there (`command`: what is to be done; `way`); empty: it cannot.
+        public var lead: [String]
         /// nil: only to be looked at.
         public var launch: Launch?
         /// Runs `command` there in a terminal.
         public var see: Launch?
-        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], sftp: [String], launch: Launch?, see: Launch? = nil) {
-            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.sftp = sftp; self.launch = launch; self.see = see
+        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], sftp: [String], lead: [String] = [], launch: Launch?, see: Launch? = nil) {
+            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.sftp = sftp; self.lead = lead; self.launch = launch; self.see = see
         }
     }
 
@@ -68,7 +70,7 @@ public struct WebAway: Encodable, Equatable, Sendable {
         }
     }
 
-    public static let sample = "00000000-0000-4000-8000-000000000000", command = "CARTERM-COMMAND"
+    public static let sample = "00000000-0000-4000-8000-000000000000", command = "CARTERM-COMMAND", way = "CARTERM-WAY"
     /// … for its terminal on a server that is a Mac, in what a service runs there.
     public static let sampleTTY = "ttysample"
 

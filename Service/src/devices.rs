@@ -37,7 +37,7 @@ fn hash(secret: &str) -> String {
     sys::base64(&sys::sha256(secret.as_bytes()))
 }
 /// Takes as long for any two of the same length.
-fn same(a: &str, b: &str) -> bool {
+pub fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |r, (a, b)| r | (a ^ b)) == 0
 }
 

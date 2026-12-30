@@ -29,6 +29,17 @@ import Testing
         }
     }
 
+    @Test func whatIsAskedAboutPorts() {
+        #expect(WebRequest(#"{"t":"ports","n":4,"host":"web-02","tag":"ab"}"#) == .ports(n: 4, host: "web-02", tag: "ab"))
+        #expect(WebRequest(#"{"t":"port","n":4,"to":"localhost:5173","do":"open","path":"/x"}"#) == .port(n: 4, host: nil, to: "localhost:5173", path: "/x"))
+        // To close one is the service's, which has it.
+        for s in [#"{"t":"port","n":4,"to":"localhost:5173","do":"stop"}"#, #"{"t":"port","n":4,"do":"open"}"#, #"{"t":"ports"}"#] { #expect(WebRequest(s) == nil, "\(s)") }
+        var s = WebSaid(4, status: 0, out: "x")
+        s.t = "ports"; s.tag = "1"
+        #expect(String(decoding: WebReply.said(s).json, as: UTF8.self) == #"{"n":4,"out":"x","status":0,"t":"ports","tag":"1"}"#)
+        #expect(String(decoding: WebReply.answer("port", 4, ["why": .string("red")]).json, as: UTF8.self) == #"{"n":4,"t":"port","why":"red"}"#)
+    }
+
     @Test func whatAPhoneAsks() {
         let id = UUID()
         #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","fit":true,"cols":50,"rows":40}"#) == .open(stream: 3, tab: id, lines: 2000, grid: .init(50, 40)))

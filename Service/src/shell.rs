@@ -266,6 +266,21 @@ fn to(machine: &str, rest: &[&str]) -> io::Error {
         ["exec", command] => c.args(quiet).args(["--", &label, command]),
         // Its files; `direct`: over the connection that there is, and no other.
         ["files"] => c.args(quiet).args(["-s", "--", &label, "sftp"]),
+        // From a socket here to a program there, or no longer.
+        ["cancel", way] => c.args(["-O", "cancel", "-L", way, "--", &label]),
+        ["forward", way] => {
+            let run = |more: &[&str]| {
+                let mut o = Command::new(c.get_program());
+                o.args(c.get_args()).args(quiet).args(more).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+            };
+            let lead = ["-O", "forward", "-L", way, "--", &label];
+            // Without a connection it takes one first, which stays for a while.
+            if run(&lead) {
+                exit(0);
+            }
+            run(&["--", &label, "true"]);
+            c.args(lead)
+        }
         ["files", "direct"] => c.args(quiet).args(["-o", "ControlMaster=no", "-o", "ProxyCommand=false", "--", &label, &own::built().sftp]),
         _ => c.args(["-t", "--", &label]),
     };

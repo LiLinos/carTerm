@@ -81,6 +81,11 @@ public final class WebRelay: @unchecked Sendable {
         public func stream(_ number: UInt8, picture: @escaping @Sendable (_ id: UInt32, _ generation: UInt32, _ brief: Bool) -> Void) -> WebStream {
             relay.begin(number, self, picture)
         }
+        /// It wants to see what a program shows (§22.12): the service answers that. `reach`: how
+        /// ssh is told to lead to it, if it is on another machine.
+        public func open(_ n: Int, host: String?, to: String, path: String, reach: [String]) {
+            relay.say(Word(t: "door", peer: id, n: UInt32(clamping: n), host: host, to: to, path: path, reach: reach))
+        }
     }
 
     public enum Event: Sendable {
@@ -120,6 +125,7 @@ public final class WebRelay: @unchecked Sendable {
         var digits: String?, device: UUID?
         var peer: UInt32?, stream: UInt8?, id: UInt32?, generation: UInt32?
         var n: UInt32?
+        var host: String?, to: String?, path: String?, reach: [String]?
     }
     func say(_ w: Word) { if let d = try? JSONEncoder().encode(w) { send(false, d) } }
 
