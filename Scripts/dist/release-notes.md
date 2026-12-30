@@ -10,6 +10,8 @@
 
 **Linux**（x86-64、ARM，不需要 Mac）：`curl -fsSL https://github.com/{{REPO}}/releases/latest/download/install.sh | sh`，装好后用浏览器打开。
 
+**Windows**（10、11，借 WSL2 运行）：在 PowerShell 里 `irm https://github.com/{{REPO}}/releases/latest/download/install.ps1 | iex`。
+
 校验：`shasum -a 256 -c carTerm-{{VERSION}}.dmg.sha256`
 
 carTerm 以 GPL-3.0-or-later 发布，本版本的源码：https://github.com/{{REPO}}/tree/{{TAG}}

@@ -2,6 +2,14 @@
 
 每个版本的变化；还没发布的改动先记在“未发布”一节，发版时改成版本号。发版时，GitHub Release 页面上的“更新内容”就取自这里对应版本的一节（`Scripts/dist/release-notes.sh`）。
 
+## 未发布
+
+### 新功能
+- **Windows 上也能用**：在 PowerShell 里运行 `irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex`，借 Windows 自带的 WSL2 运行，不需要管理员权限。装好窗口就打开，以后在开始菜单里；登录 Windows 后它自己在后台运行，手机经 Windows 上的 Tailscale 就能连。
+
+### 改进
+- 装在 WSL2 里的后台不再因为 WSL 闲置而停下，标签页里也能运行 `explorer.exe`、`code` 等 Windows 程序。
+
 ## 0.17.1（2026-12-30）
 
 后台放在 Linux 服务器上时，网页上看别的机器不再少东西：Claude Code 的整页对话、tmux 的历史、PDF 和 HEIC 都有了。

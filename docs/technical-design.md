@@ -3172,9 +3172,11 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - **Windows 上放三样东西**，都在用户自己的文件夹里：开始菜单的 `carTerm`、“启动”文件夹里的 `carTerm`（任务管理器的“启动应用”里看得到、关得掉）、图标。`carterm remove` 全部删掉。
 - **两个快捷方式都是 `wslg.exe -d <名字> --cd ~ -- ~/.carterm/bin/carterm-service …`**，没有控制台窗口。登录时的那个（`hold`）启动后台，然后一直在，WSL 就不会停。开始菜单的那个（`window`）先确保后台在，再开 Chrome 的独立窗口（`--app=http://localhost:7788`）；没有别的在撑着时，它自己留下来撑。用户运行 `wsl --shutdown` 是他自己的意思，不去重新拉起；点一下图标就回来。
 - **第一次打开不用输数字**：装好就开窗口，网址里带着配对的数字。
-- **标签页的环境和 Windows Terminal 里的 WSL 一样**：后台启动时让 WSL 自己说（`wsl.exe -d <名字> --exec env`），取 `PATH`、`DISPLAY`、`WAYLAND_DISPLAY`、`PULSE_SERVER` 等；所以 `/etc/wsl.conf` 里关掉附加 Windows 路径的也照办。
+- **标签页的环境和 Windows Terminal 里的 WSL 一样**：有 Windows 的 `PATH`、`DISPLAY`、`WAYLAND_DISPLAY`、`PULSE_SERVER` 等；`/etc/wsl.conf` 里关掉附加 Windows 路径的也照办。
 - **手机**：用 Windows 上的 `tailscale.exe`，做法和 Linux 上相同（`serve`，不在 WSL 里再装一个）。
 - **不改** `.wslconfig`、`/etc/wsl.conf`、计划任务。
+- **代码**：`Service/src/wsl.rs`（Windows 这一侧全在里面），`Scripts/dist/install.ps1`；发版时由 `linux-package.sh` 把中文换成 `\uXXXX`，PowerShell 5 按什么编码读都不会乱。Mac 把后台放到 WSL2 里时同样放那两个快捷方式（`page_with` 里做，只做一次，用户删掉的不再放回去）。
+- **环境**：`hold`、`window` 由 Windows 启动，WSL 已经把 `PATH` 等交给它们，它们每次把这些告诉后台；不用另外运行 `wsl.exe --exec env`。只取 WSL 加的那些文件夹。
 
 **原生版的打算**（先做实验再定）
 

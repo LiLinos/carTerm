@@ -246,6 +246,22 @@ curl -fsSL https://github.com/LiLinos/carTerm/releases/latest/download/install.s
 - 机器列表和设置是两个文本文件，可以直接改，格式见[设置文件](settings-file.md)。
 - Git 面板、端口转发和 AI 接口只在 Mac 上有。
 
+## 装在 Windows 上
+
+Windows 10、11 上借 WSL2（Windows 自带的 Linux 环境）运行。在 PowerShell 里：
+
+```powershell
+irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex
+```
+
+不需要管理员权限。还没有 WSL2 的，它会说明先做什么（用管理员身份运行一次 `wsl --install`，再重启）。装好后窗口自己打开，已经配对好；以后从开始菜单打开 **carTerm**。窗口用的是 Chrome，没有 Chrome 时在默认浏览器里打开。
+
+- 标签页里是 WSL 的 shell，`explorer.exe .`、`code .` 这些照样能用；也能连别的机器。
+- 登录 Windows 后它自己在后台运行，手机随时能连。不想这样，在 **任务管理器 → 启动应用** 里关掉；那以后打开过一次 carTerm 才能连。
+- 手机和别的电脑经 Tailscale，装在 Windows 上就行，WSL 里不用再装。电脑睡眠时连不上。
+- WSL2 平时会占 1 到 2 GB 内存。注销、重启 Windows 或运行 `wsl --shutdown`，正在跑的程序会结束。
+- 其余和[装在 Linux 上](#装在-linux-上)一样，`carterm` 命令在 WSL 里用。`carterm remove` 把 Windows 里的也一起拿掉。
+
 ## 服务器集成（可选）
 
 默认不往服务器写任何配置。如果想让目录跟随更即时，并能在命令之间跳转、把每条命令和它的输出分段标出来、看到上一条命令的退出码和耗时，可以在 **会话 → 服务器集成…** 里开启：carTerm 会把一小段 shell 配置放进服务器，改动前自动备份，随时可以一键移除。

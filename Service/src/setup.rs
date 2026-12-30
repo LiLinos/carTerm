@@ -154,7 +154,7 @@ fn welcome() -> io::Result<()> {
 /// Its window opens, and is paired already.
 fn welcome_to_windows() -> io::Result<()> {
     if !wsl::is_on() {
-        println!("{}", say!("carTerm 在运行，但没能放进 Windows 的开始菜单和启动项：WSL 停下时它也会停。", "carTerm is running, but could not be put into Windows' Start menu and startup apps: when WSL stops, so does it."));
+        println!("{}", say!("carTerm 在运行，但没能放进 Windows 的开始菜单和启动应用：WSL 停下时它也会停。", "carTerm is running, but could not be put into Windows' Start menu and startup apps: when WSL stops, so does it."));
         return pair(false);
     }
     println!("{}", say!("carTerm 在运行，登录 Windows 后会自己启动。以后从开始菜单打开它。", "carTerm is running, and starts when you log in to Windows. Open it from the Start menu."));
@@ -217,7 +217,7 @@ fn remove() -> io::Result<()> {
         _ => say!("会结束 {} 个会话，删掉 ~/.carterm 里的程序和配对过的设备。", "This ends {} sessions and takes away the program in ~/.carterm and the paired devices.", n),
     });
     if wsl::is_on() {
-        println!("{}", say!("Windows 开始菜单和启动项里的 carTerm 也会拿掉。", "carTerm also goes from Windows' Start menu and startup apps."));
+        println!("{}", say!("Windows 开始菜单和启动应用里的 carTerm 也会拿掉。", "carTerm also goes from Windows' Start menu and startup apps."));
     }
     print!("{} [y/N] ", say!("机器列表和设置留在 ~/.config/carterm。继续？", "The machines and settings stay in ~/.config/carterm. Go on?"));
     io::stdout().flush()?;

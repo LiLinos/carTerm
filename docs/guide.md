@@ -246,6 +246,22 @@ It needs no administrator rights, downloads about 5 MB and runs on x86-64 and AR
 - The machines and settings are two text files that you can edit; see [Settings files](settings-file.md).
 - The Git panel, port forwards and the interface for AI tools are only on the Mac.
 
+## On Windows
+
+On Windows 10 and 11 carTerm runs in WSL2, the Linux environment that comes with Windows. In PowerShell:
+
+```powershell
+irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex
+```
+
+It needs no administrator rights. If there is no WSL2 yet, it says what to do first (run `wsl --install` once as administrator, then restart). When it is done, the window opens and is paired already; from then on, open **carTerm** from the Start menu. The window is Chrome's; without Chrome it opens in your default browser.
+
+- Tabs have the shell of WSL, where `explorer.exe .` and `code .` work as usual; other machines can be reached too.
+- It runs in the background once you have logged in to Windows, so that phones can connect at any time. To stop that, turn it off in **Task Manager → Startup apps**; phones can then connect only after you have opened carTerm once.
+- Phones and other computers come in through Tailscale, which only has to be installed on Windows, not in WSL. While the computer sleeps, it cannot be reached.
+- WSL2 usually takes 1 to 2 GB of memory. Logging out, restarting Windows and `wsl --shutdown` end the programs that are running.
+- The rest is as [on Linux](#on-linux-without-a-mac); the `carterm` command is used in WSL. `carterm remove` also takes away what is in Windows.
+
 ## Server integration (optional)
 
 By default carTerm writes nothing to your servers. For instant directory following, jumping between commands, commands set apart from their output, and the last command's exit code and duration, turn it on in **Sessions → Server Integration…**: carTerm adds a small piece of shell configuration on the server, backs up what it changes, and can remove it all with one click.

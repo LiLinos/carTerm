@@ -12265,16 +12265,16 @@
     },
     "机器列表和网页的配色在 ~/.config/carterm/ 里，停止后留着。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "机器列表和网页的配色在 ~/.config/carterm/ 里，停止后留着。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The list of machines and the page's colors are in ~/.config/carterm/ and stay there after Stop…."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "机器列表和网页的配色在 ~/.config/carterm/ 里，停止后留着。"
           }
         }
       }
@@ -18147,6 +18147,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通知："
+          }
+        }
+      }
+    },
+    "那台是 Windows 的 WSL2 时，Windows 的开始菜单和启动应用里各放一个 carTerm。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那台是 Windows 的 WSL2 时，Windows 的开始菜单和启动应用里各放一个 carTerm。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where it is the WSL2 of a Windows computer, carTerm is put into Windows’ Start menu and startup apps."
           }
         }
       }
