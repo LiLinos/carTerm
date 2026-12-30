@@ -44,7 +44,7 @@ const words = {
       settings: '设置', look: '外观', theme: '配色', language: '语言', asDevice: '跟随这台设备', devices: '配对过的设备', thisOne: '这台设备', connected: '正连着', part: '移除', pairNew: '配对新设备…', runsOn: '运行在', sessions: n => `${n} 个会话`, version: '版本',
       check: '检查更新', checking: '正在检查…', newest: '已是最新', isNew: v => `有新版本 ${v}`, update: '更新', updating: v => `正在更新到 ${v}…`,
       stopIt: '停止并删掉后台…', stopTitle: m => `停止并删掉 ${m} 上的后台？`, stopText: n => (n ? `${n} 个会话会结束。` : '') + '机器列表和设置留在那台机器上。', stopDo: '停止并删掉', stopped: '后台已经删掉', stoppedText: m => `要再用，在 ${m} 上重新安装。`,
-      macHub: '后台和 carTerm 一起在这台 Mac 上，更新和停止都在 Mac 上做。', notMac: '只改网页，Mac 上的 carTerm 不变。',
+      macHub: '更新和停止都在 Mac 上做。', notMac: '只改网页，Mac 上的 carTerm 不变。',
       partTitle: n => `移除“${n}”？`, partText: '它要重新配对才能再打开。', partMe: '这是你正在用的设备，移除后要重新配对。',
       openThere: '在新设备的浏览器里打开', enterThere: '输入这 6 位数字', fiveMinutes: '5 分钟内有效', noWay: '后台那台机器上还没有打开 Tailscale。打开以后，在新设备的浏览器里输入这 6 位数字。',
       addMachine: '添加机器', connect: '连接', settingsOf: '设置…', address: '地址', noAddress: '先填地址', name: '名称', nameHint: '不填就用地址', color: '颜色', colors: { auto: '自动', red: '红', orange: '橙', yellow: '黄', green: '绿', blue: '蓝', purple: '紫' }, ifNeeded: '需要时再填',
@@ -91,7 +91,7 @@ const words = {
       settings: 'Settings', look: 'Appearance', theme: 'Colors', language: 'Language', asDevice: 'Same as this device', devices: 'Paired devices', thisOne: 'This device', connected: 'Connected', part: 'Remove', pairNew: 'Pair a new device…', runsOn: 'Runs on', sessions: n => `${n} ${n === 1 ? 'session' : 'sessions'}`, version: 'Version',
       check: 'Check for updates', checking: 'Checking…', newest: 'Up to date', isNew: v => `${v} is available`, update: 'Update', updating: v => `Updating to ${v}…`,
       stopIt: 'Stop and remove the service…', stopTitle: m => `Stop and remove the service on ${m}?`, stopText: n => (n ? `${n} ${n === 1 ? 'session' : 'sessions'} will end. ` : '') + 'The machines and settings stay on that computer.', stopDo: 'Stop and Remove', stopped: 'The service has been removed', stoppedText: m => `To use it again, install it on ${m} once more.`,
-      macHub: 'The service is part of carTerm on this Mac: it is updated and stopped there.', notMac: 'Only for the page. carTerm on the Mac stays as it is.',
+      macHub: 'It is updated and stopped on the Mac.', notMac: 'Only for the page. carTerm on the Mac stays as it is.',
       partTitle: n => `Remove “${n}”?`, partText: 'It must be paired again to come back.', partMe: 'This is the device you are using. It must be paired again afterwards.',
       openThere: 'In the browser of the new device, open', enterThere: 'and enter these 6 digits', fiveMinutes: 'Valid for 5 minutes', noWay: 'Tailscale is not on yet on the machine with the service. Once it is, enter these 6 digits in the browser of the new device.',
       addMachine: 'Add a machine', connect: 'Connect', settingsOf: 'Settings…', address: 'Address', noAddress: 'Enter an address first', name: 'Name', nameHint: 'Empty: the address', color: 'Color', colors: { auto: 'Automatic', red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' }, ifNeeded: 'Only if needed',
@@ -518,6 +518,8 @@ day.addEventListener('change', () => { paintAll(); shown = ''; show(); });
 function paintPage(c) {
   const s = document.documentElement.style, ui = c.ui;
   for (const k in ui) s.setProperty('--' + k, ui[k]);
+  // Each terminal of a computer has its own; what is beside them goes with the page.
+  if (computer) s.setProperty('--bg', c.terminal.background);
   document.querySelector('meta[name=theme-color]').content = computer ? ui.chrome : ui.panel;
   s.colorScheme = c.dark ? 'dark' : 'light';
 }
