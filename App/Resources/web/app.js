@@ -511,16 +511,20 @@ const day = matchMedia('(prefers-color-scheme: light)'), lit = c => (day.matches
 function paintAll() {
   if (!state.looks) return;
   paintPage(lit(state.looks));
+  // For the next time (early.js).
+  const its = c => ({ dark: c.dark, bar: bar(c), ui: { ...c.ui, ...(computer && { bg: c.terminal.background }) } }), { light } = state.looks;
+  kept.set('looks', { ...its(state.looks), ...(light && { light: its(light) }) });
   state.colors = lit(state.looks).terminal;
   for (const p of panes()) if (p.own) { if (p.own.light) p.screen.setColors(lit(p.own)); } else p.screen.setColors(state.colors);
 }
 day.addEventListener('change', () => { paintAll(); shown = ''; show(); });
+const bar = c => (computer ? c.ui.chrome : c.ui.panel);
 function paintPage(c) {
   const s = document.documentElement.style, ui = c.ui;
   for (const k in ui) s.setProperty('--' + k, ui[k]);
   // Each terminal of a computer has its own; what is beside them goes with the page.
   if (computer) s.setProperty('--bg', c.terminal.background);
-  document.querySelector('meta[name=theme-color]').content = computer ? ui.chrome : ui.panel;
+  document.querySelector('meta[name=theme-color]').content = bar(c);
   s.colorScheme = c.dark ? 'dark' : 'light';
 }
 

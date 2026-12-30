@@ -19,6 +19,13 @@
   /* Free left of a terminal's text (§22.10). */
   --in: 5px;
 }
+/* Until the page is told how it looks: as the device has it. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #fff; --panel: #fafaf9; --chrome: #f5f4f3; --line: #eeedeb; --hover: #eeedeb; --selected: #e4e3e0;
+    --text: #282725; --dim: #55534e; --accent: #a16207; --good: #15803d; --warn: #bf4218; --bad: #dc2626; --mark: #a21caf; color-scheme: light;
+  }
+}
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { height: 100%; -webkit-text-size-adjust: 100%; }
