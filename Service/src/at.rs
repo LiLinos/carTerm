@@ -5,7 +5,9 @@
 use crate::os::UnixStream;
 use crate::term::Line;
 use crate::wire::{Frame, Incoming, Tell};
-use crate::{PLACE, os, pty, wire};
+#[cfg(unix)]
+use crate::wire;
+use crate::{PLACE, os, pty};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::process::{Command, Stdio};

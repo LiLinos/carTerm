@@ -1,10 +1,13 @@
 #!/bin/bash
-# Service/build.sh [test|linux]: carterm-service (technical-design.md §23.8) into build/service/;
-# `linux`: the ones for servers (§23.7), packed, into build/service/linux/, with a list of them
-# (`ServerFiles`): <kind> <file> <bytes> <SHA-256 packed> <SHA-256>. The terminal core of all of them, libghostty-vt, is built from Ghostty's source at one commit, once.
-# Needs Rust and Zig 0.17: brew install rust zig. For Linux also Rust's parts for it:
-# brew install rustup && rustup toolchain install stable --profile minimal \
-#   --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+# Service/build.sh [test|linux|windows]: carterm-service (technical-design.md §23.8) into
+# build/service/; `linux`: the ones for servers (§23.7), packed, into build/service/linux/, with a
+# list of them (`ServerFiles`): <kind> <file> <bytes> <SHA-256 packed> <SHA-256>; `windows`: that
+# for Windows (§23.13) and what comes along, into build/service/windows/, with a list: <file>
+# <bytes> <SHA-256>. The terminal core of all of them, libghostty-vt, is built from Ghostty's
+# source at one commit, once.
+# Needs Rust and Zig 0.17: brew install rust zig. For the others also Rust's parts for them:
+# brew install rustup && rustup toolchain install stable --profile minimal --target \
+#   x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnullvm
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TAG=vt-1.1.0 COMMIT=58deb5fb92503433c9da25047f9e7932b0ef1a2c MODE=ReleaseSafe
@@ -30,17 +33,53 @@ export SERVICE_BUILD
 FLAGS="--remap-path-prefix=$HOME="
 LIB=$PWD/build/service/$TAG-$MODE
 
+W=$PWD/build/service/zig
+# Zig as the C compiler and, for Windows, as the linker: it wants its own names of targets, and
+# brings along itself what the compiler asks of the system there. (Rust tells by the name of a
+# linker how to talk to it.)
+tools() {
+  R=$(rustup run stable rustc --print sysroot) HOST=$(rustup run stable rustc -vV | sed -n 's/^host: //p')
+  mkdir -p "$W"
+  printf '%s\n' '#!/bin/bash' 'a=(); for x in "$@"; do case "$x" in --target=*) ;; *) a+=("$x");; esac; done' 'exec zig cc -target "$ZIG_TARGET" "${a[@]}"' > "$W/cc"
+  printf '%s\n' '#!/bin/bash' 'exec zig ar "$@"' > "$W/ar"
+  cat > "$W/zcc" << 'E'
+#!/bin/bash
+a=(); for x in "$@"; do case "$x" in
+  --target=*|-nolibc|--unwindlib=*|-static-libgcc|-lmsvcrt|-lmingw32|-lmingwex|-Wl,-O1|-m64) ;;
+  -lsynchronization) a+=(-lapi-ms-win-core-synch-l1-2-0) ;;
+  *) a+=("$x") ;;
+esac; done
+exec zig cc -target "$ZIG_TARGET" -lunwind "${a[@]}"
+E
+  chmod +x "$W/cc" "$W/ar" "$W/zcc"
+}
+
+if [ "${1:-}" = windows ]; then
+  TO=build/service/windows T=x86_64-pc-windows-gnullvm
+  # What is only for Windows makes another one of it as well.
+  SERVICE_BUILD=$( (export LC_ALL=C; echo "$SERVICE_BUILD"; cat Service/src/windows/*.*) | shasum -a 256 | cut -c1-12)
+  CARTERM_VERSION=$(sed -n 's/.*MARKETING_VERSION: *"*\([0-9.]*\).*/\1/p' project.yml | head -1)
+  tools
+  core x86_64-windows-gnu "$LIB-x86_64-windows"
+  # shellcheck disable=SC2097,SC2098
+  env PATH="$R/bin:$PATH" CARTERM_VERSION="$CARTERM_VERSION" ZIG_TARGET=x86_64-windows-gnu VT_LIB="$LIB-x86_64-windows" TARGET_CC="$W/cc" TARGET_AR="$W/ar" \
+    CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER="$W/zcc" RUSTFLAGS="$FLAGS" \
+    cargo build --quiet --locked --release --features launcher --target $T --manifest-path Service/Cargo.toml --target-dir build/service/target
+  Scripts/dist/windows-parts.sh $TO
+  cp build/service/target/$T/release/carterm{,-service}.exe $TO/
+  # Older parts are of no use.
+  PARTS=parts-$(sed -n 's/^pub const PARTS: u32 = \([0-9]*\);$/\1/p' Service/src/windows/ssh.rs).tar.gz
+  { echo "build $SERVICE_BUILD"; for F in carterm.exe carterm-service.exe "$PARTS"; do echo "$F $(wc -c < "$TO/$F" | tr -d ' ') $(shasum -a 256 < "$TO/$F" | cut -c1-64)"; done; } > $TO/list
+  exit
+fi
+
 if [ "${1:-}" = linux ]; then
   TO=build/service/linux
   [ -n "${2:-}" ] || ! grep -qx "build $SERVICE_BUILD" $TO/list 2> /dev/null || exit 0
-  R=$(rustup run stable rustc --print sysroot) HOST=$(rustup run stable rustc -vV | sed -n 's/^host: //p') W=$PWD/build/service/zig
-  mkdir -p "$W" "$TO"
+  tools
+  mkdir -p "$TO"
   [ -n "${2:-}" ] || rm -f $TO/*
   LIST=
-  # Zig as the C compiler: it wants its own names of targets.
-  printf '%s\n' '#!/bin/bash' 'a=(); for x in "$@"; do case "$x" in --target=*) ;; *) a+=("$x");; esac; done' 'exec zig cc -target "$ZIG_TARGET" "${a[@]}"' > "$W/cc"
-  printf '%s\n' '#!/bin/bash' 'exec zig ar "$@"' > "$W/ar"
-  chmod +x "$W/cc" "$W/ar"
   for A in x86_64 aarch64; do
     T=$A-unknown-linux-musl
     core $A-linux-musl "$LIB-$A-linux"

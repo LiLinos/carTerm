@@ -3251,11 +3251,11 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - **端口**：NAT 网络下，7788 在 Windows 上被别的程序占着时，WSL 里看不出来，窗口会打开那个程序的网页。镜像网络下看得出来，会往后换。没有处理，碰到再说。
 - **环境**：`hold`、`window` 由 Windows 启动，WSL 已经把 `PATH` 等交给它们，它们每次把这些告诉后台；不用另外运行 `wsl.exe --exec env`。只取 WSL 加的那些文件夹。
 
-**第 3 步：原生的 Windows 后台**（实验 S12 已完成 2026-12-31，都可行，见 [S12 报告](spikes/S12-report.md)；**用哪个 ssh 等作者选**。代码在本机的 `windows` 分支）
+**第 3 步：原生的 Windows 后台**（实验 S12 已完成 2026-12-31，都可行，见 [S12 报告](spikes/S12-report.md)；作者当天定：带原版 OpenSSH，按下面的安排做。代码在本机的 `windows` 分支）
 
 作者 2026-12-30 定的要求：**必须能共用 ssh 连接**，可以带一个不是系统自带的 ssh；**Mac 客户端必须接得上**；安装程序被 SmartScreen 拦一下可以接受。2026-12-31 作者定在 AI 接口（§22.12）之前做。
 
-- **共用连接（建议，待作者定）**：带一份原版 OpenSSH（MSYS2 编译的，Git for Windows 带的就是它，下载 6.6 MB）。它平常的共用办法在 Windows 上不行，但 `-O proxy` 可以，后台自己说那种话（OpenSSH 的 `PROTOCOL.mux` 第 9 节）：登录、加密、`~/.ssh/config`、密钥、跳板机仍归 OpenSSH，后台只在登录好的连接上开会话，不引入加密库。一条命令 6 毫秒，每个标签页不再另起 ssh 进程。没选的：plink 不读 `~/.ssh/config`，密钥要转格式；微软的 OpenSSH 发布版不能共用；WSL 里的要先装 WSL2。
+- **共用连接（作者 2026-12-31 定）**：带一份原版 OpenSSH（MSYS2 编译的，Git for Windows 带的就是它，下载 6.6 MB）。它平常的共用办法在 Windows 上不行，但 `-O proxy` 可以，后台自己说那种话（OpenSSH 的 `PROTOCOL.mux` 第 9 节）：登录、加密、`~/.ssh/config`、密钥、跳板机仍归 OpenSSH，后台只在登录好的连接上开会话，不引入加密库。一条命令 6 毫秒，每个标签页不再另起 ssh 进程。没选的：plink 不读 `~/.ssh/config`，密钥要转格式；微软的 OpenSSH 发布版不能共用；WSL 里的要先装 WSL2。
     - 登录时 ssh 的提问经 `SSH_ASKPASS` 写进标签页，用户在标签页里回答。
     - 没人用的连接一分钟后结束；后台退出时全部结束，更新时不断。
     - 这一份由我们带，OpenSSH、OpenSSL 有安全修复时要跟着发版。
@@ -3267,8 +3267,15 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
     - 用户打开了 Windows 的 ssh 服务时，经 ssh 转发到同一个端口，其余相同。
 - **终端**：带一份微软新的 ConPTY（NuGet `Microsoft.Windows.Console.ConPTY`，MIT，下载 0.6 MB）。系统自带的慢，还会把整屏重画一遍。
 - **更新时程序不断**：新版先启动，旧版把终端的句柄和 ssh 会话的套接字直接交给它，再退出，0.1–0.6 秒，不用另有看守进程。正在运行的程序不能覆盖，但可以改名：旧的改名，放上新的，再交接。
-- **没有窗口**：后台编译成窗口程序（GUI subsystem），登录时启动和从开始菜单打开都看不到控制台；命令行里打的是一个小的 `carterm.exe`，由它去叫后台。不用 `conhost --headless`，杀毒软件容易拦。文件都在 `%LOCALAPPDATA%\carTerm`，不要管理员权限。
-- **安装**：还是那一条 `install.ps1`，默认装原生的；已经在 WSL2 里装过的，照旧更新那一份，想换的先 `carterm remove`。
+- **没有窗口**：后台编译成窗口程序（GUI subsystem），登录时启动和从开始菜单打开都看不到控制台；命令行里打的是一个小的 `carterm.exe`，由它去叫后台。不用 `conhost --headless`，杀毒软件容易拦。
+- **安装**：还是那一条 `install.ps1`，不要管理员权限，默认装原生的；已经在 WSL2 里装过的，照旧更新那一份，想换的先 `carterm remove`；指明 `CARTERM_DISTRO` 的装进那个 Linux。Windows 10 1809 起，更旧的说明原因。
+    - **放在哪里**：都在 `%LOCALAPPDATA%\carTerm\` 里，`bin\`（`carterm.exe`、`carterm-service.exe`、`version`、`parts-<n>\`）、`page\`、`<主机名>\`（和 Linux 上 `~/.carterm/<主机名>/` 里的一样）。机器列表和设置与 Linux 相同，在 `~/.config/carterm/`。
+    - **`parts-<n>\`** 是别人的程序：OpenSSH 和 ConPTY，单独一个下载包，内容变了就换一个号，放在新的文件夹里。这样更新时不用重新下载没变的 7 MB，正在用旧 ssh 的标签页也不受影响（MSYS2 的程序按自己所在的文件夹共用内存，同一处换了版本，新旧会互相报错）。旧的没人用了再删。
+    - **Windows 里登记的**：开始菜单和“启动”文件夹里各一个 `carTerm`，“已安装的应用”里一项（可以在那里卸载），用户的 `PATH` 末尾加上 `bin\`（保留原来的写法，不展开里面的变量）。快捷方式只放一次，用户删掉的不再放回去。
+    - **打开**：先确保后台在，再开 Chrome 的独立窗口，没有 Chrome 用默认浏览器。网址里每次都带着配对的数字，没配对过的浏览器才会用到，所以从开始菜单打开永远不用输数字（WSL2 的也一样）。
+- **登录时启动，出错自己回来**：“启动”里运行的是 `carterm-service.exe again`，它启动后台后留在旁边；后台因为出错结束的，两秒后重新启动，正常结束的它也跟着走。Linux 上这件事由 systemd 做，Mac 上由 app 做。
+- **更新**：`carterm update` 和网页设置里的“更新”，与 Linux 上同样核对签名（用带来的 `ssh-keygen`）；下载走 Windows 设置的代理。
+- **卸载**：`carterm remove`、“已安装的应用”、网页设置里的“停止并删掉”三处删的一样。正在运行的程序删不掉自己，先挪到临时文件夹，几秒后再删。
 - **路径**：网页上写成 `/C:/Users/…`，`/` 下面是各个盘。PowerShell 换目录由它自己的提示符报告（启动时加一小段，不改用户的配置文件）。
 - Windows 注销、自动重启装更新时程序会断，登录后后台自己回来。
 - 每个系统自己的代码在 `Service/src/windows/` 和 `unix.rs`、`mac.rs`、`linux.rs`，其余共用。

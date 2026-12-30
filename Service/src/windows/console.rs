@@ -26,8 +26,6 @@ pub enum Mode {
 
 pub struct Pty {
     pub pid: i32,
-    /// Always: carTerm starts none here.
-    pub child: bool,
     its: Its,
 }
 enum Its {
@@ -183,10 +181,10 @@ type Create = unsafe extern "system" fn(Coord, Handle, Handle, u32, *mut Handle)
 fn create() -> Create {
     static F: OnceLock<Create> = OnceLock::new();
     *F.get_or_init(|| {
-        let p = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("conpty.dll"))).filter(|p| p.is_file());
+        let p = Some(ssh::part("conpty.dll")).filter(|p| p.is_file());
         // SAFETY: the names end with a zero, and the function is what its header says.
         let f = p.map(|p| unsafe {
-            let m = LoadLibraryW(wide(&p.to_string_lossy()).as_ptr());
+            let m = LoadLibraryW(wide(p).as_ptr());
             if m.is_null() { null_mut() } else { GetProcAddress(m, c"ConptyCreatePseudoConsole".as_ptr().cast()) }
         });
         match f.filter(|f| !f.is_null()) {
@@ -211,7 +209,7 @@ impl Console {
         let mut all: Vec<_> = env.iter().filter(|(k, v)| !k.is_empty() && !k.contains(['=', '\0']) && !v.contains('\0')).collect();
         all.sort_by_key(|(k, _)| k.to_uppercase());
         let env: Vec<u16> = all.iter().flat_map(|(k, v)| wide(&format!("{k}={v}"))).chain([0]).collect();
-        let (mut line, cwd) = (wide(&os::joined(argv)), wide(&os::own(cwd).to_string_lossy()));
+        let (mut line, cwd) = (wide(&os::joined(argv)), wide(os::own(cwd)));
         let _one = STARTING.lock().unwrap();
         // SAFETY: what is pointed to lives until the call returns; all handles are ours.
         unsafe {
@@ -315,16 +313,16 @@ impl Pty {
                 Its::Console(Console { out: Reading::new(out.ok_or_else(no)?, &s.read)?.into(), input: input.ok_or_else(no)?, typing: Mutex::default(), signal: signal.into(), host: host.ok_or_else(no)?, program: program.ok_or_else(no)? })
             }
         };
-        Ok(Pty { pid: s.pid, child: true, its })
+        Ok(Pty { pid: s.pid, its })
     }
     pub fn start(argv: Vec<String>, cwd: String, env: BTreeMap<String, String>, size: Size) -> io::Result<Pty> {
         if let Some(f) = Far::start(&argv, &env, size) {
-            return Ok(Pty { pid: 0, child: true, its: Its::Far(f) });
+            return Ok(Pty { pid: 0, its: Its::Far(f) });
         }
         if argv.is_empty() || argv.iter().any(|a| a.contains('\0')) {
             return Err(io::Error::other("no program"));
         }
-        Console::start(&argv, &cwd, &env, size).map(|(pid, c)| Pty { pid, child: true, its: Its::Console(c) })
+        Console::start(&argv, &cwd, &env, size).map(|(pid, c)| Pty { pid, its: Its::Console(c) })
     }
     /// Nothing of it can be given to another process so.
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {

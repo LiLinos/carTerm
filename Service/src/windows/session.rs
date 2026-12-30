@@ -3,34 +3,19 @@
 //! its own between, which would draw all of it once more.
 use crate::os::{self, UnixStream};
 use crate::shell::{ask, gone, next, service};
-use crate::{own, ssh};
+use crate::{boot, own, ssh};
 use serde_json::json;
 use std::io;
 use std::path::Path;
 use std::process::exit;
-use std::time::Duration;
-use std::{env, fs, thread};
+use std::{env, fs};
 
 pub fn start(dir: &Path, socket: &Path) -> io::Result<UnixStream> {
     fs::create_dir_all(dir)?;
     let lock = fs::OpenOptions::new().create(true).read(true).append(true).open(dir.join("starting.lock"))?;
     // One of those who come at the same time.
     lock.lock()?;
-    if let Ok(s) = UnixStream::connect(socket) {
-        return Ok(s);
-    }
-    // Whichever of our names this is.
-    let (p, _) = os::set_free(&env::current_exe()?.with_file_name("carterm-service.exe"), &[])?;
-    for _ in 0..500 {
-        if let Ok(s) = UnixStream::connect(socket) {
-            return Ok(s);
-        }
-        if os::has_ended(&p) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    Err(gone())
+    UnixStream::connect(socket).or_else(|_| boot::starts(socket))
 }
 
 /// `carterm-service to <machine> …`: for the service itself, over the connection that it keeps.

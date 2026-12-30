@@ -7,7 +7,9 @@
 //! `at <address> …`: all that at another machine's service, without ssh (`at.rs`); `probe` and
 //! `files` are for that.
 use crate::os::{self, OwnedFd, UnixStream};
-use crate::{at, boot, macs, own, session, wsl};
+#[cfg(unix)]
+use crate::at;
+use crate::{boot, macs, own, session, wsl};
 use crate::tailscale::home;
 use crate::wire::{self, BUILD, Frame, Incoming};
 use serde::Deserialize;
@@ -45,7 +47,7 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         ["list"] => about("list", json!({})).map(|a| println!("{}", a.map_or(json!([]), |a| a["terms"].clone()))).map(|()| 0),
         ["end", ids @ ..] => close(ids).map(|()| 0),
         // The one that runs goes on as this one; ssh sessions come back to it by themselves.
-        ["update"] => update().map(|()| 0),
+        ["update"] => update(&env::current_exe()?).map(|()| 0),
         ["by", id] => macs::put_by(id).map(|_| 0),
         ["quit"] => quit().map(|()| 0),
         ["remove"] => quit().map(|()| remove()).map(|()| 0),
@@ -60,6 +62,8 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         // Windows runs these, where this is its Linux (§23.13).
         ["hold"] => wsl::hold().map(|()| 0),
         ["window"] => wsl::window().map(|()| 0),
+        #[cfg(windows)]
+        ["uninstall"] => wsl::uninstall().map(|()| 0),
         // The one of another machine, by the address of its page.
         #[cfg(unix)]
         ["at", address, rest @ ..] => at::run(address, rest),
@@ -83,7 +87,7 @@ fn files() -> io::Result<i32> {
 }
 /// How things stand here, for a Mac that does not come by ssh (`ServerService.probe`).
 fn probe() -> io::Result<()> {
-    let page = PathBuf::from(home()).join(".carterm/page/version");
+    let page = os::ours().join("page/version");
     println!("system {}\nmachine {}\nbuild {BUILD}\nversion {}\npage {}", env::consts::OS, env::consts::ARCH, crate::setup::version(), fs::read_to_string(page).unwrap_or_default().trim());
     println!("terminals {}", about("list", json!({}))?.map_or(json!([]), |a| a["terms"].clone()));
     Ok(())
@@ -92,7 +96,7 @@ fn probe() -> io::Result<()> {
 /// Of this computer: the home folder may be shared by several.
 pub fn folder() -> PathBuf {
     let host: String = os::hostname().chars().filter(|c| c.is_ascii_alphanumeric() || ".-_".contains(*c)).collect();
-    PathBuf::from(home()).join(".carterm").join(if host.trim_matches('.').is_empty() { "server".into() } else { host })
+    os::ours().join(if host.trim_matches('.').is_empty() { "server".into() } else { host })
 }
 
 /// The service of this user; `starts`: started if there is none.
@@ -124,6 +128,7 @@ pub fn gone() -> io::Error {
 }
 
 /// Who the user is: a user that a directory service knows is in no file here.
+#[cfg(unix)]
 pub fn own_env() -> impl Iterator<Item = (String, String)> {
     ["HOME", "USER"].into_iter().filter_map(|k| env::var(k).ok().map(|v| (k.into(), v)))
 }
@@ -138,14 +143,15 @@ pub fn about(what: &str, v: Value) -> io::Result<Option<Value>> {
         None => Err(gone()),
     }
 }
-pub fn update() -> io::Result<()> {
+/// `program`: the new one.
+pub fn update(program: &Path) -> io::Result<()> {
     // Where there is one, it is the user's systemd that has it from now on.
     boot::by_systemd();
     let Ok((line, mut from, build)) = service(false) else { return Ok(()) };
     if build == BUILD {
         return Ok(());
     }
-    ask(&line, "update", json!({ "path": env::current_exe()?.to_string_lossy(), "far": true }))?;
+    ask(&line, "update", json!({ "path": program.to_string_lossy(), "far": true }))?;
     // It says something only when it does not work.
     if let Some((v, ..)) = next(&mut from) {
         return Err(io::Error::other(v["why"].to_string()));
@@ -239,7 +245,7 @@ fn leave(id: &str) -> io::Result<()> {
 /// The page, from now on. `env`: what programs find in their environment.
 pub fn page_with(env: Map<String, Value>, machines: Value) -> io::Result<Value> {
     let v = json!({
-        "env": env, "machines": machines, "tailscale": session::tailscale(), "page": Path::new(&home()).join(".carterm/page").to_string_lossy(),
+        "env": env, "machines": machines, "tailscale": session::tailscale(), "page": os::ours().join("page").to_string_lossy(),
         "shell": { "argv": session::argv(None, None), "cwd": os::said(Path::new(&home())) },
     });
     // First, that it may be started so.
@@ -276,6 +282,9 @@ fn page(what: &str, v: Value) -> io::Result<i32> {
 }
 
 /// The computer has started: devices find what they had, but for the programs.
+#[cfg(windows)]
+use boot::guard as again;
+#[cfg(unix)]
 fn again() -> io::Result<()> {
     if env::var_os("USER").is_none() && let Some(n) = env::var_os("LOGNAME") {
         // SAFETY: there are no other threads yet.
@@ -292,16 +301,18 @@ fn again() -> io::Result<()> {
 pub fn remove() {
     boot::off();
     wsl::off();
-    let (dir, all) = (folder(), PathBuf::from(home()).join(".carterm"));
-    for f in ["service", "service.lock", "service.log", "service.json", "macs.json", "agent"] {
+    let (dir, all) = (folder(), os::ours());
+    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "macs.json", "agent"] {
         let _ = fs::remove_file(dir.join(f));
     }
-    for f in ["carterm-service", "carterm-service.exe", "version", "new"] {
+    for f in ["carterm-service", "version", "new"] {
         let _ = fs::remove_file(all.join("bin").join(f));
     }
     // These are ours as a whole.
     let _ = fs::remove_dir_all(dir.join("ssh"));
     let _ = fs::remove_dir_all(all.join("page"));
+    #[cfg(windows)]
+    os::remove(&all.join("bin"));
     let drafts = dir.join("drafts");
     let _ = fs::remove_dir_all(crate::files::shown(&drafts));
     for f in fs::read_dir(&drafts).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json" || x == "new")) {

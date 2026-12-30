@@ -80,6 +80,7 @@ pub enum Ask {
     },
     /// One that carTerm started itself, with its descriptor. The next message, of bytes, is
     /// what it shows.
+    #[cfg(unix)]
     Take {
         id: String,
         #[serde(flatten)]

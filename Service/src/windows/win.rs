@@ -1,6 +1,7 @@
 //! What the service uses of Windows, as its headers have it.
 #![allow(clippy::upper_case_acronyms)]
-use std::ffi::c_void;
+use std::ffi::{OsStr, OsString, c_void};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
 pub type Handle = *mut c_void;
 pub const INVALID: Handle = -1isize as Handle;
@@ -74,8 +75,19 @@ pub struct Poll {
 /// What another process makes the same socket of.
 #[repr(C, align(4))]
 pub struct Socket(pub [u8; 628]);
+/// How the user gets to the internet, by what they have set in Windows.
+#[repr(C)]
+pub struct Proxy {
+    pub detects: i32,
+    /// Where it is said, by whom, and for which not.
+    pub texts: [*mut u16; 3],
+}
+/// The number that something is known by there, as it lies in memory.
+pub type Guid = [u32; 4];
 
 pub const PENDING: u32 = 997;
+/// What a user has set (HKEY_CURRENT_USER).
+pub const USER: Handle = -0x7fff_ffffisize as Handle;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -121,6 +133,10 @@ unsafe extern "system" {
     pub fn GetLogicalDrives() -> u32;
     pub fn SetHandleInformation(h: Handle, mask: u32, flags: u32) -> i32;
     pub fn ReplaceFileW(old: *const u16, new: *const u16, copy: *const u16, flags: u32, a: *mut c_void, b: *mut c_void) -> i32;
+    pub fn AttachConsole(pid: u32) -> i32;
+    pub fn GetConsoleCP() -> u32;
+    pub fn GetUserDefaultUILanguage() -> u16;
+    pub fn GlobalFree(p: *mut c_void) -> *mut c_void;
 }
 #[link(name = "ntdll")]
 unsafe extern "system" {
@@ -139,12 +155,38 @@ unsafe extern "system" {
     pub fn accept(s: usize, a: *mut c_void, n: *mut i32) -> usize;
     pub fn WSAGetLastError() -> i32;
     pub fn WSAPoll(p: *mut Poll, n: u32, ms: i32) -> i32;
+    pub fn WSAIoctl(s: usize, what: u32, a: *const c_void, na: u32, b: *mut c_void, nb: u32, got: *mut u32, o: *mut c_void, done: *mut c_void) -> i32;
     pub fn WSADuplicateSocketW(s: usize, pid: u32, to: *mut Socket) -> i32;
     pub fn WSASocketW(family: i32, kind: i32, protocol: i32, from: *const Socket, group: u32, flags: u32) -> usize;
 }
 #[link(name = "advapi32")]
 unsafe extern "system" {
     pub fn OpenProcessToken(h: Handle, access: u32, t: *mut Handle) -> i32;
+    pub fn RegGetValueW(key: Handle, of: *const u16, name: *const u16, flags: u32, kind: *mut u32, to: *mut u16, n: *mut u32) -> i32;
+    pub fn RegSetKeyValueW(key: Handle, of: *const u16, name: *const u16, kind: u32, v: *const c_void, n: u32) -> i32;
+    pub fn RegDeleteTreeW(key: Handle, of: *const u16) -> i32;
+    #[cfg(test)]
+    pub fn RegLoadAppKeyW(file: *const u16, key: *mut Handle, access: u32, how: u32, zero: u32) -> i32;
+}
+#[link(name = "ole32")]
+unsafe extern "system" {
+    pub fn CoInitializeEx(zero: *const c_void, how: u32) -> i32;
+    pub fn CoCreateInstance(class: *const Guid, outer: *mut c_void, how: u32, what: *const Guid, to: *mut *mut c_void) -> i32;
+    pub fn CoTaskMemFree(p: *mut c_void);
+}
+#[link(name = "shell32")]
+unsafe extern "system" {
+    pub fn SHGetKnownFolderPath(which: *const Guid, flags: u32, token: Handle, to: *mut *mut u16) -> i32;
+    pub fn ShellExecuteW(window: Handle, verb: *const u16, file: *const u16, words: *const u16, cwd: *const u16, show: i32) -> Handle;
+}
+#[link(name = "user32")]
+unsafe extern "system" {
+    pub fn MessageBoxW(window: Handle, text: *const u16, title: *const u16, kind: u32) -> i32;
+    pub fn SendMessageTimeoutW(window: Handle, message: u32, a: usize, b: *const u16, how: u32, ms: u32, back: *mut usize) -> isize;
+}
+#[link(name = "winhttp")]
+unsafe extern "system" {
+    pub fn WinHttpGetIEProxyConfigForCurrentUser(to: *mut Proxy) -> i32;
 }
 #[link(name = "iphlpapi")]
 unsafe extern "system" {
@@ -159,12 +201,17 @@ unsafe extern "system" {
 }
 
 /// For Windows: UTF-16, with a zero behind it.
-pub fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
+pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
+    s.as_ref().encode_wide().chain([0]).collect()
 }
 /// Up to the zero.
 pub fn narrow(w: &[u16]) -> String {
     String::from_utf16_lossy(&w[..w.iter().position(|c| *c == 0).unwrap_or(w.len())])
+}
+/// SAFETY: null, or it ends with a zero.
+pub unsafe fn told(p: *const u16) -> Option<OsString> {
+    // SAFETY: up to there, as is said.
+    (!p.is_null()).then(|| unsafe { OsString::from_wide(std::slice::from_raw_parts(p, (0..).take_while(|i| *p.add(*i) != 0).count())) })
 }
 
 /// One that is closed with its owner.

@@ -1,5 +1,6 @@
 //! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 mod at;
 mod away;
 #[cfg_attr(windows, path = "windows/boot.rs")]
@@ -168,7 +169,7 @@ mod start {
             }
         }
         let _ = ONE.set(one);
-        os::log_to(&p.with_extension("log"), follows.is_some());
+        os::log_to(&p.with_extension("log"));
         let _ = std::fs::remove_file(p);
         UnixListener::bind(p).expect("a socket")
     }
@@ -187,8 +188,14 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let args: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     // Where it is installed by itself (§23.12).
+    #[cfg(unix)]
     if setup::is_called() {
         setup::run(&args);
+    }
+    #[cfg(windows)]
+    if let ["carterm", rest @ ..] = &args[..] {
+        os::to_terminal();
+        setup::run(rest);
     }
     if args == ["--build"] {
         return println!("{}", wire::BUILD);

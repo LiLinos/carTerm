@@ -8,12 +8,12 @@ use std::io::{self, Read, Write};
 use std::mem::{size_of, zeroed};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
 use std::ops::Deref;
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::{FileExt as _, MetadataExt as _};
 use std::os::windows::io::{AsRawHandle, AsRawSocket, FromRawSocket, RawSocket};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Mutex, OnceLock};
@@ -25,8 +25,10 @@ pub use std::os::windows::io::{BorrowedHandle as BorrowedFd, OwnedHandle as Owne
 
 /// The service has nobody that would read what it says.
 static LOG: OnceLock<File> = OnceLock::new();
-pub fn log_to(file: &Path, goes_on: bool) {
-    if let Ok(f) = OpenOptions::new().create(true).write(true).append(goes_on).truncate(!goes_on).open(file) {
+/// It goes on from one to the next: why the last one broke stands there.
+pub fn log_to(file: &Path) {
+    let is_long = std::fs::metadata(file).is_ok_and(|m| m.len() > 256 << 10);
+    if let Ok(f) = OpenOptions::new().create(true).write(true).append(!is_long).truncate(is_long).open(file) {
         let _ = LOG.set(f);
     }
 }
@@ -42,6 +44,10 @@ pub fn random(b: &mut [u8]) {
 /// With `/`, as ssh wants it too.
 pub fn home() -> String {
     std::env::var("USERPROFILE").unwrap_or("C:/".into()).replace('\\', "/")
+}
+/// Where all of ours is.
+pub fn ours() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map_or_else(|| PathBuf::from(home()).join("AppData/Local"), PathBuf::from).join("carTerm")
 }
 pub fn hostname() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_default().to_lowercase()
@@ -97,10 +103,58 @@ pub fn inherit(_: &str, _: &Path) -> bool {
     true
 }
 pub fn rename(new: &Path, old: &str) -> io::Result<()> {
-    let w = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
     // SAFETY: both end with a zero. 2: who may do what is the old one's, if that can be.
-    let done = unsafe { ReplaceFileW(w(&own(old)).as_ptr(), w(new).as_ptr(), null(), 2, null_mut(), null_mut()) };
+    let done = unsafe { ReplaceFileW(wide(own(old)).as_ptr(), wide(new).as_ptr(), null(), 2, null_mut(), null_mut()) };
     if done != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+/// A file goes, or a folder with all in it. What still runs can only go out of the way: `later`.
+pub fn remove(p: &Path) {
+    if p.is_dir() {
+        std::fs::read_dir(p).into_iter().flatten().flatten().for_each(|e| remove(&e.path()));
+        let _ = std::fs::remove_dir(p);
+    } else if std::fs::remove_file(p).is_err() && p.exists() {
+        // On the same drive, or it could not be moved there.
+        let _ = std::fs::create_dir_all(away());
+        let _ = std::fs::rename(p, away().join(crate::sys::hex(&crate::sys::random::<8>())));
+    }
+}
+fn away() -> PathBuf {
+    ours().with_file_name("Temp").join(format!("carterm-{}", std::process::id()))
+}
+/// What went out of the way goes once it runs no more, for which nobody waits.
+pub fn later() {
+    if away().exists() {
+        let d = away().to_string_lossy().into_owned();
+        let _ = helper("cmd").raw_arg(format!(r#"/d /c "for /l %i in (1,1,60) do @(ping -n 2 127.0.0.1 >nul & rd /s /q "{d}" 2>nul & if not exist "{d}" exit)""#)).current_dir(home()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    }
+}
+/// In place of what is there. That may be running, and is called otherwise from then on.
+pub fn put(from: &Path, to: &Path) -> io::Result<()> {
+    let new = std::fs::read(from)?;
+    if std::fs::read(to).is_ok_and(|old| old == new) {
+        return Ok(());
+    }
+    let beside = |end: &str| to.with_file_name(format!("{}.{end}", to.file_name().unwrap_or_default().to_string_lossy()));
+    std::fs::write(beside("new"), new)?;
+    if std::fs::remove_file(to).is_err() && to.exists() {
+        std::fs::rename(to, beside(&format!("{}.old", crate::sys::hex(&crate::sys::random::<4>()))))?;
+    }
+    std::fs::rename(beside("new"), to)
+}
+/// What earlier versions have left there while it ran (`put`), and nobody uses any more.
+pub fn tidy(bin: &Path) {
+    for e in std::fs::read_dir(bin).into_iter().flatten().flatten() {
+        let (p, n) = (e.path(), e.file_name().to_string_lossy().into_owned());
+        if n.ends_with(".old") {
+            let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+        } else if n.strip_prefix("parts-").and_then(|k| k.parse::<u32>().ok()).is_some_and(|k| k < crate::ssh::PARTS) {
+            // Whole or not at all: it does not work while anything in it runs.
+            let old = bin.join(format!("{n}.old"));
+            if std::fs::rename(p, &old).is_ok() {
+                let _ = std::fs::remove_dir_all(old);
+            }
+        }
+    }
 }
 /// In the user's own folder all is theirs alone already.
 pub trait DirBuilderExt {
@@ -266,6 +320,13 @@ pub fn readable_unless_held(s: RawSocket, ms: i32) -> bool {
 pub fn comes(l: &TcpListener) {
     readable(l.as_raw_socket(), -1);
 }
+/// The process at the other end.
+pub fn peer(s: &UnixStream) -> Option<Own> {
+    let (mut pid, mut n) = (0u32, 0);
+    // SAFETY: room for as much as is said. The number is SIO_AF_UNIX_GETPEERPID.
+    unsafe { WSAIoctl(s.as_raw_socket() as usize, 0x5800_0100, null(), 0, (&raw mut pid).cast(), 4, &mut n, null_mut(), null_mut()) };
+    open(pid as i32, 0x10_0000)
+}
 /// Only this user gets to its file.
 pub fn is_ours(_: &UnixStream) -> bool {
     true
@@ -332,9 +393,52 @@ pub fn is_no_title(t: &str) -> bool {
 pub fn ssh(name: &str, words: &[&str]) -> Command {
     crate::ssh::command(name, words)
 }
-/// Ours by another of its names, which decides what it does (`setup::is_called`).
-pub fn called(program: &str, name: &str) -> Command {
-    command(Path::new(program).with_file_name(format!("{name}.exe")))
+/// Ours as another of its names, which decides what it does.
+pub fn called(program: &Path, name: &str) -> Command {
+    let mut c = command(program);
+    c.arg(name);
+    c
+}
+/// One of the system's own, for somebody who may be looking: seen in the terminal that there is.
+/// Without one Windows would open a window for it.
+pub fn helper(name: &str) -> Command {
+    let mut c = Command::new(PathBuf::from(std::env::var_os("SystemRoot").unwrap_or(r"C:\Windows".into())).join("System32").join(format!("{name}.exe")));
+    // SAFETY: plain call.
+    if unsafe { GetConsoleCP() } == 0 {
+        quietly(&mut c);
+    }
+    c
+}
+/// By whom the user gets to the internet, if they have set that for all of Windows and nothing in
+/// their terminal: curl looks only there.
+pub fn proxy() -> Option<String> {
+    if ["HTTPS_PROXY", "ALL_PROXY"].iter().any(|k| std::env::var_os(k).is_some()) {
+        return None;
+    }
+    let mut p = Proxy { detects: 0, texts: [null_mut(); 3] };
+    // SAFETY: filled in by the call; the texts end with a zero, and are given back after their last use.
+    let s = unsafe {
+        WinHttpGetIEProxyConfigForCurrentUser(&mut p);
+        let s = told(p.texts[1]);
+        p.texts.iter().for_each(|t| _ = GlobalFree(t.cast()));
+        s
+    };
+    for_https(&s?.to_string_lossy())
+}
+/// One for all, or `http=…;https=…;socks=…`.
+fn for_https(s: &str) -> Option<String> {
+    let of = |k| s.split([';', ' ']).find_map(|p| p.strip_prefix(k));
+    if s.contains('=') { of("https=").or(of("http=")).map(String::from).or(of("socks=").map(|p| format!("socks5h://{p}"))) } else { Some(s.trim().into()).filter(|s: &String| !s.is_empty()) }
+}
+/// Ours has no terminal of its own: that of whoever has started it (`launcher.rs`).
+pub fn to_terminal() {
+    // SAFETY: plain call. -1: the one that has started us.
+    unsafe { AttachConsole(u32::MAX) };
+}
+/// Whether Windows speaks Chinese.
+pub fn is_chinese() -> bool {
+    // SAFETY: plain call.
+    unsafe { GetUserDefaultUILanguage() & 0x3ff == 4 }
 }
 /// How one of our scripts for `/bin/sh` is run here: by the one that Git for Windows brings
 /// along, which has the paths in its own way. Without that there is no Git either: status 127.
@@ -415,6 +519,16 @@ pub fn set_free(program: &Path, words: &[String]) -> io::Result<(Own, u32)> {
 pub fn has_ended(p: &Own) -> bool {
     // SAFETY: plain call; it is open.
     unsafe { WaitForSingleObject(p.0, 0) == 0 }
+}
+/// What it ends with, once it does.
+pub fn ends(p: &Own) -> u32 {
+    let mut n = 0;
+    // SAFETY: it is open; room for the number.
+    unsafe {
+        WaitForSingleObject(p.0, u32::MAX);
+        GetExitCodeProcess(p.0, &mut n);
+    }
+    n
 }
 
 fn open(pid: i32, more: u32) -> Option<Own> {
@@ -775,8 +889,46 @@ mod tests {
         }
     }
     #[test]
+    fn a_proxy() {
+        let of = |s| for_https(s).unwrap_or_default();
+        assert_eq!(["127.0.0.1:7890", "http=a:1;https=b:2", "http=a:1", "socks=c:3", "ftp=d:4", ""].map(of), ["127.0.0.1:7890", "b:2", "a:1", "socks5h://c:3", "", ""]);
+    }
+    #[test]
+    fn put_and_taken_away() {
+        let dir = std::env::temp_dir().join(format!("carterm-put-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("bin/parts-0/usr")).unwrap();
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let (from, to, bin) = (dir.join("x.exe"), dir.join("bin/x.exe"), dir.join("bin"));
+        std::fs::copy(system.join("ping.exe"), &from).unwrap();
+        put(&from, &to).unwrap();
+        // While it runs another one takes its place, and it goes on.
+        let run = |p: &Path| command(p).args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        let mut c = run(&to);
+        std::fs::write(&from, "another").unwrap();
+        put(&from, &to).unwrap();
+        let there = || { let mut l: Vec<_> = std::fs::read_dir(&bin).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect(); l.sort(); l };
+        assert!(std::fs::read(&to).unwrap() == b"another" && c.try_wait().unwrap().is_none() && there().len() == 3);
+        // Older parts go, those of this version stay, and what runs is left for later.
+        std::fs::create_dir(bin.join(format!("parts-{}", crate::ssh::PARTS))).unwrap();
+        tidy(&bin);
+        assert_eq!(there().iter().map(|n| n.split('.').next_back().unwrap()).collect::<Vec<_>>(), [&format!("parts-{}", crate::ssh::PARTS), "exe", "old"]);
+        c.kill().unwrap();
+        c.wait().unwrap();
+        tidy(&bin);
+        assert_eq!(there().len(), 2);
+        // One that runs goes out of the way, and all the rest at once.
+        std::fs::copy(system.join("ping.exe"), bin.join("y.exe")).unwrap();
+        let mut c = run(&bin.join("y.exe"));
+        remove(&bin);
+        assert_eq!((bin.exists().then(there), away().exists(), c.try_wait().unwrap()), (None, true, None));
+        c.kill().unwrap();
+        c.wait().unwrap();
+        std::fs::remove_dir_all(away()).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn a_socket_by_name() {
-        let p = std::env::temp_dir().join(format!("carterm-{}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("carterm-{}.socket", std::process::id()));
         let l = UnixListener::bind(&p).unwrap();
         let c = UnixStream::connect(&p).unwrap();
         let mut b = [0; 9];

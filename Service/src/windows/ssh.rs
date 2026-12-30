@@ -20,10 +20,16 @@ use std::time::Duration;
 /// In the environment of ssh: which login asks.
 pub const ASKS: &str = "CARTERM_ASKS";
 
+/// The folder of what comes along and is not ours: OpenSSH, and Microsoft's pseudo-console
+/// (`Scripts/dist/windows-parts.sh`). A higher number whenever something in it changes: what runs
+/// goes on with the old one, and programs of MSYS2 of two versions do not go together in one place.
+pub const PARTS: u32 = 1;
+pub fn part(name: &str) -> PathBuf {
+    std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join(format!("parts-{PARTS}")))).unwrap_or_default().join(name)
+}
 /// One of the programs that come with ssh.
 pub fn program(name: &str) -> PathBuf {
-    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.to_path_buf())).unwrap_or_default();
-    beside.join("ssh/usr/bin").join(format!("{name}.exe"))
+    part("usr/bin").join(format!("{name}.exe"))
 }
 /// As those programs have it: with `/`.
 pub fn slashed(p: &Path) -> String {

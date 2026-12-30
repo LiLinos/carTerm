@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ChildStdout, Command};
 
 pub use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::unix::fs::PermissionsExt;
 pub use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
 pub use std::os::unix::net::{UnixListener, UnixStream};
 
@@ -29,6 +30,14 @@ pub fn may_write(path: &str) -> bool {
 /// Of what belongs to a file and is not in it: whose it is, and who may do what.
 pub fn rights(m: &Metadata) -> (u32, u32, u32) {
     (m.uid(), m.gid(), m.mode())
+}
+/// In place of what is there. That may be running.
+pub fn put(from: &Path, to: &Path) -> io::Result<()> {
+    let beside = to.with_file_name("new");
+    std::fs::copy(from, &beside)?;
+    let runs = std::fs::metadata(from)?.mode() & 0o100 != 0;
+    std::fs::set_permissions(&beside, std::fs::Permissions::from_mode(if runs { 0o700 } else { 0o600 }))?;
+    std::fs::rename(&beside, to)
 }
 pub fn names(_: &Path, m: &Metadata) -> u64 {
     m.nlink()
@@ -51,6 +60,10 @@ pub fn home() -> String {
         let p = libc::getpwuid(libc::getuid());
         if p.is_null() { "/".into() } else { CStr::from_ptr((*p).pw_dir).to_string_lossy().into_owned() }
     }
+}
+/// Where all of ours is.
+pub fn ours() -> PathBuf {
+    PathBuf::from(home()).join(".carterm")
 }
 /// Where a shell is by its own word: the system knows better.
 pub fn place(_: &[u8]) -> Option<String> {
@@ -84,10 +97,18 @@ pub fn ssh(name: &str, words: &[&str]) -> Command {
     c
 }
 /// Ours by another of its names, which decides what it does (`setup::is_called`).
-pub fn called(program: &str, name: &str) -> Command {
+pub fn called(program: &Path, name: &str) -> Command {
     let mut c = Command::new(program);
     c.arg0(name);
     c
+}
+/// One of the system's own, for somebody who may be looking.
+pub fn helper(name: &str) -> Command {
+    Command::new(name)
+}
+/// The variables say it.
+pub fn is_chinese() -> bool {
+    false
 }
 /// How one of our scripts for `/bin/sh` is run here, with what it is given.
 pub fn script(argv: Vec<String>) -> Vec<String> {

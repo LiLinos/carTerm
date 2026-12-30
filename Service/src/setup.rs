@@ -1,16 +1,18 @@
-//! `carterm`: the service as its user knows it on a Linux of their own (technical-design.md
-//! §23.12). The same program by another name.
+//! `carterm`: the service as its user knows it on a Linux or Windows of their own
+//! (technical-design.md §23.12, §23.13). The same program by another name.
+#[cfg(unix)]
 use crate::boot::{self, By};
-use crate::os::DirBuilderExt;
+use crate::os::{self, DirBuilderExt, helper};
 use crate::shell;
+#[cfg(unix)]
 use crate::tailscale::home;
 use crate::{own, qr, sys, wsl};
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
 #[cfg(unix)]
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio, exit};
+use std::os::unix::fs::symlink;
+use std::path::Path;
+use std::process::{Stdio, exit};
 use std::time::Duration;
 use std::{env, fs, thread};
 
@@ -22,7 +24,7 @@ const LIST: &str = "carterm-linux.txt";
 
 fn zh() -> bool {
     let of = |k| env::var(k).ok().filter(|v| !v.is_empty());
-    of("LC_ALL").or(of("LC_MESSAGES")).or(of("LANG")).is_some_and(|l| l.starts_with("zh"))
+    of("LC_ALL").or(of("LC_MESSAGES")).or(of("LANG")).map_or_else(os::is_chinese, |l| l.starts_with("zh"))
 }
 macro_rules! say {
     ($zh:literal, $en:literal $(, $a:expr)*) => { if zh() { format!($zh $(, $a)*) } else { format!($en $(, $a)*) } };
@@ -32,7 +34,8 @@ pub fn run(args: &[&str]) -> ! {
     // `carterm | head`: whoever read has gone, and that is no fault.
     std::panic::set_hook(Box::new(|p| {
         let s = p.to_string();
-        if s.contains("Broken pipe") {
+        // Windows says it in its user's language.
+        if ["Broken pipe", "os error 109", "os error 232"].iter().any(|w| s.contains(w)) {
             exit(0);
         }
         eprintln!("carterm: {s}");
@@ -62,6 +65,11 @@ pub fn run(args: &[&str]) -> ! {
 }
 
 /// How it is called: not every login looks into ~/.local/bin.
+#[cfg(windows)]
+fn me() -> &'static str {
+    "carterm"
+}
+#[cfg(unix)]
 fn me() -> &'static str {
     let bin = Path::new(&home()).join(".local/bin");
     if env::var_os("PATH").is_some_and(|p| env::split_paths(&p).any(|d| d == bin)) { "carterm" } else { "~/.local/bin/carterm" }
@@ -77,11 +85,10 @@ fn help() {
     l.iter().for_each(|(c, what)| println!("  {:n$}   {what}", me().to_string() + c));
 }
 pub fn version() -> String {
-    fs::read_to_string(all().join("bin/version")).unwrap_or_default().trim().into()
+    fs::read_to_string(os::ours().join("bin/version")).unwrap_or_default().trim().into()
 }
-fn all() -> PathBuf {
-    Path::new(&home()).join(".carterm")
-}
+/// Where all of it is, for somebody to read.
+const ALL: &str = if cfg!(windows) { r"%LOCALAPPDATA%\carTerm" } else { "~/.carterm" };
 fn count(v: &Value) -> usize {
     v["terms"].as_array().map_or(0, |a| a.iter().filter(|t| t["ended"] != true).count())
 }
@@ -153,12 +160,9 @@ fn welcome() -> io::Result<()> {
     if wsl::is() {
         return welcome_to_windows();
     }
+    #[cfg(unix)]
     println!("{}", match boot::how() {
-        #[cfg(windows)]
-        Some(By::Login) => say!("carTerm 在运行，登录 Windows 后会自己启动。", "carTerm is running, and starts when you log in to Windows."),
-        #[cfg(unix)]
         Some(By::Systemd) => say!("carTerm 在运行，开机后会自己启动（systemd 用户服务）。", "carTerm is running, and starts with the computer (a systemd user service)."),
-        #[cfg(unix)]
         Some(By::Cron) => say!("carTerm 在运行，开机后会自己启动（crontab）。", "carTerm is running, and starts with the computer (crontab)."),
         None => say!("carTerm 在运行。这台机器重启后要再运行一次 {}。", "carTerm is running. After a restart of this machine, run {} again.", me()),
     });
@@ -168,7 +172,10 @@ fn welcome() -> io::Result<()> {
 /// Its window opens, and is paired already.
 fn welcome_to_windows() -> io::Result<()> {
     if !wsl::is_on() {
-        println!("{}", say!("carTerm 在运行，但没能放进 Windows 的开始菜单和启动应用：WSL 停下时它也会停。", "carTerm is running, but could not be put into Windows' Start menu and startup apps: when WSL stops, so does it."));
+        println!("{}", say!("carTerm 在运行，但没能放进 Windows 的开始菜单和启动应用。", "carTerm is running, but could not be put into Windows' Start menu and startup apps."));
+        if cfg!(unix) {
+            println!("{}", say!("WSL 停下时它也会停。", "When WSL stops, so does it."));
+        }
         return pair(false);
     }
     println!("{}", say!("carTerm 在运行，登录 Windows 后会自己启动。以后从开始菜单打开它。", "carTerm is running, and starts when you log in to Windows. Open it from the Start menu."));
@@ -183,6 +190,18 @@ fn welcome_to_windows() -> io::Result<()> {
     Ok(())
 }
 
+/// What the entry in Windows' Start menu does. Its terminals find what one finds that Windows opens
+/// now. The digits are for a browser that was never here; while others are shown, those hold.
+pub fn window() -> io::Result<()> {
+    let a = shell::page_with(own::environment(), json!([]))?;
+    let port = a["port"].as_u64().filter(|p| *p > 0).ok_or_else(|| io::Error::other(say!("没有能用的端口", "there is no port for it")))?;
+    let digits = (a["code"] != true).then(digits);
+    if digits.is_some() {
+        shell::about("pagecode", json!({ "digits": digits }))?;
+    }
+    wsl::show(port, digits.as_deref());
+    Ok(())
+}
 fn digits() -> String {
     sys::random::<6>().iter().map(|b| char::from(b'0' + b % 10)).collect()
 }
@@ -224,16 +243,21 @@ fn pair(waits: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn remove() -> io::Result<()> {
+/// What goes with it, and what stays.
+pub fn farewell() -> io::Result<String> {
     let n = sessions()?;
-    println!("{}", match n {
-        0 => say!("会删掉 ~/.carterm 里的程序和配对过的设备。", "This takes away the program in ~/.carterm and the paired devices."),
-        _ => say!("会结束 {} 个会话，删掉 ~/.carterm 里的程序和配对过的设备。", "This ends {} sessions and takes away the program in ~/.carterm and the paired devices.", n),
-    });
+    let mut all = vec![match n {
+        0 => say!("会删掉 {} 里的程序和配对过的设备。", "This takes away the program in {} and the paired devices.", ALL),
+        _ => say!("会结束 {} 个会话，删掉 {} 里的程序和配对过的设备。", "This ends {} sessions and takes away the program in {} and the paired devices.", n, ALL),
+    }];
     if wsl::is_on() {
-        println!("{}", say!("Windows 开始菜单和启动应用里的 carTerm 也会拿掉。", "carTerm also goes from Windows' Start menu and startup apps."));
+        all.push(say!("Windows 开始菜单和启动应用里的 carTerm 也会拿掉。", "carTerm also goes from Windows' Start menu and startup apps."));
     }
-    print!("{} [y/N] ", say!("机器列表和设置留在 ~/.config/carterm。继续？", "The machines and settings stay in ~/.config/carterm. Go on?"));
+    all.push(say!("机器列表和设置留在 ~/.config/carterm。继续？", "The machines and settings stay in ~/.config/carterm. Go on?"));
+    Ok(all.join("\n"))
+}
+fn remove() -> io::Result<()> {
+    print!("{} [y/N] ", farewell()?);
     io::stdout().flush()?;
     let mut s = String::new();
     io::stdin().read_line(&mut s)?;
@@ -247,66 +271,84 @@ fn remove() -> io::Result<()> {
 }
 pub fn take_away() {
     shell::remove();
-    let link = link();
-    if fs::read_link(&link).is_ok_and(|t| t == all().join("bin/carterm-service")) {
-        let _ = fs::remove_file(&link);
+    #[cfg(windows)]
+    os::later();
+    #[cfg(unix)]
+    if fs::read_link(link()).is_ok_and(|t| t == os::ours().join("bin/carterm-service")) {
+        let _ = fs::remove_file(link());
     }
 }
 
 // Versions.
 
-fn link() -> PathBuf {
+#[cfg(unix)]
+fn link() -> std::path::PathBuf {
     Path::new(&home()).join(".local/bin/carterm")
 }
 
-#[cfg(windows)]
-fn install() -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
-}
 /// Puts what stands beside this program where it belongs, in place of what is there; what runs
 /// goes on.
-#[cfg(unix)]
 fn install() -> io::Result<()> {
     let from = env::current_exe()?.parent().and_then(Path::parent).map(Path::to_path_buf).ok_or(io::ErrorKind::NotFound)?;
-    let (new, all) = (fs::read_to_string(from.join("bin/version"))?.trim().to_string(), all());
+    let (new, all) = (fs::read_to_string(from.join("bin/version"))?.trim().to_string(), os::ours());
     if from == all {
         return Err(io::Error::other(say!("已经装好了", "it is installed already")));
     }
     let was = page()?.is_some();
     fs::DirBuilder::new().recursive(true).mode(0o700).create(all.join("bin"))?;
-    for f in ["carterm-service", "version"] {
-        let (to, beside) = (all.join("bin").join(f), all.join("bin/new"));
-        fs::copy(from.join("bin").join(f), &beside)?;
-        fs::set_permissions(&beside, fs::Permissions::from_mode(if f == "version" { 0o600 } else { 0o700 }))?;
-        fs::rename(&beside, &to)?;
+    #[cfg(windows)]
+    os::tidy(&all.join("bin"));
+    for e in fs::read_dir(from.join("bin"))? {
+        let its = e?.path();
+        let to = all.join("bin").join(its.file_name().expect("has one"));
+        match its.is_dir() {
+            // The same as long as it is called so.
+            true if to.exists() => {}
+            true => whole(&its, &to)?,
+            // `carterm`: here by a link of its own.
+            false if fs::read_link(&its).is_ok() => {}
+            false => os::put(&its, &to)?,
+        }
     }
-    let (page, beside) = (all.join("page"), all.join("page.new"));
-    let _ = fs::remove_dir_all(&beside);
-    copy(&from.join("page"), &beside)?;
-    let _ = fs::remove_dir_all(&page);
-    fs::rename(&beside, &page)?;
-    let link = link();
+    whole(&from.join("page"), &all.join("page"))?;
+    #[cfg(unix)]
     // Somebody else's of that name stays.
-    if fs::symlink_metadata(&link).is_err() || fs::read_link(&link).is_ok() {
-        fs::create_dir_all(link.parent().expect("has one"))?;
-        let _ = fs::remove_file(&link);
-        symlink(all.join("bin/carterm-service"), &link)?;
+    if fs::symlink_metadata(link()).is_err() || fs::read_link(link()).is_ok() {
+        fs::create_dir_all(link().parent().expect("has one"))?;
+        let _ = fs::remove_file(link());
+        symlink(all.join("bin/carterm-service"), link())?;
     }
-    // From here on it is the new one that speaks.
-    let program = all.join("bin/carterm-service");
-    if !Command::new(&program).arg("update").status()?.success() {
-        return Err(io::Error::other(say!("新版没有换上去，旧版还在运行", "the new version did not take over; the old one goes on")));
-    }
+    // What runs is the new one from here on.
+    shell::update(Path::new(&own::program())).map_err(|e| io::Error::other(say!("新版没有换上去，旧版还在运行：{}", "the new version did not take over, and the old one goes on: {}", e)))?;
     shell::page_with(own::environment(), json!([]))?;
+    // `no`: nothing in the Start menu, the startup apps, the path and the list of installed apps.
+    #[cfg(windows)]
+    if env::var("CARTERM_DESKTOP").as_deref() != Ok("no") {
+        wsl::add(&new);
+    }
     if was {
         let n = sessions()?;
         println!("{}", say!("已更新到 {}，{} 个会话都还在。", "Updated to {}; all {} sessions are still there.", new, n));
         return Ok(());
     }
-    println!("{}", say!("carTerm {} 装好了，都在 ~/.carterm 里。", "carTerm {} is installed, all of it in ~/.carterm.", new));
+    println!("{}", say!("carTerm {} 装好了，都在 {} 里。", "carTerm {} is installed, all of it in {}.", new, ALL));
     welcome()
 }
-#[cfg(unix)]
+/// A folder in place of the one that is there: whole, or not at all.
+fn whole(from: &Path, to: &Path) -> io::Result<()> {
+    let beside = to.with_extension("new");
+    let _ = fs::remove_dir_all(&beside);
+    copy(from, &beside)?;
+    // On Windows whoever reads a file in it just then has to finish first.
+    for _ in 0..40 {
+        let _ = fs::remove_dir_all(to);
+        if fs::rename(&beside, to).is_ok() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    fs::rename(&beside, to)
+}
 fn copy(from: &Path, to: &Path) -> io::Result<()> {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(to)?;
     for e in fs::read_dir(from)? {
@@ -317,15 +359,22 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// By what the system has.
-fn fetch(name: &str, to: &Path) -> io::Result<()> {
+/// By what the system has, into a file of that folder: by its name alone, since Windows' programs
+/// may not know all letters of a user's name.
+fn fetch(name: &str, dir: &Path, to: &str) -> io::Result<()> {
     let from = env::var("CARTERM_FROM").unwrap_or(FROM.into());
     let url = format!("{from}/{name}");
     let shows = io::stderr().is_terminal() && name.ends_with(".gz");
-    let curl = Command::new("curl").args(["-fL", "--retry", "2", "--connect-timeout", "15", if shows { "--progress-bar" } else { "-sS" }, "-o"]).arg(to).arg(&url).status();
+    let mut curl = helper("curl");
+    #[cfg(windows)]
+    os::proxy().into_iter().for_each(|p| _ = curl.args(["-x", &p]));
+    // That there is nobody to ask whether a certificate still holds is no fault: what comes is checked.
+    #[cfg(windows)]
+    curl.arg("--ssl-no-revoke");
+    let curl = curl.current_dir(dir).args(["-fL", "--retry", "2", "--connect-timeout", "15", if shows { "--progress-bar" } else { "-sS" }, "-o", to, &url]).status();
     let done = match curl {
         Ok(s) => s.success(),
-        Err(_) => Command::new("wget").args([if shows { "-nv" } else { "-q" }, "-T", "15", "-O"]).arg(to).arg(&url).status().map_err(|_| io::Error::other(say!("要有 curl 或者 wget", "curl or wget is needed")))?.success(),
+        Err(_) => helper("wget").current_dir(dir).args([if shows { "-nv" } else { "-q" }, "-T", "15", "-O", to, &url]).status().map_err(|_| io::Error::other(say!("要有 curl 或者 wget", "curl or wget is needed")))?.success(),
     };
     if done { Ok(()) } else { Err(io::Error::other(say!("下载不了 {}", "{} cannot be downloaded", url))) }
 }
@@ -335,11 +384,18 @@ struct Pack {
     file: String,
     sum: String,
 }
+/// Which of them is ours.
+const KIND: &str = if cfg!(windows) { "windows-x86_64" } else { env::consts::ARCH };
 /// `version <version>`, and for each kind of processor its file and SHA-256.
-fn pack(list: &str) -> Option<Pack> {
+fn pack(list: &str, kind: &str) -> Option<Pack> {
     let of = |k: &str| list.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(' ')).map(str::trim);
-    let (file, sum) = of(env::consts::ARCH)?.split_once(' ')?;
-    (!file.contains('/')).then_some(Pack { version: of("version")?.into(), file: file.into(), sum: sum.into() })
+    let (file, sum) = of(kind)?.split_once(' ')?;
+    (!file.contains(['/', '\\'])).then_some(Pack { version: of("version")?.into(), file: file.into(), sum: sum.into() })
+}
+/// What comes along for Windows, if it is not there: the folder that it is in.
+fn parts(list: &str) -> Option<(&str, Pack)> {
+    let name = list.lines().find_map(|l| l.split_once(' ').map(|p| p.0).filter(|n| n.strip_prefix("parts-").is_some_and(|k| k.parse::<u32>().is_ok())))?;
+    Some((name, pack(list, name)?))
 }
 fn is_newer(a: &str, b: &str) -> bool {
     let n = |s: &str| s.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
@@ -347,7 +403,7 @@ fn is_newer(a: &str, b: &str) -> bool {
 }
 
 fn update(only_looks: bool) -> io::Result<()> {
-    let dir = all().join("update");
+    let dir = os::ours().join("update");
     let _ = fs::remove_dir_all(&dir);
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
     let r = update_in(&dir, only_looks);
@@ -356,10 +412,10 @@ fn update(only_looks: bool) -> io::Result<()> {
 }
 fn update_in(dir: &Path, only_looks: bool) -> io::Result<()> {
     let at = |n: &str| dir.join(n);
-    fetch(LIST, &at("list"))?;
-    fetch(&format!("{LIST}.sig"), &at("sig"))?;
+    fetch(LIST, dir, "list")?;
+    fetch(&format!("{LIST}.sig"), dir, "sig")?;
     fs::write(at("signers"), format!("{SIGNER}\n"))?;
-    let sound = Command::new("ssh-keygen").args(["-Y", "verify", "-I", "carterm", "-n", "carterm", "-f"]).arg(at("signers")).arg("-s").arg(at("sig")).stdin(fs::File::open(at("list"))?).stdout(Stdio::null()).stderr(Stdio::piped()).output()?;
+    let sound = os::ssh("ssh-keygen", &["-Y", "verify", "-I", "carterm", "-n", "carterm", "-f", "signers", "-s", "sig"]).current_dir(dir).stdin(fs::File::open(at("list"))?).stdout(Stdio::null()).stderr(Stdio::piped()).output()?;
     if !sound.status.success() {
         let said = String::from_utf8_lossy(&sound.stderr);
         // Before OpenSSH 8.1 it knows no signatures.
@@ -368,7 +424,8 @@ fn update_in(dir: &Path, only_looks: bool) -> io::Result<()> {
         }
         return Err(io::Error::other(say!("签名不对，没有更新", "the signature is wrong; nothing was changed")));
     }
-    let p = pack(&fs::read_to_string(at("list"))?).ok_or_else(|| io::Error::other(say!("没有给这种处理器的版本", "there is none for this processor")))?;
+    let list = fs::read_to_string(at("list"))?;
+    let p = pack(&list, KIND).ok_or_else(|| io::Error::other(say!("没有给这种处理器的版本", "there is none for this processor")))?;
     if only_looks {
         if is_newer(&p.version, &version()) {
             println!("{}", p.version);
@@ -380,19 +437,24 @@ fn update_in(dir: &Path, only_looks: bool) -> io::Result<()> {
         return Ok(());
     }
     println!("{}", say!("正在下载 {}…", "Downloading {}…", p.version));
-    fetch(&p.file, &at("pack.gz"))?;
-    if sys::hex(&sys::sha256(&fs::read(at("pack.gz"))?)) != p.sum {
-        return Err(io::Error::other(say!("下载的内容不对，没有更新", "what came is not what was announced; nothing was changed")));
-    }
     let out = at("out");
     fs::create_dir(&out)?;
-    if !Command::new("tar").arg("-xzf").arg(at("pack.gz")).arg("-C").arg(&out).status()?.success() {
-        return Err(io::Error::other(say!("解不开下载的包", "the package cannot be unpacked")));
+    let more = parts(&list).filter(|(name, _)| cfg!(windows) && !os::ours().join("bin").join(name).exists()).map(|p| p.1);
+    for p in [p].into_iter().chain(more) {
+        fetch(&p.file, dir, "pack.gz")?;
+        if sys::hex(&sys::sha256(&fs::read(at("pack.gz"))?)) != p.sum {
+            return Err(io::Error::other(say!("下载的内容不对，没有更新", "what came is not what was announced; nothing was changed")));
+        }
+        if !helper("tar").current_dir(dir).args(["-xzf", "pack.gz", "-C", "out"]).status()?.success() {
+            return Err(io::Error::other(say!("解不开下载的包", "the package cannot be unpacked")));
+        }
     }
-    if Command::new(out.join("bin/carterm")).arg("install").status()?.success() { Ok(()) } else { Err(io::Error::other(say!("没有更新", "nothing was changed"))) }
+    let program = out.join("bin").join(format!("carterm-service{}", env::consts::EXE_SUFFIX));
+    if os::called(&program, "carterm").arg("install").status()?.success() { Ok(()) } else { Err(io::Error::other(say!("没有更新", "nothing was changed"))) }
 }
 
 /// How this program is called decides what it is.
+#[cfg(unix)]
 pub fn is_called() -> bool {
     env::args_os().next().is_some_and(|a| Path::new(&a).file_stem().is_some_and(|n| n.eq_ignore_ascii_case("carterm")))
 }
@@ -403,9 +465,11 @@ mod tests {
     #[test]
     fn versions() {
         assert!(is_newer("0.17.0", "0.16.1") && is_newer("1.0", "0.99.9") && is_newer("0.17.10", "0.17.9") && !is_newer("0.17.0", "0.17.0") && !is_newer("0.9", "0.17.0") && is_newer("0.1", ""));
-        let l = format!("version 0.17.0\nx86_64 a.gz 11\naarch64 a.gz 11\n{} b/c 1\n", "other");
-        let p = pack(&l).unwrap();
-        assert_eq!((p.version.as_str(), p.file.as_str(), p.sum.as_str()), ("0.17.0", "a.gz", "11"));
-        assert!(pack("version 1\nx86_64 ../a 1\naarch64 ../a 1\n").is_none() && pack("version 1\n").is_none());
+        let l = "version 0.17.0\nx86_64 a.gz 11\naarch64 b.gz 12\nother b/c 1\nparts-2 d.gz 14\nwindows-x86_64 e.gz 13\n";
+        let of = |kind| pack(l, kind).map(|p| format!("{} {} {}", p.version, p.file, p.sum)).unwrap_or_default();
+        assert_eq!(["x86_64", "aarch64", "windows-x86_64", "other"].map(of), ["0.17.0 a.gz 11", "0.17.0 b.gz 12", "0.17.0 e.gz 13", ""]);
+        assert!(pack("version 1\nx86_64 ../a 1\n", "x86_64").is_none() && pack("version 1\n", "x86_64").is_none());
+        assert_eq!(parts(l).map(|(n, p)| (n, p.file)), Some(("parts-2", "d.gz".into())));
+        assert!(parts("version 1\nparts-x a 1\n").is_none());
     }
 }

@@ -120,7 +120,7 @@ fn set(web: &'static Web, a: &Asked) -> Result<Value, Wrong> {
 
 /// What the user could run here as well. `lang`: that of its words.
 fn carterm(args: &[&str], lang: &str) -> Result<String, Wrong> {
-    let mut c = os::called(&own::program(), "carterm");
+    let mut c = os::called(own::program().as_ref(), "carterm");
     os::quietly(&mut c).args(args).env("LC_ALL", if lang == "zh" { "zh_CN.UTF-8" } else { "C" }).stdin(Stdio::null()).stderr(Stdio::piped());
     // It goes on once we are another program, and then nobody reads that.
     c.stdout(if args.len() > 1 { Stdio::piped() } else { Stdio::null() });

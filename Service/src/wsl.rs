@@ -153,21 +153,16 @@ pub fn off() {
     let _ = fs::remove_file(held);
 }
 
-/// It runs, and its terminals find what one that Windows opens here finds: WSL has told us.
-fn begin() -> io::Result<u64> {
-    let a = shell::page_with(own::environment(), json!([]))?;
-    a["port"].as_u64().filter(|p| *p > 0).ok_or_else(|| io::Error::other("no page"))
-}
-/// The service runs, and WSL with it, for as long as this does.
+/// The service runs, and WSL with it, for as long as this does. Its terminals find what one that
+/// Windows opens here finds: WSL has told us.
 pub fn hold() -> io::Result<()> {
-    begin()?;
+    shell::page_with(own::environment(), json!([]))?;
     stay()
 }
 /// What the entry in the Start menu does.
 pub fn window() -> io::Result<()> {
-    match begin() {
-        Ok(p) => show(p, None),
-        Err(e) => _ = powershell(&format!("$null=(New-Object -ComObject WScript.Shell).Popup('{}',0,'carTerm',48)", e.to_string().replace('\'', "’"))),
+    if let Err(e) = crate::setup::window() {
+        powershell(&format!("$null=(New-Object -ComObject WScript.Shell).Popup('{}',0,'carTerm',48)", e.to_string().replace('\'', "’")));
     }
     stay()
 }

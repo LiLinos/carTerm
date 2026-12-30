@@ -194,7 +194,7 @@ pub fn stamp() -> Vec<Option<SystemTime>> {
 
 /// Our program, whichever version is there now.
 pub fn program() -> String {
-    let p = PathBuf::from(home()).join(".carterm/bin").join(format!("carterm-service{}", std::env::consts::EXE_SUFFIX));
+    let p = os::ours().join("bin").join(format!("carterm-service{}", std::env::consts::EXE_SUFFIX));
     let p = if p.exists() { p } else { std::env::current_exe().unwrap_or(p) };
     p.to_string_lossy().trim_end_matches(" (deleted)").into()
 }
@@ -226,6 +226,7 @@ pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:
 
 /// A language as this computer has it: ssh brings that of the other end along, and where it is
 /// not installed bash complains about it in every terminal. `has`: what `locale -a` says.
+#[cfg(any(unix, test))]
 fn spoken(name: &str, v: String, has: Option<&str>) -> Option<String> {
     let plain = |l: &str| l.replace('-', "").to_lowercase();
     let is_there = |l: &str| has.is_none_or(|h| h.lines().any(|x| plain(x) == plain(l)));
