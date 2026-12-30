@@ -77,7 +77,7 @@ final class ServerPrograms {
     /// Its files: what they are called by, and packed.
     private static let pageFiles: Task<(version: String, packed: URL)?, Never> = Task.detached {
         guard let from = Bundle.main.resourceURL, let web = FileManager.default.enumerator(atPath: from.path + "/web") else { return nil }
-        let fonts = ((try? FileManager.default.contentsOfDirectory(atPath: from.path)) ?? []).filter { $0.hasPrefix("JetBrainsMono-") && $0.hasSuffix(".ttf") }.sorted()
+        let fonts = ((try? FileManager.default.contentsOfDirectory(atPath: from.path + "/fonts")) ?? []).filter { $0.hasPrefix("JetBrainsMono-") }.map { "fonts/" + $0 }.sorted()
         var h = SHA256()
         for f in web.compactMap({ ($0 as? String).map { "web/" + $0 } }).sorted() + fonts {
             guard let d = try? Data(contentsOf: from.appendingPathComponent(f)) else { continue }

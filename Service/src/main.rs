@@ -19,6 +19,7 @@ mod procs;
 mod pty;
 mod resume;
 mod said;
+mod sftp;
 mod shell;
 mod status;
 mod sys;

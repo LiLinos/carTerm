@@ -1,7 +1,8 @@
-//! Files as a device's page sees and changes them, on the computer this runs on
-//! (technical-design.md §22.11, §23.7). `WebFiles` in the app does the same on a Mac and over
+//! Files as a device's page sees and changes them, on the computer this runs on or on another
+//! (technical-design.md §22.11, §23.7, §23.11). `WebFiles` in the app does the same on a Mac and over
 //! SFTP, with the same words for the page. Nothing of them is kept on the device.
 use crate::links::{plain, resolve};
+use crate::sftp::Sftp;
 use crate::{os, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -12,6 +13,7 @@ use std::io::{self, ErrorKind, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// What can be changed on a page; how much of a larger file is sent at a time; the longest line
@@ -23,7 +25,73 @@ const FAR: u64 = 32 << 20;
 const PICTURE: u64 = 20 << 20;
 const MOST: usize = 5000;
 
+/// What there is to know of a file without reading it.
+#[derive(Clone, Default)]
+pub struct Look {
+    pub size: u64,
+    /// Seconds since 1970; what is beyond them, where that is known.
+    pub modified: i64,
+    pub nanos: Option<i64>,
+    pub mode: u32,
+    pub owner: (u32, u32),
+}
+impl Look {
+    fn is_dir(&self) -> bool {
+        self.mode & 0o170_000 == 0o040_000
+    }
+    fn is_file(&self) -> bool {
+        self.mode & 0o170_000 == 0o100_000
+    }
+}
+impl From<Metadata> for Look {
+    fn from(m: Metadata) -> Look {
+        Look { size: m.len(), modified: m.mtime(), nanos: Some(m.mtime_nsec()), mode: m.mode(), owner: (m.uid(), m.gid()) }
+    }
+}
+
+/// Where they are: here, or on another machine.
+pub enum Disk {
+    Here,
+    There(Mutex<Sftp>),
+}
+impl Disk {
+    fn there(&self) -> Option<std::sync::MutexGuard<'_, Sftp>> {
+        match self {
+            Disk::Here => None,
+            Disk::There(s) => Some(s.lock().unwrap()),
+        }
+    }
+    /// What a link leads to.
+    pub fn look(&self, path: &str) -> io::Result<Look> {
+        self.there().map_or_else(|| fs::metadata(path).map(Look::from), |mut s| s.look(path))
+    }
+    fn list(&self, path: &str) -> io::Result<Vec<(String, Look)>> {
+        if let Some(mut s) = self.there() {
+            return s.list(path);
+        }
+        let look = |e: &fs::DirEntry| fs::metadata(e.path()).or_else(|_| e.metadata()).map(Look::from).unwrap_or_default();
+        Ok(fs::read_dir(path)?.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), look(&e))).collect())
+    }
+    fn read(&self, path: &str, from: u64, count: usize) -> io::Result<Vec<u8>> {
+        self.there().map_or_else(|| read(path, from, count), |mut s| s.read(path, from, count))
+    }
+    fn may_write(&self, path: &str) -> bool {
+        self.there().map_or_else(|| may_write(path), |mut s| s.may_write(path))
+    }
+    fn real(&self, path: &str) -> io::Result<String> {
+        self.there().map_or_else(|| fs::canonicalize(path).map(|p| p.to_string_lossy().into_owned()), |mut s| s.real(path))
+    }
+    fn replace(&self, path: &str, d: &[u8]) -> io::Result<()> {
+        self.there().map_or_else(|| replace(path, d), |mut s| s.replace(path, d))
+    }
+}
+
 pub struct Files {
+    pub disk: Disk,
+    /// None: this computer.
+    pub host: Option<String>,
+    /// Only to be looked at.
+    pub red: bool,
     pub home: String,
     /// What was written on a page and not saved yet: one file each.
     pub drafts: PathBuf,
@@ -41,6 +109,8 @@ struct Item {
 
 #[derive(Deserialize, Serialize)]
 struct Draft {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host: Option<String>,
     path: String,
     text: String,
     /// Of the text it was made from.
@@ -85,6 +155,7 @@ fn why(e: &io::Error) -> String {
     match e.kind() {
         ErrorKind::NotFound | ErrorKind::NotADirectory => "missing".into(),
         ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => "denied".into(),
+        ErrorKind::NotConnected => "connect".into(),
         // Without the number behind it.
         _ => e.to_string().split(" (os error").next().unwrap_or("").into(),
     }
@@ -187,12 +258,12 @@ fn text(d: Vec<u8>) -> (String, bool, Option<&'static str>) {
     (if pairs > 0 { s.replace("\r\n", "\n") } else { s }, pairs > 0, long)
 }
 
-fn large(path: &str, size: u64, p: Part) -> io::Result<Content> {
+fn large(disk: &Disk, path: &str, size: u64, p: Part) -> io::Result<Content> {
     let (mut at, mut first, mut d);
     if let Some(until) = p.until {
         let end = u64::try_from(until).ok().filter(|e| *e <= size).unwrap_or(size);
         at = end.saturating_sub(PART);
-        d = read(path, at, (end - at) as usize)?;
+        d = disk.read(path, at, (end - at) as usize)?;
         first = (at == 0).then_some(1);
         // Only whole lines: what is before the first line end belongs to the part before.
         if at > 0 && let Some(n) = d.iter().position(|b| *b == b'\n').filter(|n| n + 1 < d.len()) {
@@ -202,7 +273,7 @@ fn large(path: &str, size: u64, p: Part) -> io::Result<Content> {
     } else {
         at = p.from.unwrap_or(0).max(0) as u64;
         first = (at == 0).then_some(1);
-        d = read(path, at, PART as usize)?;
+        d = disk.read(path, at, PART as usize)?;
         if at == 0 && is_binary(&d) {
             return Ok(Content::Binary);
         }
@@ -212,7 +283,7 @@ fn large(path: &str, size: u64, p: Part) -> io::Result<Content> {
             let mut number = 1;
             while number + lines(&d) < line && at + (d.len() as u64) < size.min(FAR) {
                 let then = at + d.len() as u64;
-                let next = whole(read(path, then, PART as usize)?, then + PART >= size);
+                let next = whole(disk.read(path, then, PART as usize)?, then + PART >= size);
                 if next.is_empty() {
                     break;
                 }
@@ -271,10 +342,10 @@ impl Files {
     pub fn folder(&self, path: Option<&str>, place: Option<&str>, or_home: bool, tag: Option<&str>) -> Value {
         let full = self.absolute(path.unwrap_or("~"));
         let mut r = Map::from_iter([("path".to_string(), Value::from(full.clone())), ("home".into(), self.home.clone().into())]);
-        put(&mut r, json!({ "place": place }));
+        put(&mut r, json!({ "place": place, "host": self.host, "red": self.red.then_some(true) }));
         match self.list(&full) {
             Ok((items, all)) => {
-                let drafts: Vec<Value> = self.drafts().iter().map(|d| json!({ "path": d.path, "at": d.at })).collect();
+                let drafts: Vec<Value> = self.drafts().iter().map(|d| { let mut m = Map::from_iter([("path".to_string(), Value::from(d.path.clone()))]); put(&mut m, json!({ "host": d.host, "at": d.at })); m.into() }).collect();
                 let items = serde_json::to_value(items).expect("plain values");
                 let now = hash(format!("{items}\0{full}\0{drafts:?}").as_bytes());
                 if tag == Some(&now) {
@@ -292,11 +363,7 @@ impl Files {
 
     /// Folders first. Links are what they lead to.
     fn list(&self, path: &str) -> io::Result<(Vec<Item>, Option<usize>)> {
-        let mut all: Vec<Item> = fs::read_dir(path)?.flatten().map(|e| {
-            let m: Option<Metadata> = fs::metadata(e.path()).or_else(|_| e.metadata()).ok();
-            let is_folder = m.as_ref().is_some_and(Metadata::is_dir);
-            Item { n: e.file_name().to_string_lossy().into_owned(), d: is_folder.then_some(true), s: m.as_ref().filter(|_| !is_folder).map(Metadata::len), m: m.map_or(0, |m| m.mtime()) }
-        }).collect();
+        let mut all: Vec<Item> = self.disk.list(path)?.into_iter().map(|(n, l)| Item { n, d: l.is_dir().then_some(true), s: (!l.is_dir()).then_some(l.size), m: l.modified }).collect();
         all.sort_by(|a, b| b.d.cmp(&a.d).then_with(|| by_name(&a.n, &b.n)));
         let n = all.len();
         all.truncate(MOST);
@@ -307,7 +374,7 @@ impl Files {
     pub fn file(&self, path: &str, tag: Option<&str>, part: Part, too_large: &str) -> (Value, Option<Vec<u8>>) {
         let full = self.absolute(path);
         let mut r = Map::from_iter([("path".to_string(), Value::from(full.clone())), ("home".into(), self.home.clone().into())]);
-        put(&mut r, json!({ "line": part.line }));
+        put(&mut r, json!({ "line": part.line, "host": self.host }));
         let mut picture = None;
         match self.look(&full, tag, part) {
             Err(e) => put(&mut r, json!({ "why": why(&e) })),
@@ -316,12 +383,15 @@ impl Files {
                 match f.content {
                     Content::Same => put(&mut r, json!({ "same": true })),
                     Content::Folder => put(&mut r, json!({ "kind": "folder" })),
-                    Content::Binary if read(&full, 0, 12).is_ok_and(|h| is_picture(&h)) => {
-                        picture = (f.size <= PICTURE).then(|| read(&full, 0, f.size as usize).ok()).flatten();
+                    Content::Binary if self.disk.read(&full, 0, 12).is_ok_and(|h| is_picture(&h)) => {
+                        picture = (f.size <= PICTURE).then(|| self.disk.read(&full, 0, f.size as usize).ok()).flatten();
                         put(&mut r, if picture.is_some() { json!({ "kind": "picture" }) } else { json!({ "kind": "other", "why": too_large }) });
                     }
                     Content::Binary => put(&mut r, json!({ "kind": "other" })),
-                    Content::Text(t) => {
+                    Content::Text(mut t) => {
+                        if self.red {
+                            t.fixed = Some("red");
+                        }
                         let draft = if t.fixed.is_none() { self.draft_of(&full) } else { None };
                         put(&mut r, json!({ "kind": "text", "text": t.text, "from": t.from, "to": t.to, "first": t.first, "crlf": t.crlf.then_some(true), "fixed": t.fixed,
                             "draft": draft.map(|d| json!({ "text": d.text, "tag": d.tag, "at": d.at })) }));
@@ -333,9 +403,9 @@ impl Files {
     }
 
     fn look(&self, path: &str, tag: Option<&str>, part: Part) -> io::Result<Found> {
-        let m = fs::metadata(path)?;
-        let (size, stamp) = (m.len(), format!("{}.{}.{}", m.len(), m.mtime(), m.mtime_nsec()));
-        let found = |content, hash: &str| Ok(Found { content, size, modified: m.mtime(), tag: format!("{stamp}-{hash}") });
+        let m = self.disk.look(path)?;
+        let (size, stamp) = (m.size, format!("{}.{}.{}", m.size, m.modified, m.nanos.unwrap_or(0)));
+        let found = |content, hash: &str| Ok(Found { content, size, modified: m.modified, tag: format!("{stamp}-{hash}") });
         if m.is_dir() {
             return found(Content::Folder, "");
         }
@@ -347,15 +417,15 @@ impl Files {
             return found(Content::Same, h);
         }
         if size > EDITABLE as u64 {
-            return found(large(path, size, part)?, "");
+            return found(large(&self.disk, path, size, part)?, "");
         }
-        let d = read(path, 0, EDITABLE + 1)?;
+        let d = self.disk.read(path, 0, EDITABLE + 1)?;
         if is_binary(&d) {
             return found(Content::Binary, "");
         }
         let (h, to) = (hash(&d), d.len() as u64);
         let (text, crlf, mut fixed) = text(d);
-        if fixed.is_none() && !may_write(path) {
+        if fixed.is_none() && !self.red && !self.disk.may_write(path) {
             fixed = Some("denied");
         }
         found(Content::Text(Text { text, from: 0, to, first: Some(1), fixed, crlf }), &h)
@@ -365,6 +435,9 @@ impl Files {
     /// said once.
     pub fn save(&self, path: &str, text: &str, tag: &str, crlf: bool, over: bool) -> Value {
         let full = self.absolute(path);
+        if self.red {
+            return json!({ "ok": false, "why": "red" });
+        }
         match self.write(&full, text, tag, crlf, over) {
             Ok(Ok(f)) => {
                 self.keep(&full, None, "");
@@ -380,19 +453,20 @@ impl Files {
         if d.len() > 2 * EDITABLE {
             return Err(io::Error::other("big"));
         }
-        match fs::metadata(path) {
+        match self.disk.look(path) {
             Ok(m) => {
-                let real = fs::canonicalize(path)?.to_string_lossy().into_owned();
-                let now = if m.len() <= 2 * EDITABLE as u64 { read(&real, 0, 2 * EDITABLE + 1)? } else { vec![] };
+                let real = self.disk.real(path)?;
+                let now = if m.size <= 2 * EDITABLE as u64 { self.disk.read(&real, 0, 2 * EDITABLE + 1)? } else { vec![] };
                 if now != d.as_bytes() {
                     if !over && hash(&now) != known {
-                        return Ok(Err(m.mtime()));
+                        return Ok(Err(m.modified));
                     }
-                    replace(&real, d.as_bytes())?;
+                    self.disk.replace(&real, d.as_bytes())?;
                 }
             }
             Err(e) if e.kind() == ErrorKind::NotFound && !over => return Ok(Err(-1)),
-            Err(_) => replace(path, d.as_bytes())?,
+            Err(e) if e.kind() == ErrorKind::NotConnected => return Err(e),
+            Err(_) => self.disk.replace(path, d.as_bytes())?,
         }
         self.look(path, None, Part::default()).map(Ok)
     }
@@ -400,18 +474,21 @@ impl Files {
     // Drafts.
 
     fn draft_file(&self, path: &str) -> PathBuf {
-        self.drafts.join(hash(path.as_bytes()) + ".json")
+        self.drafts.join(hash(format!("{}\0{path}", self.host.as_deref().unwrap_or("")).as_bytes()) + ".json")
     }
     /// None: there is nothing to keep any more.
     pub fn keep(&self, path: &str, text: Option<&str>, tag: &str) {
         let path = self.absolute(path);
+        if self.red {
+            return;
+        }
         let file = self.draft_file(&path);
         let Some(text) = text else {
             let _ = fs::remove_file(file);
             return;
         };
         let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-        let d = serde_json::to_vec(&Draft { path, text: text.into(), tag: tag.into(), at }).expect("plain values");
+        let d = serde_json::to_vec(&Draft { host: self.host.clone(), path, text: text.into(), tag: tag.into(), at }).expect("plain values");
         let new = file.with_extension("new");
         let _ = fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.drafts);
         let write = || OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?.write_all(&d);
@@ -451,7 +528,7 @@ mod tests {
             let d = std::env::temp_dir().join(format!("files-{}", sys::uuid()));
             fs::create_dir_all(&d).unwrap();
             let d = fs::canonicalize(d).unwrap().to_string_lossy().into_owned();
-            Dir(d.clone(), Files { drafts: Path::new(&d).join("drafts"), home: d })
+            Dir(d.clone(), Files { disk: Disk::Here, host: None, red: false, drafts: Path::new(&d).join("drafts"), home: d })
         }
         fn put(&self, name: &str, d: impl AsRef<[u8]>, mode: u32) {
             let p = format!("{}/{name}", self.0);
@@ -625,7 +702,7 @@ mod tests {
         assert_eq!(fs::metadata(&d.1.drafts).unwrap().mode() & 0o777, 0o700);
         assert_eq!(d.1.save("a.txt", "a\nb\n", tag, false, false)["ok"], true);
         assert!(d.1.drafts().is_empty() && d.file("a.txt").get("draft").is_none());
-        let old = serde_json::to_vec(&Draft { path: "/old".into(), text: String::new(), tag: String::new(), at: 1.0 }).unwrap();
+        let old = serde_json::to_vec(&Draft { host: None, path: "/old".into(), text: String::new(), tag: String::new(), at: 1.0 }).unwrap();
         fs::write(d.1.draft_file("/old"), old).unwrap();
         assert!(d.1.drafts().is_empty() && !d.1.draft_file("/old").exists());
         assert_eq!(["~", "~/a/../b", "/a/./b/", "c", "/", "/../x"].map(|p| d.1.absolute(p)), [d.0.clone(), format!("{}/b", d.0), "/a/b".into(), format!("{}/c", d.0), "/".into(), "/x".into()]);

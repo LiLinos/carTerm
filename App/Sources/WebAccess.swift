@@ -276,6 +276,7 @@ final class WebAccess {
     /// What the page there goes by (`WebAway.told`).
     func told(_ t: SSHTarget) -> Data? {
         var k = kit(tabs: false, for: t)
+        k.probe = SSHCommandLine.shCommand(DirectoryProbe.script(marker: WebAway.sample))
         k.words["large"] = L("文件太大，不能在这里显示")
         var me: WebAway.Machine?, address = address
         #if DEBUG
@@ -489,7 +490,7 @@ final class WebAccess {
             let colors = theme.flatMap { x in style.palette.map { WebColors.Terminal($0, x) } }
             if hub != nil {
                 let l = WebAway.Launch(argv: s.remoteCommand.map { ["run", $0] } ?? [], env: [SSHCommandLine.sessionMarkerVariable: WebAway.sample, "COLORTERM": "truecolor"], cwd: "/", status: nil)
-                return .init(web: h, colors: colors, look: theme.map(look), reach: [], sftp: [], launch: h.readOnly == true ? nil : l)
+                return .init(web: h, colors: colors, look: theme.map(look), reach: [], sftp: ctx.registry.sftp(for: t).route == .direct ? [SSHCommandLine.sftpServerCommand] : [], launch: h.readOnly == true ? nil : l)
             }
             let l = TerminalLaunch(target: t, controlPath: ctx.controlPath, settings: s, exitStatusFile: status, sessionMarker: WebAway.sample)
             let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)

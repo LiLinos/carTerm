@@ -12,7 +12,8 @@ use crate::status::{BLOCKED, DONE, ERROR, WORKING};
 use crate::tailscale::home;
 use crate::term::{self, Now, Service, Term, Watch};
 use crate::wire::{Look, Size};
-use crate::{core::Core, files::Files, here, log, pictures, sys};
+use crate::files::{Disk, Files};
+use crate::{core::Core, here, log, pictures, sftp::Sftp, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -55,6 +56,9 @@ pub struct Kit {
     /// (§23.11): the user's Mac.
     #[serde(default)]
     pub machines: Vec<Map<String, Value>>,
+    /// On a server: tells where a tab on another machine is, run there (`DirectoryProbe`).
+    #[serde(default)]
+    pub probe: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -114,6 +118,8 @@ pub struct Launch {
     pub status: Option<String>,
 }
 const SAMPLE: &str = "00000000-0000-4000-8000-000000000000";
+/// … and this for what is run on another machine.
+pub const COMMAND: &str = "CARTERM-COMMAND";
 
 /// What a carTerm that comes back is told, besides which programs there are.
 #[derive(Default, Serialize)]
@@ -546,7 +552,7 @@ impl Away {
     fn ask(&self, tab: Option<&Tab>, host: Option<String>, said: &str) -> Option<Vec<u8>> {
         let server = self.kit.lock().unwrap().as_ref()?.server.as_ref().map(|_| ());
         if server.is_some() {
-            return self.ask_here(tab, said);
+            return self.ask_here(tab, host, said);
         }
         let mut q = json!({ "said": said });
         let env = {
@@ -604,13 +610,40 @@ impl Away {
         run(&q).map(|o| o.stdout)
     }
 
-    /// There is no carTerm on a server.
-    fn ask_here(&self, tab: Option<&Tab>, said: &str) -> Option<Vec<u8>> {
-        let home = std::fs::canonicalize(home()).ok()?.to_string_lossy().into_owned();
-        let files = Files { home, drafts: self.drafts.get()?.clone() };
-        let too_large = self.kit.lock().unwrap().as_ref()?.word("large");
-        let front = tab.and_then(Tab::term).and_then(|t| t.front());
-        let (v, picture) = here::answer(said, front.as_ref(), &files, &too_large)?;
+    /// There is no carTerm on a server: it looks itself, on another machine by its own ssh.
+    fn ask_here(&self, tab: Option<&Tab>, host: Option<String>, said: &str) -> Option<Vec<u8>> {
+        let (too_large, on, probe) = {
+            let kit = self.kit.lock().unwrap();
+            let k = kit.as_ref()?;
+            (k.word("large"), host.as_ref().map(|n| k.hosts.iter().find(|h| h.name == *n).cloned()), k.probe.clone())
+        };
+        let mut files = Files { disk: Disk::Here, red: false, home: String::new(), drafts: self.drafts.get()?.clone(), host };
+        let front = tab.filter(|t| t.host.is_none()).and_then(Tab::term).and_then(|t| t.front());
+        let mut place = None;
+        if let Some(on) = on {
+            let a: Value = serde_json::from_str(said).ok()?;
+            let h = on.filter(|_| a["t"] != "past");
+            files.red = h.as_ref().is_some_and(|h| h.launch.is_none());
+            // What is not saved yet is here, whoever has the file.
+            if let Some(h) = h.filter(|_| a["t"] != "draft") {
+                let started = Sftp::start(&h.sftp).and_then(|mut s| Ok((s.real(".")?, s)));
+                let Ok((home, s)) = started else {
+                    let t = if a["t"] == "save" { json!("saved") } else { a["t"].clone() };
+                    return Some(json!({ "t": t, "n": a["n"], "host": h.name, "path": a["path"].as_str().unwrap_or(""), "red": files.red, "ok": false, "why": "connect" }).to_string().into_bytes());
+                };
+                (files.home, files.disk) = (home, Disk::There(s.into()));
+                place = tab.zip(probe).map(|(t, p)| (h.reach, p.replace(SAMPLE, &t.id.to_lowercase())));
+            }
+        } else {
+            files.home = std::fs::canonicalize(home()).ok()?.to_string_lossy().into_owned();
+        }
+        // Its own ssh carries the tab's id there, by which its shell is found.
+        let there = place.map(|(reach, p)| move || {
+            let argv: Vec<_> = reach.iter().map(|w| if w == COMMAND { &p } else { w }).collect();
+            let o = Command::new(argv.first()?).args(&argv[1..]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+            String::from_utf8_lossy(&o.stdout).split(['\t', '\n']).next().filter(|d| d.starts_with('/')).map(String::from)
+        });
+        let (v, picture) = here::answer(said, front.as_ref(), there.as_ref().map(|f| f as &dyn Fn() -> Option<String>), &files, &too_large)?;
         let mut b = v.to_string().into_bytes();
         if let Some(p) = picture {
             b.push(b'\n');

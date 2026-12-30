@@ -43,9 +43,9 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var web: WebHost
         public var colors: WebColors.Terminal?
         public var look: Look?
-        /// Runs `command` there over the connection it has.
+        /// Runs `command` there over the connection it has. A server knows itself how it gets there.
         public var reach: [String]
-        /// Its files, over the same.
+        /// Its files, over the same. For a server: what to run instead, where a login gets none.
         public var sftp: [String]
         /// nil: only to be looked at.
         public var launch: Launch?
@@ -87,6 +87,8 @@ public struct WebAway: Encodable, Equatable, Sendable {
     public var server: [String: String]?
     /// On a server: machines that devices reach without it, this Mac (§23.11).
     public var machines: [Machine]?
+    /// On a server: tells where a tab on another machine is, run there.
+    public var probe: String?
     public struct Machine: Encodable, Equatable, Sendable {
         /// Another name or address of it takes the place of the one before.
         var id, name: String, url: URL, shape, color: String

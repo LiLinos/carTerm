@@ -1,5 +1,5 @@
-//! What a page asks about this computer itself, for a service that has no carTerm beside it to
-//! ask (technical-design.md §23.7): files, what was said before, and what a tap on a terminal's
+//! What a page asks about this computer itself, or another that it gets to, for a service that has
+//! no carTerm beside it to ask (technical-design.md §23.7, §23.11): files, what was said before, and what a tap on a terminal's
 //! text means. `PageFiles` and `TabPast` in the app do the same on a Mac.
 use crate::files::{Files, Part};
 use crate::links::{self, Link};
@@ -47,11 +47,12 @@ fn is_path(p: &str) -> bool {
     !p.is_empty() && p.len() <= 4096 && !p.contains('\0')
 }
 
-/// `front`: what the tab has in front. With an answer there may be a picture.
-pub fn answer(said: &str, front: Option<&Process>, files: &Files, too_large: &str) -> Option<(Value, Option<Vec<u8>>)> {
+/// `front`: what the tab has in front; `there`: of a tab on another machine only where it is now.
+/// With an answer there may be a picture.
+pub fn answer(said: &str, front: Option<&Process>, there: Option<&dyn Fn() -> Option<String>>, files: &Files, too_large: &str) -> Option<(Value, Option<Vec<u8>>)> {
     let a: Asked = serde_json::from_str(said).ok()?;
     let tmux = || front.and_then(|f| Tmux::find(f.pid));
-    let place = || tmux().and_then(|t| t.directory(None)).or_else(|| front?.directory());
+    let place = || there.map_or_else(|| tmux().and_then(|t| t.directory(None)).or_else(|| front?.directory()), |f| f());
     let path = a.path.as_deref().filter(|p| is_path(p));
     let (mut v, picture) = match a.t.as_str() {
         "past" => (past(&a, front, tmux), None),
@@ -63,7 +64,7 @@ pub fn answer(said: &str, front: Option<&Process>, files: &Files, too_large: &st
         "file" => {
             let (mut path, mut line) = (path.map(String::from), a.line);
             if let (None, Some(at)) = (&path, &a.at) {
-                if let Some((p, l)) = tapped(at, front, tmux, &files.home) {
+                if let Some((p, l)) = tapped(at, tmux, || there.map_or_else(|| front?.directory(), |f| f()), files) {
                     (path, line) = (Some(p), l);
                 }
             }
@@ -84,7 +85,7 @@ pub fn answer(said: &str, front: Option<&Process>, files: &Files, too_large: &st
 }
 
 /// The first that is there of what may be meant, and its line.
-fn tapped(at: &Place, front: Option<&Process>, tmux: impl Fn() -> Option<Tmux>, home: &str) -> Option<(String, Option<i64>)> {
+fn tapped(at: &Place, tmux: impl Fn() -> Option<Tmux>, own: impl Fn() -> Option<String>, files: &Files) -> Option<(String, Option<i64>)> {
     if at.rows.len() > 40 || at.rows.iter().any(|r| r.chars().count() > 4000) {
         return None;
     }
@@ -93,12 +94,12 @@ fn tapped(at: &Place, front: Option<&Process>, tmux: impl Fn() -> Option<Tmux>, 
         None => links::readings(&at.rows, at.index, at.column, at.columns),
     };
     let all: Vec<(String, Option<i64>)> = all.into_iter().flat_map(|l| match l { Link::Path(all, line) => all.into_iter().map(|p| (p, line)).collect(), Link::Url => vec![] }).collect();
-    let own = front.and_then(Process::directory);
-    // In tmux at the pane that was tapped.
     let relative = all.iter().any(|(p, _)| !p.starts_with(['/', '~']));
+    let own = relative.then(own).flatten();
+    // In tmux at the pane that was tapped.
     let pane = relative.then(tmux).flatten().and_then(|t| t.directory(Some((at.row, at.column))));
     let bases: Vec<&str> = pane.iter().chain(&own).map(String::as_str).collect();
-    let there = |p: &str, b: Option<&str>| links::resolve(p, b, home).filter(|p| std::fs::metadata(p).is_ok());
+    let there = |p: &str, b: Option<&str>| links::resolve(p, b, &files.home).filter(|p| files.disk.look(p).is_ok());
     all.iter().find_map(|(p, line)| {
         let found = if bases.is_empty() { there(p, None) } else { bases.iter().find_map(|b| there(p, Some(b))) };
         found.map(|p| (p, *line))

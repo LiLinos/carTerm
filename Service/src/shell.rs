@@ -4,6 +4,7 @@
 //! the service's. `again`: carTerm knows of one with that id. `list`, `end <id>…`, `update`,
 //! `quit`: about them. `to <machine>`: an ssh to another machine, by what `logins` has written
 //! (§23.11). `page …`: the page for the user's devices; `again`: when the computer has started.
+use crate::away;
 use crate::tailscale::home;
 use crate::wire::{self, BUILD, Frame, Incoming};
 use serde::Deserialize;
@@ -244,8 +245,21 @@ fn page_on() -> io::Result<()> {
     v["page"] = Path::new(&home()).join(".carterm/page").to_string_lossy().into();
     // carTerm says what is run there, and we how to get there.
     let program = env::current_exe()?.to_string_lossy().into_owned();
-    for h in v["kit"]["hosts"].as_array_mut().into_iter().flatten().filter(|h| h["launch"].is_object()) {
-        let (name, l) = (h["name"].clone(), &mut h["launch"]);
+    for h in v["kit"]["hosts"].as_array_mut().into_iter().flatten() {
+        let name = h["name"].clone();
+        // For ourselves; asks nobody. Where a login gets no files, carTerm knows what gives them.
+        let ssh = |how: &str, what: Value| -> Value {
+            let mut a = vec!["ssh".into(), "-F".into(), folder().join("ssh/config").to_string_lossy().into(), how.into()];
+            a.extend(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "RemoteCommand=none", "--"].map(Value::from));
+            a.extend([name.clone(), what]);
+            a.into()
+        };
+        h["reach"] = ssh("-T", away::COMMAND.into());
+        h["sftp"] = h["sftp"].get(0).cloned().map_or_else(|| ssh("-s", "sftp".into()), |c| ssh("-T", c));
+        let l = &mut h["launch"];
+        if !l.is_object() {
+            continue;
+        }
         let rest = l["argv"].as_array().cloned().unwrap_or_default();
         l["argv"] = [vec![program.as_str().into(), "to".into(), name], rest].concat().into();
         l["cwd"] = home().into();
