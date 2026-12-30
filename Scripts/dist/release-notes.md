@@ -8,6 +8,8 @@
 
 要求 macOS 15 或更高版本，Apple Silicon（M 系列芯片）。
 
+**Linux**（x86-64、ARM，不需要 Mac）：`curl -fsSL https://github.com/{{REPO}}/releases/latest/download/install.sh | sh`，装好后用浏览器打开。
+
 校验：`shasum -a 256 -c carTerm-{{VERSION}}.dmg.sha256`
 
 carTerm 以 GPL-3.0-or-later 发布，本版本的源码：https://github.com/{{REPO}}/tree/{{TAG}}
