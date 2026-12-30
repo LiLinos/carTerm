@@ -6,14 +6,14 @@ use crate::colour::{self, Rules};
 use crate::http::Message;
 use crate::input::Key;
 use crate::peer::{Open, Peer, Wanted};
-use crate::procs::{self, Process, Tmux};
+use crate::procs::{self, Process, Rows, Tmux};
 use crate::pty::{Mode, Pty};
 use crate::status::{BLOCKED, DONE, ERROR, WORKING};
 use crate::tailscale::home;
 use crate::term::{self, Now, Service, Term, Watch};
 use crate::wire::{Look, Size};
 use crate::files::{Disk, Files};
-use crate::{core::Core, here, log, own, pictures, sftp::Sftp, sys};
+use crate::{core::Core, here, log, own, pictures, said, sftp::Sftp, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -23,7 +23,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// What carTerm leaves here for when it is closed.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -59,9 +59,6 @@ pub struct Kit {
     /// (§23.11): the user's Mac.
     #[serde(default)]
     pub machines: Vec<Map<String, Value>>,
-    /// On a server: tells where a tab on another machine is, run there (`DirectoryProbe`).
-    #[serde(default)]
-    pub probe: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -123,8 +120,12 @@ pub struct Launch {
     pub status: Option<String>,
 }
 pub const SAMPLE: &str = "00000000-0000-4000-8000-000000000000";
-/// … and this for what is run on another machine.
+/// … and this for what is run on another machine, there for the tab's terminal on a Mac.
 pub const COMMAND: &str = "CARTERM-COMMAND";
+const TTY: &str = "ttysample";
+/// How often another machine is asked what is in front there (§21.4).
+const OFTEN: Duration = Duration::from_secs(4);
+const PATIENCE: Duration = Duration::from_secs(8);
 
 /// What a carTerm that comes back is told, besides which programs there are.
 #[derive(Default, Serialize)]
@@ -352,8 +353,9 @@ impl Away {
     // The list.
 
     /// To everybody, if it is another than before; `anyway`: to this one.
-    pub fn tell(&self, peers: &[Arc<Peer>], anyway: Option<&Arc<Peer>>) {
+    pub fn tell(&'static self, peers: &[Arc<Peer>], anyway: Option<&Arc<Peer>>) {
         self.read(false);
+        self.look_there();
         let Some((list, gone)) = self.list() else { return };
         {
             let mut told = self.told.lock().unwrap();
@@ -569,8 +571,14 @@ impl Away {
             }
             "reconnect" => return a.tab.is_some_and(|t| self.again(&t).is_some()),
             "detach" => {
-                let t = a.tab.as_ref().and_then(|t| self.tab(t)).and_then(|t| t.term());
-                if let Some(x) = t.and_then(|t| t.front()).and_then(|f| Tmux::find(f.pid)) {
+                let Some((tab, t)) = a.tab.as_ref().and_then(|t| self.tab(t)).and_then(|t| Some((t.clone(), t.term()?))) else { return false };
+                if tab.host.is_some() {
+                    thread::spawn(move || {
+                        self.there(&tab, &own::built().leave);
+                        let mut n = t.now.lock().unwrap();
+                        (n.there, n.looked) = (None, None);
+                    });
+                } else if let Some(x) = t.front().and_then(|f| Tmux::find(f.pid)) {
                     thread::spawn(move || x.detach());
                 }
             }
@@ -644,49 +652,124 @@ impl Away {
             let _ = c.stdin.take()?.write_all(q.to_string().as_bytes());
             c.wait_with_output().ok()
         };
-        let Some((t, term)) = tab.filter(|t| t.host.is_some()).and_then(|t| Some((t, t.term()?))) else { return run(&q).map(|o| o.stdout) };
-        // On a server that is a Mac (§7.7) the tab's terminal is found by a mark that comes back
-        // in its output; once it is another one than was known, it is asked for anew.
-        let mut tty = t.tty.clone();
-        for _ in 0..2 {
-            term.now.lock().unwrap().hears = tty.is_none();
-            q["tty"] = tty.clone().into();
-            let o = run(&q)?;
-            match o.status.code() {
-                Some(5) => {
-                    for _ in 0..20 {
-                        tty = term.now.lock().unwrap().tty.take();
-                        if tty.is_some() {
-                            break;
-                        }
-                        thread::sleep(Duration::from_millis(25));
+        let Some(t) = tab.filter(|t| t.host.is_some()) else { return run(&q).map(|o| o.stdout) };
+        let o = self.finding(t, |tty| {
+            q["tty"] = tty.into();
+            run(&q).map(|o| (o.status.code().unwrap_or(-1), o.stdout))
+        });
+        o.map(|(_, b)| b)
+    }
+
+    /// On a server that is a Mac (§7.7) the tab's terminal is found by a mark that comes back in
+    /// its output. `run` is told what is known of it, and ends with 5 when it has sent the mark,
+    /// with 4 when there is no such terminal any more.
+    fn finding(&self, t: &Tab, mut run: impl FnMut(Option<&str>) -> Option<(i32, Vec<u8>)>) -> Option<(i32, Vec<u8>)> {
+        let term = t.term()?;
+        let mut told = t.tty.clone();
+        let mut r = None;
+        for _ in 0..3 {
+            let tty = {
+                let mut n = term.now.lock().unwrap();
+                let tty = n.tty.clone().or(told.clone());
+                n.hears = tty.is_none();
+                tty
+            };
+            r = run(tty.as_deref());
+            match (r.as_ref().map(|r| r.0), &tty) {
+                (Some(5), _) => {
+                    let heard = |_| { thread::sleep(Duration::from_millis(25)); term.now.lock().unwrap().tty.is_some() };
+                    if !(0..20).any(heard) {
+                        break;
                     }
                 }
-                Some(4) => tty = None,
-                _ => return Some(o.stdout),
-            }
-            if let Some(k) = self.kit.lock().unwrap().as_mut() && let Some(t) = k.tabs.iter_mut().find(|x| x.id == t.id) {
-                t.tty.clone_from(&tty);
+                (Some(4), Some(_)) => {
+                    told = None;
+                    let mut n = term.now.lock().unwrap();
+                    if n.tty == tty {
+                        n.tty = None;
+                    }
+                }
+                _ => break,
             }
         }
         term.now.lock().unwrap().hears = false;
-        q["tty"] = tty.into();
-        run(&q).map(|o| o.stdout)
+        r
+    }
+
+    /// Runs one of our scripts on a tab's machine, over the connection it has: its status and
+    /// what it prints. Our ssh carries the tab's id there, by which its shell is found.
+    fn there(&self, t: &Tab, script: &str) -> Option<(i32, Vec<u8>)> {
+        let reach = self.kit.lock().unwrap().as_ref()?.hosts.iter().find(|h| Some(&h.name) == t.host.as_ref())?.reach.clone();
+        let script = script.replace(SAMPLE, &t.id.to_lowercase());
+        self.finding(t, |tty| {
+            let own = script.replace(TTY, tty.unwrap_or(""));
+            let words: Vec<_> = reach.iter().map(|w| w.replace(COMMAND, &own)).collect();
+            procs::ended(Command::new(words.first()?).args(&words[1..]), PATIENCE)
+        })
+    }
+
+    /// Tabs on other machines that a device looks at and that have a full-screen program: what is
+    /// in front there, asked now and then.
+    fn look_there(&'static self) {
+        let tabs: Vec<Tab> = self.kit.lock().unwrap().iter().flat_map(|k| &k.tabs).filter(|t| t.host.is_some()).cloned().collect();
+        for (t, x) in tabs.into_iter().filter_map(|t| Some((t.clone(), t.term()?))) {
+            let mut n = x.now.lock().unwrap();
+            if n.ended.is_some() || !n.core.other_screen() {
+                (n.there, n.looked) = (None, None);
+                continue;
+            }
+            if n.watch.is_empty() || n.looked.is_some_and(|l| l.elapsed() < OFTEN) {
+                continue;
+            }
+            // Until there is an answer, not again.
+            n.looked = Some(Instant::now() + PATIENCE * 3);
+            drop(n);
+            thread::spawn(move || {
+                let front = self.there(&t, &own::built().probe).and_then(|(_, b)| procs::there(&b)).map(|(_, p)| p);
+                let mut n = x.now.lock().unwrap();
+                n.there = front.map(|p| (p.pid == 0 && !p.name.is_empty(), p.writes_text()));
+                n.looked = Some(Instant::now());
+            });
+        }
+    }
+
+    /// Of a tab on another machine what was said there, or what tmux has above its screen
+    /// (`TabPast` in the app). None: there was no answer, and the page asks again.
+    fn past_there(&self, t: &Tab, a: &Value) -> Option<Value> {
+        let place = |s: String, k: &str| s.replace(&format!("@{k}@"), &a[k].as_i64().map_or(-1, |n| n.max(0)).to_string());
+        let (status, found) = self.there(t, &["before", "after", "seen", "have"].into_iter().fold(own::built().past.clone(), place))?;
+        let mut v = match status {
+            255 => return None,
+            0 => match Rows::there(&found) {
+                Some(r) => json!({ "rows": r }),
+                None => {
+                    let (id, p) = said::there(&found)?;
+                    let mut v = serde_json::to_value(p).expect("plain values");
+                    v["id"] = id.into();
+                    v
+                }
+            },
+            _ => json!({}),
+        };
+        (v["t"], v["n"]) = ("past".into(), a["n"].clone());
+        Some(v)
     }
 
     /// There is no carTerm on a server: it looks itself, on another machine by its own ssh.
     fn ask_here(&self, tab: Option<&Tab>, host: Option<String>, said: &str) -> Option<Vec<u8>> {
-        let (too_large, on, probe) = {
+        let a: Value = serde_json::from_str(said).ok()?;
+        let far = tab.filter(|t| t.host.is_some());
+        if a["t"] == "past" && let Some(t) = far {
+            return self.past_there(t, &a).map(|v| v.to_string().into_bytes());
+        }
+        let (too_large, on) = {
             let kit = self.kit.lock().unwrap();
             let k = kit.as_ref()?;
-            (k.word("large"), host.as_ref().map(|n| k.hosts.iter().find(|h| h.name == *n).cloned()), k.probe.clone())
+            (k.word("large"), host.as_ref().map(|n| k.hosts.iter().find(|h| h.name == *n).cloned()))
         };
         let mut files = Files { disk: Disk::Here, red: false, home: String::new(), drafts: self.drafts.get()?.clone(), host };
         let front = tab.filter(|t| t.host.is_none()).and_then(Tab::term).and_then(|t| t.front());
-        let mut place = None;
-        if let Some(on) = on {
-            let a: Value = serde_json::from_str(said).ok()?;
-            let h = on.filter(|_| a["t"] != "past");
+        if let Some(h) = on {
             files.red = h.as_ref().is_some_and(|h| h.launch.is_none());
             // What is not saved yet is here, whoever has the file.
             if let Some(h) = h.filter(|_| a["t"] != "draft") {
@@ -698,17 +781,11 @@ impl Away {
                     return Some(json!({ "t": t, "n": a["n"], "host": h.name, "path": a["path"].as_str().unwrap_or(""), "red": files.red, "ok": false, "why": "connect" }).to_string().into_bytes());
                 };
                 (files.home, files.disk) = (home, Disk::There(s.into()));
-                place = tab.zip(probe).map(|(t, p)| (h.reach, p.replace(SAMPLE, &t.id.to_lowercase())));
             }
         } else {
             files.home = std::fs::canonicalize(home()).ok()?.to_string_lossy().into_owned();
         }
-        // Its own ssh carries the tab's id there, by which its shell is found.
-        let there = place.map(|(reach, p)| move || {
-            let argv: Vec<_> = reach.iter().map(|w| if w == COMMAND { &p } else { w }).collect();
-            let o = Command::new(argv.first()?).args(&argv[1..]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-            String::from_utf8_lossy(&o.stdout).split(['\t', '\n']).next().filter(|d| d.starts_with('/')).map(String::from)
-        });
+        let there = far.map(|t| move || procs::there(&self.there(t, &own::built().probe)?.1).map(|(d, _)| d));
         let (v, picture) = here::answer(said, front.as_ref(), there.as_ref().map(|f| f as &dyn Fn() -> Option<String>), &files, &too_large)?;
         let mut b = v.to_string().into_bytes();
         if let Some(p) = picture {
@@ -915,6 +992,11 @@ impl Kit {
                 w.insert("tmux".into(), true.into());
             } else if !p.writes_text() {
                 w.insert("whole".into(), true.into());
+            }
+        }
+        if full && let Some((tmux, text)) = x.now.lock().unwrap().there.filter(|_| !is_local) {
+            if tmux || !text {
+                w.insert(if tmux { "tmux" } else { "whole" }.into(), true.into());
             }
         }
         let (state, words) = match top.as_ref().map(|r| (r.state, r.kind)) {

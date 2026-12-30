@@ -44,6 +44,10 @@ pub fn first<T>(from: i32, f: impl Fn(i32) -> Option<T>) -> Option<T> {
 
 /// What it prints; None: it does not end in time.
 pub fn output(c: &mut Command, within: Duration) -> Option<Vec<u8>> {
+    ended(c, within).map(|(_, b)| b)
+}
+/// With its status.
+pub fn ended(c: &mut Command, within: Duration) -> Option<(i32, Vec<u8>)> {
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = pty::alone(|| c.spawn()).ok()?;
     let (tell, told) = mpsc::channel();
@@ -57,8 +61,18 @@ pub fn output(c: &mut Command, within: Duration) -> Option<Vec<u8>> {
     if b.is_none() {
         let _ = child.kill();
     }
-    let _ = child.wait();
-    b
+    let status = child.wait().ok()?.code().unwrap_or(-1);
+    Some((status, b?))
+}
+
+/// What is in front in a tab's terminal on another machine, and the folder it is in, as the
+/// probe says it (`DirectoryProbe` in the app). In tmux its number is not known: 0.
+pub fn there(said: &[u8]) -> Option<(String, Process)> {
+    let s = String::from_utf8_lossy(said);
+    let mut f = s.lines().next()?.split('\t').map(String::from);
+    let folder = f.next().filter(|d| d.starts_with('/'))?;
+    let (name, pid, args) = (f.next().unwrap_or_default(), f.next().and_then(|p| p.parse().ok()).unwrap_or(0), f.next().unwrap_or_default());
+    Some((folder, Process { pid, name, args: args.split('\x1f').filter(|a| !a.is_empty()).map(String::from).collect() }))
 }
 
 /// A tmux client that draws in the terminal: the program in front, or one below it that passes
@@ -83,6 +97,15 @@ pub struct Rows {
     fresh: bool,
     /// A line that goes on in the next row as one.
     text: String,
+}
+impl Rows {
+    /// Of a tmux on another machine, as `TmuxRows.script` in the app sends them.
+    pub fn there(said: &[u8]) -> Option<Rows> {
+        let s = String::from_utf8_lossy(said);
+        let (head, text) = s.split_once('\n').unwrap_or((&s, ""));
+        let ["tmux", pane, to, under, end, fresh] = head.split(' ').collect::<Vec<_>>()[..] else { return None };
+        Some(Rows { pane: pane.into(), to: to.parse().ok()?, under: under.parse().ok()?, end: end == "1", fresh: fresh == "1", text: text.strip_suffix('\n').unwrap_or(text).into() })
+    }
 }
 
 impl Tmux {
@@ -332,6 +355,20 @@ mod tests {
         assert!(p("node", "node /x/node_modules/@google/gemini-cli/dist/index.js").is_agent() && !p("node", "node server.js").is_agent());
         assert!(p("less", "less x").writes_text() && !p("vim", "vim x").writes_text());
         assert!(is_shell("-zsh") && is_shell("login") && !is_shell("vim"));
+    }
+
+    #[test]
+    fn on_another_machine() {
+        let (d, p) = there("/srv/my app\tnode\t812\t/usr/bin/node\x1f/opt/codex\n".as_bytes()).unwrap();
+        assert!(d == "/srv/my app" && p.pid == 812 && p.is_agent() && p.args.len() == 2);
+        let (d, p) = there(b"/srv\tvim\t\n").unwrap();
+        assert!(d == "/srv" && p.pid == 0 && !p.writes_text());
+        assert!(there(b"").is_none() && there(b"no such thing\n").is_none());
+        let r = Rows::there("tmux %3 1492 1 0 1\nline 1 中\n\x1b[31mred\n".as_bytes()).unwrap();
+        assert_eq!(r, Rows { pane: "%3".into(), to: 1492, under: 1, end: false, fresh: true, text: "line 1 中\n\x1b[31mred".into() });
+        assert!(Rows::there(b"tmux %3 7 0 1 0\n").is_some_and(|r| r.text.is_empty() && r.end) && Rows::there(b"tmux %3 x 0 1 0\n").is_none());
+        let sh = |s: &str| ended(Command::new("/bin/sh").args(["-c", s]), Duration::from_millis(500));
+        assert!(sh("echo a; exit 5") == Some((5, b"a\n".to_vec())) && sh("exec sleep 3").is_none());
     }
 
     #[test]

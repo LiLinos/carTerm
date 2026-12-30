@@ -3,7 +3,7 @@
 //! SFTP, with the same words for the page. Nothing of them is kept on the device.
 use crate::links::{plain, resolve};
 use crate::sftp::Sftp;
-use crate::{os, sys};
+use crate::{os, pdf, pictures, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
@@ -125,6 +125,8 @@ pub struct Part {
     pub from: Option<i64>,
     pub until: Option<i64>,
     pub line: Option<i64>,
+    /// Of a PDF.
+    pub page: Option<i64>,
 }
 
 struct Text {
@@ -197,10 +199,6 @@ fn is_binary(b: &[u8]) -> bool {
         b"%PDF-", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"II*\0", b"MM\0*", b"PK\x03\x04", b"\x1f\x8b", b"\xfd7zXZ\0", b"BZh", b"7z\xbc\xaf\x27\x1c", b"\x7fELF", b"\x28\xb5\x2f\xfd",
     ];
     b[..b.len().min(8192)].contains(&0) || HEADS.iter().any(|h| b.starts_with(h))
-}
-/// What browsers show as it is.
-fn is_picture(b: &[u8]) -> bool {
-    [&b"\x89PNG"[..], b"\xff\xd8\xff", b"GIF8"].iter().any(|h| b.starts_with(h)) || b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP")
 }
 
 fn read(path: &str, from: u64, count: usize) -> io::Result<Vec<u8>> {
@@ -324,6 +322,11 @@ fn replace(path: &str, d: &[u8]) -> io::Result<()> {
     gone(fs::rename(&new, path))
 }
 
+/// Where a PDF of another machine is while it is looked at.
+pub fn shown(drafts: &Path) -> PathBuf {
+    drafts.with_file_name("shown")
+}
+
 fn put(o: &mut Map<String, Value>, more: Value) {
     if let Value::Object(m) = more {
         o.extend(m.into_iter().filter(|(_, v)| !v.is_null()));
@@ -370,6 +373,25 @@ impl Files {
         Ok((all, (n > MOST).then_some(n)))
     }
 
+    /// Pages are asked for one by one: a file on another machine is here until another one is.
+    fn page(&self, path: &str, tag: &str, size: u64, n: i64) -> Option<(Vec<[i64; 2]>, Vec<u8>)> {
+        if !pdf::can() {
+            return None;
+        }
+        if let Disk::Here = self.disk {
+            return pdf::page(Path::new(path), n);
+        }
+        let dir = shown(&self.drafts);
+        let own = dir.join(hash(format!("{}\0{path}\0{tag}", self.host.as_deref().unwrap_or("")).as_bytes()));
+        if !own.exists() {
+            let d = self.disk.read(path, 0, size as usize).ok()?;
+            let _ = fs::remove_dir_all(&dir);
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).ok()?;
+            fs::write(&own, d).ok()?;
+        }
+        pdf::page(&own, n)
+    }
+
     /// With the picture, if it is one.
     pub fn file(&self, path: &str, tag: Option<&str>, part: Part, too_large: &str) -> (Value, Option<Vec<u8>>) {
         let full = self.absolute(path);
@@ -383,11 +405,26 @@ impl Files {
                 match f.content {
                     Content::Same => put(&mut r, json!({ "same": true })),
                     Content::Folder => put(&mut r, json!({ "kind": "folder" })),
-                    Content::Binary if self.disk.read(&full, 0, 12).is_ok_and(|h| is_picture(&h)) => {
-                        picture = (f.size <= PICTURE).then(|| self.disk.read(&full, 0, f.size as usize).ok()).flatten();
-                        put(&mut r, if picture.is_some() { json!({ "kind": "picture" }) } else { json!({ "kind": "other", "why": too_large }) });
+                    Content::Binary => {
+                        let kind = self.disk.read(&full, 0, 12).ok().and_then(|h| pictures::kind(&h));
+                        let more = match kind {
+                            None => json!({ "kind": "other" }),
+                            Some(_) if f.size > PICTURE => json!({ "kind": "other", "why": too_large }),
+                            Some(pictures::PDF) => {
+                                let n = part.page.unwrap_or(1).max(1);
+                                let page = self.page(&full, &f.tag, f.size, n);
+                                let pages = page.as_ref().filter(|_| n == 1).map(|p| p.0.clone());
+                                // The device sees what it can do with the file itself.
+                                picture = page.map(|p| p.1).or_else(|| self.disk.read(&full, 0, f.size as usize).ok());
+                                json!({ "kind": "pdf", "page": n, "pages": pages })
+                            }
+                            Some(_) => {
+                                picture = self.disk.read(&full, 0, f.size as usize).ok();
+                                json!({ "kind": "picture" })
+                            }
+                        };
+                        put(&mut r, more);
                     }
-                    Content::Binary => put(&mut r, json!({ "kind": "other" })),
                     Content::Text(mut t) => {
                         if self.red {
                             t.fixed = Some("red");
@@ -599,6 +636,12 @@ mod tests {
         assert_eq!([&d.file("bin")["kind"], &d.file("~")["kind"], &d.file("no")["why"]], ["other", "folder", "missing"]);
         let (p, b) = d.1.file("a.png", None, Part::default(), "");
         assert!(p["kind"] == "picture" && b.unwrap().len() == 9);
+        // No PDF that anybody could draw: as it is, and no pages.
+        fs::write(format!("{}/a.pdf", d.0), b"%PDF-1.4\n\0").unwrap();
+        fs::write(format!("{}/a.heic", d.0), b"\0\0\0\x18ftypheic\0\0\0\0").unwrap();
+        let (p, b) = d.1.file("a.pdf", None, Part::default(), "");
+        assert!(p["kind"] == "pdf" && p.get("pages").is_none() && b.unwrap().len() == 10);
+        assert!(d.file("a.heic")["kind"] == "picture");
     }
 
     #[test]

@@ -2835,7 +2835,7 @@ Mac 上的 carTerm ──ssh──┐
 **后台里要补的**
 
 - 服务器上没有 carTerm 可以代答，所以文件（`files.rs`）、点终端里的路径（`links.rs`）、更早的内容（`said.rs`：Claude Code 的对话；`procs.rs`：tmux 的历史）由后台自己回答，都用 Rust 写，不借脚本。规矩与 §22.11、§21.13 相同：点路径和对话的例子由 Swift 的测试生成（`Service/tests/links.json`、`said.json`），文件的例子两边各写一份、内容相同。
-- 服务器上不带图片库：PNG、JPEG、GIF、WebP 原样发给设备（最大 20 MB），不先缩小；PDF、HEIC 等照实说不能在这里显示（经 Mac 看这台主机的文件时照旧能看）。
+- 服务器上不带图片库：PNG、JPEG、GIF、WebP 原样发给设备（最大 20 MB），不先缩小；PDF、HEIC 见 §23.13 第 1 步。
 - 没保存的草稿放在 `~/.carterm/<机器名>/drafts/`，30 天后删，与 Mac 上的草稿分开。
 - 网页上的标签页就是后台保管的终端：ssh 会话开的都列出来，不用 app 逐个告诉它。有 ssh 会话显示着的终端按 Mac 的大小，设备只看、不改；设备上开的按设备的大小，被 Mac 打开后改按 Mac 的，Mac 走了再按设备的。
 - 名字、配色、着色规则、界面文字仍由 app 交给它，写在 `~/.carterm/<机器名>/service.json`，格式与 Mac 上的相同。
@@ -3004,7 +3004,7 @@ Mac 上的 carTerm ──ssh──┐
 - 标签页在 X 上的哪个目录：用 Mac 端同一段 `DirectoryProbe` 脚本，编在后台里（§23.12）。点相对路径也靠它。
 - 没存的修改暂存在 S 上，按机器和路径分开。红色的只能看。
 - X 要密码而还没登录：页面写“没有连接”，点“连接”在终端里输密码，之后文件就能看。登录后没有 SFTP 的机器，后台直接运行那边的 sftp-server（§6.5）。
-- 还没有的：X 上的 Claude Code 对话整页显示、tmux 里更早的内容（要在 X 上读文件，以后再说）；X 是 Mac 时文件从用户目录开始，不跟随标签页。
+- 当时还没有的（X 上的 Claude Code 对话整页显示、tmux 里更早的内容；X 是 Mac 时文件从用户目录开始）见 §23.13 第 1 步。
 - 自检 `-selfTest hub`（搬过去、经它开标签页、断线、连不上、换回来）。
 
 **分三块做，合成一版发布**
@@ -3098,8 +3098,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 **Windows**
 
-- 先走 WSL2：在里面装 Linux 版，Windows 的浏览器打开 `localhost`。预计不用另写一套，没有试过。
-- 原生版以后再说：伪终端（ConPTY）、交接文件描述符、套接字、共用 ssh 连接（自带的 OpenSSH 没有 ControlMaster）都要另写。
+- 见 §23.13。
 
 **做法（2026-12-30 定）**
 
@@ -3135,6 +3134,47 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 | 4c 配置归后台 | “归谁管”一节、合并、两台 Mac 接同一个后台、“停止…”分开 | 在哪里改机器，别处都跟着变；只用一台 Mac 的人没有变化 |
 | 4d Linux 发行版 | S11、安装包、`carterm` 命令、配对、自己启动、更新、网页上加机器和改设置、Mac 接上来 | 一条命令装好，不需要 Mac |
 | 4e WSL2 | 实验 4 可行就写进手册，不行就说明差什么 | Windows 上也能当后台 |
+
+### 23.13 三种系统都有后台（2026-12-30 作者同意规划）
+
+作者：“我的目标还是能 win、Linux 和 mac 三端都有后台和起码一个前端可用（mac 有客户端和网页，而 Linux 和 win 只有网页）”。Mac 和 Linux 已有，这一节补齐 Linux 上少的，再加 Windows。
+
+**顺序**
+
+| 步骤 | 做什么 | 用的人会看到 |
+|---|---|---|
+| 1 | 补齐后台在 Linux 上时少的几样 | 后台放在哪里，网页上看到的都一样 |
+| 2 | Windows 借 WSL2：一条 PowerShell 命令装好 | 开始菜单里有 carTerm，点开是独立窗口，登录 Windows 后自己起来 |
+| 3 | Windows 原生的 `carterm-service.exe` | 不用装 WSL2，标签页里是 PowerShell、cmd、Git Bash、WSL |
+
+网页在真 Windows 上过一遍（标题栏合并、快捷键、中文输入法）和第 2 步一起做。最终目标是原生版，WSL2 让 Windows 先能用起来。
+
+**试的机器**：作者的机器列表里，`pc` 是那台 Windows 里的 WSL2，`CarPC` 是同一台 Windows 上专给 ssh 用的账户（作者 2026-12-30）。
+
+**已核实的（2026-12-30）**
+
+- 后台 1.2 万行 Rust，和系统直接打交道、要为 Windows 另写的约两千行（`pty.rs`、`linux.rs` 那一层、`resume.rs`、`boot.rs`、`shell.rs` 的一部分）；网页不用改。
+- libghostty-vt（`vt-1.1.0`）在 Mac 上用 Zig 能编译出 Windows 的静态库，x86-64 和 ARM64 都行（`-Dtarget=x86_64-windows-gnu`），链接得进一个 Windows 程序。没有在 Windows 上运行过。
+- **WSL2 会自己停**：微软的文档写明 systemd 服务不会让 WSL 保持运行；`wsl-config` 里 `instanceIdleTimeout` 默认 15 秒、`vmIdleTimeout` 默认 60 秒。所以要在 Windows 登录时启动一个隐藏的 `wsl.exe` 撑着，或者改 `.wslconfig`（那是用户自己的文件，不改）。`localhostForwarding` 默认开，Windows 的浏览器能打开 WSL2 里的 `localhost`。
+- **Windows 自带的 ssh 不能共用连接**（Win32-OpenSSH 的 Project Scope 把 ControlMaster 列为不支持）。Git for Windows 带的是 Cygwin 那一支，也不行。能共用的是 PuTTY 的 plink（命名管道，MIT 许可，1 MB；不读 `~/.ssh/config`，密钥要转格式）和 WSL 里的 ssh。
+- ConPTY 关掉时，里面的程序收到 `CTRL_CLOSE_EVENT` 就结束；微软没有写能不能交给另一个进程。
+
+**原生版的打算**（先做实验再定）
+
+- 默认用 Windows 自带的 ssh，读用户自己的 `~/.ssh/config`；用密钥登录的机器每个标签页、每次看文件各登录一次，不用人管。只能用密码的，登录一次后“以后不用密码”。每次都要动态验证码的，装了 WSL2 就走 WSL 里的 ssh；没装的，实验里试 plink，行得通由作者决定要不要带（它是“只用系统 OpenSSH”的例外）。
+- 更新时程序不断：每个终端一个很小的看守进程拿着 ConPTY，后台换了新版再经命名管道接回来。
+- Windows 注销、自动重启装更新时程序会断，登录后后台自己回来。
+- Mac 客户端是经 ssh 接后台的，第一版接不到 Windows 上；从 Mac 用浏览器打开可以。
+
+**第 1 步：后台在 Linux 上时，别的机器（X）上的东西**
+
+原因：后台在 Mac 上时这些由 carTerm 回答（关着时临时启动 `CarTerm --for-page`），Linux 上没有它。做法是用同样的脚本，由 app 导出进 `kit.json`，后台经自己到 X 的连接运行，结果用已有的 Rust 解析。
+
+- **Claude Code 的整页对话、tmux 里更早的内容**：`TabPast` 的脚本（§21.13）。脚本里的位置改成变量（`@before@` 等），Mac 和后台填的是同一份。
+- **tmux 的 ⏏ 键；vim 这类按行列画的程序不折行**：X 上的标签页开着全屏程序、又有设备在看时，最多每 4 秒用找目录的脚本问一次前面是什么，和 Mac 上相同（§21.4、§21.11）。
+- **X 是 Mac 时**：标签页是哪个终端要先问（§7.7），后台照 Mac 的做法认那个记号，目录、对话、tmux 都靠它。
+- **HEIC、AVIF、BMP、TIFF**：原样发给设备。Safari 都能显示；别的浏览器显示不了 HEIC、TIFF，照实说。
+- **PDF**：那台后台机器上有 poppler 的 `pdftoppm`、`pdfinfo` 时，逐页转成图片，网页那边和 Mac 上完全一样。没有时把原文件给浏览器：电脑上的浏览器能看全部 **[实测见报告]**，iPhone、iPad 的 Safari 在网页里只显示第一页 **[实测 2026-12-30，iOS 26.5 模拟器，`iframe` 和 `img` 都是]**，页面写明装上 `poppler-utils` 就能看全部。不带 pdf.js：约 1.5 MB，比整个网页还大一半。
 
 ## 13. 确认记录与未决项
 

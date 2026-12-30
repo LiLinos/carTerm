@@ -160,7 +160,7 @@ import Testing
         func run(before: Int? = nil, after: Int? = nil) throws -> (status: Int32, piece: Conversation.Piece?) {
             let p = Process(), o = Pipe()
             p.executableURL = URL(fileURLWithPath: "/bin/dash")
-            p.arguments = ["-c", Conversation.script(before: before, after: after) + "said \(front.processIdentifier)"]
+            p.arguments = ["-c", PastPlace(before: before, after: after).put(in: Conversation.script) + "said \(front.processIdentifier)"]
             p.environment = ["PATH": "/usr/bin:/bin", "HOME": "/var/empty", "CLAUDE_CONFIG_DIR": folder.path]
             p.standardOutput = o
             try p.run()

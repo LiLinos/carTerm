@@ -44,15 +44,27 @@ pub fn find(name: &str) -> Option<(&'static str, Arc<Vec<u8>>)> {
     let k = s.kept.get_mut(name)?;
     k.1 = now;
     let d = k.0.clone();
-    let kind = match &d[..] {
+    kind(&d).map(|k| (k, d))
+}
+/// By how it begins. Safari shows all of them, others not the last ones.
+pub fn kind(d: &[u8]) -> Option<&'static str> {
+    Some(match d {
         [0x89, b'P', b'N', b'G', ..] => "image/png",
         [0xff, 0xd8, 0xff, ..] => "image/jpeg",
         [b'G', b'I', b'F', b'8', ..] => "image/gif",
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
+        [b'%', b'P', b'D', b'F', b'-', ..] => PDF,
+        [b'B', b'M', ..] => "image/bmp",
+        [b'I', b'I', b'*', 0, ..] | [b'M', b'M', 0, b'*', ..] => "image/tiff",
+        [_, _, _, _, b'f', b't', b'y', b'p', brand @ ..] => match brand.get(..4)? {
+            b"avif" | b"avis" => "image/avif",
+            b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"mif1" | b"msf1" => "image/heic",
+            _ => return None,
+        },
         _ => return None,
-    };
-    Some((kind, d))
+    })
 }
+pub const PDF: &str = "application/pdf";
 /// The page is not open to devices any more.
 pub fn forget() {
     *STORE.lock().unwrap() = Store::default();

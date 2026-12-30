@@ -49,7 +49,7 @@ impl Conversation {
     /// The session that a process runs, if it is Claude Code. `config`: where that keeps its files.
     pub fn of(pid: i32, config: &Path) -> Option<Conversation> {
         let v: Value = serde_json::from_slice(&fs::read(config.join(format!("sessions/{pid}.json"))).ok()?).ok()?;
-        let id = v["sessionId"].as_str().filter(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))?.to_string();
+        let id = v["sessionId"].as_str().filter(|s| is_session(s))?.to_string();
         // A session may have moved to another folder: the file it writes to now.
         let files = fs::read_dir(config.join("projects")).ok()?.flatten().map(|d| d.path().join(format!("{id}.jsonl")));
         let file = files.filter_map(|f| Some((fs::metadata(&f).ok()?.modified().ok()?, f))).max()?.1;
@@ -66,6 +66,25 @@ impl Conversation {
             _ => read(&f, 0, before.map_or(size, |b| b.max(0) as u64).min(size), false),
         }
     }
+}
+
+/// What a script found on another machine (`Conversation.script` in the app): the session, the
+/// part of its file, and the lines in it that say something.
+pub fn there(found: &[u8]) -> Option<(String, Piece)> {
+    let mut lines = found.split(|c| *c == b'\n');
+    let head = String::from_utf8_lossy(lines.next()?).into_owned();
+    let [id, from, to] = head.split(' ').collect::<Vec<_>>()[..] else { return None };
+    let (from, to) = (from.parse().ok()?, to.parse().ok()?);
+    if !is_session(id) || from > to {
+        return None;
+    }
+    let mut told = Told::default();
+    lines.rev().for_each(|l| told.add(line(l)));
+    told.items.reverse();
+    Some((id.into(), Piece { from, to, items: told.items }))
+}
+fn is_session(id: &str) -> bool {
+    id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 /// Backwards, line by line.
@@ -293,7 +312,17 @@ mod tests {
             let text: String = each(&x["lines"]).iter().map(|l| l.as_str().unwrap().to_string() + "\n").collect();
             let (dir, c) = made(&text);
             assert_eq!(serde_json::to_value(c.read(None, None).unwrap().items).unwrap(), x["is"]);
+            let id = "0b9f7c1e-1111-4222-8333-444455556666";
+            let (said, p) = there(format!("{id} 5 900\n{text}").as_bytes()).unwrap();
+            assert!(said == id && (p.from, p.to) == (5, 900) && serde_json::to_value(p.items).unwrap() == x["is"]);
             fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn no_answer() {
+        for s in ["", "tmux %1 5 1 0 0\n", "0b9f7c1e-1111-4222-8333-444455556666 9 5\n", "; rm 0 5\n"] {
+            assert!(there(s.as_bytes()).is_none(), "{s}");
         }
     }
 

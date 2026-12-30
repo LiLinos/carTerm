@@ -17,6 +17,7 @@ mod macs;
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 mod os;
 mod own;
+mod pdf;
 mod peer;
 mod pictures;
 mod procs;

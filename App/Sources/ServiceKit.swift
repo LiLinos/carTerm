@@ -19,11 +19,16 @@ enum ServiceKit {
         /// The one that goes with the device, by day and by night.
         var automatic = ["id": TerminalTheme.automaticID, "light": TerminalTheme.carTermLight.id, "dark": TerminalTheme.carTermDark.id]
         var rules: WebAway.Rules
-        /// Run on other machines: where a tab's shell is, the server of files where a login has
-        /// none, tmux with a session (`SESSION`), and a key put there (`$1`, `$2`).
-        var probe = SSHCommandLine.shCommand(DirectoryProbe.script(marker: WebAway.sample)), sftp = SSHCommandLine.sftpServerCommand
+        /// Run on other machines. In a tab's terminal there: what is in front, and where; what was
+        /// there before its screen (`PastPlace`); its tmux client ended.
+        var probe = SSHCommandLine.shCommand(there(.place)), past = TabPast.script(find: there(.front(then: "front"))), leave = SSHCommandLine.shCommand(there(.leaveTmux))
+        /// The server of files where a login has none, tmux with a session (`SESSION`), and a key
+        /// put there (`$1`, `$2`).
+        var sftp = SSHCommandLine.sftpServerCommand
         var tmux = TmuxLaunch.plain(TmuxLaunch.command(session: "SESSION")), key = SSHCommandLine.shCommand(KeyLogin.installScript)
     }
+
+    nonisolated private static func there(_ p: DirectoryProbe.Purpose) -> String { DirectoryProbe.script(marker: WebAway.sample, tty: WebAway.sampleTTY, purpose: p) }
 
     static func json() -> String {
         let themes = TerminalTheme.builtIn.map { t in

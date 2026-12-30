@@ -1165,7 +1165,7 @@ final class SessionViewController: NSViewController {
 
     /// What a device shows above this tab's full-screen program (§21.13). nil: the server did not
     /// answer.
-    func past(_ p: TabPast.Place) async -> TabPast? {
+    func past(_ p: PastPlace) async -> TabPast? {
         if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.past(p) }
         guard isRunning else { return .nothing }
         guard let target else {
@@ -1177,7 +1177,7 @@ final class SessionViewController: NSViewController {
         for _ in 0..<2 {
             let find = isTmux ? tmuxPID.map { "front \($0)" } : DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, purpose: .front(then: "front"))
             guard let find else { return .nothing }
-            let ssh = SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: TabPast.script(p, find: find))
+            let ssh = SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: p.put(in: TabPast.script(find: find)))
             let r = await TimedProcess.run(ssh.executable, ssh.arguments, timeout: 8)
             switch r.status {
             case DirectoryProbe.askedStatus where !isTmux: guard await hearsTTY() else { return .nothing }

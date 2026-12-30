@@ -19,8 +19,8 @@ public struct TmuxRows: Encodable, Equatable, Sendable {
     /// A shell function `rows`, given a pane: the last rows; what has come since tmux had `seen`
     /// of them; or, with `have` of those already shown, what comes before them. One of these
     /// comes along, to tell whether it fits: the oldest go a tenth at a time, uncounted.
-    public static func script(seen: Int? = nil, have: Int? = nil) -> String {
-        #"""
+    /// `PastPlace` goes in.
+    public static let script = #"""
         rows() {
           # Written to in between: once more.
           for try in 1 2 3; do rows_ "$1" $try; r=$?; [ $r -eq 9 ] || return $r; done
@@ -32,7 +32,7 @@ public struct TmuxRows: Encodable, Equatable, Sendable {
           [ "$5" = 1 ] || [ "$6" = 1 ] || return \#(noneStatus)
           case $8 in off) under=0 ;; on) under=1 ;; *) under=$8 ;; esac
           [ "$under" = 0 ] || [ "$7" = bottom ] || return \#(noneStatus)
-          had=$2; seen=\#(seen.map { max(0, $0) } ?? -1); have=\#(have.map { max(0, $0) } ?? 0); fresh=1; s=1000; e=1
+          had=$2; seen=@seen@; have=@have@; fresh=1; s=1000; e=1
           if [ "$seen" -ge 0 ]; then
             new=$((had - seen)); [ $new -ge 0 ] || new=$((new + $3 / 10))
             if [ $new -ge 0 ] && [ $new -le 3000 ]; then
@@ -54,11 +54,10 @@ public struct TmuxRows: Encodable, Equatable, Sendable {
         }
 
         """#
-    }
 
     /// The same for a tmux on this Mac: `client`, one of it; `command`, what reaches it.
-    public static func here(client pid: Int32, command: [String], seen: Int? = nil, have: Int? = nil) -> String {
-        "tmux() { \(command.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")) \"$@\"; }\n" + script(seen: seen, have: have)
+    public static func here(client pid: Int32, command: [String], _ p: PastPlace) -> String {
+        "tmux() { \(command.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")) \"$@\"; }\n" + p.put(in: script)
             + "p=$(tmux list-clients -F '#{client_pid} #{pane_id}' 2>/dev/null | sed -n 's/^\(pid) //p')\n[ -n \"$p\" ] || exit \(noneStatus)\nrows \"$p\""
     }
 

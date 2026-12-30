@@ -339,6 +339,7 @@ pub fn remove() {
     let _ = fs::remove_dir_all(dir.join("ssh"));
     let _ = fs::remove_dir_all(all.join("page"));
     let drafts = dir.join("drafts");
+    let _ = fs::remove_dir_all(crate::files::shown(&drafts));
     for f in fs::read_dir(&drafts).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json" || x == "new")) {
         let _ = fs::remove_file(f);
     }

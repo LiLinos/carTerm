@@ -27,7 +27,7 @@ import Testing
         _ = try tm("set", "-g", "history-limit", "2000", ";", "new", "-d", "-s", "a", "-x", "40", "-y", "11", "/bin/sh")
         let pane = try tm("display-message", "-p", "-t", "a", "#{pane_id}").trimmingCharacters(in: .newlines)
         func ask(seen: Int? = nil, have: Int? = nil) throws -> (status: Int32, rows: TmuxRows?) {
-            let r = try run("/bin/dash", ["-c", "tmux() { '\(Self.tmux!)' -L \(socket) \"$@\"; }\n" + TmuxRows.script(seen: seen, have: have) + "rows '\(pane)'"])
+            let r = try run("/bin/dash", ["-c", "tmux() { '\(Self.tmux!)' -L \(socket) \"$@\"; }\n" + PastPlace(seen: seen, have: have).put(in: TmuxRows.script) + "rows '\(pane)'"])
             return (r.status, TmuxRows(r.out))
         }
         func had() throws -> Int { Int(try tm("display-message", "-p", "-t", "a", "#{history_size}").trimmingCharacters(in: .newlines)) ?? -1 }

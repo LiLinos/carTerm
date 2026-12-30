@@ -117,6 +117,10 @@ pub struct Now {
     pub tty: Option<String>,
     /// On a server: ssh has asked for a password in it.
     pub asked: bool,
+    /// On another machine, with a full-screen program: what is in front there, tmux or a program
+    /// of running text (§21.4); and when it was asked for.
+    pub there: Option<(bool, bool)>,
+    pub looked: Option<Instant>,
 }
 
 /// The name in a mark. One cut in two by a read is missed: it is asked for again.
@@ -139,7 +143,7 @@ fn nanoseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, asked: false }
+        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, asked: false, there: None, looked: None }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {

@@ -1,7 +1,7 @@
 // One open file (technical-design.md §22.11): a page of its own on a phone, in the terminal's place
 // on a tablet, a tab on a computer. It is the Mac's, or a host's: nothing of it stays on this device,
 // and what is not saved yet is kept on the Mac.
-import { source } from './pictures.js';
+import { blob, source } from './pictures.js';
 import { Text } from './text.js';
 import { prose } from './prose.js';
 import { keyOf, press, drag } from './typing.js';
@@ -122,8 +122,9 @@ export class Doc {
 
   // Page by page, as they are come to.
   pdf(r) {
+    this.near?.disconnect(); this.near = null;
+    if (r.pages) this.pages = r.pages; else if (r.page === 1) return this.whole(r.name);
     const box = el('div', 'pdf');
-    this.pages = r.pages ?? this.pages;
     const get = async (e, n) => {
       if (e.src || e.asks) return;
       e.asks = true;
@@ -136,9 +137,25 @@ export class Doc {
     };
     const near = new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) get(x.target, x.target.n); }, { root: this.body, rootMargin: '700px 0px' });
     this.pages.forEach(([w, h], i) => { const e = el('div', 'page'); e.n = i + 1; e.style.aspectRatio = `${w} / ${h}`; e.onclick = () => e.src && this.page.view(this, null, e.src); box.append(e); near.observe(e); });
-    this.near?.disconnect(); this.near = near;
+    this.near = near;
     const y = this.body.scrollTop;
     this.body.replaceChildren(box); this.body.scrollTop = y;
+  }
+
+  // The computer cannot draw it: the browser, if it can. On an iPhone or iPad it draws the first page.
+  whole(name) {
+    if (navigator.pdfViewerEnabled && !matchMedia('(pointer: coarse)').matches) {
+      const f = el('iframe', 'whole');
+      f.title = this.title;
+      blob(name).then(u => { f.src = u; }, () => {});
+      return this.body.replaceChildren(f);
+    }
+    const i = new Image(), e = el('div', 'page', i);
+    e.onclick = () => i.naturalWidth && this.page.view(this, null, i.src);
+    i.onload = () => { e.style.aspectRatio = `${i.naturalWidth} / ${i.naturalHeight}`; };
+    i.onerror = () => e.remove();
+    source(name, s => { i.src = s; });
+    this.body.replaceChildren(el('div', 'pdf', el('p', '', this.W.firstPage(this.page.state.mac)), e));
   }
 
   // Now and then, whether it is another one now.

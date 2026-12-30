@@ -33,6 +33,8 @@ export function note(s) {
 let fetched = null;
 const had = new Map();
 export function from(f) { for (const s of had.values()) if (typeof s === 'string') URL.revokeObjectURL(s); had.clear(); fetched = f; }
+// What may stand in a frame of the page: its own copy.
+export const blob = async name => URL.createObjectURL(await (await (fetched ? fetched(name) : fetch('/api/picture/' + name))).blob());
 export function source(name, use) {
   if (!fetched) return use('/api/picture/' + name);
   let s = had.get(name);

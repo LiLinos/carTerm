@@ -67,6 +67,8 @@ public struct WebAway: Encodable, Equatable, Sendable {
     }
 
     public static let sample = "00000000-0000-4000-8000-000000000000", command = "CARTERM-COMMAND"
+    /// … for its terminal on a server that is a Mac, in what a service runs there.
+    public static let sampleTTY = "ttysample"
 
     public var mac: String
     /// This Mac's sign.

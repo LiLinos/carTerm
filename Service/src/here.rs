@@ -21,6 +21,7 @@ struct Asked {
     from: Option<i64>,
     until: Option<i64>,
     line: Option<i64>,
+    page: Option<i64>,
     text: Option<String>,
     crlf: bool,
     over: bool,
@@ -69,7 +70,7 @@ pub fn answer(said: &str, front: Option<&Process>, there: Option<&dyn Fn() -> Op
                 }
             }
             match path {
-                Some(p) => files.file(&p, a.tag.as_deref(), Part { from: a.from, until: a.until, line }, too_large),
+                Some(p) => files.file(&p, a.tag.as_deref(), Part { from: a.from, until: a.until, line, page: a.page }, too_large),
                 None => (json!({ "path": "", "why": "missing" }), None),
             }
         }

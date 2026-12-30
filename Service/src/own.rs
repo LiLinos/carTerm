@@ -27,7 +27,11 @@ pub struct Built {
     /// `id`, which stands for one by day and one by night.
     automatic: BTreeMap<String, String>,
     rules: Rules,
-    probe: String,
+    /// In a tab's terminal on another machine (`ServiceKit` in the app): what is in front, and
+    /// where; what was there before its screen; its tmux client ended.
+    pub probe: String,
+    pub past: String,
+    pub leave: String,
     /// For machines whose logins get no files.
     pub sftp: String,
     tmux: String,
@@ -620,7 +624,6 @@ impl Own {
         (k.look, k.light) = looks(&self.theme);
         k.words = BTreeMap::from([("here".into(), self.name.clone())]);
         k.rules = Some(b.rules.clone());
-        k.probe = Some(b.probe.clone());
         k.hosts = self.machines.iter().map(|m| {
             let to = |more: &[&str]| [program.as_str(), "to", &m.name].iter().chain(more).map(|s| s.to_string()).collect::<Vec<_>>();
             let mut web = self.sign(&m.name, m.color.as_ref());

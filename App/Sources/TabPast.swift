@@ -12,17 +12,14 @@ import WebRemote
 enum TabPast {
     case said(String, Conversation.Piece?), rows(TmuxRows), nothing
 
-    /// What the page has and wants, as `WebRequest.past` has it.
-    struct Place { var before, after, seen, have: Int? }
-
     /// On this Mac, of the program with that number and those below it.
-    static func here(_ pid: Int32, _ p: Place) async -> TabPast {
+    static func here(_ pid: Int32, _ p: PastPlace) async -> TabPast {
         if let c = await conversation(pid) { return await said(c, p) }
         guard let t = TerminalSurface.tmuxClient(from: pid) else { return .nothing }
-        let script = TmuxRows.here(client: t.pid, command: [t.executable] + TmuxClientPanes.socket(of: t.args), seen: p.seen, have: p.have)
+        let script = TmuxRows.here(client: t.pid, command: [t.executable] + TmuxClientPanes.socket(of: t.args), p)
         return TmuxRows(await TimedProcess.run("/bin/sh", ["-c", script], timeout: 3).stdout).map { .rows($0) } ?? .nothing
     }
-    static func said(_ c: Conversation, _ p: Place) async -> TabPast {
+    static func said(_ c: Conversation, _ p: PastPlace) async -> TabPast {
         .said(c.id, await Task.detached { c.read(before: p.before, after: p.after) }.value)
     }
 
@@ -40,8 +37,8 @@ enum TabPast {
     }
 
     /// For a host, first the one, then the other. `find` calls `front <process> [<pane>]`.
-    static func script(_ p: Place, find: String) -> String {
-        SSHCommandLine.shCommand(Conversation.script(before: p.before, after: p.after) + TmuxRows.script(seen: p.seen, have: p.have)
+    nonisolated static func script(find: String) -> String {
+        SSHCommandLine.shCommand(Conversation.script + TmuxRows.script
             + "front() { said \"$1\"; s=$?; [ $s -eq \(Conversation.noneStatus) ] && [ -n \"$2\" ] || return $s; rows \"$2\"; }\n" + find)
     }
     /// nil: there is no connection, or no answer in time.
@@ -148,10 +145,10 @@ enum PageHelper {
         return DirectoryProbe.parse(r.stdout)?.path
     }
 
-    private static func past(_ q: Question, _ p: TabPast.Place) async -> TabPast? {
+    private static func past(_ q: Question, _ p: PastPlace) async -> TabPast? {
         if let pid = q.pid { return await TabPast.here(pid, p) }
         guard let reach = q.reach, let program = reach.first, let marker = q.marker else { return .nothing }
-        let script = TabPast.script(p, find: DirectoryProbe.script(marker: marker, tty: q.tty, purpose: .front(then: "front")))
+        let script = p.put(in: TabPast.script(find: DirectoryProbe.script(marker: marker, tty: q.tty, purpose: .front(then: "front"))))
         let r = await TimedProcess.run(program, reach.dropFirst().map { $0.replacingOccurrences(of: WebAway.command, with: script) }, timeout: 8)
         return TabPast.there(r.status, r.stdout, timedOut: r.timedOut)
     }

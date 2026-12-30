@@ -8,7 +8,7 @@ use crate::peer::{Open, Peer, Wanted};
 use crate::tailscale::{self, Tailscale};
 use crate::term::Line;
 use crate::wire::{Frame, Incoming, Tell};
-use crate::{log, pictures, pty, sys};
+use crate::{files, log, pictures, pty, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -232,7 +232,7 @@ impl Web {
             machines.append(&mut others);
             before = 0;
         }
-        let nothing = Kit { mac: String::new(), mark: None, tabs, hosts: vec![], shell, env, colors: Value::Null, look: Default::default(), light: None, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines, probe: None };
+        let nothing = Kit { mac: String::new(), mark: None, tabs, hosts: vec![], shell, env, colors: Value::Null, look: Default::default(), light: None, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines };
         self.away.take(Some(nothing));
         self.away.read(true);
         self.stays.store(true, SeqCst);
@@ -277,7 +277,7 @@ impl Web {
         self.away.kit().is_some_and(|k| k.server.is_some())
     }
     /// The files say something else now.
-    pub fn look_again(&self) {
+    pub fn look_again(&'static self) {
         self.away.read(true);
         self.away.tell(&self.all_peers(), None);
         self.write_down();
@@ -299,7 +299,9 @@ impl Web {
     /// it is to go on.
     pub fn begin(&'static self, file: PathBuf) {
         let saved = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok());
-        let _ = self.away.drafts.set(file.with_file_name("drafts"));
+        let drafts = file.with_file_name("drafts");
+        let _ = std::fs::remove_dir_all(files::shown(&drafts));
+        let _ = self.away.drafts.set(drafts);
         let _ = self.file.set(file);
         if let Some(s) = saved {
             self.away.take(Some(s.kit));

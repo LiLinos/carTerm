@@ -19,9 +19,8 @@ extension Conversation {
 
     /// A shell function `said`, given a process: finds the session that it or one below it runs, and
     /// of that prints the end, what comes before a place, or all there is after one, as `read` does.
-    /// Plain sh and awk: it runs on any server, and there writes nothing.
-    public static func script(before: Int? = nil, after: Int? = nil) -> String {
-        #"""
+    /// Plain sh and awk: it runs on any server, and there writes nothing. `PastPlace` goes in.
+    public static let script = #"""
         LC_ALL=C; export LC_ALL
         said() {
           if [ -d /proc/self ]; then
@@ -42,8 +41,8 @@ extension Conversation {
           return \#(noneStatus)
         }
         part() {
-          size=$(($(wc -c <"$f"))); end=\#(before.map { "\(max(0, $0))" } ?? "$size"); after=\#(after.map { "\(max(0, $0))" } ?? "-1")
-          [ "$end" -le "$size" ] || end=$size
+          size=$(($(wc -c <"$f"))); end=@before@; after=@after@
+          [ "$end" -ge 0 ] && [ "$end" -le "$size" ] || end=$size
           [ "$end" -ne "$after" ] || { echo "$id $end $end"; return 0; }
           # The last line may still be being written.
           cut=0; [ "$end" -eq 0 ] || [ $(tail -c +"$end" "$f" | head -c 1 | wc -l) -eq 1 ] || cut=1
@@ -93,5 +92,17 @@ extension Conversation {
         }
 
         """#
+}
+
+/// What a device has of what was there before a tab's screen, and what it wants (§21.13): of a
+/// conversation what comes before or after a place, of tmux's rows as `TmuxRows.script` says.
+public struct PastPlace: Equatable, Sendable {
+    public var before, after, seen, have: Int?
+    public init(before: Int? = nil, after: Int? = nil, seen: Int? = nil, have: Int? = nil) { self.before = before; self.after = after; self.seen = seen; self.have = have }
+
+    /// The scripts have words where the numbers go, so that a service has them whole and does the
+    /// same (`ServiceKit`). -1: none.
+    public func put(in script: String) -> String {
+        [("@before@", before), ("@after@", after), ("@seen@", seen), ("@have@", have)].reduce(script) { $0.replacingOccurrences(of: $1.0, with: "\($1.1.map { max(0, $0) } ?? -1)") }
     }
 }
