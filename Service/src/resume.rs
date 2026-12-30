@@ -4,7 +4,7 @@ use crate::core::Core;
 use crate::os::memory;
 use crate::pty::Pty;
 use crate::status::Board;
-use crate::term::{Away, Now, Service, Term};
+use crate::term::{Away, GATE, Now, Service, Term};
 use crate::wire::{Look, Size};
 use serde::{Deserialize, Serialize};
 use std::ffi::CString;
@@ -53,8 +53,9 @@ fn mapped<R>(fd: RawFd, size: usize, f: impl FnOnce(&mut [u8]) -> R) -> io::Resu
     }
 }
 
-/// Behind the closed gate. Returns only when it did not work: all is as before then.
+/// Returns only when it did not work: all is as before then.
 pub fn become_version(path: &str, all: &Service) -> io::Error {
+    let _gate = GATE.write().unwrap();
     let (mut list, mut rest, mut open) = (vec![], vec![], vec![crate::start::LISTENER]);
     for t in all.all() {
         let mut now = t.now.lock().unwrap();

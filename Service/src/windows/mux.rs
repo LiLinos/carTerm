@@ -1,13 +1,18 @@
 //! Sessions over the connection of an ssh that is there already, without another ssh for each:
 //! by its own way for that (OpenSSH's PROTOCOL.mux, "proxy mode"), and in it the messages of
 //! RFC 4254. No secrets here: those are ssh's.
-use crate::os::readable;
+use crate::os;
+use crate::sys::hex;
+use crate::win::{Socket, WSADuplicateSocketW, WSASocketW};
 use crate::wire::Size;
-use std::io::{self, BufReader, Read, Write};
+use serde::{Deserialize, Serialize};
+use std::io::{self, Read, Write};
+use std::mem::zeroed;
 use std::net::{Shutdown, TcpStream};
-use std::os::windows::io::AsRawSocket;
+use std::os::windows::io::{AsRawSocket, FromRawSocket};
 use std::path::Path;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, RwLock, RwLockWriteGuard};
+use std::thread;
 use std::time::{Duration, Instant};
 
 pub enum What<'a> {
@@ -24,6 +29,14 @@ pub enum Piece {
     Over,
 }
 
+/// Whoever says something there has this for that long.
+static SPEAKS: RwLock<()> = RwLock::new(());
+/// Nobody is in the middle of a message, nor begins one, as long as somebody has it. None: an ssh
+/// does not take what is said to it.
+pub fn quiet() -> Option<RwLockWriteGuard<'static, ()>> {
+    (0..1500).find_map(|_| SPEAKS.try_write().ok().or_else(|| { thread::sleep(Duration::from_millis(2)); None }))
+}
+
 /// As much may be on its way to us.
 const WINDOW: u32 = 2 << 20;
 const PACKET: usize = 32 << 10;
@@ -38,6 +51,9 @@ const CLOSE: u8 = 97;
 const REQUEST: u8 = 98;
 const FAILURE: u8 = 100;
 
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    (0..s.len() / 2).map(|i| u8::from_str_radix(s.get(2 * i..2 * i + 2)?, 16).ok()).collect()
+}
 fn text(b: &mut Vec<u8>, s: &[u8]) {
     b.extend((s.len() as u32).to_be_bytes());
     b.extend(s);
@@ -90,29 +106,76 @@ fn connect(file: &Path) -> io::Result<TcpStream> {
     who[..4].copy_from_slice(&std::process::id().to_le_bytes());
     (&s).write_all(&who)?;
     (&s).read_exact(&mut who)?;
-    // Both say which version they are, and that it is to be this way.
+    // Both say which version they are.
     send(&s, &[1u32.to_be_bytes(), 4u32.to_be_bytes()].concat())?;
     next(&mut &s)?;
-    send(&s, &[0x1000_000fu32.to_be_bytes(), 0u32.to_be_bytes()].concat())?;
-    if number(&next(&mut &s)?, 0) != Some(0x8000_000f) {
-        return Err(wrong("ssh does not take it"));
-    }
-    s.set_read_timeout(None)?;
     Ok(s)
+}
+/// It is to do that; what it answers.
+fn order(s: &TcpStream, what: u32) -> io::Result<Option<u32>> {
+    send(s, &[what.to_be_bytes(), 0u32.to_be_bytes()].concat())?;
+    Ok(number(&next(&mut &*s)?, 0))
 }
 /// Whether that connection is there.
 pub fn is_there(file: &Path) -> bool {
     connect(file).is_ok()
 }
+/// ssh goes, and all that goes over it.
+pub fn end(file: &Path) {
+    let _ = connect(file).and_then(|s| order(&s, 0x1000_0005));
+}
 
 struct From {
-    s: BufReader<TcpStream>,
+    s: TcpStream,
+    /// As it came, and how much of that is done with.
+    raw: Vec<u8>,
+    done: usize,
     /// Data that was not taken yet.
     has: Vec<u8>,
     at: usize,
     /// How much was taken since they were last told.
     taken: u32,
     over: bool,
+}
+impl From {
+    fn need(&mut self, n: usize) -> io::Result<()> {
+        while self.raw.len() - self.done < n {
+            if self.done > 0 {
+                self.raw.drain(..self.done);
+                self.done = 0;
+            }
+            let had = self.raw.len();
+            self.raw.resize(had + n.max(128 << 10), 0);
+            let r = self.s.read(&mut self.raw[had..]);
+            self.raw.truncate(had + *r.as_ref().unwrap_or(&0));
+            if r? == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        }
+        Ok(())
+    }
+    fn next(&mut self) -> io::Result<Vec<u8>> {
+        self.need(4)?;
+        let n = number(&self.raw, self.done).unwrap_or(0) as usize;
+        if n > 1 << 20 {
+            return Err(wrong("too long"));
+        }
+        self.need(4 + n)?;
+        let b = self.raw[self.done + 4..self.done + 4 + n].to_vec();
+        self.done += 4 + n;
+        Ok(b)
+    }
+}
+/// For another version of us.
+#[derive(Serialize, Deserialize)]
+pub struct Saved {
+    socket: String,
+    raw: String,
+    has: String,
+    its: u32,
+    room: usize,
+    taken: u32,
+    status: Option<i32>,
 }
 pub struct Session {
     out: Mutex<TcpStream>,
@@ -129,6 +192,10 @@ impl Session {
     /// `tty`: with a terminal, as large as that, of that kind.
     pub fn open(control: &Path, what: What, tty: Option<(Size, &str)>, env: &[(&str, &str)]) -> io::Result<Session> {
         let s = connect(control)?;
+        if order(&s, 0x1000_000f)? != Some(0x8000_000f) {
+            return Err(wrong("ssh does not take it"));
+        }
+        s.set_read_timeout(None)?;
         let mut b = vec![0, OPEN];
         text(&mut b, if let What::To(..) = what { b"direct-tcpip" } else { b"session" });
         for n in [0, WINDOW, PACKET as u32] {
@@ -141,9 +208,9 @@ impl Session {
             b.extend([0; 4]);
         }
         send(&s, &b)?;
-        let mut from = BufReader::with_capacity(256 << 10, s.try_clone()?);
+        let mut from = From { s: s.try_clone()?, raw: vec![], done: 0, has: vec![], at: 0, taken: 0, over: false };
         let (its, room) = loop {
-            let b = next(&mut from)?;
+            let b = from.next()?;
             match b.get(1) {
                 Some(&OPENED) => break (number(&b, 6), number(&b, 10)),
                 Some(&REFUSED) => return Err(wrong(&String::from_utf8_lossy(bytes(&b, 10).unwrap_or(b"refused")))),
@@ -151,7 +218,6 @@ impl Session {
             }
         };
         let (its, room) = its.zip(room).ok_or(io::ErrorKind::InvalidData)?;
-        let from = From { s: from, has: vec![], at: 0, taken: 0, over: false };
         let me = Session { out: s.into(), from: from.into(), its, room: Mutex::new(room as usize), more: Condvar::new(), status: Mutex::default() };
         for (k, v) in env {
             let mut b = vec![];
@@ -182,6 +248,7 @@ impl Session {
         Ok(me)
     }
     fn say(&self, kind: u8, rest: &[u8]) -> io::Result<()> {
+        let _speaks = SPEAKS.read().unwrap();
         send(&self.out.lock().unwrap(), &[&[0, kind][..], &self.its.to_be_bytes(), rest].concat())
     }
     fn ask(&self, what: &str, rest: &[u8], waits: bool) -> io::Result<()> {
@@ -195,7 +262,37 @@ impl Session {
         let _ = self.ask("window-change", &four(z), false);
     }
 
-    /// The next that there is within so many milliseconds (-1: however long).
+    /// Whoever was reading has stopped. Behind `os::hold`.
+    pub fn stops(&self) {
+        drop(self.from.lock().unwrap());
+    }
+    /// Another version of us goes on with it, that process. Behind `stops` and `quiet`.
+    pub fn given(&self, to: u32) -> io::Result<Saved> {
+        let f = self.from.lock().unwrap();
+        // SAFETY: room for it; the socket is open.
+        let mut s: Socket = unsafe { zeroed() };
+        if unsafe { WSADuplicateSocketW(f.s.as_raw_socket() as usize, to, &mut s) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Saved { socket: hex(&s.0), raw: hex(&f.raw[f.done..]), has: hex(&f.has[f.at..]), its: self.its, room: *self.room.lock().unwrap(), taken: f.taken, status: self.status() })
+    }
+    pub fn taken(s: Saved) -> io::Result<Session> {
+        let of = |s: &str| unhex(s).ok_or(io::ErrorKind::InvalidData);
+        let socket = Socket(of(&s.socket)?.try_into().map_err(|_| io::ErrorKind::InvalidData)?);
+        // SAFETY: made for this process, which has it alone from here on.
+        let t = unsafe {
+            let t = WSASocketW(-1, -1, -1, &socket, 0, 1 | 0x80);
+            if t == usize::MAX {
+                return Err(io::Error::last_os_error());
+            }
+            TcpStream::from_raw_socket(t as _)
+        };
+        let from = From { s: t.try_clone()?, raw: of(&s.raw)?, done: 0, has: of(&s.has)?, at: 0, taken: s.taken, over: false };
+        Ok(Session { out: t.into(), from: from.into(), its: s.its, room: s.room.into(), more: Condvar::new(), status: s.status.into() })
+    }
+
+    /// The next that there is within so many milliseconds (-1: however long); None: not in time, or
+    /// nobody is to read.
     fn piece(&self, f: &mut From, ms: i32) -> Option<Piece> {
         let until = Instant::now() + Duration::from_millis(ms.max(0) as u64);
         loop {
@@ -203,10 +300,10 @@ impl Session {
                 return Some(Piece::Over);
             }
             let left = if ms < 0 { -1 } else { until.saturating_duration_since(Instant::now()).as_millis() as i32 };
-            if f.s.buffer().is_empty() && !readable(f.s.get_ref().as_raw_socket(), left) {
+            if f.done == f.raw.len() && !os::readable_unless_held(f.s.as_raw_socket(), left) {
                 return None;
             }
-            let Ok(b) = next(&mut f.s) else {
+            let Ok(b) = f.next() else {
                 f.over = true;
                 self.more.notify_all();
                 continue;
@@ -251,18 +348,28 @@ impl Session {
         }
     }
     pub fn next(&self) -> Piece {
-        let mut f = self.from.lock().unwrap();
-        let p = self.piece(&mut f, -1).unwrap_or(Piece::Over);
-        if let Piece::Out(b) | Piece::Error(b) = &p {
-            self.took(&mut f, b.len());
+        loop {
+            let mut f = self.from.lock().unwrap();
+            if let Some(p) = self.piece(&mut f, -1) {
+                if let Piece::Out(b) | Piece::Error(b) = &p {
+                    self.took(&mut f, b.len());
+                }
+                return p;
+            }
+            drop(f);
+            os::while_held();
         }
-        p
     }
     /// Something to show, or the end.
     pub fn prints(&self, ms: i32) -> bool {
         let mut f = self.from.lock().unwrap();
         while f.at == f.has.len() {
             match self.piece(&mut f, ms) {
+                None if ms < 0 => {
+                    drop(f);
+                    os::while_held();
+                    f = self.from.lock().unwrap();
+                }
                 None => return false,
                 Some(Piece::Over) => return true,
                 Some(Piece::Out(b) | Piece::Error(b)) => {

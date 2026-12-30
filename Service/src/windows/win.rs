@@ -71,6 +71,10 @@ pub struct Poll {
     pub back: i16,
 }
 
+/// What another process makes the same socket of.
+#[repr(C, align(4))]
+pub struct Socket(pub [u8; 628]);
+
 pub const PENDING: u32 = 997;
 
 #[link(name = "kernel32")]
@@ -82,6 +86,7 @@ unsafe extern "system" {
     pub fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
     pub fn WaitForMultipleObjects(n: u32, h: *const Handle, all: i32, ms: u32) -> u32;
     pub fn CreateEventW(sa: *const c_void, manual: i32, set: i32, name: *const u16) -> Handle;
+    pub fn SetEvent(h: Handle) -> i32;
     pub fn ResetEvent(h: Handle) -> i32;
 
     pub fn CreatePseudoConsole(size: Coord, input: Handle, output: Handle, flags: u32, pc: *mut Handle) -> i32;
@@ -134,6 +139,8 @@ unsafe extern "system" {
     pub fn accept(s: usize, a: *mut c_void, n: *mut i32) -> usize;
     pub fn WSAGetLastError() -> i32;
     pub fn WSAPoll(p: *mut Poll, n: u32, ms: i32) -> i32;
+    pub fn WSADuplicateSocketW(s: usize, pid: u32, to: *mut Socket) -> i32;
+    pub fn WSASocketW(family: i32, kind: i32, protocol: i32, from: *const Socket, group: u32, flags: u32) -> usize;
 }
 #[link(name = "advapi32")]
 unsafe extern "system" {

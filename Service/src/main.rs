@@ -67,7 +67,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
-use term::{GATE, Line, Now, Service, Term};
+use term::{Line, Now, Service, Term};
 use wire::{Ask, Frame, Incoming, Tell};
 
 static ALL: OnceLock<Arc<Service>> = OnceLock::new();
@@ -152,11 +152,22 @@ mod start {
         let _ = std::env::set_current_dir(tailscale::home());
         static ONE: OnceLock<std::fs::File> = OnceLock::new();
         let one = std::fs::File::create(p.with_extension("lock")).expect("a file of ours");
-        if one.try_lock().is_err() {
-            std::process::exit(0);
+        let follows = std::env::args().skip_while(|a| a != "--resume").nth(1);
+        match &follows {
+            // The version before goes as soon as we have what it had.
+            Some(n) => {
+                if resume::take(n).and_then(|()| one.lock()).is_err() {
+                    std::process::exit(1);
+                }
+            }
+            None => {
+                if one.try_lock().is_err() {
+                    std::process::exit(0);
+                }
+            }
         }
         let _ = ONE.set(one);
-        os::log_to(&p.with_extension("log"));
+        os::log_to(&p.with_extension("log"), follows.is_some());
         let _ = std::fs::remove_file(p);
         UnixListener::bind(p).expect("a socket")
     }
@@ -189,9 +200,12 @@ fn main() {
     let all = ALL.get_or_init(Default::default);
     let listener = start::listener(all);
     pty::have_more_files();
+    #[cfg(unix)]
     if let ["--resume", fd, size] = args[..] {
         resume::restore(fd.parse().expect("a number"), size.parse().expect("a number"), all);
     }
+    #[cfg(windows)]
+    resume::restore(all);
     if let Some(p) = PLACE.get() {
         web::web().begin(p.with_extension("json"));
     }
@@ -252,6 +266,8 @@ pub fn quit(removes: bool) -> ! {
     end()
 }
 fn end() -> ! {
+    #[cfg(windows)]
+    ssh::over();
     if let Some(p) = PLACE.get() {
         let _ = std::fs::remove_file(p);
     }
@@ -266,6 +282,9 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
     let s = &line.socket;
     let _ = wire::tell(s, &Tell::Hello { version: wire::VERSION, build: wire::BUILD }, None);
     let mut mine: Option<Arc<Term>> = None;
+    // Connections that whoever has asked uses for as long as this lasts.
+    #[cfg(windows)]
+    let mut leads = vec![];
     while let Some(f) = from.frame() {
         let Frame::Json(j) = f else { break };
         let failed = |why: String| _ = wire::tell(s, &Tell::Failed { why }, None);
@@ -337,7 +356,6 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 thread::spawn(|| quit(false));
             }
             (Ask::Update { path, far }, None) => {
-                let _gate = GATE.write().unwrap();
                 // Not under the hands of another carTerm.
                 if !far && LINES.load(SeqCst) > 1 {
                     failed("in use".into());
@@ -376,7 +394,10 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             (Ask::Question { login, text }, None) => _ = wire::tell(s, &Tell::Answer { text: ssh::asked(&login, &text) }, None),
             #[cfg(windows)]
             (Ask::Lead { machine }, None) => match ssh::lead(&machine, None) {
-                Ok(p) => _ = wire::tell(s, &Tell::Led { control: p.to_string_lossy().into_owned() }, None),
+                Ok(l) => {
+                    let _ = wire::tell(s, &Tell::Led { control: l.control.to_string_lossy().into_owned() }, None);
+                    leads.push(l);
+                }
                 Err(e) => failed(e.to_string()),
             },
             (Ask::Size(z), Some(t)) => t.resize(z),

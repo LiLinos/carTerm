@@ -1,9 +1,10 @@
 //! A program on a pseudo-console of its own; `pty.rs` is that for the other systems. A tab on
 //! another machine has none: what ssh brings goes to the terminal as it comes (`ssh.rs`).
 use crate::os::{self, BorrowedFd};
-use crate::ssh::Far;
+use crate::ssh::{self, Far};
 use crate::win::*;
 use crate::wire::Size;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::io;
@@ -55,7 +56,7 @@ struct Console {
 }
 
 /// Our end of a pipe, read ahead.
-struct Reading {
+pub struct Reading {
     pipe: Own,
     done: Own,
     to: Box<(Overlapped, [u8; 64 << 10])>,
@@ -67,13 +68,46 @@ struct Reading {
 // SAFETY: used by one thread at a time.
 unsafe impl Send for Reading {}
 impl Reading {
-    fn new(pipe: Own) -> io::Result<Reading> {
+    /// `had`: what somebody else has read of it already.
+    pub fn new(pipe: Own, had: &[u8]) -> io::Result<Reading> {
         let done = event()?;
-        Ok(Reading { to: Box::new((Overlapped { internal: [0; 2], offset: [0; 2], event: done.0 }, [0; 64 << 10])), pipe, done, waits: false, has: (0, 0), over: false })
+        let mut r = Reading { to: Box::new((Overlapped { internal: [0; 2], offset: [0; 2], event: done.0 }, [0; 64 << 10])), pipe, done, waits: false, has: (0, had.len()), over: false };
+        r.to.1[..had.len()].copy_from_slice(had);
+        Ok(r)
     }
-    fn ready(&mut self, ms: i32) -> bool {
+    /// It does not wait any more: what has come and was not taken.
+    fn stop(&mut self) -> &[u8] {
+        if std::mem::take(&mut self.waits) {
+            let mut n = 0;
+            // SAFETY: taken back, and waited for: nothing writes there any more.
+            unsafe {
+                CancelIoEx(self.pipe.0, &mut self.to.0);
+                if GetOverlappedResult(self.pipe.0, &mut self.to.0, &mut n, 1) != 0 {
+                    self.has = (0, n as usize);
+                }
+            }
+        }
+        &self.to.1[self.has.0..self.has.1]
+    }
+    /// The same without waiting, for the one that still reads when nobody else is to.
+    pub fn has_come(&mut self) -> bool {
+        if self.has.0 == self.has.1 && !self.waits {
+            // SAFETY: as in `ready`.
+            unsafe {
+                ResetEvent(self.done.0);
+                self.waits = ReadFile(self.pipe.0, self.to.1.as_mut_ptr(), self.to.1.len() as u32, null_mut(), &mut self.to.0) != 0 || GetLastError() == PENDING;
+            }
+        }
+        // SAFETY: plain call; it is open.
+        self.waits && unsafe { WaitForSingleObject(self.done.0, 0) == 0 } && !self.stop().is_empty()
+    }
+    /// False: not in time, or nobody is to read.
+    pub fn ready(&mut self, ms: i32) -> bool {
         if self.has.0 < self.has.1 || self.over {
             return true;
+        }
+        if os::is_held() {
+            return false;
         }
         // SAFETY: what it reads into stays where it is until it is done (`drop`).
         unsafe {
@@ -85,7 +119,7 @@ impl Reading {
                 }
                 self.waits = true;
             }
-            if WaitForSingleObject(self.done.0, ms as u32) != 0 {
+            if WaitForMultipleObjects(2, [self.done.0, os::stops()].as_ptr(), 0, ms as u32) != 0 {
                 return false;
             }
             let mut n = 0;
@@ -95,7 +129,7 @@ impl Reading {
         }
         true
     }
-    fn read(&mut self, b: &mut [u8]) -> usize {
+    pub fn read(&mut self, b: &mut [u8]) -> usize {
         while self.ready(-1) && !self.over && self.has.0 == self.has.1 {}
         let n = b.len().min(self.has.1 - self.has.0);
         b[..n].copy_from_slice(&self.to.1[self.has.0..self.has.0 + n]);
@@ -105,14 +139,7 @@ impl Reading {
 }
 impl Drop for Reading {
     fn drop(&mut self) {
-        if self.waits {
-            let mut n = 0;
-            // SAFETY: taken back, and waited for: nothing writes there any more.
-            unsafe {
-                CancelIoEx(self.pipe.0, &mut self.to.0);
-                GetOverlappedResult(self.pipe.0, &mut self.to.0, &mut n, 1);
-            }
-        }
+        self.stop();
     }
 }
 
@@ -121,7 +148,7 @@ fn event() -> io::Result<Own> {
     Own::new(unsafe { CreateEventW(null(), 1, 0, null()) }).ok_or_else(io::Error::last_os_error)
 }
 /// All of it within so many milliseconds; false: there was no room.
-fn write(to: &Own, b: &[u8], ms: u32) -> bool {
+pub fn write(to: &Own, b: &[u8], ms: u32) -> bool {
     let Ok(done) = event() else { return false };
     let (mut o, mut n) = (Overlapped { internal: [0; 2], offset: [0; 2], event: done.0 }, 0);
     // SAFETY: both stay until it is done, or was taken back and is done with that.
@@ -219,7 +246,7 @@ impl Console {
             drop(Own(pi.thread));
             // From now on it goes with the last program that has it.
             drop(keeps);
-            Ok((pi.pid as i32, Console { out: Reading::new(out)?.into(), input, typing: Mutex::default(), signal: Some(signal).into(), host, program: Own(pi.process) }))
+            Ok((pi.pid as i32, Console { out: Reading::new(out, &[])?.into(), input, typing: Mutex::default(), signal: Some(signal).into(), host, program: Own(pi.process) }))
         }
     }
     fn resize(&self, size: Size) {
@@ -232,7 +259,64 @@ impl Console {
     }
 }
 
+/// For another version of us.
+#[derive(Default, Serialize, Deserialize)]
+pub struct Saved {
+    pid: i32,
+    /// Those of a console, as they are called there: what it prints, what is typed, where changes
+    /// of its size go, itself, its program.
+    console: Option<[usize; 5]>,
+    /// What was read of it already.
+    read: Vec<u8>,
+    far: Option<ssh::Saved>,
+}
 impl Pty {
+    /// Whoever was reading has stopped, and what somebody has typed is there. Behind `os::hold`.
+    pub fn stops(&self) {
+        match &self.its {
+            Its::Console(c) => {
+                c.out.lock().unwrap().stop();
+                drop(c.typing.lock().unwrap());
+            }
+            Its::Far(f) => f.stops(),
+        }
+    }
+    /// Behind `stops`. `to`: that process, and its number.
+    pub fn given(&self, to: Handle, pid: u32) -> io::Result<Saved> {
+        let mut r = Saved { pid: self.pid, ..Saved::default() };
+        match &self.its {
+            Its::Far(f) => r.far = f.given(pid)?,
+            Its::Console(c) => {
+                let mut out = c.out.lock().unwrap();
+                r.read = out.stop().into();
+                let signal = c.signal.lock().unwrap();
+                let all = [out.pipe.0, c.input.0, signal.as_ref().map_or(null_mut(), |s| s.0), c.host.0, c.program.0];
+                let mut there = [0; 5];
+                for (h, t) in all.into_iter().zip(&mut there) {
+                    let mut n = null_mut();
+                    // SAFETY: ours are open, and room for the other. 2: for the same as ours.
+                    if !h.is_null() && unsafe { DuplicateHandle(GetCurrentProcess(), h, to, &mut n, 0, 0, 2) } == 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    *t = n as usize;
+                }
+                r.console = Some(there);
+            }
+        }
+        Ok(r)
+    }
+    pub fn taken(s: Saved) -> io::Result<Pty> {
+        let its = match s.console {
+            None => Its::Far(Far::taken(s.far)),
+            Some(all) => {
+                // Made for this process, which has them alone from here on.
+                let [out, input, signal, host, program] = all.map(|h| Own::new(h as Handle));
+                let no = || io::Error::from(io::ErrorKind::InvalidData);
+                Its::Console(Console { out: Reading::new(out.ok_or_else(no)?, &s.read)?.into(), input: input.ok_or_else(no)?, typing: Mutex::default(), signal: signal.into(), host: host.ok_or_else(no)?, program: program.ok_or_else(no)? })
+            }
+        };
+        Ok(Pty { pid: s.pid, child: true, its })
+    }
     pub fn start(argv: Vec<String>, cwd: String, env: BTreeMap<String, String>, size: Size) -> io::Result<Pty> {
         if let Some(f) = Far::start(&argv, &env, size) {
             return Ok(Pty { pid: 0, child: true, its: Its::Far(f) });
@@ -255,7 +339,15 @@ impl Pty {
     /// It has printed something, or nothing will follow: within so many milliseconds (-1: however long).
     pub fn prints(&self, ms: i32) -> bool {
         match &self.its {
-            Its::Console(c) => c.out.lock().unwrap().ready(ms),
+            Its::Console(c) => loop {
+                if c.out.lock().unwrap().ready(ms) {
+                    return true;
+                }
+                if ms >= 0 {
+                    return false;
+                }
+                os::while_held();
+            },
             Its::Far(f) => f.prints(ms),
         }
     }

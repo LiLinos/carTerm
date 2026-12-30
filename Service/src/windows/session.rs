@@ -20,7 +20,7 @@ pub fn start(dir: &Path, socket: &Path) -> io::Result<UnixStream> {
         return Ok(s);
     }
     // Whichever of our names this is.
-    let p = os::set_free(&env::current_exe()?.with_file_name("carterm-service.exe"))?;
+    let (p, _) = os::set_free(&env::current_exe()?.with_file_name("carterm-service.exe"), &[])?;
     for _ in 0..500 {
         if let Ok(s) = UnixStream::connect(socket) {
             return Ok(s);

@@ -6,12 +6,13 @@ use crate::mux::{self, Piece, Session, What};
 use crate::pty::Mode;
 use crate::wire::Size;
 use crate::{log, os, own, sys, tailscale::home};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -43,14 +44,44 @@ pub fn command(name: &str, words: &[&str]) -> Command {
     c
 }
 
-struct Master {
-    child: Child,
-    control: PathBuf,
+/// The ssh of one machine: there as long as somebody has this, and a minute longer.
+pub struct Lead {
+    machine: String,
+    pub control: PathBuf,
 }
-/// One for each machine; whoever wants the same waits until it is there.
-fn masters(machine: &str) -> Arc<Mutex<Option<Master>>> {
-    static ALL: Mutex<BTreeMap<String, Arc<Mutex<Option<Master>>>>> = Mutex::new(BTreeMap::new());
+type Slot = Arc<Mutex<Option<Arc<Lead>>>>;
+static ALL: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
+/// One for each; whoever wants the same waits until it is there.
+fn slot(machine: &str) -> Slot {
     ALL.lock().unwrap().entry(machine.into()).or_default().clone()
+}
+fn keep(slot: &Slot, now: &mut Option<Arc<Lead>>, machine: &str, control: PathBuf) -> Arc<Lead> {
+    let l = Arc::new(Lead { machine: machine.into(), control });
+    *now = Some(l.clone());
+    let (slot, its) = (slot.clone(), Arc::downgrade(&l));
+    thread::spawn(move || {
+        let mut unused = 0;
+        while unused < 6 {
+            thread::sleep(Duration::from_secs(10));
+            let mut now = slot.lock().unwrap();
+            let Some(l) = its.upgrade() else { return };
+            // The slot's own and this one.
+            unused = if Arc::strong_count(&l) > 2 { 0 } else { unused + 1 };
+            if unused == 6 {
+                mux::end(&l.control);
+                *now = None;
+            }
+        }
+    });
+    l
+}
+/// With the service all of them go.
+pub fn over() {
+    for s in ALL.lock().unwrap().values() {
+        if let Ok(l) = s.try_lock() && let Some(l) = &*l {
+            mux::end(&l.control);
+        }
+    }
 }
 
 /// The entry of our config for that one: where its socket is.
@@ -61,28 +92,25 @@ fn control(config: &str, label: &str) -> Option<PathBuf> {
     Some(l.trim_matches('"').into())
 }
 
-/// The connection to a machine, which there is from now on: ssh's socket for it. `login`: who
-/// answers what it asks; nobody: only a key opens it.
-pub fn lead(machine: &str, login: Option<&Arc<Login>>) -> io::Result<PathBuf> {
+/// The connection to a machine, which there is from now on. `login`: who answers what it asks;
+/// nobody: only a key opens it.
+pub fn lead(machine: &str, login: Option<&Arc<Login>>) -> io::Result<Arc<Lead>> {
     let dir = own::ssh_folder(&own::load())?;
     let m = own::one(machine).unwrap_or(own::Machine::named(machine));
     let (config, label) = (dir.join("config"), m.label());
     let to = control(&std::fs::read_to_string(&config)?, &label).ok_or_else(|| io::Error::other(format!("no machine {machine}")))?;
-    let all = masters(machine);
+    let slot = slot(machine);
     let mut now = match login {
-        Some(_) => all.lock().unwrap(),
+        Some(_) => slot.lock().unwrap(),
         // Somebody is typing the password just now.
-        None => all.try_lock().map_err(|_| io::Error::other("it is being logged in to"))?,
+        None => slot.try_lock().map_err(|_| io::Error::other("it is being logged in to"))?,
     };
     let at: Vec<String> = m.at(&dir).unwrap_or_default();
     let to = at.iter().find_map(|o| o.strip_prefix("ControlPath=")).map_or(to, PathBuf::from);
     if mux::is_there(&to) {
-        return Ok(to);
+        return Ok(match &*now { Some(l) if l.control == to => l.clone(), _ => keep(&slot, &mut now, machine, to) });
     }
-    if let Some(mut old) = now.take() {
-        let _ = old.child.kill();
-        let _ = old.child.wait();
-    }
+    *now = None;
     let _ = std::fs::remove_file(&to);
     // The first word for each holds.
     let (config, own_to) = (slashed(&config), format!("ControlPath=\"{}\"", slashed(&to)));
@@ -117,8 +145,7 @@ pub fn lead(machine: &str, login: Option<&Arc<Login>>) -> io::Result<PathBuf> {
     loop {
         // The file has another name first.
         if to.exists() && mux::is_there(&to) {
-            *now = Some(Master { child, control: to.clone() });
-            return Ok(to);
+            return Ok(keep(&slot, &mut now, machine, to));
         }
         if login.is_some_and(|l| l.is_closed()) {
             let _ = child.kill();
@@ -147,6 +174,7 @@ struct State {
     size: Size,
     question: Option<Question>,
     session: Option<Arc<Session>>,
+    lead: Option<Arc<Lead>>,
     status: Option<i32>,
     closed: bool,
 }
@@ -241,6 +269,14 @@ pub fn asked(token: &str, text: &str) -> Option<String> {
     l.asked(text)
 }
 
+/// For another version of us.
+#[derive(Serialize, Deserialize)]
+pub struct Saved {
+    machine: String,
+    control: PathBuf,
+    text: String,
+    session: mux::Saved,
+}
 /// A terminal on another machine.
 pub struct Far(Arc<Login>);
 impl Far {
@@ -259,16 +295,18 @@ impl Far {
         let kind = env.get("TERM").cloned().unwrap_or("xterm-256color".into());
         let (me, machine) = (l.clone(), machine.clone());
         thread::spawn(move || {
-            let session = lead(&machine, Some(&me)).and_then(|control| {
+            let session = lead(&machine, Some(&me)).and_then(|l| {
                 let env: Vec<_> = its.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
                 let size = me.now.lock().unwrap().size;
-                Ok((size, Session::open(&control, run.as_ref().map_or(What::Shell, |c| What::Exec(c)), Some((size, &kind)), &env)?))
+                let s = Session::open(&l.control, run.as_ref().map_or(What::Shell, |c| What::Exec(c)), Some((size, &kind)), &env)?;
+                Ok((l, size, s))
             });
             logins().lock().unwrap().remove(&me.token);
             match session {
-                Ok((size, s)) => {
+                Ok((l, size, s)) => {
                     let s = Arc::new(s);
                     let mut n = me.now.lock().unwrap();
+                    n.lead = Some(l);
                     if n.size != size {
                         s.resize(n.size);
                     }
@@ -294,6 +332,27 @@ impl Far {
     }
     fn session(&self) -> Option<Arc<Session>> {
         self.0.now.lock().unwrap().session.clone()
+    }
+    pub fn stops(&self) {
+        if let Some(s) = self.session() {
+            s.stops();
+        }
+    }
+    /// For another version of us, that process. None: it was not logged in yet, or is over.
+    pub fn given(&self, to: u32) -> io::Result<Option<Saved>> {
+        let n = self.0.now.lock().unwrap();
+        let (Some(s), Some(l)) = (&n.session, &n.lead) else { return Ok(None) };
+        Ok(Some(Saved { machine: l.machine.clone(), control: l.control.clone(), text: String::from_utf8_lossy(&n.text).into_owned(), session: s.given(to)? }))
+    }
+    pub fn taken(s: Option<Saved>) -> Far {
+        let mut n = State { status: Some(255), ..State::default() };
+        if let Some(s) = s && let Ok(session) = Session::taken(s.session) {
+            let slot = slot(&s.machine);
+            let mut now = slot.lock().unwrap();
+            let l = match &*now { Some(l) if l.control == s.control => l.clone(), _ => keep(&slot, &mut now, &s.machine, s.control) };
+            n = State { text: s.text.into_bytes(), session: Some(session.into()), lead: Some(l), ..State::default() };
+        }
+        Far(Arc::new(Login { token: String::new(), now: n.into(), more: Condvar::new() }))
     }
     pub fn prints(&self, ms: i32) -> bool {
         let n = self.0.now.lock().unwrap();
@@ -376,12 +435,13 @@ impl Far {
 
 /// To a program that listens on another machine, over the connection that there is.
 pub fn way(machine: &str, host: &str, port: u16) -> io::Result<TcpStream> {
-    let s = Arc::new(Session::open(&lead(machine, None)?, What::To(host, port), None, &[])?);
+    let lead = lead(machine, None)?;
+    let s = Arc::new(Session::open(&lead.control, What::To(host, port), None, &[])?);
     // Two ends of a line in this computer: whoever asks gets one like any other.
-    let l = TcpListener::bind(("127.0.0.1", 0))?;
-    let ours = TcpStream::connect(l.local_addr()?)?;
+    let at = TcpListener::bind(("127.0.0.1", 0))?;
+    let ours = TcpStream::connect(at.local_addr()?)?;
     let its = loop {
-        let (s, a) = l.accept()?;
+        let (s, a) = at.accept()?;
         if a == ours.local_addr()? {
             break s;
         }
@@ -405,6 +465,7 @@ pub fn way(machine: &str, host: &str, port: u16) -> io::Result<TcpStream> {
         }
         let _ = ours.shutdown(std::net::Shutdown::Both);
         s.close();
+        drop(lead);
     });
     Ok(its)
 }

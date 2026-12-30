@@ -6,7 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::mem::{size_of, zeroed};
-use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
 use std::ops::Deref;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::{FileExt as _, MetadataExt as _};
@@ -15,7 +15,9 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Mutex, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
 pub use crate::plain::{Regex, sha1, sha256};
@@ -23,8 +25,8 @@ pub use std::os::windows::io::{BorrowedHandle as BorrowedFd, OwnedHandle as Owne
 
 /// The service has nobody that would read what it says.
 static LOG: OnceLock<File> = OnceLock::new();
-pub fn log_to(file: &Path) {
-    if let Ok(f) = File::create(file) {
+pub fn log_to(file: &Path, goes_on: bool) {
+    if let Ok(f) = OpenOptions::new().create(true).write(true).append(goes_on).truncate(!goes_on).open(file) {
         let _ = LOG.set(f);
     }
 }
@@ -219,6 +221,47 @@ pub fn readable(s: RawSocket, ms: i32) -> bool {
     // SAFETY: one entry.
     unsafe { WSAPoll(&mut p, 1, ms) > 0 }
 }
+
+// While another version takes over (`resume.rs`), nobody here reads what is to be its own.
+
+static HELD: AtomicBool = AtomicBool::new(false);
+/// For those that wait for a socket: something comes to this one.
+fn bell() -> &'static UdpSocket {
+    static B: OnceLock<UdpSocket> = OnceLock::new();
+    B.get_or_init(|| {
+        let s = UdpSocket::bind("127.0.0.1:0").expect("a socket");
+        s.connect(s.local_addr().expect("it has one")).expect("its own");
+        s
+    })
+}
+/// For those that wait for something else.
+pub fn stops() -> Handle {
+    static E: OnceLock<Own> = OnceLock::new();
+    // SAFETY: plain call.
+    E.get_or_init(|| Own::new(unsafe { CreateEventW(null(), 1, 0, null()) }).expect("an event")).0
+}
+pub fn hold(on: bool) {
+    HELD.store(on, SeqCst);
+    // SAFETY: plain calls; it stays.
+    unsafe { if on { SetEvent(stops()) } else { ResetEvent(stops()) } };
+    let _ = if on { bell().send(&[0]) } else { bell().recv(&mut [0]) };
+}
+pub fn is_held() -> bool {
+    HELD.load(SeqCst)
+}
+/// Only when that has not worked does it go on.
+pub fn while_held() {
+    while is_held() {
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+/// `readable`, and false when nobody is to read.
+pub fn readable_unless_held(s: RawSocket, ms: i32) -> bool {
+    let mut p = [s as usize, bell().as_raw_socket() as usize].map(|socket| Poll { socket, events: 0x300, back: 0 });
+    // SAFETY: two entries.
+    unsafe { WSAPoll(p.as_mut_ptr(), 2, ms) > 0 && p[1].back == 0 && p[0].back != 0 }
+}
+
 /// Until somebody connects.
 pub fn comes(l: &TcpListener) {
     readable(l.as_raw_socket(), -1);
@@ -353,8 +396,8 @@ pub fn tie(c: &Child) {
 
 /// Starts one that goes on without us, and has nothing of ours: neither a console, nor what we
 /// were given to write to, whose reader would wait for its end as well.
-pub fn set_free(program: &Path) -> io::Result<Own> {
-    let mut line = wide(&joined(&[program.to_string_lossy().into_owned()]));
+pub fn set_free(program: &Path, words: &[String]) -> io::Result<(Own, u32)> {
+    let mut line = wide(&joined(&[&[program.to_string_lossy().into_owned()], words].concat()));
     // Out of the job of whoever has started us, if that lets it go.
     for flags in [0x0100_0208, 0x208] {
         // SAFETY: what is pointed to lives until the call returns; both handles are ours.
@@ -363,7 +406,7 @@ pub fn set_free(program: &Path) -> io::Result<Own> {
             si.cb = size_of::<StartupInfo>() as u32 - 8;
             if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, flags, null(), null(), &si, &mut pi) != 0 {
                 drop(Own(pi.thread));
-                return Ok(Own(pi.process));
+                return Ok((Own(pi.process), pi.pid));
             }
         }
     }
