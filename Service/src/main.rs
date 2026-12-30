@@ -420,9 +420,9 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             #[cfg(windows)]
             (Ask::Question { login, text }, None) => _ = wire::tell(s, &Tell::Answer { text: ssh::asked(&login, &text) }, None),
             #[cfg(windows)]
-            (Ask::Lead { machine }, None) => match ssh::lead(&machine, None) {
-                Ok(l) => {
-                    let _ = wire::tell(s, &Tell::Led { control: l.control.to_string_lossy().into_owned() }, None);
+            (Ask::Lead { machine, n }, None) => match ssh::lead(&machine, n, None) {
+                Ok((l, new)) => {
+                    let _ = wire::tell(s, &Tell::Led { control: l.control.to_string_lossy().into_owned(), new }, None);
                     leads.push(l);
                 }
                 Err(e) => failed(e.to_string()),

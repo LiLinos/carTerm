@@ -141,7 +141,7 @@ pub enum Ask {
     #[cfg(windows)]
     Question { login: String, text: String },
     #[cfg(windows)]
-    Lead { machine: String },
+    Lead { machine: String, n: usize },
 
     // On a terminal's line.
     Size(Size),
@@ -217,7 +217,7 @@ pub enum Tell<'a> {
     #[cfg(windows)]
     Answer { text: Option<String> },
     #[cfg(windows)]
-    Led { control: String },
+    Led { control: String, new: bool },
     /// After all of its output.
     Exit { status: i32, ms: u64 },
 }

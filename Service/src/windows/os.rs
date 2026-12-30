@@ -6,7 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::mem::{size_of, zeroed};
-use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::ops::Deref;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::{FileExt as _, MetadataExt as _};
@@ -269,6 +269,31 @@ impl UnixListener {
         readable(self.0.as_raw_socket(), -1);
     }
 }
+/// To a program on this machine, if one listens there. Windows would ask again for two seconds
+/// before it says that none does.
+pub fn near(a: &SocketAddr) -> io::Result<TcpStream> {
+    let mut to = Local { family: if a.is_ipv4() { 2 } else { 23 }, path: [0; 108] };
+    to.path[..2].copy_from_slice(&a.port().to_be_bytes());
+    let long = match a.ip() {
+        IpAddr::V4(i) => { to.path[2..6].copy_from_slice(&i.octets()); 16 }
+        IpAddr::V6(i) => { to.path[6..22].copy_from_slice(&i.octets()); 28 }
+    };
+    let _ = std::net::UdpSocket::bind("127.0.0.1:0");
+    let failed = || Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() }));
+    // SIO_TCP_INITIAL_RTO: after 254 ms, and not once more.
+    let (once, mut n) = ([0xfeu8, 0, 0xfe, 0], 0);
+    // SAFETY: all lengths are as is said, and the socket is ours from here on.
+    unsafe {
+        let s = socket(to.family as i32, 1, 6);
+        if s == usize::MAX {
+            return failed();
+        }
+        let t = TcpStream::from_raw_socket(s as _);
+        alone(&t);
+        WSAIoctl(s, 0x9800_0011, once.as_ptr().cast(), 4, null_mut(), 0, &mut n, null_mut(), null_mut());
+        if connect(s, &to, long) != 0 { failed() } else { Ok(t) }
+    }
+}
 /// Something to read, or the end: within so many milliseconds (-1: however long).
 pub fn readable(s: RawSocket, ms: i32) -> bool {
     let mut p = Poll { socket: s as usize, events: 0x300, back: 0 };
@@ -440,8 +465,8 @@ pub fn is_chinese() -> bool {
     // SAFETY: plain call.
     unsafe { GetUserDefaultUILanguage() & 0x3ff == 4 }
 }
-/// How one of our scripts for `/bin/sh` is run here: by the one that Git for Windows brings
-/// along, which has the paths in its own way. Without that there is no Git either: status 127.
+/// How our script for Git is run here (`git.rs`): by the shell that Git for Windows brings along,
+/// which has the folder in its own way. Without that there is no Git either: status 127.
 pub fn script(mut argv: Vec<String>) -> Vec<String> {
     static SH: OnceLock<Option<String>> = OnceLock::new();
     let sh = SH.get_or_init(|| {
@@ -453,7 +478,7 @@ pub fn script(mut argv: Vec<String>) -> Vec<String> {
     match sh {
         Some(s) => {
             argv[0] = s.clone();
-            argv.iter_mut().skip(3).filter(|a| a.len() > 2 && a.starts_with('/') && is_drive(&a[1..3])).for_each(|a| *a = own(a).to_string_lossy().replace('\\', "/"));
+            argv.iter_mut().skip(5).take(1).for_each(|folder| *folder = own(folder).to_string_lossy().replace('\\', "/"));
             argv
         }
         None => ["cmd.exe", "/d", "/c", "exit 127"].map(String::from).into(),
@@ -958,6 +983,21 @@ mod tests {
         (&*s).write_all(b"x").unwrap();
         assert!(readable(c.as_raw_socket(), 500));
         let _ = std::fs::remove_file(p);
+    }
+    #[test]
+    fn who_listens() {
+        for a in [IpAddr::from(Ipv4Addr::LOCALHOST), Ipv6Addr::LOCALHOST.into()] {
+            let l = TcpListener::bind((a, 0)).unwrap();
+            let at = l.local_addr().unwrap();
+            (&near(&at).unwrap()).write_all(b"x").unwrap();
+            assert_eq!(l.accept().unwrap().0.read(&mut [0; 2]).unwrap(), 1);
+            let its = format!("{at} *:* users:((\"{}\",pid={},fd=0))", name(std::process::id() as i32).unwrap(), std::process::id());
+            assert!(listeners().unwrap().lines().any(|l| l.ends_with(&its)), "{its}");
+            // And then nobody does.
+            drop(l);
+            let began = Instant::now();
+            assert!(near(&at).is_err() && began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
+        }
     }
     #[test]
     fn what_a_process_is() {

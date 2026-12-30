@@ -30,14 +30,20 @@ pub fn to(machine: &str, rest: &[&str]) -> io::Result<i32> {
         words.extend(["--", &label, "true"]);
         return Ok(os::ssh("ssh", &words).status()?.code().unwrap_or(255));
     }
+    // A door has its own way there (`ssh::way`): it only has to be connected.
+    if let ["cancel", _] = rest {
+        return Ok(0);
+    }
     let (line, mut from, _) = service(false)?;
-    ask(&line, "lead", json!({ "machine": machine }))?;
-    let (v, ..) = next(&mut from).ok_or_else(gone)?;
-    let Some(control) = v["control"].as_str() else { return Err(io::Error::other(v["why"].as_str().unwrap_or("not connected").to_string())) };
+    let mut lead = |n: usize| {
+        ask(&line, "lead", json!({ "machine": machine, "n": n }))?;
+        let (v, ..) = next(&mut from).ok_or_else(gone)?;
+        let control = v["control"].as_str().ok_or_else(|| io::Error::other(v["why"].as_str().unwrap_or("not connected").to_string()))?;
+        Ok((control.into(), (), v["new"] == true))
+    };
     match rest {
-        // A door has its own way there (`ssh::way`).
-        ["forward" | "cancel", _] => Ok(0),
-        _ => ssh::run(Path::new(control), rest),
+        ["forward", _] => lead(0).map(|_| 0),
+        _ => ssh::run(lead, rest),
     }
 }
 

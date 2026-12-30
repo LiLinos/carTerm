@@ -3,11 +3,12 @@ use crate::os::Network;
 use std::ffi::{CStr, CString};
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdout, Command};
+use std::time::Duration;
 
 pub use std::os::fd::{BorrowedFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
@@ -151,6 +152,10 @@ pub fn readable(fd: RawFd, ms: i32) -> bool {
     unsafe { libc::poll(&mut p, 1, ms) > 0 }
 }
 
+/// To a program on this machine, if one listens there.
+pub fn near(a: &SocketAddr) -> io::Result<TcpStream> {
+    TcpStream::connect_timeout(a, Duration::from_secs(5))
+}
 /// Until somebody connects.
 pub fn comes(l: &TcpListener) {
     readable(l.as_raw_fd(), -1);

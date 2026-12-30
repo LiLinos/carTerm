@@ -9,7 +9,7 @@ use crate::{log, os, own, sys, tailscale::home};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -53,40 +53,53 @@ pub fn command(name: &str, words: &[&str]) -> Command {
 /// The ssh of one machine: there as long as somebody has this, and a minute longer.
 pub struct Lead {
     machine: String,
+    /// Which of them it is. A server lets only so many sessions go over one, ten mostly: when
+    /// one is refused, it goes over the next (`over_one`).
+    n: usize,
     pub control: PathBuf,
 }
-type Slot = Arc<Mutex<Option<Arc<Lead>>>>;
-static ALL: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
-/// One for each; whoever wants the same waits until it is there.
-fn slot(machine: &str) -> Slot {
-    ALL.lock().unwrap().entry(machine.into()).or_default().clone()
+/// One place for each of them.
+#[derive(Default)]
+struct Place {
+    now: Mutex<Option<Arc<Lead>>>,
+    /// Whoever sees to it that it is there. The others wait.
+    one: Mutex<()>,
 }
-fn keep(slot: &Slot, now: &mut Option<Arc<Lead>>, machine: &str, control: PathBuf) -> Arc<Lead> {
-    let l = Arc::new(Lead { machine: machine.into(), control });
-    *now = Some(l.clone());
-    let (slot, its) = (slot.clone(), Arc::downgrade(&l));
-    thread::spawn(move || {
-        let mut unused = 0;
-        while unused < 6 {
-            thread::sleep(Duration::from_secs(10));
-            let mut now = slot.lock().unwrap();
-            let Some(l) = its.upgrade() else { return };
-            // The slot's own and this one.
-            unused = if Arc::strong_count(&l) > 2 { 0 } else { unused + 1 };
-            if unused == 6 {
-                mux::end(&l.control);
-                *now = None;
+static ALL: Mutex<BTreeMap<(String, usize), Arc<Place>>> = Mutex::new(BTreeMap::new());
+fn place(machine: &str, n: usize) -> Arc<Place> {
+    ALL.lock().unwrap().entry((machine.into(), n)).or_default().clone()
+}
+impl Place {
+    fn now(&self) -> Option<Arc<Lead>> {
+        self.now.lock().unwrap().clone()
+    }
+    fn keep(self: &Arc<Place>, machine: &str, n: usize, control: PathBuf) -> Arc<Lead> {
+        let l = Arc::new(Lead { machine: machine.into(), n, control });
+        *self.now.lock().unwrap() = Some(l.clone());
+        // As long as the next is there, this one stays: it is the first that is asked.
+        let (place, next, its) = (self.clone(), place(machine, n + 1), Arc::downgrade(&l));
+        thread::spawn(move || {
+            let mut unused = 0;
+            while unused < 6 {
+                thread::sleep(Duration::from_secs(10));
+                let is_first = next.now().is_some();
+                let mut now = place.now.lock().unwrap();
+                let Some(l) = its.upgrade() else { return };
+                // The place's own and this one.
+                unused = if is_first || Arc::strong_count(&l) > 2 { 0 } else { unused + 1 };
+                if unused == 6 {
+                    mux::end(&l.control);
+                    *now = None;
+                }
             }
-        }
-    });
-    l
+        });
+        l
+    }
 }
 /// With the service all of them go.
 pub fn over() {
-    for s in ALL.lock().unwrap().values() {
-        if let Ok(l) = s.try_lock() && let Some(l) = &*l {
-            mux::end(&l.control);
-        }
+    for l in ALL.lock().unwrap().values().filter_map(|p| p.now()) {
+        mux::end(&l.control);
     }
 }
 
@@ -98,25 +111,30 @@ fn control(config: &str, label: &str) -> Option<PathBuf> {
     Some(l.trim_matches('"').into())
 }
 
-/// The connection to a machine, which there is from now on. `login`: who answers what it asks;
-/// nobody: only a key opens it.
-pub fn lead(machine: &str, login: Option<&Arc<Login>>) -> io::Result<Arc<Lead>> {
+/// The connection to a machine, which there is from now on; whether it is a new one. `login`: who
+/// answers what it asks; nobody: only a key opens it.
+pub fn lead(machine: &str, n: usize, login: Option<&Arc<Login>>) -> io::Result<(Arc<Lead>, bool)> {
     let dir = own::ssh_folder(&own::load())?;
     let m = own::one(machine).unwrap_or(own::Machine::named(machine));
     let (config, label) = (dir.join("config"), m.label());
     let to = control(&std::fs::read_to_string(&config)?, &label).ok_or_else(|| io::Error::other(format!("no machine {machine}")))?;
-    let slot = slot(machine);
-    let mut now = match login {
-        Some(_) => slot.lock().unwrap(),
-        // Somebody is typing the password just now.
-        None => slot.try_lock().map_err(|_| io::Error::other("it is being logged in to"))?,
+    let place = place(machine, n);
+    let _one = match login {
+        Some(_) => place.one.lock().unwrap(),
+        // Not for as long as somebody takes to type a password.
+        None => (0..4000).find_map(|_| place.one.try_lock().ok().map(Some).or_else(|| if is_asked(machine) { Some(None) } else { thread::sleep(Duration::from_millis(5)); None })).flatten()
+            .ok_or_else(|| io::Error::other("it is being logged in to"))?,
     };
     let at: Vec<String> = m.at(&dir).unwrap_or_default();
-    let to = at.iter().find_map(|o| o.strip_prefix("ControlPath=")).map_or(to, PathBuf::from);
-    if mux::is_there(&to) {
-        return Ok(match &*now { Some(l) if l.control == to => l.clone(), _ => keep(&slot, &mut now, machine, to) });
+    let mut to = at.iter().find_map(|o| o.strip_prefix("ControlPath=")).map_or(to, PathBuf::from);
+    if n > 0 {
+        to.as_mut_os_string().push(format!("-{n}"));
     }
-    *now = None;
+    let now = place.now().filter(|l| l.control == to);
+    if mux::is_there(&to) {
+        return Ok((now.unwrap_or_else(|| place.keep(machine, n, to)), false));
+    }
+    *place.now.lock().unwrap() = None;
     let _ = std::fs::remove_file(&to);
     // The first word for each holds.
     let (config, own_to) = (slashed(&config), format!("ControlPath=\"{}\"", slashed(&to)));
@@ -151,7 +169,7 @@ pub fn lead(machine: &str, login: Option<&Arc<Login>>) -> io::Result<Arc<Lead>> 
     loop {
         // The file has another name first.
         if to.exists() && mux::is_there(&to) {
-            return Ok(keep(&slot, &mut now, machine, to));
+            return Ok((place.keep(machine, n, to), true));
         }
         if login.is_some_and(|l| l.is_closed()) {
             let _ = child.kill();
@@ -165,10 +183,24 @@ pub fn lead(machine: &str, login: Option<&Arc<Login>>) -> io::Result<Arc<Lead>> 
     }
 }
 
+/// Over the first of its connections that takes it. One that was made for this and refuses it
+/// is not full: that server does not want it.
+pub fn over_one<T>(mut lead: impl FnMut(usize) -> io::Result<(PathBuf, T, bool)>, mut open: impl FnMut(&Path) -> io::Result<Session>) -> io::Result<(T, Session)> {
+    let mut n = 0;
+    loop {
+        let (control, its, is_new) = lead(n)?;
+        match open(&control) {
+            Err(e) if e.kind() == io::ErrorKind::ConnectionRefused && !is_new => n += 1,
+            s => return Ok((its, s?)),
+        }
+    }
+}
+
 // The login of a tab.
 
 /// Who a tab is for: until its session is there it shows what ssh says and asks.
 pub struct Login {
+    machine: String,
     token: String,
     now: Mutex<State>,
     more: Condvar,
@@ -269,6 +301,10 @@ impl Login {
         self.more.notify_all();
     }
 }
+/// Somebody is to type something for it just now.
+fn is_asked(machine: &str) -> bool {
+    logins().lock().unwrap().values().any(|l| l.machine == machine && l.now.lock().unwrap().question.is_some())
+}
 /// ssh's question, for the login that it is of.
 pub fn asked(token: &str, text: &str) -> Option<String> {
     let l = logins().lock().unwrap().get(token).cloned()?;
@@ -279,6 +315,7 @@ pub fn asked(token: &str, text: &str) -> Option<String> {
 #[derive(Serialize, Deserialize)]
 pub struct Saved {
     machine: String,
+    n: usize,
     control: PathBuf,
     text: String,
     session: mux::Saved,
@@ -294,22 +331,22 @@ impl Far {
             return None;
         }
         let run = match rest { [r, c] if r == "run" => Some(c.clone()), _ => None };
-        let l = Arc::new(Login { token: sys::hex(&sys::random::<16>()), now: Mutex::new(State { size, ..State::default() }), more: Condvar::new() });
+        let l = Arc::new(Login { machine: machine.clone(), token: sys::hex(&sys::random::<16>()), now: Mutex::new(State { size, ..State::default() }), more: Condvar::new() });
         logins().lock().unwrap().insert(l.token.clone(), l.clone());
         // What the user's own shell there is to know; few servers take all of it.
         let its: Vec<(String, String)> = ["LANG", "COLORTERM", "LC_CARTERM_SESSION"].iter().filter_map(|k| Some((k.to_string(), env.get(*k)?.clone()))).collect();
         let kind = env.get("TERM").cloned().unwrap_or("xterm-256color".into());
         let (me, machine) = (l.clone(), machine.clone());
         thread::spawn(move || {
-            let session = lead(&machine, Some(&me)).and_then(|l| {
-                let env: Vec<_> = its.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-                let size = me.now.lock().unwrap().size;
-                let s = Session::open(&l.control, run.as_ref().map_or(What::Shell, |c| What::Exec(c)), Some((size, &kind)), &env)?;
-                Ok((l, size, s))
+            let env: Vec<_> = its.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let mut size = me.now.lock().unwrap().size;
+            let session = over_one(|n| lead(&machine, n, Some(&me)).map(|(l, new)| (l.control.clone(), l, new)), |control| {
+                size = me.now.lock().unwrap().size;
+                Session::open(control, run.as_ref().map_or(What::Shell, |c| What::Exec(c)), Some((size, &kind)), &env)
             });
             logins().lock().unwrap().remove(&me.token);
             match session {
-                Ok((l, size, s)) => {
+                Ok((l, s)) => {
                     let s = Arc::new(s);
                     let mut n = me.now.lock().unwrap();
                     n.lead = Some(l);
@@ -348,17 +385,16 @@ impl Far {
     pub fn given(&self, to: u32) -> io::Result<Option<Saved>> {
         let n = self.0.now.lock().unwrap();
         let (Some(s), Some(l)) = (&n.session, &n.lead) else { return Ok(None) };
-        Ok(Some(Saved { machine: l.machine.clone(), control: l.control.clone(), text: String::from_utf8_lossy(&n.text).into_owned(), session: s.given(to)? }))
+        Ok(Some(Saved { machine: l.machine.clone(), n: l.n, control: l.control.clone(), text: String::from_utf8_lossy(&n.text).into_owned(), session: s.given(to)? }))
     }
     pub fn taken(s: Option<Saved>) -> Far {
         let mut n = State { status: Some(255), ..State::default() };
         if let Some(s) = s && let Ok(session) = Session::taken(s.session) {
-            let slot = slot(&s.machine);
-            let mut now = slot.lock().unwrap();
-            let l = match &*now { Some(l) if l.control == s.control => l.clone(), _ => keep(&slot, &mut now, &s.machine, s.control) };
+            let place = place(&s.machine, s.n);
+            let l = place.now().filter(|l| l.control == s.control).unwrap_or_else(|| place.keep(&s.machine, s.n, s.control));
             n = State { text: s.text.into_bytes(), session: Some(session.into()), lead: Some(l), ..State::default() };
         }
-        Far(Arc::new(Login { token: String::new(), now: n.into(), more: Condvar::new() }))
+        Far(Arc::new(Login { machine: String::new(), token: String::new(), now: n.into(), more: Condvar::new() }))
     }
     pub fn prints(&self, ms: i32) -> bool {
         let n = self.0.now.lock().unwrap();
@@ -439,9 +475,10 @@ impl Far {
     }
 }
 
-/// To a program that listens on another machine, over the connection that there is.
+/// To a program that listens on another machine, over the connection that there is now.
+/// `ConnectionRefused`: nobody listens there.
 pub fn way(machine: &str, host: &str, port: u16) -> io::Result<TcpStream> {
-    let lead = lead(machine, None)?;
+    let lead = place(machine, 0).now().ok_or(io::ErrorKind::NotConnected)?;
     let s = Arc::new(Session::open(&lead.control, What::To(host, port), None, &[])?);
     // Two ends of a line in this computer: whoever asks gets one like any other.
     let at = TcpListener::bind(("127.0.0.1", 0))?;
@@ -455,36 +492,38 @@ pub fn way(machine: &str, host: &str, port: u16) -> io::Result<TcpStream> {
     let _ = (ours.set_nodelay(true), its.set_nodelay(true));
     let (up, mut from) = (s.clone(), ours.try_clone()?);
     thread::spawn(move || {
-        let mut b = vec![0; 32 << 10];
-        while let Ok(n) = from.read(&mut b) {
-            if n == 0 || !up.write(&b[..n], -1) {
-                break;
-            }
+        let (mut b, mut hears) = (vec![0; 32 << 10], true);
+        // To the end: what it says has to arrive, also when it does not want to hear all of this.
+        while let Ok(n) = from.read(&mut b) && n > 0 {
+            hears = hears && up.write(&b[..n], -1);
         }
         up.said();
     });
     thread::spawn(move || {
-        while let Piece::Out(b) = s.next() {
-            if (&ours).write_all(&b).is_err() {
-                break;
+        loop {
+            match s.next() {
+                Piece::Out(b) if (&ours).write_all(&b).is_err() => break,
+                Piece::Last => _ = ours.shutdown(Shutdown::Write),
+                Piece::Over => break,
+                _ => {}
             }
         }
-        let _ = ours.shutdown(std::net::Shutdown::Both);
+        let _ = ours.shutdown(Shutdown::Write);
         s.close();
         drop(lead);
     });
     Ok(its)
 }
 
-/// `carterm-service to <machine> …` as a program of its own. `control`: the service has seen to it.
-pub fn run(control: &Path, rest: &[&str]) -> io::Result<i32> {
+/// `carterm-service to <machine> …` as a program of its own. `lead`: the service sees to it.
+pub fn run(lead: impl FnMut(usize) -> io::Result<(PathBuf, (), bool)>, rest: &[&str]) -> io::Result<i32> {
     let what = match rest {
         ["exec", c] => What::Exec(c),
         ["files"] => What::Subsystem("sftp"),
         ["files", "direct"] => What::Exec(&own::built().sftp),
         _ => return Err(io::Error::other("unknown words")),
     };
-    let s = Arc::new(Session::open(control, what, None, &[])?);
+    let s = Arc::new(over_one(lead, |control| Session::open(control, what, None, &[]))?.1);
     let up = s.clone();
     thread::spawn(move || {
         let (mut from, mut b) = (io::stdin().lock(), vec![0; 32 << 10]);
@@ -505,6 +544,7 @@ pub fn run(control: &Path, rest: &[&str]) -> io::Result<i32> {
                 }
             }
             Piece::Error(b) => _ = io::stderr().write_all(&b),
+            Piece::Last => {}
             Piece::Over => return Ok(s.status().unwrap_or(255)),
         }
     }

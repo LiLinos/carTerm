@@ -145,9 +145,9 @@ pub fn web() -> &'static Web {
 
 /// Where this machine itself finds the page. Browsers try `localhost` by IPv6 first, and Windows
 /// has them wait where nobody listens; the others say so at once.
-const NEAR: &[IpAddr] = if cfg!(windows) { &[IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)] } else { &[IpAddr::V4(Ipv4Addr::LOCALHOST)] };
+pub const NEAR: &[IpAddr] = if cfg!(windows) { &[IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)] } else { &[IpAddr::V4(Ipv4Addr::LOCALHOST)] };
 /// The same port on each. 0: any.
-fn bind(port: u16) -> io::Result<(u16, Vec<TcpListener>)> {
+pub fn bind(port: u16) -> io::Result<(u16, Vec<TcpListener>)> {
     let first = TcpListener::bind((NEAR[0], port))?;
     let port = first.local_addr()?.port();
     let mut all = vec![first];

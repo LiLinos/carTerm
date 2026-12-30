@@ -46,6 +46,8 @@ public enum GitPage {
             exit 3;;
           esac
           d=$r
+          # Git for Windows says C:/x, or //server/x; the page has /C:/x and /server/x.
+          case $r in ?:/*) r=/$r;; //*) r=${r#/};; esac
           u=$(p rev-parse --abbrev-ref '@{upstream}' 2>/dev/null) || u=
           v="$({ (p symbolic-ref -q HEAD); (p show-ref --head); } 2>/dev/null | cksum) $n $all $u $r"
           printf '%s\0%s\0' "$r" "$v"

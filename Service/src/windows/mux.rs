@@ -11,10 +11,12 @@ use std::mem::zeroed;
 use std::net::{Shutdown, TcpStream};
 use std::os::windows::io::{AsRawSocket, FromRawSocket};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Condvar, Mutex, RwLock, RwLockWriteGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[derive(Clone, Copy)]
 pub enum What<'a> {
     Shell,
     Exec(&'a str),
@@ -26,6 +28,8 @@ pub enum What<'a> {
 pub enum Piece {
     Out(Vec<u8>),
     Error(Vec<u8>),
+    /// That was all it says; it may still listen.
+    Last,
     Over,
 }
 
@@ -92,7 +96,8 @@ fn connect(file: &Path) -> io::Result<TcpStream> {
         Some((port.parse::<u16>().ok()?, <[u8; 16]>::try_from(secret).ok()?))
     };
     let (port, secret) = of(&t).ok_or_else(|| wrong("no socket of ssh's"))?;
-    let s = TcpStream::connect(("127.0.0.1", port))?;
+    // Not to be taken for a program there that nobody answers for (`Session::open`).
+    let s = os::near(&([127, 0, 0, 1], port).into()).map_err(|_| io::ErrorKind::NotConnected)?;
     s.set_nodelay(true)?;
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut back = [0; 16];
@@ -176,9 +181,12 @@ pub struct Saved {
     room: usize,
     taken: u32,
     status: Option<i32>,
+    gone: bool,
 }
 pub struct Session {
     out: Mutex<TcpStream>,
+    /// Nothing more goes there: it was closed, or the connection was lost.
+    gone: AtomicBool,
     from: Mutex<From>,
     /// What it is called there.
     its: u32,
@@ -189,7 +197,8 @@ pub struct Session {
 }
 
 impl Session {
-    /// `tty`: with a terminal, as large as that, of that kind.
+    /// `tty`: with a terminal, as large as that, of that kind. `ConnectionRefused`: that machine
+    /// does not want it, or nobody listens there.
     pub fn open(control: &Path, what: What, tty: Option<(Size, &str)>, env: &[(&str, &str)]) -> io::Result<Session> {
         let s = connect(control)?;
         if order(&s, 0x1000_000f)? != Some(0x8000_000f) {
@@ -213,12 +222,12 @@ impl Session {
             let b = from.next()?;
             match b.get(1) {
                 Some(&OPENED) => break (number(&b, 6), number(&b, 10)),
-                Some(&REFUSED) => return Err(wrong(&String::from_utf8_lossy(bytes(&b, 10).unwrap_or(b"refused")))),
+                Some(&REFUSED) => return Err(io::Error::new(io::ErrorKind::ConnectionRefused, String::from_utf8_lossy(bytes(&b, 10).unwrap_or(b"refused")))),
                 _ => {}
             }
         };
         let (its, room) = its.zip(room).ok_or(io::ErrorKind::InvalidData)?;
-        let me = Session { out: s.into(), from: from.into(), its, room: Mutex::new(room as usize), more: Condvar::new(), status: Mutex::default() };
+        let me = Session { out: s.into(), gone: false.into(), from: from.into(), its, room: Mutex::new(room as usize), more: Condvar::new(), status: Mutex::default() };
         for (k, v) in env {
             let mut b = vec![];
             text(&mut b, k.as_bytes());
@@ -247,9 +256,17 @@ impl Session {
         }
         Ok(me)
     }
+    /// Closing is the last that is said. Whatever comes behind that would be about a session that
+    /// they do not have, for which they end the whole connection; or about another one, that has
+    /// its number by now.
     fn say(&self, kind: u8, rest: &[u8]) -> io::Result<()> {
         let _speaks = SPEAKS.read().unwrap();
-        send(&self.out.lock().unwrap(), &[&[0, kind][..], &self.its.to_be_bytes(), rest].concat())
+        let out = self.out.lock().unwrap();
+        if self.gone.load(SeqCst) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        self.gone.store(kind == CLOSE, SeqCst);
+        send(&out, &[&[0, kind][..], &self.its.to_be_bytes(), rest].concat())
     }
     fn ask(&self, what: &str, rest: &[u8], waits: bool) -> io::Result<()> {
         let mut b = vec![];
@@ -274,7 +291,7 @@ impl Session {
         if unsafe { WSADuplicateSocketW(f.s.as_raw_socket() as usize, to, &mut s) } != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Saved { socket: hex(&s.0), raw: hex(&f.raw[f.done..]), has: hex(&f.has[f.at..]), its: self.its, room: *self.room.lock().unwrap(), taken: f.taken, status: self.status() })
+        Ok(Saved { socket: hex(&s.0), raw: hex(&f.raw[f.done..]), has: hex(&f.has[f.at..]), its: self.its, room: *self.room.lock().unwrap(), taken: f.taken, status: self.status(), gone: self.gone.load(SeqCst) })
     }
     pub fn taken(s: Saved) -> io::Result<Session> {
         let of = |s: &str| unhex(s).ok_or(io::ErrorKind::InvalidData);
@@ -288,7 +305,7 @@ impl Session {
             TcpStream::from_raw_socket(t as _)
         };
         let from = From { s: t.try_clone()?, raw: of(&s.raw)?, done: 0, has: of(&s.has)?, at: 0, taken: s.taken, over: false };
-        Ok(Session { out: t.into(), from: from.into(), its: s.its, room: s.room.into(), more: Condvar::new(), status: s.status.into() })
+        Ok(Session { out: t.into(), gone: s.gone.into(), from: from.into(), its: s.its, room: s.room.into(), more: Condvar::new(), status: s.status.into() })
     }
 
     /// The next that there is within so many milliseconds (-1: however long); None: not in time, or
@@ -304,6 +321,7 @@ impl Session {
                 return None;
             }
             let Ok(b) = f.next() else {
+                self.gone.store(true, SeqCst);
                 f.over = true;
                 self.more.notify_all();
                 continue;
@@ -315,6 +333,7 @@ impl Session {
                 }
                 DATA => return Some(Piece::Out(bytes(&b, 6).unwrap_or_default().into())),
                 EXTENDED => return Some(Piece::Error(bytes(&b, 10).unwrap_or_default().into())),
+                EOF => return Some(Piece::Last),
                 REQUEST => {
                     let what = bytes(&b, 6).unwrap_or_default();
                     // Behind it: whether they wait for an answer, which these never do.
@@ -325,13 +344,9 @@ impl Session {
                         _ => {}
                     }
                 }
-                FAILURE => {
-                    self.status.lock().unwrap().get_or_insert(1);
-                    f.over = true;
-                }
-                CLOSE => {
+                kind @ (FAILURE | CLOSE) => {
                     let _ = self.say(CLOSE, &[]);
-                    self.status.lock().unwrap().get_or_insert(0);
+                    self.status.lock().unwrap().get_or_insert((kind == FAILURE) as i32);
                     f.over = true;
                     self.more.notify_all();
                 }
@@ -371,6 +386,7 @@ impl Session {
                     f = self.from.lock().unwrap();
                 }
                 None => return false,
+                Some(Piece::Last) => {}
                 Some(Piece::Over) => return true,
                 Some(Piece::Out(b) | Piece::Error(b)) => {
                     self.took(&mut f, b.len());
@@ -402,7 +418,7 @@ impl Session {
                         return false;
                     }
                 }
-                if self.status.lock().unwrap().is_some() {
+                if self.gone.load(SeqCst) {
                     return false;
                 }
             }
@@ -433,4 +449,122 @@ impl Session {
 }
 fn four(z: Size) -> Vec<u8> {
     [z.cols as u32, z.rows as u32, z.width, z.height].into_iter().flat_map(u32::to_be_bytes).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    /// ssh's side of one connection, once it is a session; its file.
+    fn stand_in(then: impl FnOnce(TcpStream) + Send + 'static) -> (PathBuf, thread::JoinHandle<()>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let f = std::env::temp_dir().join(format!("carterm-mux-{}", hex(&crate::sys::random::<4>())));
+        std::fs::write(&f, format!("!<socket >{} s 01020304-05060708-090A0B0C-0D0E0F10\0", l.local_addr().unwrap().port())).unwrap();
+        (f, thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut b = [0; 28];
+            s.read_exact(&mut b[..16]).unwrap();
+            assert_eq!(b[..5], [4, 3, 2, 1, 8]);
+            s.write_all(&b[..16]).unwrap();
+            s.read_exact(&mut b[16..]).unwrap();
+            s.write_all(&b[16..]).unwrap();
+            next(&mut s).unwrap();
+            send(&s, &[0, 0, 0, 1, 0, 0, 0, 4]).unwrap();
+            assert_eq!(next(&mut s).unwrap()[..4], [0x10, 0, 0, 0x0f]);
+            send(&s, &[0x80, 0, 0, 0x0f, 0, 0, 0, 0]).unwrap();
+            assert_eq!(next(&mut s).unwrap()[..2], [0, OPEN]);
+            then(s);
+        }))
+    }
+    fn opened(s: &TcpStream) {
+        send(s, &[&[0, OPENED][..], &[0, 0, 0, 0], &[0, 0, 0, 7], &[0, 1, 0, 0], &[0, 0, 0x80, 0]].concat()).unwrap();
+    }
+    fn to_us(s: &TcpStream, kind: u8, rest: &[u8]) {
+        send(s, &[&[0, kind, 0, 0, 0, 0][..], rest].concat()).unwrap();
+    }
+    fn all(s: &mut TcpStream) -> Vec<u8> {
+        std::iter::from_fn(|| next(s).ok()).map(|b| { assert_eq!(b[2..6], [0, 0, 0, 7]); b[1] }).collect()
+    }
+    fn program(f: &Path) -> io::Result<Session> {
+        Session::open(f, What::To("localhost", 80), None, &[])
+    }
+
+    #[test]
+    fn closing_is_the_last_that_is_said() {
+        // They close, as when a program is done.
+        let (f, there) = stand_in(|mut s| {
+            opened(&s);
+            to_us(&s, DATA, &[0, 0, 0, 2, b'h', b'i']);
+            to_us(&s, EOF, &[]);
+            to_us(&s, CLOSE, &[]);
+            assert_eq!(all(&mut s), [DATA, CLOSE]);
+        });
+        let s = program(&f).unwrap();
+        assert!(s.write(b"GET", -1));
+        assert!(matches!(s.next(), Piece::Out(b) if b == b"hi"));
+        assert!(matches!((s.next(), s.next()), (Piece::Last, Piece::Over)));
+        // The owner does not know that yet.
+        s.said();
+        assert!(!s.write(b"more", -1));
+        s.close();
+        there.join().unwrap();
+        // We do, and they answer that.
+        let (f2, there) = stand_in(|mut s| {
+            opened(&s);
+            let _ = next(&mut s).unwrap();
+            to_us(&s, CLOSE, &[]);
+            assert_eq!(all(&mut s), [0u8; 0]);
+        });
+        let s = program(&f2).unwrap();
+        s.close();
+        assert!(matches!(s.next(), Piece::Over));
+        s.close();
+        there.join().unwrap();
+        [f, f2].iter().for_each(|f| std::fs::remove_file(f).unwrap());
+    }
+    #[test]
+    fn why_there_is_none() {
+        let kind = |f: &Path| program(f).err().unwrap().kind();
+        let (f, there) = stand_in(|s| to_us(&s, REFUSED, &[&[0, 0, 0, 2, 0, 0, 0, 6][..], b"refuse", &[0; 4]].concat()));
+        assert_eq!(kind(&f), io::ErrorKind::ConnectionRefused);
+        there.join().unwrap();
+        // ssh has gone; its file has not.
+        let t = Instant::now();
+        assert_eq!((kind(&f), t.elapsed() < Duration::from_secs(1)), (io::ErrorKind::NotConnected, true));
+        std::fs::remove_file(&f).unwrap();
+        assert_eq!(kind(&f), io::ErrorKind::NotFound);
+    }
+    #[test]
+    fn a_full_one_and_the_next() {
+        let refuses = || stand_in(|s| to_us(&s, REFUSED, &[&[0, 0, 0, 2, 0, 0, 0, 4][..], b"full", &[0; 4]].concat()));
+        let shell = |f: &Path| Session::open(f, What::Shell, None, &[]);
+        let all = [refuses(), stand_in(|s| opened(&s)), refuses()];
+        let (n, _) = crate::ssh::over_one(|n| Ok((all[n].0.clone(), n, n > 0)), shell).unwrap();
+        assert_eq!(n, 1);
+        let why = crate::ssh::over_one(|n| Ok((all[n + 2].0.clone(), n, true)), shell).err().unwrap();
+        assert_eq!(why.to_string(), "full");
+        for (f, there) in all {
+            there.join().unwrap();
+            std::fs::remove_file(f).unwrap();
+        }
+    }
+    #[test]
+    fn whoever_waits_to_write_hears_that_it_is_lost() {
+        let (f, there) = stand_in(|mut s| {
+            opened(&s);
+            // As much as there was room for.
+            let n: usize = (0..2).map(|_| next(&mut s).unwrap().len() - 10).sum();
+            assert_eq!(n, 65536);
+        });
+        let s = Arc::new(program(&f).unwrap());
+        let up = s.clone();
+        let writes = thread::spawn(move || up.write(&[0; 100_000], -1));
+        assert!(matches!(s.next(), Piece::Over));
+        assert_eq!((writes.join().unwrap(), s.status()), (false, None));
+        there.join().unwrap();
+        std::fs::remove_file(&f).unwrap();
+    }
 }

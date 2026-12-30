@@ -7,8 +7,8 @@ use crate::http::Message;
 use crate::peer::Peer;
 use crate::tailscale::{Outside, State, Tailscale};
 use crate::os::End;
-use crate::web::{next, web};
-use crate::{log, procs, pty, sys};
+use crate::web::{self, next, web};
+use crate::{log, os, procs, pty, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -197,6 +197,10 @@ fn path_of(url: &str, to: &str) -> Option<String> {
     (is_same && port == its).then(|| if path.starts_with('/') { path.into() } else { format!("/{path}") })
 }
 
+/// Programs listen on either, or on both.
+fn on_this(port: u16) -> [SocketAddr; 2] {
+    [(Ipv4Addr::LOCALHOST, port).into(), (Ipv6Addr::LOCALHOST, port).into()]
+}
 /// `name:port`, `127.0.0.1:port` or `[address]:port`.
 fn address(s: &str) -> Option<(String, u16)> {
     let (host, port) = s.rsplit_once(':')?;
@@ -284,16 +288,17 @@ impl Door {
         let number = address(&p.at).map_or(0, |a| a.1);
         let want = if p.port > 0 { p.port } else if near { number } else { 0 };
         // Asked, because one that listens for all addresses does not keep it from being taken.
-        let free = |p: u16| ![SocketAddr::from((Ipv4Addr::LOCALHOST, p)), (Ipv6Addr::LOCALHOST, p).into()].iter().any(|a| TcpStream::connect_timeout(a, Duration::from_millis(200)).is_ok());
-        let bind = |p: u16| TcpListener::bind((Ipv4Addr::LOCALHOST, p));
-        let l = pty::alone(|| if want > 0 && free(want) { bind(want).or_else(|_| bind(0)) } else { bind(0) })?;
+        let free = |p: u16| !on_this(p).iter().any(|a| os::near(a).is_ok());
+        let (port, all) = pty::alone(|| if want > 0 && free(want) { web::bind(want).or_else(|_| web::bind(0)) } else { web::bind(0) })?;
         let key = if p.key.len() == 64 && p.key.is_ascii() { p.key } else { sys::hex(&sys::random::<32>()) };
         let d = Arc::new(Door {
-            host: p.host, at: p.at, port: l.local_addr()?.port(), socket: dir.join(format!("door-{}", sys::hex(&sys::random::<4>()))), key,
+            host: p.host, at: p.at, port, socket: dir.join(format!("door-{}", sys::hex(&sys::random::<4>()))), key,
             now: Mutex::new(Now { reach: p.reach, outside: p.outside, ..Now::default() }), more: Condvar::new(), told: Mutex::default(),
         });
-        let me = d.clone();
-        thread::spawn(move || me.listen(l));
+        for l in all {
+            let me = d.clone();
+            thread::spawn(move || me.listen(l));
+        }
         Ok(d)
     }
     fn plan(&self) -> Plan {
@@ -365,16 +370,16 @@ impl Door {
     fn program(&self) -> Option<End> {
         let Some((name, port)) = address(&self.at) else { return None };
         if self.host.is_none() {
-            let near = name == "localhost";
-            let all: Vec<SocketAddr> = if near { vec![(Ipv4Addr::LOCALHOST, port).into(), (Ipv6Addr::LOCALHOST, port).into()] } else { self.at.to_socket_addrs().ok()?.collect() };
-            let to = |a: &SocketAddr| TcpStream::connect_timeout(a, Duration::from_secs(5));
-            let s = all.iter().find_map(|a| if near { pty::alone(|| to(a)) } else { to(a) }.ok())?;
+            let s = match name.as_str() {
+                "localhost" => on_this(port).iter().find_map(|a| pty::alone(|| os::near(a)).ok()),
+                _ => self.at.to_socket_addrs().ok()?.find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(5)).ok()),
+            }?;
             let _ = s.set_nodelay(true);
             return Some(s.into());
         }
         let line = || self.line(&name, port);
         let had = self.told.lock().unwrap().0;
-        line().or_else(|| {
+        line().unwrap_or_else(|| {
             let mut t = self.told.lock().unwrap();
             if t.0 == had {
                 if t.1.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
@@ -383,17 +388,20 @@ impl Door {
                 let done = self.tell("forward");
                 *t = (t.0 + 1, (!done).then(Instant::now));
             }
-            if t.1.is_some() { None } else { line() }
+            if t.1.is_some() { None } else { line().flatten() }
         })
     }
+    /// None: ssh has no way there now. It has one, but nobody is there: only our own can tell.
     #[cfg(unix)]
-    fn line(&self, _: &str, _: u16) -> Option<End> {
-        pty::alone(|| crate::os::UnixStream::connect(&self.socket)).ok().map(End::from)
+    fn line(&self, _: &str, _: u16) -> Option<Option<End>> {
+        pty::alone(|| crate::os::UnixStream::connect(&self.socket)).ok().map(|s| Some(s.into()))
     }
-    /// Our own way there, over ssh's connection: nothing listens.
     #[cfg(windows)]
-    fn line(&self, name: &str, port: u16) -> Option<End> {
-        crate::ssh::way(self.host.as_deref()?, name, port).ok().map(End::from)
+    fn line(&self, name: &str, port: u16) -> Option<Option<End>> {
+        match crate::ssh::way(self.host.as_deref()?, name, port) {
+            Err(e) if e.kind() != io::ErrorKind::ConnectionRefused => None,
+            s => Some(s.ok().map(End::from)),
+        }
     }
     fn is_cut_off(&self) -> bool {
         self.told.lock().unwrap().1.is_some()
@@ -591,7 +599,7 @@ impl Door {
         }
         talks.values().for_each(|t| t.1.end());
         // Whoever waits for connections sees that it is over.
-        let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
+        web::NEAR.iter().for_each(|a| _ = TcpStream::connect((*a, self.port)));
         if self.host.is_some() {
             let me = self.clone();
             thread::spawn(move || {
@@ -763,10 +771,9 @@ impl Doors {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::net::UnixListener;
 
     fn head(s: &str) -> Head {
         Head::read(s.as_bytes(), vec![], "").unwrap().0
@@ -837,7 +844,7 @@ mod tests {
     }
     fn folder() -> PathBuf {
         // No longer than a socket's name may be.
-        let d = PathBuf::from("/tmp").join(format!("ct-{}", &sys::uuid()[..8]));
+        let d = if cfg!(unix) { "/tmp".into() } else { std::env::temp_dir() }.join(format!("ct-{}", &sys::uuid()[..8]));
         fs::create_dir_all(&d).unwrap();
         d
     }
@@ -980,10 +987,11 @@ mod tests {
     }
 
     /// Over ssh, which is told again when its connection was made anew.
+    #[cfg(unix)]
     #[test]
     fn on_another_machine() {
         let dir = folder();
-        let (l, log) = (UnixListener::bind(dir.join("there")).unwrap(), dir.join("log"));
+        let (l, log) = (os::UnixListener::bind(dir.join("there")).unwrap(), dir.join("log"));
         thread::spawn(move || l.incoming().flatten().for_each(|mut s| {
             if Head::read(&s, vec![], "").is_ok() {
                 let _ = s.write_all(b"HTTP/1.1 200 OK\r\n\r\nthere");
