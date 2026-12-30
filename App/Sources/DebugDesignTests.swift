@@ -48,6 +48,8 @@ enum DebugDesignTests {
         "switches": switches,
         "fromOutside": fromOutside,
         "passwords": passwords,
+        "download": download,
+        "newer": newer,
         "web": web,
         "machines": machines,
         "hub": hub,

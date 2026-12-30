@@ -161,6 +161,38 @@
         }
       }
     },
+    "%@ / %@ MB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ / %@ MB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ / %2$@ MB"
+          }
+        }
+      }
+    },
+    "%@ 上的后台没有更新" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The service on %@ was not updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上的后台没有更新"
+          }
+        }
+      }
+    },
     "%@ 中已有同名项目：%@" : {
       "localizations" : {
         "en" : {
@@ -1523,6 +1555,22 @@
         }
       }
     },
+    "· 后台程序，约 6 MB，先从 GitHub 下载" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· the service, about 6 MB, downloaded from GitHub first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· 后台程序，约 6 MB，先从 GitHub 下载"
+          }
+        }
+      }
+    },
     "· 打开了网页访问时还有网页，约 3 MB" : {
       "localizations" : {
         "en" : {
@@ -2843,6 +2891,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仍然打开"
+          }
+        }
+      }
+    },
+    "从 GitHub 下载给 %@ 用的程序" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading the program for %@ from GitHub"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 GitHub 下载给 %@ 用的程序"
           }
         }
       }
@@ -4365,6 +4429,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内容"
+          }
+        }
+      }
+    },
+    "再试…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再试…"
           }
         }
       }
@@ -9875,6 +9955,22 @@
         }
       }
     },
+    "断了，正在重试…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断了，正在重试…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted; trying again…"
+          }
+        }
+      }
+    },
     "断开 tmux 会话" : {
       "localizations" : {
         "en" : {
@@ -12219,6 +12315,22 @@
         }
       }
     },
+    "正在下载新版，现在的照常用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading the new version; the current one goes on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载新版，现在的照常用"
+          }
+        }
+      }
+    },
     "正在为“%@”录制…" : {
       "localizations" : {
         "en" : {
@@ -13655,6 +13767,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用本机默认应用打开"
+          }
+        }
+      }
+    },
+    "用浏览器下载" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download in Browser"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用浏览器下载"
           }
         }
       }
@@ -16387,6 +16515,22 @@
         }
       }
     },
+    "还是旧版，新版没有下载下来" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still the old version: the new one could not be downloaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还是旧版，新版没有下载下来"
+          }
+        }
+      }
+    },
     "还有 %lld 个" : {
       "localizations" : {
         "en" : {
@@ -17343,6 +17487,22 @@
         }
       }
     },
+    "选择 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择 %@"
+          }
+        }
+      }
+    },
     "选择…" : {
       "localizations" : {
         "en" : {
@@ -17355,6 +17515,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择…"
+          }
+        }
+      }
+    },
+    "选择下载好的文件…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Downloaded File…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择下载好的文件…"
           }
         }
       }

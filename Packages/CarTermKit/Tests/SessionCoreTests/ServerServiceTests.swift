@@ -82,12 +82,12 @@ import Testing
         var f = try #require(ServerService.parse("system Linux\nmachine x86_64\nshell /bin/bash\nbuild b1\nversion 0.16.0\nends b true\nterminals \(list)\n"))
         #expect(f.endsAll && f.terminals.first?.program == "vim")
         #expect(ServerService.plan(f, build: "b1", version: "0.16.0") == .ready)
-        #expect(ServerService.plan(f, build: "b2", version: "0.16.0") == .install("carterm-service-x86_64"))
+        #expect(ServerService.plan(f, build: "b2", version: "0.16.0") == .install("x86_64"))
         // A newer carTerm of another Mac put it there.
         f.version = "0.16.10"
         #expect(ServerService.plan(f, build: "b2", version: "0.16.9") == .ready)
         (f.build, f.version, f.machine) = ("", "", "aarch64")
-        #expect(ServerService.plan(f, build: "b2", version: "0.16.9") == .install("carterm-service-aarch64"))
+        #expect(ServerService.plan(f, build: "b2", version: "0.16.9") == .install("aarch64"))
         f.machine = "riscv64"
         guard case .unsupported = ServerService.plan(f, build: "b", version: "1") else { Issue.record("riscv64"); return }
         f.system = "Darwin"

@@ -135,6 +135,9 @@ final class HubPopover: NSViewController {
     }
 
     private let status = NSTextField(labelWithString: "")
+    /// While the one there is older than this carTerm.
+    private let old = NSTextField(labelWithString: ""), newer = NSButton(title: L("再试…"), target: nil, action: nil)
+    private lazy var older = NSStackView(views: [old, newer])
     private var observer: NSObjectProtocol?
 
     override func loadView() {
@@ -152,7 +155,12 @@ final class HubPopover: NSViewController {
         logins.isBordered = false
         logins.contentTintColor = .linkColor
         logins.isHidden = hub.host == nil
-        let s = NSStackView(views: [title, what, status, logins, NSStackView(views: [move, stop])])
+        old.font = Fonts.ui
+        newer.target = self
+        newer.action = #selector(update(_:))
+        newer.isBordered = false
+        newer.contentTintColor = .linkColor
+        let s = NSStackView(views: [title, what, status, older, logins, NSStackView(views: [move, stop])])
         s.orientation = .vertical
         s.alignment = .leading
         s.spacing = 7
@@ -177,6 +185,12 @@ final class HubPopover: NSViewController {
         let t = NSMutableAttributedString(string: "●  ", attributes: [.foregroundColor: there ? p.good : p.warn, .font: NSFont.systemFont(ofSize: 9), .baselineOffset: 1])
         t.append(.init(string: said, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: Fonts.ui]))
         status.attributedStringValue = t
+        let servers = ServerPrograms.shared
+        older.isHidden = !(hub.target.map(servers.isToDownload) ?? false) || !servers.isComing && servers.missed == nil
+        old.stringValue = servers.isComing ? L("正在下载新版，现在的照常用") : L("还是旧版，新版没有下载下来")
+        old.textColor = servers.isComing ? .secondaryLabelColor : p.warn
+        old.toolTip = servers.missed
+        newer.isHidden = servers.isComing
     }
 
     /// What is being done just now.
@@ -190,6 +204,11 @@ final class HubPopover: NSViewController {
             self?.busy = $0
             if $0.isEmpty { Self.shown?.close() }
         }.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 4), in: b)
+    }
+    @objc private func update(_ b: NSButton) {
+        guard let w = host_, let t = Hub.shared.target else { return }
+        Self.shown?.close()
+        Task { if await Hub.reach(t) { await ServerPrograms.shared.update(t, in: w) } }
     }
     @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.stop(in: w) } }
     @objc private func logins(_ b: NSButton) {

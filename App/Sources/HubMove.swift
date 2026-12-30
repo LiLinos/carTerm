@@ -260,7 +260,7 @@ final class HubSheet: NSWindowController {
         guard let w = window else { return }
         HubMove.tell(L("会在 \(hub.value) 上放什么"), [
             L("都在 ~/.carterm/ 里，不需要管理员权限，“停止…”时一起删掉："),
-            L("· 后台程序，约 6 MB") + "\n" + L("· 一把只给它用的密钥，和怎么登录你的机器") + "\n" + L("· 打开了网页访问时还有网页，约 3 MB"),
+            (ServerPrograms.shared.isToDownload(for: hub) ? L("· 后台程序，约 6 MB，先从 GitHub 下载") : L("· 后台程序，约 6 MB")) + "\n" + L("· 一把只给它用的密钥，和怎么登录你的机器") + "\n" + L("· 打开了网页访问时还有网页，约 3 MB"),
             L("网页要在重启后自己起来，在那边的 crontab 里加一行：") + "\n" + ServerService.atBoot,
             L("勾选的机器上：~/.ssh/authorized_keys 末尾加一行它的公钥。"),
         ].joined(separator: "\n\n"), in: w)
@@ -276,9 +276,9 @@ final class HubSheet: NSWindowController {
         Task {
             defer { spinner.stopAnimation(nil); fit() }
             if isMove {
-                let why = await ServerPrograms.shared.setUp(hub)
+                let why = await ServerPrograms.shared.setUp(hub, in: window)
                 guard ServerPrograms.shared.found[hub]?.build.isEmpty == false else {
-                    (problem.stringValue, problem.isHidden) = (why ?? L("程序放不上去。"), false)
+                    (problem.stringValue, problem.isHidden) = (why ?? L("程序放不上去。"), why?.isEmpty == true)
                     for r in rows { r.set(ways.contains(r.name) ? "" : L("只有这台 Mac 够得着"), enabled: ways.contains(r.name)) }
                     (go.isEnabled, cancel.isEnabled) = (true, true)
                     return

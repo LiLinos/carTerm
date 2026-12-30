@@ -112,4 +112,99 @@ extension DebugDesignTests {
         for s in center.sessions { center.closeTab(s.id, quietly: true) }
     }
 }
+
+extension DebugDesignTests {
+    /// `-selfTest download -selfTestServerFiles <folder with only the list> [-selfTestFile <the
+    /// file by hand>]` (§23.7): the sheet, against a server on this Mac that is slow, breaks off,
+    /// has nothing. What was kept before is put back.
+    static func download(_ c: MainWindowController) async {
+        let w = place(c, NSSize(width: 900, height: 520)), fm = FileManager.default, kept = ServerDownload.folder, aside = kept.appendingPathExtension("before-test")
+        guard let f = ServerPrograms.files?.files["x86_64"], let from = f.url?.deletingLastPathComponent() else { return log("no list") }
+        try? fm.removeItem(at: aside); try? fm.moveItem(at: kept, to: aside)
+        defer { try? fm.removeItem(at: kept); try? fm.moveItem(at: aside, to: kept) }
+        for way in ["fast", "slow", "cut", "none", "wrong", "dead"] {
+            try? fm.removeItem(at: kept)
+            var f = f
+            f.url = from.appendingPathComponent(way + "/" + f.name)
+            let began = Date(), its = f
+            let got = Task { await ServerDownload.get(its, for: "debian_NAS", in: w) }
+            func after() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
+            func wait(_ s: Double, _ f: () -> Bool) async { let from = Date(); while !f(), Date().timeIntervalSince(from) < s { await pause(0.1) } }
+            await pause(0.7)
+            if let s = w.attachedSheet { await pause(0.8); await picture(s, "download-" + way); log("\(way): “\(ServerDownload.currentForTests?.saidForTests ?? "")”") } else { log("\(way): no sheet") }
+            await wait(40) { ServerDownload.currentForTests == nil || ServerDownload.currentForTests?.hasStoppedForTests == true }
+            if let d = ServerDownload.currentForTests {
+                log("\(way): stopped after \(after()): \(d.saidForTests)")
+                if let s = w.attachedSheet { await picture(s, "download-\(way)-stopped") }
+                if way == "none", let own = UserDefaults.standard.string(forKey: "selfTestFile") {
+                    d.pressForTests("/bin/ls"); log("another file: \(d.saidForTests)")
+                    d.pressForTests(own)
+                } else if way == "wrong" { d.pressForTests("again"); await pause(0.3); log("again: “\(d.saidForTests)” stopped \(d.hasStoppedForTests)"); d.pressForTests("cancel") } else { d.pressForTests("cancel") }
+            }
+            let u = await got.value
+            log("\(way): \(u.map { ($0.lastPathComponent, ServerFiles.sum($0) == f.sum) }.map { "\($0)" } ?? "nothing") after \(after()); sheet gone \(w.attachedSheet == nil)")
+        }
+    }
+}
+
+extension DebugDesignTests {
+    /// `-selfTest newer -selfTestServerFiles <list of an older service> -selfTestNewerFiles <list
+    /// of ours> -selfTestAgentSSHFile … -selfTestServerHome …` (§23.7): the service is put on
+    /// `there`, then carTerm is newer than it. It goes on while ours cannot be had and while it is
+    /// downloaded, and is replaced with programs running.
+    static func newer(_ c: MainWindowController) async {
+        let center = c.centerForTests, w = place(c, NSSize(width: 1000, height: 560)), servers = ServerPrograms.shared, ctx = AppContext.shared, fm = FileManager.default
+        guard UserDefaults.standard.string(forKey: "selfTestServerHome") != nil, let there = ctx.target(for: "there"), let older = ServerPrograms.files,
+              let ours = UserDefaults.standard.string(forKey: "selfTestNewerFiles").flatMap({ try? String(contentsOfFile: $0 + "/list", encoding: .utf8) }).flatMap(ServerFiles.init) else { return log("not all given") }
+        let kept = ServerDownload.folder, aside = kept.appendingPathExtension("before-test")
+        try? fm.removeItem(at: aside); try? fm.moveItem(at: kept, to: aside)
+        defer { try? fm.removeItem(at: kept); try? fm.moveItem(at: aside, to: kept) }
+        func until(_ what: String, _ seconds: Double = 15, _ f: () -> Bool) async {
+            let from = Date()
+            while !f(), Date().timeIntervalSince(from) < seconds { await pause(0.1) }
+            log("\(what): \(f()), after \(String(format: "%.1f", Date().timeIntervalSince(from))) s")
+        }
+        func by(_ way: String) -> ServerFiles { var o = ours; for k in o.files.keys { let f = o.files[k]!; o.files[k]!.url = f.url!.deletingLastPathComponent().appendingPathComponent(way + "/" + f.name) }; return o }
+        func popover(_ name: String) async {
+            let h = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
+            h.isReleasedWhenClosed = false
+            h.contentViewController = HubPopover()
+            h.orderBack(nil); await pause(0.3); await picture(h, "newer-" + name); h.close()
+        }
+        Hub.shared.set(nil)
+        center.openTab(there); await until("connected") { center.active?.stateText == L("已连接") }
+        let first = center.active
+        let sheet = Task { await HubMove.begin(there, in: w) }
+        await until("sheet") { HubSheet.currentForTests != nil }
+        HubSheet.currentForTests?.goForTests()
+        await until("the older one is there", 30) { HubSheet.currentForTests == nil && servers.found[there]?.build == older.build }
+        _ = await sheet.value
+        center.openTab(there)
+        let s = center.active
+        await until("a tab on it") { s?.isOnServer == true && s?.isLive == true }
+        await pause(1)
+        s?.typeInTerminal("clear; i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.05; done", focus: false)
+        await pause(1)
+
+        ServerPrograms.filesForTests = by("none")
+        servers.connected(there)
+        await until("cannot be had") { servers.missed != nil }
+        log("there \(servers.found[there]?.build ?? "-"), “\(servers.missed ?? "")”; the tab goes on \(s?.isLive == true)")
+        await popover("missed")
+        ServerPrograms.filesForTests = by("slow")
+        servers.connected(there)
+        await until("comes") { servers.isComing }
+        await popover("coming")
+        await until("is there", 30) { servers.found[there]?.build == ours.build }
+        await pause(1.5)
+        let n = (s?.surfaceForTests?.text(history: true) ?? "").split(separator: "\n").compactMap { $0.hasPrefix("n") && $0.hasSuffix(".") ? Int($0.dropFirst().dropLast()) : nil }
+        log("counted \(n.first ?? -1)…\(n.last ?? -1), gaps \(zip(n, n.dropFirst()).count { $1 != $0 + 1 }); missed \(servers.missed ?? "nothing"); live \(s?.isLive == true); kept \((try? fm.contentsOfDirectory(atPath: kept.path)) ?? [])")
+        await popover("done")
+        Hub.shared.set(nil)
+        for x in [s, first].compactMap(\.self) { center.closeTab(x.id, quietly: true) }
+        center.openTab(there)
+        await until("all is taken away there", 30) { Hub.shared.before.isEmpty }
+        for x in center.sessions { center.closeTab(x.id, quietly: true) }
+    }
+}
 #endif

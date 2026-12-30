@@ -90,19 +90,19 @@ public enum ServerService {
 
     public enum Plan: Equatable, Sendable {
         case ready
-        /// The packed program for this kind of machine.
+        /// The program for this kind of machine (`ServerFiles`).
         case install(String)
         case unsupported(String)
     }
 
-    /// `build`, `version`: of the one that this carTerm brings.
+    /// `build`, `version`: of the one that this carTerm goes with.
     public static func plan(_ f: Found, build: String, version: String) -> Plan {
         guard f.system == "Linux" else { return .unsupported(L("这台服务器是 \(f.system)，目前只支持 Linux。")) }
         // Another Mac with a newer carTerm has been here: its stays.
         if f.build == build || !f.build.isEmpty && isNewer(f.version, than: version) { return .ready }
         switch f.machine {
-        case "x86_64", "amd64": return .install("carterm-service-x86_64")
-        case "aarch64", "arm64": return .install("carterm-service-aarch64")
+        case "x86_64", "amd64": return .install("x86_64")
+        case "aarch64", "arm64": return .install("aarch64")
         default: return .unsupported(L("这台服务器的处理器是 \(f.machine)，目前只支持 x86-64 和 ARM64。"))
         }
     }

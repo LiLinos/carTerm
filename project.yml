@@ -28,7 +28,7 @@ settings:
     # The compiler records every L("…") for Scripts/dev/l10n.sh (§9.8).
     SWIFT_EMIT_LOC_STRINGS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
-    MARKETING_VERSION: "0.16.0"
+    MARKETING_VERSION: "0.16.1"
     CURRENT_PROJECT_VERSION: "1"
     # What the app offers the system (§13 与系统配合). Only a Release build does: a Debug one
     # next to the installed app would get its links and folders.
@@ -129,12 +129,17 @@ targets:
           else
             rm -f "$to"
           fi
-      # The ones for servers (§23.7): packed, only sent there.
+      # The ones for servers (§23.7). A carTerm that updates itself has only the list of them and
+      # downloads from its release; one built here has no such place and brings them along.
       - name: carterm-service for servers
         basedOnDependencyAnalysis: false
         script: |
           from="$SRCROOT/build/service/linux" to="$CODESIGNING_FOLDER_PATH/Contents/Resources/servers"
-          if [ -f "$from/build" ]; then mkdir -p "$to" && cp "$from"/carterm-service-*.gz "$from/build" "$to/"; fi
+          rm -rf "$to"
+          [ -f "$from/list" ] || exit 0
+          mkdir -p "$to" && cp "$from/list" "$to/"
+          if [ -n "$SPARKLE_FEED_URL" ]; then echo "from ${SPARKLE_FEED_URL%/latest/*}/download/v$MARKETING_VERSION/" >> "$to/list"
+          else cp "$from"/*.gz "$to/"; fi
     info:
       path: App/Generated/Info.plist
       properties:

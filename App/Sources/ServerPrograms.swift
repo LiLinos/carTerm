@@ -11,12 +11,35 @@ final class ServerPrograms {
     static let shared = ServerPrograms()
     static let didChange = Notification.Name("ServerPrograms.didChange")
 
-    /// What this carTerm brings; nil: built without it.
-    static let packed: (folder: URL, build: String)? = {
-        guard let f = Bundle.main.resourceURL?.appendingPathComponent("servers", isDirectory: true),
-              let b = try? String(contentsOf: f.appendingPathComponent("build"), encoding: .utf8) else { return nil }
-        return (f, b.trimmingCharacters(in: .whitespacesAndNewlines))
+    /// What this carTerm goes with; nil: built without it.
+    static var files: ServerFiles? {
+        #if DEBUG
+        if let f = filesForTests { return f }
+        #endif
+        return listed
+    }
+    private static let listed = (try? String(contentsOf: folder.appendingPathComponent("list"), encoding: .utf8)).flatMap(ServerFiles.init)
+    #if DEBUG
+    static var filesForTests: ServerFiles?
+    #endif
+    /// Where the list is, and in a carTerm that was built here the files too.
+    private static let folder: URL = {
+        #if DEBUG
+        if let f = UserDefaults.standard.string(forKey: "selfTestServerFiles") { return URL(fileURLWithPath: f, isDirectory: true) }
+        #endif
+        return Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/servers", isDirectory: true)
     }()
+    /// In the app, or downloaded before.
+    private static func here(_ f: ServerFiles.File) -> URL? {
+        let u = folder.appendingPathComponent(f.name)
+        return FileManager.default.fileExists(atPath: u.path) ? u : f.kept(in: ServerDownload.folder)
+    }
+    /// Whether what `t` needs has to be downloaded first.
+    func isToDownload(for t: SSHTarget) -> Bool { file(for: t).map { Self.here($0) == nil } ?? false }
+    private func file(for t: SSHTarget) -> ServerFiles.File? {
+        guard let files = Self.files, let f = found[t], case .install(let kind) = ServerService.plan(f, build: files.build, version: Self.version) else { return nil }
+        return files.files[kind]
+    }
     private static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
     /// carTerm quits: what servers keep goes on.
@@ -24,6 +47,10 @@ final class ServerPrograms {
     /// As it was found when the host was asked last.
     private(set) var found: [SSHTarget: ServerService.Found] = [:]
     private var atWork: [SSHTarget: Task<String?, Never>] = [:]
+    /// Ours for one that goes on with an older one meanwhile; and why it has not come.
+    private var coming: Task<Void, Never>?
+    private(set) var missed: String? { didSet { NotificationCenter.default.post(name: Self.didChange, object: nil) } }
+    var isComing: Bool { coming != nil }
     private var context: AppContext { .shared }
 
     func run(_ command: String, on t: SSHTarget, input: URL? = nil) async -> SSHRunResult {
@@ -101,7 +128,8 @@ final class ServerPrograms {
             return
         }
         guard let files = await Self.pageFiles.value else { return }
-        if found[t]?.page != files.version {
+        // An older service keeps the page that goes with it.
+        if let f = found[t], f.page != files.version, f.page.isEmpty || file(for: t) == nil {
             let r = await run(ServerService.putPage(version: files.version), on: t, input: files.packed)
             appLog.info("page on \(t.value, privacy: .public): files put there, status \(r.status)")
             guard r.status == 0 else { return }
@@ -155,10 +183,12 @@ final class ServerPrograms {
         }
     }
 
-    /// The program is there and as new as ours; else why not. Nothing is done twice at a time.
-    func setUp(_ t: SSHTarget) async -> String? {
+    /// The program is there and as new as ours; else why not, or nothing when the user has given
+    /// it up. `w`: they wait for it. Without, one that is there goes on while ours is downloaded.
+    /// Nothing is done twice at a time.
+    func setUp(_ t: SSHTarget, in w: NSWindow? = nil) async -> String? {
         if let w = atWork[t] { return await w.value }
-        let w = Task { await self.check(t) }
+        let w = Task { await self.check(t, w) }
         atWork[t] = w
         defer { atWork[t] = nil }
         return await w.value
@@ -166,28 +196,61 @@ final class ServerPrograms {
 
     /// Why it cannot have the service; nil: it can.
     func canTake(_ t: SSHTarget) async -> String? {
-        guard let packed = Self.packed else { return L("这个 carTerm 没有带上给服务器用的程序。") }
+        guard let files = Self.files else { return L("这个 carTerm 没有带上给服务器用的程序。") }
         let r = await run(ServerService.probe, on: t)
         guard r.status == 0, let f = ServerService.parse(r.stdout) else { return Self.last(r.stderr) ?? L("没有连着这台服务器。") }
-        if case .unsupported(let why) = ServerService.plan(f, build: packed.build, version: Self.version) { return why }
+        if case .unsupported(let why) = ServerService.plan(f, build: files.build, version: Self.version) { return why }
+        found[t] = f
         return f.endsAll ? L("这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。") : nil
     }
 
-    private func check(_ t: SSHTarget) async -> String? {
-        guard let packed = Self.packed else { return L("这个 carTerm 没有带上给服务器用的程序。") }
+    private func check(_ t: SSHTarget, _ w: NSWindow?) async -> String? {
+        guard let files = Self.files else { return L("这个 carTerm 没有带上给服务器用的程序。") }
         let r = await run(ServerService.probe, on: t)
         guard r.status == 0, let f = ServerService.parse(r.stdout) else { return Self.last(r.stderr) ?? L("没有连着这台服务器。") }
-        switch ServerService.plan(f, build: packed.build, version: Self.version) {
+        switch ServerService.plan(f, build: files.build, version: Self.version) {
         case .unsupported(let why): return why
         case .ready: take(f, of: t)
-        case .install(let name):
-            let i = await run(ServerService.install(build: packed.build, version: Self.version), on: t,
-                              input: packed.folder.appendingPathComponent(name + ".gz"))
-            appLog.info("programs on \(t.value, privacy: .public): \(name, privacy: .public) put there, status \(i.status)")
+        case .install(let kind):
+            guard let file = files.files[kind] else { return L("这个 carTerm 没有带上给服务器用的程序。") }
+            var packed = Self.here(file)
+            if packed == nil {
+                take(f, of: t)
+                if let w {
+                    packed = await ServerDownload.get(file, for: t.value, in: w)
+                    if packed == nil { return "" }
+                } else if !f.build.isEmpty {
+                    get(file, for: t)
+                } else {
+                    do { packed = try await file.get(into: ServerDownload.folder) } catch { return error.text }
+                }
+            }
+            guard let packed else { break }
+            let i = await run(ServerService.install(build: files.build, version: Self.version), on: t, input: packed)
+            appLog.info("programs on \(t.value, privacy: .public): \(file.name, privacy: .public) put there, status \(i.status)")
             guard i.status == 0 else { return Self.last(i.stderr) ?? L("程序放不上去（状态 \(i.status)）。") }
+            missed = nil
             await refresh(t)
         }
         return found[t]?.endsAll == true ? L("这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。") : nil
+    }
+
+    /// Downloads ours while the older one goes on, then puts it there.
+    private func get(_ f: ServerFiles.File, for t: SSHTarget) {
+        guard coming == nil else { return }
+        coming = Task {
+            var why: String?
+            do throws(ServerFiles.File.Trouble) { _ = try await f.get(into: ServerDownload.folder) } catch { why = error.text }
+            coming = nil
+            missed = why
+            appLog.info("\(f.name, privacy: .public): \(why ?? "downloaded", privacy: .public)")
+            if why == nil, Hub.shared.isOn(t), context.registry.isReady(t) { connected(t) }
+        }
+    }
+    /// The user waits for it now.
+    func update(_ t: SSHTarget, in w: NSWindow) async {
+        if let why = await setUp(t, in: w), !why.isEmpty, found[t].map({ $0.build != Self.files?.build }) ?? true { return HubMove.tell(L("\(t.value) 上的后台没有更新"), why, in: w) }
+        if found[t]?.build.isEmpty == false { await page(on: t) }
     }
 
     static func last(_ err: String) -> String? {
