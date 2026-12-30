@@ -286,6 +286,7 @@ export class Doc {
     // A line above the text: why it is only to be looked at, or what is the matter.
     const says = [];
     if (this.mine !== null) says.push(W.theirs, button('act', W.toMine, () => this.back()));
+    else if (this.page.state.lost && this.kind !== 'trouble') says.push(this.page.trouble('away'));
     else if (this.why && this.kind !== 'trouble') says.push(this.page.trouble(this.why, this.host), ...(this.why === 'connect' ? [button('act', W.connect(this.host), () => this.page.connect(this.host))] : []));
     else if (this.fixed) says.push(W.fixed[this.fixed](bytes(this.size)), ...(this.fixed === 'big' ? [button('act', W.toEnd, () => this.jump(true))] : []));
     this.note.replaceChildren(...says); this.note.hidden = !says.length;

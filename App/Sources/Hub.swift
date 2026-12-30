@@ -157,8 +157,14 @@ final class HubPopover: NSViewController {
         s.alignment = .leading
         s.spacing = 7
         s.setCustomSpacing(12, after: hub.host == nil ? status : logins)
-        s.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
-        view = s
+        s.translatesAutoresizingMaskIntoConstraints = false
+        // As the outermost view the stack is as wide as its buttons, and longer lines stick out.
+        view = NSView()
+        view.addSubview(s)
+        NSLayoutConstraint.activate([
+            s.topAnchor.constraint(equalTo: view.topAnchor, constant: 14), view.bottomAnchor.constraint(equalTo: s.bottomAnchor, constant: 14),
+            s.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), view.trailingAnchor.constraint(equalTo: s.trailingAnchor, constant: 16),
+        ] + s.arrangedSubviews.map { $0.trailingAnchor.constraint(lessThanOrEqualTo: s.trailingAnchor) })
         update()
         observer = NotificationCenter.default.addObserver(forName: ServerPrograms.didChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
     }

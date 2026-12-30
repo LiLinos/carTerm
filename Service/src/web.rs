@@ -420,6 +420,8 @@ impl Web {
         let mut s = self.state.lock().unwrap();
         s.devices.take(c.devices.clone());
         let old = s.on.replace(c.clone());
+        // Another machine has the service now, or none other any more: whoever looks on comes in anew.
+        let left = if old.as_ref().is_some_and(|o| o.hub != c.hub) { s.peers.values().cloned().collect() } else { vec![] };
         if s.port == 0 {
             let l = match pty::alone(|| TcpListener::bind((Ipv4Addr::LOCALHOST, before)).or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))) {
                 Ok(l) => l,
@@ -446,6 +448,7 @@ impl Web {
             }));
         }
         drop(s);
+        left.iter().for_each(|p| self.leave(p));
         self.changed.notify_all();
         self.tell(&Event::Ready { port });
     }

@@ -34,7 +34,7 @@ const words = {
     set: '排版', plain: '原文', toStart: '到开头', toEnd: '到末尾', copyPath: '复制路径', showInList: '在文件列表里显示', copied: '已复制',
     unknown: size => `这种文件不能在这里看（${size}）`,
     fixed: { red: () => '这台机器设成了只读，文件只能看', big: size => `文件有 ${size}，在这里只能看`, encoding: () => '不是 UTF-8 编码，只能看，有些字可能不对', long: () => '有一行特别长，在这里只能看', ends: () => '换行方式不统一，在这里改会全部变掉，所以只能看', denied: () => '没有写入权限，只能看' },
-    why: { connect: (h, mac) => (h ? `${h} 没有连接` : `连不上 ${mac}`), closed: h => `${h} 只能在 Mac 上连接，连上后可以在这里看它的文件`, shut: (h, mac) => `${mac} 登录不了 ${h}。要看它的文件，先在 Mac 上把它加进“能登录的机器”`, missing: () => '文件不在了', denied: () => '没有权限', none: () => '没有得到回答，请再试一次', red: () => '这台主机只能看', big: () => '文件太大', lost: () => '没有找到这个文件' },
+    why: { connect: h => `${h} 没有连接`, away: (h, mac) => `连不上 ${mac}`, closed: h => `${h} 只能在 Mac 上连接，连上后可以在这里看它的文件`, shut: (h, mac) => `${mac} 登录不了 ${h}。要看它的文件，先在 Mac 上把它加进“能登录的机器”`, missing: () => '文件不在了', denied: () => '没有权限', none: () => '没有得到回答，请再试一次', red: () => '这台主机只能看', big: () => '文件太大', lost: () => '没有找到这个文件' },
     notSaved: '没有存进去', changedTitle: n => `“${n}”刚刚被改过`, changedText: (h, at) => `你打开它之后，${h} 上的这个文件又有了新内容（${at}），可能是正在运行的程序改的。`, lookNow: '先看它现在的内容', overwrite: '用我的版本覆盖',
     goneTitle: n => `“${n}”已经不在了`, goneText: '你打开它之后，它被删除或改了名字。你的改动还在。', makeAgain: '用我的内容重新建一个', theirs: '这是文件现在的内容，你的改动还留着', toMine: '回到我的改动',
     discard: n => `放弃对“${n}”的改动？`, discardText: '文件保持原来的样子。', throwAway: '放弃改动', goOn: '继续改', saveFirst: n => `保存对“${n}”的改动？`, dontSave: '不保存',
@@ -64,7 +64,7 @@ const words = {
     set: 'Typeset', plain: 'Source', toStart: 'Go to the beginning', toEnd: 'Go to the end', copyPath: 'Copy path', showInList: 'Show in the list of files', copied: 'Copied',
     unknown: size => `This kind of file cannot be shown here (${size})`,
     fixed: { red: () => 'This host is set to view only in carTerm: its files can only be read', big: size => `The file has ${size} and can only be read here`, encoding: () => 'Not UTF-8: it can only be read, and some characters may be wrong', long: () => 'One line is very long: it can only be read here', ends: () => 'Its line endings are mixed, and editing it here would change them all: it can only be read', denied: () => 'You may not write to it: it can only be read' },
-    why: { connect: (h, mac) => (h ? `${h} is not connected` : `${mac} cannot be reached`), closed: h => `${h} can only be connected on the Mac; its files can be read here after that`, shut: (h, mac) => `${mac} cannot log in to ${h}. To see its files, add it to “Machines It Can Log In To” on the Mac first`, missing: () => 'The file is no longer there', denied: () => 'Permission denied', none: () => 'No answer; try again', red: () => 'This host is view only', big: () => 'The file is too large', lost: () => 'No such file was found' },
+    why: { connect: h => `${h} is not connected`, away: (h, mac) => `${mac} cannot be reached`, closed: h => `${h} can only be connected on the Mac; its files can be read here after that`, shut: (h, mac) => `${mac} cannot log in to ${h}. To see its files, add it to “Machines It Can Log In To” on the Mac first`, missing: () => 'The file is no longer there', denied: () => 'Permission denied', none: () => 'No answer; try again', red: () => 'This host is view only', big: () => 'The file is too large', lost: () => 'No such file was found' },
     notSaved: 'It was not saved', changedTitle: n => `“${n}” has just been changed`, changedText: (h, at) => `Since you opened it, this file on ${h} has new contents (${at}), perhaps from a program that is running.`, lookNow: 'See what is in it now', overwrite: 'Replace it with my version',
     goneTitle: n => `“${n}” is no longer there`, goneText: 'Since you opened it, it was deleted or renamed. Your changes are still here.', makeAgain: 'Create it again with my text', theirs: 'This is what the file has now; your changes are kept', toMine: 'Back to my changes',
     discard: n => `Discard your changes to “${n}”?`, discardText: 'The file stays as it was.', throwAway: 'Discard', goOn: 'Keep editing', saveFirst: n => `Save your changes to “${n}”?`, dontSave: 'Don’t save',
@@ -178,7 +178,7 @@ function connect() {
   clearTimeout(retry);
   if (document.hidden || (ws && ws.readyState < 2)) return;
   // A computer that is off refuses nothing, it only never answers.
-  silent ||= setTimeout(() => { state.lost = true; show(); }, 8000);
+  silent ||= setTimeout(() => { state.lost = true; show(); for (const d of opened()) d.draw(); }, 8000);
   // A page can say nothing else to a server when it opens a line.
   const s = ws = new WebSocket(base().replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`), there ? ['carterm', mine] : []);
   last = s;
@@ -242,14 +242,14 @@ let questioned = 0;
 function question(m) {
   return new Promise(done => {
     const n = ++questioned, q = { m: { ...m, n }, wait: 0, end: r => { clearTimeout(q.wait); questions.delete(n); done(r); } };
-    q.wait = setTimeout(() => q.end({ why: state.online ? 'none' : 'connect' }), 40000);
+    q.wait = setTimeout(() => q.end({ why: state.online ? 'none' : 'away' }), 40000);
     questions.set(n, q);
     say(q.m);
   });
 }
 function askAgain() {
   for (const q of questions.values()) say(q.m);
-  for (const d of opened()) d.flush(true);
+  for (const d of opened()) { d.flush(true); d.draw(); }
   files.look();
 }
 // Typed, and nobody has said that it arrived: known when the line is there again, or it takes too long.
