@@ -1,14 +1,19 @@
-# Builds carTerm-<version>.dmg and publishes it to the GitHub Release of a tag
-# (technical-design.md §9.3, §9.5). Only by hand, for an existing tag: the author builds the
-# Mac's part with Scripts/dist/release-local.sh, and linux.yml compiles the one for Linux.
+# Builds all of a release and publishes it to the GitHub Release of a tag (technical-design.md
+# §9.3, §9.5). Only by hand: usually the author builds the Mac's part with
+# Scripts/dist/release-local.sh, and linux.yml compiles the one for Linux. Without `publish` it
+# builds the branch that it is run on, as the version of a tag that need not be there yet.
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build and release, e.g. v0.2.0"
+        description: "Tag to build and release, e.g. v0.2.0"
         required: true
+      publish:
+        description: "Publish; otherwise only keep the files with this run"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -19,14 +24,15 @@ concurrency:
 
 jobs:
   dmg:
-    runs-on: macos-26
-    timeout-minutes: 45
+    # As on the author's Mac: with the SDK of macOS 27 the app gets the looks of macOS 27.
+    runs-on: xcode-27
+    timeout-minutes: 60
     env:
       TAG: ${{ github.event.inputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ inputs.publish && env.TAG || github.sha }}
 
       - name: Version from tag
         run: |
@@ -44,13 +50,12 @@ jobs:
           SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
         run: Scripts/dist/import-signing-cert.sh "$RUNNER_TEMP/signing.keychain-db"
 
-      # Swift 6.2 (Xcode 26) is the floor (§9.1); the app is developed on Xcode 27, so the
-      # newest installed Xcode wins.
+      # The newest one that is there.
       - name: Select Xcode
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | sed -E 's/.*Xcode_([0-9.]+)\.app/\1 &/' \
-            | grep -E '^(2[6-9]|[3-9][0-9])\.' | sort -V | tail -1 | cut -d' ' -f2)
-          [ -n "$xcode" ] || { echo "no Xcode 26 or newer on this runner" >&2; ls -d /Applications/Xcode*; exit 1; }
+            | grep -E '^(2[7-9]|[3-9][0-9])\.' | sort -V | tail -1 | cut -d' ' -f2)
+          [ -n "$xcode" ] || { echo "no Xcode 27 or newer on this runner" >&2; ls -d /Applications/Xcode*; exit 1; }
           sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
           xcrun swift --version
@@ -61,14 +66,12 @@ jobs:
           rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 
       - name: Cache Swift packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build/DerivedData/SourcePackages
           key: spm-${{ runner.os }}-${{ hashFiles('Packages/CarTermKit/Package.resolved') }}
 
-      - name: Unit tests
-        run: make test TEST_FLAGS=--no-parallel
-
+      # No unit tests: those ran before the commit (§9.5).
       - name: Build dmg
         run: |
           . Scripts/dist/release-identity
@@ -92,7 +95,19 @@ jobs:
           Scripts/dist/server-files.sh build/DerivedData/Build/Products/Release/CarTerm.app "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
           Scripts/dist/linux-package.sh "$VERSION" "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
 
+      - name: Keep the files
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            build/dist/carTerm-*
+            build/dist/updates/
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Publish release
+        if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

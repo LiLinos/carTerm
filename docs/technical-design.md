@@ -1153,7 +1153,7 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 - `Makefile` 目标：`bootstrap`（检查工具、生成工程）、`build`、`test`、`run`、`libghostty`（方式 B）。
 - `make dist`：Release 构建、ad-hoc 签名，再由 `Scripts/dist/make-dmg.sh` 打成 `build/dist/carTerm-<版本>.dmg`（内含 `CarTerm.app` 与指向 `/Applications` 的链接）并写出 `.sha256`。`VERSION=` 覆盖 `project.yml` 的 `MARKETING_VERSION`。
 - **dmg 分两步打包**（2026-12-22）：先 `hdiutil create` 出未压缩的 UDRO，再 `hdiutil convert` 成 UDZO。原来一步直接出 UDZO，有时会写出一个长度为 0、偏移却落在数据区之外的“全零填充”块，macOS 27.3 的 `hdiutil` 因此报“corrupt image”（数据完好，`diskutil image attach` 仍能打开）。实测：已发布的 25 个 dmg 里有 9 个如此（0.3.0、0.3.1、0.4.0、0.7.3、0.7.5、0.7.6、0.7.8、0.7.10、0.7.12），与 `hdiutil` 拒绝的完全吻合；本机一步打包 12 次出现 4 次，两步 12 次没有出现。`make-dmg.sh` 打完再用 `Scripts/dist/check-dmg.py` 直接检查块表（旧系统的 `hdiutil` 不一定报错），不合格则打包失败。
-- CI（M4）：`.github/workflows/release.yml`，手动触发并给出 tag 时（0.18.1 起推送 `v*` tag 不再触发它，§9.5）在 GitHub 托管的 `macos-26` runner 上运行：选用已安装的最高版本 Xcode（优先 27，至少 26 / Swift 6.2，§9.1）→ `brew install xcodegen` → `make test` → `make dist VERSION=<tag 去掉 v>` → 用 `gh release create` 把 dmg 与校验和发布到该 tag。
+- CI（M4）：`.github/workflows/release.yml`，手动触发并给出 tag 时（0.18.1 起推送 `v*` tag 不再触发它，§9.5）在 GitHub 托管的 `xcode-27` runner 上运行（2026-12-31 起；原来用的 `macos-26` 上没有 Xcode 27，用旧 SDK 编出来的窗口和控件是旧样子，和作者本机编译的不一样）：选用已安装的最高版本 Xcode → `brew install xcodegen zig`、装 Rust 的 Linux 目标 → `make dist VERSION=<tag 去掉 v>` → 更新包、给服务器和 Linux 用的文件 → 用 `gh release create` 发布到该 tag。不跑单元测试（§9.5）。`publish` 设为 false 时从分支编译，文件留在那次运行里 3 天，不发布，标签也不必先有：用来排练。
 
 ### 9.4 C 桥接规则
 
@@ -1174,7 +1174,7 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
   - **GitHub 上找不到证书（2026-12-22，0.8.0 首次发版失败）**：同样的 `codesign --keychain <文件> --sign <指纹>` 在作者的 macOS 27.3 上可用（证书不在搜索列表里 [实测]），在 GitHub 的 macOS 26 机器上报 `no identity found`。推断是 macOS 26 还要求钥匙串在搜索列表里，所以脚本在 GitHub 上把它加进列表，并在导入后立刻试签一个小程序，签不了就在编译之前失败。**在 GitHub 上还没验证。**
   - **分工**（2026-12-30 作者定，0.18.1 起）：Linux 和 Windows 用的程序由 GitHub 编译，Mac 的由作者在本机编译。推送 `v*` tag 只触发 `.github/workflows/linux.yml`：在 `ubuntu-latest` 上编译 x86_64 和 aarch64 两个 `carterm-service`，运行一下 x86_64 的，作为这次运行的附件留 30 天。它不签名、不发布，也用不到任何密钥。Windows 目前在 WSL 里运行同样的程序（§23.13），没有另外要编译的。
   - app 里写着这两个程序的校验值（§23.7），所以有先后：GitHub 先编译完，本机才能打包。`release-local.sh` 开头用 `linux-programs.sh` 取同一个提交编译出来的那份，还没编译完就等；GitHub 没编译成时，问一声，可以改在本机编译。安装包、安装脚本和签名仍在本机做，签名的密钥不用交给这个流程。**[实测 2026-12-30]** 在 GitHub 上编译一次 7 分 21 秒，几乎都花在编译本身；用编译出来的程序在本机试打包，app 里的校验值和安装包都对得上，ARM 的那份装进 Debian 虚拟机能用，x86_64 的只在 GitHub 上启动过。
-  - **在本机发版**：`Scripts/dist/release-local.sh <版本>`，现在平时就用它；`release.yml` 仍能在 GitHub 上把全部做完，只在 Actions 页面手动运行。不跑单元测试（作者定：提交前已在同一台机器上跑过，`release.yml` 仍然跑），其余步骤与 `release.yml` 相同：从已推送的标签取代码（单独的工作树，不受手头改动影响）、签名、打包、核对签名、增量更新包，最后问一次再发布。要输入 `.p12` 的密码，所以由作者运行；密钥取自 `~/carTerm-signing`。`--no-publish` 只做文件。**网络时通时断时也要能发完**：2026-12-27 发 0.10.0 时，连接约有一成被拒，脚本三次停在下载旧版本那一步；`gh` 同时发两个请求，一个没连上，另一个查草稿得到“没有”，就报 `release not found`，`gh auth status` 则把连不上说成没有登录 **[实测]**。所以每个联网的动作都重试（`again.sh`，约一分钟内 10 次）；旧版本的 zip 先用本机 `build/dist` 里的，SHA-256 与 GitHub 上的一致才用，不一致才下载；发布先建草稿，文件传齐才公开。**[实测 2026-12-22]** 用一次性密钥在单独的克隆里演练（不发布）：69 秒，签名、更新包核对通过，密码错误时在开头就停，临时钥匙串与工作树都清掉；发布这一步没有演练。
+  - **在本机发版**：`Scripts/dist/release-local.sh <版本>`，现在平时就用它；`release.yml` 仍能在 GitHub 上把全部做完，只手动运行（0.18.2 按作者的意思这样发）。两边都不跑单元测试（作者定：提交前已经跑过），步骤相同：从已推送的标签取代码（单独的工作树，不受手头改动影响）、签名、打包、核对签名、增量更新包，最后问一次再发布。要输入 `.p12` 的密码，所以由作者运行；密钥取自 `~/carTerm-signing`。`--no-publish` 只做文件。**网络时通时断时也要能发完**：2026-12-27 发 0.10.0 时，连接约有一成被拒，脚本三次停在下载旧版本那一步；`gh` 同时发两个请求，一个没连上，另一个查草稿得到“没有”，就报 `release not found`，`gh auth status` 则把连不上说成没有登录 **[实测]**。所以每个联网的动作都重试（`again.sh`，约一分钟内 10 次）；旧版本的 zip 先用本机 `build/dist` 里的，SHA-256 与 GitHub 上的一致才用，不一致才下载；发布先建草稿，文件传齐才公开。**[实测 2026-12-22]** 用一次性密钥在单独的克隆里演练（不发布）：69 秒，签名、更新包核对通过，密码错误时在开头就停，临时钥匙串与工作树都清掉；发布这一步没有演练。
   - **单元测试在终端窗口里会卡死（2026-12-22，作者首次本机发版时遇到）**：有些测试启动交互式 zsh，在有控制终端、又不是前台任务时被作业控制暂停，测试永远等下去；没有终端的环境（CI、agent）里不出现。`make test` 因此经 `Scripts/dev/no-tty.pl` 在单独的会话里运行，Ctrl-C 照样传过去 [实测：模拟终端里 18 秒跑完，Ctrl-C 后无残留进程]。与 GitHub 的差别：本机用 Xcode 27.3，GitHub 用 26.6。
   - 证书丢失：换新证书仍能更新（更新包由 EdDSA 密钥验证），用户要重新授权一次。EdDSA 密钥丢失：可凭未变的证书换新密钥；两把同时丢失，已安装的版本就再也收不到更新。证书泄露：别人能做出 macOS 认作 carTerm 的 app，且自签名证书无法吊销，只能尽快换新。
 - 本机的 `make release` / `make dist` 不带参数时仍是 ad-hoc：
@@ -2706,7 +2706,7 @@ Mac 上的 carTerm：终端、SSH、文件、Git、端口转发
 
 ### 22.12 Git 和端口（2026-12-30 作者看过两张效果图后同意；都已完成，端口待验收）
 
-左侧列表顶上的切换从两项变成四项：“标签页 | 文件 | Git | 端口”。Git 和端口与“文件”共用第一行的主机和路径，在电脑上同样占一列，不盖住终端。顺序是先 Git，再端口，再 AI 接口，每样做完能单独试。
+左侧列表顶上的切换从两项变成四项：“标签页 | 文件 | Git | 端口”。Git 和端口与“文件”共用第一行的主机和路径，在电脑上同样占一列，不盖住终端。顺序是先 Git，再端口，再 AI 接口，每样做完能单独试；2026-12-31 作者把原生的 Windows 后台（§23.13）提到 AI 接口前面。
 
 **Git**
 
@@ -3253,7 +3253,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 **原生版的打算**（先做实验再定）
 
-作者 2026-12-30 定的要求：**必须能共用 ssh 连接**，可以带一个不是系统自带的 ssh；**Mac 客户端必须接得上**；安装程序被 SmartScreen 拦一下可以接受。先补网页上缺的（Git、端口转发、AI 接口，§23.9 第 5 步），再做这一步。
+作者 2026-12-30 定的要求：**必须能共用 ssh 连接**，可以带一个不是系统自带的 ssh；**Mac 客户端必须接得上**；安装程序被 SmartScreen 拦一下可以接受。先补网页上缺的（Git、端口转发、AI 接口，§23.9 第 5 步），再做这一步。2026-12-31 作者改为 0.18.2 发布后就开始做，AI 接口放到它后面。
 
 - **共用连接**：一台机器登录一次，标签页、文件、Git、端口都走这一条，和 Mac 上相同。Windows 自带的 ssh 做不到。候选都还没有验证，在作者的 Windows 上实验比较后由作者选：PuTTY 的 plink（命名管道，约 1 MB；不读 `~/.ssh/config`，密钥要转格式）；带一份 Cygwin 或 MSYS 的 OpenSSH（读 `~/.ssh/config`；它的 ControlMaster 普通模式不行，`-O proxy` 那种模式行不行没有试）；装了 WSL2 的走 WSL 里的 ssh。用 ssh 库自己实现违反“SSH 一律通过系统 OpenSSH”，前面几种都不行时再问作者。
 - **Mac 客户端接过来**：现在的做法是经 ssh 到那台机器上运行 `carterm-service`（§23.11）。Windows 默认没有开 ssh 服务，打开要管理员权限，Mac 这边往对面放程序、启动程序的代码也只会 Unix 那一套，所以原先写成“第一版接不到”。两条路都要实验：
