@@ -36,10 +36,30 @@
 
 ## 四：WSL2
 
-没做，要一台 Windows。它不影响前面几步：做好 Linux 版以后在 WSL2 里装一次就能试。
+2026-12-30 在作者的 Windows 11 上做，用的是专给 ssh 的账户（`CarPC`），新建了一个单独的 Ubuntu 24.04（`carterm-test`，默认的 NAT 网络），装上 0.17.1。WSL 2.7.14，Chrome 160。
+
+| 问题 | 结果 |
+|---|---|
+| 什么都不开着，多久自己停 | **15 秒**，里面的程序全断，浏览器打不开 |
+| 用一个没有窗口的程序撑着 | 一直在运行。`conhost --headless wsl.exe …` 和 WSL 自带的 `wslg.exe` 都行；后者只有一个进程，2.2 MB，微软自己用它从开始菜单启动图形程序，**用它** |
+| Windows 的浏览器打开 `localhost:7788` | 能，配对到显示 0.8 秒 |
+| 打一个字到显示 | 约 15 毫秒 |
+| 网页在 Windows 的 Chrome 里 | 中文、表格线、图标、着色正常；`Ctrl+C`、`Ctrl+W`、`Alt+B` 对 |
+| WSL 里运行 Windows 的程序 | 只有 `HOME`、`USER` 时也行；WSL 这边结束它（`TERM`、`KILL`），Windows 上的也结束 |
+| 从 WSL 打开 Chrome | 直接启动（`setsid`）就行，`wslg.exe` 退出后窗口还在；`cmd /c start` 要一分钟，不能用 |
+| 占用 | WSL 的虚拟机在 Windows 上约 1.5 GB，其中 Linux 自己用了 0.6 GB；磁盘 1.3 GB |
+
+**要改的**
+
+- `loginctl enable-linger` 在 WSL 里不带用户名会失败（`No such device or address`，WSL 里的会话不归 logind 管），带上就行。0.17.1 因此退回了 crontab。
+- 标签页里没有 Windows 的 `PATH`，`explorer.exe`、`code` 找不到；`DISPLAY` 等也没有。
+- 后台只找名叫 `tailscale` 的程序，不认识 Windows 上的 `tailscale.exe`。
+
+**没有试的**：登录 Windows 时启动、睡眠再唤醒、经 Tailscale 从手机打开、真的窗口（标题栏、输入法）：要作者在那台机器前。
 
 ## 对方案的影响
 
 - 启动：用户服务优先，crontab 备用（§23.12 已是这样），并且 Mac 放过去的也改用同一种。
 - 签名：沿用现有的密钥，作者不用再生成和保管一把。
+- WSL2：可行，做法见 §23.13 第 2 步。
 - 其余不变。
