@@ -16,7 +16,7 @@ use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 use std::{fs, net};
@@ -198,8 +198,24 @@ pub fn program() -> String {
 /// in the terminal that this is run in. The login shell does the rest.
 pub fn environment() -> Map<String, Value> {
     const KEPT: [&str; 13] = ["HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "MAIL", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_DISTRO_NAME", "WSL_INTEROP"];
-    let own = KEPT.into_iter().filter_map(|k| Some((k.to_string(), std::env::var(k).ok().filter(|v| !v.is_empty())?.into())));
+    let has = Command::new("locale").arg("-a").stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|o| o.status.success());
+    let has = has.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let own = KEPT.into_iter().filter_map(|k| {
+        let v = std::env::var(k).ok().filter(|v| !v.is_empty())?;
+        Some((k.to_string(), if k.starts_with('L') && k != "LOGNAME" { spoken(k, v, has.as_deref())? } else { v }.into()))
+    });
     own.chain([("PATH".to_string(), "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into())]).collect()
+}
+
+/// A language as this computer has it: ssh brings that of the other end along, and where it is
+/// not installed bash complains about it in every terminal. `has`: what `locale -a` says.
+fn spoken(name: &str, v: String, has: Option<&str>) -> Option<String> {
+    let plain = |l: &str| l.replace('-', "").to_lowercase();
+    let is_there = |l: &str| has.is_none_or(|h| h.lines().any(|x| plain(x) == plain(l)));
+    if is_there(&v) {
+        return Some(v);
+    }
+    Some("C.UTF-8".to_string()).filter(|c| name == "LANG" && is_there(c))
 }
 
 pub fn hostname() -> String {
@@ -523,6 +539,17 @@ impl Own {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn languages_that_are_there() {
+        let has = Some("C\nC.utf8\nPOSIX\nde_DE.utf8\n");
+        let said = |n: &str, l: &str| spoken(n, l.into(), has);
+        assert_eq!(said("LANG", "de_DE.UTF-8").as_deref(), Some("de_DE.UTF-8"));
+        assert_eq!(said("LANG", "zh_CN.UTF-8").as_deref(), Some("C.UTF-8"));
+        assert_eq!(said("LC_ALL", "zh_CN.UTF-8"), None);
+        assert_eq!(spoken("LANG", "zh_CN.UTF-8".into(), Some("C\nPOSIX")), None);
+        assert_eq!(spoken("LANG", "zh_CN.UTF-8".into(), None).as_deref(), Some("zh_CN.UTF-8"));
+    }
 
     #[test]
     fn machines() {

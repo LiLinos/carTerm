@@ -268,8 +268,7 @@ pub fn page_with(env: Map<String, Value>, machines: Value) -> io::Result<Value> 
 /// that of somebody who logs in.
 fn page_on() -> io::Result<()> {
     let v: Value = serde_json::from_reader(io::stdin().lock())?;
-    let its = env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).filter(|(k, _)| !k.starts_with("SSH_") && k != MARKER && k != "_").map(|(k, v)| (k, v.into())).collect();
-    let mut a = page_with(its, v.get("machines").cloned().unwrap_or(json!([])))?;
+    let mut a = page_with(own::environment(), v.get("machines").cloned().unwrap_or(json!([])))?;
     a["boot"] = (boot::how().is_some()).into();
     println!("{a}");
     Ok(())
