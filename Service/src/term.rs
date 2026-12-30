@@ -3,6 +3,7 @@
 //! program or carTerm is waited for, but a line's.
 use crate::colour::{self, Tint};
 use crate::core::Core;
+use crate::os::{self, UnixStream};
 use crate::peer::Peer;
 use crate::pictures::Filter;
 use crate::procs::{self, Process};
@@ -12,8 +13,6 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::net::Shutdown;
-use std::os::fd::AsFd;
-use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread;
@@ -286,20 +285,20 @@ impl Term {
         let mut b = vec![0; 64 << 10];
         let mut untidy = true;
         loop {
-            if untidy && !self.pty.ready(libc::POLLIN, 2000) {
+            if untidy && !self.pty.prints(2000) {
                 let _gate = GATE.read().unwrap();
                 self.now.lock().unwrap().core.compress();
                 untidy = false;
                 continue;
             }
-            self.pty.ready(libc::POLLIN, -1);
+            self.pty.prints(-1);
             let gate = GATE.read().unwrap();
             let mut n = self.pty.read(&mut b);
             if n == 0 {
                 break;
             }
             // The kernel hands output on in pieces of a few bytes: what is there goes together.
-            while n < b.len() && self.pty.ready(libc::POLLIN, 0) {
+            while n < b.len() && self.pty.prints(0) {
                 match self.pty.read(&mut b[n..]) {
                     0 => break,
                     m => n += m,
@@ -370,7 +369,7 @@ impl Term {
         let _one = line.out.lock().unwrap();
         drop(now);
         let s = &line.socket;
-        let _ = wire::tell(s, &t, Some(self.pty.master.as_fd()));
+        let _ = wire::tell(s, &t, self.pty.fd());
         if !past.is_empty() {
             let _ = wire::send(s, 1, &past, None);
         }
@@ -399,7 +398,7 @@ impl Term {
         let _one = line.out.lock().unwrap();
         self.now.lock().unwrap().line = Some(line.clone());
         self.begin(all);
-        let _ = wire::tell(&line.socket, &Tell::Opened { pid: self.pty.pid }, Some(self.pty.master.as_fd()));
+        let _ = wire::tell(&line.socket, &Tell::Opened { pid: self.pty.pid }, self.pty.fd());
     }
 
     pub fn resize(&self, size: Size) {
@@ -434,7 +433,15 @@ impl Term {
         }
     }
     pub fn front(&self) -> Option<Process> {
-        if self.now.lock().unwrap().ended.is_some() { None } else { Process::find(self.pty.front()?) }
+        let place = {
+            let n = self.now.lock().unwrap();
+            if n.ended.is_some() {
+                return None;
+            }
+            os::place(n.core.place())
+        };
+        let p = Process::find(self.pty.front()?)?;
+        Some(Process { place: place.filter(|_| procs::is_shell(&p.name)), ..p })
     }
 
     /// The carTerm on that line is gone, or has said that it goes.
@@ -457,7 +464,7 @@ impl Term {
         if now.ended.is_some() {
             return false;
         }
-        self.pty.signal(libc::SIGHUP);
+        self.pty.hang_up();
         let t = self.clone();
         thread::spawn(move || {
             thread::sleep(Duration::from_secs(1));
@@ -469,7 +476,7 @@ impl Term {
     pub fn kill(&self) {
         let now = self.now.lock().unwrap();
         if now.ended.is_none() {
-            self.pty.signal(libc::SIGKILL);
+            self.pty.kill();
         }
     }
 }

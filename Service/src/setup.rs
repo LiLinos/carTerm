@@ -1,12 +1,14 @@
 //! `carterm`: the service as its user knows it on a Linux of their own (technical-design.md
 //! §23.12). The same program by another name.
 use crate::boot::{self, By};
+use crate::os::DirBuilderExt;
 use crate::shell;
 use crate::tailscale::home;
 use crate::{own, qr, sys, wsl};
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio, exit};
 use std::time::Duration;
@@ -152,7 +154,11 @@ fn welcome() -> io::Result<()> {
         return welcome_to_windows();
     }
     println!("{}", match boot::how() {
+        #[cfg(windows)]
+        Some(By::Login) => say!("carTerm 在运行，登录 Windows 后会自己启动。", "carTerm is running, and starts when you log in to Windows."),
+        #[cfg(unix)]
         Some(By::Systemd) => say!("carTerm 在运行，开机后会自己启动（systemd 用户服务）。", "carTerm is running, and starts with the computer (a systemd user service)."),
+        #[cfg(unix)]
         Some(By::Cron) => say!("carTerm 在运行，开机后会自己启动（crontab）。", "carTerm is running, and starts with the computer (crontab)."),
         None => say!("carTerm 在运行。这台机器重启后要再运行一次 {}。", "carTerm is running. After a restart of this machine, run {} again.", me()),
     });
@@ -253,8 +259,13 @@ fn link() -> PathBuf {
     Path::new(&home()).join(".local/bin/carterm")
 }
 
+#[cfg(windows)]
+fn install() -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
 /// Puts what stands beside this program where it belongs, in place of what is there; what runs
 /// goes on.
+#[cfg(unix)]
 fn install() -> io::Result<()> {
     let from = env::current_exe()?.parent().and_then(Path::parent).map(Path::to_path_buf).ok_or(io::ErrorKind::NotFound)?;
     let (new, all) = (fs::read_to_string(from.join("bin/version"))?.trim().to_string(), all());
@@ -295,6 +306,7 @@ fn install() -> io::Result<()> {
     println!("{}", say!("carTerm {} 装好了，都在 ~/.carterm 里。", "carTerm {} is installed, all of it in ~/.carterm.", new));
     welcome()
 }
+#[cfg(unix)]
 fn copy(from: &Path, to: &Path) -> io::Result<()> {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(to)?;
     for e in fs::read_dir(from)? {
@@ -382,7 +394,7 @@ fn update_in(dir: &Path, only_looks: bool) -> io::Result<()> {
 
 /// How this program is called decides what it is.
 pub fn is_called() -> bool {
-    env::args_os().next().is_some_and(|a| Path::new(&a).file_name().is_some_and(|n| n == "carterm"))
+    env::args_os().next().is_some_and(|a| Path::new(&a).file_stem().is_some_and(|n| n.eq_ignore_ascii_case("carterm")))
 }
 #[cfg(test)]
 mod tests {

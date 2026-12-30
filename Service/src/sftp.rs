@@ -1,7 +1,7 @@
 //! Files of another machine, over the ssh that this one has to it (technical-design.md §23.11):
 //! as much of SFTP 3 as `files` needs, one question after the other. `SFTPKit` is carTerm's own.
 use crate::files::Look;
-use crate::sys;
+use crate::{os, sys};
 use std::collections::HashMap;
 use std::io::{self, BufReader, ErrorKind, Read, Write};
 use std::path::Path;
@@ -84,7 +84,7 @@ impl Sftp {
     /// `argv`: what has an SFTP server at its other end.
     pub fn start(argv: &[String]) -> io::Result<Sftp> {
         let (program, rest) = argv.split_first().ok_or(ErrorKind::NotConnected)?;
-        let mut child = Command::new(program).args(rest).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let mut child = os::quietly(Command::new(program).args(rest)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
         let (to, from) = (child.stdin.take().expect("piped"), BufReader::new(child.stdout.take().expect("piped")));
         let mut s = Sftp { child, to, from, last: 0, replaces: false };
         s.put(1, &3u32.to_be_bytes())?;

@@ -1,6 +1,6 @@
 //! What runs in a terminal, while no carTerm is there to look: as `TerminalSurface` and
 //! `WorkActivity` do it in the app.
-use crate::os::{arguments, children, directory, environment, name, path, tty};
+use crate::os::{arguments, children, directory, environment, name, path, quietly, tty};
 use crate::pty;
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -15,14 +15,16 @@ pub struct Process {
     pub pid: i32,
     pub name: String,
     pub args: Vec<String>,
+    /// Where it says that it is, if only that tells (`os::place`).
+    pub place: Option<String>,
 }
 
 impl Process {
     pub fn find(pid: i32) -> Option<Process> {
-        name(pid).map(|name| Process { pid, name, args: arguments(pid) })
+        name(pid).map(|name| Process { pid, name, args: arguments(pid), place: None })
     }
     pub fn directory(&self) -> Option<String> {
-        directory(self.pid)
+        self.place.clone().or_else(|| directory(self.pid))
     }
     pub fn effective(&self) -> String {
         effective(&self.name, &self.args)
@@ -49,7 +51,7 @@ pub fn output(c: &mut Command, within: Duration) -> Option<Vec<u8>> {
 /// With its status.
 pub fn ended(c: &mut Command, within: Duration) -> Option<(i32, Vec<u8>)> {
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = pty::alone(|| c.spawn()).ok()?;
+    let mut child = pty::alone(|| quietly(c).spawn()).ok()?;
     let (tell, told) = mpsc::channel();
     let mut out = child.stdout.take()?;
     thread::spawn(move || {
@@ -72,7 +74,7 @@ pub fn there(said: &[u8]) -> Option<(String, Process)> {
     let mut f = s.lines().next()?.split('\t').map(String::from);
     let folder = f.next().filter(|d| d.starts_with('/'))?;
     let (name, pid, args) = (f.next().unwrap_or_default(), f.next().and_then(|p| p.parse().ok()).unwrap_or(0), f.next().unwrap_or_default());
-    Some((folder, Process { pid, name, args: args.split('\x1f').filter(|a| !a.is_empty()).map(String::from).collect() }))
+    Some((folder, Process { pid, name, args: args.split('\x1f').filter(|a| !a.is_empty()).map(String::from).collect(), place: None }))
 }
 
 /// A tmux client that draws in the terminal: the program in front, or one below it that passes
@@ -242,7 +244,7 @@ fn is_in(list: &str, w: &str) -> bool {
 }
 pub fn is_shell(command: &str) -> bool {
     let n = normal(command);
-    is_in(SHELLS, &n) || is_in(" tcsh csh nu xonsh login tmux ", &n)
+    is_in(SHELLS, &n) || is_in(" tcsh csh nu xonsh pwsh powershell cmd login tmux ", &n)
 }
 
 /// What is really running: `sudo -u root vim` is vim, `bash build.sh` is build.sh.
@@ -340,7 +342,7 @@ mod tests {
     use super::*;
 
     fn p(name: &str, line: &str) -> Process {
-        Process { pid: 0, name: name.into(), args: line.split(' ').map(String::from).collect() }
+        Process { pid: 0, name: name.into(), args: line.split(' ').map(String::from).collect(), place: None }
     }
 
     #[test]
@@ -367,7 +369,9 @@ mod tests {
         let r = Rows::there("tmux %3 1492 1 0 1\nline 1 中\n\x1b[31mred\n".as_bytes()).unwrap();
         assert_eq!(r, Rows { pane: "%3".into(), to: 1492, under: 1, end: false, fresh: true, text: "line 1 中\n\x1b[31mred".into() });
         assert!(Rows::there(b"tmux %3 7 0 1 0\n").is_some_and(|r| r.text.is_empty() && r.end) && Rows::there(b"tmux %3 x 0 1 0\n").is_none());
+        #[cfg(unix)]
         let sh = |s: &str| ended(Command::new("/bin/sh").args(["-c", s]), Duration::from_millis(500));
+        #[cfg(unix)]
         assert!(sh("echo a; exit 5") == Some((5, b"a\n".to_vec())) && sh("exec sleep 3").is_none());
     }
 
@@ -383,7 +387,7 @@ mod tests {
     fn this_one() {
         let me = Process::find(std::process::id() as i32).unwrap();
         assert!(!me.name.is_empty() && !me.args.is_empty());
-        assert_eq!(me.directory(), std::env::current_dir().ok().map(|d| d.to_string_lossy().into_owned()));
+        assert_eq!(me.directory(), std::env::current_dir().ok().map(|d| crate::os::said(&d)));
         assert!(Tmux::find(std::process::id() as i32).is_none());
     }
 }

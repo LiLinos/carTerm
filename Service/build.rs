@@ -1,6 +1,15 @@
 // carTerm's own C code opens the terminals and passes descriptors on. VT_LIB: where build.sh put
 // libghostty-vt.a.
 fn main() {
+    if std::env::var("CARGO_CFG_WINDOWS").is_err() {
+        ours();
+    }
+    println!("cargo:rustc-link-search=native={}", std::env::var("VT_LIB").expect("VT_LIB (see build.sh)"));
+    println!("cargo:rustc-link-lib=static=ghostty-vt");
+    println!("cargo:rerun-if-env-changed=VT_LIB");
+    println!("cargo:rerun-if-env-changed=SERVICE_BUILD");
+}
+fn ours() {
     let c = "../Packages/CarTermKit/Sources/CarTermPTY";
     let mut b = cc::Build::new();
     for f in ["carterm_pty.c", "carterm_line.c"] {
@@ -16,8 +25,4 @@ fn main() {
         b.define("_GNU_SOURCE", None).std("gnu11");
     }
     b.include(format!("{c}/include")).compile("carterm");
-    println!("cargo:rustc-link-search=native={}", std::env::var("VT_LIB").expect("VT_LIB (see build.sh)"));
-    println!("cargo:rustc-link-lib=static=ghostty-vt");
-    println!("cargo:rerun-if-env-changed=VT_LIB");
-    println!("cargo:rerun-if-env-changed=SERVICE_BUILD");
 }

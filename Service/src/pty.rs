@@ -3,7 +3,7 @@ use crate::wire::Size;
 use std::collections::BTreeMap;
 use std::ffi::{CString, c_char, c_int, c_ushort};
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::sync::{Mutex, OnceLock};
 
 unsafe extern "C" {
@@ -106,8 +106,15 @@ impl Pty {
         unsafe { carterm_pty_resize(self.master.as_raw_fd(), size.cols.max(1), size.rows.max(1), pixels(size.width), pixels(size.height)) };
     }
 
-    /// Something to read, or the end: within so many milliseconds (-1: however long).
-    pub fn ready(&self, events: i16, ms: i32) -> bool {
+    /// For whoever is to have it as well.
+    pub fn fd(&self) -> Option<BorrowedFd<'_>> {
+        Some(self.master.as_fd())
+    }
+    /// It has printed something, or nothing will follow: within so many milliseconds (-1: however long).
+    pub fn prints(&self, ms: i32) -> bool {
+        self.ready(libc::POLLIN, ms)
+    }
+    fn ready(&self, events: i16, ms: i32) -> bool {
         let mut p = libc::pollfd { fd: self.master.as_raw_fd(), events, revents: 0 };
         // SAFETY: one entry.
         unsafe {
@@ -181,9 +188,15 @@ impl Pty {
         Some(unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) }).filter(|p| *p > 0)
     }
 
+    pub fn hang_up(&self) {
+        self.signal(libc::SIGHUP);
+    }
+    pub fn kill(&self) {
+        self.signal(libc::SIGKILL);
+    }
     /// Only while the program has not been waited for: its number is still its own. Of one that
     /// is not our child, the terminal tells.
-    pub fn signal(&self, n: c_int) {
+    fn signal(&self, n: c_int) {
         // SAFETY: plain calls.
         unsafe {
             if self.pid > 1 && (self.child || libc::tcgetsid(self.master.as_raw_fd()) == self.pid) {

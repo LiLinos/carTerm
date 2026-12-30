@@ -1,10 +1,10 @@
 //! What only macOS does so; `linux.rs` has the same for Linux.
+pub use crate::unix::*;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::ops::Range;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::net::UnixStream;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::ptr::null_mut;
 
 unsafe extern "C" {
@@ -64,6 +64,10 @@ pub fn memory(size: usize) -> io::Result<OwnedFd> {
     }
 }
 
+/// The app has a name for it.
+pub fn hostname() -> String {
+    String::new()
+}
 pub fn is_plugged_in() -> bool {
     // SAFETY: plain call.
     unsafe { carterm_plugged_in() != 0 }
@@ -100,7 +104,7 @@ impl Network {
         Some(n)
     }
     /// Once it can be read.
-    pub fn seen(&self) {
+    pub fn seen(&mut self) {
         let mut b = [0u8; 64];
         // SAFETY: room for as much.
         unsafe { libc::read(self.fd, b.as_mut_ptr().cast(), b.len()) };
@@ -269,9 +273,10 @@ mod tests {
             fn notify_post(name: *const c_char) -> u32;
         }
         let name = std::ffi::CString::new(format!("dev.carterm.test.{}", crate::sys::uuid())).unwrap();
-        let n = Network::of(&name).unwrap();
+        let mut n = Network::of(&name).unwrap();
         // SAFETY: one entry; a name of our own.
-        let told = |ms| unsafe { libc::poll(&mut libc::pollfd { fd: n.fd, events: libc::POLLIN, revents: 0 }, 1, ms) } == 1;
+        let fd = n.fd;
+        let told = |ms| unsafe { libc::poll(&mut libc::pollfd { fd, events: libc::POLLIN, revents: 0 }, 1, ms) } == 1;
         assert!(!told(50));
         for _ in 0..2 {
             unsafe { notify_post(name.as_ptr()) };

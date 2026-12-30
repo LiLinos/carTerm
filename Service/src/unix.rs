@@ -1,0 +1,170 @@
+//! What Linux and macOS have in common, and Windows does otherwise (`windows/os.rs`).
+use crate::os::Network;
+use std::ffi::{CStr, CString};
+use std::fs::{File, Metadata};
+use std::io::{self, Read};
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdout, Command};
+
+pub use std::os::fd::{BorrowedFd, OwnedFd};
+pub use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
+pub use std::os::unix::net::{UnixListener, UnixStream};
+
+/// Where a path of the page's leads here, and how one of here is called there.
+pub fn own(path: &str) -> PathBuf {
+    path.into()
+}
+pub fn said(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+pub fn may_write(path: &str) -> bool {
+    CString::new(path).is_ok_and(|p| {
+        // SAFETY: ends with a zero.
+        unsafe { libc::access(p.as_ptr(), libc::W_OK) == 0 }
+    })
+}
+/// Of what belongs to a file and is not in it: whose it is, and who may do what.
+pub fn rights(m: &Metadata) -> (u32, u32, u32) {
+    (m.uid(), m.gid(), m.mode())
+}
+pub fn names(_: &Path, m: &Metadata) -> u64 {
+    m.nlink()
+}
+/// `new` takes the place of `old`, with all that belongs to that one; false: it cannot have that.
+pub fn inherit(old: &str, new: &Path) -> bool {
+    let c = |p: &str| CString::new(p).unwrap_or_default();
+    super::os::copy_attributes(&c(old), &c(&new.to_string_lossy()))
+}
+pub fn rename(new: &Path, old: &str) -> io::Result<()> {
+    std::fs::rename(new, old)
+}
+
+pub fn home() -> String {
+    if let Some(h) = std::env::var("HOME").ok().filter(|h| h.starts_with('/')) {
+        return h;
+    }
+    // SAFETY: the entry is copied before anybody asks again; only its text is used.
+    unsafe {
+        let p = libc::getpwuid(libc::getuid());
+        if p.is_null() { "/".into() } else { CStr::from_ptr((*p).pw_dir).to_string_lossy().into_owned() }
+    }
+}
+/// Where a shell is by its own word: the system knows better.
+pub fn place(_: &[u8]) -> Option<String> {
+    None
+}
+/// Whether a title is none that anybody has given.
+pub fn is_no_title(_: &str) -> bool {
+    false
+}
+/// Those that a pattern of a shell fits.
+pub fn fitting(pattern: &str) -> Vec<PathBuf> {
+    let Ok(p) = CString::new(pattern) else { return vec![] };
+    // SAFETY: filled in by the call and freed after its last use.
+    unsafe {
+        let mut g: libc::glob_t = std::mem::zeroed();
+        let ok = libc::glob(p.as_ptr(), 0, None, &mut g) == 0;
+        let all = if ok { (0..g.gl_pathc as usize).map(|i| CStr::from_ptr(*g.gl_pathv.add(i)).to_string_lossy().into_owned().into()).collect() } else { vec![] };
+        libc::globfree(&mut g);
+        all
+    }
+}
+
+/// One of ssh's programs.
+pub fn ssh(name: &str) -> Command {
+    Command::new(name)
+}
+/// Ours by another of its names, which decides what it does (`setup::is_called`).
+pub fn called(program: &str, name: &str) -> Command {
+    let mut c = Command::new(program);
+    c.arg0(name);
+    c
+}
+/// How one of our scripts for `/bin/sh` is run here, with what it is given.
+pub fn script(argv: Vec<String>) -> Vec<String> {
+    argv
+}
+/// What listens; None: a script tells (`kit.json`).
+pub fn listeners() -> Option<String> {
+    None
+}
+/// One that is run for what it says: nobody sees it.
+pub fn quietly(c: &mut Command) -> &mut Command {
+    c
+}
+
+/// What a program that goes on says, and what else may happen meanwhile.
+pub struct Output(ChildStdout);
+impl Output {
+    pub fn new(out: ChildStdout) -> io::Result<Output> {
+        Ok(Output(out))
+    }
+    /// Whether there is something of it, and whether the network has changed: within so many
+    /// milliseconds (-1: however long).
+    pub fn wait(&mut self, net: Option<&Network>, ms: i32) -> (bool, bool) {
+        let entry = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        let mut p = [entry(self.0.as_raw_fd()), entry(net.map_or(-1, |n| n.fd))];
+        // SAFETY: two entries.
+        unsafe { libc::poll(p.as_mut_ptr(), 2, ms) };
+        (p[0].revents != 0, p[1].revents != 0)
+    }
+    /// 0: the end.
+    pub fn read(&mut self, b: &mut [u8]) -> usize {
+        self.0.read(b).unwrap_or(0)
+    }
+}
+
+/// Something to read, or the end: within so many milliseconds (-1: however long).
+pub fn readable(fd: RawFd, ms: i32) -> bool {
+    let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+    // SAFETY: one entry.
+    unsafe { libc::poll(&mut p, 1, ms) > 0 }
+}
+
+/// Until somebody connects.
+pub fn comes(l: &TcpListener) {
+    readable(l.as_raw_fd(), -1);
+}
+
+/// One end of a talk between a browser and a program (`doors.rs`): a socket of whichever kind.
+pub struct End(File);
+impl End {
+    pub fn ready(&self, ms: i32) -> bool {
+        readable(self.0.as_raw_fd(), ms)
+    }
+    /// No more comes from here.
+    pub fn said(&self) {
+        // SAFETY: plain call; it is open.
+        unsafe { libc::shutdown(self.0.as_raw_fd(), libc::SHUT_WR) };
+    }
+    pub fn over(&self) {
+        // SAFETY: as above.
+        unsafe { libc::shutdown(self.0.as_raw_fd(), libc::SHUT_RDWR) };
+    }
+}
+impl From<TcpStream> for End {
+    fn from(s: TcpStream) -> End {
+        End(OwnedFd::from(s).into())
+    }
+}
+impl From<UnixStream> for End {
+    fn from(s: UnixStream) -> End {
+        End(OwnedFd::from(s).into())
+    }
+}
+impl io::Read for &End {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        (&self.0).read(b)
+    }
+}
+impl io::Write for &End {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        (&self.0).write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}

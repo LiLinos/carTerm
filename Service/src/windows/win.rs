@@ -1,0 +1,179 @@
+//! What the service uses of Windows, as its headers have it.
+#![allow(clippy::upper_case_acronyms)]
+use std::ffi::c_void;
+
+pub type Handle = *mut c_void;
+pub const INVALID: Handle = -1isize as Handle;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Coord {
+    pub x: i16,
+    pub y: i16,
+}
+#[repr(C)]
+pub struct StartupInfo {
+    pub cb: u32,
+    pub reserved: *mut u16,
+    pub desktop: *mut u16,
+    pub title: *mut u16,
+    pub place: [u32; 7],
+    pub flags: u32,
+    pub show: u16,
+    pub cb2: u16,
+    pub reserved2: *mut u8,
+    pub ends: [Handle; 3],
+    pub list: *mut c_void,
+}
+#[repr(C)]
+pub struct Started {
+    pub process: Handle,
+    pub thread: Handle,
+    pub pid: u32,
+    pub tid: u32,
+}
+#[repr(C)]
+pub struct Overlapped {
+    pub internal: [usize; 2],
+    pub offset: [u32; 2],
+    pub event: Handle,
+}
+#[repr(C)]
+pub struct ProcessEntry {
+    pub size: u32,
+    pub usage: u32,
+    pub pid: u32,
+    pub heap: usize,
+    pub module: u32,
+    pub threads: u32,
+    pub parent: u32,
+    pub priority: i32,
+    pub flags: u32,
+    pub name: [u16; 260],
+}
+#[repr(C)]
+#[derive(Default)]
+pub struct Basic {
+    pub status: usize,
+    pub peb: usize,
+    pub rest: [usize; 4],
+}
+#[repr(C)]
+pub struct Local {
+    pub family: u16,
+    pub path: [u8; 108],
+}
+
+#[repr(C)]
+pub struct Poll {
+    pub socket: usize,
+    pub events: i16,
+    pub back: i16,
+}
+
+pub const PENDING: u32 = 997;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn CloseHandle(h: Handle) -> i32;
+    pub fn GetLastError() -> u32;
+    pub fn GetCurrentProcess() -> Handle;
+    pub fn DuplicateHandle(sp: Handle, s: Handle, tp: Handle, t: *mut Handle, access: u32, inherit: i32, options: u32) -> i32;
+    pub fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
+    pub fn WaitForMultipleObjects(n: u32, h: *const Handle, all: i32, ms: u32) -> u32;
+    pub fn CreateEventW(sa: *const c_void, manual: i32, set: i32, name: *const u16) -> Handle;
+    pub fn ResetEvent(h: Handle) -> i32;
+
+    pub fn CreatePseudoConsole(size: Coord, input: Handle, output: Handle, flags: u32, pc: *mut Handle) -> i32;
+    pub fn CreateNamedPipeW(name: *const u16, open: u32, mode: u32, most: u32, out: u32, input: u32, timeout: u32, sa: *const c_void) -> Handle;
+    pub fn CreateFileW(name: *const u16, access: u32, share: u32, sa: *const c_void, how: u32, flags: u32, template: Handle) -> Handle;
+    pub fn ReadFile(h: Handle, b: *mut u8, n: u32, got: *mut u32, o: *mut Overlapped) -> i32;
+    pub fn WriteFile(h: Handle, b: *const u8, n: u32, got: *mut u32, o: *mut Overlapped) -> i32;
+    pub fn GetOverlappedResult(h: Handle, o: *mut Overlapped, n: *mut u32, wait: i32) -> i32;
+    pub fn CancelIoEx(h: Handle, o: *mut Overlapped) -> i32;
+
+    pub fn InitializeProcThreadAttributeList(l: *mut c_void, n: u32, flags: u32, size: *mut usize) -> i32;
+    pub fn UpdateProcThreadAttribute(l: *mut c_void, flags: u32, what: usize, v: *mut c_void, size: usize, before: *mut c_void, back: *mut usize) -> i32;
+    pub fn DeleteProcThreadAttributeList(l: *mut c_void);
+    pub fn CreateProcessW(app: *const u16, line: *mut u16, pa: *const c_void, ta: *const c_void, inherit: i32, flags: u32, env: *const u16, cwd: *const u16, si: *const StartupInfo, pi: *mut Started) -> i32;
+    pub fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+    pub fn TerminateProcess(h: Handle, code: u32) -> i32;
+    pub fn GetExitCodeProcess(h: Handle, code: *mut u32) -> i32;
+    pub fn GetProcessTimes(h: Handle, made: *mut u64, ended: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+    pub fn QueryFullProcessImageNameW(h: Handle, flags: u32, name: *mut u16, n: *mut u32) -> i32;
+    pub fn ReadProcessMemory(h: Handle, at: usize, to: *mut c_void, n: usize, got: *mut usize) -> i32;
+    pub fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> Handle;
+    pub fn Process32FirstW(h: Handle, e: *mut ProcessEntry) -> i32;
+    pub fn Process32NextW(h: Handle, e: *mut ProcessEntry) -> i32;
+
+    pub fn CreateJobObjectW(sa: *const c_void, name: *const u16) -> Handle;
+    pub fn SetInformationJobObject(j: Handle, what: u32, v: *const c_void, n: u32) -> i32;
+    pub fn AssignProcessToJobObject(j: Handle, p: Handle) -> i32;
+    pub fn GetProcessHeap() -> Handle;
+    pub fn HeapFree(h: Handle, flags: u32, p: *mut c_void) -> i32;
+    pub fn LoadLibraryW(name: *const u16) -> Handle;
+    pub fn GetProcAddress(m: Handle, name: *const u8) -> *mut c_void;
+    pub fn GetLogicalDrives() -> u32;
+    pub fn SetHandleInformation(h: Handle, mask: u32, flags: u32) -> i32;
+    pub fn ReplaceFileW(old: *const u16, new: *const u16, copy: *const u16, flags: u32, a: *mut c_void, b: *mut c_void) -> i32;
+}
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    pub fn NtQueryInformationProcess(h: Handle, what: u32, to: *mut c_void, n: u32, got: *mut u32) -> i32;
+}
+#[link(name = "bcrypt")]
+unsafe extern "system" {
+    pub fn BCryptGenRandom(by: Handle, b: *mut u8, n: u32, flags: u32) -> i32;
+}
+#[link(name = "ws2_32")]
+unsafe extern "system" {
+    pub fn socket(family: i32, kind: i32, protocol: i32) -> usize;
+    pub fn bind(s: usize, a: *const Local, n: i32) -> i32;
+    pub fn listen(s: usize, n: i32) -> i32;
+    pub fn connect(s: usize, a: *const Local, n: i32) -> i32;
+    pub fn accept(s: usize, a: *mut c_void, n: *mut i32) -> usize;
+    pub fn WSAGetLastError() -> i32;
+    pub fn WSAPoll(p: *mut Poll, n: u32, ms: i32) -> i32;
+}
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    pub fn OpenProcessToken(h: Handle, access: u32, t: *mut Handle) -> i32;
+}
+#[link(name = "iphlpapi")]
+unsafe extern "system" {
+    pub fn GetExtendedTcpTable(to: *mut u8, n: *mut u32, sorted: i32, family: u32, what: u32, zero: u32) -> u32;
+    pub fn NotifyAddrChange(h: *mut Handle, o: *mut Overlapped) -> u32;
+    pub fn CancelIPChangeNotify(o: *mut Overlapped) -> i32;
+}
+#[link(name = "userenv")]
+unsafe extern "system" {
+    pub fn CreateEnvironmentBlock(to: *mut *mut u16, token: Handle, inherit: i32) -> i32;
+    pub fn DestroyEnvironmentBlock(b: *mut u16) -> i32;
+}
+
+/// For Windows: UTF-16, with a zero behind it.
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+/// Up to the zero.
+pub fn narrow(w: &[u16]) -> String {
+    String::from_utf16_lossy(&w[..w.iter().position(|c| *c == 0).unwrap_or(w.len())])
+}
+
+/// One that is closed with its owner.
+pub struct Own(pub Handle);
+// SAFETY: a handle is of the whole process.
+unsafe impl Send for Own {}
+unsafe impl Sync for Own {}
+impl Own {
+    /// None: there is none.
+    pub fn new(h: Handle) -> Option<Own> {
+        (!h.is_null() && h != INVALID).then_some(Own(h))
+    }
+}
+impl Drop for Own {
+    fn drop(&mut self) {
+        // SAFETY: ours, and nobody has it after this.
+        unsafe { CloseHandle(self.0) };
+    }
+}

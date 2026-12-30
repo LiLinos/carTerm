@@ -1,13 +1,11 @@
 //! The way from the user's devices to the page (technical-design.md §21.5): `tailscale serve` in
 //! the foreground, which leaves nothing behind in Tailscale's settings.
-use crate::{log, procs, pty, shell, sys};
+use crate::os::{self, Output};
+use crate::{log, procs, pty, session, sys};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::ffi::CStr;
-use std::io::Read;
 use std::net::{IpAddr, TcpStream};
-use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -55,6 +53,7 @@ pub struct Tailscale {
 /// `serve` for as long as standard input stays open: when we are gone, however it went, so is
 /// the way to us. Its output ends with `serve` itself: nobody else holds it, or we would wait on
 /// for one that is long gone. $0: tailscale, $1: its port, $2: ours.
+#[cfg(unix)]
 const SERVE: &str = r#"
 exec 3<&0
 "$0" serve --https="$1" "$2" 2>&1 & p=$!
@@ -70,19 +69,17 @@ const FIRST: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 3000 }
 const MOST: Duration = Duration::from_secs(300);
 
 pub fn home() -> String {
-    if let Some(h) = std::env::var("HOME").ok().filter(|h| h.starts_with('/')) {
-        return h;
-    }
-    // SAFETY: the entry is copied before anybody asks again; only its text is used.
-    unsafe {
-        let p = libc::getpwuid(libc::getuid());
-        if p.is_null() { "/".into() } else { CStr::from_ptr((*p).pw_dir).to_string_lossy().into_owned() }
-    }
+    os::home()
 }
 
 /// The app's own binary is the command as well, when told so.
 fn command(program: &str) -> Command {
     let mut c = Command::new(program);
+    // Windows' own programs do not work without theirs.
+    if cfg!(windows) {
+        os::quietly(&mut c).stderr(Stdio::null());
+        return c;
+    }
     c.env_clear().env("TAILSCALE_BE_CLI", "1").env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin").env("HOME", home()).stderr(Stdio::null());
     c
 }
@@ -138,7 +135,7 @@ impl Tailscale {
         thread::spawn(move || {
             let mut last = State::Looking;
             while !me.is_stopped() {
-                let found = program.clone().or_else(|| if cfg!(target_os = "linux") { shell::tailscale() } else { None });
+                let found = program.clone().or_else(|| if cfg!(target_os = "macos") { None } else { session::tailscale() });
                 let s = match &found {
                     Some(p) => me.serve(p, port),
                     None => State::Missing,
@@ -162,6 +159,8 @@ impl Tailscale {
         // It ends with its input.
         if let Some(c) = &mut now.1 {
             c.stdin = None;
+            #[cfg(windows)]
+            let _ = c.kill();
         }
         self.more.notify_all();
     }
@@ -190,8 +189,8 @@ impl Tailscale {
         }
         let Some(outside) = o.ports.iter().copied().find(|p| !taken.contains(p) && !(o.gives_way && answers(&status, *p))) else { return State::Taken };
         let url = if outside == 443 { format!("https://{name}") } else { format!("https://{name}:{outside}") };
-        let mut c = command("/bin/sh");
-        c.args(["-c", SERVE, program, &outside.to_string(), &port.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut c = serving(program, outside, port);
+        c.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut out = {
             let mut now = self.now.lock().unwrap();
             if now.0 {
@@ -202,27 +201,29 @@ impl Tailscale {
                 Ok(c) => c,
                 Err(e) => return State::Failed { why: e.to_string() },
             };
-            let out = child.stdout.take().expect("piped");
+            #[cfg(windows)]
+            os::tie(&child);
+            let out = Output::new(child.stdout.take().expect("piped"));
             now.1 = Some(child);
-            out
+            match out {
+                Ok(o) => o,
+                Err(e) => return State::Failed { why: e.to_string() },
+            }
         };
         let (mut said, mut b, mut at) = (String::new(), [0; 4096], None);
-        let net = sys::Network::watch();
+        let mut net = sys::Network::watch();
         // Whether Tailscale has said that it serves us: only then can it have stopped.
         let (mut listed, ours) = (false, format!("127.0.0.1:{port}\""));
         let (mut pause, mut next, start) = (FIRST, Instant::now() + FIRST, Instant::now());
         loop {
-            let entry = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-            let mut p = [entry(out.as_raw_fd()), entry(net.as_ref().map_or(-1, |n| n.fd))];
             let left = if at == Some(Ok(())) { next.saturating_duration_since(Instant::now()).as_millis() as i32 + 1 } else { -1 };
-            // SAFETY: two entries.
-            unsafe { libc::poll(p.as_mut_ptr(), 2, left) };
-            if p[1].revents != 0 {
-                net.iter().for_each(sys::Network::seen);
+            let (says, changed) = out.wait(net.as_ref(), left);
+            if changed {
+                net.iter_mut().for_each(sys::Network::seen);
                 (pause, next) = (FIRST, Instant::now() + FIRST);
             }
-            if p[0].revents != 0 {
-                let n = out.read(&mut b).unwrap_or(0);
+            if says {
+                let n = out.read(&mut b);
                 if n == 0 {
                     break;
                 }
@@ -267,6 +268,20 @@ impl Tailscale {
     }
 }
 
+#[cfg(unix)]
+fn serving(program: &str, outside: u16, port: u16) -> Command {
+    let mut c = command("/bin/sh");
+    c.args(["-c", SERVE, program, &outside.to_string(), &port.to_string()]);
+    c
+}
+/// There it is tied to us by the system.
+#[cfg(windows)]
+fn serving(program: &str, outside: u16, port: u16) -> Command {
+    let mut c = command(program);
+    c.args(["serve", &format!("--https={outside}"), &port.to_string()]);
+    c
+}
+
 /// It ends with its input; and if it does not, all the same.
 fn end(mut c: Child) {
     c.stdin = None;
@@ -280,7 +295,7 @@ fn end(mut c: Child) {
     let _ = c.wait();
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::sync::mpsc;

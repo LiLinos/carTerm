@@ -11,7 +11,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # macOS has its own of both (§23.7).
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 fancy-regex = "0.22"
 libz-sys = { version = "1", default-features = false, features = ["static"] }
 

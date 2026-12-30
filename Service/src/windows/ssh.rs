@@ -1,0 +1,419 @@
+//! ssh to other machines (technical-design.md §23.13). That of Windows keeps no connection for
+//! others to use; the one that comes along does: OpenSSH as MSYS2 has it, unchanged. One of it
+//! runs for each machine, and all sessions go over that (`mux.rs`). It has no console: what it
+//! wants to know it asks by our own program (`SSH_ASKPASS`), and that asks in the tab.
+use crate::mux::{self, Piece, Session, What};
+use crate::pty::Mode;
+use crate::wire::Size;
+use crate::{log, os, own, sys, tailscale::home};
+use std::collections::BTreeMap;
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
+use std::thread;
+use std::time::Duration;
+
+/// In the environment of ssh: which login asks.
+pub const ASKS: &str = "CARTERM_ASKS";
+
+/// One of the programs that come with ssh.
+pub fn program(name: &str) -> PathBuf {
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.to_path_buf())).unwrap_or_default();
+    beside.join("ssh/usr/bin").join(format!("{name}.exe"))
+}
+/// As those programs have it: with `/`.
+pub fn slashed(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+pub fn command(name: &str) -> Command {
+    let mut c = os::command(program(name));
+    c.env("HOME", home());
+    c
+}
+
+struct Master {
+    child: Child,
+    control: PathBuf,
+}
+/// One for each machine; whoever wants the same waits until it is there.
+fn masters(machine: &str) -> Arc<Mutex<Option<Master>>> {
+    static ALL: Mutex<BTreeMap<String, Arc<Mutex<Option<Master>>>>> = Mutex::new(BTreeMap::new());
+    ALL.lock().unwrap().entry(machine.into()).or_default().clone()
+}
+
+/// The entry of our config for that one: where its socket is.
+fn control(config: &str, label: &str) -> Option<PathBuf> {
+    let its = config.split("\nHost ").find(|e| e.lines().next() == Some(label))?;
+    let l = its.lines().find_map(|l| l.trim().strip_prefix("ControlPath "))?;
+    Some(l.trim_matches('"').into())
+}
+
+/// The connection to a machine, which there is from now on: ssh's socket for it. `login`: who
+/// answers what it asks; nobody: only a key opens it.
+pub fn lead(machine: &str, login: Option<&Arc<Login>>) -> io::Result<PathBuf> {
+    let dir = own::ssh_folder(&own::load())?;
+    let m = own::one(machine).unwrap_or(own::Machine::named(machine));
+    let (config, label) = (dir.join("config"), m.label());
+    let to = control(&std::fs::read_to_string(&config)?, &label).ok_or_else(|| io::Error::other(format!("no machine {machine}")))?;
+    let all = masters(machine);
+    let mut now = match login {
+        Some(_) => all.lock().unwrap(),
+        // Somebody is typing the password just now.
+        None => all.try_lock().map_err(|_| io::Error::other("it is being logged in to"))?,
+    };
+    let at: Vec<String> = m.at(&dir).unwrap_or_default();
+    let to = at.iter().find_map(|o| o.strip_prefix("ControlPath=")).map_or(to, PathBuf::from);
+    if mux::is_there(&to) {
+        return Ok(to);
+    }
+    if let Some(mut old) = now.take() {
+        let _ = old.child.kill();
+        let _ = old.child.wait();
+    }
+    let _ = std::fs::remove_file(&to);
+    let mut c = command("ssh");
+    c.arg("-F").arg(slashed(&config)).args(["-M", "-N", "-o", "ControlPersist=no", "-o", "RemoteCommand=none", "-o", "ConnectTimeout=15"]);
+    match login {
+        Some(l) => c.env(ASKS, &l.token).env("SSH_ASKPASS", slashed(&std::env::current_exe()?)).env("SSH_ASKPASS_REQUIRE", "force"),
+        None => c.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]),
+    };
+    c.args(at.iter().flat_map(|o| ["-o", o])).args(["--", &label]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut child = crate::pty::alone(|| c.spawn())?;
+    let mut from = child.stderr.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let (says, who) = (Arc::new(Mutex::new(String::new())), login.cloned());
+    let heard = says.clone();
+    // For as long as it runs: whoever it is for sees what it says.
+    let hears = thread::spawn(move || {
+        let mut b = [0; 4096];
+        while let Ok(n) = from.read(&mut b) {
+            if n == 0 {
+                break;
+            }
+            let s = String::from_utf8_lossy(&b[..n]).replace("\r\n", "\n").replace('\n', "\r\n");
+            heard.lock().unwrap().push_str(&s);
+            if let Some(w) = &who {
+                w.show(s.as_bytes());
+            }
+        }
+    });
+    loop {
+        // The file has another name first.
+        if to.exists() && mux::is_there(&to) {
+            *now = Some(Master { child, control: to.clone() });
+            return Ok(to);
+        }
+        if login.is_some_and(|l| l.is_closed()) {
+            let _ = child.kill();
+        }
+        if child.try_wait()?.is_some() {
+            let _ = hears.join();
+            let s = says.lock().unwrap().trim().to_string();
+            return Err(io::Error::other(s));
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+}
+
+// The login of a tab.
+
+/// Who a tab is for: until its session is there it shows what ssh says and asks.
+pub struct Login {
+    token: String,
+    now: Mutex<State>,
+    more: Condvar,
+}
+#[derive(Default)]
+struct State {
+    text: Vec<u8>,
+    size: Size,
+    question: Option<Question>,
+    session: Option<Arc<Session>>,
+    status: Option<i32>,
+    closed: bool,
+}
+struct Question {
+    typed: String,
+    is_secret: bool,
+    to: mpsc::Sender<Option<String>>,
+}
+fn logins() -> &'static Mutex<BTreeMap<String, Arc<Login>>> {
+    static ALL: OnceLock<Mutex<BTreeMap<String, Arc<Login>>>> = OnceLock::new();
+    ALL.get_or_init(Default::default)
+}
+
+impl Login {
+    fn show(&self, b: &[u8]) {
+        self.now.lock().unwrap().text.extend(b);
+        self.more.notify_all();
+    }
+    fn is_closed(&self) -> bool {
+        self.now.lock().unwrap().closed
+    }
+    fn over(&self, status: i32) {
+        self.now.lock().unwrap().status.get_or_insert(status);
+        self.more.notify_all();
+    }
+    /// Until somebody has typed it. None: they do not want to go on.
+    fn asked(&self, text: &str) -> Option<String> {
+        let (to, from) = mpsc::channel();
+        {
+            let mut n = self.now.lock().unwrap();
+            if n.closed {
+                return None;
+            }
+            n.text.extend(text.replace("\r\n", "\n").replace('\n', "\r\n").bytes());
+            // It does not say which; what is asked so is no secret.
+            n.question = Some(Question { typed: String::new(), is_secret: !text.contains("(yes/no"), to });
+        }
+        self.more.notify_all();
+        from.recv().ok().flatten()
+    }
+    fn typed(&self, b: &[u8]) {
+        let mut n = self.now.lock().unwrap();
+        let Some(mut q) = n.question.take() else { return };
+        // A key that is no letter.
+        if b.first() == Some(&0x1b) && b.len() > 1 {
+            n.question = Some(q);
+            return;
+        }
+        let mut echo = String::new();
+        for c in String::from_utf8_lossy(b).chars() {
+            match c {
+                '\r' | '\n' => {
+                    n.text.extend((echo + "\r\n").bytes());
+                    let _ = q.to.send(Some(q.typed));
+                    drop(n);
+                    return self.more.notify_all();
+                }
+                '\u{3}' | '\u{4}' => {
+                    n.text.extend(b"^C\r\n");
+                    n.closed = true;
+                    let _ = q.to.send(None);
+                    drop(n);
+                    return self.more.notify_all();
+                }
+                '\u{7f}' | '\u{8}' => {
+                    if q.typed.pop().is_some() {
+                        echo += "\u{8} \u{8}";
+                    }
+                }
+                '\u{15}' => echo.extend(std::iter::repeat_n("\u{8} \u{8}", std::mem::take(&mut q.typed).chars().count())),
+                c if c >= ' ' => {
+                    q.typed.push(c);
+                    echo.push(c);
+                }
+                _ => {}
+            }
+        }
+        if !q.is_secret {
+            n.text.extend(echo.bytes());
+        }
+        n.question = Some(q);
+        drop(n);
+        self.more.notify_all();
+    }
+}
+/// ssh's question, for the login that it is of.
+pub fn asked(token: &str, text: &str) -> Option<String> {
+    let l = logins().lock().unwrap().get(token).cloned()?;
+    l.asked(text)
+}
+
+/// A terminal on another machine.
+pub struct Far(Arc<Login>);
+impl Far {
+    /// None: it is some other program. `argv`: ours with `to <machine> [run <command>]`, as
+    /// `own.rs` has it for every system.
+    pub fn start(argv: &[String], env: &BTreeMap<String, String>, size: Size) -> Option<Far> {
+        let [me, to, machine, rest @ ..] = argv else { return None };
+        if to != "to" || *me != own::program() {
+            return None;
+        }
+        let run = match rest { [r, c] if r == "run" => Some(c.clone()), _ => None };
+        let l = Arc::new(Login { token: sys::hex(&sys::random::<16>()), now: Mutex::new(State { size, ..State::default() }), more: Condvar::new() });
+        logins().lock().unwrap().insert(l.token.clone(), l.clone());
+        // What the user's own shell there is to know; few servers take all of it.
+        let its: Vec<(String, String)> = ["LANG", "COLORTERM", "LC_CARTERM_SESSION"].iter().filter_map(|k| Some((k.to_string(), env.get(*k)?.clone()))).collect();
+        let kind = env.get("TERM").cloned().unwrap_or("xterm-256color".into());
+        let (me, machine) = (l.clone(), machine.clone());
+        thread::spawn(move || {
+            let session = lead(&machine, Some(&me)).and_then(|control| {
+                let env: Vec<_> = its.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+                let size = me.now.lock().unwrap().size;
+                Ok((size, Session::open(&control, run.as_ref().map_or(What::Shell, |c| What::Exec(c)), Some((size, &kind)), &env)?))
+            });
+            logins().lock().unwrap().remove(&me.token);
+            match session {
+                Ok((size, s)) => {
+                    let s = Arc::new(s);
+                    let mut n = me.now.lock().unwrap();
+                    if n.size != size {
+                        s.resize(n.size);
+                    }
+                    if n.closed {
+                        s.close();
+                    }
+                    n.session = Some(s);
+                    drop(n);
+                    me.more.notify_all();
+                }
+                Err(e) => {
+                    log(&format!("ssh {machine}: {}", e.to_string().lines().last().unwrap_or("")), true);
+                    me.over(255);
+                }
+            }
+        });
+        Some(Far(l))
+    }
+    fn session(&self) -> Option<Arc<Session>> {
+        self.0.now.lock().unwrap().session.clone()
+    }
+    pub fn prints(&self, ms: i32) -> bool {
+        let n = self.0.now.lock().unwrap();
+        let waits = |n: &mut State| n.text.is_empty() && n.session.is_none() && n.status.is_none();
+        let n = if ms < 0 { self.0.more.wait_while(n, waits).unwrap() } else { self.0.more.wait_timeout_while(n, Duration::from_millis(ms as u64), waits).unwrap().0 };
+        match &n.session {
+            Some(s) if n.text.is_empty() => {
+                let s = s.clone();
+                drop(n);
+                s.prints(ms)
+            }
+            _ => !n.text.is_empty() || n.status.is_some(),
+        }
+    }
+    pub fn read(&self, b: &mut [u8]) -> usize {
+        self.prints(-1);
+        let mut n = self.0.now.lock().unwrap();
+        if !n.text.is_empty() {
+            let m = b.len().min(n.text.len());
+            b[..m].copy_from_slice(&n.text[..m]);
+            n.text.drain(..m);
+            return m;
+        }
+        let s = n.session.clone();
+        drop(n);
+        s.map_or(0, |s| s.read(b))
+    }
+    pub fn answer(&self, b: &[u8]) {
+        if let Some(s) = self.session() {
+            s.write(b, 0);
+        }
+    }
+    pub fn typed(&self, b: &[u8]) -> bool {
+        match self.session() {
+            Some(s) => s.write(b, 2000),
+            None => {
+                self.0.typed(b);
+                true
+            }
+        }
+    }
+    pub fn resize(&self, size: Size) {
+        let mut n = self.0.now.lock().unwrap();
+        n.size = size;
+        if let Some(s) = &n.session {
+            s.resize(size);
+        }
+    }
+    pub fn line(&self) -> Mode {
+        let n = self.0.now.lock().unwrap();
+        match &n.question {
+            Some(q) if q.is_secret => Mode::Hidden,
+            None if n.session.is_some() => Mode::Raw,
+            _ => Mode::Shown,
+        }
+    }
+    pub fn close(&self) {
+        let mut n = self.0.now.lock().unwrap();
+        n.closed = true;
+        if let Some(q) = n.question.take() {
+            let _ = q.to.send(None);
+        }
+        match n.session.clone() {
+            Some(s) => {
+                drop(n);
+                s.close();
+            }
+            None => {
+                drop(n);
+                self.0.over(255);
+            }
+        }
+    }
+    /// 255: the connection was lost, as ssh has it.
+    pub fn status(&self) -> i32 {
+        let n = self.0.now.lock().unwrap();
+        n.session.as_ref().map_or(n.status, |s| s.status()).unwrap_or(255)
+    }
+}
+
+/// To a program that listens on another machine, over the connection that there is.
+pub fn way(machine: &str, host: &str, port: u16) -> io::Result<TcpStream> {
+    let s = Arc::new(Session::open(&lead(machine, None)?, What::To(host, port), None, &[])?);
+    // Two ends of a line in this computer: whoever asks gets one like any other.
+    let l = TcpListener::bind(("127.0.0.1", 0))?;
+    let ours = TcpStream::connect(l.local_addr()?)?;
+    let its = loop {
+        let (s, a) = l.accept()?;
+        if a == ours.local_addr()? {
+            break s;
+        }
+    };
+    let _ = (ours.set_nodelay(true), its.set_nodelay(true));
+    let (up, mut from) = (s.clone(), ours.try_clone()?);
+    thread::spawn(move || {
+        let mut b = vec![0; 32 << 10];
+        while let Ok(n) = from.read(&mut b) {
+            if n == 0 || !up.write(&b[..n], -1) {
+                break;
+            }
+        }
+        up.said();
+    });
+    thread::spawn(move || {
+        while let Piece::Out(b) = s.next() {
+            if (&ours).write_all(&b).is_err() {
+                break;
+            }
+        }
+        let _ = ours.shutdown(std::net::Shutdown::Both);
+        s.close();
+    });
+    Ok(its)
+}
+
+/// `carterm-service to <machine> …` as a program of its own. `control`: the service has seen to it.
+pub fn run(control: &Path, rest: &[&str]) -> io::Result<i32> {
+    let what = match rest {
+        ["exec", c] => What::Exec(c),
+        ["files"] => What::Subsystem("sftp"),
+        ["files", "direct"] => What::Exec(&own::built().sftp),
+        _ => return Err(io::Error::other("unknown words")),
+    };
+    let s = Arc::new(Session::open(control, what, None, &[])?);
+    let up = s.clone();
+    thread::spawn(move || {
+        let (mut from, mut b) = (io::stdin().lock(), vec![0; 32 << 10]);
+        while let Ok(n) = from.read(&mut b) {
+            if n == 0 || !up.write(&b[..n], -1) {
+                break;
+            }
+        }
+        up.said();
+    });
+    loop {
+        match s.next() {
+            Piece::Out(b) => {
+                let mut o = io::stdout().lock();
+                if o.write_all(&b).and_then(|()| o.flush()).is_err() {
+                    s.close();
+                    return Ok(255);
+                }
+            }
+            Piece::Error(b) => _ = io::stderr().write_all(&b),
+            Piece::Over => return Ok(s.status().unwrap_or(255)),
+        }
+    }
+}

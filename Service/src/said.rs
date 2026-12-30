@@ -1,14 +1,13 @@
 //! What was said in a session of Claude Code (technical-design.md §21.13), from the file that it
 //! keeps: a line of JSON for each event. `Conversation` in the app; `tests/said.json` is what
 //! both make of the same.
-use crate::os;
+use crate::os::{self, FileExt};
 use crate::procs;
 use crate::tailscale::home;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 pub struct Conversation {
@@ -97,7 +96,10 @@ fn read(f: &File, least: u64, end: u64, all: bool) -> Option<Piece> {
         position -= n;
         let mut b = vec![0; n as usize + rest.len()];
         b[n as usize..].copy_from_slice(&rest);
-        f.read_exact_at(&mut b[..n as usize], position).ok()?;
+        let mut at = 0;
+        while at < n as usize {
+            at += f.read_at(&mut b[at..n as usize], position + at as u64).ok().filter(|m| *m > 0)?;
+        }
         let (mut e, mut enough) = (b.len(), false);
         if to.is_none() {
             // The last line may still be being written.

@@ -1,9 +1,8 @@
 //! The Macs that use this service (technical-design.md §23.12), and which of them has put it here.
 
-use crate::{own, shell::folder};
+use crate::{os::DirBuilderExt, own, shell::folder};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::os::unix::fs::DirBuilderExt;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 

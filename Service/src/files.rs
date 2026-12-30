@@ -2,16 +2,14 @@
 //! (technical-design.md §22.11, §23.7, §23.11). `WebFiles` in the app does the same on a Mac and over
 //! SFTP, with the same words for the page. Nothing of them is kept on the device.
 use crate::links::{plain, resolve};
+use crate::os::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, own};
 use crate::sftp::Sftp;
 use crate::{os, pdf, pictures, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
-use std::ffi::CString;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -63,23 +61,27 @@ impl Disk {
     }
     /// What a link leads to.
     pub fn look(&self, path: &str) -> io::Result<Look> {
-        self.there().map_or_else(|| fs::metadata(path).map(Look::from), |mut s| s.look(path))
+        self.there().map_or_else(|| fs::metadata(own(path)).map(Look::from), |mut s| s.look(path))
     }
     fn list(&self, path: &str) -> io::Result<Vec<(String, Look)>> {
         if let Some(mut s) = self.there() {
             return s.list(path);
         }
         let look = |e: &fs::DirEntry| fs::metadata(e.path()).or_else(|_| e.metadata()).map(Look::from).unwrap_or_default();
-        Ok(fs::read_dir(path)?.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), look(&e))).collect())
+        #[cfg(windows)]
+        if path == "/" {
+            return Ok(os::drives().into_iter().map(|d| (d, Look { mode: 0o040_755, ..Look::default() })).collect());
+        }
+        Ok(fs::read_dir(own(path))?.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), look(&e))).collect())
     }
     fn read(&self, path: &str, from: u64, count: usize) -> io::Result<Vec<u8>> {
         self.there().map_or_else(|| read(path, from, count), |mut s| s.read(path, from, count))
     }
     fn may_write(&self, path: &str) -> bool {
-        self.there().map_or_else(|| may_write(path), |mut s| s.may_write(path))
+        self.there().map_or_else(|| os::may_write(path), |mut s| s.may_write(path))
     }
     fn real(&self, path: &str) -> io::Result<String> {
-        self.there().map_or_else(|| fs::canonicalize(path).map(|p| p.to_string_lossy().into_owned()), |mut s| s.real(path))
+        self.there().map_or_else(|| fs::canonicalize(own(path)).map(|p| os::said(&p)), |mut s| s.real(path))
     }
     fn replace(&self, path: &str, d: &[u8]) -> io::Result<()> {
         self.there().map_or_else(|| replace(path, d), |mut s| s.replace(path, d))
@@ -202,7 +204,7 @@ fn is_binary(b: &[u8]) -> bool {
 }
 
 fn read(path: &str, from: u64, count: usize) -> io::Result<Vec<u8>> {
-    let f = File::open(path)?;
+    let f = File::open(own(path))?;
     let (mut b, mut n) = (vec![0; count], 0);
     while n < count {
         match f.read_at(&mut b[n..], from + n as u64) {
@@ -214,15 +216,6 @@ fn read(path: &str, from: u64, count: usize) -> io::Result<Vec<u8>> {
     }
     b.truncate(n);
     Ok(b)
-}
-fn c(path: &str) -> CString {
-    CString::new(path).unwrap_or_default()
-}
-fn may_write(path: &str) -> bool {
-    CString::new(path).is_ok_and(|p| {
-        // SAFETY: ends with a zero.
-        unsafe { libc::access(p.as_ptr(), libc::W_OK) == 0 }
-    })
 }
 
 /// Up to the last line end, or at least to the end of a character.
@@ -298,28 +291,30 @@ fn large(disk: &Disk, path: &str, size: u64, p: Part) -> io::Result<Content> {
 /// Another file in its place, with all that belongs to the old one; or into the old one, where that
 /// would not be the same to others (§14.5a).
 fn replace(path: &str, d: &[u8]) -> io::Result<()> {
-    let old = match fs::metadata(path) {
+    let place = own(path);
+    let old = match fs::metadata(&place) {
         Ok(m) => m,
-        Err(e) if e.kind() == ErrorKind::NotFound => return OpenOptions::new().write(true).create_new(true).mode(0o644).open(path)?.write_all(d),
+        Err(e) if e.kind() == ErrorKind::NotFound => return OpenOptions::new().write(true).create_new(true).mode(0o644).open(&place)?.write_all(d),
         Err(e) => return Err(e),
     };
-    let within = || OpenOptions::new().write(true).truncate(true).open(path)?.write_all(d);
-    if !may_write(path) {
+    let within = || OpenOptions::new().write(true).truncate(true).open(&place)?.write_all(d);
+    if !os::may_write(path) {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    let p = Path::new(path);
-    let name: String = p.file_name().unwrap_or_default().to_string_lossy().chars().take(60).collect();
-    let new = p.with_file_name(format!(".{name}.{}.carterm-tmp", sys::hex(&sys::random::<4>())));
+    let name: String = place.file_name().unwrap_or_default().to_string_lossy().chars().take(60).collect();
+    let new = place.with_file_name(format!(".{name}.{}.carterm-tmp", sys::hex(&sys::random::<4>())));
     let made = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&new);
-    let Ok(mut f) = made.and_then(|f| if old.nlink() == 1 { Ok(f) } else { _ = fs::remove_file(&new); Err(ErrorKind::Other.into()) }) else { return within() };
+    let Ok(mut f) = made.and_then(|f| if os::names(&place, &old) == 1 { Ok(f) } else { _ = fs::remove_file(&new); Err(ErrorKind::Other.into()) }) else { return within() };
     let gone = |r: io::Result<()>| r.inspect_err(|_| _ = fs::remove_file(&new));
     gone(f.write_all(d))?;
-    let same = os::copy_attributes(&c(path), &c(&new.to_string_lossy())) && fs::metadata(&new).is_ok_and(|m| (m.uid(), m.gid(), m.mode()) == (old.uid(), old.gid(), old.mode()));
+    // Windows has it open until then.
+    drop(f);
+    let same = os::inherit(path, &new) && fs::metadata(&new).is_ok_and(|m| os::rights(&m) == os::rights(&old));
     if !same {
         let _ = fs::remove_file(&new);
         return within();
     }
-    gone(fs::rename(&new, path))
+    gone(os::rename(&new, path))
 }
 
 /// Where a PDF of another machine is while it is looked at.
@@ -379,7 +374,7 @@ impl Files {
             return None;
         }
         if let Disk::Here = self.disk {
-            return pdf::page(Path::new(path), n);
+            return pdf::page(&own(path), n);
         }
         let dir = shown(&self.drafts);
         let own = dir.join(hash(format!("{}\0{path}\0{tag}", self.host.as_deref().unwrap_or("")).as_bytes()));
@@ -539,7 +534,7 @@ impl Files {
     /// The latest first. Those of a month ago are gone.
     fn drafts(&self) -> Vec<Draft> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-        let files = fs::read_dir(&self.drafts).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.as_os_str().as_bytes().ends_with(b".json"));
+        let files = fs::read_dir(&self.drafts).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json"));
         let mut all: Vec<Draft> = files.filter_map(|p| {
             let d: Draft = serde_json::from_slice(&fs::read(&p).ok()?).ok()?;
             if now - d.at > 30.0 * 86400.0 {
@@ -554,7 +549,7 @@ impl Files {
 }
 
 /// With the same examples as `WebFilesTests` of the app.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};

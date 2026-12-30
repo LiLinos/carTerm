@@ -22,8 +22,9 @@ core() {
 }
 # Which service is which: by what it is made of (§23.6).
 PTY=Packages/CarTermKit/Sources/CarTermPTY
-# The files in the same order everywhere: GitHub compiles for Linux what a Mac packs.
-SERVICE_BUILD=$( (export LC_ALL=C; echo $COMMIT $MODE; cat Service/Cargo.* Service/build.rs Service/src/* $PTY/carterm_pty.c $PTY/carterm_line.c) | shasum -a 256 | cut -c1-12)
+# The files in the same order everywhere: GitHub compiles for Linux what a Mac packs. What is
+# only for Windows is in a folder.
+SERVICE_BUILD=$( (export LC_ALL=C; echo $COMMIT $MODE; cat Service/Cargo.* Service/build.rs Service/src/*.* $PTY/carterm_pty.c $PTY/carterm_line.c) | shasum -a 256 | cut -c1-12)
 export SERVICE_BUILD
 # No folders of whoever builds it in the program.
 FLAGS="--remap-path-prefix=$HOME="

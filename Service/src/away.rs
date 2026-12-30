@@ -13,7 +13,7 @@ use crate::tailscale::home;
 use crate::term::{self, Now, Service, Term, Watch};
 use crate::wire::{Look, Size};
 use crate::files::{Disk, Files};
-use crate::{core::Core, git, here, log, own, pictures, said, sftp::Sftp, sys};
+use crate::{core::Core, git, here, log, os, own, pictures, said, sftp::Sftp, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -214,6 +214,10 @@ fn line(of: &'static OnceLock<mpsc::Sender<Act>>, a: Act) {
     let _ = to.send(a);
 }
 
+/// What a script said, for the page.
+fn told(status: i32, out: &[u8]) -> Value {
+    json!({ "status": status, "tag": git::tag(status, out), "out": String::from_utf8_lossy(out) })
+}
 pub fn json(v: Value) -> Message {
     Message::text(v.to_string())
 }
@@ -616,7 +620,10 @@ impl Away {
                 let p = p.clone();
                 thread::spawn(move || {
                     let argv = if is_git { a.asks.argv() } else { ["/bin/sh", "-c", &own::built().ports].map(String::from).into() };
-                    let mut said = self.run(a.host, argv, changes, a.asks.patience());
+                    let mut said = match os::listeners().filter(|_| !is_git && a.host.is_none()) {
+                        Some(l) => told(0, l.as_bytes()),
+                        None => self.run(a.host, argv, changes, a.asks.patience()),
+                    };
                     if a.tag.is_some() && said["tag"].as_str() == a.tag.as_deref() {
                         said = json!({ "same": true });
                     }
@@ -665,7 +672,7 @@ impl Away {
             let Some(k) = kit.as_ref() else { return json!({ "why": "none" }) };
             let on = |n: &String| k.hosts.iter().find(|h| h.name == *n);
             match host.as_ref().map(on) {
-                None => (argv, k.env.clone()),
+                None => (os::script(argv), k.env.clone()),
                 Some(None) => return json!({ "why": "connect" }),
                 Some(Some(h)) if changes && h.launch.is_none() => return json!({ "why": "red" }),
                 Some(Some(h)) => {
@@ -678,7 +685,7 @@ impl Away {
         match procs::ended(Command::new(program).args(args).envs(env), within) {
             None => json!({ "why": "none" }),
             Some((255, _)) if host.is_some() => json!({ "why": "connect" }),
-            Some((status, out)) => json!({ "status": status, "tag": git::tag(status, &out), "out": String::from_utf8_lossy(&out) }),
+            Some((status, out)) => told(status, &out),
         }
     }
 
@@ -847,7 +854,7 @@ impl Away {
                 (files.home, files.disk) = (home, Disk::There(s.into()));
             }
         } else {
-            files.home = std::fs::canonicalize(home()).ok()?.to_string_lossy().into_owned();
+            files.home = os::said(&std::fs::canonicalize(home()).ok()?);
         }
         let there = far.map(|t| move || procs::there(&self.there(t, &own::built().probe)?.1).map(|(d, _)| d));
         let (v, picture) = here::answer(said, front.as_ref(), there.as_ref().map(|f| f as &dyn Fn() -> Option<String>), &files, &too_large)?;
@@ -871,7 +878,7 @@ impl Away {
         };
         let host = other.as_ref().map_or(host, |o| o.host.clone());
         // Where the other one's shell is.
-        let there = other.filter(|o| o.host.is_none()).and_then(|o| o.term()?.front()?.directory()).filter(|d| std::path::Path::new(d).is_dir());
+        let there = other.filter(|o| o.host.is_none()).and_then(|o| o.term()?.front()?.directory()).filter(|d| os::own(d).is_dir());
         let mut kit = self.kit.lock().unwrap();
         let k = kit.as_mut()?;
         let id = sys::uuid();
@@ -968,6 +975,7 @@ impl Kit {
         let mut l = on.map_or(Some(&self.shell), |h| if git.is_some() { h.see.as_ref() } else { h.launch.as_ref() })?.clone();
         match git {
             Some(g) if on.is_some() => l.argv.iter_mut().for_each(|w| *w = w.replace(COMMAND, &g.command())),
+            Some(g) if cfg!(windows) => (l.argv, l.status) = (os::script(g.argv()), None),
             // The user's own pager is where their login shell finds it.
             Some(g) => {
                 let shell = self.env.get("SHELL").cloned().filter(|s| !s.is_empty()).unwrap_or("/bin/sh".into());
@@ -1038,7 +1046,7 @@ impl Kit {
             }
         }
         if !t.named {
-            let said = if is_local && is_only_place(&title) { String::new() } else { plain(&title) };
+            let said = if is_local && (is_only_place(&title) || os::is_no_title(&title)) { String::new() } else { plain(&title) };
             let name = match () {
                 _ if !said.is_empty() => said,
                 _ if !is_local => t.host.clone().unwrap_or_default(),

@@ -4,10 +4,8 @@
 //! Descriptors travel beside it. Fields that are not known are ignored.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::{c_int, c_void};
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
-use std::os::unix::net::UnixStream;
+use crate::os::{BorrowedFd, OwnedFd, UnixStream};
 
 pub const VERSION: u32 = 1;
 /// Told apart from another service by this (§23.6).
@@ -127,6 +125,13 @@ pub enum Ask {
     /// That Mac does not use this service any more.
     PageLeave { mac: String },
 
+    /// ssh wants to know something for that login; and a program of ours wants a machine's
+    /// connection.
+    #[cfg(windows)]
+    Question { login: String, text: String },
+    #[cfg(windows)]
+    Lead { machine: String },
+
     // On a terminal's line.
     Size(Size),
     /// carTerm goes; the program goes on. `seen`: bytes of its output that carTerm has shown,
@@ -198,6 +203,10 @@ pub enum Tell<'a> {
         port: u16,
     },
     Failed { why: String },
+    #[cfg(windows)]
+    Answer { text: Option<String> },
+    #[cfg(windows)]
+    Led { control: String },
     /// After all of its output.
     Exit { status: i32, ms: u64 },
 }
@@ -208,9 +217,43 @@ pub enum Frame {
     Web(Vec<u8>),
 }
 
-unsafe extern "C" {
-    fn carterm_line_send(socket: c_int, bytes: *const c_void, size: usize, fds: *const c_int, nfds: c_int) -> c_int;
-    fn carterm_line_receive(socket: c_int, bytes: *mut c_void, size: usize, fds: *mut c_int, nfds: *mut c_int) -> isize;
+/// Descriptors go beside the bytes.
+#[cfg(unix)]
+mod line {
+    use super::*;
+    use std::ffi::{c_int, c_void};
+    use std::os::fd::{AsRawFd, FromRawFd};
+
+    unsafe extern "C" {
+        fn carterm_line_send(socket: c_int, bytes: *const c_void, size: usize, fds: *const c_int, nfds: c_int) -> c_int;
+        fn carterm_line_receive(socket: c_int, bytes: *mut c_void, size: usize, fds: *mut c_int, nfds: *mut c_int) -> isize;
+    }
+    pub fn send(to: &UnixStream, b: &[u8], fd: Option<BorrowedFd>) -> io::Result<()> {
+        let fds = [fd.map_or(-1, |f| f.as_raw_fd())];
+        // SAFETY: both live until it returns.
+        let r = unsafe { carterm_line_send(to.as_raw_fd(), b.as_ptr().cast(), b.len(), fds.as_ptr(), fd.is_some() as c_int) };
+        if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
+    pub fn receive(from: &UnixStream, b: &mut [u8], more: &mut VecDeque<OwnedFd>) -> io::Result<usize> {
+        let (mut fds, mut nfds) = ([-1; 2], 0);
+        // SAFETY: room for as much as is said.
+        let n = unsafe { carterm_line_receive(from.as_raw_fd(), b.as_mut_ptr().cast(), b.len(), fds.as_mut_ptr(), &mut nfds) };
+        // SAFETY: ours from here on.
+        more.extend(fds[..nfds as usize].iter().map(|f| unsafe { OwnedFd::from_raw_fd(*f) }));
+        if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n as usize) }
+    }
+}
+#[cfg(windows)]
+mod line {
+    use super::*;
+    use std::io::Write;
+
+    pub fn send(to: &UnixStream, b: &[u8], _: Option<BorrowedFd>) -> io::Result<()> {
+        (&**to).write_all(b)
+    }
+    pub fn receive(from: &UnixStream, b: &mut [u8], _: &mut VecDeque<OwnedFd>) -> io::Result<usize> {
+        (&**from).read(b)
+    }
 }
 
 pub fn send(to: &UnixStream, kind: u8, body: &[u8], fd: Option<BorrowedFd>) -> io::Result<()> {
@@ -218,10 +261,7 @@ pub fn send(to: &UnixStream, kind: u8, body: &[u8], fd: Option<BorrowedFd>) -> i
     b.extend((body.len() as u32 + 1).to_be_bytes());
     b.push(kind);
     b.extend(body);
-    let fds = [fd.map_or(-1, |f| f.as_raw_fd())];
-    // SAFETY: both live until it returns.
-    let r = unsafe { carterm_line_send(to.as_raw_fd(), b.as_ptr().cast(), b.len(), fds.as_ptr(), fd.is_some() as c_int) };
-    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    line::send(to, &b, fd)
 }
 
 pub fn tell(to: &UnixStream, t: &Tell, fd: Option<BorrowedFd>) -> io::Result<()> {
@@ -263,15 +303,11 @@ impl Read for Incoming {
     fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
         if self.at == self.buf.len() {
             self.buf.resize(64 << 10, 0);
-            let (mut fds, mut nfds) = ([-1; 2], 0);
-            // SAFETY: room for as much as is said.
-            let n = unsafe { carterm_line_receive(self.socket.as_raw_fd(), self.buf.as_mut_ptr().cast(), self.buf.len(), fds.as_mut_ptr(), &mut nfds) };
-            self.buf.truncate(n.max(0) as usize);
+            let n = line::receive(&self.socket, &mut self.buf, &mut self.fds);
+            self.buf.truncate(*n.as_ref().unwrap_or(&0));
             self.at = 0;
-            // SAFETY: ours from here on.
-            self.fds.extend(fds[..nfds as usize].iter().map(|f| unsafe { OwnedFd::from_raw_fd(*f) }));
-            if n <= 0 {
-                return if n == 0 { Ok(0) } else { Err(io::Error::last_os_error()) };
+            if self.buf.is_empty() {
+                return n;
             }
         }
         let n = to.len().min(self.buf.len() - self.at);

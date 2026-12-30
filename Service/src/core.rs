@@ -284,10 +284,17 @@ impl Core {
         }
     }
     pub fn title(&self) -> &[u8] {
+        self.said(12)
+    }
+    /// Where the shell says that it is (OSC 7), as an address.
+    pub fn place(&self) -> &[u8] {
+        self.said(13)
+    }
+    fn said(&self, what: c_int) -> &[u8] {
         let mut t = Text(null(), 0);
         // SAFETY: borrowed until the terminal is written to again.
         unsafe {
-            ghostty_terminal_get(self.t, 12, (&raw mut t).cast());
+            ghostty_terminal_get(self.t, what, (&raw mut t).cast());
             if t.0.is_null() { &[] } else { std::slice::from_raw_parts(t.0, t.1) }
         }
     }

@@ -49,7 +49,7 @@ struct Stream {
     reserved: c_ulong,
 }
 // Here so that it is linked.
-#[cfg(target_os = "linux")]
+#[cfg(not(target_os = "macos"))]
 use libz_sys as _;
 #[cfg_attr(target_os = "macos", link(name = "z"))]
 unsafe extern "C" {

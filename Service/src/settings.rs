@@ -4,11 +4,10 @@
 use crate::own::{self, Wrong};
 use crate::peer::Peer;
 use crate::web::Web;
-use crate::{sys, tailscale};
+use crate::{os, sys, tailscale};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -121,8 +120,8 @@ fn set(web: &'static Web, a: &Asked) -> Result<Value, Wrong> {
 
 /// What the user could run here as well. `lang`: that of its words.
 fn carterm(args: &[&str], lang: &str) -> Result<String, Wrong> {
-    let mut c = Command::new(own::program());
-    c.arg0("carterm").args(args).env("LC_ALL", if lang == "zh" { "zh_CN.UTF-8" } else { "C" }).stdin(Stdio::null()).stderr(Stdio::piped());
+    let mut c = os::called(&own::program(), "carterm");
+    os::quietly(&mut c).args(args).env("LC_ALL", if lang == "zh" { "zh_CN.UTF-8" } else { "C" }).stdin(Stdio::null()).stderr(Stdio::piped());
     // It goes on once we are another program, and then nobody reads that.
     c.stdout(if args.len() > 1 { Stdio::piped() } else { Stdio::null() });
     let of = |s: String| [s.clone(), s];

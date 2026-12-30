@@ -1,6 +1,7 @@
 //! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
 mod away;
+#[cfg_attr(windows, path = "windows/boot.rs")]
 mod boot;
 mod colour;
 mod core;
@@ -17,16 +18,23 @@ mod links;
 mod macs;
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(windows, path = "windows/os.rs")]
 mod os;
 mod own;
 mod pdf;
 mod peer;
 mod pictures;
+#[cfg(not(target_os = "macos"))]
+mod plain;
 mod procs;
+#[cfg_attr(windows, path = "windows/console.rs")]
 mod pty;
 mod qr;
+#[cfg_attr(windows, path = "windows/resume.rs")]
 mod resume;
 mod said;
+#[cfg_attr(windows, path = "windows/session.rs")]
+mod session;
 mod settings;
 mod setup;
 mod sftp;
@@ -35,36 +43,135 @@ mod status;
 mod sys;
 mod tailscale;
 mod term;
+#[cfg(unix)]
+mod unix;
 mod web;
 mod wire;
+#[cfg_attr(windows, path = "windows/desktop.rs")]
 mod wsl;
+#[cfg(windows)]
+#[path = "windows/mux.rs"]
+mod mux;
+#[cfg(windows)]
+#[path = "windows/ssh.rs"]
+mod ssh;
+#[cfg(windows)]
+#[path = "windows/win.rs"]
+mod win;
 
 use crate::core::Core;
-use os::{is_ours, log};
+use os::{UnixStream, is_ours, log};
 use pty::Pty;
-use std::ffi::c_int;
-use std::os::fd::FromRawFd;
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 use term::{GATE, Line, Now, Service, Term};
 use wire::{Ask, Frame, Incoming, Tell};
 
-const LISTENER: c_int = 3;
 static ALL: OnceLock<Arc<Service>> = OnceLock::new();
 /// Connections, whatever they are for.
 static LINES: AtomicUsize = AtomicUsize::new(0);
+/// The file of our socket.
+static PLACE: OnceLock<PathBuf> = OnceLock::new();
 
-/// Where `note` writes which signal came.
-static TOLD: AtomicI32 = AtomicI32::new(-1);
-extern "C" fn note(n: c_int) {
-    // SAFETY: one byte, and nothing that a signal handler may not do.
-    unsafe { libc::write(TOLD.load(SeqCst), [n as u8].as_ptr().cast(), 1) };
+/// On a system where carTerm, or our own command, has given us the socket and everybody can be
+/// told by a signal to end.
+#[cfg(unix)]
+mod start {
+    use super::*;
+    use std::ffi::c_int;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::net::UnixListener;
+    use std::sync::atomic::AtomicI32;
+
+    pub const LISTENER: c_int = 3;
+    /// Where `note` writes which signal came.
+    static TOLD: AtomicI32 = AtomicI32::new(-1);
+    extern "C" fn note(n: c_int) {
+        // SAFETY: one byte, and nothing that a signal handler may not do.
+        unsafe { libc::write(TOLD.load(SeqCst), [n as u8].as_ptr().cast(), 1) };
+    }
+
+    /// Before there are other threads.
+    pub fn listener(all: &'static Arc<Service>) -> UnixListener {
+        // SAFETY: before there are other threads; the lists are filled in here.
+        let told = unsafe {
+            // Not to keep a volume from being ejected.
+            libc::chdir(c"/".as_ptr());
+            libc::fcntl(LISTENER, libc::F_SETFD, libc::FD_CLOEXEC);
+            let mut ends = [-1; 2];
+            libc::pipe(ends.as_mut_ptr());
+            ends.iter().for_each(|e| _ = libc::fcntl(*e, libc::F_SETFD, libc::FD_CLOEXEC));
+            TOLD.store(ends[1], SeqCst);
+            // Handled, not blocked: whatever we start inherits what is blocked, and then cannot be
+            // told to end (the way to the page was lost that way, §21.5).
+            let mut a: libc::sigaction = std::mem::zeroed();
+            a.sa_sigaction = note as extern "C" fn(c_int) as usize;
+            a.sa_flags = libc::SA_RESTART;
+            for n in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+                libc::sigaction(n, &a, std::ptr::null_mut());
+            }
+            let mut none = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+            ends[0]
+        };
+        thread::spawn(move || {
+            let mut n = 0u8;
+            // SAFETY: room for one byte.
+            while unsafe { libc::read(told, (&raw mut n).cast(), 1) } != 1 {}
+            log(&format!("told to end by signal {n}"), false);
+            all.all().iter().for_each(|t| _ = t.close());
+            end();
+        });
+        // SAFETY: given to us, and to nobody else.
+        let l = unsafe { UnixListener::from_raw_fd(LISTENER) };
+        if let Some(p) = l.local_addr().ok().as_ref().and_then(|a| a.as_pathname()) {
+            let _ = PLACE.set(p.into());
+        }
+        l
+    }
+    pub fn next(l: &UnixListener) -> std::io::Result<UnixStream> {
+        os::readable(LISTENER, -1);
+        // No program starts meanwhile: it would have the connection too.
+        pty::alone(|| l.accept()).map(|s| s.0)
+    }
+}
+/// On Windows it makes its own; only one of a user can.
+#[cfg(windows)]
+mod start {
+    use super::*;
+    use os::UnixListener;
+
+    pub fn listener(_: &'static Arc<Service>) -> UnixListener {
+        let p = PLACE.get_or_init(|| shell::folder().join("service"));
+        let _ = std::fs::create_dir_all(p.parent().expect("has one"));
+        // Not to keep a folder from being removed.
+        let _ = std::env::set_current_dir(tailscale::home());
+        static ONE: OnceLock<std::fs::File> = OnceLock::new();
+        let one = std::fs::File::create(p.with_extension("lock")).expect("a file of ours");
+        if one.try_lock().is_err() {
+            std::process::exit(0);
+        }
+        let _ = ONE.set(one);
+        os::log_to(&p.with_extension("log"));
+        let _ = std::fs::remove_file(p);
+        UnixListener::bind(p).expect("a socket")
+    }
+    pub fn next(l: &UnixListener) -> std::io::Result<UnixStream> {
+        l.comes();
+        pty::alone(|| l.accept())
+    }
 }
 
 fn main() {
+    // What ssh asks (`ssh.rs`).
+    #[cfg(windows)]
+    if let Ok(token) = std::env::var(ssh::ASKS) {
+        session::asks(&token);
+    }
     let args: Vec<String> = std::env::args().collect();
     let args: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     // Where it is installed by itself (§23.12).
@@ -79,60 +186,24 @@ fn main() {
         shell::run(&args);
     }
     std::panic::set_hook(Box::new(|p| log(&format!("broken: {p}"), true)));
-    // SAFETY: before there are other threads; the lists are filled in here.
-    let told = unsafe {
-        // Not to keep a volume from being ejected.
-        libc::chdir(c"/".as_ptr());
-        libc::fcntl(LISTENER, libc::F_SETFD, libc::FD_CLOEXEC);
-        let mut ends = [-1; 2];
-        libc::pipe(ends.as_mut_ptr());
-        ends.iter().for_each(|e| _ = libc::fcntl(*e, libc::F_SETFD, libc::FD_CLOEXEC));
-        TOLD.store(ends[1], SeqCst);
-        // Handled, not blocked: whatever we start inherits what is blocked, and then cannot be
-        // told to end (the way to the page was lost that way, §21.5).
-        let mut a: libc::sigaction = std::mem::zeroed();
-        a.sa_sigaction = note as extern "C" fn(c_int) as usize;
-        a.sa_flags = libc::SA_RESTART;
-        for n in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-            libc::sigaction(n, &a, std::ptr::null_mut());
-        }
-        let mut none = std::mem::zeroed();
-        libc::sigemptyset(&mut none);
-        libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
-        ends[0]
-    };
-    pty::have_more_files();
-    // SAFETY: given to us, and to nobody else.
-    let listener = unsafe { UnixListener::from_raw_fd(LISTENER) };
     let all = ALL.get_or_init(Default::default);
+    let listener = start::listener(all);
+    pty::have_more_files();
     if let ["--resume", fd, size] = args[..] {
         resume::restore(fd.parse().expect("a number"), size.parse().expect("a number"), all);
     }
-    if let Some(p) = listener.local_addr().ok().as_ref().and_then(|a| a.as_pathname()) {
+    if let Some(p) = PLACE.get() {
         web::web().begin(p.with_extension("json"));
     }
     log(&format!("build {} runs, {} terminals", wire::BUILD, all.all().len()), false);
-    thread::spawn(move || {
-        let mut n = 0u8;
-        // SAFETY: room for one byte.
-        while unsafe { libc::read(told, (&raw mut n).cast(), 1) } != 1 {}
-        log(&format!("told to end by signal {n}"), false);
-        all.all().iter().for_each(|t| _ = t.close());
-        end();
-    });
     // carTerm connects right after it started us; if it does not, it is gone.
     thread::spawn(|| {
         thread::sleep(Duration::from_secs(10));
         done();
     });
     loop {
-        let mut p = libc::pollfd { fd: LISTENER, events: libc::POLLIN, revents: 0 };
-        // SAFETY: one entry.
-        unsafe { libc::poll(&mut p, 1, -1) };
-        // No program starts meanwhile: it would have the connection too.
-        let new = pty::alone(|| listener.accept());
-        match new {
-            Ok((s, _)) if is_ours(&s) => {
+        match start::next(&listener) {
+            Ok(s) if is_ours(&s) => {
                 LINES.fetch_add(1, SeqCst);
                 thread::spawn(move || {
                     serve(s, all);
@@ -181,9 +252,7 @@ pub fn quit(removes: bool) -> ! {
     end()
 }
 fn end() -> ! {
-    // SAFETY: as in `main`; it is not closed here.
-    let listener = std::mem::ManuallyDrop::new(unsafe { UnixListener::from_raw_fd(LISTENER) });
-    if let Some(p) = listener.local_addr().ok().as_ref().and_then(|a| a.as_pathname()) {
+    if let Some(p) = PLACE.get() {
         let _ = std::fs::remove_file(p);
     }
     std::process::exit(0)
@@ -238,6 +307,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 let terms = all.all();
                 let _ = wire::tell(s, &Tell::Listed { terms: terms.iter().map(|t| t.listed()).collect() }, None);
             }
+            #[cfg(unix)]
             (Ask::Take { id, size, look }, None) => {
                 let (Some(master), Some(Frame::Bytes(shown))) = (from.fds.pop_front(), from.frame()) else { break };
                 let mut core = Core::new(size);
@@ -273,7 +343,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                     failed("in use".into());
                     continue;
                 }
-                let e = resume::become_version(&path, all, LISTENER);
+                let e = resume::become_version(&path, all);
                 log(&format!("no other version: {e}"), true);
                 failed(e.to_string());
             }
@@ -302,6 +372,13 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 web::web().without(&mac);
                 let _ = wire::tell(s, &Tell::Done, None);
             }
+            #[cfg(windows)]
+            (Ask::Question { login, text }, None) => _ = wire::tell(s, &Tell::Answer { text: ssh::asked(&login, &text) }, None),
+            #[cfg(windows)]
+            (Ask::Lead { machine }, None) => match ssh::lead(&machine, None) {
+                Ok(p) => _ = wire::tell(s, &Tell::Led { control: p.to_string_lossy().into_owned() }, None),
+                Err(e) => failed(e.to_string()),
+            },
             (Ask::Size(z), Some(t)) => t.resize(z),
             (Ask::Leave { seen, look }, Some(t)) => {
                 t.now.lock().unwrap().leave(seen, look);

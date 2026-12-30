@@ -70,7 +70,7 @@ pub fn tag(status: i32, out: &[u8]) -> String {
     format!("{:x}", h.finish())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::process::Command;

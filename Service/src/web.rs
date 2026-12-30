@@ -4,6 +4,7 @@
 use crate::away::{Away, Kit, Launch};
 use crate::devices::{Device, Devices};
 use crate::doors::{Doors, Plan};
+use crate::os::OpenOptionsExt;
 use crate::http::{self, Bad, Message, Messages, Request, Requests, Response, Said};
 use crate::peer::{Open, Peer, Wanted};
 use crate::tailscale::{self, Outside, Tailscale};
@@ -15,8 +16,6 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
-use std::os::unix::fs::OpenOptionsExt;
-use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
@@ -146,9 +145,8 @@ pub fn web() -> &'static Web {
 
 /// The next that connects.
 pub fn next(l: &TcpListener) -> io::Result<TcpStream> {
-    let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    // SAFETY: one entry.
-    unsafe { libc::poll(&mut p, 1, -1) };
+    // Not while a program starts: it would have it too.
+    crate::os::comes(l);
     pty::alone(|| l.accept()).map(|s| s.0)
 }
 
@@ -912,7 +910,7 @@ impl Web {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     /// A new script that is not named here would leave the page blank.
     #[test]

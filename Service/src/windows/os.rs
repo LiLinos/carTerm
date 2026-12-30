@@ -1,0 +1,755 @@
+//! What only Windows does so (technical-design.md §23.13); `linux.rs`, `mac.rs` and `unix.rs`
+//! have the same for the others.
+use crate::win::*;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::fs::{DirBuilder, File, Metadata, OpenOptions};
+use std::io::{self, Read, Write};
+use std::mem::{size_of, zeroed};
+use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
+use std::ops::Deref;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::fs::{FileExt as _, MetadataExt as _};
+use std::os::windows::io::{AsRawHandle, AsRawSocket, FromRawSocket, RawSocket};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout, Command};
+use std::ptr::{null, null_mut};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+pub use crate::plain::{Regex, sha1, sha256};
+pub use std::os::windows::io::{BorrowedHandle as BorrowedFd, OwnedHandle as OwnedFd};
+
+/// The service has nobody that would read what it says.
+static LOG: OnceLock<File> = OnceLock::new();
+pub fn log_to(file: &Path) {
+    if let Ok(f) = File::create(file) {
+        let _ = LOG.set(f);
+    }
+}
+pub fn log(s: &str, bad: bool) {
+    let l = format!("{} {}{s}\n", crate::term::milliseconds() / 1000, if bad { "! " } else { "" });
+    let _ = match LOG.get() { Some(mut f) => f.write_all(l.as_bytes()), None => io::stderr().write_all(l.as_bytes()) };
+}
+pub fn random(b: &mut [u8]) {
+    // SAFETY: room for as much; 2: by what the system itself uses.
+    let r = unsafe { BCryptGenRandom(null_mut(), b.as_mut_ptr(), b.len() as u32, 2) };
+    assert_eq!(r, 0, "random numbers");
+}
+/// With `/`, as ssh wants it too.
+pub fn home() -> String {
+    std::env::var("USERPROFILE").unwrap_or("C:/".into()).replace('\\', "/")
+}
+pub fn hostname() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default().to_lowercase()
+}
+/// Not for our sake.
+pub fn is_plugged_in() -> bool {
+    false
+}
+pub fn stay_awake(_: bool) {}
+
+// Files. The page has paths as every other system has them, and as Windows' own SFTP server
+// does: `/C:/Users/me`; `/` has the drives in it.
+
+pub fn own(path: &str) -> PathBuf {
+    let p = path.trim_start_matches('/');
+    let (first, rest) = p.split_once('/').unwrap_or((p, ""));
+    // Of a drive the folder it begins with, not where somebody was last.
+    let b = if is_drive(first) { format!("{first}\\{rest}") } else { format!(r"\\{first}\{rest}") };
+    b.replace('/', "\\").into()
+}
+pub fn said(path: &Path) -> String {
+    let p = path.to_string_lossy();
+    // Asked for the real one, Windows gives it with that before it.
+    let p = p.strip_prefix(r"\\?\UNC\").or(p.strip_prefix(r"\\?\")).or(p.strip_prefix(r"\\")).unwrap_or(&p);
+    format!("/{}", p.replace('\\', "/").trim_end_matches('/'))
+}
+fn is_drive(s: &str) -> bool {
+    matches!(s.as_bytes(), [d, b':'] if d.is_ascii_alphabetic())
+}
+/// What is in `/`.
+pub fn drives() -> Vec<String> {
+    // SAFETY: plain call.
+    let has = unsafe { GetLogicalDrives() };
+    (0..26u8).filter(|i| has >> i & 1 == 1).map(|i| format!("{}:", (b'A' + i) as char)).collect()
+}
+/// Opened to be written, and left as it is: only that tells.
+pub fn may_write(path: &str) -> bool {
+    OpenOptions::new().write(true).open(own(path)).is_ok()
+}
+pub fn rights(m: &Metadata) -> (u32, u32, u32) {
+    // Read-only, hidden, of the system.
+    (m.file_attributes() & 7, 0, 0)
+}
+pub fn names(_: &Path, _: &Metadata) -> u64 {
+    1
+}
+/// `rename` sees to that.
+pub fn inherit(_: &str, _: &Path) -> bool {
+    true
+}
+pub fn rename(new: &Path, old: &str) -> io::Result<()> {
+    let w = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    // SAFETY: both end with a zero. 2: who may do what is the old one's, if that can be.
+    let done = unsafe { ReplaceFileW(w(&own(old)).as_ptr(), w(new).as_ptr(), null(), 2, null_mut(), null_mut()) };
+    if done != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+/// In the user's own folder all is theirs alone already.
+pub trait DirBuilderExt {
+    fn mode(&mut self, _: u32) -> &mut Self {
+        self
+    }
+}
+impl DirBuilderExt for DirBuilder {}
+pub trait OpenOptionsExt {
+    fn mode(&mut self, _: u32) -> &mut Self {
+        self
+    }
+}
+impl OpenOptionsExt for OpenOptions {}
+pub trait FileExt {
+    fn read_at(&self, b: &mut [u8], at: u64) -> io::Result<usize>;
+}
+impl FileExt for File {
+    fn read_at(&self, b: &mut [u8], at: u64) -> io::Result<usize> {
+        self.seek_read(b, at)
+    }
+}
+pub trait MetadataExt {
+    fn mode(&self) -> u32;
+    fn uid(&self) -> u32 {
+        0
+    }
+    fn gid(&self) -> u32 {
+        0
+    }
+    fn mtime(&self) -> i64;
+    fn mtime_nsec(&self) -> i64;
+}
+/// From 1601 on, in 100 ns, to 1970.
+const SINCE: i64 = 116_444_736_000_000_000;
+impl MetadataExt for Metadata {
+    fn mode(&self) -> u32 {
+        if self.is_dir() { 0o040_755 } else if self.is_file() { 0o100_644 } else { 0 }
+    }
+    fn mtime(&self) -> i64 {
+        (self.last_write_time() as i64 - SINCE).div_euclid(10_000_000)
+    }
+    fn mtime_nsec(&self) -> i64 {
+        (self.last_write_time() as i64 - SINCE).rem_euclid(10_000_000) * 100
+    }
+}
+
+// Sockets by a file's name: Windows has them since 2018, and Rust not yet.
+
+pub struct UnixStream(TcpStream);
+pub struct UnixListener(TcpStream);
+
+fn socket_at(path: &Path, f: unsafe extern "system" fn(usize, *const Local, i32) -> i32) -> io::Result<TcpStream> {
+    let s = path.to_str().filter(|s| s.len() < 108).ok_or_else(|| io::Error::other("too long for a socket"))?;
+    let mut a = Local { family: 1, path: [0; 108] };
+    a.path[..s.len()].copy_from_slice(s.as_bytes());
+    // The system's part has to be awake.
+    let _ = std::net::UdpSocket::bind("127.0.0.1:0");
+    // SAFETY: the address is as large as is said, and the socket is ours from here on.
+    unsafe {
+        let s = socket(1, 1, 0);
+        if s == usize::MAX {
+            return Err(io::Error::from_raw_os_error(WSAGetLastError()));
+        }
+        let t = TcpStream::from_raw_socket(s as _);
+        alone(&t);
+        if f(s, &a, size_of::<Local>() as i32) != 0 { Err(io::Error::from_raw_os_error(WSAGetLastError())) } else { Ok(t) }
+    }
+}
+/// No program that we start has it too.
+fn alone(s: &TcpStream) {
+    // SAFETY: plain call; it is open.
+    unsafe { SetHandleInformation(s.as_raw_socket() as Handle, 1, 0) };
+}
+impl UnixStream {
+    pub fn connect(path: impl AsRef<Path>) -> io::Result<UnixStream> {
+        socket_at(path.as_ref(), connect).map(UnixStream)
+    }
+    pub fn try_clone(&self) -> io::Result<UnixStream> {
+        self.0.try_clone().map(UnixStream)
+    }
+}
+impl Deref for UnixStream {
+    type Target = TcpStream;
+    fn deref(&self) -> &TcpStream {
+        &self.0
+    }
+}
+impl UnixListener {
+    pub fn bind(path: impl AsRef<Path>) -> io::Result<UnixListener> {
+        let s = socket_at(path.as_ref(), bind)?;
+        // SAFETY: plain call; it is open.
+        if unsafe { listen(s.as_raw_socket() as usize, 64) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(UnixListener(s))
+    }
+    pub fn accept(&self) -> io::Result<UnixStream> {
+        // SAFETY: nothing is wanted of who it is; the socket is ours from here on.
+        unsafe {
+            let s = accept(self.0.as_raw_socket() as usize, null_mut(), null_mut());
+            if s == usize::MAX {
+                return Err(io::Error::from_raw_os_error(WSAGetLastError()));
+            }
+            let t = TcpStream::from_raw_socket(s as _);
+            alone(&t);
+            Ok(UnixStream(t))
+        }
+    }
+    /// Until somebody connects.
+    pub fn comes(&self) {
+        readable(self.0.as_raw_socket(), -1);
+    }
+}
+/// Something to read, or the end: within so many milliseconds (-1: however long).
+pub fn readable(s: RawSocket, ms: i32) -> bool {
+    let mut p = Poll { socket: s as usize, events: 0x300, back: 0 };
+    // SAFETY: one entry.
+    unsafe { WSAPoll(&mut p, 1, ms) > 0 }
+}
+/// Until somebody connects.
+pub fn comes(l: &TcpListener) {
+    readable(l.as_raw_socket(), -1);
+}
+/// Only this user gets to its file.
+pub fn is_ours(_: &UnixStream) -> bool {
+    true
+}
+
+/// One end of a talk between a browser and a program (`doors.rs`).
+pub struct End(TcpStream);
+impl End {
+    pub fn ready(&self, ms: i32) -> bool {
+        readable(self.0.as_raw_socket(), ms)
+    }
+    pub fn said(&self) {
+        let _ = self.0.shutdown(Shutdown::Write);
+    }
+    pub fn over(&self) {
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
+}
+impl From<TcpStream> for End {
+    fn from(s: TcpStream) -> End {
+        End(s)
+    }
+}
+impl From<UnixStream> for End {
+    fn from(s: UnixStream) -> End {
+        End(s.0)
+    }
+}
+impl Read for &End {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        (&self.0).read(b)
+    }
+}
+impl Write for &End {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        (&self.0).write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+// Programs.
+
+/// One that is run for what it says: no window comes up for it.
+pub fn quietly(c: &mut Command) -> &mut Command {
+    c.creation_flags(0x0800_0000)
+}
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    let mut c = Command::new(program);
+    quietly(&mut c);
+    c
+}
+/// Where a shell is by its own word (`session::TELLS`): to Windows PowerShell stays where it began.
+pub fn place(told: &[u8]) -> Option<String> {
+    let t = String::from_utf8_lossy(told.strip_prefix(b"file:///")?).into_owned();
+    Some(format!("/{}", t.trim_end_matches('/').replace("%25", "%")))
+}
+/// A console is called as the program that it began with, until somebody gives it another title.
+pub fn is_no_title(t: &str) -> bool {
+    t.contains(":\\") && t.to_lowercase().ends_with(".exe")
+}
+/// One of ssh's programs: those that come along.
+pub fn ssh(name: &str) -> Command {
+    crate::ssh::command(name)
+}
+/// Ours by another of its names, which decides what it does (`setup::is_called`).
+pub fn called(program: &str, name: &str) -> Command {
+    command(Path::new(program).with_file_name(format!("{name}.exe")))
+}
+/// How one of our scripts for `/bin/sh` is run here: by the one that Git for Windows brings
+/// along, which has the paths in its own way. Without that there is no Git either: status 127.
+pub fn script(mut argv: Vec<String>) -> Vec<String> {
+    static SH: OnceLock<Option<String>> = OnceLock::new();
+    let sh = SH.get_or_init(|| {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let at = ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"].into_iter().filter_map(|k| Some(PathBuf::from(std::env::var_os(k)?)));
+        let mut at = at.flat_map(|p| [p.join("Git"), p.join(r"Programs\Git")]).chain(std::env::split_paths(&path).filter_map(|p| Some(p.parent()?.to_path_buf()))).map(|g| g.join(r"bin\sh.exe"));
+        at.find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+    });
+    match sh {
+        Some(s) => {
+            argv[0] = s.clone();
+            argv.iter_mut().skip(3).filter(|a| a.len() > 2 && a.starts_with('/') && is_drive(&a[1..3])).for_each(|a| *a = own(a).to_string_lossy().replace('\\', "/"));
+            argv
+        }
+        None => ["cmd.exe", "/d", "/c", "exit 127"].map(String::from).into(),
+    }
+}
+/// Those that a pattern fits: here only the last part of it is one.
+pub fn fitting(pattern: &str) -> Vec<PathBuf> {
+    let p = Path::new(pattern);
+    let (Some(dir), Some(name)) = (p.parent(), p.file_name().map(|n| n.to_string_lossy().to_lowercase())) else { return vec![] };
+    if !name.contains(['*', '?']) {
+        return Some(p.into()).filter(|p: &PathBuf| p.is_file()).into_iter().collect();
+    }
+    fn fits(p: &[char], s: &[char]) -> bool {
+        match (p.first(), s.first()) {
+            (None, None) => true,
+            (Some('*'), _) => fits(&p[1..], s) || !s.is_empty() && fits(p, &s[1..]),
+            (Some('?'), Some(_)) => fits(&p[1..], &s[1..]),
+            (Some(a), Some(b)) => a == b && fits(&p[1..], &s[1..]),
+            _ => false,
+        }
+    }
+    let of = |s: &str| s.chars().collect::<Vec<_>>();
+    let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| { let n = e.file_name().to_string_lossy().to_lowercase(); !n.starts_with('.') && fits(&of(&name), &of(&n)) }).map(|e| e.path()).collect();
+    all.sort();
+    all
+}
+/// It goes when we go, however that happens.
+pub fn tie(c: &Child) {
+    static JOB: OnceLock<Option<Own>> = OnceLock::new();
+    let job = JOB.get_or_init(|| {
+        // SAFETY: as large as is said. 9: what holds for all in it; 0x2000: they end with it.
+        unsafe {
+            let j = Own::new(CreateJobObjectW(null(), null()))?;
+            let mut limits = [0u32; 36];
+            limits[4] = 0x2000;
+            (SetInformationJobObject(j.0, 9, limits.as_ptr().cast(), size_of_val(&limits) as u32) != 0).then_some(j)
+        }
+    });
+    if let Some(j) = job {
+        // SAFETY: plain call; both are open.
+        unsafe { AssignProcessToJobObject(j.0, c.as_raw_handle()) };
+    }
+}
+
+/// Starts one that goes on without us, and has nothing of ours: neither a console, nor what we
+/// were given to write to, whose reader would wait for its end as well.
+pub fn set_free(program: &Path) -> io::Result<Own> {
+    let mut line = wide(&joined(&[program.to_string_lossy().into_owned()]));
+    // Out of the job of whoever has started us, if that lets it go.
+    for flags in [0x0100_0208, 0x208] {
+        // SAFETY: what is pointed to lives until the call returns; both handles are ours.
+        unsafe {
+            let (mut si, mut pi): (StartupInfo, Started) = (zeroed(), zeroed());
+            si.cb = size_of::<StartupInfo>() as u32 - 8;
+            if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, flags, null(), null(), &si, &mut pi) != 0 {
+                drop(Own(pi.thread));
+                return Ok(Own(pi.process));
+            }
+        }
+    }
+    Err(io::Error::last_os_error())
+}
+pub fn has_ended(p: &Own) -> bool {
+    // SAFETY: plain call; it is open.
+    unsafe { WaitForSingleObject(p.0, 0) == 0 }
+}
+
+fn open(pid: i32, more: u32) -> Option<Own> {
+    // SAFETY: plain call. 0x1000: only what everybody may know.
+    Own::new(unsafe { OpenProcess(0x1000 | more, 0, pid as u32) })
+}
+/// All there are, with the one that started each; a moment old.
+fn all() -> Vec<(i32, i32, String)> {
+    static LAST: Mutex<(Option<Instant>, Vec<(i32, i32, String)>)> = Mutex::new((None, vec![]));
+    let mut last = LAST.lock().unwrap();
+    if last.0.is_none_or(|t| t.elapsed() > Duration::from_millis(200)) {
+        let mut v = vec![];
+        // SAFETY: the entry says how large it is.
+        unsafe {
+            if let Some(s) = Own::new(CreateToolhelp32Snapshot(2, 0)) {
+                let mut e: ProcessEntry = zeroed();
+                e.size = size_of::<ProcessEntry>() as u32;
+                let mut more = Process32FirstW(s.0, &mut e);
+                while more != 0 {
+                    v.push((e.pid as i32, e.parent as i32, narrow(&e.name)));
+                    more = Process32NextW(s.0, &mut e);
+                }
+            }
+        }
+        *last = (Some(Instant::now()), v);
+    }
+    last.1.clone()
+}
+/// When it began; 0: nobody knows.
+fn began(pid: i32) -> u64 {
+    let Some(h) = open(pid, 0) else { return 0 };
+    let mut t = [0; 4];
+    let [made, ended, kernel, user] = &mut t;
+    // SAFETY: room for each.
+    unsafe { GetProcessTimes(h.0, made, ended, kernel, user) };
+    t[0]
+}
+pub fn name(pid: i32) -> Option<String> {
+    let n = all().into_iter().find(|p| p.0 == pid)?.2;
+    Some(n.strip_suffix(".exe").or(n.strip_suffix(".EXE")).unwrap_or(&n).into())
+}
+pub fn path(pid: i32) -> Option<String> {
+    let (h, mut b, mut n) = (open(pid, 0)?, vec![0u16; 32 << 10], 32 << 10);
+    // SAFETY: room for as many as is said.
+    (unsafe { QueryFullProcessImageNameW(h.0, 0, b.as_mut_ptr(), &mut n) } != 0).then(|| said(Path::new(&OsString::from_wide(&b[..n as usize]))))
+}
+/// A number is used again: what was there before its parent is no child.
+pub fn children(pid: i32) -> Vec<i32> {
+    let since = began(pid);
+    all().into_iter().filter(|p| p.1 == pid && p.0 != pid && p.0 != 0).map(|p| p.0).filter(|p| { let b = began(*p); b == 0 || b >= since }).collect()
+}
+
+/// What a process has at an address, `n` bytes; whatever of it is there.
+fn memory(h: &Own, at: usize, n: usize) -> Vec<u8> {
+    let (mut b, mut got) = (vec![0u8; n], 0);
+    // SAFETY: room for as much.
+    unsafe { ReadProcessMemory(h.0, at, b.as_mut_ptr().cast(), n, &mut got) };
+    b.truncate(got);
+    b
+}
+fn number(h: &Own, at: usize) -> Option<usize> {
+    Some(usize::from_le_bytes(memory(h, at, 8).try_into().ok()?))
+}
+fn words(b: &[u8]) -> Vec<u16> {
+    b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+}
+/// Where it has what it was started with (`RTL_USER_PROCESS_PARAMETERS`), and what it is.
+fn block(pid: i32) -> Option<(Own, usize)> {
+    let h = open(pid, 0x410)?;
+    let mut b = Basic::default();
+    // SAFETY: as large as is said.
+    unsafe { NtQueryInformationProcess(h.0, 0, (&raw mut b).cast(), size_of::<Basic>() as u32, null_mut()) };
+    (b.peb != 0).then_some((h, b.peb))
+}
+/// A text there: how long it is, and where.
+fn text(h: &Own, at: usize) -> Option<String> {
+    let n = u16::from_le_bytes(memory(h, at, 2).try_into().ok()?) as usize;
+    Some(String::from_utf16_lossy(&words(&memory(h, number(h, at + 8)?, n))))
+}
+pub fn directory(pid: i32) -> Option<String> {
+    let (h, peb) = block(pid)?;
+    let d = text(&h, number(&h, peb + 0x20)? + 0x38)?;
+    Some(said(Path::new(&d))).filter(|_| !d.is_empty())
+}
+pub fn arguments(pid: i32) -> Vec<String> {
+    let line = block(pid).and_then(|(h, peb)| text(&h, number(&h, peb + 0x20)? + 0x70)).unwrap_or_default();
+    split(&line)
+}
+pub fn environment(pid: i32, name: &str) -> Option<String> {
+    let (h, peb) = block(pid)?;
+    let p = number(&h, peb + 0x20)?;
+    let b = words(&memory(&h, number(&h, p + 0x80)?, number(&h, p + 0x3f0)?.min(1 << 20)));
+    b.split(|c| *c == 0).map(String::from_utf16_lossy).find_map(|l| l.split_once('=').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()))
+}
+/// It has a console, and not windows of its own.
+fn is_for_console(pid: i32) -> bool {
+    block(pid).is_none_or(|(h, peb)| memory(&h, peb + 0x128, 4) == [3, 0, 0, 0])
+}
+/// What is in front in a terminal that began with that one: there is nobody to ask, so the one
+/// that came last, of those that it has started, and they.
+pub fn front(first: i32) -> i32 {
+    let mut pid = first;
+    for _ in 0..32 {
+        let last = children(pid).into_iter().filter(|p| is_for_console(*p) && name(*p).is_some_and(|n| !["conhost", "OpenConsole"].contains(&n.as_str()))).max_by_key(|p| began(*p));
+        match last {
+            Some(p) => pid = p,
+            None => break,
+        }
+    }
+    pid
+}
+pub fn tty(_: i32) -> Option<String> {
+    None
+}
+
+/// A command line in its words, as programs do it themselves.
+fn split(line: &str) -> Vec<String> {
+    let (mut all, mut c) = (vec![], line.trim_start().chars().peekable());
+    // The first is a path, and has no signs of its own.
+    if line.trim_start().starts_with('"') {
+        c.next();
+        all.push(c.by_ref().take_while(|c| *c != '"').collect());
+    } else {
+        all.push(c.by_ref().take_while(|c| !c.is_whitespace()).collect::<String>());
+    }
+    loop {
+        while c.next_if(|c| c.is_whitespace()).is_some() {}
+        if c.peek().is_none() {
+            break;
+        }
+        let (mut w, mut quoted) = (String::new(), false);
+        while let Some(x) = c.next_if(|c| quoted || !c.is_whitespace()) {
+            match x {
+                '\\' => {
+                    let mut n = 1;
+                    while c.next_if_eq(&'\\').is_some() {
+                        n += 1;
+                    }
+                    let before = c.peek() == Some(&'"');
+                    w.extend(std::iter::repeat_n('\\', if before { n / 2 } else { n }));
+                    if before && n % 2 == 1 {
+                        w.extend(c.next());
+                    }
+                }
+                '"' if quoted && c.peek() == Some(&'"') => w.extend(c.next()),
+                '"' => quoted = !quoted,
+                x => w.push(x),
+            }
+        }
+        all.push(w);
+    }
+    all.retain(|w| !w.is_empty());
+    all
+}
+/// And the other way round.
+pub fn joined(argv: &[String]) -> String {
+    let one = |w: &String| {
+        if !w.is_empty() && !w.contains([' ', '\t', '\n', '"']) {
+            return w.clone();
+        }
+        let (mut s, mut n) = (String::from('"'), 0);
+        for c in w.chars() {
+            match c {
+                '\\' => n += 1,
+                '"' => {
+                    s.extend(std::iter::repeat_n('\\', 2 * n + 1));
+                    n = 0;
+                }
+                _ => {
+                    s.extend(std::iter::repeat_n('\\', n));
+                    n = 0;
+                }
+            }
+            if c != '\\' {
+                s.push(c);
+            }
+        }
+        s.extend(std::iter::repeat_n('\\', 2 * n));
+        s + "\""
+    };
+    argv.iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
+/// What listens, as `ss` on Linux says it: that is what the page reads.
+pub fn listeners() -> Option<String> {
+    let mut out = String::new();
+    // 2, 23: the two kinds of addresses; so long is an entry, and there is its number of the program.
+    for (family, long, pid) in [(2, 24, 20), (23, 56, 52)] {
+        let (mut b, mut n) = (vec![0u8; 64 << 10], 64 << 10);
+        // SAFETY: room for as much as is said. 3: those that listen, with their programs.
+        unsafe {
+            while GetExtendedTcpTable(b.as_mut_ptr(), &mut n, 0, family, 3, 0) == 122 {
+                b.resize(n as usize, 0);
+            }
+        }
+        let of = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().expect("four"));
+        for e in b[4..].chunks_exact(long).take(of(&b, 0) as usize) {
+            let (at, port) = match family {
+                2 => (Ipv4Addr::new(e[4], e[5], e[6], e[7]).to_string(), &e[8..10]),
+                _ => (format!("[{}]", Ipv6Addr::from(<[u8; 16]>::try_from(&e[..16]).expect("sixteen"))), &e[20..22]),
+            };
+            let pid = of(e, pid) as i32;
+            let who = name(pid).map_or(String::new(), |n| format!("users:((\"{n}\",pid={pid},fd=0))"));
+            out += &format!("LISTEN 0 0 {at}:{} *:* {who}\n", u16::from_be_bytes([port[0], port[1]]));
+        }
+    }
+    Some(out)
+}
+
+/// What a program finds in its environment that is started now, whatever has changed since we
+/// were.
+pub fn login() -> BTreeMap<String, String> {
+    let (mut token, mut b) = (null_mut(), null_mut());
+    // SAFETY: the block ends with two zeros, and is given back after its last use.
+    unsafe {
+        if OpenProcessToken(GetCurrentProcess(), 0xa, &mut token) == 0 {
+            return std::env::vars().collect();
+        }
+        let token = Own(token);
+        if CreateEnvironmentBlock(&mut b, token.0, 0) == 0 {
+            return std::env::vars().collect();
+        }
+        let (mut all, mut at) = (BTreeMap::new(), b);
+        while *at != 0 {
+            let n = (0..).find(|i| *at.add(*i) == 0).unwrap_or(0);
+            let l = String::from_utf16_lossy(std::slice::from_raw_parts(at, n));
+            // Some begin with it: where each drive was last.
+            if let Some((k, v)) = l.split_once('=').filter(|p| !p.0.is_empty()) {
+                all.insert(k.into(), v.into());
+            }
+            at = at.add(n + 1);
+        }
+        DestroyEnvironmentBlock(b);
+        all
+    }
+}
+
+/// What a program that goes on says, and what else may happen meanwhile.
+pub struct Output {
+    out: ChildStdout,
+    read: Box<(Overlapped, [u8; 4096])>,
+    done: Own,
+    waits: bool,
+}
+// SAFETY: used by one thread at a time.
+unsafe impl Send for Output {}
+impl Output {
+    pub fn new(out: ChildStdout) -> io::Result<Output> {
+        // SAFETY: plain call.
+        let done = Own::new(unsafe { CreateEventW(null(), 1, 0, null()) }).ok_or_else(io::Error::last_os_error)?;
+        Ok(Output { out, read: Box::new((Overlapped { internal: [0; 2], offset: [0; 2], event: done.0 }, [0; 4096])), done, waits: false })
+    }
+    /// Whether there is something of it, and whether the network has changed: within so many
+    /// milliseconds (-1: however long).
+    pub fn wait(&mut self, net: Option<&Network>, ms: i32) -> (bool, bool) {
+        let h = self.out.as_raw_handle();
+        // SAFETY: what it reads into stays where it is until it is done (`drop`).
+        unsafe {
+            if !self.waits {
+                ResetEvent(self.done.0);
+                if ReadFile(h, self.read.1.as_mut_ptr(), 4096, null_mut(), &mut self.read.0) == 0 && GetLastError() != PENDING {
+                    return (true, false);
+                }
+                self.waits = true;
+            }
+            let all = [self.done.0, net.map_or(null_mut(), |n| n.changed.0)];
+            match WaitForMultipleObjects(1 + net.is_some() as u32, all.as_ptr(), 0, ms as u32) {
+                0 => (true, false),
+                1 => (false, true),
+                _ => (false, false),
+            }
+        }
+    }
+    /// 0: the end.
+    pub fn read(&mut self, b: &mut [u8]) -> usize {
+        if !std::mem::take(&mut self.waits) {
+            return 0;
+        }
+        let mut n = 0;
+        // SAFETY: as above; it is done.
+        unsafe { GetOverlappedResult(self.out.as_raw_handle(), &mut self.read.0, &mut n, 1) };
+        let n = (n as usize).min(b.len());
+        b[..n].copy_from_slice(&self.read.1[..n]);
+        n
+    }
+}
+impl Drop for Output {
+    fn drop(&mut self) {
+        if self.waits {
+            let mut n = 0;
+            // SAFETY: taken back, and waited for: nothing writes there any more.
+            unsafe {
+                CancelIoEx(self.out.as_raw_handle(), &mut self.read.0);
+                GetOverlappedResult(self.out.as_raw_handle(), &mut self.read.0, &mut n, 1);
+            }
+        }
+    }
+}
+
+/// Set after every change of the network: an address that comes or goes.
+pub struct Network {
+    changed: Own,
+    asked: Box<Overlapped>,
+}
+// SAFETY: used by one thread at a time.
+unsafe impl Send for Network {}
+impl Network {
+    pub fn watch() -> Option<Network> {
+        // SAFETY: plain call.
+        let changed = Own::new(unsafe { CreateEventW(null(), 1, 0, null()) })?;
+        let mut n = Network { asked: Box::new(Overlapped { internal: [0; 2], offset: [0; 2], event: changed.0 }), changed };
+        n.again().then_some(n)
+    }
+    fn again(&mut self) -> bool {
+        let mut h = null_mut();
+        // SAFETY: it stays where it is until the system is done with it (`drop`).
+        unsafe {
+            ResetEvent(self.changed.0);
+            NotifyAddrChange(&mut h, &mut *self.asked) == PENDING
+        }
+    }
+    pub fn seen(&mut self) {
+        self.again();
+    }
+}
+impl Drop for Network {
+    fn drop(&mut self) {
+        // SAFETY: as above.
+        unsafe { CancelIPChangeNotify(&mut *self.asked) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths() {
+        for (page, here) in [("/C:/Users/me/a b.txt", r"C:\Users\me\a b.txt"), ("/C:", r"C:\"), ("/server/share/x", r"\\server\share\x")] {
+            assert_eq!((own(page), said(Path::new(here))), (PathBuf::from(here), page.to_string()));
+        }
+        assert_eq!(said(Path::new(r"\\?\C:\Users\me")), "/C:/Users/me");
+        assert_eq!([&b"file:///C:/a 100%25/"[..], b"file:///D:/", b""].map(place), [Some("/C:/a 100%".into()), Some("/D:".into()), None]);
+        assert!(is_no_title(r"Administrator: C:\WINDOWS\x\powershell.exe") && !is_no_title("vim a.exe"));
+    }
+    #[test]
+    fn command_lines() {
+        for all in [vec![r"C:\a b\c.exe", "x", "", r"d\", r#"e"f"#, r#"g h\"#, r#"\\"i"#], vec!["a", "b c"]] {
+            let all: Vec<String> = all.into_iter().map(String::from).collect();
+            let back: Vec<_> = all.iter().filter(|w| !w.is_empty()).cloned().collect();
+            assert_eq!(split(&joined(&all)), back);
+        }
+    }
+    #[test]
+    fn a_socket_by_name() {
+        let p = std::env::temp_dir().join(format!("carterm-{}", std::process::id()));
+        let l = UnixListener::bind(&p).unwrap();
+        let c = UnixStream::connect(&p).unwrap();
+        let mut b = [0; 9];
+        c.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        // Nobody has taken it yet.
+        assert_eq!((&*c).read(&mut b).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        l.comes();
+        let s = l.accept().unwrap();
+        let later = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            (&*s).write_all(b"hello").unwrap();
+            s
+        });
+        assert_eq!((&*c).read(&mut b).unwrap(), 5);
+        let s = later.join().unwrap();
+        assert!(!readable(c.as_raw_socket(), 0));
+        (&*s).write_all(b"x").unwrap();
+        assert!(readable(c.as_raw_socket(), 500));
+        let _ = std::fs::remove_file(p);
+    }
+    #[test]
+    fn what_a_process_is() {
+        let me = std::process::id() as i32;
+        assert!(path(me).is_some_and(|p| p.starts_with("/C:/")) && !arguments(me).is_empty() && directory(me).is_some());
+        assert!(environment(me, "systemroot").is_some_and(|s| s.to_lowercase().contains("windows")));
+        assert!(login().contains_key("SystemRoot"));
+    }
+}

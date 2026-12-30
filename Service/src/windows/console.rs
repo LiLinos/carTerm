@@ -1,0 +1,329 @@
+//! A program on a pseudo-console of its own; `pty.rs` is that for the other systems. A tab on
+//! another machine has none: what ssh brings goes to the terminal as it comes (`ssh.rs`).
+use crate::os::{self, BorrowedFd};
+use crate::ssh::Far;
+use crate::win::*;
+use crate::wire::Size;
+use std::collections::BTreeMap;
+use std::ffi::c_void;
+use std::io;
+use std::mem::{size_of, transmute, zeroed};
+use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+use std::sync::{Mutex, OnceLock};
+
+/// How its terminal takes what is typed.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    /// As lines, or in some way that nobody can tell.
+    Shown,
+    /// As a line that nobody is to see.
+    Hidden,
+    /// As it comes, for a program that shows it itself.
+    Raw,
+}
+
+pub struct Pty {
+    pub pid: i32,
+    /// Always: carTerm starts none here.
+    pub child: bool,
+    its: Its,
+}
+enum Its {
+    Console(Console),
+    Far(Far),
+}
+
+/// Only one program is started at a time, and no connection comes in meanwhile: it would have
+/// that too.
+static STARTING: Mutex<()> = Mutex::new(());
+pub fn alone<T>(f: impl FnOnce() -> T) -> T {
+    let _one = STARTING.lock().unwrap();
+    f()
+}
+/// Windows has no such limit.
+pub fn have_more_files() {}
+
+struct Console {
+    out: Mutex<Reading>,
+    input: Own,
+    typing: Mutex<()>,
+    /// Changes of its size go in there; without it the console ends, and tells its programs.
+    signal: Mutex<Option<Own>>,
+    host: Own,
+    program: Own,
+}
+
+/// Our end of a pipe, read ahead.
+struct Reading {
+    pipe: Own,
+    done: Own,
+    to: Box<(Overlapped, [u8; 64 << 10])>,
+    waits: bool,
+    /// What is there and was not taken yet.
+    has: (usize, usize),
+    over: bool,
+}
+// SAFETY: used by one thread at a time.
+unsafe impl Send for Reading {}
+impl Reading {
+    fn new(pipe: Own) -> io::Result<Reading> {
+        let done = event()?;
+        Ok(Reading { to: Box::new((Overlapped { internal: [0; 2], offset: [0; 2], event: done.0 }, [0; 64 << 10])), pipe, done, waits: false, has: (0, 0), over: false })
+    }
+    fn ready(&mut self, ms: i32) -> bool {
+        if self.has.0 < self.has.1 || self.over {
+            return true;
+        }
+        // SAFETY: what it reads into stays where it is until it is done (`drop`).
+        unsafe {
+            if !self.waits {
+                ResetEvent(self.done.0);
+                if ReadFile(self.pipe.0, self.to.1.as_mut_ptr(), self.to.1.len() as u32, null_mut(), &mut self.to.0) == 0 && GetLastError() != PENDING {
+                    self.over = true;
+                    return true;
+                }
+                self.waits = true;
+            }
+            if WaitForSingleObject(self.done.0, ms as u32) != 0 {
+                return false;
+            }
+            let mut n = 0;
+            self.waits = false;
+            self.over = GetOverlappedResult(self.pipe.0, &mut self.to.0, &mut n, 0) == 0;
+            self.has = (0, n as usize);
+        }
+        true
+    }
+    fn read(&mut self, b: &mut [u8]) -> usize {
+        while self.ready(-1) && !self.over && self.has.0 == self.has.1 {}
+        let n = b.len().min(self.has.1 - self.has.0);
+        b[..n].copy_from_slice(&self.to.1[self.has.0..self.has.0 + n]);
+        self.has.0 += n;
+        n
+    }
+}
+impl Drop for Reading {
+    fn drop(&mut self) {
+        if self.waits {
+            let mut n = 0;
+            // SAFETY: taken back, and waited for: nothing writes there any more.
+            unsafe {
+                CancelIoEx(self.pipe.0, &mut self.to.0);
+                GetOverlappedResult(self.pipe.0, &mut self.to.0, &mut n, 1);
+            }
+        }
+    }
+}
+
+fn event() -> io::Result<Own> {
+    // SAFETY: plain call.
+    Own::new(unsafe { CreateEventW(null(), 1, 0, null()) }).ok_or_else(io::Error::last_os_error)
+}
+/// All of it within so many milliseconds; false: there was no room.
+fn write(to: &Own, b: &[u8], ms: u32) -> bool {
+    let Ok(done) = event() else { return false };
+    let (mut o, mut n) = (Overlapped { internal: [0; 2], offset: [0; 2], event: done.0 }, 0);
+    // SAFETY: both stay until it is done, or was taken back and is done with that.
+    unsafe {
+        if WriteFile(to.0, b.as_ptr(), b.len() as u32, null_mut(), &mut o) == 0 && GetLastError() != PENDING {
+            return false;
+        }
+        if WaitForSingleObject(done.0, ms) != 0 {
+            CancelIoEx(to.0, &mut o);
+        }
+        GetOverlappedResult(to.0, &mut o, &mut n, 1) != 0 && n as usize == b.len()
+    }
+}
+
+/// Our end, which does not wait, and the console's.
+fn pipe(reads: bool) -> io::Result<(Own, Own)> {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let name = wide(&format!(r"\\.\pipe\carterm-{}-{}-{}", std::process::id(), N.fetch_add(1, SeqCst), crate::sys::hex(&crate::sys::random::<8>())));
+    let end = |h| Own::new(h).ok_or_else(io::Error::last_os_error);
+    // SAFETY: the name ends with a zero. It is the first of that name, and the only one; nobody
+    // from another computer gets there.
+    unsafe {
+        let ours = end(CreateNamedPipeW(name.as_ptr(), if reads { 1 } else { 2 } | 0x4000_0000 | 0x0008_0000, 8, 1, 64 << 10, 64 << 10, 0, null()))?;
+        let its = end(CreateFileW(name.as_ptr(), if reads { 0x4000_0000 } else { 0x8000_0000 }, 0, null(), 3, 0, null_mut()))?;
+        Ok((ours, its))
+    }
+}
+
+type Create = unsafe extern "system" fn(Coord, Handle, Handle, u32, *mut Handle) -> i32;
+/// Microsoft's newer one, which comes along: it is several times as fast as that of the system,
+/// and the same on every Windows.
+fn create() -> Create {
+    static F: OnceLock<Create> = OnceLock::new();
+    *F.get_or_init(|| {
+        let p = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("conpty.dll"))).filter(|p| p.is_file());
+        // SAFETY: the names end with a zero, and the function is what its header says.
+        let f = p.map(|p| unsafe {
+            let m = LoadLibraryW(wide(&p.to_string_lossy()).as_ptr());
+            if m.is_null() { null_mut() } else { GetProcAddress(m, c"ConptyCreatePseudoConsole".as_ptr().cast()) }
+        });
+        match f.filter(|f| !f.is_null()) {
+            // SAFETY: as above.
+            Some(f) => unsafe { transmute::<*mut c_void, Create>(f) },
+            None => CreatePseudoConsole,
+        }
+    })
+}
+
+fn place(size: Size) -> (i16, i16) {
+    let n = |n: u16| n.clamp(1, 9999) as i16;
+    (n(size.cols), n(size.rows))
+}
+
+impl Console {
+    fn start(argv: &[String], cwd: &str, env: &BTreeMap<String, String>, size: Size) -> io::Result<(i32, Console)> {
+        let (out, its_out) = pipe(true)?;
+        let (input, its_input) = pipe(false)?;
+        let (x, y) = place(size);
+        // The environment is `env` alone, in the order that Windows wants.
+        let mut all: Vec<_> = env.iter().filter(|(k, v)| !k.is_empty() && !k.contains(['=', '\0']) && !v.contains('\0')).collect();
+        all.sort_by_key(|(k, _)| k.to_uppercase());
+        let env: Vec<u16> = all.iter().flat_map(|(k, v)| wide(&format!("{k}={v}"))).chain([0]).collect();
+        let (mut line, cwd) = (wide(&os::joined(argv)), wide(&os::own(cwd).to_string_lossy()));
+        let _one = STARTING.lock().unwrap();
+        // SAFETY: what is pointed to lives until the call returns; all handles are ours.
+        unsafe {
+            let mut pc = null_mut();
+            let r = create()(Coord { x, y }, its_input.0, its_out.0, 0, &mut pc);
+            if r != 0 {
+                return Err(io::Error::other(format!("no pseudo-console: {r:#x}")));
+            }
+            // What it is made of has been the same since there is one, and Windows itself counts on
+            // that: where changes of its size go, what keeps it without a program, and its process.
+            let [signal, keeps, host] = pc.cast::<[Handle; 3]>().read().map(Own);
+            let (mut n, mut pi): (usize, Started) = (0, zeroed());
+            InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut n);
+            let mut list = vec![0usize; n.div_ceil(8)];
+            let l = list.as_mut_ptr().cast();
+            let ok = InitializeProcThreadAttributeList(l, 1, 0, &mut n) != 0 && {
+                let mut si: StartupInfo = zeroed();
+                (si.cb, si.list) = (size_of::<StartupInfo>() as u32, l);
+                // Its three ends are the console's, not those of whoever started us.
+                si.flags = 0x100;
+                UpdateProcThreadAttribute(l, 0, 0x20016, pc, 8, null_mut(), null_mut()) != 0
+                    && CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, 0x80000 | 0x400, env.as_ptr(), cwd.as_ptr(), &si, &mut pi) != 0
+            };
+            let e = io::Error::last_os_error();
+            if !l.is_null() {
+                DeleteProcThreadAttributeList(l);
+            }
+            HeapFree(GetProcessHeap(), 0, pc);
+            if !ok {
+                return Err(e);
+            }
+            drop(Own(pi.thread));
+            // From now on it goes with the last program that has it.
+            drop(keeps);
+            Ok((pi.pid as i32, Console { out: Reading::new(out)?.into(), input, typing: Mutex::default(), signal: Some(signal).into(), host, program: Own(pi.process) }))
+        }
+    }
+    fn resize(&self, size: Size) {
+        let ((x, y), mut n) = (place(size), 0);
+        let b: Vec<u8> = [8, x as u16, y as u16].into_iter().flat_map(u16::to_le_bytes).collect();
+        if let Some(s) = &*self.signal.lock().unwrap() {
+            // SAFETY: as much is there.
+            unsafe { WriteFile(s.0, b.as_ptr(), b.len() as u32, &mut n, null_mut()) };
+        }
+    }
+}
+
+impl Pty {
+    pub fn start(argv: Vec<String>, cwd: String, env: BTreeMap<String, String>, size: Size) -> io::Result<Pty> {
+        if let Some(f) = Far::start(&argv, &env, size) {
+            return Ok(Pty { pid: 0, child: true, its: Its::Far(f) });
+        }
+        if argv.is_empty() || argv.iter().any(|a| a.contains('\0')) {
+            return Err(io::Error::other("no program"));
+        }
+        Console::start(&argv, &cwd, &env, size).map(|(pid, c)| Pty { pid, child: true, its: Its::Console(c) })
+    }
+    /// Nothing of it can be given to another process so.
+    pub fn fd(&self) -> Option<BorrowedFd<'_>> {
+        None
+    }
+    pub fn resize(&self, size: Size) {
+        match &self.its {
+            Its::Console(c) => c.resize(size),
+            Its::Far(f) => f.resize(size),
+        }
+    }
+    /// It has printed something, or nothing will follow: within so many milliseconds (-1: however long).
+    pub fn prints(&self, ms: i32) -> bool {
+        match &self.its {
+            Its::Console(c) => c.out.lock().unwrap().ready(ms),
+            Its::Far(f) => f.prints(ms),
+        }
+    }
+    /// 0 at the end of the output, when all who had the terminal open have closed it.
+    pub fn read(&self, b: &mut [u8]) -> usize {
+        match &self.its {
+            Its::Console(c) => c.out.lock().unwrap().read(b),
+            Its::Far(f) => f.read(b),
+        }
+    }
+    /// An answer of the terminal. One that the program does not make room for is lost.
+    pub fn answer(&self, b: &[u8]) {
+        match &self.its {
+            _ if b.is_empty() => {}
+            Its::Console(c) => _ = write(&c.input, b, 0),
+            Its::Far(f) => f.answer(b),
+        }
+    }
+    /// What somebody types: all of it, if the program makes room within two seconds.
+    pub fn typed(&self, b: &[u8]) -> bool {
+        match &self.its {
+            Its::Console(c) => {
+                let _one = c.typing.lock().unwrap();
+                b.is_empty() || write(&c.input, b, 2000)
+            }
+            Its::Far(f) => f.typed(b),
+        }
+    }
+    pub fn line(&self) -> Mode {
+        match &self.its {
+            Its::Console(_) => Mode::Shown,
+            Its::Far(f) => f.line(),
+        }
+    }
+    pub fn front(&self) -> Option<i32> {
+        (self.pid > 0).then(|| os::front(self.pid))
+    }
+    pub fn hang_up(&self) {
+        match &self.its {
+            Its::Console(c) => _ = c.signal.lock().unwrap().take(),
+            Its::Far(f) => f.close(),
+        }
+    }
+    pub fn kill(&self) {
+        match &self.its {
+            // SAFETY: plain calls; both are open.
+            Its::Console(c) => unsafe {
+                TerminateProcess(c.program.0, 1);
+                TerminateProcess(c.host.0, 1);
+            },
+            Its::Far(f) => f.close(),
+        }
+    }
+    pub fn ended(&self) {
+        if let Its::Console(c) = &self.its {
+            // SAFETY: plain call; it is open.
+            unsafe { WaitForSingleObject(c.program.0, u32::MAX) };
+        }
+    }
+    pub fn reap(&self) -> i32 {
+        match &self.its {
+            Its::Console(c) => {
+                let mut n = 0;
+                // SAFETY: room for it.
+                unsafe { GetExitCodeProcess(c.program.0, &mut n) };
+                n as i32
+            }
+            Its::Far(f) => f.status(),
+        }
+    }
+}

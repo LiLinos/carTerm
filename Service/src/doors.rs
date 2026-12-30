@@ -6,16 +6,15 @@ use crate::devices::same;
 use crate::http::Message;
 use crate::peer::Peer;
 use crate::tailscale::{Outside, State, Tailscale};
+use crate::os::End;
 use crate::web::{next, web};
 use crate::{log, procs, pty, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
-use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -231,25 +230,18 @@ fn plain(s: &str) -> String {
 
 /// One request, and both ends of it: the device's and the program's. Whoever ends it, ends both.
 struct Talk {
-    here: File,
-    there: File,
+    here: End,
+    there: End,
 }
 impl Talk {
     fn end(&self) {
-        // SAFETY: plain calls; both are open for as long as this is there.
-        unsafe {
-            libc::shutdown(self.here.as_raw_fd(), libc::SHUT_RDWR);
-            libc::shutdown(self.there.as_raw_fd(), libc::SHUT_RDWR);
-        }
+        self.here.over();
+        self.there.over();
     }
     /// No more comes from here; what was sent arrives before the end.
     fn said(&self) {
-        let mut p = libc::pollfd { fd: self.here.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: plain calls, one entry.
-        unsafe {
-            libc::shutdown(p.fd, libc::SHUT_WR);
-            libc::poll(&mut p, 1, 1000);
-        }
+        self.here.said();
+        self.here.ready(1000);
         self.end();
     }
 }
@@ -370,7 +362,7 @@ impl Door {
         matches!(procs::ended(Command::new(program).args(args), Duration::from_secs(25)), Some((0, _)))
     }
     /// Its connection may have gone since: once more then, for all who wait.
-    fn program(&self) -> Option<File> {
+    fn program(&self) -> Option<End> {
         let Some((name, port)) = address(&self.at) else { return None };
         if self.host.is_none() {
             let near = name == "localhost";
@@ -378,9 +370,9 @@ impl Door {
             let to = |a: &SocketAddr| TcpStream::connect_timeout(a, Duration::from_secs(5));
             let s = all.iter().find_map(|a| if near { pty::alone(|| to(a)) } else { to(a) }.ok())?;
             let _ = s.set_nodelay(true);
-            return Some(OwnedFd::from(s).into());
+            return Some(s.into());
         }
-        let line = || pty::alone(|| UnixStream::connect(&self.socket)).ok().map(|s| OwnedFd::from(s).into());
+        let line = || self.line(&name, port);
         let had = self.told.lock().unwrap().0;
         line().or_else(|| {
             let mut t = self.told.lock().unwrap();
@@ -393,6 +385,15 @@ impl Door {
             }
             if t.1.is_some() { None } else { line() }
         })
+    }
+    #[cfg(unix)]
+    fn line(&self, _: &str, _: u16) -> Option<End> {
+        pty::alone(|| crate::os::UnixStream::connect(&self.socket)).ok().map(End::from)
+    }
+    /// Our own way there, over ssh's connection: nothing listens.
+    #[cfg(windows)]
+    fn line(&self, name: &str, port: u16) -> Option<End> {
+        crate::ssh::way(self.host.as_deref()?, name, port).ok().map(End::from)
     }
     fn is_cut_off(&self) -> bool {
         self.told.lock().unwrap().1.is_some()
@@ -487,7 +488,7 @@ impl Door {
         let _ = (s.set_nodelay(true), s.set_read_timeout(Some(Duration::from_secs(20))));
         let Some((r, rest)) = Head::read(&s, vec![], "").ok().filter(|r| r.0.asks()) else { return };
         let _ = s.set_read_timeout(None);
-        let here = File::from(OwnedFd::from(s));
+        let here = End::from(s);
         let (own, device) = match self.lets_in(&r) {
             Ok(l) => l,
             Err(a) => {
@@ -762,7 +763,7 @@ impl Doors {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;

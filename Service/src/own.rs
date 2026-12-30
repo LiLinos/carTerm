@@ -7,14 +7,12 @@ use crate::colour::Rules;
 use crate::shell::folder;
 use crate::tailscale::home;
 use crate::wire::Look;
+use crate::os::{self, DirBuilderExt, OpenOptionsExt};
 use crate::{jsonc, sys};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString};
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -196,13 +194,18 @@ pub fn stamp() -> Vec<Option<SystemTime>> {
 
 /// Our program, whichever version is there now.
 pub fn program() -> String {
-    let p = PathBuf::from(home()).join(".carterm/bin/carterm-service");
+    let p = PathBuf::from(home()).join(".carterm/bin").join(format!("carterm-service{}", std::env::consts::EXE_SUFFIX));
     let p = if p.exists() { p } else { std::env::current_exe().unwrap_or(p) };
     p.to_string_lossy().trim_end_matches(" (deleted)").into()
 }
 
 /// What programs find in their environment, as when somebody logs in: not what happens to be set
 /// in the terminal that this is run in. The login shell does the rest.
+#[cfg(windows)]
+pub fn environment() -> Map<String, Value> {
+    os::login().into_iter().map(|(k, v)| (k, v.into())).collect()
+}
+#[cfg(unix)]
 pub fn environment() -> Map<String, Value> {
     const KEPT: [&str; 12] = ["HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "MAIL", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_DISTRO_NAME"];
     // What WSL tells those that Windows starts: where its programs are, and its windows.
@@ -233,8 +236,7 @@ fn spoken(name: &str, v: String, has: Option<&str>) -> Option<String> {
 }
 
 pub fn hostname() -> String {
-    let h = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
-    Some(h.trim()).filter(|h| is_name(h)).unwrap_or("server").into()
+    Some(os::hostname()).filter(|h| is_name(h)).unwrap_or("server".into())
 }
 
 pub fn load() -> Own {
@@ -395,9 +397,8 @@ pub fn put(file: &str, seen: Option<&str>, text: &str) -> Result<(), Option<Stri
 fn over(file: &str, seen: Option<&str>, new: impl FnOnce(Option<&str>) -> Result<Option<String>, String>) -> Result<(), Option<String>> {
     let no = |e: io::Error| Some(e.to_string());
     fs::create_dir_all(place()).map_err(no)?;
-    let lock = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(place().join(".lock")).map_err(no)?;
-    // SAFETY: plain call.
-    unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
+    let lock = fs::OpenOptions::new().create(true).read(true).append(true).mode(0o600).open(place().join(".lock")).map_err(no)?;
+    lock.lock().map_err(no)?;
     let had = text_of(file);
     if seen.is_some_and(|s| s != mark(had.as_deref().unwrap_or(""))) {
         return Err(None);
@@ -474,19 +475,10 @@ fn walk(file: &Path, seen: &mut Vec<PathBuf>, names: &mut Vec<String>) {
 }
 /// Relative ones are beside the config.
 fn included(p: &str) -> Vec<PathBuf> {
-    let p = match p.strip_prefix("~/") { Some(r) => format!("{}/{r}", home()), None if p.starts_with('/') => p.into(), None => format!("{}/.ssh/{p}", home()) };
-    let Ok(p) = CString::new(p) else { return vec![] };
-    // SAFETY: filled in by the call and freed after its last use.
-    unsafe {
-        let mut g: libc::glob_t = std::mem::zeroed();
-        let ok = libc::glob(p.as_ptr(), 0, None, &mut g) == 0;
-        let all = if ok { (0..g.gl_pathc as usize).map(|i| CStr::from_ptr(*g.gl_pathv.add(i)).to_string_lossy().into_owned().into()).collect() } else { vec![] };
-        libc::globfree(&mut g);
-        all
-    }
+    os::fitting(&match p.strip_prefix("~/") { Some(r) => format!("{}/{r}", home()), None if Path::new(p).is_absolute() => p.into(), None => format!("{}/.ssh/{p}", home()) })
 }
 fn leads_to(name: &str) -> Option<Machine> {
-    let b = crate::procs::output(std::process::Command::new("ssh").args(["-G", "--", name]).stdin(Stdio::null()).stderr(Stdio::null()), Duration::from_secs(5))?;
+    let b = crate::procs::output(os::ssh("ssh").args(["-G", "--", name]).stdin(Stdio::null()).stderr(Stdio::null()), Duration::from_secs(5))?;
     let out = String::from_utf8_lossy(&b).into_owned();
     let of = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(' ')).filter(|v| *v != "none");
     // Those that there are by default are named as well.
@@ -524,7 +516,8 @@ impl Own {
             l.extend(m.lang.iter().map(|v| format!("SetEnv LANG={v}")));
             // Another address, another connection.
             let id = format!("{}\n{}", m.name, l.join("\n")).bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
-            l.push(format!("ControlPath \"{dir}/m-{id:x}\""));
+            // On Windows nobody but us can use that (`ssh.rs`).
+            l.push(format!("{}ControlPath \"{dir}/m-{id:x}\"", if cfg!(windows) { "# " } else { "" }));
             out += &format!("\nHost {}\n{}{}", label(&m.name), l.iter().map(|l| format!("  {l}\n")).collect::<String>(), if m.host.is_some() { only(&m.keys) } else { keys(&[&ours, &m.keys]) });
         }
         // Those on the way that have no entry of their own.
@@ -537,7 +530,8 @@ impl Own {
             out += &format!("\nHost {}\n{}", hops.join(" "), only(&[]));
         }
         out += &format!("\nHost *\n  UserKnownHostsFile {} {}\n", quoted(&format!("{dir}/known_hosts")), quoted(&format!("{}/.ssh/known_hosts", home())));
-        out += "  ControlMaster auto\n  ControlPersist 60\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv LC_CARTERM_SESSION COLORTERM\n";
+        out += if cfg!(windows) { "" } else { "  ControlMaster auto\n  ControlPersist 60\n" };
+        out += "  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv LC_CARTERM_SESSION COLORTERM\n";
         if Path::new(&home()).join(".ssh/config").exists() {
             out += "\nHost *\n  Include ~/.ssh/config\n";
         }
@@ -547,15 +541,14 @@ impl Own {
 
 /// The folder of our ssh, with its config as things are now, and a key.
 pub fn ssh_folder(own: &Own) -> io::Result<PathBuf> {
-    use std::os::unix::fs::DirBuilderExt;
     let dir = folder().join("ssh");
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-    let (file, text) = (dir.join("config"), own.config(&dir.to_string_lossy()));
+    let (file, text) = (dir.join("config"), own.config(&dir.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")));
     if fs::read_to_string(&file).ok().as_ref() != Some(&text) {
         write(&file, &text)?;
     }
     if !dir.join("key").exists() {
-        let made = std::process::Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", &format!("carTerm on {}", own.name), "-f"]).arg(dir.join("key")).stdin(Stdio::null()).stdout(Stdio::null()).status()?;
+        let made = os::ssh("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", &format!("carTerm on {}", own.name), "-f"]).arg(dir.join("key")).stdin(Stdio::null()).stdout(Stdio::null()).status()?;
         if !made.success() {
             return Err(io::Error::other("ssh-keygen does not work"));
         }
@@ -641,7 +634,7 @@ impl Own {
             let theme = m.theme.as_ref().filter(|t| b.is_theme(t));
             let (look, light) = theme.map(|t| looks(t)).map_or((None, None), |(d, l)| (Some(d), l));
             let run = to(&m.command.as_ref().map_or(vec![], |c| vec!["run", c]));
-            let launch = |argv| (!web.contains_key("readOnly")).then(|| Launch { argv, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: home(), status: None });
+            let launch = |argv| (!web.contains_key("readOnly")).then(|| Launch { argv, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: os::said(Path::new(&home())), status: None });
             Host {
                 name: m.name.clone(), look, light, colors: theme.map(|t| colours(t, |t| &t.colors["terminal"])), reach: to(&["exec", crate::away::COMMAND]), sftp: to(&["files"]), lead: to(&[crate::away::COMMAND, crate::doors::WAY]),
                 launch: launch(run), see: launch(to(&["run", crate::away::COMMAND])),
@@ -649,7 +642,7 @@ impl Own {
             }
         }).collect();
         let own = self.me.command.as_ref();
-        k.shell = Launch { argv: crate::shell::argv(None, own.map(String::as_str)), env: BTreeMap::from([("TERM".into(), "xterm-256color".into()), ("COLORTERM".into(), "truecolor".into())]), cwd: home(), status: None };
+        k.shell = Launch { argv: crate::session::argv(None, own.map(String::as_str)), env: BTreeMap::from([("TERM".into(), "xterm-256color".into()), ("COLORTERM".into(), "truecolor".into())]), cwd: os::said(Path::new(&home())), status: None };
     }
 }
 

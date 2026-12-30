@@ -54,8 +54,8 @@ fn mapped<R>(fd: RawFd, size: usize, f: impl FnOnce(&mut [u8]) -> R) -> io::Resu
 }
 
 /// Behind the closed gate. Returns only when it did not work: all is as before then.
-pub fn become_version(path: &str, all: &Service, listener: RawFd) -> io::Error {
-    let (mut list, mut rest, mut open) = (vec![], vec![], vec![listener]);
+pub fn become_version(path: &str, all: &Service) -> io::Error {
+    let (mut list, mut rest, mut open) = (vec![], vec![], vec![crate::start::LISTENER]);
     for t in all.all() {
         let mut now = t.now.lock().unwrap();
         let picture = now.whole();
