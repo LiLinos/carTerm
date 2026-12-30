@@ -57,6 +57,18 @@ extension DebugDesignTests {
                 await pause(0.6)
                 answer = center.sessions.enumerated().map { "\($0.offset) \($0.element.plainTitle) \($0.element.tmuxWindow == nil ? "shell" : "window")" }.joined(separator: ", ")
             // server <host> [<session>]: a tab on a server, or a tmux session there.
+            case "join":
+                // This Mac joins the carTerm on that machine (§23.11), as its user does by the sheet.
+                if let t = AppContext.shared.target(for: f[1]) {
+                    center.openTab(t)
+                    for _ in 0..<100 where center.active?.stateText != L("已连接") { await pause(0.1) }
+                    let sheet = Task { await HubMove.begin(t, in: w) }
+                    for _ in 0..<80 where HubJoin.currentForTests == nil { await pause(0.1) }
+                    HubJoin.currentForTests?.joinForTests()
+                    _ = await sheet.value
+                    for _ in 0..<150 where Hub.shared.host != t.value { await pause(0.1) }
+                }
+                answer = Hub.shared.host ?? "-"
             case "server":
                 guard let t = AppContext.shared.target(for: f[1]) else { answer = "no such host"; break }
                 let before = center.sessions.count

@@ -277,7 +277,7 @@ final class WebAccess {
     var machines: WebMachines {
         var address = address
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTestWebDir") != nil, let port, let u = URL(string: "http://127.0.0.1:\(port)") { address = .ready(u) }
+        if UserDefaults.standard.string(forKey: "selfTestWebDir") != nil, tailscale == nil, let port, let u = URL(string: "http://127.0.0.1:\(port)") { address = .ready(u) }
         #endif
         guard case .ready(let u) = address else { return .init(nil) }
         let m = Self.mark
