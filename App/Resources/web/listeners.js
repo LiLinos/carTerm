@@ -63,12 +63,14 @@ const ours = new Set(['carterm-service', 'carterm-keeper', 'CarTerm']);
 const local = ['0.0.0.0', '::', '*', '127.0.0.1', '::1'];
 
 // What the list has, seen from that machine: [{ to: 'localhost:5173', port, name, isPage }]. First
-// the programs that say who they are, last what is no page.
-export function places(out) {
+// the programs that say who they are, last what is no page. served: the numbers at which Tailscale
+// itself listens there for carTerm, at addresses of its own; on Linux nobody but root sees whose.
+export function places(out, served = []) {
   const all = new Map();
   for (const l of listeners(out)) {
     // One of a single network card, without which it is no address.
     if (/^fe80:/i.test(l.address)) continue;
+    if (served.includes(l.port) && (l.process ? ['tailscaled', 'IPNExtension'].includes(l.process) : !local.includes(l.address))) continue;
     const to = `${local.includes(l.address) ? 'localhost' : l.address.includes(':') ? `[${l.address}]` : l.address}:${l.port}`, known = all.get(to);
     if (known) known.name ||= l.process; else all.set(to, { to, port: l.port, name: l.process });
   }

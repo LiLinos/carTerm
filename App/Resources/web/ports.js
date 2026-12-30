@@ -14,8 +14,8 @@ export class Ports {
   // page: as for Files, and { near(): this browser is on the machine with the service, has(): it has the cookie that goes to every port there, sure(q), toast(text, time) }.
   // files: whose machine it goes by.
   constructor(page, box) {
-    // doors: those that are open; waits: a window is, for its address.
-    Object.assign(this, { page, box, files: null, doors: [], waits: 0 });
+    // doors: those that are open; latest: at which numbers; waits: a window is, for its address.
+    Object.assign(this, { page, box, files: null, waits: 0 });
     this.text = el('input'); this.form = el('form', 'p-in', this.text); this.rows = el('div', 'rows');
     Object.assign(this.text, { type: 'text', inputMode: 'url', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, enterKeyHint: 'go' });
     box.append(this.form, this.rows);
@@ -28,9 +28,9 @@ export class Ports {
   // Nothing is known of a machine.
   clear() {
     clearTimeout(this.next); this.next = 0; this.turn = (this.turn ?? 0) + 1; this.asks = this.held = false;
-    this.host = undefined; this.doors = []; this.forget();
+    this.host = undefined; this.doors = []; this.latest = this.served = []; this.forget();
   }
-  forget() { this.list = this.why = this.tag = null; this.draw(); }
+  forget() { this.out = this.list = this.why = this.tag = null; this.draw(); }
 
   // Whenever anything may have changed: another machine, the view shown again.
   look() {
@@ -47,13 +47,14 @@ export class Ports {
     this.asks = false; this.box.classList.remove('slow');
     // A finger is on it; no answer this once.
     if (!r.same && !this.held && !(this.list && ['none', 'away'].includes(r.why))) {
-      this.why = r.why ?? null; this.tag = r.tag ?? null; this.list = r.why ? null : places(r.out ?? '');
+      this.why = r.why ?? null; this.tag = r.tag ?? null; this.out = r.why ? null : r.out ?? ''; this.served = this.latest;
       this.draw();
     }
     this.next = this.seen ? setTimeout(() => this.load(), Math.max(EVERY, 20 * (performance.now() - from))) : 0;
   }
   // By the service, whenever one is opened or closed.
-  told(doors) { this.doors = doors; this.draw(); }
+  // What the list was read with still counts until it is read again.
+  told({ list, served = [] }) { this.doors = list; this.latest = served; this.served = [...this.served, ...served]; this.draw(); }
 
   // MARK: What is done
 
@@ -95,6 +96,7 @@ export class Ports {
   // MARK: How it looks
 
   draw() {
+    this.list = this.out === null ? null : places(this.out, this.host ? [] : this.served);
     const P = this.page.words().ports, { mac } = this.page.state, red = this.page.closed(this.host), rows = [], list = this.list ?? [], y = this.rows.scrollTop;
     this.text.placeholder = this.text.ariaLabel = P.address; this.form.hidden = red;
     const mine = d => (d.host ?? null) === (this.host ?? null);

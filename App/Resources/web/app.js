@@ -377,7 +377,7 @@ function heard(m, mine) {
     case 'commands': then(p => p.commands(m)); break;
     case 'gone': if (desk) desk.gone(m.stream); else if (m.stream === pane.stream) leave(pane.id === shut ? undefined : W.gone); break;
     case 'opened': if (asked && performance.now() - asked.at < 20000) { asked.act(m.tab); if (!desk) { passed(m.tab); passing = { id: m.tab, ends: asked.ends }; } asked = null; } if (desk) { tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
-    case 'doors': ports.told(m.list); break;
+    case 'doors': ports.told(m); break;
     case 'git': case 'ports': case 'port': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': questions.get(m.n)?.end(m); break;
     case 'past': for (const p of panes()) p.talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;

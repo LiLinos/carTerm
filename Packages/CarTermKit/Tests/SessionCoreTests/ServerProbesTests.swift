@@ -102,6 +102,11 @@ import Testing
         let shown = "places(out).map(p => [p.to, p.name, p.isPage ? '' : '-'].join(' ').trim()).join('\\n')"
         #expect(try js(shown, Self.ss) == "localhost:3000 node\nlocalhost:8384 syncthing\n10.1.2.3:61944\nlocalhost:22 ssh -\n10.1.2.3:5432 postgres -")
         #expect(try js(shown, others) == "localhost:8002 my prog\n[::ffff:127.0.0.1]:8001")
+        // Tailscale's own, at the numbers that it serves for carTerm: on Linux without a name, on a Mac with one.
+        let ours = shown.replacingOccurrences(of: "places(out)", with: "places(out, [443, 5173])"), linux = "LISTEN 0 5 127.0.0.1:5173 *:* users:((\"node\",pid=1,fd=3))\nLISTEN 0 9 100.64.0.5:5173 *:*\nLISTEN 0 9 [fd7a:115c:a1e0::5]:5173 [::]:*\nLISTEN 0 9 100.64.0.5:443 *:*\nLISTEN 0 9 100.64.0.5:8096 *:*"
+        #expect(try js(ours, linux) == "localhost:5173 node\n100.64.0.5:8096")
+        #expect(try js(shown, linux) == "localhost:5173 node\n100.64.0.5:5173\n[fd7a:115c:a1e0::5]:5173\n100.64.0.5:8096\n100.64.0.5:443 https -")
+        #expect(try js(ours, "#lsof\np1\ncIPNExtension\nn*:443\nn100.64.0.5:5173\nn*:44427\np2\ncnode\nn127.0.0.1:5173\n") == "localhost:5173 node\nlocalhost:44427 IPNExtension -")
         #expect(try js(shown, "#lsof\np1\nccarterm-service\nn*:7788\np2\ncnginx\nn*:443\nn*:80\np3\ncpostgres\nn127.0.0.1:5433\n") == "localhost:80 nginx\nlocalhost:443 nginx -\nlocalhost:5433 postgres -")
     }
 

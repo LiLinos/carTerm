@@ -114,6 +114,11 @@ impl Head {
         let first = lines.next().unwrap_or("").to_string();
         Head { first, lines: lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().into(), v.trim_matches([' ', '\t']).into())).collect() }
     }
+    /// As a browser asks: `GET /x HTTP/1.1`.
+    fn asks(&self) -> bool {
+        let is_word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        matches!(self.first.split(' ').collect::<Vec<_>>()[..], [how, what, way] if is_word(how) && what.starts_with('/') && way.starts_with("HTTP/1."))
+    }
     fn data(&self) -> Vec<u8> {
         let lines: String = self.lines.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
         format!("{}\r\n{lines}\r\n", self.first).chars().map(|c| c as u8).collect()
@@ -480,7 +485,7 @@ impl Door {
 
     fn asked(self: Arc<Self>, s: TcpStream) {
         let _ = (s.set_nodelay(true), s.set_read_timeout(Some(Duration::from_secs(20))));
-        let Ok((r, rest)) = Head::read(&s, vec![], "") else { return };
+        let Some((r, rest)) = Head::read(&s, vec![], "").ok().filter(|r| r.0.asks()) else { return };
         let _ = s.set_read_timeout(None);
         let here = File::from(OwnedFd::from(s));
         let (own, device) = match self.lets_in(&r) {
@@ -644,8 +649,12 @@ impl Doors {
     }
     /// For a page; `near`: whose browser is on this machine.
     pub fn list(&self, near: bool) -> Message {
-        let list: Vec<Value> = self.all().iter().filter_map(|d| d.shown(near)).collect();
-        Message::text(json!({ "t": "doors", "list": list }).to_string())
+        let all = self.all();
+        let list: Vec<Value> = all.iter().filter_map(|d| d.shown(near)).collect();
+        // Where Tailscale listens for us, on this machine as well: nothing to look at.
+        let page = web().url().map(|u| u.rsplit_once(':').and_then(|u| u.1.parse().ok()).unwrap_or(443));
+        let served: Vec<u16> = all.iter().filter_map(|d| d.now.lock().unwrap().outside).chain(page).collect();
+        Message::text(json!({ "t": "doors", "list": list, "served": served }).to_string())
     }
     /// A device has looked at one of them not long ago.
     pub fn are_used(&self) -> bool {
@@ -776,6 +785,9 @@ mod tests {
         assert_eq!(Head::read(&b""[..], vec![], "HTTP/"), Err(Bad::Gone));
         assert_eq!([&b"SSH-2.0-x\r\n"[..], b"\x15\x03\x01", b"HTTP/1.1 200 OK\r\nA: 1"].map(|b| Head::read(b, vec![], "HTTP/").unwrap_err()), [Bad::Strange, Bad::Strange, Bad::Strange]);
         assert_eq!(Head::read(io::repeat(b'x'), vec![], ""), Err(Bad::Strange));
+        let asks = |s: &str| Head { first: s.into(), lines: vec![] }.asks();
+        assert!(asks("GET /a?b=c HTTP/1.1") && asks("M-SEARCH / HTTP/1.0"));
+        assert!(!["", "GET", "GET /", "GET / a HTTP/1.1", "\u{17}\u{3}GET / HTTP/1.1", " / HTTP/1.1", "GET http://x/ HTTP/1.1", "CONNECT x:1 HTTP/1.1", "PRI * HTTP/2.0"].iter().any(|s| asks(s)));
     }
 
     #[test]
