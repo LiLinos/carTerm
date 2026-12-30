@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the Mac's part of a release on this Mac, adds the programs for Linux that GitHub has
-# compiled from the same tag, and publishes it all (technical-design.md §9.5). For the author: it
+# Builds the Mac's part of a release on this Mac, adds the programs for Linux and Windows that
+# GitHub has compiled from the same tag, and publishes it all (technical-design.md §9.5). For the author: it
 # asks for the password of the signing certificate. No unit tests: those ran before the commit.
 #
 #   Scripts/dist/release-local.sh <version> [--no-publish]
@@ -52,10 +52,13 @@ trap clean EXIT
 # First, since the app has their checksums in it; and before the password, since it may take
 # GitHub a few minutes.
 step "Linux 和 Windows 用的程序，由 GitHub 编译"
-got=0; Scripts/dist/linux-programs.sh "$repo" "$commit" "$work/linux" || got=$?
+got=0; Scripts/dist/linux-programs.sh "$repo" "$commit" "$work/programs" || got=$?
 case $got in
   0) echo "取来了。" ;;
-  3) read -rp "在这台 Mac 上编译它们？输入 y 继续：" answer; [ "$answer" = y ] || stop "没有发布。" ;;
+  3)
+    read -rp "在这台 Mac 上编译它们？输入 y 继续：" answer; [ "$answer" = y ] || stop "没有发布。"
+    rustup target list --installed --toolchain stable | grep -q windows-gnullvm || stop "缺少给 Windows 编译用的部分：rustup target add --toolchain stable x86_64-pc-windows-gnullvm"
+    ;;
   *) exit 1 ;;
 esac
 
@@ -79,7 +82,7 @@ if [ -d build/DerivedData/SourcePackages ]; then
 fi
 # What the service is built from (§23.8), likewise.
 if [ -d build/service ]; then mkdir -p "$tree/build" && cp -Rc build/service "$tree/build/" 2> /dev/null || rm -rf "$tree/build/service"; fi
-if [ $got = 0 ]; then mkdir -p "$tree/build/service" && rm -rf "$tree/build/service/linux" && cp -R "$work/linux" "$tree/build/service/"; fi
+if [ $got = 0 ]; then mkdir -p "$tree/build/service" && rm -rf "$tree/build/service/"{linux,windows} && cp -R "$work/programs/"* "$tree/build/service/"; fi
 cd "$tree"
 . Scripts/dist/release-identity
 Scripts/dist/release-notes.sh "$version" "$repo" "$tag" > "$work/notes.md"
@@ -95,8 +98,9 @@ quiet make dist VERSION="$version" SIGN_ID="$CERT_SHA1" SIGN_KEYCHAIN="$keychain
   FEED_URL="https://github.com/$repo/releases/latest/download/appcast.xml"
 app=build/DerivedData/Build/Products/Release/CarTerm.app
 Scripts/dist/check-identity.sh "$app"
-# `make` compiles them itself where they are of another source.
-[ $got != 0 ] || cmp -s "$work/linux/list" build/service/linux/list || stop "GitHub 编译的不是这个版本的程序。"
+quiet Service/build.sh windows
+# Both compile them where they are of another source.
+for s in linux windows; do [ $got != 0 ] || cmp -s "$work/programs/$s/list" build/service/$s/list || stop "GitHub 编译的不是这个版本的程序。"; done
 
 step "增量更新"
 ARCHIVES=$root/build/dist "$root/Scripts/dist/previous-archives.sh" "$version" "$repo" "$work/previous"
@@ -105,7 +109,7 @@ SPARKLE_ED_KEY=$(cat "$keys/sparkle-ed25519.key") \
 
 rm -rf "$out"; mkdir -p "$out"
 Scripts/dist/server-files.sh "$app" "$repo" "$tag" "$out"
-step "Linux 版"
+step "Linux 版和 Windows 版"
 SPARKLE_ED_KEY=$(cat "$keys/sparkle-ed25519.key") Scripts/dist/linux-package.sh "$version" "$repo" "$tag" "$out"
 cp "build/dist/carTerm-$version.dmg" "build/dist/carTerm-$version.dmg.sha256" build/dist/updates/* "$out/"
 cp "$work/notes.md" "$out.notes.md"

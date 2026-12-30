@@ -499,22 +499,31 @@ pub fn tie(c: &Child) {
 }
 
 /// Starts one that goes on without us, and has nothing of ours: neither a console, nor what we
-/// were given to write to, whose reader would wait for its end as well.
+/// were given to write to, whose reader would wait for its end as well, nor our folder, which
+/// could not be removed as long as it runs.
 pub fn set_free(program: &Path, words: &[String]) -> io::Result<(Own, u32)> {
     let mut line = wide(&joined(&[&[program.to_string_lossy().into_owned()], words].concat()));
+    let at = Some(home()).filter(|h| Path::new(h).is_dir()).map(wide);
+    let at = at.as_ref().map_or(null(), |a| a.as_ptr());
     // Out of the job of whoever has started us, if that lets it go.
-    for flags in [0x0100_0208, 0x208] {
+    for flags in [0x0100_0008, 0x8] {
         // SAFETY: what is pointed to lives until the call returns; both handles are ours.
         unsafe {
             let (mut si, mut pi): (StartupInfo, Started) = (zeroed(), zeroed());
             si.cb = size_of::<StartupInfo>() as u32 - 8;
-            if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, flags, null(), null(), &si, &mut pi) != 0 {
+            if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, flags, null(), at, &si, &mut pi) != 0 {
                 drop(Own(pi.thread));
                 return Ok((Own(pi.process), pi.pid));
             }
         }
     }
     Err(io::Error::last_os_error())
+}
+/// Who is started by one that Ctrl+C does not end is like that too, and so would be all that runs
+/// in our terminals.
+pub fn heeds_ctrl_c() {
+    // SAFETY: plain call.
+    unsafe { SetConsoleCtrlHandler(null(), 0) };
 }
 pub fn has_ended(p: &Own) -> bool {
     // SAFETY: plain call; it is open.

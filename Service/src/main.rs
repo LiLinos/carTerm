@@ -152,6 +152,7 @@ mod start {
         let _ = std::fs::create_dir_all(p.parent().expect("has one"));
         // Not to keep a folder from being removed.
         let _ = std::env::set_current_dir(tailscale::home());
+        os::heeds_ctrl_c();
         static ONE: OnceLock<std::fs::File> = OnceLock::new();
         let one = std::fs::File::create(p.with_extension("lock")).expect("a file of ours");
         let follows = std::env::args().skip_while(|a| a != "--resume").nth(1);

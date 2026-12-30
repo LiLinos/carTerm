@@ -1,8 +1,8 @@
-# Compiles carterm-service for Linux, x86_64 and aarch64; Windows runs the same programs in WSL
-# (technical-design.md §9.5, §23.13). By itself for every release tag, before the author builds
-# the Mac's part: Scripts/dist/release-local.sh takes what this has made of the same commit.
-# Nothing is published or signed here, and it needs no secret.
-name: Linux
+# Compiles carterm-service for Linux, x86_64 and aarch64, and for Windows, x86_64, with what comes
+# along there (technical-design.md §9.5, §23.13). By itself for every release tag, before the
+# author builds the Mac's part: Scripts/dist/release-local.sh takes what this has made of the
+# same commit. Nothing is published or signed here, and it needs no secret.
+name: Linux and Windows
 
 on:
   push:
@@ -32,10 +32,13 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors -o zig.tar.xz "https://ziglang.org/download/0.17.1/$ZIG.tar.xz"
           echo "$ZIG_SHA256  zig.tar.xz" | sha256sum -c
           tar -xf zig.tar.xz && echo "$RUNNER_TEMP/$ZIG" >> "$GITHUB_PATH"
-          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnullvm
 
-      - name: Compile
+      - name: Compile for Linux
         run: Service/build.sh linux
+
+      - name: Compile for Windows
+        run: Service/build.sh windows && cat build/service/windows/list
 
       # The one for this machine's processor runs and says that it is this source.
       - name: Try it
@@ -49,5 +52,12 @@ jobs:
         with:
           name: linux
           path: build/service/linux/
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: build/service/windows/
           if-no-files-found: error
           retention-days: 30

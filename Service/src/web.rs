@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
@@ -143,6 +143,25 @@ pub fn web() -> &'static Web {
     WEB.get_or_init(Web::default)
 }
 
+/// Where this machine itself finds the page. Browsers try `localhost` by IPv6 first, and Windows
+/// has them wait where nobody listens; the others say so at once.
+const NEAR: &[IpAddr] = if cfg!(windows) { &[IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)] } else { &[IpAddr::V4(Ipv4Addr::LOCALHOST)] };
+/// The same port on each. 0: any.
+fn bind(port: u16) -> io::Result<(u16, Vec<TcpListener>)> {
+    let first = TcpListener::bind((NEAR[0], port))?;
+    let port = first.local_addr()?.port();
+    let mut all = vec![first];
+    for a in &NEAR[1..] {
+        match TcpListener::bind((*a, port)) {
+            Ok(l) => all.push(l),
+            // It would be asked instead of us.
+            Err(e) if e.kind() == io::ErrorKind::AddrInUse => return Err(e),
+            // There is no IPv6 here.
+            Err(_) => {}
+        }
+    }
+    Ok((port, all))
+}
 /// The next that connects.
 pub fn next(l: &TcpListener) -> io::Result<TcpStream> {
     // Not while a program starts: it would have it too.
@@ -510,8 +529,7 @@ impl Web {
         if s.port == 0 {
             // Another user's may be here as well.
             let mut ports = if before == PORT { PORT..PORT + 20 } else { before..before + 1 }.chain([0]);
-            let bind = |p| TcpListener::bind((Ipv4Addr::LOCALHOST, p));
-            let l = match pty::alone(|| ports.find_map(|p| bind(p).ok()).map_or_else(|| bind(0), Ok)) {
+            let (port, all) = match pty::alone(|| ports.find_map(|p| bind(p).ok()).map_or_else(|| bind(0), Ok)) {
                 Ok(l) => l,
                 Err(e) => {
                     s.on = None;
@@ -520,8 +538,8 @@ impl Web {
                     return self.tell(&Event::Broken { why: e.to_string() });
                 }
             };
-            s.port = l.local_addr().map_or(0, |a| a.port());
-            thread::spawn(move || self.listen(l));
+            s.port = port;
+            all.into_iter().for_each(|l| _ = thread::spawn(move || self.listen(l)));
             thread::spawn(move || self.watch());
         }
         let port = s.port;
@@ -563,7 +581,7 @@ impl Web {
         peers.values().for_each(|p| p.leave());
         self.changed.notify_all();
         // Whoever waits for connections sees that it is over.
-        let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+        NEAR.iter().for_each(|a| _ = TcpStream::connect((*a, port)));
     }
 
     /// Keeps this Mac from going to sleep by itself while a device is connected, and as long as

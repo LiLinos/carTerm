@@ -135,6 +135,7 @@ unsafe extern "system" {
     pub fn ReplaceFileW(old: *const u16, new: *const u16, copy: *const u16, flags: u32, a: *mut c_void, b: *mut c_void) -> i32;
     pub fn AttachConsole(pid: u32) -> i32;
     pub fn GetConsoleCP() -> u32;
+    pub fn SetConsoleCtrlHandler(handler: *const c_void, add: i32) -> i32;
     pub fn GetUserDefaultUILanguage() -> u16;
     pub fn GlobalFree(p: *mut c_void) -> *mut c_void;
 }

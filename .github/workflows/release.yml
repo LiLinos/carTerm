@@ -1,6 +1,6 @@
 # Builds all of a release and publishes it to the GitHub Release of a tag (technical-design.md
 # §9.3, §9.5). Only by hand: usually the author builds the Mac's part with
-# Scripts/dist/release-local.sh, and linux.yml compiles the one for Linux. Without `publish` it
+# Scripts/dist/release-local.sh, and linux.yml compiles the others. Without `publish` it
 # builds the branch that it is run on, as the version of a tag that need not be there yet.
 name: Release
 
@@ -62,8 +62,8 @@ jobs:
 
       - name: Tools
         run: |
-          brew install xcodegen zig
-          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+          brew install xcodegen zig zstd
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnullvm
 
       - name: Cache Swift packages
         uses: actions/cache@v6
@@ -93,6 +93,7 @@ jobs:
           Scripts/dist/make-updates.sh build/DerivedData/Build/Products/Release/CarTerm.app "$VERSION" \
             "$RUNNER_TEMP/previous" "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
           Scripts/dist/server-files.sh build/DerivedData/Build/Products/Release/CarTerm.app "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
+          Service/build.sh windows
           Scripts/dist/linux-package.sh "$VERSION" "$GITHUB_REPOSITORY" "$TAG" build/dist/updates
 
       - name: Keep the files

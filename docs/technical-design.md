@@ -1172,8 +1172,8 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
   - GitHub Secrets：`SIGNING_P12`（base64）、`SIGNING_P12_PASSWORD`、`SPARKLE_ED_KEY`（接入 Sparkle 后才用到）。
   - 发版时 `import-signing-cert.sh` 核对指纹后把证书导入单独的钥匙串，`make dist SIGN_ID=… SIGN_KEYCHAIN=…` 用它签名，`check-identity.sh` 核对成品的签名要求，不一致则发版失败；没有配置密钥时在跑测试之前就失败，不会退回 ad-hoc。
   - **GitHub 上找不到证书（2026-12-22，0.8.0 首次发版失败）**：同样的 `codesign --keychain <文件> --sign <指纹>` 在作者的 macOS 27.3 上可用（证书不在搜索列表里 [实测]），在 GitHub 的 macOS 26 机器上报 `no identity found`。推断是 macOS 26 还要求钥匙串在搜索列表里，所以脚本在 GitHub 上把它加进列表，并在导入后立刻试签一个小程序，签不了就在编译之前失败。**在 GitHub 上还没验证。**
-  - **分工**（2026-12-30 作者定，0.18.1 起）：Linux 和 Windows 用的程序由 GitHub 编译，Mac 的由作者在本机编译。推送 `v*` tag 只触发 `.github/workflows/linux.yml`：在 `ubuntu-latest` 上编译 x86_64 和 aarch64 两个 `carterm-service`，运行一下 x86_64 的，作为这次运行的附件留 30 天。它不签名、不发布，也用不到任何密钥。Windows 目前在 WSL 里运行同样的程序（§23.13），没有另外要编译的。
-  - app 里写着这两个程序的校验值（§23.7），所以有先后：GitHub 先编译完，本机才能打包。`release-local.sh` 开头用 `linux-programs.sh` 取同一个提交编译出来的那份，还没编译完就等；GitHub 没编译成时，问一声，可以改在本机编译。安装包、安装脚本和签名仍在本机做，签名的密钥不用交给这个流程。**[实测 2026-12-30]** 在 GitHub 上编译一次 7 分 21 秒，几乎都花在编译本身；用编译出来的程序在本机试打包，app 里的校验值和安装包都对得上，ARM 的那份装进 Debian 虚拟机能用，x86_64 的只在 GitHub 上启动过。
+  - **分工**（2026-12-30 作者定，0.18.1 起）：Linux 和 Windows 用的程序由 GitHub 编译，Mac 的由作者在本机编译。推送 `v*` tag 只触发 `.github/workflows/linux.yml`：在 `ubuntu-latest` 上编译 x86_64 和 aarch64 两个 `carterm-service`，运行一下 x86_64 的，作为这次运行的附件留 30 天。它不签名、不发布，也用不到任何密钥。同一次运行里还编译 Windows 的 `carterm.exe`、`carterm-service.exe`（§23.13），并把随带的 OpenSSH 和 ConPTY 打成一个包（`Scripts/dist/windows-parts.sh`：版本固定，逐个核对 SHA-256，每次打出来都一样），另作一份附件 `windows`。
+  - app 里写着这两个程序的校验值（§23.7），所以有先后：GitHub 先编译完，本机才能打包。`release-local.sh` 开头用 `linux-programs.sh` 取同一个提交编译出来的那份，还没编译完就等；GitHub 没编译成时，问一声，可以改在本机编译。安装包、安装脚本和签名仍在本机做，签名的密钥不用交给这个流程。**[实测 2026-12-30]** 在 GitHub 上编译一次 7 分 21 秒，几乎都花在编译本身；用编译出来的程序在本机试打包，app 里的校验值和安装包都对得上，ARM 的那份装进 Debian 虚拟机能用，x86_64 的只在 GitHub 上启动过。Windows 的在一台新装的 Ubuntu 24.04 上试过：1 分 40 秒，编译编号与本机的相同，拿到 Windows 上能启动 **[实测 2026-12-31]**；在 GitHub 上还没跑过。
   - **在本机发版**：`Scripts/dist/release-local.sh <版本>`，现在平时就用它；`release.yml` 仍能在 GitHub 上把全部做完，只手动运行（0.18.2 按作者的意思这样发）。两边都不跑单元测试（作者定：提交前已经跑过），步骤相同：从已推送的标签取代码（单独的工作树，不受手头改动影响）、签名、打包、核对签名、增量更新包，最后问一次再发布。要输入 `.p12` 的密码，所以由作者运行；密钥取自 `~/carTerm-signing`。`--no-publish` 只做文件。**网络时通时断时也要能发完**：2026-12-27 发 0.10.0 时，连接约有一成被拒，脚本三次停在下载旧版本那一步；`gh` 同时发两个请求，一个没连上，另一个查草稿得到“没有”，就报 `release not found`，`gh auth status` 则把连不上说成没有登录 **[实测]**。所以每个联网的动作都重试（`again.sh`，约一分钟内 10 次）；旧版本的 zip 先用本机 `build/dist` 里的，SHA-256 与 GitHub 上的一致才用，不一致才下载；发布先建草稿，文件传齐才公开。**[实测 2026-12-22]** 用一次性密钥在单独的克隆里演练（不发布）：69 秒，签名、更新包核对通过，密码错误时在开头就停，临时钥匙串与工作树都清掉；发布这一步没有演练。
   - **单元测试在终端窗口里会卡死（2026-12-22，作者首次本机发版时遇到）**：有些测试启动交互式 zsh，在有控制终端、又不是前台任务时被作业控制暂停，测试永远等下去；没有终端的环境（CI、agent）里不出现。`make test` 因此经 `Scripts/dev/no-tty.pl` 在单独的会话里运行，Ctrl-C 照样传过去 [实测：模拟终端里 18 秒跑完，Ctrl-C 后无残留进程]。与 GitHub 的差别：本机用 Xcode 27.3，GitHub 用 26.6。
   - 证书丢失：换新证书仍能更新（更新包由 EdDSA 密钥验证），用户要重新授权一次。EdDSA 密钥丢失：可凭未变的证书换新密钥；两把同时丢失，已安装的版本就再也收不到更新。证书泄露：别人能做出 macOS 认作 carTerm 的 app，且自签名证书无法吊销，只能尽快换新。
@@ -3267,11 +3267,13 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
     - 用户打开了 Windows 的 ssh 服务时，经 ssh 转发到同一个端口，其余相同。
 - **终端**：带一份微软新的 ConPTY（NuGet `Microsoft.Windows.Console.ConPTY`，MIT，下载 0.6 MB）。系统自带的慢，还会把整屏重画一遍。
 - **更新时程序不断**：新版先启动，旧版把终端的句柄和 ssh 会话的套接字直接交给它，再退出，0.1–0.6 秒，不用另有看守进程。正在运行的程序不能覆盖，但可以改名：旧的改名，放上新的，再交接。
+- **Ctrl+C**：一个进程不认 Ctrl+C，它启动的程序也都不认。后台启动时先改回来，否则标签页里按了没有用 **[实测 2026-12-31]**。
+- **网页的端口** 在 `127.0.0.1` 和 `::1` 上都听：浏览器打开 `localhost` 先试 IPv6，而 Windows 上没人听的端口要等 2 秒才算连不上 **[实测 2026-12-31]**。
 - **没有窗口**：后台编译成窗口程序（GUI subsystem），登录时启动和从开始菜单打开都看不到控制台；命令行里打的是一个小的 `carterm.exe`，由它去叫后台。不用 `conhost --headless`，杀毒软件容易拦。
-- **安装**：还是那一条 `install.ps1`，不要管理员权限，默认装原生的；已经在 WSL2 里装过的，照旧更新那一份，想换的先 `carterm remove`；指明 `CARTERM_DISTRO` 的装进那个 Linux。Windows 10 1809 起，更旧的说明原因。
+- **安装**：还是那一条 `install.ps1`，不要管理员权限，默认装原生的；已经在 WSL2 里装过的，照旧更新那一份，想换的先 `carterm remove`；指明 `CARTERM_DISTRO` 的装进那个 Linux。Windows 10 1809 起，更旧的说明原因；在管理员身份的窗口里不装，否则标签页里的程序也都有管理员权限。`CARTERM_DESKTOP=no` 时不放快捷方式，不登记，不改 `PATH`。
     - **放在哪里**：都在 `%LOCALAPPDATA%\carTerm\` 里，`bin\`（`carterm.exe`、`carterm-service.exe`、`version`、`parts-<n>\`）、`page\`、`<主机名>\`（和 Linux 上 `~/.carterm/<主机名>/` 里的一样）。机器列表和设置与 Linux 相同，在 `~/.config/carterm/`。
     - **`parts-<n>\`** 是别人的程序：OpenSSH 和 ConPTY，单独一个下载包，内容变了就换一个号，放在新的文件夹里。这样更新时不用重新下载没变的 7 MB，正在用旧 ssh 的标签页也不受影响（MSYS2 的程序按自己所在的文件夹共用内存，同一处换了版本，新旧会互相报错）。旧的没人用了再删。
-    - **Windows 里登记的**：开始菜单和“启动”文件夹里各一个 `carTerm`，“已安装的应用”里一项（可以在那里卸载），用户的 `PATH` 末尾加上 `bin\`（保留原来的写法，不展开里面的变量）。快捷方式只放一次，用户删掉的不再放回去。
+    - **Windows 里登记的**：开始菜单和“启动”文件夹里各一个 `carTerm`，“已安装的应用”里一项（可以在那里卸载），用户的 `PATH` 末尾加上 `bin\`（保留原来的写法，不展开里面的变量）。快捷方式只放一次，用户删掉的不再放回去。许可证和源码的出处在 `parts-<n>\` 里，也列在 `THIRD_PARTY_NOTICES.md`。
     - **打开**：先确保后台在，再开 Chrome 的独立窗口，没有 Chrome 用默认浏览器。网址里每次都带着配对的数字，没配对过的浏览器才会用到，所以从开始菜单打开永远不用输数字（WSL2 的也一样）。
 - **登录时启动，出错自己回来**：“启动”里运行的是 `carterm-service.exe again`，它启动后台后留在旁边；后台因为出错结束的，两秒后重新启动，正常结束的它也跟着走。Linux 上这件事由 systemd 做，Mac 上由 app 做。
 - **更新**：`carterm update` 和网页设置里的“更新”，与 Linux 上同样核对签名（用带来的 `ssh-keygen`）；下载走 Windows 设置的代理。

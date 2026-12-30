@@ -1,7 +1,8 @@
 #!/bin/bash
-# Fetches the programs for Linux that GitHub has compiled from a commit (.github/workflows/linux.yml),
-# waiting for it where it is still at work, and checks them against their list.
-# Usage: linux-programs.sh <repo> <commit> <new folder>
+# Fetches the programs for Linux and Windows that GitHub has compiled from a commit
+# (.github/workflows/linux.yml), waiting for it where it is still at work, and checks them against
+# their lists.
+# Usage: linux-programs.sh <repo> <commit> <new folder>: linux/ and windows/ in it
 # Ends with 3 where GitHub has not made them: no run of that commit, or it failed.
 set -euo pipefail
 . "$(dirname "$0")/again.sh"
@@ -18,14 +19,14 @@ while :; do
   elif ! grep -qv '^completed ' <<< "$runs"; then
     stop "GitHub 上没有编译成：$(head -1 <<< "$runs" | cut -d' ' -f4)" 3
   fi
-  [ -n "$told" ] || { echo "等 GitHub 编译，一次大约 7 分钟…"; told=1; }
+  [ -n "$told" ] || { echo "等 GitHub 编译，一次大约 10 分钟…"; told=1; }
   sleep 10
 done
-again gh run download "$run" -R "$repo" -n linux -D "$out" || stop "下载不下来，再运行一次。"
+again gh run download "$run" -R "$repo" -n linux -n windows -D "$out" || stop "下载不下来，再运行一次。"
 n=0
-while read -r kind name size sum _; do
-  [ "$kind" != build ] || continue
-  [ "$(wc -c < "$out/$name" | tr -d ' ')" = "$size" ] && [ "$(shasum -a 256 < "$out/$name" | cut -c1-64)" = "$sum" ] || stop "下载的 $name 不完整，再运行一次。"
+# That of Linux says first for which processor each is.
+while read -r at name size sum _; do
+  [ "$(wc -c < "$out/$at/$name" | tr -d ' ')" = "$size" ] && [ "$(shasum -a 256 < "$out/$at/$name" | cut -c1-64)" = "$sum" ] || stop "下载的 $name 不完整，再运行一次。"
   n=$((n + 1))
-done < "$out/list"
-[ $n = 2 ] || stop "少了程序：$(tr '\n' ' ' < "$out/list")"
+done < <(sed -nE 's/^(x86_64|aarch64) /linux /p' "$out/linux/list" 2> /dev/null; sed '/^build /d; s/^/windows /' "$out/windows/list" 2> /dev/null)
+[ $n = 5 ] || stop "少了程序：$(cat "$out"/*/list | tr '\n' ' ')"

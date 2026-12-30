@@ -15,7 +15,7 @@
   function text($z, $e) { if ($zh) { [regex]::Unescape($z) } else { $e } }
   function stop($z, $e) { Write-Host (text $z $e) -ForegroundColor Yellow }
 
-  $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'carTerm.lnk'
+  $link = Join-Path ([Environment]::GetFolderPath('Programs', 'DoNotVerify')) 'carTerm.lnk'
   $name = $env:CARTERM_DISTRO
   if (!$name -and (Test-Path $link) -and (New-Object -ComObject WScript.Shell).CreateShortcut($link).Arguments -match 'wsl\.exe -d (\S+)') { $name = $Matches[1] }
   if ($name) {
@@ -44,7 +44,8 @@
   }
 
   $all = "$env:LOCALAPPDATA\carTerm"
-  $dir = "$all\install.$PID"
+  $dir = "$all\install"
+  if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
   $null = New-Item -ItemType Directory -Force "$dir\out"
   Push-Location $dir
   try {

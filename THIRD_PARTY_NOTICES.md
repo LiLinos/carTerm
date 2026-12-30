@@ -5,6 +5,8 @@ software. The terminal engine, libghostty, is linked statically from the
 libghostty-spm prebuilt package (tag `2.2.2026112201`, Ghostty `5ebe501a`); the
 components listed under it are the ones identifiable in that binary.
 
+What comes along on Windows only is in the last section.
+
 ## Ghostty
 
 https://github.com/ghostty-org/ghostty — MIT License.
@@ -293,3 +295,25 @@ THE SOFTWARE.
 | uucode | MIT | https://github.com/jacobsandlund/uucode |
 
 The full license texts are in each project's repository at the linked addresses.
+
+## On Windows: OpenSSH and ConPTY
+
+carTerm for Windows comes with programs that others have built, unchanged, in a folder of their
+own (`%LOCALAPPDATA%\carTerm\bin\parts-<n>`). It starts them; they are not part of it. The folder
+has the full text of their licenses in `licenses\` and, in `SOURCES.txt`, where each comes from
+and where its source is. `Scripts/dist/windows-parts.sh` puts it together.
+
+| Program | License |
+| --- | --- |
+| OpenSSH 10.7p1 (`ssh`, `ssh-keygen`, `sftp-server`), https://www.openssh.com | BSD and others, see `LICENCE` |
+| MSYS2 runtime 3.6.12 (`msys-2.0.dll`), https://www.msys2.org | LGPL-3.0-or-later with the Cygwin linking exception |
+| dash 0.5.13 (`sh`, for `ProxyCommand`) | BSD-3-Clause |
+| OpenSSL 4.1.1 (`msys-crypto-4.dll`) | Apache-2.0 |
+| Heimdal 7.9.0 | BSD-3-Clause |
+| SQLite 3.55.0 | public domain |
+| libxcrypt 4.5.2 | LGPL-2.1-or-later |
+| libedit 3.1 | BSD-3-Clause |
+| ncurses 6.6 | MIT |
+| zlib 1.4 | Zlib |
+| libgcc 16.2.0 | GPL-3.0-or-later with the GCC Runtime Library Exception |
+| ConPTY 1.25 (`conpty.dll`, `OpenConsole.exe`), https://github.com/microsoft/terminal | MIT |

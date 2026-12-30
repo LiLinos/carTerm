@@ -21,7 +21,9 @@ core() {
     [ "$(git -C "$SRC/ghostty" rev-parse HEAD)" = $COMMIT ] || { echo "Ghostty's $TAG is not the commit expected" >&2; exit 1; }
   fi
   (cd "$SRC/ghostty" && zig build -Demit-lib-vt=true -Doptimize=$MODE -Dtarget="$1" --prefix "$SRC/$1" > "$SRC/log" 2>&1) || { tail -20 "$SRC/log" >&2; exit 1; }
-  mkdir -p "$2" && cp "$SRC/$1/lib/libghostty-vt.a" "$2/"
+  # For Windows it is called otherwise.
+  local its="$SRC/$1/lib/libghostty-vt.a"; [ -f "$its" ] || its="$SRC/$1/lib/ghostty-vt-static.lib"
+  mkdir -p "$2" && cp "$its" "$2/libghostty-vt.a"
 }
 # Which service is which: by what it is made of (§23.6).
 PTY=Packages/CarTermKit/Sources/CarTermPTY
@@ -56,9 +58,11 @@ E
 
 if [ "${1:-}" = windows ]; then
   TO=build/service/windows T=x86_64-pc-windows-gnullvm
-  # What is only for Windows makes another one of it as well.
-  SERVICE_BUILD=$( (export LC_ALL=C; echo "$SERVICE_BUILD"; cat Service/src/windows/*.*) | shasum -a 256 | cut -c1-12)
   CARTERM_VERSION=$(sed -n 's/.*MARKETING_VERSION: *"*\([0-9.]*\).*/\1/p' project.yml | head -1)
+  # What is only for Windows makes another one of it as well, and so does the version, which the
+  # programs have in them there.
+  SERVICE_BUILD=$( (export LC_ALL=C; echo "$SERVICE_BUILD $CARTERM_VERSION"; cat Service/src/windows/*.* Scripts/dist/windows-parts.sh) | shasum -a 256 | cut -c1-12)
+  ! grep -qx "build $SERVICE_BUILD" $TO/list 2> /dev/null || exit 0
   tools
   core x86_64-windows-gnu "$LIB-x86_64-windows"
   # shellcheck disable=SC2097,SC2098

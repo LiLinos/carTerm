@@ -417,3 +417,31 @@ impl Pty {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn ctrl_c_ends_what_runs() {
+        // SAFETY: plain call. As when one has started us that heeds it no more.
+        unsafe { SetConsoleCtrlHandler(null(), 1) };
+        os::heeds_ctrl_c();
+        let p = Pty::start(["ping", "-t", "127.0.0.1"].map(str::to_string).into(), os::home(), std::env::vars().collect(), Size { cols: 80, rows: 24, ..Size::default() }).unwrap();
+        let (mut said, mut b, began) = (vec![], [0; 4096], Instant::now());
+        let has = |s: &[u8], what: &[u8]| s.windows(what.len()).filter(|w| *w == what).count();
+        while has(&said, b"127.0.0.1") < 3 && began.elapsed() < Duration::from_secs(10) {
+            if p.prints(100) {
+                let n = p.read(&mut b);
+                said.extend_from_slice(&b[..n]);
+            }
+        }
+        assert!(p.typed(b"\x03"));
+        let Its::Console(c) = &p.its else { panic!() };
+        // SAFETY: plain call; it is open.
+        let ended = unsafe { WaitForSingleObject(c.program.0, 5000) == 0 };
+        p.kill();
+        assert!(ended, "{}", String::from_utf8_lossy(&said));
+    }
+}

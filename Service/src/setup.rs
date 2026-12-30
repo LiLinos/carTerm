@@ -172,9 +172,13 @@ fn welcome() -> io::Result<()> {
 /// Its window opens, and is paired already.
 fn welcome_to_windows() -> io::Result<()> {
     if !wsl::is_on() {
-        println!("{}", say!("carTerm 在运行，但没能放进 Windows 的开始菜单和启动应用。", "carTerm is running, but could not be put into Windows' Start menu and startup apps."));
-        if cfg!(unix) {
-            println!("{}", say!("WSL 停下时它也会停。", "When WSL stops, so does it."));
+        match env::var("CARTERM_DESKTOP").as_deref() {
+            Ok("no") => println!("{}", say!("carTerm 在运行。", "carTerm is running.")),
+            _ => println!("{}", say!("carTerm 在运行，但没能放进 Windows 的开始菜单和启动应用。", "carTerm is running, but could not be put into Windows' Start menu and startup apps.")),
+        }
+        match cfg!(unix) {
+            true => println!("{}", say!("WSL 停下时它也会停。", "When WSL stops, so does it.")),
+            false => println!("{}", say!("下次登录 Windows 后要再运行一次 {}。", "After you next log in to Windows, run {} again.", me())),
         }
         return pair(false);
     }
@@ -253,7 +257,10 @@ pub fn farewell() -> io::Result<String> {
     if wsl::is_on() {
         all.push(say!("Windows 开始菜单和启动应用里的 carTerm 也会拿掉。", "carTerm also goes from Windows' Start menu and startup apps."));
     }
-    all.push(say!("机器列表和设置留在 ~/.config/carterm。继续？", "The machines and settings stay in ~/.config/carterm. Go on?"));
+    all.push(match cfg!(windows) {
+        true => say!("机器列表和设置留在用户文件夹的 .config\\carterm 里。继续？", "The machines and settings stay in .config\\carterm of your user folder. Go on?"),
+        false => say!("机器列表和设置留在 ~/.config/carterm。继续？", "The machines and settings stay in ~/.config/carterm. Go on?"),
+    });
     Ok(all.join("\n"))
 }
 fn remove() -> io::Result<()> {
@@ -261,7 +268,8 @@ fn remove() -> io::Result<()> {
     io::stdout().flush()?;
     let mut s = String::new();
     io::stdin().read_line(&mut s)?;
-    if !["y", "yes"].contains(&s.trim().to_lowercase().as_str()) {
+    // PowerShell's pipes begin with a mark that nobody has typed.
+    if !["y", "yes"].contains(&s.trim_start_matches('\u{feff}').trim().to_lowercase().as_str()) {
         return Ok(());
     }
     shell::quit()?;
@@ -327,8 +335,10 @@ fn install() -> io::Result<()> {
         wsl::add(&new);
     }
     if was {
-        let n = sessions()?;
-        println!("{}", say!("已更新到 {}，{} 个会话都还在。", "Updated to {}; all {} sessions are still there.", new, n));
+        println!("{}", match sessions()? {
+            0 => say!("已更新到 {}。", "Updated to {}.", new),
+            n => say!("已更新到 {}，{} 个会话都还在。", "Updated to {}. Sessions that go on: {}", new, n),
+        });
         return Ok(());
     }
     println!("{}", say!("carTerm {} 装好了，都在 {} 里。", "carTerm {} is installed, all of it in {}.", new, ALL));

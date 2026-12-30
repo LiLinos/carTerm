@@ -17,7 +17,13 @@ pub fn guard() -> io::Result<()> {
         return Ok(());
     }
     os::log_to(&dir.join("service.log"));
-    os::tidy(&os::ours().join("bin"));
+    let bin = os::ours().join("bin");
+    os::tidy(&bin);
+    // The version before, which has started us, still ends.
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(15));
+        os::tidy(&bin);
+    });
     let (program, socket) = (own::program(), dir.join("service"));
     let program = Path::new(&program);
     let mut pause = 1;

@@ -310,7 +310,10 @@ pub fn remove() {
     }
     // These are ours as a whole.
     let _ = fs::remove_dir_all(dir.join("ssh"));
-    let _ = fs::remove_dir_all(all.join("page"));
+    // The last two are there only if they were cut short.
+    for d in ["page", "update", "install"] {
+        let _ = fs::remove_dir_all(all.join(d));
+    }
     #[cfg(windows)]
     os::remove(&all.join("bin"));
     let drafts = dir.join("drafts");
