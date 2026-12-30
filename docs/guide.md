@@ -171,6 +171,10 @@ Tap the pencil to change a file, and “Save” to write it back where it is, on
 
 **Git.** Tap “Git” at the top of the list for the branch, the changes and the history of the repository that the current directory is in. Tap a file for its diff, a commit to unfold it in place; **+** and **−** beside a file stage and unstage it, and holding it (a right click on a computer) also offers to discard its changes. Write a message and tap **Commit**; tap the branch to switch or make a new one; ↓ and ↑ beside it pull and push, in a tab. It is the git of that machine, with its own settings. On hosts tagged red you can only look.
 
+**Ports.** Web pages that run on that machine can be seen here too, such as the development server that Claude Code has just started, or Jupyter. Tap “Ports” at the top of the list and then **Open**: it opens in a new tab of the browser, just as it would on that machine, and still reloads when the code changes. `localhost:5173` in a terminal, a conversation or a document opens with a tap. For one that is not listed, type its port, or `host:port`, in the box above. Only paired devices can see it, and it stays open until you tap **Stop**. Databases, sshd and others that are no web pages are only listed, and so is everything on hosts tagged red.
+
+When carTerm was opened from the home screen, iOS shows the page in a window over carTerm; × at the top left takes you back. The button at the bottom right moves it to Safari, which has to be paired itself once. Programs that only speak HTTPS cannot be opened. A page that is written to call `localhost:8000` itself needs the proxy of its development server.
+
 **Opening tabs here.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. Programs in these tabs run at the size of this device, so full-screen programs such as vim and htop fill it exactly; swiping scrolls in them and a tap is a click. They take no room in the Mac's windows. Back at the Mac, choose one under **Window → Still Running** to go on with it in the current window.
 
 **Managing tabs.** Pull a tab up or down by the three lines at its left end to change the order, on this device only. Hold a tab for a menu: rename, duplicate (another tab on the same host in the same directory), reconnect, detach from the tmux session, close. In an open tab the same is under **⋯**.
@@ -193,6 +197,7 @@ After a restart of the server, the page starts by itself.
 - Tabs of the tmux integration show the current pane.
 - In tabs opened on the Mac, swiping does not turn pages in full-screen programs such as vim and less; use the arrows key.
 - Hosts whose startup command is `tmux -CC` still open in a window on the Mac.
+- If access rules in Tailscale only allow port 443, allow the ports that you open under “Ports” as well.
 
 ## On another computer
 
@@ -204,7 +209,7 @@ Open the same address in a browser on Windows, Linux or another Mac for a comple
 
 **Tabs.** It opens with a terminal to type in, and next time with the tabs it had. The button at the top left shows the list; click a tab to open it where you are. **+** starts a new terminal on the Mac, and a click on a host connects to it. Tabs marked “Mac” are in the Mac's own windows: **✕** only takes them out of this one, and they go on there. **✕** closes the others, and asks first if a program is running. Right-click a tab to rename, duplicate or reconnect it, detach from its tmux session, set the text size, or show line numbers and times.
 
-**Files.** Click the button at the top left and choose “Files”: the files in the directory of the current tab are then listed in a column of their own, beside the terminal. An open file is a tab and can stand next to a terminal. Just type to change it; Ctrl+S (⌘S on a Mac) saves, and a dot on the tab means that it is not saved yet. Everything else is as described for the phone.
+**Files.** Click the button at the top left and choose “Files”: the files in the directory of the current tab are then listed in a column of their own, beside the terminal. An open file is a tab and can stand next to a terminal. Just type to change it; Ctrl+S (⌘S on a Mac) saves, and a dot on the tab means that it is not saved yet. “Git” and “Ports” are at the top of the list too, and take the same column. Everything else is as described for the phone.
 
 **Splits.** Pull a tab to one side of a terminal; that half lights up, and letting go splits it there. Let go in the middle of another terminal to move the tab there. Drag the line between two areas, or double-click it for equal halves. This computer remembers how its window is divided and which tabs are where; nothing changes on the Mac.
 
@@ -246,7 +251,7 @@ It needs no administrator rights, downloads about 5 MB and runs on x86-64 and AR
 - It starts with the computer, by a systemd service of your own user, or by a line in your crontab where there is none. Programs that were running before a restart do not come back.
 - `carterm update` checks the signature and needs OpenSSH 8.1 or newer for it. On an older system, run the command above again; it does the same.
 - The machines and settings are two text files that you can edit; see [Settings files](settings-file.md).
-- Port forwards and the interface for AI tools are only on the Mac.
+- The interface for AI tools is only on the Mac. Bringing a port such as a database's to your own computer also takes the Mac's window; for web pages, use “Ports” at the top of the list.
 
 ## On Windows
 
