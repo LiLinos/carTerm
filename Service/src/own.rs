@@ -478,7 +478,7 @@ fn included(p: &str) -> Vec<PathBuf> {
     os::fitting(&match p.strip_prefix("~/") { Some(r) => format!("{}/{r}", home()), None if Path::new(p).is_absolute() => p.into(), None => format!("{}/.ssh/{p}", home()) })
 }
 fn leads_to(name: &str) -> Option<Machine> {
-    let b = crate::procs::output(os::ssh("ssh").args(["-G", "--", name]).stdin(Stdio::null()).stderr(Stdio::null()), Duration::from_secs(5))?;
+    let b = crate::procs::output(os::ssh("ssh", &["-G", "--", name]).stdin(Stdio::null()).stderr(Stdio::null()), Duration::from_secs(5))?;
     let out = String::from_utf8_lossy(&b).into_owned();
     let of = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(' ')).filter(|v| *v != "none");
     // Those that there are by default are named as well.
@@ -548,7 +548,7 @@ pub fn ssh_folder(own: &Own) -> io::Result<PathBuf> {
         write(&file, &text)?;
     }
     if !dir.join("key").exists() {
-        let made = os::ssh("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", &format!("carTerm on {}", own.name), "-f"]).arg(dir.join("key")).stdin(Stdio::null()).stdout(Stdio::null()).status()?;
+        let made = os::ssh("ssh-keygen", &["-q", "-t", "ed25519", "-N", "", "-C", &format!("carTerm on {}", own.name), "-f", &dir.join("key").to_string_lossy()]).stdin(Stdio::null()).stdout(Stdio::null()).status()?;
         if !made.success() {
             return Err(io::Error::other("ssh-keygen does not work"));
         }

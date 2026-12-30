@@ -83,6 +83,10 @@ pub fn rights(m: &Metadata) -> (u32, u32, u32) {
     // Read-only, hidden, of the system.
     (m.file_attributes() & 7, 0, 0)
 }
+/// Itself, not what it leads to.
+pub fn is_hidden(e: &std::fs::DirEntry) -> bool {
+    e.metadata().is_ok_and(|m| m.file_attributes() & 2 != 0)
+}
 pub fn names(_: &Path, _: &Metadata) -> u64 {
     1
 }
@@ -282,8 +286,8 @@ pub fn is_no_title(t: &str) -> bool {
     t.contains(":\\") && t.to_lowercase().ends_with(".exe")
 }
 /// One of ssh's programs: those that come along.
-pub fn ssh(name: &str) -> Command {
-    crate::ssh::command(name)
+pub fn ssh(name: &str, words: &[&str]) -> Command {
+    crate::ssh::command(name, words)
 }
 /// Ours by another of its names, which decides what it does (`setup::is_called`).
 pub fn called(program: &str, name: &str) -> Command {

@@ -60,6 +60,10 @@ pub fn place(_: &[u8]) -> Option<String> {
 pub fn is_no_title(_: &str) -> bool {
     false
 }
+/// Names with a dot are all there are.
+pub fn is_hidden(_: &std::fs::DirEntry) -> bool {
+    false
+}
 /// Those that a pattern of a shell fits.
 pub fn fitting(pattern: &str) -> Vec<PathBuf> {
     let Ok(p) = CString::new(pattern) else { return vec![] };
@@ -74,8 +78,10 @@ pub fn fitting(pattern: &str) -> Vec<PathBuf> {
 }
 
 /// One of ssh's programs.
-pub fn ssh(name: &str) -> Command {
-    Command::new(name)
+pub fn ssh(name: &str, words: &[&str]) -> Command {
+    let mut c = Command::new(name);
+    c.args(words);
+    c
 }
 /// Ours by another of its names, which decides what it does (`setup::is_called`).
 pub fn called(program: &str, name: &str) -> Command {

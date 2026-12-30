@@ -32,6 +32,8 @@ pub struct Look {
     pub nanos: Option<i64>,
     pub mode: u32,
     pub owner: (u32, u32),
+    /// By the system's own word, whatever its name.
+    pub hidden: bool,
 }
 impl Look {
     fn is_dir(&self) -> bool {
@@ -43,7 +45,7 @@ impl Look {
 }
 impl From<Metadata> for Look {
     fn from(m: Metadata) -> Look {
-        Look { size: m.len(), modified: m.mtime(), nanos: Some(m.mtime_nsec()), mode: m.mode(), owner: (m.uid(), m.gid()) }
+        Look { size: m.len(), modified: m.mtime(), nanos: Some(m.mtime_nsec()), mode: m.mode(), owner: (m.uid(), m.gid()), hidden: false }
     }
 }
 
@@ -67,7 +69,7 @@ impl Disk {
         if let Some(mut s) = self.there() {
             return s.list(path);
         }
-        let look = |e: &fs::DirEntry| fs::metadata(e.path()).or_else(|_| e.metadata()).map(Look::from).unwrap_or_default();
+        let look = |e: &fs::DirEntry| Look { hidden: os::is_hidden(e), ..fs::metadata(e.path()).or_else(|_| e.metadata()).map(Look::from).unwrap_or_default() };
         #[cfg(windows)]
         if path == "/" {
             return Ok(os::drives().into_iter().map(|d| (d, Look { mode: 0o040_755, ..Look::default() })).collect());
@@ -107,6 +109,9 @@ struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
     s: Option<u64>,
     m: i64,
+    /// Hidden, and not by a dot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    h: Option<bool>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -361,7 +366,7 @@ impl Files {
 
     /// Folders first. Links are what they lead to.
     fn list(&self, path: &str) -> io::Result<(Vec<Item>, Option<usize>)> {
-        let mut all: Vec<Item> = self.disk.list(path)?.into_iter().map(|(n, l)| Item { n, d: l.is_dir().then_some(true), s: (!l.is_dir()).then_some(l.size), m: l.modified }).collect();
+        let mut all: Vec<Item> = self.disk.list(path)?.into_iter().map(|(n, l)| Item { n, d: l.is_dir().then_some(true), s: (!l.is_dir()).then_some(l.size), m: l.modified, h: l.hidden.then_some(true) }).collect();
         all.sort_by(|a, b| b.d.cmp(&a.d).then_with(|| by_name(&a.n, &b.n)));
         let n = all.len();
         all.truncate(MOST);

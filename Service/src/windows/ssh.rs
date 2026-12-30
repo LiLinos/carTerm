@@ -9,6 +9,7 @@ use crate::{log, os, own, sys, tailscale::home};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
@@ -27,9 +28,18 @@ pub fn program(name: &str) -> PathBuf {
 pub fn slashed(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")
 }
-pub fn command(name: &str) -> Command {
+pub fn command(name: &str, words: &[&str]) -> Command {
     let mut c = os::command(program(name));
-    c.env("HOME", home());
+    // They look for patterns and for more quotes in whatever is not in quotes.
+    for w in words {
+        c.raw_arg(format!("\"{}\"", w.replace('"', "\\\"")));
+    }
+    // What it starts for a machine on the way goes through a shell: the one beside it, which finds
+    // that ssh before Windows' own.
+    let mut path = program(name).parent().unwrap_or(Path::new("")).as_os_str().to_owned();
+    path.push(";");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    c.env("HOME", home()).env("SHELL", "/usr/bin/sh").env("PATH", path);
     c
 }
 
@@ -46,7 +56,8 @@ fn masters(machine: &str) -> Arc<Mutex<Option<Master>>> {
 /// The entry of our config for that one: where its socket is.
 fn control(config: &str, label: &str) -> Option<PathBuf> {
     let its = config.split("\nHost ").find(|e| e.lines().next() == Some(label))?;
-    let l = its.lines().find_map(|l| l.trim().strip_prefix("ControlPath "))?;
+    // No word for ssh itself: one started for a machine on the way would try to use it, and cannot.
+    let l = its.lines().find_map(|l| l.trim().strip_prefix("# ControlPath "))?;
     Some(l.trim_matches('"').into())
 }
 
@@ -73,13 +84,18 @@ pub fn lead(machine: &str, login: Option<&Arc<Login>>) -> io::Result<PathBuf> {
         let _ = old.child.wait();
     }
     let _ = std::fs::remove_file(&to);
-    let mut c = command("ssh");
-    c.arg("-F").arg(slashed(&config)).args(["-M", "-N", "-o", "ControlPersist=no", "-o", "RemoteCommand=none", "-o", "ConnectTimeout=15"]);
-    match login {
-        Some(l) => c.env(ASKS, &l.token).env("SSH_ASKPASS", slashed(&std::env::current_exe()?)).env("SSH_ASKPASS_REQUIRE", "force"),
-        None => c.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]),
-    };
-    c.args(at.iter().flat_map(|o| ["-o", o])).args(["--", &label]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    // The first word for each holds.
+    let (config, own_to) = (slashed(&config), format!("ControlPath=\"{}\"", slashed(&to)));
+    let mut options = vec!["ControlPersist=no", "RemoteCommand=none", &own_to];
+    options.extend(if login.is_some() { &["ConnectTimeout=15"][..] } else { &["ConnectTimeout=8", "BatchMode=yes"] });
+    options.extend(at.iter().map(String::as_str));
+    let mut words = vec!["-F", &config, "-M", "-N"];
+    words.extend(options.into_iter().flat_map(|o| ["-o", o]).chain(["--", &label]));
+    let mut c = command("ssh", &words);
+    if let Some(l) = login {
+        c.env(ASKS, &l.token).env("SSH_ASKPASS", slashed(&std::env::current_exe()?)).env("SSH_ASKPASS_REQUIRE", "force");
+    }
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = crate::pty::alone(|| c.spawn())?;
     let mut from = child.stderr.take().ok_or(io::ErrorKind::BrokenPipe)?;
     let (says, who) = (Arc::new(Mutex::new(String::new())), login.cloned());
@@ -127,6 +143,7 @@ pub struct Login {
 #[derive(Default)]
 struct State {
     text: Vec<u8>,
+    shown: bool,
     size: Size,
     question: Option<Question>,
     session: Option<Arc<Session>>,
@@ -145,7 +162,10 @@ fn logins() -> &'static Mutex<BTreeMap<String, Arc<Login>>> {
 
 impl Login {
     fn show(&self, b: &[u8]) {
-        self.now.lock().unwrap().text.extend(b);
+        let mut n = self.now.lock().unwrap();
+        n.text.extend(b);
+        n.shown = true;
+        drop(n);
         self.more.notify_all();
     }
     fn is_closed(&self) -> bool {
@@ -260,7 +280,12 @@ impl Far {
                     me.more.notify_all();
                 }
                 Err(e) => {
-                    log(&format!("ssh {machine}: {}", e.to_string().lines().last().unwrap_or("")), true);
+                    let why = e.to_string();
+                    log(&format!("ssh {machine}: {}", why.lines().last().unwrap_or("")), true);
+                    // What ssh itself has said is there already.
+                    if !me.now.lock().unwrap().shown {
+                        me.show(why.as_bytes());
+                    }
                     me.over(255);
                 }
             }
@@ -415,5 +440,16 @@ pub fn run(control: &Path, rest: &[&str]) -> io::Result<i32> {
             Piece::Error(b) => _ = io::stderr().write_all(&b),
             Piece::Over => return Ok(s.status().unwrap_or(255)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_its_socket_is() {
+        let c = "# Written by carTerm\n\nHost a\n  HostName x\n  # ControlPath \"C:/Users/a b/ssh/m-1\"\n  IdentitiesOnly yes\n\nHost ab\n  # ControlPath \"C:/m-2\"\n\nHost *\n  ServerAliveInterval 15\n";
+        assert_eq!([control(c, "a"), control(c, "ab"), control(c, "b"), control(c, "*")], [Some("C:/Users/a b/ssh/m-1".into()), Some("C:/m-2".into()), None, None]);
     }
 }

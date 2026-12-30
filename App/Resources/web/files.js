@@ -146,13 +146,15 @@ export class Files {
     }
     if (this.path && this.path !== '/') rows.push(this.row(icons.up(), '..', '', () => this.go(this.host, folderOf(this.path)), 'up'));
     if (this.why) rows.push(this.trouble());
+    // By a dot, or by the word of the system it is on.
+    const shows = i => this.hidden || i.n[0] !== '.' && !i.h;
     for (const i of this.items ?? []) {
-      if (i.n[0] === '.' && !this.hidden) continue;
+      if (!shows(i)) continue;
       const path = join(this.path, i.n), time = i.m ? when(i.m, W, now) : '';
       if (i.d) rows.push(this.row(icons.folder(), i.n, time, () => this.go(this.host, path), 'folder', { path }));
       else rows.push(this.row(isPicture(i.n) ? icons.picture() : icons.file(), i.n, computer ? bytes(i.s ?? 0) : [i.s != null && bytes(i.s), time].filter(Boolean).join(' · '), () => this.page.open({ host: this.host, path }), 'file', { path, host: this.host }, time));
     }
-    if (this.items && !this.items.some(i => i.n[0] !== '.' || this.hidden)) rows.push(el('p', 'empty', this.items.length ? W.onlyHidden : W.empty));
+    if (this.items && !this.items.some(shows)) rows.push(el('p', 'empty', this.items.length ? W.onlyHidden : W.empty));
     if (this.all) rows.push(el('p', 'empty', W.notAll(this.items.length, this.all)));
     this.rows.replaceChildren(...rows);
     this.mark();

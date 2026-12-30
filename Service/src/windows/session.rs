@@ -38,10 +38,12 @@ pub fn to(machine: &str, rest: &[&str]) -> io::Result<i32> {
     if let ["try"] = rest {
         let dir = own::ssh_folder(&own::load())?;
         let m = own::one(machine).unwrap_or(own::Machine::named(machine));
-        let at = m.at(&dir).into_iter().flatten().filter(|o| !o.starts_with("ControlPath=")).flat_map(|o| ["-o".into(), o]);
-        let mut c = os::ssh("ssh");
-        c.arg("-F").arg(ssh::slashed(&dir.join("config"))).args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "RemoteCommand=none", "-o", "PasswordAuthentication=no"]);
-        return Ok(c.args(at).args(["--", &m.label(), "true"]).status()?.code().unwrap_or(255));
+        let (config, label) = (ssh::slashed(&dir.join("config")), m.label());
+        let at: Vec<String> = m.at(&dir).into_iter().flatten().filter(|o| !o.starts_with("ControlPath=")).collect();
+        let mut words = vec!["-F", &config, "-T"];
+        words.extend(["BatchMode=yes", "ConnectTimeout=8", "RemoteCommand=none", "PasswordAuthentication=no"].into_iter().chain(at.iter().map(String::as_str)).flat_map(|o| ["-o", o]));
+        words.extend(["--", &label, "true"]);
+        return Ok(os::ssh("ssh", &words).status()?.code().unwrap_or(255));
     }
     let (line, mut from, _) = service(false)?;
     ask(&line, "lead", json!({ "machine": machine }))?;
