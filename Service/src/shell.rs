@@ -290,7 +290,7 @@ fn to(machine: &str, rest: &[&str]) -> io::Error {
 // The page for devices.
 
 /// The way there is Tailscale's, whose command only its own folders have.
-fn tailscale() -> Option<String> {
+pub fn tailscale() -> Option<String> {
     let path = env::var("PATH").unwrap_or_default();
     path.split(':').chain(["/usr/bin", "/usr/local/bin", "/usr/sbin", "/snap/bin"]).map(|d| format!("{d}/tailscale")).find(|p| p.starts_with('/') && fs::metadata(p).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0))
         .or_else(|| wsl::is().then(wsl::tailscale).flatten())

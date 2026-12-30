@@ -84,7 +84,7 @@ final class WebAccess {
     private var tailscale: String? {
         #if DEBUG
         // A stand-in: tests leave the author's Tailscale alone.
-        if let p = UserDefaults.standard.string(forKey: "selfTestTailscale") { return p }
+        if let p = UserDefaults.standard.string(forKey: "selfTestTailscale") { return FileManager.default.isExecutableFile(atPath: p) ? p : nil }
         if UserDefaults.standard.string(forKey: "selfTest") != nil || DemoMode.isOn { return nil }
         #endif
         return WebAddress.places.first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -306,6 +306,8 @@ final class WebAccess {
         case .broken(let why):
             if let relay { lost(relay, why == "in use" ? L("另一个正在运行的 carTerm 已经打开了网页访问") : why) }
         case .address(let a):
+            // Installed meanwhile, as the settings ask for: the service says every few seconds that it is not there.
+            if a == .missing, tailscale != nil { relay?.set(settings) }
             guard address != a else { return }
             address = a
             changed()

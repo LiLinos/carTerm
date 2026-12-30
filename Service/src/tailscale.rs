@@ -1,6 +1,6 @@
 //! The way from the user's devices to the page (technical-design.md §21.5): `tailscale serve` in
 //! the foreground, which leaves nothing behind in Tailscale's settings.
-use crate::{log, procs, pty, sys};
+use crate::{log, procs, pty, shell, sys};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -130,14 +130,16 @@ fn outcome(out: &str) -> Option<Result<(), String>> {
 }
 
 impl Tailscale {
-    /// `program`: None: there is no Tailscale here.
+    /// `program`: None: there is no Tailscale here. On Linux it may be installed later, as our own
+    /// hint says; a Mac's carTerm finds it itself.
     pub fn start(program: Option<String>, port: u16, outside: Outside, tell: impl Fn(State) + Send + Sync + 'static) -> Arc<Tailscale> {
         let t = Arc::new(Tailscale { outside, now: Mutex::default(), more: Condvar::new(), tell: Box::new(tell) });
         let me = t.clone();
         thread::spawn(move || {
             let mut last = State::Looking;
             while !me.is_stopped() {
-                let s = match &program {
+                let found = program.clone().or_else(|| if cfg!(target_os = "linux") { shell::tailscale() } else { None });
+                let s = match &found {
                     Some(p) => me.serve(p, port),
                     None => State::Missing,
                 };
