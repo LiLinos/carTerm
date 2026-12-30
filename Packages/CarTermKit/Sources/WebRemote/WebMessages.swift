@@ -183,6 +183,12 @@ public struct WebTab: Codable, Equatable, Sendable {
     public init(id: UUID, title: String, place: String) { self.id = id.uuidString; self.title = title; self.place = place }
 }
 
+/// What a machine is known by at a glance.
+public struct WebMark: Codable, Equatable, Sendable {
+    public var shape, color: String
+    public init(shape: String, color: String) { self.shape = shape; self.color = color }
+}
+
 /// A host in the phone's list: a tap opens a tab there.
 public struct WebHost: Codable, Equatable, Sendable {
     public var name: String
@@ -243,7 +249,7 @@ public struct WebMarks: Codable, Equatable, Sendable {
 }
 
 public enum WebReply: Sendable {
-    case tabs(mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors)
+    case tabs(mac: String, mark: WebMark, tabs: [WebTab], hosts: [WebHost], colors: WebColors)
     /// `more`: there is earlier history. `colors`: this host's own.
     case screen(stream: UInt8, columns: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? = nil)
     /// Commands typed or ended since, and whether the shell waits for one.
@@ -261,7 +267,7 @@ public enum WebReply: Sendable {
     case file(WebFile)
     case saved(WebSaved)
 
-    private struct Tabs: Encodable { var t = "tabs", mac: String, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
+    private struct Tabs: Encodable { var t = "tabs", mac: String, mark: WebMark, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
     private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? }
     private struct Commands: Encodable { var t = "commands", stream: UInt8, commands: [WebMarks.Command], waiting: Int? }
     private struct Gone: Encodable { var t = "gone", stream: UInt8 }
@@ -275,7 +281,7 @@ public enum WebReply: Sendable {
         e.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
         let d: Data?
         switch self {
-        case .tabs(let mac, let tabs, let hosts, let colors): d = try? e.encode(Tabs(mac: mac, tabs: tabs, hosts: hosts, colors: colors))
+        case .tabs(let mac, let mark, let tabs, let hosts, let colors): d = try? e.encode(Tabs(mac: mac, mark: mark, tabs: tabs, hosts: hosts, colors: colors))
         case .screen(let s, let c, let r, let more, let colors, let marks):
             d = try? e.encode(Screen(stream: s, cols: c, rows: r, more: more, colors: colors, marks: marks))
         case .commands(let s, let m): d = try? e.encode(Commands(stream: s, commands: m.commands, waiting: m.waiting))

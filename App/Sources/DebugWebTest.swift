@@ -71,6 +71,12 @@ extension DebugDesignTests {
                 if f[2] == "on" { if await Hub.reach(t) { ServerPrograms.shared.connected(t) } else { center.openTab(t) } }
                 for _ in 0..<300 where WebAccess.shared.hasPage(on: t) != (f[2] == "on") { await pause(0.1) }
                 answer = "\(WebAccess.shared.pageAddress)"
+            // logs <host>: the service gets to log in there from where it is.
+            case "logs":
+                guard let hub = Hub.shared.target else { answer = "no service there"; break }
+                answer = "\(await HubLogins.shared.add(f[1], from: hub))"
+                ServerPrograms.shared.tellHub()
+                await pause(2)
             // hostsheet <host> <picture>: the pages of its settings.
             case "hostsheet":
                 func sheet(_ name: String) async {

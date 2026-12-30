@@ -222,7 +222,13 @@ final class WebAccess {
     func showCode() -> String {
         let digits = String(format: "%06d", Int.random(in: 0..<1_000_000)), expires = Date(timeIntervalSinceNow: 300)
         code = (digits, expires, false)
-        if Hub.shared.host == nil { relay?.show(digits) } else { Task { await ServerPrograms.shared.page(ServerService.pageCode(digits)) } }
+        if Hub.shared.host == nil { relay?.show(digits) } else {
+            Task {
+                await ServerPrograms.shared.page(ServerService.pageCode(digits))
+                // This Mac is to know the new device as well, whatever window is open here.
+                while code?.expires == expires { try? await Task.sleep(for: .seconds(2)); await ServerPrograms.shared.page(ServerService.page) }
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 300) { MainActor.assumeIsolated { if self.code?.expires == expires { self.hideCode() } } }
         changed()
         return digits
@@ -271,7 +277,10 @@ final class WebAccess {
     func told(_ t: SSHTarget) -> Data? {
         var k = kit(tabs: false, for: t)
         k.words["large"] = L("文件太大，不能在这里显示")
-        var me: WebAway.Machine?
+        var me: WebAway.Machine?, address = address
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "selfTestWebDir") != nil, let port, let u = URL(string: "http://127.0.0.1:\(port)") { address = .ready(u) }
+        #endif
         if case .ready(let u) = address {
             let m = AppContext.shared.hostMark(Machines.mac)
             me = .init(id: id, name: DemoMode.localName, url: u, shape: "\(m.shape)", color: m.color.webHex)
@@ -369,6 +378,11 @@ final class WebAccess {
             }
             return webHost(name, t)
         }
+    }
+    /// This Mac's.
+    fileprivate static var mark: WebMark {
+        let m = AppContext.shared.hostMark(Machines.mac)
+        return .init(shape: "\(m.shape)", color: m.color.webHex)
     }
     private func webHost(_ name: String, _ t: SSHTarget) -> WebHost {
         let m = AppContext.shared.hostMark(name)
@@ -491,7 +505,7 @@ final class WebAccess {
         for (k, state, kind) in [("blocked", .blocked, nil), ("permission", .blocked, .permission), ("question", .blocked, .question), ("auth", .blocked, .auth), ("error", .error, nil),
                                  ("done", .done, nil), ("working", .working, nil)] as [(String, ProgramReport.State, ProgramReport.Kind?)] { words[k] = ProgramReport(state: state, kind: kind).words }
         let r = OutputHighlighter.rules
-        return WebAway(mac: DemoMode.localName, tabs: own, hosts: there, shell: launch(ctx.startCommand(on: nil).flatMap { TmuxLaunch.entersControlMode($0) ? nil : $0 } ?? DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
+        return WebAway(mac: DemoMode.localName, mark: Self.mark, tabs: own, hosts: there, shell: launch(ctx.startCommand(on: nil).flatMap { TmuxLaunch.entersControlMode($0) ? nil : $0 } ?? DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
                        env: common, colors: WebColors(Palette.current, Palette.currentTheme), look: look(Palette.currentTheme), words: words,
                        rules: .init(on: HighlightSettings.isEnabled, full: HighlightSettings.fullScreen, pattern: r.pattern, groups: r.groups, names: r.names, entries: r.entries))
     }
@@ -563,7 +577,7 @@ final class WebViewer {
     private var looking: [UInt8: Look] = [:]
     var tabs: [SessionViewController] { looking.values.map(\.tab) }
     fileprivate var marked: [SessionViewController] { looking.values.filter(\.marks.wanted).map(\.liner) }
-    private var shown: ([WebTab], [WebHost], WebColors)?
+    private var shown: ([WebTab], [WebHost], WebColors, WebMark)?
 
     init(_ p: WebRelay.Peer) { peer = p }
 
@@ -693,10 +707,11 @@ final class WebViewer {
     }
 
     func look(_ tabs: [WebTab], _ hosts: [WebHost], _ colors: WebColors) {
-        if shown?.0 != tabs || shown?.1 != hosts || shown?.2 != colors {
+        let mark = WebAccess.mark
+        if shown?.0 != tabs || shown?.1 != hosts || shown?.2 != colors || shown?.3 != mark {
             if let old = shown?.2, old != colors { looking.values.forEach { $0.stream.resized() } }
-            shown = (tabs, hosts, colors)
-            peer.send(.tabs(mac: DemoMode.localName, tabs: tabs, hosts: hosts, colors: colors))
+            shown = (tabs, hosts, colors, mark)
+            peer.send(.tabs(mac: DemoMode.localName, mark: mark, tabs: tabs, hosts: hosts, colors: colors))
         }
         for l in looking.values { follow(l) }
     }

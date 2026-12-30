@@ -41,11 +41,12 @@ h1, h2 { font-weight: 600; }
 .seg button { flex: 1; border-radius: 7px; color: var(--dim); text-align: center; white-space: nowrap; } .seg .on { background: light-dark(#fff, color-mix(in srgb, var(--dim) 32%, var(--panel))); box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / .16), transparent); color: var(--text); font-weight: 500; }
 #files { display: none; } .filing #files { display: flex; } .filing :is(#list header, #tabs) { display: none; }
 #list header { flex: none; display: flex; align-items: center; height: 44px; padding: 0 calc(6px + var(--right)) 0 calc(16px + var(--left)); }
-#list .names { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 9px; }
+#list .names { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
 #add { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; } #add svg { width: 20px; height: 20px; stroke-width: 1.7; } #add:active { opacity: .5; }
-#machine { flex: 0 1 auto; min-width: 0; max-width: 72%; display: flex; align-items: center; gap: 5px; min-height: 40px; color: inherit; } #machine svg { flex: none; width: 10px; height: 10px; margin-top: 2px; stroke-width: 1.5; color: var(--dim); } #machine[disabled] svg { display: none; } #machine:active:not([disabled]) { opacity: .5; }
+#machine { flex: 0 1 auto; min-width: 0; max-width: 72%; display: flex; align-items: center; gap: 9px; min-height: 40px; color: inherit; } #machine > svg { flex: none; width: 10px; height: 17px; color: var(--accent); } #machine[disabled] > svg { display: none; } #machine:active:not([disabled]) { opacity: .5; } #mark:empty { display: none; }
+#hub { flex: none; padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-style: normal; font-size: 12px; line-height: 18px; }
 #list h1 { flex: 0 1 auto; min-width: 0; font-size: 17px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#count { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; } #count:has(b) { flex: none; }
+#count { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; } #count b { font-weight: 400; color: var(--warn); } #count:has(b) { flex: none; }
 #tabs { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(12px + var(--bottom)); }
 #tabs h3 { font-size: 12.5px; font-weight: 500; line-height: 16px; color: var(--faint); padding: 14px calc(16px + var(--left)) 5px; }
 .tab { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 calc(16px + var(--right)) 0 calc(16px + var(--left)); position: relative; }
@@ -67,7 +68,7 @@ h1, h2 { font-weight: 600; }
 .tab .sub b { font-weight: 400; color: var(--warn); }
 .tab.host { min-height: 46px; } .tab.host .name { flex: 0 1 auto; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15.5px; }
 .tab.host .side { flex: 1; min-width: 0; justify-content: flex-end; display: block; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tab.host[disabled] .name { color: var(--faint); }
+.tab.host[disabled] .name { color: var(--dim); } .tab.host.off .sign svg { fill: var(--faint) !important; }
 .tab .side { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .dot { width: 9px; height: 9px; border-radius: 5px; }
 .ring { width: 15px; height: 15px; stroke-width: 1.9; }
@@ -281,6 +282,12 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 #picture p { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #d0d0d0; }
 #picture button { position: absolute; top: calc(10px + var(--top)); right: calc(12px + var(--right)); width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; background: rgb(40 40 40 / .8); outline: none; } #picture button svg { width: 17px; height: 17px; }
 
+/* The machine does not answer: said where its tabs would be. */
+#lost { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 28px 14vh; overflow: auto; } .lost :is(#tabs, #files, #add) { display: none !important; } .lost.filing #list header { display: flex; } .lost:not(.desk) .none { display: none; }
+#lost h2 { font-size: 19px; line-height: 26px; } #lost p { word-break: keep-all; overflow-wrap: anywhere; } #lost p { max-width: 280px; margin-top: 10px; font-size: 15px; line-height: 22px; color: var(--dim); text-wrap: balance; }
+#lost button:not(.act) { min-width: 158px; height: 44px; margin: 24px 0 12px; border-radius: 12px; background: var(--accent); color: var(--bg); font-weight: 600; text-align: center; } #lost button:active, #lost button[disabled] { opacity: .55; }
+#lost button ~ p { margin-top: 4px; font-size: 13px; line-height: 19px; color: var(--faint); } #lost p:empty { display: none; } #lost .act { margin-top: 18px; }
+
 /* Pairing */
 #pair { position: absolute; inset: 0; background: var(--panel); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: calc(12vh + var(--top)) 28px 0; overflow: auto; }
 #pair img { border-radius: 16px; }
@@ -407,6 +414,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 .desk.listed #list { display: flex; animation: comes .14s ease-out; } @keyframes comes { from { transform: translateX(-24px); opacity: 0; } }
 .desk #shade { display: none; } .desk.listed #shade { display: block; position: absolute; inset: 0; z-index: 4; background: none; opacity: 1; pointer-events: auto; }
 .desk #list header { height: 38px; padding: 6px 6px 0 14px; } .desk #list h1 { font-size: 14px; line-height: 20px; } .desk #count { font-size: 13px; } .desk #machine { min-height: 26px; } .desk #machine:hover:not([disabled]) svg { color: var(--text); }
+.desk #lost { position: absolute; inset: var(--strip) 0 0; z-index: 3; background: var(--bg); } .desk #hub { font-size: 11.5px; line-height: 16px; }
 .desk #add { width: 30px; height: 26px; color: var(--dim); } .desk #add:hover { color: var(--text); } .desk #add svg { width: 13px; height: 13px; stroke-width: 2; }
 .desk #tabs { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 34%, transparent) transparent; } .desk #tabs h3 { font-size: 11.5px; padding: 12px 14px 4px; }
 .desk .tab, .desk .tab.host { min-height: 29px; height: 29px; padding: 0 14px 0 10px; gap: 9px; } .desk .tab:hover { background: var(--hover); } .desk .tab.current { background: var(--selected); }

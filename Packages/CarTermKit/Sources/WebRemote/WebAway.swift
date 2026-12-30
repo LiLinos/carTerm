@@ -69,6 +69,8 @@ public struct WebAway: Encodable, Equatable, Sendable {
     public static let sample = "00000000-0000-4000-8000-000000000000", command = "CARTERM-COMMAND"
 
     public var mac: String
+    /// This Mac's sign.
+    public var mark: WebMark?
     public var tabs: [Tab]
     public var hosts: [Host]
     /// A login shell of this Mac.
@@ -90,8 +92,8 @@ public struct WebAway: Encodable, Equatable, Sendable {
         var id, name: String, url: URL, shape, color: String
         public init(id: String, name: String, url: URL, shape: String, color: String) { self.id = id; self.name = name; self.url = url; self.shape = shape; self.color = color }
     }
-    public init(mac: String, tabs: [Tab], hosts: [Host], shell: Launch, env: [String: String], colors: WebColors, look: Look, words: [String: String], rules: Rules?) {
-        self.mac = mac; self.tabs = tabs; self.hosts = hosts; self.shell = shell; self.env = env; self.colors = colors; self.look = look; self.words = words; self.rules = rules
+    public init(mac: String, mark: WebMark? = nil, tabs: [Tab], hosts: [Host], shell: Launch, env: [String: String], colors: WebColors, look: Look, words: [String: String], rules: Rules?) {
+        self.mac = mac; self.mark = mark; self.tabs = tabs; self.hosts = hosts; self.shell = shell; self.env = env; self.colors = colors; self.look = look; self.words = words; self.rules = rules
     }
 }
 

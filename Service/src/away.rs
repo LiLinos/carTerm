@@ -28,6 +28,9 @@ use std::time::Duration;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Kit {
     pub mac: String,
+    /// The sign of this machine: its shape and its colour.
+    #[serde(default)]
+    pub mark: Option<Map<String, Value>>,
     pub tabs: Vec<Tab>,
     pub hosts: Vec<Host>,
     /// A login shell of this Mac.
@@ -324,7 +327,7 @@ impl Away {
         let over: Vec<_> = k.tabs.iter().filter(|t| t.new && gone.contains(&t.id)).filter_map(Tab::term).collect();
         k.tabs.retain(|t| !((t.new || k.server.is_some()) && gone.contains(&t.id)));
         let hosts: Vec<_> = k.hosts.iter().map(|h| &h.web).collect();
-        let list = json!({ "t": "tabs", "mac": k.mac, "tabs": tabs, "hosts": hosts, "colors": k.colors });
+        let list = json!({ "t": "tabs", "mac": k.mac, "mark": k.server.as_ref().or(k.mark.as_ref()), "server": k.server.is_some(), "tabs": tabs, "hosts": hosts, "colors": k.colors });
         drop(kit);
         over.iter().for_each(|t| all().forget(t));
         Some((list.to_string().into_bytes(), gone))

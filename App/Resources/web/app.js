@@ -5,19 +5,20 @@ import { Viewer, from as picturesFrom } from './pictures.js';
 import { Keyboard, computer } from './keyboard.js';
 import { Pane } from './pane.js';
 import { Desk } from './desk.js';
-import { Files, icons as shapesOf, isPicture, nameOf, folderOf } from './files.js';
+import { Files, icons as shapesOf, isPicture, nameOf, folderOf, when } from './files.js';
 import { Doc, idOf, placeOf } from './file.js';
 
 const words = {
   zh: {
     colon: '：',
-    tabs: n => `${n} 个标签页`, waiting: '在等你', others: '其他标签页', all: '标签页', here: '设备上开的', macs: 'Mac 上的', readOnly: '只读', ms: n => `${n} ms`,
-    reconnecting: '正在重新连接…', offline: m => (m ? `连不上 ${m}。它开着吗？两边的 Tailscale 都连上了吗？` : '连不上 Mac。它醒着吗？carTerm 开着吗？两边的 Tailscale 都连上了吗？'), noTabs: m => `${m || 'Mac'} 上没有打开的标签页`,
-    machine: '在哪台机器上', insteads: '改连',
+    waiting: '在等你', others: '其他标签页', all: '标签页', here: '设备上开的', macs: 'Mac 上的', readOnly: '只能看', ms: n => `${n} ms`,
+    reconnecting: '正在重新连接…', noTabs: m => `${m} 上没有打开的标签页`,
+    hub: '后台', off: '没开', lost: '连不上', cannot: m => `连不上 ${m}`, hubOff: '后台在它上面。如果它关机了，会话已经断开，开机后要重新打开。', itsOff: '它可能关机了，或者在睡眠。', last: t => `上次连上：${t}`, tailscale: '这边的 Tailscale 也要开着', instead: m => `去看 ${m}`, toHub: m => `回到 ${m}`, stranger: m => `${m} 还不认识这台设备，过一会儿再试`,
+    moved: '后台换了机器', movedText: '以后用新地址打开。在那里再配对一次，主屏幕上的图标也要重新添加。', goThere: '打开新地址',
     pick: '从左边选一个标签页', gone: '这个标签页已经关闭', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过',
     loadingPicture: '正在取图片…', noPicture: '取不到这张图片',
     width: '长行', fold: '在这里折行', likeMac: '和 Mac 一样', size: '字号', numbers: '行号和时间',
-    number: n => `${n} 个标签页`, start: '从左上角的列表里选一个标签页，或者点 + 新开一个', takeOut: '从这个窗口拿掉', right: '向右分屏', down: '向下分屏',
+    start: '从左上角的列表里选一个标签页，或者点 + 新开一个', takeOut: '从这个窗口拿掉', right: '向右分屏', down: '向下分屏',
     find: '搜索', previous: '上一处（Shift+回车）', next: '下一处（回车）', endFind: '关闭（Esc）', nothing: '无匹配', exit: c => `退出 ${c}`, minutes: (m, s) => `${m} 分 ${s} 秒`,
     install: '想要没有地址栏的窗口：在 Chrome 或 Edge 里点地址栏右边的“安装”，以后从装好的应用打开。',
     hosts: '机器', list: '标签页列表', terminal: '终端', add: '新建标签页', rename: '改名…', renameTitle: '标签页的名字', automatic: '留空则自动取名', again: '重新连接', copy: '复制标签页', close: '关闭标签页',
@@ -33,20 +34,21 @@ const words = {
     set: '排版', plain: '原文', toStart: '到开头', toEnd: '到末尾', copyPath: '复制路径', showInList: '在文件列表里显示', copied: '已复制',
     unknown: size => `这种文件不能在这里看（${size}）`,
     fixed: { red: () => '这台机器设成了只读，文件只能看', big: size => `文件有 ${size}，在这里只能看`, encoding: () => '不是 UTF-8 编码，只能看，有些字可能不对', long: () => '有一行特别长，在这里只能看', ends: () => '换行方式不统一，在这里改会全部变掉，所以只能看', denied: () => '没有写入权限，只能看' },
-    why: { connect: h => (h ? `${h} 没有连接` : '连不上 Mac'), closed: h => `${h} 只能在 Mac 上连接，连上后可以在这里看它的文件`, missing: () => '文件不在了', denied: () => '没有权限', none: () => '没有得到回答，请再试一次', red: () => '这台主机只能看', big: () => '文件太大', lost: () => '没有找到这个文件' },
+    why: { connect: (h, mac) => (h ? `${h} 没有连接` : `连不上 ${mac}`), closed: h => `${h} 只能在 Mac 上连接，连上后可以在这里看它的文件`, missing: () => '文件不在了', denied: () => '没有权限', none: () => '没有得到回答，请再试一次', red: () => '这台主机只能看', big: () => '文件太大', lost: () => '没有找到这个文件' },
     notSaved: '没有存进去', changedTitle: n => `“${n}”刚刚被改过`, changedText: (h, at) => `你打开它之后，${h} 上的这个文件又有了新内容（${at}），可能是正在运行的程序改的。`, lookNow: '先看它现在的内容', overwrite: '用我的版本覆盖',
     goneTitle: n => `“${n}”已经不在了`, goneText: '你打开它之后，它被删除或改了名字。你的改动还在。', makeAgain: '用我的内容重新建一个', theirs: '这是文件现在的内容，你的改动还留着', toMine: '回到我的改动',
     discard: n => `放弃对“${n}”的改动？`, discardText: '文件保持原来的样子。', throwAway: '放弃改动', goOn: '继续改', saveFirst: n => `保存对“${n}”的改动？`, dontSave: '不保存',
   },
   en: {
     colon: ': ',
-    tabs: n => `${n} tab${n === 1 ? '' : 's'}`, waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', here: 'Opened on a device', macs: 'On the Mac', readOnly: 'view only', ms: n => `${n} ms`,
-    reconnecting: 'Reconnecting…', offline: m => (m ? `${m} cannot be reached. Is it on, and Tailscale at both ends?` : 'The Mac cannot be reached. Is it awake, carTerm open, and Tailscale on at both ends?'), noTabs: m => `No tabs are open on ${m || 'the Mac'}`,
-    machine: 'On which machine', insteads: 'Connect instead',
+    waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', here: 'Opened on a device', macs: 'On the Mac', readOnly: 'view only', ms: n => `${n} ms`,
+    reconnecting: 'Reconnecting…', noTabs: m => `No tabs are open on ${m}`,
+    hub: 'Service', off: 'Off', lost: 'Unreachable', cannot: m => `${m} cannot be reached`, hubOff: 'The service runs on it. If it was shut down, the sessions have ended and must be opened again once it is on.', itsOff: 'It may be off or asleep.', last: t => `Last reached: ${t}`, tailscale: 'Tailscale must be on here as well', instead: m => `Go to ${m}`, toHub: m => `Back to ${m}`, stranger: m => `${m} does not know this device yet; try again in a while`,
+    moved: 'The service has moved', movedText: 'From now on, open it at its new address. Pair again there, and add the icon to the Home Screen again.', goThere: 'Open the new address',
     pick: 'Choose a tab on the left', gone: 'This tab has been closed', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
     width: 'Long lines', fold: 'Fold them here', likeMac: 'Same as on the Mac', size: 'Text size', numbers: 'Line numbers and times',
-    number: n => `${n} tab${n === 1 ? '' : 's'}`, start: 'Choose a tab from the list at the top left, or click + for a new one', takeOut: 'Remove from this window', right: 'Split right', down: 'Split down',
+    start: 'Choose a tab from the list at the top left, or click + for a new one', takeOut: 'Remove from this window', right: 'Split right', down: 'Split down',
     find: 'Find', previous: 'Previous (Shift+Return)', next: 'Next (Return)', endFind: 'Close (Esc)', nothing: 'No matches', exit: c => `exit ${c}`, minutes: (m, s) => `${m} min ${s} s`,
     install: 'For a window without the address bar: in Chrome or Edge, click “Install” at the right end of the address bar, then open the installed app.',
     hosts: 'Machines', list: 'List of tabs', terminal: 'Terminal', add: 'New tab', rename: 'Rename…', renameTitle: 'Name of the tab', automatic: 'Empty: named automatically', again: 'Reconnect', copy: 'Duplicate tab', close: 'Close tab',
@@ -62,7 +64,7 @@ const words = {
     set: 'Typeset', plain: 'Source', toStart: 'Go to the beginning', toEnd: 'Go to the end', copyPath: 'Copy path', showInList: 'Show in the list of files', copied: 'Copied',
     unknown: size => `This kind of file cannot be shown here (${size})`,
     fixed: { red: () => 'This host is set to view only in carTerm: its files can only be read', big: size => `The file has ${size} and can only be read here`, encoding: () => 'Not UTF-8: it can only be read, and some characters may be wrong', long: () => 'One line is very long: it can only be read here', ends: () => 'Its line endings are mixed, and editing it here would change them all: it can only be read', denied: () => 'You may not write to it: it can only be read' },
-    why: { connect: h => (h ? `${h} is not connected` : 'The Mac cannot be reached'), closed: h => `${h} can only be connected on the Mac; its files can be read here after that`, missing: () => 'The file is no longer there', denied: () => 'Permission denied', none: () => 'No answer; try again', red: () => 'This host is view only', big: () => 'The file is too large', lost: () => 'No such file was found' },
+    why: { connect: (h, mac) => (h ? `${h} is not connected` : `${mac} cannot be reached`), closed: h => `${h} can only be connected on the Mac; its files can be read here after that`, missing: () => 'The file is no longer there', denied: () => 'Permission denied', none: () => 'No answer; try again', red: () => 'This host is view only', big: () => 'The file is too large', lost: () => 'No such file was found' },
     notSaved: 'It was not saved', changedTitle: n => `“${n}” has just been changed`, changedText: (h, at) => `Since you opened it, this file on ${h} has new contents (${at}), perhaps from a program that is running.`, lookNow: 'See what is in it now', overwrite: 'Replace it with my version',
     goneTitle: n => `“${n}” is no longer there`, goneText: 'Since you opened it, it was deleted or renamed. Your changes are still here.', makeAgain: 'Create it again with my text', theirs: 'This is what the file has now; your changes are kept', toMine: 'Back to my changes',
     discard: n => `Discard your changes to “${n}”?`, discardText: 'The file stays as it was.', throwAway: 'Discard', goOn: 'Keep editing', saveFirst: n => `Save your changes to “${n}”?`, dontSave: 'Don’t save',
@@ -88,19 +90,28 @@ const kept = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window */ } },
 };
 
-// Where this page looks (§23.7): the Mac that it is from (null), or one of the servers that it
-// reaches without it: { name, url, shape, color, key }. The Mac says which there are.
-let machines = kept.get('machines', []), there = machines.find(m => m.name === kept.get('machine', '')) ?? null;
-const base = () => there?.url ?? location.origin, withKey = () => (there ? { headers: { Authorization: 'Bearer ' + there.key } } : {});
+// Where this page looks (§23.11): the machine with the service, which it is from (null), or one
+// that has terminals of its own as well, the user's Mac: { id, name, url, shape, color }. The
+// service says which there are.
+let machines = kept.get('machines', []), there = null;
+// What this device is known by there: made here, and the service only ever sees what it hashes to.
+const mine = (() => {
+  let k = kept.get('own', '');
+  if (!k) kept.set('own', k = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/[+/=]/g, c => ({ '+': '-', '/': '_' })[c] ?? ''));
+  return k;
+})();
+const base = () => there?.url ?? location.origin, withKey = m => (m ? { headers: { Authorization: 'Bearer ' + mine } } : {});
 // Known of each machine by itself.
-const own = k => (there ? `${k}@${there.name}` : k);
-const comesFrom = () => { const m = there; picturesFrom(m && (name => fetch(`${m.url}/api/picture/${name}`, withKey()))); };
+const own = k => (there ? `${k}@${there.id}` : k);
+const comesFrom = () => { const m = there; picturesFrom(m && (name => fetch(`${m.url}/api/picture/${name}`, withKey(m)))); };
 comesFrom();
 
 if (computer) Screen.high = 1.32;
 const state = {
-  there,
-  tabs: [], hosts: [], mac: '', latency: null, online: false,
+  // mac: the name of the machine it looks at, and its sign; server: all of its tabs are alike.
+  tabs: [], hosts: [], mac: kept.get('mac', ''), mark: kept.get('mark', null), server: false, latency: null, online: false,
+  // It has not answered for a while.
+  lost: false,
   // Lines longer than this screen: folded, or all as on the Mac, in small letters (§21.4).
   view: kept.get('view', 'fold'), size: kept.get('size', computer ? 13 : phone ? 12 : short < 800 ? 16 : 15),  // A point is smaller on an iPad mini.
   // The times and the numbers beside the lines, on a computer (§22.10).
@@ -120,7 +131,7 @@ if (computer) state.over = state.side === 'files' && kept.get('docked', false);
 // peer: what the Mac knows this page by, also after its line was cut: it goes on from the `got`th
 // message then (§23.8). life: another one, and nothing of the one before counts.
 let peer = '', got = 0, life = 0;
-let ws = null, last = null, tries = 0, retry = 0, pinger = 0, order = Promise.resolve(), away = 0, keyboard = null;
+let ws = null, last = null, silent = 0, tries = 0, retry = 0, pinger = 0, order = Promise.resolve(), away = 0, keyboard = null;
 const say = m => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
 
 // MARK: The terminals
@@ -145,11 +156,13 @@ $('app').classList.toggle('desk', computer);
 const docs = new Map(), stack = [];
 const desk = computer ? new Desk(page, $('desk'), $('stage')) : null;
 pane ??= new Pane($('stage'), page);
+// With no tabs there, over the whole window.
+if (desk) $('view').append($('lost'));
 const panes = () => desk?.panes ?? [pane], tab = () => pane.tab;
 const typing = new Typing({
   // For the tab on the screen; the view goes to where it is typed.
   say: m => { pane.screen.follow(); return say({ stream: pane.stream, ...m }); },
-  words: () => W, wide, lost: () => ws?.close(), moved: () => pane.screen.later(), risen: () => keyboard.gone(),
+  words: () => W, wide, lost: cut, moved: () => pane.screen.later(), risen: () => keyboard.gone(),
 });
 keyboard = new Keyboard({
   screen: pane.screen, kept: kept, key: k => typing.say({ t: 'key', key: k }), text: t => typing.direct(t),
@@ -164,15 +177,17 @@ setInterval(() => { if (state.online && !document.hidden) for (const p of panes(
 function connect() {
   clearTimeout(retry);
   if (document.hidden || (ws && ws.readyState < 2)) return;
+  // A computer that is off refuses nothing, it only never answers.
+  silent ||= setTimeout(() => { state.lost = true; show(); }, 8000);
   // A page can say nothing else to a server when it opens a line.
-  const s = ws = new WebSocket(base().replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`), there ? ['carterm', there.key] : []);
+  const s = ws = new WebSocket(base().replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`), there ? ['carterm', mine] : []);
   last = s;
   s.binaryType = 'arraybuffer';
   // A phone that has just woken may wait long for an old network.
   const patience = setTimeout(() => s.readyState === 0 && s.close(), 6000);
   s.onopen = () => {
-    clearTimeout(patience);
-    tries = 0; state.online = true; lastHeard = performance.now();
+    clearTimeout(patience); answered();
+    tries = 0; state.online = true; state.lost = false; lastHeard = performance.now();
     ping(); clearInterval(pinger); pinger = setInterval(ping, 5000);
     show();
   };
@@ -195,13 +210,14 @@ function connect() {
     // Not let in any more? Refused and unreachable look the same from here.
     const known = await session();
     if (s !== last) return;
-    if (known && !known.paired) return refused();
-    show();
+    if (known && !known.paired) return refused(known);
     clearTimeout(retry);
     retry = setTimeout(connect, Math.min(8000, 300 * 2 ** tries++));
-    if (tries > 3 && !state.tabs.length) offline();
+    show();
   };
 }
+
+function answered() { clearTimeout(silent); silent = 0; }
 
 // The first thing said on a line: the Mac goes on where this page was, or does not know it any more.
 function hello(m) {
@@ -240,16 +256,19 @@ function askAgain() {
 let losing = 0, settled = 0;
 function lose() { clearTimeout(losing); losing = setTimeout(() => { if (!state.online) typing.cut(); }, 3000); }
 
+// A browser waits long for the other end to agree that the line is closed.
+function cut() { const s = ws; s?.close(); s?.onclose?.(); }
+
 let sent = 0, number = 0, lastHeard = 0;
 function ping() {
   // Nothing heard since the last but one: this connection is dead, whatever the browser thinks.
-  if (sent && performance.now() - lastHeard > 11000) { ws?.close(); return; }
+  if (sent && performance.now() - lastHeard > 11000) return cut();
   sent = performance.now(); say({ t: 'ping', n: ++number, got });
 }
 
 async function session() {
   try {
-    const a = await fetch(base() + '/api/session', { ...withKey(), cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
+    const a = await fetch(base() + '/api/session', { ...withKey(there), cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
     return a.ok ? await a.json() : null;
   } catch { return null; }
 }
@@ -261,8 +280,8 @@ function heard(m, mine) {
   const then = act => { order = order.then(() => { const p = mine === life && of(m.stream); if (p) act(p); }); };
   switch (m.t) {
     case 'tabs':
-      state.tabs = m.tabs; state.hosts = m.hosts; state.mac = m.mac;
-      if (!there) kept.set('mac', m.mac);
+      Object.assign(state, { tabs: m.tabs, hosts: m.hosts, mac: m.mac, mark: m.mark, server: !!m.server });
+      if (!there) { kept.set('mac', m.mac); kept.set('mark', m.mark); if (!m.server && machines.length) heardOf([]); }
       paintPage(m.colors);
       state.colors = m.colors.terminal;
       for (const p of panes()) if (!p.own) p.screen.setColors(state.colors);
@@ -272,7 +291,7 @@ function heard(m, mine) {
       for (const p of panes()) p.lay();
       if (state.held && !state.tabs.some(t => t.id === state.held)) showMenu(false);
       break;
-    case 'machines': heardOf(m.list); break;
+    case 'machines': if (!there) heardOf(m.list); break;
     case 'screen': then(p => { p.picture = m; }); break;
     case 'commands': then(p => p.commands(m)); break;
     case 'gone': if (desk) desk.gone(m.stream); else if (m.stream === pane.stream) leave(pane.id === shut ? undefined : W.gone); break;
@@ -281,32 +300,35 @@ function heard(m, mine) {
     case 'past': for (const p of panes()) p.talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;
     // After all that this page had missed.
-    case 'pong': if (settled && m.n >= settled) { settled = 0; typing.cut(); } if (m.n === number) { state.latency = Math.round(performance.now() - sent); showLatency(); } break;
+    case 'pong': if (settled && m.n >= settled) { settled = 0; typing.cut(); } if (m.n === number) { kept.set(own('seen'), Math.round(Date.now() / 1000)); state.latency = Math.round(performance.now() - sent); showLatency(); } break;
   }
 }
 
 let shut = null;
 
-// MARK: Machines (§23.7)
+// MARK: Machines (§23.11)
 
 function heardOf(list) {
-  const was = JSON.stringify(machines), again = back;
-  machines = list; back = null;
-  if (JSON.stringify(list) !== was) { kept.set('machines', list); show(); }
-  // It did not let the page in: the Mac has another key for it, or it is no longer one of them.
-  const m = again && list.find(m => m.name === again.name);
-  if (m && m.key !== again.key) turn(m);
+  if (JSON.stringify(machines = list) !== JSON.stringify(kept.get('machines', []))) { kept.set('machines', list); show(); }
+  around();
 }
-let back = null;
-function refused() {
-  if (!there) return askToPair();
-  back = there;
+// Whether they are on, only they can say.
+const isOn = new Map();
+function around() {
+  if (document.hidden || there) return;
+  for (const m of machines) fetch(m.url + '/api/session', { ...withKey(m), cache: 'no-store', signal: AbortSignal.timeout?.(5000) }).then(a => a.ok, () => false).then(on => { if (isOn.get(m.id) !== on) { isOn.set(m.id, on); show(); } });
+}
+setInterval(around, 15000);
+// This page is not let in.
+function refused(s) {
+  if (!there) return s.moved ? hasMoved(s.moved) : askToPair();
+  toast(W.stranger(there.name), 4000);
   turn(null);
 }
 
-// The page goes to another one, null: the Mac. What it had of this one stays there.
+// The page goes to another one, null: back to that with the service. What it had of this one stays there.
 function turn(to) {
-  if ((to?.name ?? null) === (there?.name ?? null) && to?.key === there?.key) return;
+  if (to?.id === there?.id) return;
   for (const d of opened()) d.flush();
   say({ t: 'bye' });
   part(); clearTimeout(retry); clearTimeout(losing); typing.cut();
@@ -317,11 +339,8 @@ function turn(to) {
   docs.clear();
   if (!desk && pane.id) leave();
   there = to;
-  kept.set('machine', to?.name ?? '');
-  // Opened again, it does not wait long for the Mac (sw.js).
-  globalThis.caches?.open('carterm').then(c => (to ? c.put('/with-a-server', new Response('')) : c.delete('/with-a-server'))).catch(() => {});
   comesFrom();
-  Object.assign(state, { there, tabs: [], hosts: [], mac: to?.name ?? '', last: null, order: kept.get(own('order'), []) });
+  Object.assign(state, { tabs: [], hosts: [], mac: to?.name ?? kept.get('mac', ''), mark: to ?? kept.get('mark', null), server: false, lost: false, last: null, order: kept.get(own('order'), []) });
   state.views.clear(); state.zooms.clear();
   shown = '';
   if (desk) desk.load();
@@ -329,9 +348,7 @@ function turn(to) {
   $('pair').hidden = true; $('app').hidden = false;
   show(); start();
 }
-// To choose from: under the name in the list, and where nothing can be reached.
-const each = act => [act(kept.get('mac', 'Mac'), null), ...machines.map(m => act(m.name, m))];
-$('machine').onclick = () => { showMenu(false); dropMenu(each((s, m) => item(s, () => turn(m), (m?.name ?? null) === (there?.name ?? null))), $('machine'), undefined, false); };
+$('machine').onclick = () => { showMenu(false); turn(null); };
 
 // What this screen has room for, with the keyboard down and nothing written: a tab opened on a
 // device is as large as that (§22.5).
@@ -420,7 +437,7 @@ $('view').addEventListener('touchcancel', () => { edge = null; });
 $('view').addEventListener('touchend', e => { const t = e.changedTouches[0], from = edge; edge = null; if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) wide.matches ? showList(true) : goBack(); });
 
 function part() {
-  clearInterval(pinger);
+  clearInterval(pinger); answered();
   const s = ws; ws = null; state.online = false; s?.close();
   lose();
 }
@@ -450,17 +467,18 @@ function paintPage(c) {
 
 function show() {
   // On a computer a tab keeps its place in the list, and says there that it waits.
-  const tabs = sorted(), waiting = tabs.filter(t => !desk && t.state === 'blocked'), others = tabs.filter(t => !waiting.includes(t)), here = others.filter(t => t.loose), macs = others.filter(t => !t.loose);
-  $('mac').textContent = state.mac || 'carTerm'; $('machine').disabled = !machines.length;
-  showLatency();
+  const tabs = sorted(), waiting = tabs.filter(t => !desk && t.state === 'blocked'), others = tabs.filter(t => !waiting.includes(t)), here = others.filter(t => t.loose && !state.server), macs = others.filter(t => !here.includes(t));
+  showMachine(); showLatency();
   const parts = [];
   const group = (title, l) => { if (l.length) { const g = el('div', l.length > 1 ? 'group' : 'group one'); g.append(el('h3', '', title), ...l.map((t, i) => row(t, i === l.length - 1))); parts.push(g); } };
   group(W.waiting, waiting);
   group(W.here, here);
   group(here.length ? W.macs : waiting.length ? W.others : W.all, macs);
-  if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs(there?.name)));
-  if (state.hosts.length) parts.push(el('h3', '', W.hosts), ...state.hosts.map((h, i) => host(h, i === state.hosts.length - 1)));
-  const sign = JSON.stringify([tabs, state.hosts, pane.id, state.held, W === words.zh]);
+  if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs(state.mac)));
+  // Those with terminals of their own, this one, and the others. Seen from there it has none.
+  const l = there || !state.mac ? [] : [...machines, state.mark && { ...state.mark, name: state.mac, hub: true }, ...state.hosts].filter(Boolean);
+  if (l.length) parts.push(el('h3', '', W.hosts), ...l.map((h, i) => host(h, i === l.length - 1)));
+  const sign = JSON.stringify([tabs, l, l.map(h => isOn.get(h.id)), pane.id, state.held, W === words.zh]);
   // Not under a finger: the row that is held or pulled would be gone.
   if (sign !== shown && !press) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
   const t = tab(), f = front();
@@ -474,12 +492,36 @@ function show() {
 }
 let shown = '';
 
+// Which one this is, whether the service is on it, and what there is to say when it does not answer.
+function showMachine() {
+  const { mac, mark } = state, lost = state.lost && !(desk && state.tabs.length), s = mark && sign(mark);
+  if (s && lost) Object.assign(s.style, { fill: 'none', stroke: 'var(--warn)', strokeWidth: 1.3 });
+  $('machine').disabled = !there; $('machine').ariaLabel = there ? W.toHub(kept.get('mac', '')) : '';
+  $('mark').replaceChildren(...(s ? [s] : [])); $('mac').textContent = mac || 'carTerm';
+  $('hub').textContent = W.hub; $('hub').hidden = !!there || state.lost || !mac;
+  $('app').classList.toggle('lost', lost); $('lost').hidden = !lost;
+  if (!lost) return;
+  const seen = kept.get(own('seen'), 0), [h, text, again, last, hint, instead] = $('lost').children;
+  h.textContent = W.cannot(mac || 'carTerm'); text.textContent = there ? W.itsOff : W.hubOff; again.textContent = W.retry;
+  last.textContent = seen ? W.last(when(seen, W)) : ''; hint.textContent = W.tailscale;
+  // Its own page is not needed for that: this one is still here.
+  const m = !there && machines.find(m => isOn.get(m.id));
+  instead.hidden = !m;
+  if (m) { instead.textContent = W.instead(m.name); instead.onclick = () => turn(m); }
+}
+$('lost').children[2].onclick = e => {
+  const b = e.currentTarget;
+  b.disabled = true; setTimeout(() => { b.disabled = false; }, 1200);
+  tries = 4; clearTimeout(retry); around();
+  state.tabs.length ? connect() : start();
+};
+
 function showLatency() {
   const now = state.latency != null ? ' · ' + W.ms(state.latency) : '';
-  $('count').replaceChildren(state.online || !state.mac && !there ? desk ? W.number(state.tabs.length) : W.tabs(state.tabs.length) + now : warning(W.reconnecting));
+  $('count').replaceChildren(state.lost ? warning(W.lost) : state.online || !state.mac ? now.slice(3) : warning(W.reconnecting));
   if (desk) {
     const said = front()?.status;
-    return desk.status.replaceChildren(!state.online ? warning(W.reconnecting) : said ? el('span', 'now', said + (said === W.unsaved ? ` · ${apple ? '⌘' : 'Ctrl+'}S` : '')) : (machines.length ? state.mac : '') + (machines.length ? now : now.slice(3)));
+    return desk.status.replaceChildren(!state.online ? warning(state.lost ? W.lost : W.reconnecting) : said ? el('span', 'now', said + (said === W.unsaved ? ` · ${apple ? '⌘' : 'Ctrl+'}S` : '')) : (machines.length ? state.mac : '') + (machines.length ? now : now.slice(3)));
   }
   const t = tab();
   if (!t) return;
@@ -606,14 +648,16 @@ function pull(e, r) {
   grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
   frame = requestAnimationFrame(go);
 }
-// A tap opens a tab there.
+// A tap opens a tab there; one with terminals of its own is looked at itself.
 function host(h, last) {
-  const b = el('button', 'tab host' + (last ? ' last' : '')), mark = el('span', 'sign'), inside = el('div', 'in');
+  const off = h.url && isOn.get(h.id) === false;
+  const b = el('button', 'tab host' + (last ? ' last' : '') + (off ? ' off' : '')), mark = el('span', 'sign'), inside = el('div', 'in');
   mark.append(sign(h));
-  inside.append(el('div', 'name', h.name), el('div', 'side', h.readOnly ? W.readOnly : h.detail));
+  inside.append(el('div', 'name', h.name), el('div', 'side', off ? W.off : h.hub ? W.hub : h.readOnly ? W.readOnly : ''));
   b.append(mark, inside);
-  b.disabled = !!h.readOnly;
-  b.onclick = () => say({ t: 'new', host: h.name, ...room() });
+  b.disabled = off || !!h.readOnly;
+  if (desk && h.detail) b.title = h.detail;
+  b.onclick = () => (h.url ? turn(h) : say({ t: 'new', ...(h.hub ? {} : { host: h.name }), ...room() }));
   return b;
 }
 $('add').onclick = () => say({ t: 'new', ...room() });
@@ -779,7 +823,7 @@ const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const front = () => (desk ? desk.now?.file : stack.at(-1)) ?? null, opened = () => (desk ? [...docs.values()] : stack);
 // Of a red host: it is connected on the Mac only.
 const closed = host => !!state.hosts.find(h => h.name === host)?.readOnly;
-const trouble = (why, host) => (W.why[why === 'connect' && closed(host) ? 'closed' : why] ?? (() => why))(host ?? there?.name);
+const trouble = (why, host) => (W.why[why === 'connect' && closed(host) ? 'closed' : why] ?? (() => why))(host, state.mac);
 Object.assign(page, {
   ask: question, wide, trouble, closed, item, sizes, ahead: front, choose: pick,
   last: () => state.tabs.find(t => t.id === state.last) ?? null,
@@ -869,12 +913,18 @@ function askToPair() {
   $('home').textContent = installed ? '' : computer ? W.install : W.home;
 }
 function offline() {
-  $('app').hidden = true; $('pair').hidden = false;
-  $('pair').querySelector('h1').textContent = 'carTerm';
-  $('pair').querySelector('form').hidden = true;
-  $('how').textContent = W.offline(there?.name); $('home').textContent = ''; $('wrong').textContent = '';
-  const others = each((s, m) => { const b = el('button', 'act', s); b.onclick = () => turn(m); b.of = m; return b; }).filter(b => (b.of?.name ?? null) !== (there?.name ?? null));
-  $('others').replaceChildren(...(others.length ? [el('p', '', W.insteads), ...others] : []));
+  state.lost = true;
+  $('app').hidden = false; $('pair').hidden = true;
+  show();
+}
+// The service is on another machine now, with a page of its own.
+function hasMoved(url) {
+  clearTimeout(retry);
+  askToPair(); $('pair').querySelector('form').hidden = true;
+  $('pair').querySelector('h1').textContent = W.moved; $('how').textContent = W.movedText; $('home').textContent = url;
+  const b = el('button', 'act', W.goThere);
+  b.onclick = () => { location.href = url; };
+  $('others').replaceChildren(b);
 }
 
 const deviceName = () => /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad'
@@ -886,7 +936,8 @@ async function pair() {
   if (code.length !== 6 || pairing) return;
   pairing = true;
   try {
-    const a = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ code, name: deviceName() }) });
+    const its = await crypto.subtle?.digest('SHA-256', new TextEncoder().encode(mine));
+    const a = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ code, name: deviceName(), own: its && btoa(String.fromCharCode(...new Uint8Array(its))) }) });
     if (a.ok) { $('code').blur(); $('pair').hidden = true; connect(); return; }
     $('wrong').textContent = (await a.json().catch(() => ({}))).error === 'wrong' ? W.wrong : W.none;
   } catch { $('wrong').textContent = W.failed; } finally { pairing = false; $('code').value = ''; }
@@ -897,17 +948,17 @@ $('pair').querySelector('form').addEventListener('submit', e => { e.preventDefau
 // MARK: Start
 
 async function start() {
-  const mine = there, s = await session();
-  if (mine !== there) return;
+  const from = there, s = await session();
+  if (from !== there) return;
   if (!s) { offline(); clearTimeout(retry); retry = setTimeout(start, 3000); return; }
-  $('pair').querySelector('form').hidden = false;
+  state.lost = false;
   W = words[s.lang === 'zh' ? 'zh' : 'en'];
   document.documentElement.lang = s.lang === 'zh' ? 'zh-CN' : 'en';
-  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('machine').ariaLabel = $('machine').title = W.machine; $('again').textContent = W.again;
+  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
   $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; setSide(state.side);
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
-  if (!s.paired) return refused();
+  if (!s.paired) return refused(s);
   $('pair').hidden = true;
   connect();
 }

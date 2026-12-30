@@ -126,7 +126,7 @@ export class Files {
 
   draw() {
     const W = this.page.words(), { state, computer } = this.page, h = state.hosts.find(h => h.name === this.host);
-    this.at.replaceChildren(h ?? state.there ? this.page.sign(h ?? state.there) : icons.mac(), el('b', '', this.host ?? state.mac), icons.more());
+    this.at.replaceChildren(h ?? state.mark ? this.page.sign(h ?? state.mark) : icons.mac(), el('b', '', this.host ?? state.mac), icons.more());
     const crumb = (s, to, last) => { const b = el('button', last ? 'last' : '', s); b.onclick = () => this.go(this.host, to); return b; };
     const said = short(this.path, this.home), parts = said.split('/').filter(Boolean), out = [], root = said[0] === '/';
     if (root) out.push(crumb('/', '/', !parts.length));
