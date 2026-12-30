@@ -254,7 +254,7 @@ On Windows 10 and 11 carTerm runs in WSL2, the Linux environment that comes with
 irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex
 ```
 
-It needs no administrator rights. If there is no WSL2 yet, it says what to do first (run `wsl --install` once as administrator, then restart). When it is done, the window opens and is paired already; from then on, open **carTerm** from the Start menu. The window is Chrome's; without Chrome it opens in your default browser.
+It needs no administrator rights. If there is no WSL2 yet, it says what to do first (run `wsl --install` once as administrator, then restart). When it is done, the window opens and is paired already; from then on, open **carTerm** from the Start menu. The window is Chrome's; without Chrome it opens in your default browser. For tabs that share one row with the window's buttons, open `http://localhost:7788` in Chrome, click “Install” at the right of the address bar, and open that one from now on.
 
 - Tabs have the shell of WSL, where `explorer.exe .` and `code .` work as usual; other machines can be reached too.
 - It runs in the background once you have logged in to Windows, so that phones can connect at any time. To stop that, turn it off in **Task Manager → Startup apps**; phones can then connect only after you have opened carTerm once.

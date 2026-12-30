@@ -55,7 +55,7 @@
 - 标签页里没有 Windows 的 `PATH`，`explorer.exe`、`code` 找不到；`DISPLAY` 等也没有。
 - 后台只找名叫 `tailscale` 的程序，不认识 Windows 上的 `tailscale.exe`。
 
-**没有试的**：登录 Windows 时启动、睡眠再唤醒、经 Tailscale 从手机打开、真的窗口（标题栏、输入法）：要作者在那台机器前。
+**没有试的**：登录 Windows 时启动、睡眠再唤醒、经 Tailscale 从手机打开、真的窗口（标题栏、输入法）：要作者在那台机器前。做好以后的实测见 [M16 报告](../milestones/M16-report.md)。
 
 ## 对方案的影响
 

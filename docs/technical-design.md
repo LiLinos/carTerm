@@ -3147,7 +3147,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 | 2 | Windows 借 WSL2：一条 PowerShell 命令装好 | 开始菜单里有 carTerm，点开是独立窗口，登录 Windows 后自己起来 |
 | 3 | Windows 原生的 `carterm-service.exe` | 不用装 WSL2，标签页里是 PowerShell、cmd、Git Bash、WSL |
 
-**独立窗口用 Chrome 开，不用 Edge**（作者 2026-12-30 定）；没有 Chrome 时用默认浏览器打开网址。先看程序文件在不在，再用：`pc` 上 Edge 登记着、也是默认浏览器，程序文件却不在。
+**独立窗口用 Chrome 开，不用 Edge**（作者 2026-12-30 定）；没有 Chrome 时用默认浏览器打开网址。先看程序文件在不在，再用：`pc` 上 Edge 登记着、也是默认浏览器，程序文件却不在。`--app=<网址>` 打开的窗口算应用（`display-mode: standalone`，快捷键归网页），但标题栏单独占一行；和标签页合成一行只有在 Chrome 里装成应用才行 **[实测 2026-12-30]**。
 
 网页在真 Windows 上过一遍（标题栏合并、快捷键、中文输入法）和第 2 步一起做。最终目标是原生版，WSL2 让 Windows 先能用起来。
 
@@ -3166,7 +3166,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
     - WSL 里的程序不带 `WSL_INTEROP`、只有 `HOME` 和 `USER` 时也能运行 Windows 的程序，所以后台可以直接调用 Windows 上的 `tailscale.exe`；它在 WSL 里不用另装。
     - 镜像网络下，Windows 上连 `127.0.0.1` 能到 WSL 里监听的端口；从外面进来的连接默认被 Hyper-V 防火墙挡住，所以手机走 Windows 上的 `tailscale serve`，不直接连 WSL。默认的 NAT 网络没有试。
 
-**第 2 步：WSL2**（实验已完成，可行，见 [S11 报告](spikes/S11-report.md)“四”）
+**第 2 步：WSL2**（实验见 [S11 报告](spikes/S11-report.md)“四”；**[已实现 2026-12-30，未发布，实测见 [M16 报告](milestones/M16-report.md)]**）
 
 - **装**：PowerShell 里 `irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex`，不要管理员权限。它只看有没有 WSL2 和一个默认的 Linux，然后在里面运行原来的 `install.sh`；没有的话写明先运行 `wsl --install`，不代为安装。直接在 WSL 里运行 `install.sh` 结果相同：Windows 这一侧的事由 `carterm install` 自己做。
 - **Windows 上放三样东西**，都在用户自己的文件夹里：开始菜单的 `carTerm`、“启动”文件夹里的 `carTerm`（任务管理器的“启动应用”里看得到、关得掉）、图标。`carterm remove` 全部删掉。
@@ -3176,6 +3176,8 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - **手机**：用 Windows 上的 `tailscale.exe`，做法和 Linux 上相同（`serve`，不在 WSL 里再装一个）。
 - **不改** `.wslconfig`、`/etc/wsl.conf`、计划任务。
 - **代码**：`Service/src/wsl.rs`（Windows 这一侧全在里面），`Scripts/dist/install.ps1`；发版时由 `linux-package.sh` 把中文换成 `\uXXXX`，PowerShell 5 按什么编码读都不会乱。Mac 把后台放到 WSL2 里时同样放那两个快捷方式（`page_with` 里做，只做一次，用户删掉的不再放回去）。
+- **不闪窗口 [实测 2026-12-30]**：后台每 10 秒问一次 Windows 上的 `tailscale.exe`。从用户服务里启动的 Windows 程序没有控制台窗口（`GetConsoleWindow` 是 0），`conhost --headless` 里的也没有；普通启动的有。
+- **端口**：NAT 网络下，7788 在 Windows 上被别的程序占着时，WSL 里看不出来，窗口会打开那个程序的网页。镜像网络下看得出来，会往后换。没有处理，碰到再说。
 - **环境**：`hold`、`window` 由 Windows 启动，WSL 已经把 `PATH` 等交给它们，它们每次把这些告诉后台；不用另外运行 `wsl.exe --exec env`。只取 WSL 加的那些文件夹。
 
 **原生版的打算**（先做实验再定）

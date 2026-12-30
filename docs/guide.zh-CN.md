@@ -254,7 +254,7 @@ Windows 10、11 上借 WSL2（Windows 自带的 Linux 环境）运行。在 Powe
 irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex
 ```
 
-不需要管理员权限。还没有 WSL2 的，它会说明先做什么（用管理员身份运行一次 `wsl --install`，再重启）。装好后窗口自己打开，已经配对好；以后从开始菜单打开 **carTerm**。窗口用的是 Chrome，没有 Chrome 时在默认浏览器里打开。
+不需要管理员权限。还没有 WSL2 的，它会说明先做什么（用管理员身份运行一次 `wsl --install`，再重启）。装好后窗口自己打开，已经配对好；以后从开始菜单打开 **carTerm**。窗口用的是 Chrome，没有 Chrome 时在默认浏览器里打开。想让标签页和窗口按钮排在同一行，在 Chrome 里打开 `http://localhost:7788`，点地址栏右边的“安装”，以后从装好的那个打开。
 
 - 标签页里是 WSL 的 shell，`explorer.exe .`、`code .` 这些照样能用；也能连别的机器。
 - 登录 Windows 后它自己在后台运行，手机随时能连。不想这样，在 **任务管理器 → 启动应用** 里关掉；那以后打开过一次 carTerm 才能连。

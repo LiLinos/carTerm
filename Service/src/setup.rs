@@ -27,6 +27,14 @@ macro_rules! say {
 }
 
 pub fn run(args: &[&str]) -> ! {
+    // `carterm | head`: whoever read has gone, and that is no fault.
+    std::panic::set_hook(Box::new(|p| {
+        let s = p.to_string();
+        if s.contains("Broken pipe") {
+            exit(0);
+        }
+        eprintln!("carterm: {s}");
+    }));
     let r = match args {
         [] => status(),
         ["pair"] => pair(true),
