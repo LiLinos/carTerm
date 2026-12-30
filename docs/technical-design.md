@@ -3229,8 +3229,8 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - 后台 1.2 万行 Rust，和系统直接打交道、要为 Windows 另写的约两千行（`pty.rs`、`linux.rs` 那一层、`resume.rs`、`boot.rs`、`shell.rs` 的一部分）；网页不用改。
 - libghostty-vt（`vt-1.1.0`）在 Mac 上用 Zig 能编译出 Windows 的静态库，x86-64 和 ARM64 都行（`-Dtarget=x86_64-windows-gnu`），链接得进一个 Windows 程序。没有在 Windows 上运行过。
 - **WSL2 会自己停**：微软的文档写明 systemd 服务不会让 WSL 保持运行；`wsl-config` 里 `instanceIdleTimeout` 默认 15 秒、`vmIdleTimeout` 默认 60 秒。所以要在 Windows 登录时启动一个隐藏的 `wsl.exe` 撑着，或者改 `.wslconfig`（那是用户自己的文件，不改）。`localhostForwarding` 默认开，Windows 的浏览器能打开 WSL2 里的 `localhost`。
-- **Windows 自带的 ssh 不能共用连接**（Win32-OpenSSH 的 Project Scope 把 ControlMaster 列为不支持）。Git for Windows 带的是 Cygwin 那一支，也不行。能共用的是 PuTTY 的 plink（命名管道，MIT 许可，1 MB；不读 `~/.ssh/config`，密钥要转格式）和 WSL 里的 ssh。
-- ConPTY 关掉时，里面的程序收到 `CTRL_CLOSE_EVENT` 就结束；微软没有写能不能交给另一个进程。
+- **Windows 自带的 ssh 不能共用连接**（Win32-OpenSSH 的 Project Scope 把 ControlMaster 列为不支持）。Git for Windows 带的是 Cygwin 那一支，平常的办法也不行，`-O proxy` 可以（S12）。
+- ConPTY 关掉时，里面的程序收到 `CTRL_CLOSE_EVENT` 就结束；它的句柄可以交给另一个进程（S12）。
 - **在 `pc` 上看到的（2026-12-30，只看没有改）**：Windows 11 Pro，WSL 2.7.14，Ubuntu 24.04，开着 systemd，`networkingMode=mirrored`。
     - 作者自己已经有一个登录时运行的计划任务（`wsl.exe … --exec sleep infinity`），它会弹出一个控制台窗口，窗口一关（任务结果 `0xC000013A`），就不再撑着 WSL。所以撑着 WSL 的程序必须没有窗口。
     - WSL 的启动记录里有几次只活了 20 秒到十几分钟，和闲置后自己停相符。
@@ -3251,16 +3251,27 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - **端口**：NAT 网络下，7788 在 Windows 上被别的程序占着时，WSL 里看不出来，窗口会打开那个程序的网页。镜像网络下看得出来，会往后换。没有处理，碰到再说。
 - **环境**：`hold`、`window` 由 Windows 启动，WSL 已经把 `PATH` 等交给它们，它们每次把这些告诉后台；不用另外运行 `wsl.exe --exec env`。只取 WSL 加的那些文件夹。
 
-**原生版的打算**（先做实验再定）
+**第 3 步：原生的 Windows 后台**（实验 S12 已完成 2026-12-31，都可行，见 [S12 报告](spikes/S12-report.md)；**用哪个 ssh 等作者选**。代码在本机的 `windows` 分支）
 
-作者 2026-12-30 定的要求：**必须能共用 ssh 连接**，可以带一个不是系统自带的 ssh；**Mac 客户端必须接得上**；安装程序被 SmartScreen 拦一下可以接受。先补网页上缺的（Git、端口转发、AI 接口，§23.9 第 5 步），再做这一步。2026-12-31 作者改为 0.18.2 发布后就开始做，AI 接口放到它后面。
+作者 2026-12-30 定的要求：**必须能共用 ssh 连接**，可以带一个不是系统自带的 ssh；**Mac 客户端必须接得上**；安装程序被 SmartScreen 拦一下可以接受。2026-12-31 作者定在 AI 接口（§22.12）之前做。
 
-- **共用连接**：一台机器登录一次，标签页、文件、Git、端口都走这一条，和 Mac 上相同。Windows 自带的 ssh 做不到。候选都还没有验证，在作者的 Windows 上实验比较后由作者选：PuTTY 的 plink（命名管道，约 1 MB；不读 `~/.ssh/config`，密钥要转格式）；带一份 Cygwin 或 MSYS 的 OpenSSH（读 `~/.ssh/config`；它的 ControlMaster 普通模式不行，`-O proxy` 那种模式行不行没有试）；装了 WSL2 的走 WSL 里的 ssh。用 ssh 库自己实现违反“SSH 一律通过系统 OpenSSH”，前面几种都不行时再问作者。
-- **Mac 客户端接过来**：现在的做法是经 ssh 到那台机器上运行 `carterm-service`（§23.11）。Windows 默认没有开 ssh 服务，打开要管理员权限，Mac 这边往对面放程序、启动程序的代码也只会 Unix 那一套，所以原先写成“第一版接不到”。两条路都要实验：
-    - 不经 ssh：Mac 客户端和网页一样连那台机器的 Tailscale 地址，配对一次。Windows 上什么都不用打开，Linux 上的后台也能这样接。先试这条。
-    - 经 ssh：用户打开了 Windows 自带的 ssh 服务时，照现在的做法接。
-- 更新时程序不断：每个终端一个很小的看守进程拿着 ConPTY，后台换了新版再经命名管道接回来。
+- **共用连接（建议，待作者定）**：带一份原版 OpenSSH（MSYS2 编译的，Git for Windows 带的就是它，下载 6.6 MB）。它平常的共用办法在 Windows 上不行，但 `-O proxy` 可以，后台自己说那种话（OpenSSH 的 `PROTOCOL.mux` 第 9 节）：登录、加密、`~/.ssh/config`、密钥、跳板机仍归 OpenSSH，后台只在登录好的连接上开会话，不引入加密库。一条命令 6 毫秒，每个标签页不再另起 ssh 进程。没选的：plink 不读 `~/.ssh/config`，密钥要转格式；微软的 OpenSSH 发布版不能共用；WSL 里的要先装 WSL2。
+    - 登录时 ssh 的提问经 `SSH_ASKPASS` 写进标签页，用户在标签页里回答。
+    - 没人用的连接一分钟后结束；后台退出时全部结束，更新时不断。
+    - 这一份由我们带，OpenSSH、OpenSSL 有安全修复时要跟着发版。
+- **Mac 客户端接过来**：和设备一样，用那台机器的网页地址，配对一次，不用 ssh。**[原型实测 2026-12-31]** Linux 上的后台也能这样接。
+    - 网页端口上的 `/line`：带着设备的密钥（`Authorization: Bearer`）和 `Upgrade: carterm`，回答 `101` 之后就是后台自己的消息（§23.3）。网页发不出这样的请求。Tailscale 的转发原样放行（看过源码，没有实测）。
+    - Mac 这一头是 app 里带的 `carterm-service at <地址> <做什么>`，`<做什么>` 与经 ssh 时那些词相同，app 的解析不变；`https` 用系统的 Network.framework。多两条消息：`new`（开一个终端，由后台决定怎么开）、`run`（在那边运行自己的一个命令，输入输出都在这条线上）；打的字也走这条线，因为描述符过不来。
+    - 两边版本会不一样：这条线上的消息只增不改，对面不认识时写明该更新哪一边。
+    - 文件面板：别的机器的照旧；那台 Windows 自己的用同一个 OpenSSH 包里的 `sftp-server`。
+    - 用户打开了 Windows 的 ssh 服务时，经 ssh 转发到同一个端口，其余相同。
+- **终端**：带一份微软新的 ConPTY（NuGet `Microsoft.Windows.Console.ConPTY`，MIT，下载 0.6 MB）。系统自带的慢，还会把整屏重画一遍。
+- **更新时程序不断**：新版先启动，旧版把终端的句柄和 ssh 会话的套接字直接交给它，再退出，0.1–0.6 秒，不用另有看守进程。正在运行的程序不能覆盖，但可以改名：旧的改名，放上新的，再交接。
+- **没有窗口**：后台编译成窗口程序（GUI subsystem），登录时启动和从开始菜单打开都看不到控制台；命令行里打的是一个小的 `carterm.exe`，由它去叫后台。不用 `conhost --headless`，杀毒软件容易拦。文件都在 `%LOCALAPPDATA%\carTerm`，不要管理员权限。
+- **安装**：还是那一条 `install.ps1`，默认装原生的；已经在 WSL2 里装过的，照旧更新那一份，想换的先 `carterm remove`。
+- **路径**：网页上写成 `/C:/Users/…`，`/` 下面是各个盘。PowerShell 换目录由它自己的提示符报告（启动时加一小段，不改用户的配置文件）。
 - Windows 注销、自动重启装更新时程序会断，登录后后台自己回来。
+- 每个系统自己的代码在 `Service/src/windows/` 和 `unix.rs`、`mac.rs`、`linux.rs`，其余共用。
 
 **第 1 步：后台在 Linux 上时，别的机器（X）上的东西**
 
