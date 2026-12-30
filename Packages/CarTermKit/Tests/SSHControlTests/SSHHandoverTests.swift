@@ -19,7 +19,7 @@ import Testing
         case "gate": c.hostname = "gate.example.org"; c.user = "door"; c.port = 2222
         case "inner": c.hostname = "10.0.0.5"; c.proxyJump = "gate"
         case "deep": c.hostname = "10.0.1.9"; c.proxyJump = "inner,x@10.0.1.1"
-        case "nas": c.hostname = "192.168.1.5"; c.user = "linos"
+        case "nas": c.hostname = "10.0.4.5"; c.user = "demo"
         case "behind": c.hostname = "10.9.0.2"; c.proxyJump = "nas"
         case "socks": c.hostname = "far"; c.proxyCommand = "/usr/bin/nc -X 5 -x 127.0.0.1:7890 %h %p"
         case "vm": c.hostname = "127.0.0.1"; c.port = 2222
@@ -46,7 +46,7 @@ import Testing
     }
 
     @Test func fromTheMachineItself() async throws {
-        #expect(try await make("behind")?.jumps.map(\.spec) == ["linos@192.168.1.5:22"])
+        #expect(try await make("behind")?.jumps.map(\.spec) == ["demo@10.0.4.5:22"])
         #expect(try await make("behind", hub: "nas")?.jumps.isEmpty == true)
         #expect(try await make("inner", hub: "nas")?.jumps.count == 1)
     }

@@ -9,7 +9,7 @@ import TerminalEngine
 extension DebugDesignTests {
     static func machines(_ c: MainWindowController) async {
         let store = AppContext.shared.settings, center = c.centerForTests, w = place(c, NSSize(width: 1100, height: 620))
-        store.saveHost(SavedHost(name: "debian_NAS", hostName: "192.168.1.13", user: "linos"))
+        store.saveHost(SavedHost(name: "debian_NAS", hostName: "10.0.4.13", user: "demo"))
         store.saveHost(SavedHost(name: "analytics-warehouse-readonly-replica", hostName: "warehouse-replica-03.internal.example.com", user: "analytics", port: 2222, proxyJump: "debian_NAS"))
         for (h, color) in [("debian_NAS", HostColor.orange), ("nas", .green)] { var s = store.hostSettings(for: h); s.color = color; store.setHostSettings(s, for: h) }
         Hub.shared.set("debian_NAS")
