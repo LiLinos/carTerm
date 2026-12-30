@@ -952,7 +952,7 @@ const deviceName = () => /iPad/.test(navigator.userAgent) || (/Macintosh/.test(n
 
 let pairing = false;
 async function pair() {
-  const code = $('code').value.replace(/\D/g, '');
+  const code = $('code').value;
   if (code.length !== 6 || pairing) return;
   pairing = true;
   try {
@@ -963,7 +963,14 @@ async function pair() {
     $('wrong').textContent = said.error === 'wrong' ? W.wrong : from ? W.noneThere : W.none;
   } catch { $('wrong').textContent = W.failed; } finally { pairing = false; $('code').value = ''; }
 }
-$('code').addEventListener('input', () => { $('wrong').textContent = ''; pair(); });
+// As they are shown they have a space in the middle, and may be copied with more than that.
+const typed = e => {
+  const f = $('code'), code = f.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
+  if (e.isComposing) return;
+  if (f.value !== code) f.value = code;
+  $('wrong').textContent = ''; pair();
+};
+for (const k of ['input', 'compositionend']) $('code').addEventListener(k, typed);
 $('pair').querySelector('form').addEventListener('submit', e => { e.preventDefault(); pair(); });
 
 // MARK: Start
