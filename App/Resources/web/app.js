@@ -1096,7 +1096,7 @@ $('more').onclick = () => showMenu($('menu').hidden);
 // The server that this page is of; '': a Mac.
 let from = '';
 function askToPair() {
-  $('app').hidden = true; $('pair').hidden = false; $('pair').querySelector('form').hidden = false;
+  setup.close(); $('app').hidden = true; $('pair').hidden = false; $('pair').querySelector('form').hidden = false;
   $('pair').querySelector('h1').textContent = W.pair;
   $('how').textContent = from ? W.howThere(from) : W.how; $('wrong').textContent = ''; $('others').replaceChildren();
   const installed = navigator.standalone || !matchMedia('(display-mode: browser)').matches;
