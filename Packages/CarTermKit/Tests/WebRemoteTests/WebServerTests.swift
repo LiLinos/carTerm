@@ -161,6 +161,8 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         }
         let t = socket(["Origin": origin, "Cookie": cookie]), id = UUID()
         #expect(try await next(t).hasPrefix(#"{"opens":[],"peer":""#))
+        // Which ports are open for paired devices (§22.12).
+        #expect(try await next(t).hasPrefix(#"{"list":[],"served":["#))
         try await t.send(.string(#"{"t":"ping","n":3}"#))
         #expect(try await next(t) == #"{"n":3,"t":"pong"}"#)
         try await t.send(.string(#"{"t":"open","stream":7,"tab":"\#(id)"}"#))
@@ -192,6 +194,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         let token = try next(of: await next(t), "peer")
         await wait(2)
         let p = try #require(peers.first)
+        #expect(try await next(t).contains(#""t":"doors""#))
         p.send(.typed(1, true))
         #expect(try await next(t).contains(#""n":1"#))
         t.cancel()
@@ -199,8 +202,8 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         #expect(events.last == "away")
         p.send(.typed(2, true))
         p.send(.typed(3, true))
-        // It has the first one only.
-        t = socket(h, "?peer=\(token)&got=1")
+        // It has the first two only.
+        t = socket(h, "?peer=\(token)&got=2")
         #expect(try await next(t).contains(#""resumed":true"#))
         #expect(try await [next(t), next(t)].map { $0.prefix(6) } == [#"{"n":2"#, #"{"n":3"#])
         await wait(4)
