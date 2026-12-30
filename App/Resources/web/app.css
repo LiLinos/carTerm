@@ -91,7 +91,7 @@ h1, h2 { font-weight: 600; }
 .crumbs { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; overflow-x: auto; scrollbar-width: none; padding-right: calc(16px + var(--right)); color: var(--dim); } .crumbs::-webkit-scrollbar { display: none; }
 .crumbs.faded { mask-image: linear-gradient(to right, transparent, #000 22px); -webkit-mask-image: linear-gradient(to right, transparent, #000 22px); }
 .crumbs button { flex: none; height: 100%; } .crumbs i { flex: none; font-style: normal; margin: 0 5px; color: var(--faint); } .crumbs .last { color: var(--text); } .crumbs button:active, .on-host:active { opacity: .5; }
-.rows { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(12px + var(--bottom)); transition: opacity .15s; } .slow > .rows { opacity: .5; }
+.rows { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(12px + var(--bottom)); transition: opacity .15s; } .slow > .rows, .slow > #git { opacity: .5; }
 .rows h3 { font-size: 12.5px; font-weight: 500; line-height: 16px; color: var(--faint); padding: 12px calc(16px + var(--left)) 4px; }
 .f { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 57px; padding-left: calc(16px + var(--left)); content-visibility: auto; contain-intrinsic-block-size: 57px; outline-offset: -2px; }
 .f:active { background: var(--hover); } .f.on { background: var(--selected); }
@@ -228,6 +228,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 #veil { position: absolute; inset: 0; z-index: 6; }
 #menu { position: absolute; right: calc(8px + var(--right)); top: calc(42px + var(--top)); width: 244px; border-radius: 12px; background: var(--selected); border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--selected)); box-shadow: 0 14px 40px rgb(0 0 0 / .45); overflow: hidden; font-size: 15px; z-index: 7; }
 #menu { max-height: calc(100% - 16px); overflow-y: auto; overscroll-behavior: contain; } #menu button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#menu:has(.wide) { width: min(320px, 100% - 32px); }
 #menu h3 { font-size: 12px; font-weight: 500; color: var(--faint); padding: 10px 14px 4px; }
 #menu button { display: flex; align-items: center; width: 100%; height: 44px; padding: 0 14px 0 36px; position: relative; }
 #menu.plain:not(:has(.size)) { width: 208px; } #menu.plain button { padding-left: 14px; }
@@ -247,7 +248,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 .g-commit input { flex: 1; min-width: 0; height: 36px; padding: 0 11px; border: 0; border-radius: 9px; outline: none; background: color-mix(in srgb, var(--dim) 13%, var(--panel)); color: var(--text); caret-color: var(--accent); font: 15px -apple-system, "PingFang SC", system-ui, sans-serif; -webkit-user-select: text; user-select: text; } .g-commit input::placeholder { color: var(--faint); }
 .g-commit .go { flex: none; height: 36px; padding: 0 15px; border-radius: 18px; background: var(--accent); color: var(--bg); font-size: 14.5px; font-weight: 600; } .g-commit .go[disabled] { background: var(--key); color: var(--dim); font-weight: 500; } .g-commit .go:active { opacity: .6; }
 .g-h { display: flex; align-items: center; height: 32px; padding: 6px var(--right) 0 calc(16px + var(--left)); font-size: 12.5px; line-height: 16px; color: var(--faint); } .g-h b { flex: 1; font-weight: 500; } #git .e { flex: none; width: 48px; align-self: stretch; display: flex; align-items: center; justify-content: center; color: var(--dim); } #git .e:active { opacity: .5; } #git .e svg { width: 14px; height: 14px; stroke-width: 1.5; }
-.g-f { display: flex; align-items: center; min-height: 44px; padding: 0 var(--right) 0 calc(16px + var(--left)); } .g-f .n { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; } .g-f.on, .g-f:active { background: var(--selected); }
+.g-f { display: flex; align-items: center; min-height: 44px; padding: 0 var(--right) 0 calc(16px + var(--left)); } .g-f .n { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; } .g-f .n:last-child { padding-right: 14px; } .g-f.on, .g-f:active { background: var(--selected); }
 .g-f .l { flex: none; width: 22px; font: 600 13px/20px var(--mono); color: var(--warn); } .g-f .nm { flex: 0 1 auto; font-size: 15.5px; line-height: 20px; } .g-f .d { flex: 1 1000 auto; min-width: 28px; margin-left: 8px; font-size: 13px; line-height: 20px; color: var(--faint); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .kA .l, .kN .l { color: var(--good); } .kD .l, .kC .l { color: var(--bad); } .kR .l { color: var(--l0); } .kN .l { opacity: .8; }
 .g-c { --at: calc(26px + 12px * (var(--w) - 1) + var(--left)); position: relative; display: block; width: 100%; padding: 9px calc(16px + var(--right)) 0 var(--at); min-height: 58px; outline-offset: -2px; } .g-c:active:not(.more) { background: var(--hover); }
@@ -495,7 +496,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 .desk #toast { bottom: 26px; font-size: 13px; border-radius: 7px; padding: 6px 12px; } .desk #ask .many button { height: 34px; font-size: 14px; }
 
 .desk #menu { width: 236px; border-radius: 7px; padding: 4px 0; font-size: 13px; }
-.desk #menu button { height: 26px; padding: 0 12px 0 26px; } .desk #menu button:hover { background: color-mix(in srgb, var(--dim) 18%, var(--selected)); } .desk #menu .on::before { left: 10px; }
+.desk #menu:has(.wide) { width: 300px; } .desk #menu button { height: 26px; padding: 0 12px 0 26px; } .desk #menu button:hover { background: color-mix(in srgb, var(--dim) 18%, var(--selected)); } .desk #menu .on::before { left: 10px; }
 .desk #menu kbd { margin-left: auto; font: 11.5px system-ui, sans-serif; color: var(--faint); } #menu hr { border: 0; height: 1px; margin: 4px 0; background: color-mix(in srgb, var(--dim) 20%, var(--selected)); }
 .desk #menu h3 { padding: 4px 12px 2px 26px; font-size: 11.5px; }
 .desk #menu .size { height: 28px; padding: 0 6px 0 26px; border: 0; } .desk #menu .size button { width: 28px; height: 24px; padding: 0; font-size: 16px; border-radius: 4px; } .desk #menu .size b { width: 28px; }

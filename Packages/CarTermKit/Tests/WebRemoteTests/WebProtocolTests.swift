@@ -17,6 +17,18 @@ import Testing
             == #"{"commands":[{"back":3,"code":1,"id":7,"secs":0.5,"text":"$ ls /a"}],"stream":2,"t":"commands","waiting":2}"#)
     }
 
+    @Test func whatIsAskedAboutARepository() {
+        #expect(WebRequest(#"{"t":"git","n":4,"host":"web-02","path":"/srv/shop","do":"look","args":["","60",""],"tag":"ab"}"#)
+            == .git(n: 4, host: "web-02", WebGitAsked(path: "/srv/shop", do: "look", args: ["", "60", ""]), tag: "ab"))
+        let push = WebGitAsked(path: "/srv/shop", do: "push", args: ["done", "failed"], title: "↑ push")
+        #expect(WebRequest(#"{"t":"new","cols":80,"rows":24,"git":{"path":"/srv/shop","do":"push","args":["done","failed"],"title":"↑ push"}}"#) == .new(host: nil, grid: .init(80, 24), git: push))
+        // What runs in a tab is no question, what is a question gets no tab, and nothing else is either.
+        for s in [#"{"t":"git","n":4,"path":"/","do":"push"}"#, #"{"t":"git","n":4,"path":"/","do":"gc"}"#, #"{"t":"git","path":"/","do":"look"}"#,
+                  #"{"t":"new","cols":80,"rows":24,"git":{"path":"/","do":"stage"}}"#, #"{"t":"new","cols":80,"rows":24,"git":{"path":"/","do":"rebase"}}"#] {
+            #expect(WebRequest(s) == nil, "\(s)")
+        }
+    }
+
     @Test func whatAPhoneAsks() {
         let id = UUID()
         #expect(WebRequest(#"{"t":"open","stream":3,"tab":"\#(id)","fit":true,"cols":50,"rows":40}"#) == .open(stream: 3, tab: id, lines: 2000, grid: .init(50, 40)))

@@ -169,6 +169,8 @@ Remove a device you no longer use on the same page; it is disconnected at once. 
 
 Tap the pencil to change a file, and “Save” to write it back where it is, on the Mac or the server; nothing is kept on the phone. What you have not saved is kept on the Mac: after the screen was locked, the connection dropped or the system closed the page, open the file again and go on. Such files are also listed at the top. If the file has been changed elsewhere since you opened it, you are asked before it is overwritten. Files over 512 KB, files that are not UTF-8 and files on hosts tagged red can only be viewed.
 
+**Git.** Tap “Git” at the top of the list for the branch, the changes and the history of the repository that the current directory is in. Tap a file for its diff, a commit to unfold it in place; **+** and **−** beside a file stage and unstage it, and holding it (a right click on a computer) also offers to discard its changes. Write a message and tap **Commit**; tap the branch to switch or make a new one; ↓ and ↑ beside it pull and push, in a tab. It is the git of that machine, with its own settings. On hosts tagged red you can only look.
+
 **Opening tabs here.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. Programs in these tabs run at the size of this device, so full-screen programs such as vim and htop fill it exactly; swiping scrolls in them and a tap is a click. They take no room in the Mac's windows. Back at the Mac, choose one under **Window → Still Running** to go on with it in the current window.
 
 **Managing tabs.** Pull a tab up or down by the three lines at its left end to change the order, on this device only. Hold a tab for a menu: rename, duplicate (another tab on the same host in the same directory), reconnect, detach from the tmux session, close. In an open tab the same is under **⋯**.
@@ -244,7 +246,7 @@ It needs no administrator rights, downloads about 5 MB and runs on x86-64 and AR
 - It starts with the computer, by a systemd service of your own user, or by a line in your crontab where there is none. Programs that were running before a restart do not come back.
 - `carterm update` checks the signature and needs OpenSSH 8.1 or newer for it. On an older system, run the command above again; it does the same.
 - The machines and settings are two text files that you can edit; see [Settings files](settings-file.md).
-- The Git panel, port forwards and the interface for AI tools are only on the Mac.
+- Port forwards and the interface for AI tools are only on the Mac.
 
 ## On Windows
 

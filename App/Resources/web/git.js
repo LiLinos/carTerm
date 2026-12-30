@@ -11,7 +11,7 @@ const icons = {
   more: () => icon(10, 'm2 3.4 3 3 3-3'), down: () => icon(14, 'M7 2v9.5M3 7.7l4 4 4-4'), up: () => icon(14, 'M7 12V2.5M3 6.3l4-4 4 4'),
   plus: () => icon(14, 'M7 2v10M2 7h10'), minus: () => icon(14, 'M2 7h10'),
 };
-const PAGE = 60, NEXT = 100, FAR = 480, MOST = 300, FILES = 12, BRANCHES = 20;
+const PAGE = 60, NEXT = 100, FAR = 480, MOST = 40, FILES = 12, BRANCHES = 20;
 const short = hash => hash.slice(0, 7);
 // A name and the folder it is in; one of a folder that git does not know ends with /.
 const split = path => { const p = path.replace(/\/$/, ''), n = nameOf(p); return [path.slice(p.length - n.length), p.slice(0, Math.max(0, p.length - n.length - 1))]; };
@@ -42,22 +42,26 @@ export class Git {
     this.key = null; this.forget(null);
   }
   forget(why) {
-    this.why = why; this.root = this.sign = this.tag = null; this.status = null; this.list = []; this.lines = []; this.count = PAGE; this.open = null; this.took = 0;
+    this.box.classList.remove('slow');
+    this.why = why; this.root = this.sign = this.tag = null; this.status = null; this.list = []; this.lines = []; this.count = PAGE; this.most = [MOST, MOST]; this.open = null; this.took = 0;
     this.draw();
   }
 
   // Whenever anything may have changed: another folder, the view shown again.
   look() {
     if (!this.seen) { clearTimeout(this.next); this.next = 0; return; }
-    const { host, path } = this.files;
-    if (this.files.why && path !== null && this.why !== this.files.why) { clearTimeout(this.next); this.next = 0; this.key = null; this.forget(this.files.why); }
-    if (this.files.why || !path) return;
-    const key = (host ?? '') + '\n' + path;
+    const { host, path, why } = this.files, key = JSON.stringify([host ?? null, path, why ?? null]);
     if (key !== this.key) {
-      if (this.key === null || (this.host ?? null) !== (host ?? null)) this.forget(null);
-      this.key = key; this.host = host; this.path = path;
-      this.load();
-    } else if (!this.next && !this.asks) this.load();
+      const other = this.key === null || (this.host ?? null) !== (host ?? null);
+      clearTimeout(this.next); this.next = 0;
+      Object.assign(this, { key, host, path });
+      // Where the files cannot be shown, this cannot either, and for the same reason.
+      if (why) { this.turn++; this.asks = false; this.forget(why); }
+      else {
+        if (other || isNaN(this.why)) this.forget(null);
+        if (path) this.load();
+      }
+    } else if (!why && path && !this.next && !this.asks) this.load();
     this.mark();
   }
   // The same again, in a while: not where git takes too long.
@@ -132,10 +136,10 @@ export class Git {
     if (r.why || r.status) return this.page.toast(r.why ? this.page.trouble(r.why, this.host) : W.failed, 2500);
     const b = branches(r.out), far = b.remote.slice(0, BRANCHES), note = s => el('h3', '', s);
     this.page.menu([
-      ...b.local.map(n => item(n, () => n !== b.current && this.perform('checkout', [n]), n === b.current)),
-      ...(far.length ? [note(W.remote), ...far.map(n => item(n, () => this.perform('track', [n])))] : []), ...(b.remote.length > far.length ? [note(W.others(b.remote.length - far.length))] : []),
-      el('hr'), item(W.create, () => this.create()), item(W.fetch, () => this.sync('fetch')),
+      item(W.create, () => this.create()), item(W.fetch, () => this.sync('fetch')),
       item(W.showRemotes, () => { this.remotes = !this.remotes; this.page.kept.set('remotes', this.remotes); this.load(); }, this.remotes),
+      el('hr', 'wide'), ...b.local.map(n => item(n, () => n !== b.current && this.perform('checkout', [n]), n === b.current)),
+      ...(far.length ? [note(W.remote), ...far.map(n => item(n, () => this.perform('track', [n])))] : []), ...(b.remote.length > far.length ? [note(W.others(b.remote.length - far.length))] : []),
     ], this.branch);
   }
   async create() {
@@ -163,18 +167,19 @@ export class Git {
       const l = s?.changes.filter(c => (staged ? c.staged : c.unstaged)) ?? [];
       if (!l.length) continue;
       const all = this.end(staged, staged ? G.unstageAll : G.stageAll, () => this.perform(staged ? 'unstage' : 'stage', []));
-      rows.push(el('div', 'g-h', el('b', '', title(l.length)), ...all), ...l.slice(0, MOST).map(c => this.change(c, staged)));
-      if (l.length > MOST) rows.push(el('p', 'empty', G.others(l.length - MOST)));
+      rows.push(el('div', 'g-h', el('b', '', title(l.length)), ...all), ...l.slice(0, this.most[+staged]).map(c => this.change(c, staged)));
+      if (l.length > this.most[+staged]) rows.push(this.more(G.others(l.length - this.most[+staged]), () => { this.most[+staged] += 5 * MOST; this.draw(); }));
     }
     if (this.list.length) {
       const w = Math.max(...this.lines.map(r => Math.max(r.lane, r.hidden ? 8 : 0, ...r.lines.flatMap(l => [l.from ?? 0, l.to ?? 0]))));
       rows.push(el('div', 'g-h', el('b', '', G.history)), ...this.list.map((c, i) => this.one(c, this.lines[i], w)));
-      if (this.further) { const b = el('button', 'g-more', G.earlier); b.onclick = () => { this.count += NEXT; this.load(); }; rows.push(b); }
+      if (this.further) rows.push(this.more(G.earlier, () => { this.count += NEXT; this.load(); }));
     } else if (s && !s.head) rows.push(el('p', 'empty', G.none));
     this.rows.replaceChildren(...rows);
     this.rows.scrollTop = y;
     this.mark();
   }
+  more(text, act) { const b = el('button', 'g-more', text); b.onclick = act; return b; }
   end(staged, what, act) {
     if (this.red) return [];
     const b = el('button', 'e', staged ? icons.minus() : icons.plus());
@@ -231,7 +236,7 @@ export class Git {
     const W = this.page.words(), G = W.git, said = { 3: G.noRepository, 4: G.distrusts, 127: G.noGit(this.host ?? this.page.state.mac), 143: G.slow }[this.why];
     if (said && this.why !== 143) return el('p', 'empty', said);
     const off = this.why === 'connect' && this.host, b = el('button', 'act', off ? W.connect(this.host) : W.retry);
-    b.onclick = () => { if (off) this.page.connect(this.host); else { this.why = null; this.key ? this.load() : this.files.go(this.files.host, this.files.path); } };
+    b.onclick = () => { if (off) this.page.connect(this.host); else if (this.files.why) this.files.go(this.host, this.path); else { this.why = null; this.load(); } };
     return el('div', 'trouble', el('p', '', said ?? (Number(this.why) ? G.silent(this.why) : this.page.trouble(this.why, this.host))), ...(off && this.red ? [] : [b]));
   }
 

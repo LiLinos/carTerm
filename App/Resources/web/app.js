@@ -823,7 +823,10 @@ function dropMenu(items, e, x = e.getBoundingClientRect().left, plain = !items.s
   $('veil').hidden = m.hidden = false; begun = false;
   const h = m.offsetHeight, under = box.bottom - all.top + 4;
   m.style.right = 'auto'; m.style.left = Math.max(8, Math.min(x - all.left, all.width - m.offsetWidth - 8)) + 'px';
-  m.style.top = (under + h < all.height - 8 ? under : Math.max(8, box.top - all.top - h - 4)) + 'px';
+  // Below; above if it fits only there; else below, and it scrolls.
+  const over = box.top - all.top - h - 4, fits = under + h < all.height - 8, up = !fits && (over >= 8 || under > all.height / 2);
+  m.style.top = (up ? Math.max(8, over) : under) + 'px';
+  if (!fits) m.style.maxHeight = (up ? box.top - all.top - 12 : all.height - under - 8) + 'px';
 }
 // Only a touch that begins there ends it: not the end of the one that opened the menu.
 let begun = false;
