@@ -226,21 +226,22 @@ public enum SSHCommandLine {
     }
 
     /// Runs a non-interactive remote command through the master only (same guards as SFTP).
-    public static func execArguments(_ target: SSHTarget, controlPath: String, command: String) -> [String] {
+    /// `terminal`: it is given one, for a program that somebody looks at.
+    public static func execArguments(_ target: SSHTarget, controlPath: String, command: String, terminal: Bool = false) -> [String] {
         ["-o", "ControlMaster=no"] + controlPathOption(controlPath) + [
             "-o", "BatchMode=yes", "-o", "ProxyCommand=/usr/bin/false",
             // The config's RemoteForward is the master's already: asked again, it only warns.
             "-o", "ClearAllForwardings=yes",
-        ] + backgroundOptions + ["-T"] + target.destination + [command]
+        ] + (terminal ? ["-o", "RemoteCommand=none", "-o", "PermitLocalCommand=no", "-tt"] : backgroundOptions + ["-T"]) + target.destination + [command]
     }
 
     // MARK: Per-target invocations (SSH or container, §5.11)
 
-    /// A non-interactive command on the target.
-    public static func exec(_ target: SSHTarget, controlPath: String, command: String) -> Invocation {
-        if let c = target.container { return Docker.exec(c, command: command) }
+    /// A command on the target, non-interactive but for `terminal`.
+    public static func exec(_ target: SSHTarget, controlPath: String, command: String, terminal: Bool = false) -> Invocation {
+        if let c = target.container { return Docker.exec(c, command: command, terminal: terminal) }
         // The master's own socket, not one re-derived without its jump host (§5.1).
-        return Invocation(sshPath, execArguments(target, controlPath: MasterSocket.path(for: target, pattern: controlPath), command: command))
+        return Invocation(sshPath, execArguments(target, controlPath: MasterSocket.path(for: target, pattern: controlPath), command: command, terminal: terminal))
     }
 
     /// Is the connection up: `-O check`, or the container running (stdout `true`).

@@ -7,6 +7,7 @@ mod core;
 mod devices;
 mod downlink;
 mod files;
+mod git;
 mod here;
 mod http;
 mod input;

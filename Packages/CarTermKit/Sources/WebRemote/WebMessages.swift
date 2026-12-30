@@ -19,8 +19,8 @@ public enum WebRequest: Equatable, Sendable {
     case wheel(stream: UInt8, lines: Int, column: Int, row: Int)
     case click(stream: UInt8, column: Int, row: Int)
     /// A new tab, on this Mac or on a host, or where another tab is; without a grid in a window
-    /// of the Mac.
-    case new(host: String?, grid: Grid? = nil, like: UUID? = nil)
+    /// of the Mac. `git`: for one command about a repository, and gone with it (§22.12).
+    case new(host: String?, grid: Grid? = nil, like: UUID? = nil, git: WebGitAsked? = nil)
     case rename(tab: UUID, name: String)
     case shut(tab: UUID)
     case reconnect(tab: UUID)
@@ -38,6 +38,8 @@ public enum WebRequest: Equatable, Sendable {
     case save(n: Int, host: String?, path: String, text: String, tag: String, crlf: Bool, over: Bool)
     /// Written and not saved; nil: not any more.
     case draft(host: String?, path: String, text: String?, tag: String)
+    /// A repository of a host, nil: this Mac (§22.12). `tag`: of what the page has.
+    case git(n: Int, host: String?, WebGitAsked, tag: String?)
     /// What is set on the page (§23.12); `n` is answered. A machine as it is kept, "" for a new
     /// one; what was changed of it, by the names of hosts.json, `was` its name until now.
     case machine(n: Int, name: String)
@@ -89,6 +91,7 @@ public enum WebRequest: Equatable, Sendable {
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
         var path: String?, tag: String?, was: String?, from: Int?, until: Int?, line: Int?, page: Int?, crlf: Bool?, over: Bool?
         var set: JSONValue?, what: String?, value: String?
+        var `do`: String?, args: [String]?, title: String?, git: WebGitAsked?
     }
 
     public init?(_ text: String) {
@@ -117,7 +120,8 @@ public enum WebRequest: Equatable, Sendable {
         case "new":
             let like = r.like.flatMap(UUID.init(uuidString:))
             guard r.like == nil || like != nil else { return nil }
-            self = .new(host: r.host, grid: .init(r.cols, r.rows), like: like)
+            guard r.git?.shows ?? true else { return nil }
+            self = .new(host: r.host, grid: .init(r.cols, r.rows), like: like, git: r.git)
         case "rename":
             guard let id else { return nil }
             self = .rename(tab: id, name: r.name ?? "")
@@ -145,6 +149,10 @@ public enum WebRequest: Equatable, Sendable {
         case "draft":
             guard let p = r.path, Self.isPath(p), (r.text?.utf8.count ?? 0) <= 2 * WebFiles.editable else { return nil }
             self = .draft(host: r.host, path: p, text: r.text, tag: r.tag ?? "")
+        case "git":
+            let a = WebGitAsked(path: r.path ?? "", do: r.do ?? "", args: r.args ?? [])
+            guard let n = r.n, a.changes != nil else { return nil }
+            self = .git(n: n, host: r.host, a, tag: r.tag)
         case "machine", "keep", "drop", "settings", "set":
             guard let n = r.n else { return nil }
             let name = r.name ?? ""
@@ -166,6 +174,29 @@ public struct WebFileAsked: Equatable, Sendable {
     public var host: String?, path: String?
     public var tab: UUID?, at: WebRequest.Place?
     public var tag: String?, from: Int?, until: Int?, line: Int?, page: Int?
+}
+
+/// What a page asks about a repository, or wants a tab for (`GitPage`).
+public struct WebGitAsked: Codable, Equatable, Sendable {
+    public var path: String, `do`: String, args: [String]
+    /// Of the tab.
+    public var title: String?
+    public init(path: String, do what: String, args: [String], title: String? = nil) { self.path = path; self.do = what; self.args = args; self.title = title }
+    private var isSound: Bool { path.hasPrefix("/") && args.count <= 5000 && !([path] + args).contains { $0.contains("\0") } }
+    /// Whether it changes something; nil: it is nothing that is answered.
+    public var changes: Bool? { !isSound ? nil : GitPage.looks.contains(self.do) ? false : GitPage.changes.contains(self.do) ? true : nil }
+    public var shows: Bool { isSound && GitPage.shows.contains(self.do) }
+}
+
+public struct WebGit: Encodable, Equatable, Sendable {
+    public var t = "git", n: Int
+    /// Of the script, and what it said.
+    public var status: Int?, out: String?
+    public var tag: String?, same: Bool?, why: String?
+    public init(_ n: Int, status: Int? = nil, out: String? = nil, same: Bool? = nil, why: String? = nil) {
+        self.n = n; self.status = status; self.out = out; self.same = same; self.why = why
+        if let status, let out { var h = Hasher(); h.combine(status); h.combine(out); tag = String(UInt(bitPattern: h.finalize()), radix: 16) }
+    }
 }
 
 /// A tab in the phone's list.
@@ -304,6 +335,7 @@ public enum WebReply: Sendable {
     case folder(WebFolder)
     case file(WebFile)
     case saved(WebSaved)
+    case git(WebGit)
     /// To one of those about settings: `what` was asked.
     case answer(String, Int, [String: JSONValue])
 
@@ -332,6 +364,7 @@ public enum WebReply: Sendable {
         case .folder(let f): d = try? e.encode(f)
         case .file(let f): d = try? e.encode(f)
         case .saved(let s): d = try? e.encode(s)
+        case .git(let g): d = try? e.encode(g)
         case .answer(let what, let n, let a): d = try? e.encode(a.merging(["t": .string(what), "n": .number(Double(n))]) { _, b in b })
         case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
         }

@@ -26,6 +26,8 @@ enum ServiceKit {
         /// put there (`$1`, `$2`).
         var sftp = SSHCommandLine.sftpServerCommand
         var tmux = TmuxLaunch.plain(TmuxLaunch.command(session: "SESSION")), key = SSHCommandLine.shCommand(KeyLogin.installScript)
+        /// Answers the page about a repository (§22.12).
+        var git = GitPage.script
     }
 
     nonisolated private static func there(_ p: DirectoryProbe.Purpose) -> String { DirectoryProbe.script(marker: WebAway.sample, tty: WebAway.sampleTTY, purpose: p) }

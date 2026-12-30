@@ -499,8 +499,10 @@ final class WebAccess {
             let colors = theme.flatMap { x in style.palette.map { WebColors.Terminal($0, x) } }
             let l = TerminalLaunch(target: t, controlPath: ctx.controlPath, settings: s, exitStatusFile: status, sessionMarker: WebAway.sample)
             let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
+            let see = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command, terminal: true)
             let files = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: ctx.registry.sftp(for: t).route == .direct)
-            return .init(web: h, colors: colors, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status))
+            return .init(web: h, colors: colors, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status),
+                         see: h.readOnly == true ? nil : .init(argv: [see.executable] + see.arguments, env: l.environment, cwd: NSHomeDirectory(), status: nil))
         }
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
             guard !isElsewhere || !s.isOnServer || !Hub.shared.isOn(s.carrier), let r = s.savedRun(times: false), let p = r.program else { return nil }
@@ -601,9 +603,13 @@ final class WebViewer {
             inOrder { t.press(k) }
         case .wheel(let s, let lines, let column, let row): mouse(s) { $0.wheel(lines: lines, column: column, row: row) }
         case .click(let s, let column, let row): mouse(s) { $0.click(column: column, row: row) }
-        case .new(let host, let g, let like):
+        case .new(let host, let g, let like, let git):
             let ctx = AppContext.shared, other = like.flatMap(tab), target = other?.target ?? host.flatMap { ctx.hostAliases().contains($0) ? ctx.target(for: $0) : nil }
             guard like == nil || other != nil, host == nil || target != nil, target.map({ !AgentService.shared.isProduction($0) }) ?? true, let app = NSApp.delegate as? AppDelegate else { return }
+            if let git {
+                if let g { show(DeviceTabs.shared.show(git, on: target, TerminalGrid(g))) }
+                return
+            }
             guard let t = g.map({ DeviceTabs.shared.open(target, TerminalGrid($0), in: other?.currentDirectory) }) ?? app.windowToOpenIn().connectInBackground(to: target) else { return }
             show(t)
         case .rename(let id, let name): tab(id)?.rename(name.isEmpty ? nil : name)
@@ -639,6 +645,12 @@ final class WebViewer {
         case .save(let n, let host, let path, let text, let tag, let crlf, let over):
             let device = WebAccess.shared.devices.first { $0.id == peer.device }?.name ?? ""
             Task { peer.send(.saved(await PageFiles.save(n, host: host, path, text, tag: tag, crlf: crlf, over: over, by: device))) }
+        case .git(let n, let host, let asked, let tag):
+            Task {
+                var r = await PageFiles.git(asked, host: host)
+                r.n = n
+                peer.send(.git(tag != nil && r.tag == tag ? .init(n, same: true) : r))
+            }
         case .draft(let host, let path, let text, let tag): PageFiles.draft(host: host, path, text, tag: tag)
         // What is set there (§23.12).
         case .machine, .keep, .drop, .settings, .set:

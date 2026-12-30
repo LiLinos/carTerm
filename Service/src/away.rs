@@ -13,7 +13,7 @@ use crate::tailscale::home;
 use crate::term::{self, Now, Service, Term, Watch};
 use crate::wire::{Look, Size};
 use crate::files::{Disk, Files};
-use crate::{core::Core, here, log, own, pictures, said, sftp::Sftp, sys};
+use crate::{core::Core, git, here, log, own, pictures, said, sftp::Sftp, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -84,6 +84,9 @@ pub struct Tab {
     /// Its connection was made anew there.
     #[serde(default)]
     pub again: bool,
+    /// For one command, and gone with it.
+    #[serde(default)]
+    pub once: bool,
     /// Its terminal on a server that is a Mac (§7.7).
     #[serde(default)]
     pub tty: Option<String>,
@@ -108,6 +111,9 @@ pub struct Host {
     pub sftp: Vec<String>,
     /// None: only to be looked at.
     pub launch: Option<Launch>,
+    /// Runs `COMMAND` there in a terminal.
+    #[serde(default)]
+    pub see: Option<Launch>,
 }
 
 /// `SAMPLE` stands for the tab's id in all of it.
@@ -178,6 +184,11 @@ struct Asked {
     name: Option<String>,
     /// The device is by day.
     light: bool,
+    /// About a repository (§22.12); in `git`: for a new tab.
+    #[serde(flatten)]
+    asks: git::Asked,
+    tag: Option<String>,
+    git: Option<git::Asked>,
 }
 
 static LOOKS: AtomicU32 = AtomicU32::new(1 << 31);
@@ -537,7 +548,7 @@ impl Away {
                 later(Box::new(move || _ = t.type_in(|c| match lines { Some(n) => c.wheel(n, x, y), None => c.click(x, y) })));
             }
             "new" => {
-                let Some(id) = self.start(a.host, a.like, a.cols.zip(a.rows), a.light) else { return false };
+                let Some(id) = self.start(a.host, a.like, a.cols.zip(a.rows), a.light, a.git) else { return false };
                 // In its list first.
                 self.tell(&[], Some(p));
                 p.send(json(json!({ "t": "opened", "tab": id })));
@@ -593,6 +604,18 @@ impl Away {
                     }
                 });
             }
+            "git" => {
+                let (Some(n), Some(changes)) = (a.n, a.asks.changes()) else { return false };
+                let p = p.clone();
+                thread::spawn(move || {
+                    let mut said = self.git(a.host, &a.asks, changes);
+                    (said["t"], said["n"]) = ("git".into(), n.into());
+                    if a.tag.is_some() && said["tag"].as_str() == a.tag.as_deref() {
+                        said = json!({ "t": "git", "n": n, "same": true });
+                    }
+                    p.send(json(said));
+                });
+            }
             // Files (§22.11).
             "folder" | "file" | "save" | "draft" => {
                 let (p, text, is_file) = (p.clone(), text.to_string(), a.t == "file");
@@ -617,6 +640,27 @@ impl Away {
             _ => {}
         }
         false
+    }
+
+    /// A repository, here or on another machine over the connection it has.
+    fn git(&self, host: Option<String>, q: &git::Asked, changes: bool) -> Value {
+        let (argv, env) = {
+            let kit = self.kit.lock().unwrap();
+            let Some(k) = kit.as_ref() else { return json!({ "why": "none" }) };
+            let on = |n: &String| k.hosts.iter().find(|h| h.name == *n);
+            match host.as_ref().map(on) {
+                None => (q.argv(), k.env.clone()),
+                Some(None) => return json!({ "why": "connect" }),
+                Some(Some(h)) if changes && h.launch.is_none() => return json!({ "why": "red" }),
+                Some(Some(h)) => (h.reach.iter().map(|w| w.replace(COMMAND, &q.command())).collect(), Default::default()),
+            }
+        };
+        let Some((program, args)) = argv.split_first() else { return json!({ "why": "connect" }) };
+        match procs::ended(Command::new(program).args(args).envs(env), q.patience()) {
+            None => json!({ "why": "none" }),
+            Some((255, _)) if host.is_some() => json!({ "why": "connect" }),
+            Some((status, out)) => json!({ "status": status, "tag": git::tag(status, &out), "out": String::from_utf8_lossy(&out) }),
+        }
     }
 
     /// What carTerm's own program says to a page: it has the ways to find what was said before,
@@ -796,8 +840,12 @@ impl Away {
         Some(b)
     }
 
-    /// A tab on this Mac or on a host, or where another one is. Returns its id.
-    fn start(&self, host: Option<String>, like: Option<String>, room: Option<(i64, i64)>, light: bool) -> Option<String> {
+    /// A tab on this Mac or on a host, or where another one is; for one command about a
+    /// repository, and gone with it. Returns its id.
+    fn start(&self, host: Option<String>, like: Option<String>, room: Option<(i64, i64)>, light: bool, git: Option<git::Asked>) -> Option<String> {
+        if git.as_ref().is_some_and(|g| !g.shows()) {
+            return None;
+        }
         let other = match like {
             Some(l) => Some(self.tab(&l)?),
             None => None,
@@ -810,10 +858,14 @@ impl Away {
         let id = sys::uuid();
         let (c, r) = room.unwrap_or((100, 30));
         let grid = (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16);
-        let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 }, light)?;
+        let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 }, light, git.as_ref())?;
         let (mut web, colors) = k.told(&id, host.as_deref());
         web.insert("loose".into(), true.into());
-        k.tabs.push(Tab { id: id.clone(), web, host, named: false, colors, status, new: true, again: false, renamed: false, tty: None, grid: Some(grid) });
+        let once = git.is_some();
+        if let Some(g) = git {
+            web.insert("title".into(), typable(&g.title).chars().take(80).collect::<String>().into());
+        }
+        k.tabs.push(Tab { id: id.clone(), web, host, named: once, colors, status, new: true, again: false, renamed: once, once, tty: None, grid: Some(grid) });
         Some(id)
     }
 
@@ -828,7 +880,7 @@ impl Away {
             if !ended {
                 return None;
             }
-            let status = k.run(tab, k.tabs[i].host.clone().as_deref(), None, size, light)?;
+            let status = k.run(tab, k.tabs[i].host.clone().as_deref(), None, size, light, None)?;
             (k.tabs[i].status, k.tabs[i].again, k.tabs[i].tty) = (status, true, None);
             old
         };
@@ -876,7 +928,7 @@ impl Kit {
         new.sort_by_key(|t| t.started);
         for t in new {
             let (web, colors) = self.told(&t.id, t.host.as_deref());
-            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, colors, status: None, new: false, again: false, renamed: false, tty: None, grid: None });
+            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, colors, status: None, new: false, again: false, renamed: false, once: false, tty: None, grid: None });
         }
     }
     fn can_go_on(&self, t: &Tab) -> bool {
@@ -885,12 +937,23 @@ impl Kit {
 
     /// Starts what a tab runs, and has the service look after it. Returns where ssh's status
     /// goes; None: it does not start.
-    fn run(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, light: bool) -> Option<Option<String>> {
+    fn run(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, light: bool, git: Option<&git::Asked>) -> Option<Option<String>> {
         let on = match host {
             Some(n) => Some(self.hosts.iter().find(|h| h.name == n)?),
             None => None,
         };
-        let l = on.map_or(Some(&self.shell), |h| h.launch.as_ref())?;
+        let mut l = on.map_or(Some(&self.shell), |h| if git.is_some() { h.see.as_ref() } else { h.launch.as_ref() })?.clone();
+        match git {
+            Some(g) if on.is_some() => l.argv.iter_mut().for_each(|w| *w = w.replace(COMMAND, &g.command())),
+            // The user's own pager is where their login shell finds it.
+            Some(g) => {
+                let shell = self.env.get("SHELL").cloned().filter(|s| !s.is_empty()).unwrap_or("/bin/sh".into());
+                let login = ["zsh", "bash", "fish", "ksh"].iter().any(|n| shell.ends_with(&format!("/{n}")));
+                l.argv = [shell].into_iter().chain(login.then(|| "-l".into())).chain(["-c".into(), g.command()]).collect();
+                l.status = None;
+            }
+            None => {}
+        }
         let own = |s: &String| s.replace(SAMPLE, &id.to_lowercase());
         let mut env = self.env.clone();
         env.extend(l.env.iter().map(|(k, v)| (k.clone(), own(v))));
@@ -937,7 +1000,7 @@ impl Kit {
             w.remove(k);
         }
         if ended {
-            let is_lost = match &self.server {
+            let is_lost = !t.once && match &self.server {
                 // Its program is ssh itself.
                 Some(_) => !is_local && x.now.lock().unwrap().ended.is_some_and(|(s, _)| s == 255),
                 // login says 0 whatever happened.

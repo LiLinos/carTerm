@@ -282,7 +282,7 @@ final class GitWatcher {
     /// Before a command that a self-test's tab runs: nothing of the author's configuration.
     static var tabEnvironment: String { testEnvironment.isEmpty ? "" : testEnvironment.joined(separator: " ") + " " }
 
-    private static var testEnvironment: [String] {
+    static var testEnvironment: [String] {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "selfTestGit") != nil { return ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"] }
         #endif

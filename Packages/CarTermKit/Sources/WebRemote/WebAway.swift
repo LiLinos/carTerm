@@ -49,8 +49,10 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var sftp: [String]
         /// nil: only to be looked at.
         public var launch: Launch?
-        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], sftp: [String], launch: Launch?) {
-            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.sftp = sftp; self.launch = launch
+        /// Runs `command` there in a terminal.
+        public var see: Launch?
+        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], sftp: [String], launch: Launch?, see: Launch? = nil) {
+            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.sftp = sftp; self.launch = launch; self.see = see
         }
     }
 

@@ -2,6 +2,7 @@ import AppKit
 import SessionCore
 import SSHControl
 import TerminalEngine
+import WebRemote
 
 /// Tabs opened on a phone, a tablet or in another computer's browser (technical-design.md
 /// §22.5): in none of this Mac's windows, and as large as that device has room for.
@@ -21,6 +22,14 @@ final class DeviceTabs {
             return app?.windowToOpenIn().connectInBackground(to: target)
         }
         let s = SessionViewController(target: target, startDirectory: directory)
+        add(s, grid)
+        s.start()
+        return s
+    }
+
+    /// One command about a repository (§22.12); the tab goes with it.
+    func show(_ git: WebGitAsked, on target: SSHTarget?, _ grid: TerminalGrid) -> SessionViewController {
+        let s = SessionViewController(target: target, remoteCommand: GitWatcher.tabEnvironment + GitPage.command(git.do, in: git.path, git.args), title: git.title.map { String($0.prefix(80)) })
         add(s, grid)
         s.start()
         return s

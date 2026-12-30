@@ -108,6 +108,23 @@ enum PageFiles {
         a.draft(path, text, tag: tag)
     }
 
+    // MARK: Git (§22.12)
+
+    static func git(_ a: WebGitAsked, host: String?) async -> WebGit {
+        let t: SSHTarget?
+        do { t = try target(host) } catch { return .init(0, why: "connect") }
+        guard let changes = a.changes else { return .init(0, why: "none") }
+        if let t {
+            let ctx = AppContext.shared
+            guard !changes || !AgentService.shared.isProduction(t) else { return .init(0, why: "red") }
+            guard await ctx.registry.connection(for: t).verify() else { return .init(0, why: "connect") }
+            let r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: GitWatcher.tabEnvironment + GitPage.command(a.do, in: a.path, a.args)))
+            return r.status == 255 ? .init(0, why: "connect") : .init(0, status: Int(r.status), out: r.stdout)
+        }
+        let r = await TimedProcess.run("/usr/bin/env", GitWatcher.testEnvironment + ["/bin/sh"] + GitPage.arguments(a.do, in: a.path, a.args), timeout: changes ? 70 : 20)
+        return r.timedOut ? .init(0, why: "none") : .init(0, status: Int(r.status), out: r.stdout)
+    }
+
     // MARK: What is no text
 
     /// With the picture, if it is one, or a page of a PDF.

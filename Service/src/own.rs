@@ -37,6 +37,8 @@ pub struct Built {
     tmux: String,
     /// Puts a key there: its line, and its middle part.
     pub key: String,
+    /// Answers the page about a repository (`git.rs`).
+    pub git: String,
 }
 #[derive(Deserialize)]
 pub struct Theme {
@@ -638,9 +640,10 @@ impl Own {
             let theme = m.theme.as_ref().filter(|t| b.is_theme(t));
             let (look, light) = theme.map(|t| looks(t)).map_or((None, None), |(d, l)| (Some(d), l));
             let run = to(&m.command.as_ref().map_or(vec![], |c| vec!["run", c]));
+            let launch = |argv| (!web.contains_key("readOnly")).then(|| Launch { argv, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: home(), status: None });
             Host {
                 name: m.name.clone(), look, light, colors: theme.map(|t| colours(t, |t| &t.colors["terminal"])), reach: to(&["exec", crate::away::COMMAND]), sftp: to(&["files"]),
-                launch: (!web.contains_key("readOnly")).then(|| Launch { argv: run, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: home(), status: None }),
+                launch: launch(run), see: launch(to(&["run", crate::away::COMMAND])),
                 web,
             }
         }).collect();

@@ -83,9 +83,9 @@ public enum Docker {
         c.user.map { ["-u", $0] } ?? []
     }
 
-    /// A non-interactive command in the container (`sh -c`, stdin attached).
-    public static func exec(_ c: ContainerRef, command: String) -> Invocation {
-        Invocation(executable, global(c) + ["exec", "-i"] + userOption(c) + [c.name, "sh", "-c", command])
+    /// A command in the container (`sh -c`, stdin attached), non-interactive but for `terminal`.
+    public static func exec(_ c: ContainerRef, command: String, terminal: Bool = false) -> Invocation {
+        Invocation(executable, global(c) + ["exec"] + (terminal ? ["-it", "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor"] : ["-i"]) + userOption(c) + [c.name, "sh", "-c", command])
     }
 
     /// A script with positional arguments (`sh -c script sh args…`): paths travel as
