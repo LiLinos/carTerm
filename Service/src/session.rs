@@ -4,9 +4,9 @@
 use crate::os::{DirBuilderExt, MetadataExt, OpenOptionsExt, UnixListener, UnixStream};
 use crate::shell::{ask, folder, gone, next, own_env, service};
 use crate::tailscale::home;
-use crate::{own, wsl};
+use crate::{at, own, wire, wsl};
 use serde_json::{Map, Value, json};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
@@ -196,24 +196,29 @@ pub fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) ->
             env::set_var("SHELL", "/bin/sh");
         }
     }
+    static NOW: Mutex<Option<UnixStream>> = Mutex::new(None);
+    // Before there are other threads: they all leave it to the one that waits for it.
+    // SAFETY: filled in here.
+    let changes = unsafe {
+        extern "C" fn noted(_: libc::c_int) {}
+        // macOS drops it otherwise, whoever waits for it.
+        libc::signal(libc::SIGWINCH, noted as *const () as libc::sighandler_t);
+        let mut s = std::mem::zeroed();
+        libc::sigemptyset(&mut s);
+        libc::sigaddset(&mut s, libc::SIGWINCH);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &s, std::ptr::null_mut());
+        s
+    };
+    let far = at::address().is_some();
     let (mut line, mut from, _) = match service(true) {
         Ok(s) => s,
+        Err(e) if far => return Err(e),
         Err(e) => {
             // Without it, as without us.
             eprintln!("carterm-service: {e}");
             let a = argv(host, command);
             return Err(Command::new(&a[0]).args(&a[1..]).exec());
         }
-    };
-    static NOW: Mutex<Option<UnixStream>> = Mutex::new(None);
-    // Before there are other threads: they all leave it to the one that waits for it.
-    // SAFETY: filled in here.
-    let changes = unsafe {
-        let mut s = std::mem::zeroed();
-        libc::sigemptyset(&mut s);
-        libc::sigaddset(&mut s, libc::SIGWINCH);
-        libc::pthread_sigmask(libc::SIG_BLOCK, &s, std::ptr::null_mut());
-        s
     };
     let mut out = io::stdout().lock();
     // Its output has been shown up to here.
@@ -230,25 +235,42 @@ pub fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) ->
                 // It was there a moment ago: its service has gone, and everything with it.
                 return Err(io::Error::other("the program is gone"));
             }
-            let agent = agent();
-            let mut v = size().unwrap_or(json!({ "cols": 80, "rows": 24 }));
-            let own = env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
-            let mut its: Map<String, Value> = own.filter(|(k, _)| k != "SSH_TTY").map(|(k, v)| (k, v.into())).collect();
-            if let Some(a) = agent {
-                its.insert("SSH_AUTH_SOCK".into(), a.into());
+            if far {
+                let mut v = size().unwrap_or(json!({ "cols": 80, "rows": 24 }));
+                (v["id"], v["host"]) = (id.into(), host.into());
+                ask(&line, "new", v)?;
+                match next(&mut from) {
+                    Some((v, ..)) if v["t"] == "done" => {}
+                    v => return Err(io::Error::other(v.map_or(String::new(), |v| v.0["why"].to_string()))),
+                }
+                ask(&line, "attach", json!({ "id": id, "want": "rest", "far": true }))?;
+                (said, master, _) = next(&mut from).ok_or_else(gone)?;
+                if said["t"] == "failed" {
+                    return Err(io::Error::other(said["why"].to_string()));
+                }
+            } else {
+                let agent = agent();
+                let mut v = size().unwrap_or(json!({ "cols": 80, "rows": 24 }));
+                let own = env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
+                let mut its: Map<String, Value> = own.filter(|(k, _)| k != "SSH_TTY").map(|(k, v)| (k, v.into())).collect();
+                if let Some(a) = agent {
+                    its.insert("SSH_AUTH_SOCK".into(), a.into());
+                }
+                if host.is_some() {
+                    // For the ssh that sends it on: few servers take it.
+                    its.insert("COLORTERM".into(), "truecolor".into());
+                }
+                (v["id"], v["argv"], v["env"], v["cwd"], v["far"], v["host"]) = (id.into(), argv(host, command).into(), its.into(), home().into(), true.into(), host.into());
+                ask(&line, "open", v)?;
+                (said, master, _) = next(&mut from).ok_or_else(gone)?;
             }
-            if host.is_some() {
-                // For the ssh that sends it on: few servers take it.
-                its.insert("COLORTERM".into(), "truecolor".into());
-            }
-            (v["id"], v["argv"], v["env"], v["cwd"], v["far"], v["host"]) = (id.into(), argv(host, command).into(), its.into(), home().into(), true.into(), host.into());
-            ask(&line, "open", v)?;
-            (said, master, _) = next(&mut from).ok_or_else(gone)?;
             write!(out, "\x1b]6973;carterm-again={}\x07", if again { "none" } else { "new" })?;
-        } else if at.is_none() {
+        } else if at.is_none() && !far {
             agent();
         }
-        let Some(master) = master else { return Err(io::Error::other(said["why"].as_str().unwrap_or("no terminal").to_string())) };
+        if master.is_none() && !far {
+            return Err(io::Error::other(said["why"].as_str().unwrap_or("no terminal").to_string()));
+        }
         mode(true);
         *NOW.lock().unwrap() = Some(line.try_clone()?);
         if at.is_none() {
@@ -262,7 +284,17 @@ pub fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) ->
                 }
             });
             thread::spawn(move || {
-                pass(0, master);
+                match master {
+                    Some(m) => pass(0, m),
+                    None => {
+                        let (mut b, mut i) = (vec![0; 16 << 10], io::stdin().lock());
+                        while let Ok(n) = i.read(&mut b) && n > 0 {
+                            if let Some(l) = &*NOW.lock().unwrap() {
+                                let _ = wire::send(l, 1, &b[..n], None);
+                            }
+                        }
+                    }
+                }
                 exit(0);
             });
         }

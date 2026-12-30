@@ -896,6 +896,11 @@ impl Away {
         Some(id)
     }
 
+    /// A terminal that a Mac wants from afar; the list finds it by itself.
+    pub fn starts(&self, id: &str, host: Option<&str>, size: Size) -> bool {
+        self.kit.lock().unwrap().as_ref().is_some_and(|k| k.run(id, host, None, size, false, None).is_some())
+    }
+
     /// Its connection is lost: another one, in the same tab.
     fn again(&self, tab: &str) -> Option<()> {
         let old = {

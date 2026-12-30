@@ -9,6 +9,11 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+/// Only a Mac uses the service of another machine so (`at.rs`).
+pub fn secure(_: &str, _: &str) -> io::Result<OwnedFd> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// To where whoever started us has sent it.
 pub fn log(s: &str, bad: bool) {
     eprintln!("{} {}{s}", crate::term::milliseconds() / 1000, if bad { "! " } else { "" });

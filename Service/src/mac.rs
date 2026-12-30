@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn carterm_log(s: *const c_char, bad: c_int);
     fn carterm_plugged_in() -> c_int;
     fn carterm_stay_awake(on: c_int);
+    fn carterm_secure(host: *const c_char, port: *const c_char, seconds: c_int) -> c_int;
     fn notify_register_file_descriptor(name: *const c_char, fd: *mut c_int, flags: c_int, token: *mut c_int) -> u32;
     fn notify_cancel(token: c_int) -> u32;
     fn proc_listchildpids(pid: libc::pid_t, buf: *mut c_void, size: c_int) -> c_int;
@@ -23,6 +24,16 @@ pub fn log(s: &str, bad: bool) {
     let s = CString::new(s.replace('\0', "")).unwrap();
     // SAFETY: plain call.
     unsafe { carterm_log(s.as_ptr(), bad as c_int) };
+}
+
+/// To that name's program, over the system's TLS.
+pub fn secure(host: &str, port: &str) -> io::Result<OwnedFd> {
+    let [h, p] = [host, port].map(|s| CString::new(s).unwrap_or_default());
+    // SAFETY: both are strings for as long as it takes; the descriptor is ours from here on.
+    unsafe {
+        let fd = carterm_secure(h.as_ptr(), p.as_ptr(), 15);
+        if fd < 0 { Err(io::Error::other(format!("{host} does not answer"))) } else { Ok(OwnedFd::from_raw_fd(fd)) }
+    }
 }
 
 pub fn sha1(b: &[u8]) -> [u8; 20] {

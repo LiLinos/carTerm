@@ -49,7 +49,7 @@ impl Line {
         let _one = self.out.lock().unwrap();
         wire::send(&self.socket, 0, &serde_json::to_vec(v).expect("plain values"), None).is_ok()
     }
-    fn bytes(&self, b: &[u8]) -> bool {
+    pub fn bytes(&self, b: &[u8]) -> bool {
         let _one = self.out.lock().unwrap();
         wire::send(&self.socket, 1, b, None).is_ok()
     }

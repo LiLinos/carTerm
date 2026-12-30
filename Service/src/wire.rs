@@ -86,6 +86,16 @@ pub enum Ask {
         size: Size,
         look: Look,
     },
+    /// From another machine (`at.rs`): a terminal here or on `host`, as those that a page opens.
+    New {
+        id: String,
+        #[serde(default)]
+        host: Option<String>,
+        #[serde(flatten)]
+        size: Size,
+    },
+    /// … and one of our commands, on this line.
+    Run { words: Vec<String> },
     /// The terminals that nobody looks at.
     Left,
     /// End those.

@@ -10,7 +10,7 @@ use crate::peer::{Open, Peer, Wanted};
 use crate::tailscale::{self, Outside, Tailscale};
 use crate::term::Line;
 use crate::wire::{Frame, Incoming, Tell};
-use crate::{files, log, pictures, pty, sys};
+use crate::{at, files, log, pictures, pty, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -630,7 +630,7 @@ impl Web {
                 }
                 Err((a, d)) => {
                     if s.write_all(&a.data(false)).is_ok() {
-                        self.talk(&r, d, s, requests.0);
+                        if r.path == "/line" { at::comes(s, requests.0) } else { self.talk(&r, d, s, requests.0) }
                     }
                     return;
                 }
@@ -688,6 +688,14 @@ impl Web {
                     a = a.with("Sec-WebSocket-Protocol", ITS);
                 }
                 return Err((a, d));
+            }
+            // A Mac of the user's (`at.rs`): no page can say that it is a device that way.
+            ("GET", "/line") => {
+                let Some(d) = r.header("authorization").strip_prefix("Bearer ").and_then(|s| self.state.lock().unwrap().devices.with(Some(s)).cloned()) else { return Ok(Response::status(401)) };
+                if r.header("upgrade") != ITS {
+                    return Ok(Response::status(400));
+                }
+                return Err((Response::status(101).with("Upgrade", ITS).with("Connection", "Upgrade"), d));
             }
             ("GET", "/api/session") => {
                 let lang = self.state.lock().unwrap().on.as_ref().map_or(String::new(), |c| c.lang.clone());

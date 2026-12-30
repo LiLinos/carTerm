@@ -1,5 +1,6 @@
 //! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
+mod at;
 mod away;
 #[cfg_attr(windows, path = "windows/boot.rs")]
 mod boot;
@@ -286,7 +287,15 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
     #[cfg(windows)]
     let mut leads = vec![];
     while let Some(f) = from.frame() {
-        let Frame::Json(j) = f else { break };
+        let j = match (f, &mine) {
+            (Frame::Json(j), _) => j,
+            // From another machine (`at.rs`), where nobody has its descriptor.
+            (Frame::Bytes(b), Some(t)) => {
+                t.pty.typed(&b);
+                continue;
+            }
+            _ => break,
+        };
         let failed = |why: String| _ = wire::tell(s, &Tell::Failed { why }, None);
         let ask = match serde_json::from_slice(&j) {
             Ok(a) => a,
@@ -321,6 +330,16 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                     Some(t) if t.attach(&line, want, since, far, all) => mine = Some(t),
                     _ => failed("no such terminal".into()),
                 }
+            }
+            (Ask::New { id, host, size }, None) => {
+                let started = web::web().away.starts(&id, host.as_deref(), size);
+                let _ = wire::tell(s, &if started { Tell::Done } else { Tell::Failed { why: "it does not start".into() } }, None);
+            }
+            (Ask::Run { words }, None) => {
+                if let Err(e) = at::here(&words, &line, &mut from) {
+                    failed(e.to_string());
+                }
+                break;
             }
             (Ask::List, None) => {
                 let terms = all.all();

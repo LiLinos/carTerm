@@ -17,8 +17,12 @@ fn ours() {
         println!("cargo:rerun-if-changed={c}/{f}");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
-        b.file("src/mac.c");
-        println!("cargo:rerun-if-changed=src/mac.c");
+        for f in ["src/mac.c", "src/mac_tls.c"] {
+            b.file(f);
+            println!("cargo:rerun-if-changed={f}");
+        }
+        println!("cargo:rustc-link-lib=framework=Network");
+        println!("cargo:rustc-link-lib=framework=Security");
         println!("cargo:rustc-link-lib=framework=IOKit");
         println!("cargo:rustc-link-lib=framework=CoreFoundation");
     } else {

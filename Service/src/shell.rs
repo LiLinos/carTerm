@@ -4,8 +4,10 @@
 //! the service's. `again`: carTerm knows of one with that id. `list`, `end <id>…`, `update`,
 //! `quit`: about them. `to <machine>`: an ssh to another machine; `settings`: which there are
 //! (§23.12), `leave <id>`: a Mac goes. `page …`: the page for the user's devices; `again`: when the computer has started.
+//! `at <address> …`: all that at another machine's service, without ssh (`at.rs`); `probe` and
+//! `files` are for that.
 use crate::os::{self, OwnedFd, UnixStream};
-use crate::{boot, macs, own, session, wsl};
+use crate::{at, boot, macs, own, session, wsl};
 use crate::tailscale::home;
 use crate::wire::{self, BUILD, Frame, Incoming};
 use serde::Deserialize;
@@ -18,7 +20,15 @@ use std::time::Duration;
 use std::{env, fs, thread};
 
 pub fn run(args: &[&str]) -> ! {
-    let r = match args {
+    let r = does(args);
+    session::over();
+    exit(r.unwrap_or_else(|e| {
+        eprintln!("carterm-service: {e}");
+        1
+    }))
+}
+pub fn does(args: &[&str]) -> io::Result<i32> {
+    match args {
         ["shell", id, rest @ ..] => {
             let (again, rest) = match rest { ["again", r @ ..] => (true, r), r => (false, r) };
             let (host, rest) = match rest { ["to", h, r @ ..] => (Some(*h), r), r => (None, r) };
@@ -50,13 +60,33 @@ pub fn run(args: &[&str]) -> ! {
         // Windows runs these, where this is its Linux (§23.13).
         ["hold"] => wsl::hold().map(|()| 0),
         ["window"] => wsl::window().map(|()| 0),
+        // The one of another machine, by the address of its page.
+        #[cfg(unix)]
+        ["at", address, rest @ ..] => at::run(address, rest),
+        ["probe"] => probe().map(|()| 0),
+        ["files"] => files(),
         _ => Err(io::Error::other("unknown words")),
+    }
+}
+/// The files here by SFTP, for a Mac that does not come by ssh.
+fn files() -> io::Result<i32> {
+    #[cfg(windows)]
+    let mut c = crate::ssh::command("sftp-server", &["-d", &home()]);
+    #[cfg(unix)]
+    let mut c = {
+        let all = ["/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server", "/usr/libexec/openssh/sftp-server", "/usr/lib/ssh/sftp-server"];
+        let mut c = std::process::Command::new(all.iter().find(|p| fs::exists(p).unwrap_or(false)).ok_or_else(|| io::Error::other("no sftp-server"))?);
+        c.args(["-d", &home()]);
+        c
     };
-    session::over();
-    exit(r.unwrap_or_else(|e| {
-        eprintln!("carterm-service: {e}");
-        1
-    }))
+    Ok(c.status()?.code().unwrap_or(255))
+}
+/// How things stand here, for a Mac that does not come by ssh (`ServerService.probe`).
+fn probe() -> io::Result<()> {
+    let page = PathBuf::from(home()).join(".carterm/page/version");
+    println!("system {}\nmachine {}\nbuild {BUILD}\nversion {}\npage {}", env::consts::OS, env::consts::ARCH, crate::setup::version(), fs::read_to_string(page).unwrap_or_default().trim());
+    println!("terminals {}", about("list", json!({}))?.map_or(json!([]), |a| a["terms"].clone()));
+    Ok(())
 }
 
 /// Of this computer: the home folder may be shared by several.
@@ -67,13 +97,19 @@ pub fn folder() -> PathBuf {
 
 /// The service of this user; `starts`: started if there is none.
 pub fn service(starts: bool) -> io::Result<(UnixStream, Incoming, String)> {
-    let dir = folder();
-    let socket = dir.join("service");
-    let line = match UnixStream::connect(&socket) {
-        Err(_) if starts && boot::start() => UnixStream::connect(&socket)?,
-        Err(_) if starts => session::start(&dir, &socket)?,
-        r => r?,
+    let here = || {
+        let dir = folder();
+        let socket = dir.join("service");
+        match UnixStream::connect(&socket) {
+            Err(_) if starts && boot::start() => UnixStream::connect(&socket),
+            Err(_) if starts => session::start(&dir, &socket),
+            r => r,
+        }
     };
+    #[cfg(unix)]
+    let line = at::address().map_or_else(here, at::connect)?;
+    #[cfg(windows)]
+    let line = here()?;
     line.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut from = Incoming::new(line.try_clone()?);
     let build = match next(&mut from) {
@@ -114,8 +150,9 @@ pub fn update() -> io::Result<()> {
     if let Some((v, ..)) = next(&mut from) {
         return Err(io::Error::other(v["why"].to_string()));
     }
-    let (_, _, now) = service(false)?;
-    if now == BUILD { Ok(()) } else { Err(io::Error::other(format!("still {now}"))) }
+    // Where the socket cannot be handed over, nobody listens for a moment.
+    let now = (0..60).find_map(|_| service(false).map_err(|_| thread::sleep(Duration::from_millis(50))).ok()).map(|s| s.2);
+    if now.as_deref() == Some(BUILD) { Ok(()) } else { Err(io::Error::other(format!("still {}", now.unwrap_or_default()))) }
 }
 /// They are told to end, and have ended: whoever asks next what goes on is not told of them.
 fn close(ids: &[&str]) -> io::Result<()> {
