@@ -2,33 +2,39 @@
 
 **English** | [简体中文](guide.zh-CN.md) | [Back to the README](../README.md)
 
-Each panel has a shortcut: Files ⌃⌘E, Sessions ⌃⌘S, the bottom panel ⌃⌘B; ⇧⌘↩ leaves only the terminal. The same buttons are in the top left and top right corners of the window. The layout is remembered.
+Each panel has a shortcut: Files ⌃⌘E, Machines ⌃⌘S, the bottom panel ⌃⌘B; ⇧⌘↩ leaves only the terminal. The same buttons are in the top left and top right corners of the window. The layout is remembered.
 
 ## Connecting
 
-- Use the hosts in `~/.ssh/config` as they are, create connections in carTerm (host, user, port, key, jump hosts), or type `user@host:port` into the session list's search box and press Return for a one-off connection.
+- Use the hosts in `~/.ssh/config` as they are, create connections in carTerm (host, user, port, key, jump hosts), or type `user@host:port` into the search box of the machine list on the right and press Return for a one-off connection.
 - Public keys, passwords, ssh-agent, ProxyJump and Tailscale SSH all work.
-- Passwords can be saved ahead of time in this Mac's keychain: in the connection itself, or in **Session Settings…** for hosts from `~/.ssh/config`. They are then filled in when you connect, reconnect or pass through a jump host. A key is safer still: after a login with a password, **Sessions → Log In Without a Password…** adds this Mac's key to the server, since other programs that you run can ask the keychain for a password too.
-- When one machine has several addresses (local network, Tailscale, a domain), list the others under “Alternate addresses” in **Session Settings…**, separated by spaces, each with a port if needed: they are tried in turn when the main one does not answer, and the host key is checked under the main one. “Remote LANG” there is the language told to the server at login; a server that sets a default of its own (`/etc/default/locale` on Debian, for example) wins.
+- Passwords can be saved ahead of time in this Mac's keychain: in the connection itself, or in **Settings…** of a host from `~/.ssh/config`. They are then filled in when you connect, reconnect or pass through a jump host. A key is safer still: after a login with a password, **Sessions → Log In Without a Password…** adds this Mac's key to the server, since other programs that you run can ask the keychain for a password too.
+- When one machine has several addresses (local network, Tailscale, a domain), list the others under “Alternates” in its **Settings…**, separated by spaces, each with a port if needed: they are tried in turn when the main one does not answer, and the host key is checked under the main one. “Language” on the Start page is what the server is told at login; a server that sets a default of its own (`/etc/default/locale` on Debian, for example) wins.
 - `user@host` typed into the command palette connects too. carTerm can also open the `ssh://` links of web pages (**Settings → General**); it asks before connecting.
 - Servers you can't reach directly can be reached through jump hosts or an HTTP / SOCKS proxy, or a proxy command such as Cloudflare Access; proxies and jump hosts work together, and a jump host can be a connection saved in carTerm.
 - Docker containers on this Mac (OrbStack, Docker Desktop, colima) are in the list too: double-click to get in; stopped containers are started for you.
 - Tabs can also be local terminals, and the Files panel then browses this Mac. Right-click a folder in the Finder and choose **Services → Open in carTerm**, or drop it on the Dock icon, for a tab in that folder.
-- Tag hosts with a color, for example production in red: tabs take the color, so it is harder to mistake one machine for another. Every host also has its own mark, a shape and a color, the same on its tabs and in the list of sessions.
+- Tag hosts with a color, for example production in red: tabs take the color, so it is harder to mistake one machine for another. Every machine also has its own mark, a shape and a color, the same on its tabs and in the machine list.
+- Click the mark on a tab for the menu of that machine: new tab, files, settings, what is still running, another machine. A right-click in the machine list shows the same. Every machine, this Mac included, has settings of its own: how to connect, colors and font, and what to run when a tab opens.
 - The tab bar's "+" opens a new tab at the end; right-click it to choose this Mac, a host or a container. Double-click the current tab to rename it (in a tmux session this renames the tmux window too); right-click a tab to duplicate it or close the others.
 
 ![Right-click "+" to choose where the new tab opens](images/en/new-tab-menu.png)
 
-### Programs that go on when the connection drops
+### The service: who keeps your sessions
 
-A training run, a build or Claude Code on a server usually needs tmux to survive a dropped connection or a closed lid. carTerm can take care of that itself: right-click the host, choose **Session Settings…** and tick “Keep programs running when the connection drops”. It is off by default.
+Your sessions are kept by carTerm's service. The machine it runs on is marked **Service** in the machine list on the right; by default that is this Mac. Windows on the Mac, phones and browsers are only screens: close any of them and the programs go on. When the machine with the service shuts down, all sessions end.
 
-- In tabs you open on that server from then on, programs go on when the network drops, the Mac sleeps or you quit carTerm. When it is connected again, the same tabs come back with their screen, their scrollback and everything printed in the meantime.
-- Closing a tab or typing `exit` ends its programs as usual.
-- The first time, carTerm asks and then puts a program of about 6 MB into `~/.carterm/` on the server; no administrator rights are needed. When you switch this off, you can have it deleted too. It is updated along with carTerm, without interrupting what is running.
+If they should not end with the Mac, move the service to a Linux server that is always on: click **Service** and choose **Move to Another Machine…**.
+
+- From then on that server keeps every new session, whichever machine it is on: a dropped network, a closed lid or a Mac that is off changes nothing. When you open carTerm again, the tabs are back with their screen, their scrollback and everything printed in the meantime. Closing a tab or typing `exit` ends its programs as usual.
+- Sessions that are open when you move it stay where they are until you close them. Terminals on this Mac itself are always kept by this Mac and end when it shuts down.
+- **It logs in to your other machines for you**, with a new key made on that server. For each machine you tick, carTerm adds the public key to `~/.ssh/authorized_keys` there. Your private keys and the passwords in your keychain are not copied. Whoever can get into the machine with the service can get into these machines too, so never pick a shared one. Machines you don't tick are connected to and kept by this Mac as before. To change them later, click **Service** and choose **Machines It Can Log In To…**. Machines behind an HTTP or SOCKS proxy or a proxy command can only be reached by this Mac and cannot be ticked.
+- **What goes there** is all in `~/.carterm/` on that server: a program of about 6 MB, the key and how to log in, and with web access on about 3 MB for the web page. No administrator rights are needed, and it is updated along with carTerm without interrupting what is running.
+- **Stop…** brings the service back to this Mac and deletes everything there. The line with the public key (it ends in `carTerm on …`) stays on the machines you ticked. Its private key is gone by then; delete the line yourself if you like.
+- When the machine with the service cannot be reached, the bottom of the tab says so, and **Connect Directly** connects from this Mac for now.
 - A terminal is shown in one place at a time. If you open it on another Mac, this one says that it is used elsewhere; Reconnect takes it back.
-- To see what is still running there, right-click the host and look under **Still Running on the Server**.
-- Programs do not come back after the server restarts. It works on Linux with x86-64 or ARM; not yet in containers, on servers that are Macs, or in tabs of the tmux integration.
+- What is still running without a tab to show it is under **Still Running** in the menu of that machine.
+- Programs do not come back after the server with the service restarts. It has to be Linux on x86-64 or ARM, and not set up to end all your programs when you log out (`KillUserProcesses` of systemd). Containers and tabs of the tmux integration are still connected to by this Mac.
 
 ## Terminal
 
@@ -50,10 +56,10 @@ A training run, a build or Claude Code on a server usually needs tmux to survive
 - Hold ⌘ over a link a program made and the bottom left corner shows where it really leads; when its text names one site and it opens another, carTerm asks first.
 - The cursor's shape and blinking, ligatures, the bell's sound and how much history a terminal keeps are in **Settings**.
 - Swipe left or right with two fingers on the trackpad to switch tabs.
-- Closing a window with programs running in it only puts it in the background: the programs, ssh connections and screens stay, and your phone or another computer's browser can still use them. With no other window open, click carTerm in the Dock and it comes back as it was; it is also under **Window → Background Windows**. To end the programs too, hold ⌥ and choose **Close Window** (⌥⇧⌘W).
+- Closing a window with programs running in it only puts it in the background: the programs, ssh connections and screens stay, and your phone or another computer's browser can still use them. With no other window open, click carTerm in the Dock and it comes back as it was; it is also under **Window → Still Running**. To end the programs too, hold ⌥ and choose **Close Window** (⌥⇧⌘W).
 - Reopening carTerm brings back the windows, tabs and split panes you quit with; remote tabs reconnect on their own.
-- Installing an update, or a crash, does not end what runs in your tabs. ssh sessions, an unsaved vim, a build, Claude Code go on, and are back in their tabs with their screen and scrollback when carTerm opens again. Quitting with ⌘Q still ends them.
-- To keep them after ⌘Q as well, turn on **Settings ▸ General ▸ Quitting can leave running programs in the background**. With programs running, ⌘Q then asks; choose Leave Running and they go on. The next time you open carTerm, their tabs are back with everything printed in the meantime, each line with the time it was printed. When every tab is at a prompt, carTerm just quits and leaves nothing behind. Logging out or shutting down ends them. While carTerm is not open, a dropped ssh connection is not reconnected and Claude Code has no carTerm tools; phones and browsers cannot connect either, unless you [turn that on](#on-a-phone-or-tablet).
+- Installing an update, or a crash, does not end what runs in your tabs. ssh sessions, an unsaved vim, a build, Claude Code go on, and are back in their tabs with their screen and scrollback when carTerm opens again.
+- With programs running, ⌘Q asks. **Keep** lets them go on, and the next time you open carTerm their tabs are back with everything printed in the meantime; **End All** ends them. When every tab is at a prompt, carTerm just quits and leaves nothing behind. Logging out or shutting down ends them, except for sessions kept by a server. While carTerm is not open, a dropped ssh connection is not reconnected and Claude Code has no carTerm tools; phones and browsers cannot connect either, unless you [turn that on](#on-a-phone-or-tablet).
 - Dark and light themes follow the system.
 - Settings as text files, if you like (**Settings → General**): `~/.config/carterm`, fit for your dotfiles repository. Edits and `git pull` take effect at once, and your comments stay ([reference](settings-file.md)).
 - The interface is in English or Chinese; pick one in **Settings → General**.
@@ -66,7 +72,7 @@ Attach to a tmux session on the server and each of its windows is a carTerm tab,
 
 ![A tmux session: its windows are tabs, its panes share a tab](images/en/tmux.png)
 
-- Three ways in: **Sessions → tmux Sessions…**; the "Connect through tmux integration" checkbox in **Session Settings…**, after which connecting to that host attaches every time; or type `tmux -CC attach` in the terminal, as in iTerm2.
+- Three ways in: **Sessions → tmux Sessions…**; the name of a tmux session under **Settings… → Start** of that machine, after which connecting to it attaches every time; or type `tmux -CC attach` in the terminal, as in iTerm2.
 - In a tmux tab, ⌘T opens a new tmux window and ⌘D / ⇧⌘D split off a pane; ⌃⌘ with the arrow keys moves between panes, and the lines between them can be dragged. The Files panel follows the current pane's folder.
 - Closing a tab only puts that window away, and its programs keep running; closing the last one detaches and leaves you at the host's shell.
 - Sessions attached when you quit carTerm are attached again at the next launch (while restoring windows and tabs is on).
@@ -138,7 +144,7 @@ The bottom panel also holds transfers and a local shell.
 
 ## On a phone or tablet
 
-See this Mac's tabs in the browser of an iPhone or iPad, and type in them: answer Claude Code, look how far a training run is, or run a few commands on a server while you are away from the desk. The programs stay on the Mac and the page only shows them and takes what you type, so the Mac has to be awake, with carTerm open unless you turn on a switch. Linux servers can also be reached directly, without the Mac. Both are described below.
+See this Mac's tabs in the browser of an iPhone or iPad, and type in them: answer Claude Code, look how far a training run is, or run a few commands on a server while you are away from the desk. The page only shows them and takes what you type, so the machine with [the service](#the-service-who-keeps-your-sessions) has to be on. With the service on this Mac, the Mac has to be awake, with carTerm open unless you turn on a switch; with the service on a server, the Mac may be off. Both are described below.
 
 <img src="images/en/phone.png" width="560" alt="Left: the list of tabs, those waiting for you first. Right: Claude Code waiting for an approval">
 
@@ -163,23 +169,21 @@ Remove a device you no longer use on the same page; it is disconnected at once. 
 
 Tap the pencil to change a file, and “Save” to write it back where it is, on the Mac or the server; nothing is kept on the phone. What you have not saved is kept on the Mac: after the screen was locked, the connection dropped or the system closed the page, open the file again and go on. Such files are also listed at the top. If the file has been changed elsewhere since you opened it, you are asked before it is overwritten. Files over 512 KB, files that are not UTF-8 and files on hosts tagged red can only be viewed.
 
-**Opening tabs here.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. These tabs are listed under “Opened on a device”, and their programs run at the size of this device, so full-screen programs such as vim and htop fill it exactly; swiping scrolls in them and a tap is a click. They take no room in the Mac's windows. Back at the Mac, choose one under **Window → Tabs Opened on Devices** to go on with it in the current window.
+**Opening tabs here.** **+** at the top right of the list opens a local tab, and a tap on a host connects to it. Programs in these tabs run at the size of this device, so full-screen programs such as vim and htop fill it exactly; swiping scrolls in them and a tap is a click. They take no room in the Mac's windows. Back at the Mac, choose one under **Window → Still Running** to go on with it in the current window.
 
 **Managing tabs.** Pull a tab up or down by the three lines at its left end to change the order, on this device only. Hold a tab for a menu: rename, duplicate (another tab on the same host in the same directory), reconnect, detach from the tmux session, close. In an open tab the same is under **⋯**.
 
-**While carTerm is closed.** Off by default; turn on “Also reachable while carTerm is closed” in **Settings → Web Access**. When you then quit carTerm on the Mac, the programs in its tabs go on and phones, tablets and browsers stay connected: watch Claude Code, answer it, open tabs, connect to hosts, rename and close tabs as usual. When you open carTerm again, tabs opened, renamed or closed on a device are so on the Mac too. After a restart of the Mac, it can be reached about half a minute after you log in; carTerm need not be opened first. The switch also turns on “Quitting can leave running programs in the background”, and macOS tells you once that a background item was added; turning it off removes the item (do so before you delete carTerm). A few things need carTerm open: passwords kept in the keychain (type them on the page instead), tabs of the tmux integration, triggers, and pairing a new device.
+**While carTerm is closed.** Off by default; turn on “Also reachable while carTerm is closed” in **Settings → Web Access**. When you then quit carTerm on the Mac, the programs in its tabs go on and phones, tablets and browsers stay connected: watch Claude Code, answer it, open tabs, connect to hosts, rename and close tabs as usual. When you open carTerm again, tabs opened, renamed or closed on a device are so on the Mac too. After a restart of the Mac, it can be reached about half a minute after you log in; carTerm need not be opened first. When you turn it on, macOS tells you once that a background item was added; turning it off removes the item (do so before you delete carTerm). A few things need carTerm open: passwords kept in the keychain (type them on the page instead), tabs of the tmux integration, triggers, and pairing a new device.
 
-**Connecting to a server directly.** Normally everything on the phone goes through the Mac. To let it reach a Linux server by itself, also while the Mac is off:
+**With the service on a server.** The server also provides the web page, and the phone connects straight to it: tabs and files are there even while the Mac is off.
 
-1. Install Tailscale on that server with the same account, and run `sudo tailscale set --operator=$USER` there once, which allows your user to serve web pages.
-2. On the Mac, right-click the host, choose **Session Settings…** and tick “Let phones and browsers connect to this server directly”. It is off by default. If something is still missing, carTerm says what.
-3. On the phone, tablet or other computer, tap the name of the machine at the top left and choose the server.
+1. Install Tailscale on that server with the same account, and run `sudo tailscale set --operator=$USER` there once, which allows your user to serve web pages. If something is still missing, **Settings → Web Access** says what.
+2. The address is a new one: scan the new code on the same page, add it to the Home Screen again and pair once more. The old address leads you to the new one.
+3. For the page to start by itself after the server restarts, add the line shown under “What goes there?” to the crontab there.
 
-Paired devices need no second pairing and use the same icon; the page opens on the machine you chose last. Each machine has its own tabs and files. Tabs opened on the server do not appear on the Mac by themselves: right-click the host there and look under **Still Running on the Server** to go on with one. When you remove a device on the Mac, the server stops letting it in as soon as the Mac connects to that server again.
+“Machines” in the lower part of the list is the same list as on the Mac; tap one to connect. A gray one marked “Off” is shut down or asleep. Tap this Mac's row for its own terminals and files, and “‹” at the top left to go back. Machines missing from the list are those that the server cannot reach. You can also tap a machine that it has no key for, and type the password in the terminal. When nothing can be reached, the page says which machine it is, and that the sessions may have ended. The server's name appears in public certificate logs, as the Mac's does. PDF files and HEIC pictures on the server cannot be shown this way.
 
-So that it starts again after the server restarts, carTerm adds one line to your crontab there. It is shown to you before you turn the switch on and removed when you turn it off. As with the Mac, the server's name appears in public certificate logs. Servers without Tailscale are reached through the Mac as before. PDF files and HEIC pictures on the server cannot be shown this way, only through the Mac.
-
-- Hosts tagged red can only be viewed from the phone, and not be connected to directly.
+- Machines tagged red can only be viewed from the phone.
 - While a phone is connected, the Mac does not go to sleep from being idle. To reach it after a long while too, turn on “Keep this Mac from going to sleep while it is plugged in” on the same page. A Mac with its lid closed cannot be reached.
 - Tabs of the tmux integration show the current pane.
 - In tabs opened on the Mac, swiping does not turn pages in full-screen programs such as vim and less; use the arrows key.
@@ -187,7 +191,7 @@ So that it starts again after the server restarts, carTerm adds one line to your
 
 ## On another computer
 
-Open the same address in a browser on Windows, Linux or another Mac for a complete terminal window, with tabs, splits, search, line numbers and the time each command took. The programs still run on this Mac; the other computer only needs Tailscale.
+Open the same address in a browser on Windows, Linux or another Mac for a complete terminal window, with tabs, splits, search, line numbers and the time each command took. The programs still run where they were; the other computer only needs Tailscale.
 
 ![Installed as an app: the tabs share one row with the window's buttons, two terminals side by side](images/en/desktop-web.png)
 
