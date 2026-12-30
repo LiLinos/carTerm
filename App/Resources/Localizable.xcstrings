@@ -177,6 +177,22 @@
         }
       }
     },
+    "%@ 能登录的机器" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Machines %@ Can Log In To"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 能登录的机器"
+          }
+        }
+      }
+    },
     "%@ 链接直接打开，不再询问" : {
       "localizations" : {
         "en" : {
@@ -391,6 +407,22 @@
         }
       }
     },
+    "%@：没有删掉" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: not removed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：没有删掉"
+          }
+        }
+      }
+    },
     "%d 分 %02d 秒" : {
       "localizations" : {
         "en" : {
@@ -441,12 +473,6 @@
     },
     "%lld 个会话" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 个会话"
-          }
-        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -463,6 +489,12 @@
                 }
               }
             }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个会话"
           }
         }
       }
@@ -1445,16 +1477,64 @@
     },
     "~/.ssh/config 里已有同名的“%@”，请换一个名称。" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "~/.ssh/config already has one named “%@”. Please choose another name."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "~/.ssh/config 里已有同名的“%@”，请换一个名称。"
           }
-        },
+        }
+      }
+    },
+    "· 一把只给它用的密钥，和怎么登录你的机器" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.ssh/config already has one named “%@”. Please choose another name."
+            "value" : "· a key of its own, and how to log in to your machines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· 一把只给它用的密钥，和怎么登录你的机器"
+          }
+        }
+      }
+    },
+    "· 后台程序，约 6 MB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· the service, about 6 MB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· 后台程序，约 6 MB"
+          }
+        }
+      }
+    },
+    "· 打开了网页访问时还有网页，约 3 MB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· with web access on also the web page, about 3 MB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· 打开了网页访问时还有网页，约 3 MB"
           }
         }
       }
@@ -1907,6 +1987,34 @@
         }
       }
     },
+    "上面的 %lld 个会话会结束。" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The %lld session on it ends."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The %lld sessions on it end."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上面的 %lld 个会话会结束。"
+          }
+        }
+      }
+    },
     "下一个区域" : {
       "localizations" : {
         "en" : {
@@ -1983,6 +2091,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下划线"
+          }
+        }
+      }
+    },
+    "下次连接时加上" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added the next time you connect"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次连接时加上"
           }
         }
       }
@@ -2357,16 +2481,16 @@
     },
     "不用" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不用"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "None"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不用"
           }
         }
       }
@@ -2389,16 +2513,32 @@
     },
     "不经跳板机" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Directly"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "不经跳板机"
           }
-        },
+        }
+      }
+    },
+    "不经过后台，由这台 Mac 连接和保管" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Directly"
+            "value" : "Without the service: this Mac connects and keeps the session"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不经过后台，由这台 Mac 连接和保管"
           }
         }
       }
@@ -2437,16 +2577,16 @@
     },
     "不设置" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不设置"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not set"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不设置"
           }
         }
       }
@@ -2661,16 +2801,16 @@
     },
     "仅红色标记的机器需要确认" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅红色标记的机器需要确认"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only for machines marked red"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅红色标记的机器需要确认"
           }
         }
       }
@@ -2771,6 +2911,22 @@
         }
       }
     },
+    "从那边登录不了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot log in from there"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从那边登录不了"
+          }
+        }
+      }
+    },
     "仓库较大，读取超时。点刷新重试。" : {
       "localizations" : {
         "en" : {
@@ -2805,32 +2961,32 @@
     },
     "代理命令" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代理命令"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理命令"
           }
         }
       }
     },
     "代理地址" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代理地址"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理地址"
           }
         }
       }
@@ -2867,6 +3023,38 @@
         }
       }
     },
+    "以后的会话由它保管，Mac 关机也不断" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It keeps new sessions, even while this Mac is off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后的会话由它保管，Mac 关机也不断"
+          }
+        }
+      }
+    },
+    "以后的会话由这台 Mac 保管，关机就断开。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac keeps new sessions; they end when it shuts down."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后的会话由这台 Mac 保管，关机就断开。"
+          }
+        }
+      }
+    },
     "以后直接打开 %@: 链接" : {
       "localizations" : {
         "en" : {
@@ -2895,6 +3083,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以后连接 %1$@ 用 %2$@ 登录，不再问密码。"
+          }
+        }
+      }
+    },
+    "会在 %@ 上放什么" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What Goes on %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会在 %@ 上放什么"
+          }
+        }
+      }
+    },
+    "会在上面放什么？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What goes there?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会在上面放什么？"
           }
         }
       }
@@ -2997,16 +3217,16 @@
     },
     "会话都由它保管，它关机就全部断开。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会话都由它保管，它关机就全部断开。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It keeps all sessions. When it shuts down, they end."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话都由它保管，它关机就全部断开。"
           }
         }
       }
@@ -3275,16 +3495,16 @@
     },
     "例如 tmux new -A -s main" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "例如 tmux new -A -s main"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "For example tmux new -A -s main"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如 tmux new -A -s main"
           }
         }
       }
@@ -3497,18 +3717,34 @@
         }
       }
     },
-    "停止…" : {
+    "停止 %@ 上的后台？" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the service on %@?"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "停止…"
+            "value" : "停止 %@ 上的后台？"
           }
-        },
+        }
+      }
+    },
+    "停止…" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stop…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止…"
           }
         }
       }
@@ -4453,6 +4689,54 @@
         }
       }
     },
+    "加上它的公钥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add its public key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加上它的公钥"
+          }
+        }
+      }
+    },
+    "加上它的公钥，跳板机也加" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add its public key, also on the jump host"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加上它的公钥，跳板机也加"
+          }
+        }
+      }
+    },
+    "加不上公钥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not add the key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加不上公钥"
+          }
+        }
+      }
+    },
     "加入收藏" : {
       "localizations" : {
         "en" : {
@@ -4471,32 +4755,32 @@
     },
     "加到机器列表" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加到机器列表"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add to the machine list"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加到机器列表"
           }
         }
       }
     },
     "加到机器列表才能存密码" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加到机器列表才能存密码"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only machines in the list keep a password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加到机器列表才能存密码"
           }
         }
       }
@@ -4517,18 +4801,34 @@
         }
       }
     },
-    "勾选的机器用这个方案" : {
+    "勾选的机器上：~/.ssh/authorized_keys 末尾加一行它的公钥。" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the machines you tick: one line with its public key at the end of ~/.ssh/authorized_keys."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "勾选的机器用这个方案"
+            "value" : "勾选的机器上：~/.ssh/authorized_keys 末尾加一行它的公钥。"
           }
-        },
+        }
+      }
+    },
+    "勾选的机器用这个方案" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ticked machines use this profile"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "勾选的机器用这个方案"
           }
         }
       }
@@ -5077,6 +5377,22 @@
         }
       }
     },
+    "只有这台 Mac 够得着" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this Mac can reach it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有这台 Mac 够得着"
+          }
+        }
+      }
+    },
     "只给程序没有上色的文字着色" : {
       "localizations" : {
         "en" : {
@@ -5287,16 +5603,16 @@
     },
     "同方案“%@”" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同方案“%@”"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "As in profile “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同方案“%@”"
           }
         }
       }
@@ -5383,16 +5699,16 @@
     },
     "后台" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "后台"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Service"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台"
           }
         }
       }
@@ -5413,50 +5729,66 @@
         }
       }
     },
-    "后台在 %@" : {
+    "后台不能放到 %@" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The service cannot go to %@"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "后台在 %@"
+            "value" : "后台不能放到 %@"
           }
-        },
+        }
+      }
+    },
+    "后台在 %@" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The service is on %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台在 %@"
           }
         }
       }
     },
     "后台在这台 Mac" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "后台在这台 Mac"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The service is on this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台在这台 Mac"
           }
         }
       }
     },
     "后台在这里" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "后台在这里"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Service here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台在这里"
           }
         }
       }
@@ -5767,16 +6099,16 @@
     },
     "命令、标签、机器、目录，或 user@host…（支持拼音）" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "命令、标签、机器、目录，或 user@host…（支持拼音）"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Commands, tabs, machines, folders, or user@host…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令、标签、机器、目录，或 user@host…（支持拼音）"
           }
         }
       }
@@ -5911,16 +6243,16 @@
     },
     "回到原来的机器和目录，命令不会重新运行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回到原来的机器和目录，命令不会重新运行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Back to the same machines and folders; commands are not run again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到原来的机器和目录，命令不会重新运行"
           }
         }
       }
@@ -5953,6 +6285,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 %@ 上安装 SFTP？"
+          }
+        }
+      }
+    },
+    "在 %@ 上运行一次：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run once on %1$@: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@ 上运行一次：%2$@"
           }
         }
       }
@@ -6285,48 +6633,48 @@
     },
     "在这里的末尾新建标签页（与当前标签同一台机器）；右键选择机器" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在这里的末尾新建标签页（与当前标签同一台机器）；右键选择机器"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "New tab at the end here (same machine as the current tab); right-click to choose a machine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这里的末尾新建标签页（与当前标签同一台机器）；右键选择机器"
           }
         }
       }
     },
     "地址" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "地址"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址"
           }
         }
       }
     },
     "地址、user@host:port 或整条 ssh 命令" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "地址、user@host:port 或整条 ssh 命令"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Address, user@host:port or an ssh command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址、user@host:port 或整条 ssh 命令"
           }
         }
       }
@@ -6381,16 +6729,16 @@
     },
     "填会话名：它的每个窗口显示为一个标签页" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "填会话名：它的每个窗口显示为一个标签页"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "A session's name: each of its windows becomes a tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填会话名：它的每个窗口显示为一个标签页"
           }
         }
       }
@@ -6413,32 +6761,32 @@
     },
     "备用地址" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "备用地址"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alternates"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备用地址"
           }
         }
       }
     },
     "备用地址无效：%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "备用地址无效：%@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not an address: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备用地址无效：%@"
           }
         }
       }
@@ -6523,6 +6871,22 @@
         }
       }
     },
+    "好" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好"
+          }
+        }
+      }
+    },
     "如 md" : {
       "localizations" : {
         "en" : {
@@ -6541,16 +6905,16 @@
     },
     "字体" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字体"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Font"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字体"
           }
         }
       }
@@ -6619,6 +6983,38 @@
         }
       }
     },
+    "它会替你登录下面的机器，别选多人共用的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It logs in to the machines below for you: never pick a shared one"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它会替你登录下面的机器，别选多人共用的"
+          }
+        }
+      }
+    },
+    "它关着的话，用“换到别的机器…”换回这台 Mac。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If it is off, use Move to Another Machine… to come back to this Mac."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它关着的话，用“换到别的机器…”换回这台 Mac。"
+          }
+        }
+      }
+    },
     "它在等你回答。内容已拷贝，答完后按 ⌘V 粘贴" : {
       "localizations" : {
         "en" : {
@@ -6653,16 +7049,16 @@
     },
     "它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Its settings, port forwards, favorites and stored password go too. Open tabs stay."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。"
           }
         }
       }
@@ -6941,32 +7337,32 @@
     },
     "密码" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密码"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码"
           }
         }
       }
     },
     "密钥" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密钥"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥"
           }
         }
       }
@@ -7833,16 +8229,16 @@
     },
     "开了 %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开了 %@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "up %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开了 %@"
           }
         }
       }
@@ -8119,6 +8515,22 @@
         }
       }
     },
+    "手机和网页要重新配对一次" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phones and browsers have to be paired again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机和网页要重新配对一次"
+          }
+        }
+      }
+    },
     "手机网页：" : {
       "localizations" : {
         "en" : {
@@ -8249,16 +8661,16 @@
     },
     "打开本地终端，或选择一台机器连接" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开本地终端，或选择一台机器连接"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open a local terminal, or choose a machine to connect to"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开本地终端，或选择一台机器连接"
           }
         }
       }
@@ -8455,6 +8867,38 @@
         }
       }
     },
+    "把后台放到 %@？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the service to %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把后台放到 %@？"
+          }
+        }
+      }
+    },
+    "把后台放回这台 Mac？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the service back to this Mac?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把后台放回这台 Mac？"
+          }
+        }
+      }
+    },
     "把这台 Mac 的公钥加到 %@ 上，以后连接用密钥登录，不再问密码。" : {
       "localizations" : {
         "en" : {
@@ -8585,16 +9029,16 @@
     },
     "拷贝名字" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拷贝名字"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copy Name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝名字"
           }
         }
       }
@@ -8761,32 +9205,32 @@
     },
     "换一台机器" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "换一台机器"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Another Machine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "换一台机器"
           }
         }
       }
     },
     "换到别的机器…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "换到别的机器…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move to Another Machine…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "换到别的机器…"
           }
         }
       }
@@ -9207,6 +9651,38 @@
         }
       }
     },
+    "放回来" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Back"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放回来"
+          }
+        }
+      }
+    },
+    "放在那边的程序和密钥会删掉，后台回到这台 Mac。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The program and the key there are deleted, and the service comes back to this Mac."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放在那边的程序和密钥会删掉，后台回到这台 Mac。"
+          }
+        }
+      }
+    },
     "放大字号" : {
       "localizations" : {
         "en" : {
@@ -9219,6 +9695,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "放大字号"
+          }
+        }
+      }
+    },
+    "放过去" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放过去"
           }
         }
       }
@@ -9785,16 +10277,16 @@
     },
     "新标签页" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新标签页"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "New Tab"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新标签页"
           }
         }
       }
@@ -10233,32 +10725,32 @@
     },
     "显示/隐藏机器面板" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示/隐藏机器面板"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show/Hide Machines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示/隐藏机器面板"
           }
         }
       }
     },
     "显示/隐藏机器面板（⌃⌘S）" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示/隐藏机器面板（⌃⌘S）"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show/hide machines (⌃⌘S)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示/隐藏机器面板（⌃⌘S）"
           }
         }
       }
@@ -11285,16 +11777,16 @@
     },
     "本次运行期间对这台机器都允许" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本次运行期间对这台机器都允许"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Allow for This Machine Until carTerm Quits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次运行期间对这台机器都允许"
           }
         }
       }
@@ -11317,32 +11809,32 @@
     },
     "机器" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "机器"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Machines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "机器"
           }
         }
       }
     },
     "机器设置…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "机器设置…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Machine Settings…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "机器设置…"
           }
         }
       }
@@ -11775,6 +12267,22 @@
         }
       }
     },
+    "正在加…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加…"
+          }
+        }
+      }
+    },
     "正在工作" : {
       "localizations" : {
         "en" : {
@@ -11883,6 +12391,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在看"
+          }
+        }
+      }
+    },
+    "正在看 %@…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在看 %@…"
           }
         }
       }
@@ -12061,16 +12585,16 @@
     },
     "没有别的窗口时，点程序坞里的 carTerm，窗口原样回来；也可以从“窗口”菜单的“还在运行”里选。\n\n要连同程序一起结束，按住 ⌥ 选“关闭窗口”。以后不再提示。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有别的窗口时，点程序坞里的 carTerm，窗口原样回来；也可以从“窗口”菜单的“还在运行”里选。\n\n要连同程序一起结束，按住 ⌥ 选“关闭窗口”。以后不再提示。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "With no other window open, click carTerm in the Dock and the window comes back as it was; or choose it in Window ▸ Still Running.\n\nTo end the programs as well, hold ⌥ and choose Close Window. This is said only once."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有别的窗口时，点程序坞里的 carTerm，窗口原样回来；也可以从“窗口”菜单的“还在运行”里选。\n\n要连同程序一起结束，按住 ⌥ 选“关闭窗口”。以后不再提示。"
           }
         }
       }
@@ -12141,16 +12665,16 @@
     },
     "没有可选的机器" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有可选的机器"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No machine to choose from"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可选的机器"
           }
         }
       }
@@ -12285,16 +12809,16 @@
     },
     "没有指定方案的机器都用默认方案。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有指定方案的机器都用默认方案。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Machines without a profile of their own use the default one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有指定方案的机器都用默认方案。"
           }
         }
       }
@@ -12379,6 +12903,22 @@
         }
       }
     },
+    "没有这台机器" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No such machine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有这台机器"
+          }
+        }
+      }
+    },
     "没有连接到 %@。先连上这台主机再试。" : {
       "localizations" : {
         "en" : {
@@ -12391,6 +12931,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有连接到 %@。先连上这台主机再试。"
+          }
+        }
+      }
+    },
+    "没有连着 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is not connected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有连着 %@"
+          }
+        }
+      }
+    },
+    "没有连着它。先开一个它的标签页登录，再来换。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is not connected. Open a tab to it and log in, then try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有连着它。先开一个它的标签页登录，再来换。"
           }
         }
       }
@@ -12733,16 +13305,100 @@
     },
     "现在没有连着它" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected to it now"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "现在没有连着它"
           }
-        },
+        }
+      }
+    },
+    "现在的 %lld 个会话留在 %@，直到关掉" : {
+      "localizations" : {
         "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld session stays on %2$@ until you close it"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld sessions stay on %2$@ until you close them"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not connected to it now"
+            "value" : "现在的 %1$lld 个会话留在 %2$@，直到关掉"
+          }
+        }
+      }
+    },
+    "现在的 %lld 个会话留在 %@，直到关掉。" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld session stays on %2$@ until you close it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld sessions stay on %2$@ until you close them."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在的 %1$lld 个会话留在 %2$@，直到关掉。"
+          }
+        }
+      }
+    },
+    "现在的 %lld 个会话留在这台 Mac，直到关掉" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld session stays on this Mac until you close it"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sessions stay on this Mac until you close them"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在的 %lld 个会话留在这台 Mac，直到关掉"
           }
         }
       }
@@ -12941,16 +13597,16 @@
     },
     "用户" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用户"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "User"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户"
           }
         }
       }
@@ -13037,48 +13693,48 @@
     },
     "留着的，下次打开时原样回来。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留着的，下次打开时原样回来。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "What you keep comes back as it was the next time carTerm opens."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留着的，下次打开时原样回来。"
           }
         }
       }
     },
     "留空则用 ~/.ssh/config 或这台 Mac 的用户名" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空则用 ~/.ssh/config 或这台 Mac 的用户名"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Empty: from ~/.ssh/config, or your name on this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则用 ~/.ssh/config 或这台 Mac 的用户名"
           }
         }
       }
     },
     "留空则用默认的密钥" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空则用默认的密钥"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Empty: the default keys"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则用默认的密钥"
           }
         }
       }
@@ -13101,16 +13757,16 @@
     },
     "留空则连接时再问" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空则连接时再问"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Empty: ask when connecting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则连接时再问"
           }
         }
       }
@@ -13133,16 +13789,16 @@
     },
     "登录 shell" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登录 shell"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Login shell"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 shell"
           }
         }
       }
@@ -13243,18 +13899,34 @@
         }
       }
     },
-    "看它保管着什么，换到别的机器" : {
+    "直接连接" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect Directly"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "看它保管着什么，换到别的机器"
+            "value" : "直接连接"
           }
-        },
+        }
+      }
+    },
+    "看它保管着什么，换到别的机器" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "See what it keeps, move it to another machine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看它保管着什么，换到别的机器"
           }
         }
       }
@@ -13531,6 +14203,22 @@
         }
       }
     },
+    "程序放不上去。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The program could not be put there."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序放不上去。"
+          }
+        }
+      }
+    },
     "程序放不上去（状态 %d）。" : {
       "localizations" : {
         "en" : {
@@ -13705,16 +14393,16 @@
     },
     "端口" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "端口"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Port"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端口"
           }
         }
       }
@@ -13859,6 +14547,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待连接…"
+          }
+        }
+      }
+    },
+    "等着加公钥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key to be added"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等着加公钥"
           }
         }
       }
@@ -14023,18 +14727,50 @@
         }
       }
     },
-    "红色：生产机，程序动它之前先问，手机上只能看" : {
+    "红字的机器照旧由这台 Mac 直接连。" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac still connects to the machines in red itself."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "红色：生产机，程序动它之前先问，手机上只能看"
+            "value" : "红字的机器照旧由这台 Mac 直接连。"
+          }
+        }
+      }
+    },
+    "红色主机，默认不加" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Red host, not added unless you tick it"
           }
         },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "红色主机，默认不加"
+          }
+        }
+      }
+    },
+    "红色：生产机，程序动它之前先问，手机上只能看" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Red: production. Programs ask first, phones can only look"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "红色：生产机，程序动它之前先问，手机上只能看"
           }
         }
       }
@@ -14169,16 +14905,16 @@
     },
     "经过" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "经过"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Through"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "经过"
           }
         }
       }
@@ -14487,6 +15223,22 @@
         }
       }
     },
+    "网页要在重启后自己起来，在那边的 crontab 里加一行：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For the web page to start again after a reboot, a line in the crontab there:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页要在重启后自己起来，在那边的 crontab 里加一行："
+          }
+        }
+      }
+    },
     "网页访问" : {
       "localizations" : {
         "en" : {
@@ -14547,6 +15299,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "背景"
+          }
+        }
+      }
+    },
+    "能登录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can log in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "能登录"
+          }
+        }
+      }
+    },
+    "能登录的机器…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Machines It Can Log In To…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "能登录的机器…"
           }
         }
       }
@@ -14915,6 +15699,22 @@
         }
       }
     },
+    "让它能登录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let it log in to"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让它能登录"
+          }
+        }
+      }
+    },
     "让文件面板跟随这个分屏" : {
       "localizations" : {
         "en" : {
@@ -15093,16 +15893,16 @@
     },
     "语言" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语言"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Language"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语言"
           }
         }
       }
@@ -15461,16 +16261,16 @@
     },
     "过滤，或输入 user@host 回车连接" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "过滤，或输入 user@host 回车连接"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Filter, or type user@host and press Return"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "过滤，或输入 user@host 回车连接"
           }
         }
       }
@@ -15573,16 +16373,16 @@
     },
     "还在运行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还在运行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Still Running"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还在运行"
           }
         }
       }
@@ -15605,12 +16405,6 @@
     },
     "还有 %lld 个程序在运行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还有 %lld 个程序在运行"
-          }
-        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -15627,6 +16421,12 @@
                 }
               }
             }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有 %lld 个程序在运行"
           }
         }
       }
@@ -15841,16 +16641,16 @@
     },
     "这台 Mac" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台 Mac"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac"
           }
         }
       }
@@ -16001,32 +16801,32 @@
     },
     "这台机器标记为红色（生产机）。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台机器标记为红色（生产机）。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This machine is tagged red (production)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台机器标记为红色（生产机）。"
           }
         }
       }
     },
     "这台机器：新标签页、文件、设置" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台机器：新标签页、文件、设置"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This machine: new tab, files, settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台机器：新标签页、文件、设置"
           }
         }
       }
@@ -16223,18 +17023,34 @@
         }
       }
     },
-    "连不上时依次试，用空格分隔" : {
+    "连不上后台 %@" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The service on %@ cannot be reached"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "连不上时依次试，用空格分隔"
+            "value" : "连不上后台 %@"
           }
-        },
+        }
+      }
+    },
+    "连不上时依次试，用空格分隔" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tried in turn, separated by spaces"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连不上时依次试，用空格分隔"
           }
         }
       }
@@ -16321,16 +17137,16 @@
     },
     "连接到机器…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接到机器…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connect to Machine…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接到机器…"
           }
         }
       }
@@ -16577,32 +17393,32 @@
     },
     "选择机器" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择机器"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose Machine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择机器"
           }
         }
       }
     },
     "选择机器…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择机器…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose Machine…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择机器…"
           }
         }
       }
@@ -16751,66 +17567,82 @@
         }
       }
     },
-    "那边没有 Tailscale。在服务器上装好并登录，再连接一次。" : {
+    "那边没有 Tailscale，先装好并登录" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There is no Tailscale on it. Install it on the server and log in, then connect again."
+            "value" : "Tailscale is not there; install it and log in first"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "那边没有 Tailscale。在服务器上装好并登录，再连接一次。"
+            "value" : "那边没有 Tailscale，先装好并登录"
           }
         }
       }
     },
-    "那边的 Tailscale 只让管理员开放网页。在服务器上运行一次这一行，再连接一次：" : {
+    "那边的 Tailscale 只让管理员开放网页" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tailscale there lets only administrators serve web pages. Run this line on the server once, then connect again:"
+            "value" : "Tailscale there lets only administrators serve a page"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "那边的 Tailscale 只让管理员开放网页。在服务器上运行一次这一行，再连接一次："
+            "value" : "那边的 Tailscale 只让管理员开放网页"
           }
         }
       }
     },
-    "那边的 Tailscale 没有回答，过一会儿再连接一次。" : {
+    "那边的 Tailscale 没有回答" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tailscale there does not answer; connect again in a while."
+            "value" : "Tailscale there does not answer"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "那边的 Tailscale 没有回答，过一会儿再连接一次。"
+            "value" : "那边的 Tailscale 没有回答"
           }
         }
       }
     },
-    "那边的 Tailscale 没有连接。在服务器上运行这一行，再连接一次：" : {
+    "那边的 Tailscale 没有连接" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tailscale there is not connected. Run this line on the server, then connect again:"
+            "value" : "Tailscale there is not connected"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "那边的 Tailscale 没有连接。在服务器上运行这一行，再连接一次："
+            "value" : "那边的 Tailscale 没有连接"
+          }
+        }
+      }
+    },
+    "都在 ~/.carterm/ 里，不需要管理员权限，“停止…”时一起删掉：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All of it in ~/.carterm/, without administrator rights, and deleted again by Stop…:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都在 ~/.carterm/ 里，不需要管理员权限，“停止…”时一起删掉："
           }
         }
       }
@@ -16849,16 +17681,16 @@
     },
     "配色" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配色"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Colors"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配色"
           }
         }
       }
@@ -17361,16 +18193,16 @@
     },
     "需要这台机器已连接（SFTP 就绪）。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要这台机器已连接（SFTP 就绪）。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The machine must be connected (SFTP ready)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要这台机器已连接（SFTP 就绪）。"
           }
         }
       }
@@ -17457,16 +18289,16 @@
     },
     "颜色" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "颜色"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Color"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "颜色"
           }
         }
       }
@@ -17521,16 +18353,16 @@
     },
     "默认" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认"
           }
         }
       }
@@ -17569,16 +18401,16 @@
     },
     "默认的密钥" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认的密钥"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Default keys"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认的密钥"
           }
         }
       }

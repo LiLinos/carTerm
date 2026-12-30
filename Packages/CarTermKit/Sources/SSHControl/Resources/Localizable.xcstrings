@@ -131,16 +131,16 @@
     },
     "地址只能包含字母、数字和 . - : [ ] %。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "地址只能包含字母、数字和 . - : [ ] %。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The address may only contain letters, digits and . - : [ ] %."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址只能包含字母、数字和 . - : [ ] %。"
           }
         }
       }
@@ -291,16 +291,16 @@
     },
     "请填写地址。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请填写地址。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please enter an address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请填写地址。"
           }
         }
       }

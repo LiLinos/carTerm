@@ -126,7 +126,12 @@ final class HubSheet: NSWindowController {
             let n = HubMove.kept, old = Hub.shared.host
             let said = [L("以后的会话由它保管，Mac 关机也不断"), n == 0 ? nil : old.map { L("现在的 \(n) 个会话留在 \($0)，直到关掉") } ?? L("现在的 \(n) 个会话留在这台 Mac，直到关掉"),
                         L("它会替你登录下面的机器，别选多人共用的"), WebAccess.shared.isOn ? L("手机和网页要重新配对一次") : nil]
-            for s in said.compactMap(\.self) { stack.addArrangedSubview(NSTextField(labelWithString: "·  " + s)) }
+            for s in said.compactMap(\.self) {
+                let l = NSTextField(wrappingLabelWithString: "·  " + s)
+                l.isSelectable = false
+                l.preferredMaxLayoutWidth = Self.width
+                stack.addArrangedSubview(l)
+            }
         }
         if !rows.isEmpty {
             let what = NSTextField(labelWithString: L("让它能登录"))

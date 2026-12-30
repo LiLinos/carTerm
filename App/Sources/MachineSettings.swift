@@ -119,7 +119,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         segments.segmentCount = pages.count
         for (i, p) in pages.enumerated() {
             segments.setLabel(p.title, forSegment: i)
-            segments.setWidth(70, forSegment: i)
+            segments.setWidth(max(70, ceil(pages.map { ($0.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width }.max()! + 20)), forSegment: i)
         }
         segments.target = self
         segments.action = #selector(pageChosen)
