@@ -179,16 +179,16 @@
     },
     "%@ 上改了这些，这台 Mac 也改？" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 上改了这些，这台 Mac 也改？"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "These were changed on %@. Change them on this Mac too?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上改了这些，这台 Mac 也改？"
           }
         }
       }
@@ -441,16 +441,16 @@
     },
     "%@：不再是红色主机" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@：不再是红色主机"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: no longer a red host"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：不再是红色主机"
           }
         }
       }
@@ -489,16 +489,16 @@
     },
     "%@：连上后运行 %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@：连上后运行 %2$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@: runs %2$@ once connected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：连上后运行 %2$@"
           }
         }
       }
@@ -2817,16 +2817,16 @@
     },
     "也改" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "也改"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change Here Too"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也改"
           }
         }
       }
@@ -8389,16 +8389,16 @@
     },
     "开机后自己起来，用你自己的 systemd 用户服务；没有就在 crontab 里加一行。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开机后自己起来，用你自己的 systemd 用户服务；没有就在 crontab 里加一行。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Starts again after a reboot as your own systemd user service, or else by a line in your crontab."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开机后自己起来，用你自己的 systemd 用户服务；没有就在 crontab 里加一行。"
           }
         }
       }
@@ -14967,6 +14967,22 @@
         }
       }
     },
+    "红色的机器要在 Mac 上改。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "红色的机器要在 Mac 上改。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Red machines are changed on the Mac."
+          }
+        }
+      }
+    },
     "红色：生产机，程序动它之前先问，手机上只能看" : {
       "localizations" : {
         "en" : {
@@ -16783,6 +16799,22 @@
         }
       }
     },
+    "这个名称要在 Mac 上改。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个名称要在 Mac 上改。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This name is changed on the Mac."
+          }
+        }
+      }
+    },
     "这个地址来自一个链接，确认是你要连的服务器再继续。" : {
       "localizations" : {
         "en" : {
@@ -17889,16 +17921,16 @@
     },
     "都改回去" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "都改回去"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change Them Back"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都改回去"
           }
         }
       }

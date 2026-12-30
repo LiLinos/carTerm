@@ -900,7 +900,7 @@ extension WebTab {
         if s.canReconnect { over = true }
         if WebAccess.shared.isReadOnly(s) { readOnly = true }
         if s.isLoose { loose = true }
-        if s.mayUseKey { key = true }
+        if s.mayUseKey { key = s.target?.value }
         if s.isRunning, s.tmuxWindow == nil, !s.isAtPrompt { busy = true }
         if s.liveSurface?.readsSecret == true { secret = true }
         let r = s.programStatus

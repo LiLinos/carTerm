@@ -585,7 +585,7 @@ impl Machine {
 
 impl Own {
     /// The sign of a machine: its shape by its name, its colour by its tag or its name.
-    fn sign(&self, name: &str, tag: Option<&String>) -> Map<String, Value> {
+    pub fn sign(&self, name: &str, tag: Option<&String>) -> Map<String, Value> {
         let h = name.bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
         let (dark, light) = built().both(&self.theme);
         let of = |t: &Theme| tag.and_then(|c| t.tags.get(c)).unwrap_or(&t.marks[(h >> 16) as usize % t.marks.len()]).clone();

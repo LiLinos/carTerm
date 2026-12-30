@@ -7,6 +7,7 @@ import { Pane } from './pane.js';
 import { Desk } from './desk.js';
 import { Files, icons as shapesOf, isPicture, nameOf, folderOf, when } from './files.js';
 import { Doc, idOf, placeOf } from './file.js';
+import { Sheet } from './sheet.js';
 
 const words = {
   zh: {
@@ -39,6 +40,22 @@ const words = {
     goneTitle: n => `“${n}”已经不在了`, goneText: '你打开它之后，它被删除或改了名字。你的改动还在。', makeAgain: '用我的内容重新建一个', theirs: '这是文件现在的内容，你的改动还留着', toMine: '回到我的改动',
     said: { lost: '已断开', blocked: '在等你', permission: '在等你许可', question: '在等你回答', auth: '在等你登录', error: '出错了', done: '已完成', working: '正在运行' },
     discard: n => `放弃对“${n}”的改动？`, discardText: '文件保持原来的样子。', throwAway: '放弃改动', goOn: '继续改', saveFirst: n => `保存对“${n}”的改动？`, dontSave: '不保存',
+    sheet: {
+      settings: '设置', look: '外观', theme: '配色', language: '语言', asDevice: '跟随这台设备', devices: '配对过的设备', thisOne: '这台设备', connected: '正连着', part: '移除', pairNew: '配对新设备…', runsOn: '运行在', sessions: n => `${n} 个会话`, version: '版本',
+      check: '检查更新', checking: '正在检查…', newest: '已是最新', isNew: v => `有新版本 ${v}`, update: '更新', updating: v => `正在更新到 ${v}…`,
+      stopIt: '停止并删掉后台…', stopTitle: m => `停止并删掉 ${m} 上的后台？`, stopText: n => (n ? `${n} 个会话会结束。` : '') + '机器列表和设置留在那台机器上。', stopDo: '停止并删掉', stopped: '后台已经删掉', stoppedText: m => `要再用，在 ${m} 上重新安装。`,
+      macHub: '后台和 carTerm 一起在这台 Mac 上，更新和停止都在 Mac 上做。', notMac: '只改网页，Mac 上的 carTerm 不变。',
+      partTitle: n => `移除“${n}”？`, partText: '它要重新配对才能再打开。', partMe: '这是你正在用的设备，移除后要重新配对。',
+      openThere: '在新设备的浏览器里打开', enterThere: '输入这 6 位数字', fiveMinutes: '5 分钟内有效', noWay: '后台那台机器上还没有打开 Tailscale。打开以后，在新设备的浏览器里输入这 6 位数字。',
+      addMachine: '添加机器', connect: '连接', settingsOf: '设置…', address: '地址', noAddress: '先填地址', name: '名称', nameHint: '不填就用地址', color: '颜色', colors: { auto: '自动', red: '红', orange: '橙', yellow: '黄', green: '绿', blue: '蓝', purple: '紫' }, ifNeeded: '需要时再填',
+      others: '备用地址', othersHint: '连不上时依次试', through: '经过', direct: '不经跳板机', pick: '选择', command: '命令', shell: '登录 shell', noTmux: '不用', password: '密码在接下来的终端里输入，不会存下来。', port: '端口', user: '用户', userHint: '默认', proxy: '代理', onMac: '在 Mac 上改', lang: '语言', noLang: '不设置',
+      pages: { reach: '连接', look: '外观', start: '启动' }, asPage: '跟随网页', ofConfig: m => `地址写在 ${m} 的 ~/.ssh/config 里，在那里改。`,
+      red: '红色是生产机，网页上只能看。', redMac: '红色是生产机，网页上只能看，要改回来得在 Mac 上。', locked: '红色的机器在 Mac 上改。', noRed: n => `“${n}”不再是红色？`, noRedText: '网页上就能在它上面打字、改文件了。', noRedDo: '改掉',
+      dropIt: '从列表删除…', drop: n => `从列表删除“${n}”？`, dropText: '开着的标签页不受影响。', dropDo: '删除',
+      themes: { carterm: '自动', 'carterm-dark': 'carTerm 深色', 'carterm-light': 'carTerm 浅色', mac: '跟随 Mac' },
+      noPassword: h => `以后登录 ${h} 不用密码？`, no: '不用', good: '好', nowKey: h => `以后登录 ${h} 不用密码了`,
+      why: { closed: m => `先在 ${m} 上打开 carTerm`, none: () => '没有得到回答，请再试一次', away: m => `连不上 ${m}` },
+    },
   },
   en: {
     colon: ': ',
@@ -70,6 +87,22 @@ const words = {
     goneTitle: n => `“${n}” is no longer there`, goneText: 'Since you opened it, it was deleted or renamed. Your changes are still here.', makeAgain: 'Create it again with my text', theirs: 'This is what the file has now; your changes are kept', toMine: 'Back to my changes',
     said: { lost: 'Disconnected', blocked: 'Waiting for you', permission: 'Waiting for your permission', question: 'Waiting for your answer', auth: 'Waiting for you to log in', error: 'Failed', done: 'Done', working: 'Working' },
     discard: n => `Discard your changes to “${n}”?`, discardText: 'The file stays as it was.', throwAway: 'Discard', goOn: 'Keep editing', saveFirst: n => `Save your changes to “${n}”?`, dontSave: 'Don’t save',
+    sheet: {
+      settings: 'Settings', look: 'Appearance', theme: 'Colors', language: 'Language', asDevice: 'Same as this device', devices: 'Paired devices', thisOne: 'This device', connected: 'Connected', part: 'Remove', pairNew: 'Pair a new device…', runsOn: 'Runs on', sessions: n => `${n} ${n === 1 ? 'session' : 'sessions'}`, version: 'Version',
+      check: 'Check for updates', checking: 'Checking…', newest: 'Up to date', isNew: v => `${v} is available`, update: 'Update', updating: v => `Updating to ${v}…`,
+      stopIt: 'Stop and remove the service…', stopTitle: m => `Stop and remove the service on ${m}?`, stopText: n => (n ? `${n} ${n === 1 ? 'session' : 'sessions'} will end. ` : '') + 'The machines and settings stay on that computer.', stopDo: 'Stop and Remove', stopped: 'The service has been removed', stoppedText: m => `To use it again, install it on ${m} once more.`,
+      macHub: 'The service is part of carTerm on this Mac: it is updated and stopped there.', notMac: 'Only for the page. carTerm on the Mac stays as it is.',
+      partTitle: n => `Remove “${n}”?`, partText: 'It must be paired again to come back.', partMe: 'This is the device you are using. It must be paired again afterwards.',
+      openThere: 'In the browser of the new device, open', enterThere: 'and enter these 6 digits', fiveMinutes: 'Valid for 5 minutes', noWay: 'Tailscale is not on yet on the machine with the service. Once it is, enter these 6 digits in the browser of the new device.',
+      addMachine: 'Add a machine', connect: 'Connect', settingsOf: 'Settings…', address: 'Address', noAddress: 'Enter an address first', name: 'Name', nameHint: 'Empty: the address', color: 'Color', colors: { auto: 'Automatic', red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' }, ifNeeded: 'Only if needed',
+      others: 'Others', othersHint: 'Tried when that fails', through: 'Through', direct: 'No jump host', pick: 'Choose', command: 'Command', shell: 'Login shell', noTmux: 'Not used', password: 'The password is entered in the terminal that opens next, and is not stored.', port: 'Port', user: 'User', userHint: 'Default', proxy: 'Proxy', onMac: 'Changed on the Mac', lang: 'Language', noLang: 'Not set',
+      pages: { reach: 'Connection', look: 'Appearance', start: 'Startup' }, asPage: 'Same as the page', ofConfig: m => `Its address is in ~/.ssh/config on ${m} and is changed there.`,
+      red: 'Red marks a production machine: view only on the page.', redMac: 'Red marks a production machine: view only on the page. Only the Mac can change that back.', locked: 'Red machines are changed on the Mac.', noRed: n => `“${n}” no longer red?`, noRedText: 'The page can then type in it and change its files.', noRedDo: 'Change',
+      dropIt: 'Remove from the list…', drop: n => `Remove “${n}” from the list?`, dropText: 'Its open tabs stay.', dropDo: 'Remove',
+      themes: { carterm: 'Automatic', 'carterm-dark': 'carTerm Dark', 'carterm-light': 'carTerm Light', mac: 'Same as the Mac' },
+      noPassword: h => `Log in to ${h} without a password from now on?`, no: 'No', good: 'Yes', nowKey: h => `${h} no longer asks for a password`,
+      why: { closed: m => `Open carTerm on ${m} first`, none: () => 'No answer; try again', away: m => `${m} cannot be reached` },
+    },
   },
 };
 let W;
@@ -139,6 +172,9 @@ if (computer) state.over = state.side === 'files' && kept.get('docked', false);
 // peer: what the Mac knows this page by, also after its line was cut: it goes on from the `got`th
 // message then (§23.8). life: another one, and nothing of the one before counts.
 let peer = '', got = 0, life = 0;
+// renewing: the service is becoming a new version, and this page with it. itsLang: what the service speaks.
+// renewed: it has, and what was open is opened again.
+let renewing = false, itsLang = '', renewed = (() => { try { const r = sessionStorage.getItem('renewed'); sessionStorage.removeItem('renewed'); return !!r; } catch { return false; } })();
 let ws = null, last = null, silent = 0, tries = 0, retry = 0, pinger = 0, order = Promise.resolve(), away = 0, keyboard = null;
 const say = m => { if (ws?.readyState !== 1) return false; if (m.t === 'new') m.light = day.matches; ws.send(JSON.stringify(m)); return true; };
 
@@ -227,9 +263,11 @@ function connect() {
 
 function answered() { clearTimeout(silent); silent = 0; }
 
+function renew() { try { sessionStorage.setItem('renewed', '1'); } catch { /* it only is not shown again */ } location.reload(); }
 // The first thing said on a line: the Mac goes on where this page was, or does not know it any more.
 function hello(m) {
   peer = m.peer;
+  if (renewing) return renew();
   if (!m.resumed) {
     got = 0; life++;
     typing.cut();
@@ -247,10 +285,10 @@ function hello(m) {
 // each may be asked twice.
 const questions = new Map();
 let questioned = 0;
-function question(m) {
+function question(m, patience = 40000) {
   return new Promise(done => {
     const n = ++questioned, q = { m: { ...m, n }, wait: 0, end: r => { clearTimeout(q.wait); questions.delete(n); done(r); } };
-    q.wait = setTimeout(() => q.end({ why: state.online ? 'none' : 'away' }), 40000);
+    q.wait = setTimeout(() => q.end({ why: state.online ? 'none' : 'away' }), patience);
     questions.set(n, q);
     say(q.m);
   });
@@ -298,14 +336,15 @@ function heard(m, mine) {
       desk?.sync();
       show();
       for (const p of panes()) p.lay();
-      if (state.held && !state.tabs.some(t => t.id === state.held)) showMenu(false);
+      if (renewed) { renewed = false; setup.settings(); }
+      if (state.held && ![...state.tabs, ...state.hosts].some(t => (t.id ?? t.name) === state.held) && state.held !== state.mac) showMenu(false);
       break;
     case 'machines': if (!there) heardOf(m.list); break;
     case 'screen': then(p => { p.picture = m; }); break;
     case 'commands': then(p => p.commands(m)); break;
     case 'gone': if (desk) desk.gone(m.stream); else if (m.stream === pane.stream) leave(pane.id === shut ? undefined : W.gone); break;
     case 'opened': if (desk) { tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
-    case 'folder': case 'file': case 'saved': questions.get(m.n)?.end(m); break;
+    case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': questions.get(m.n)?.end(m); break;
     case 'past': for (const p of panes()) p.talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;
     // After all that this page had missed.
@@ -372,7 +411,7 @@ function room(p = pane) {
   }
   const app = $('app'), was = app.className, width = innerWidth, up = app.classList.contains('up');
   app.classList.add('showing'); app.classList.remove('only', 'over');
-  const under = $('under').offsetHeight;
+  const under = $('under').offsetHeight - $('offer').offsetHeight;
   if (!up) full = { width, height: app.clientHeight };
   if (!up && $('strip').hidden && !$('text').value && ($('compose').hidden || wide.matches)) bare[width] = under;
   const high = (up && full.width !== width ? document.documentElement.clientHeight : full.height) - $('bar').offsetHeight - (bare[width] ?? under);
@@ -495,7 +534,7 @@ function show() {
   if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs(state.mac)));
   // Those with terminals of their own, this one, and the others. Seen from there it has none.
   const l = there || !state.mac ? [] : [...machines, state.mark && { ...state.mark, name: state.mac, hub: true }, ...state.hosts].filter(Boolean);
-  if (l.length) parts.push(el('h3', '', W.hosts), ...l.map((h, i) => host(h, i === l.length - 1)));
+  if (!there && state.mac) parts.push(el('h3', '', W.hosts), ...l.map(h => host(h)), adding());
   const sign = JSON.stringify([tabs, l, l.map(h => isOn.get(h.id)), pane.id, state.held, W === words.zh]);
   // Not under a finger: the row that is held or pulled would be gone.
   if (sign !== shown && !press) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
@@ -504,6 +543,7 @@ function show() {
   $('app').classList.toggle('filed', !!stack.length);
   showList();
   typing.look(t, state.online);
+  offer(t);
   if (desk) { document.title = (f ?? t)?.title ?? 'carTerm'; return; }
   $('bar').style.visibility = pane.id ? '' : 'hidden';
   if (!pane.id && !pane.none.textContent) pane.none.textContent = W.pick;
@@ -516,6 +556,7 @@ function showMachine() {
   if (s && lost) Object.assign(s.style, { fill: 'none', stroke: 'var(--warn)', strokeWidth: 1.3 });
   $('machine').disabled = !there; $('machine').ariaLabel = there ? W.toHub(kept.get('mac', '')) : '';
   $('mark').replaceChildren(...(s ? [s] : [])); $('mac').textContent = mac || 'carTerm';
+  $('gear').hidden = !!there || !mac;
   $('hub').textContent = W.hub; $('hub').hidden = !!there || state.lost || !mac;
   $('app').classList.toggle('lost', lost); $('lost').hidden = !lost;
   if (!lost) return;
@@ -606,7 +647,7 @@ list.addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button || press?.pulls) return;
   clearTimeout(press?.wait);
   press = { x: e.clientX, y: e.clientY };
-  if (!r?.dataset.id) return;
+  if (!r?.dataset.id && !r?.dataset.host) return;
   if (e.target.closest('.grip')) return pull(e, r);
   if (e.pointerType !== 'mouse') press.wait = setTimeout(() => { dull = true; options(r); }, 450);
 });
@@ -617,7 +658,7 @@ addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 list.addEventListener('click', e => { if (dull) { dull = false; e.stopPropagation(); e.preventDefault(); } }, true);
 list.addEventListener('contextmenu', e => {
   const r = e.target.closest('.tab');
-  if (!r?.dataset.id) return;
+  if (!r?.dataset.id && !r?.dataset.host) return;
   e.preventDefault();
   if (state.held) return;
   clearTimeout(press?.wait);
@@ -666,18 +707,29 @@ function pull(e, r) {
   grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
   frame = requestAnimationFrame(go);
 }
+function adding() {
+  const b = el('button', 'tab host last adding'), mark = el('span', 'sign'), inside = el('div', 'in');
+  mark.append(svg('0 0 12 12', '', ['path', { d: 'M6 1v10M1 6h10' }]));
+  inside.append(el('div', 'name', W.sheet.addMachine));
+  b.append(mark, inside);
+  b.onclick = () => setup.machine('');
+  return b;
+}
 // A tap opens a tab there; one with terminals of its own is looked at itself.
-function host(h, last) {
+function host(h) {
   const off = h.url && isOn.get(h.id) === false;
-  const b = el('button', 'tab host' + (last ? ' last' : '') + (off ? ' off' : '')), mark = el('span', 'sign'), inside = el('div', 'in');
+  const b = el('button', 'tab host' + (off ? ' off' : '') + (h.name === state.held ? ' held' : '')), mark = el('span', 'sign'), inside = el('div', 'in');
   mark.append(sign(h));
   inside.append(el('div', 'name', h.name), el('div', 'side', off ? W.off : h.hub ? W.hub : h.readOnly ? W.readOnly : ''));
   b.append(mark, inside);
-  b.disabled = off || !!h.readOnly;
+  // What it is can still be looked at: held, or with the right button.
+  b.disabled = off; b.ariaDisabled = off || !!h.readOnly;
+  if (!h.url) b.dataset.host = h.name;
   if (desk && h.detail) b.title = h.detail;
-  b.onclick = () => (h.url ? turn(h) : say({ t: 'new', ...(h.hub ? {} : { host: h.name }), ...room() }));
+  b.onclick = () => { if (!h.readOnly) h.url ? turn(h) : say({ t: 'new', ...(h.hub ? {} : { host: h.name }), ...room() }); };
   return b;
 }
+$('gear').onclick = () => setup.settings();
 $('add').onclick = () => say({ t: 'new', ...room() });
 $('again').onclick = () => say({ t: 'reconnect', tab: pane.id });
 function ring(n) {
@@ -702,6 +754,13 @@ function deeds(t) {
 
 // Of a tab in the list, by its row.
 function options(r) {
+  const h = r.dataset.host;
+  shown = '';
+  if (h) {
+    showMenu(false);
+    state.held = h; r.classList.add('held');
+    return dropMenu([...(r.ariaDisabled === 'true' ? [] : [item(h === state.mac ? W.add : W.sheet.connect, () => r.click())]), item(W.sheet.settingsOf, () => setup.machine(h))], r, r.querySelector('.in').getBoundingClientRect().left - 14, true);
+  }
   const t = state.tabs.find(t => t.id === r.dataset.id);
   if (!t) return;
   showMenu(false);
@@ -902,6 +961,38 @@ async function follow(a, at, shown) {
   if (r.kind === 'folder') return page.folder(r.host ?? null, r.path);
   openFile({ host: r.host ?? null, path: r.path, line: r.line }, null, r);
 }
+// MARK: Settings (§23.12)
+
+const setup = new Sheet({
+  ask: question, wide, toast, words: () => W, zh: () => W === words.zh, sure: async q => await ask(q) !== null,
+  signOf: name => { const h = name === state.mac ? state.mark : state.hosts.find(h => h.name === name); return h ? sign(h) : null; },
+  server: () => state.server, name: () => state.mac, open: page.connect, when: at => when(at, W),
+  four: () => { const t = lit(state.looks).terminal; return [t.background, t.text, t.ansi[2], t.ansi[4]]; },
+  lang: () => kept.get('lang', ''), speak: l => { kept.set('lang', l); speak(itsLang); label(); shown = ''; show(); },
+  updating: on => { renewing = on; }, renewed: renew, stopped: name => { part(); clearTimeout(retry); ended(W.sheet.stopped, W.sheet.stoppedText(name)); },
+}, $('setup'));
+$('setup').classList.toggle('small', computer);
+// A password was asked for at its login: once, whether that is to go on.
+function offer(t) {
+  const box = $('offer'), h = !there && t && !t.over && t.key, no = kept.get('passwords', []);
+  box.hidden = !h || no.includes(h);
+  if (box.hidden) return;
+  if (desk && box.parentNode !== pane.stage) pane.stage.append(box);
+  if (box.of === t.id && box.lang === W) return;
+  box.of = t.id; box.lang = W;
+  const [text, not, yes] = box.children, never = () => { kept.set('passwords', [...kept.get('passwords', []), h]); };
+  text.textContent = W.sheet.noPassword(h); not.textContent = W.sheet.no; yes.textContent = W.sheet.good; yes.disabled = false;
+  not.onclick = () => { never(); show(); keyboard.take(); };
+  yes.onclick = async () => {
+    yes.disabled = true;
+    const r = await question({ t: 'set', what: 'login', value: t.id });
+    yes.disabled = false;
+    if (!r.why) never();
+    toast(r.why ? setup.why(r.why) : W.sheet.nowKey(h), 3500);
+    show(); keyboard.take();
+  };
+}
+
 let toasting = 0;
 function toast(s, time) { const t = $('toast'); clearTimeout(toasting); t.textContent = s; t.hidden = !s; if (time) toasting = setTimeout(() => { t.hidden = true; }, time); }
 
@@ -937,11 +1028,15 @@ function offline() {
   $('app').hidden = false; $('pair').hidden = true;
   show();
 }
-// The service is on another machine now, with a page of its own.
-function hasMoved(url) {
+// There is nothing more to see here.
+function ended(title, text) {
   clearTimeout(retry);
   askToPair(); $('pair').querySelector('form').hidden = true;
-  $('pair').querySelector('h1').textContent = W.moved; $('how').textContent = W.movedText; $('home').textContent = url;
+  $('pair').querySelector('h1').textContent = title; $('how').textContent = text; $('home').textContent = '';
+}
+// The service is on another machine now, with a page of its own.
+function hasMoved(url) {
+  ended(W.moved, W.movedText); $('home').textContent = url;
   const b = el('button', 'act', W.goThere);
   b.onclick = () => { location.href = url; };
   $('others').replaceChildren(b);
@@ -975,15 +1070,20 @@ $('pair').querySelector('form').addEventListener('submit', e => { e.preventDefau
 
 // MARK: Start
 
+// What does not change but with the language.
+function label() {
+  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('gear').ariaLabel = W.sheet.settings; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
+  $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files;
+}
+
 async function start() {
   const at = there, s = await session();
   if (at !== there) return;
   if (!s) { offline(); clearTimeout(retry); retry = setTimeout(start, 3000); return; }
   state.lost = false;
-  speak(s.lang);
+  speak(itsLang = s.lang);
   if (!there) from = s.server ?? '';
-  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
-  $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; setSide(state.side);
+  label(); setSide(state.side);
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
   // Scanned, or opened from the terminal that shows them: with the digits (§23.12).

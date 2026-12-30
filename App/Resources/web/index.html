@@ -32,6 +32,7 @@
 <link rel="modulepreload" href="/file.js">
 <link rel="modulepreload" href="/text.js">
 <link rel="modulepreload" href="/prose.js">
+<link rel="modulepreload" href="/sheet.js">
 <link rel="modulepreload" href="/lib/xterm-headless.js">
 <link rel="modulepreload" href="/lib/addon-unicode11.js">
 <script type="module" src="/app.js"></script>
@@ -40,7 +41,7 @@
 <div id="app" hidden>
   <nav id="list">
     <div class="top"><div id="which" class="seg"><button data-side="tabs"></button><button data-side="files"></button></div></div>
-    <header><div class="names"><button id="machine" disabled><svg viewBox="0 0 12 20"><path d="M10 2 2 10l8 8"/></svg><i id="mark"></i><h1 id="mac">carTerm</h1></button><em id="hub" hidden></em><p id="count"></p></div><button id="add"><svg viewBox="0 0 20 20"><path d="M10 2.5v15M2.5 10h15"/></svg></button></header>
+    <header><div class="names"><button id="machine" disabled><svg viewBox="0 0 12 20"><path d="M10 2 2 10l8 8"/></svg><i id="mark"></i><h1 id="mac">carTerm</h1></button><em id="hub" hidden></em><p id="count"></p></div><button id="gear"><svg viewBox="0 0 20 20"><path d="M3 5.5h7M14.5 5.5H17M3 10h2.5M10 10h7M3 14.5h7.5M15 14.5h2"/><circle cx="12.2" cy="5.5" r="2"/><circle cx="7.7" cy="10" r="2"/><circle cx="12.7" cy="14.5" r="2"/></svg></button><button id="add"><svg viewBox="0 0 20 20"><path d="M10 2.5v15M2.5 10h15"/></svg></button></header>
     <div id="tabs"></div>
     <div id="files"></div>
     <section id="lost" hidden><h2></h2><p></p><button></button><p></p><p></p><button class="act" hidden></button></section>
@@ -56,6 +57,7 @@
     </header>
     <div id="stage" class="stage"><div id="scroll" class="scroll"><div id="sheet" class="sheet"></div><textarea id="direct" rows="1" tabindex="-1" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea></div><p id="none" class="none"></p></div>
     <div id="under">
+      <div id="offer" hidden><p></p><button></button><button class="yes"></button></div>
       <div id="strip" hidden></div>
       <div id="typing">
         <div id="keys"></div>
@@ -73,6 +75,7 @@
   <p id="toast" role="status" hidden></p>
 </div>
 <dialog id="ask"><form method="dialog"><h3></h3><p></p><input type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="two"><button value="" type="button"></button><button value="yes"></button></div><div class="many"></div></form></dialog>
+<dialog id="setup" aria-labelledby="setting"></dialog>
 <dialog id="picture"><p></p><div></div><button><svg viewBox="0 0 20 20"><path d="m4 4 12 12M16 4 4 16"/></svg></button></dialog>
 <section id="pair" hidden>
   <img src="/icon-180.png" alt="" width="72" height="72">

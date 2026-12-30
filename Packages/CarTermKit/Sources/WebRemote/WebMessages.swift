@@ -202,8 +202,8 @@ public struct WebTab: Codable, Equatable, Sendable {
     public var whole: Bool?
     /// Opened on a device, and as large as the device has room for (§22.5).
     public var loose: Bool?
-    /// A password was asked for at its login: with a key it need not be (§23.12).
-    public var key: Bool?
+    /// The host, if a password was asked for at its login: with a key it need not be (§23.12).
+    public var key: String?
 
     public init(id: UUID, title: String, place: String) { self.id = id.uuidString; self.title = title; self.place = place }
 }

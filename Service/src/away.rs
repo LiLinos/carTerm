@@ -297,7 +297,11 @@ impl Away {
             o.fill(k);
             // Tabs as well as what is still to be opened.
             for i in 0..k.tabs.len() {
-                let (web, colors) = k.told(&k.tabs[i].id, k.tabs[i].host.as_deref());
+                let (mut web, colors) = k.told(&k.tabs[i].id, k.tabs[i].host.as_deref());
+                // One that is no longer in the list still is not this machine.
+                if let Some(h) = k.tabs[i].host.as_deref().filter(|_| !web.contains_key("shape")) {
+                    web.extend(o.sign(h, None));
+                }
                 let t = &mut k.tabs[i];
                 ["shape", "color", "light", "readOnly", "place"].iter().for_each(|w| _ = t.web.remove(*w));
                 t.web.extend(web);
@@ -899,7 +903,7 @@ impl Kit {
             now.asked |= line == Mode::Hidden;
             // It is let in: with a key it need not ask again.
             if now.asked && line == Mode::Raw {
-                w.insert("key".into(), true.into());
+                w.insert("key".into(), x.host.clone().into());
             }
         }
         if full && is_local && let Some(p) = &front {
