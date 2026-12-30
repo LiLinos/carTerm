@@ -3147,6 +3147,8 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 | 2 | Windows 借 WSL2：一条 PowerShell 命令装好 | 开始菜单里有 carTerm，点开是独立窗口，登录 Windows 后自己起来 |
 | 3 | Windows 原生的 `carterm-service.exe` | 不用装 WSL2，标签页里是 PowerShell、cmd、Git Bash、WSL |
 
+**独立窗口用 Chrome 开，不用 Edge**（作者 2026-12-30 定）；没有 Chrome 时用默认浏览器打开网址。先看程序文件在不在，再用：`pc` 上 Edge 登记着、也是默认浏览器，程序文件却不在。
+
 网页在真 Windows 上过一遍（标题栏合并、快捷键、中文输入法）和第 2 步一起做。最终目标是原生版，WSL2 让 Windows 先能用起来。
 
 **试的机器**：作者的机器列表里，`pc` 是那台 Windows 里的 WSL2，`CarPC` 是同一台 Windows 上专给 ssh 用的账户（作者 2026-12-30）。
