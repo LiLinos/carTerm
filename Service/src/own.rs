@@ -492,7 +492,7 @@ fn leads_to(name: &str) -> Option<Machine> {
 // How it gets to them (§23.11): by an ssh config of ours, which has the user's own in it.
 
 fn quoted(s: &str) -> String {
-    if s.contains(' ') { format!("\"{s}\"") } else { s.into() }
+    if s.contains([' ', '\'']) { format!("\"{s}\"") } else { s.into() }
 }
 impl Own {
     pub fn config(&self, dir: &str) -> String {

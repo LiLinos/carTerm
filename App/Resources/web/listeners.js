@@ -55,9 +55,10 @@ export function listeners(out) {
 
 // What is no page, by the program: first what every machine runs (`PortRow.systemServices`).
 const others = new Set(['sshd', 'sshd-session', 'systemd', 'systemd-resolve', 'systemd-resolved', 'rpcbind', 'cupsd', 'launchd', 'chronyd', 'dnsmasq', 'avahi-daemon', 'rpc.statd', 'rpc.mountd', 'tailscaled', 'ControlCenter', 'rapportd',
-  'AirPlay Receiver', 'IPNExtension', 'postgres', 'mysqld', 'mariadbd', 'redis-server', 'valkey-server', 'mongod', 'mongos', 'memcached', 'mosquitto', 'epmd', 'smbd', 'nmbd', 'nfsd', 'master', 'exim4', 'dovecot', 'named', 'unbound', 'vsftpd', 'proftpd', 'x11vnc', 'Xvnc', 'xrdp', 'kdc', 'krb5kdc']);
+  'AirPlay Receiver', 'IPNExtension', 'postgres', 'mysqld', 'mariadbd', 'redis-server', 'valkey-server', 'mongod', 'mongos', 'memcached', 'mosquitto', 'epmd', 'smbd', 'nmbd', 'nfsd', 'master', 'exim4', 'dovecot', 'named', 'unbound', 'vsftpd', 'proftpd', 'x11vnc', 'Xvnc', 'xrdp', 'kdc', 'krb5kdc',
+  'svchost', 'lsass', 'wininit', 'services', 'spoolsv']);
 // And where the machine does not say whose it is: what usually is there.
-const usual = { 21: 'ftp', 22: 'ssh', 23: 'telnet', 25: 'smtp', 53: 'dns', 88: 'kerberos', 110: 'pop3', 111: 'rpcbind', 135: 'rpc', 139: 'smb', 143: 'imap', 389: 'ldap', 443: 'https', 445: 'smb', 465: 'smtp', 548: 'afp', 587: 'smtp', 636: 'ldap', 853: 'dns', 873: 'rsync', 993: 'imap', 995: 'pop3', 1433: 'sqlserver', 1521: 'oracle', 1883: 'mqtt', 2049: 'nfs', 3306: 'mysql', 3389: 'rdp', 5355: 'llmnr', 5432: 'postgres', 5672: 'amqp', 5900: 'vnc', 6379: 'redis', 9092: 'kafka', 11211: 'memcached', 27017: 'mongodb' };
+const usual = { 21: 'ftp', 22: 'ssh', 23: 'telnet', 25: 'smtp', 53: 'dns', 88: 'kerberos', 110: 'pop3', 111: 'rpcbind', 135: 'rpc', 139: 'smb', 143: 'imap', 389: 'ldap', 443: 'https', 445: 'smb', 465: 'smtp', 548: 'afp', 587: 'smtp', 636: 'ldap', 853: 'dns', 873: 'rsync', 993: 'imap', 995: 'pop3', 1433: 'sqlserver', 1521: 'oracle', 1883: 'mqtt', 2049: 'nfs', 3306: 'mysql', 3389: 'rdp', 5355: 'llmnr', 5357: 'wsd', 5432: 'postgres', 5672: 'amqp', 5900: 'vnc', 6379: 'redis', 9092: 'kafka', 11211: 'memcached', 27017: 'mongodb' };
 // carTerm's own.
 const ours = new Set(['carterm-service', 'carterm-keeper', 'CarTerm']);
 const local = ['0.0.0.0', '::', '*', '127.0.0.1', '::1'];

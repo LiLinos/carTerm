@@ -573,9 +573,15 @@ pub fn listeners() -> Option<String> {
                 2 => (Ipv4Addr::new(e[4], e[5], e[6], e[7]).to_string(), &e[8..10]),
                 _ => (format!("[{}]", Ipv6Addr::from(<[u8; 16]>::try_from(&e[..16]).expect("sixteen"))), &e[20..22]),
             };
-            let pid = of(e, pid) as i32;
-            let who = name(pid).map_or(String::new(), |n| format!("users:((\"{n}\",pid={pid},fd=0))"));
-            out += &format!("LISTEN 0 0 {at}:{} *:* {who}\n", u16::from_be_bytes([port[0], port[1]]));
+            let (pid, port) = (of(e, pid) as i32, u16::from_be_bytes([port[0], port[1]]));
+            // The system itself: it listens for others, and does not say for whom.
+            let who = name(pid).filter(|_| pid != 4);
+            // Its services talk with each other at numbers that they are given by chance.
+            if port >= 49152 && who.as_ref().is_some_and(|n| ["svchost", "lsass", "wininit", "services", "spoolsv"].contains(&n.as_str())) {
+                continue;
+            }
+            let who = who.map_or(String::new(), |n| format!("users:((\"{n}\",pid={pid},fd=0))"));
+            out += &format!("LISTEN 0 0 {at}:{port} *:* {who}\n");
         }
     }
     Some(out)
