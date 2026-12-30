@@ -108,3 +108,12 @@ One entry for each host. With `hostName` it is a connection made in carTerm; wit
 | `alternates` | 备用地址 · other addresses of the same machine |
 | `forwards` | 端口转发，写法同 ssh：`"-L 5432:localhost:5432"`、`"-D 1080"`；连接后自动开启：`{ "forward": "-L …", "autoStart": true }` · port forwards as for ssh |
 | `bookmarks` | 收藏的目录：路径，或 `{ "name": …, "path": … }` · bookmarked folders |
+| `from` | carTerm 自己写的：这台机器的地址归哪台 Mac 的 `~/.ssh/config` 管，只在后台那边的文件里有 · written by carTerm, only in the file next to the service: the Mac whose `~/.ssh/config` has this machine's address |
+
+## Linux
+
+后台在 Linux 上时，那台机器的 `~/.config/carterm/` 里也是这两个文件，格式一样，直接改也立刻生效。只用到下面这些，其余的原样留着：
+With the service on Linux, the same two files are in `~/.config/carterm/` on that machine, and an edit takes effect at once there too. It uses only these and leaves everything else as it is:
+
+- `settings.json`：`theme`（网页的配色 · colours of the web page）、`name`（这台机器叫什么，默认是主机名 · what this machine is called; its host name by default）。
+- `hosts.json`：`hostName`、`user`、`port`、`identityFile`、`proxyJump`、`alternates`、`color`、`theme`、`tmuxSession`、`remoteCommand`、`remoteLang`。有 `proxy` 的机器只有 Mac 够得着 · machines with a `proxy` can only be reached from the Mac。

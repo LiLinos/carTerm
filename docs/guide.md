@@ -24,17 +24,17 @@ Each panel has a shortcut: Files ⌃⌘E, Machines ⌃⌘S, the bottom panel ⌃
 
 Your sessions are kept by carTerm's service. The machine it runs on is marked **Service** in the machine list on the right; by default that is this Mac. Windows on the Mac, phones and browsers are only screens: close any of them and the programs go on. When the machine with the service shuts down, all sessions end.
 
-If they should not end with the Mac, move the service to a Linux server that is always on: click **Service** and choose **Move to Another Machine…**.
+If they should not end with the Mac, move the service to a Linux server that is always on: click **Service** and choose **Move to Another Machine…**. If you have [installed it there yourself](#on-linux-without-a-mac), this joins it instead: you see which machines each side would gain, and **Join** makes one list of them that can be changed on either side. Several Macs can use the same service.
 
 - From then on that server keeps every new session, whichever machine it is on: a dropped network, a closed lid or a Mac that is off changes nothing. When you open carTerm again, the tabs are back with their screen, their scrollback and everything printed in the meantime. Closing a tab or typing `exit` ends its programs as usual.
 - Sessions that are open when you move it stay where they are until you close them. Terminals on this Mac itself are always kept by this Mac and end when it shuts down.
 - **It logs in to your other machines for you**, with a new key made on that server. For each machine you tick, carTerm adds the public key to `~/.ssh/authorized_keys` there. Your private keys and the passwords in your keychain are not copied. Whoever can get into the machine with the service can get into these machines too, so never pick a shared one. Machines you don't tick are connected to and kept by this Mac as before. To change them later, click **Service** and choose **Machines It Can Log In To…**. Machines behind an HTTP or SOCKS proxy or a proxy command can only be reached by this Mac and cannot be ticked.
-- **What goes there** is all in `~/.carterm/` on that server: a program of about 6 MB, the key and how to log in, and with web access on about 3 MB for the web page. No administrator rights are needed, and it is updated along with carTerm without interrupting what is running. This Mac downloads the program from GitHub (less than 3 MB packed) and sends it there; if that fails, download it in a browser and choose the file.
-- **Stop…** brings the service back to this Mac and deletes everything there. The line with the public key (it ends in `carTerm on …`) stays on the machines you ticked. Its private key is gone by then; delete the line yourself if you like.
+- **What goes there** is all in `~/.carterm/` on that server: a program of about 6 MB, the key and how to log in, and with web access on about 3 MB for the web page. The list of machines and the page's colors are in `~/.config/carterm/`; private key files, proxies, port forwards and passwords are not handed over. No administrator rights are needed, and it is updated along with carTerm without interrupting what is running. This Mac downloads the program from GitHub (less than 3 MB packed) and sends it there; if that fails, download it in a browser and choose the file.
+- **Stop…** brings the service back to this Mac and deletes everything in `~/.carterm/` there; the list of machines stays. If the service was installed on that machine itself, or other Macs use it too, the button is **Stop Using It on This Mac…** and nothing changes there. The line with the public key (it ends in `carTerm on …`) stays on the machines you ticked. Its private key is gone by then; delete the line yourself if you like.
 - When the machine with the service cannot be reached, the bottom of the tab says so, and **Connect Directly** connects from this Mac for now.
 - A terminal is shown in one place at a time. If you open it on another Mac, this one says that it is used elsewhere; Reconnect takes it back.
 - What is still running without a tab to show it is under **Still Running** in the menu of that machine.
-- Programs do not come back after the server with the service restarts. It has to be Linux on x86-64 or ARM, and not set up to end all your programs when you log out (`KillUserProcesses` of systemd). Containers and tabs of the tmux integration are still connected to by this Mac.
+- After the server with the service restarts, the service starts by itself; the programs that were running do not come back. It has to be Linux on x86-64 or ARM. Containers and tabs of the tmux integration are still connected to by this Mac.
 
 ## Terminal
 
@@ -153,7 +153,7 @@ See this Mac's tabs in the browser of an iPhone or iPad, and type in them: answe
 1. Install [Tailscale](https://tailscale.com/download) on the Mac and on the phone, with the same account. The phone reaches the Mac through your own Tailscale network; nothing is open to the internet.
 2. On the Mac, open **Settings → Web Access** and tick “Let phones and browsers connect”. If an option in Tailscale is still off, the “Address” line says which, with a button that takes you there.
 3. Scan the code with the phone's camera and open it in the browser. Tap Share, then “Add to Home Screen”, and open that icon from now on: it has no address bar or tab bar.
-4. Click “Pair New Device” on the Mac, open the page from the icon and enter the 6 digits. The icon and the browser are paired separately.
+4. Click “Pair New Device” on the Mac, open the page from the icon and enter the 6 digits, or paste them. The icon and the browser are paired separately.
 
 Remove a device you no longer use on the same page; it is disconnected at once. Tailscale requests a certificate for the Mac's address, so the Mac's name in Tailscale appears in public certificate logs.
 
@@ -173,13 +173,16 @@ Tap the pencil to change a file, and “Save” to write it back where it is, on
 
 **Managing tabs.** Pull a tab up or down by the three lines at its left end to change the order, on this device only. Hold a tab for a menu: rename, duplicate (another tab on the same host in the same directory), reconnect, detach from the tmux session, close. In an open tab the same is under **⋯**.
 
+**Settings.** The button to the left of **+** at the top of the list has the page's colors, the language and the paired devices, and pairs another one. **Add a machine** is the last row under “Machines”: only the address is needed, as in `user@host:port`. Hold a machine and choose **Settings…** for its name, color, startup command and so on. Wherever you change a machine, it changes everywhere; the page's colors are its own, and changing them here does not change how the Mac looks. With the service on this Mac, carTerm has to be open for this, and machines tagged red can only be changed on the Mac. When you connect to a machine that asks for a password, the page asks once whether to do without it from then on; **Yes** adds the service's public key there.
+
 **While carTerm is closed.** Off by default; turn on “Also reachable while carTerm is closed” in **Settings → Web Access**. When you then quit carTerm on the Mac, the programs in its tabs go on and phones, tablets and browsers stay connected: watch Claude Code, answer it, open tabs, connect to hosts, rename and close tabs as usual. When you open carTerm again, tabs opened, renamed or closed on a device are so on the Mac too. After a restart of the Mac, it can be reached about half a minute after you log in; carTerm need not be opened first. When you turn it on, macOS tells you once that a background item was added; turning it off removes the item (do so before you delete carTerm). A few things need carTerm open: passwords kept in the keychain (type them on the page instead), tabs of the tmux integration, triggers, and pairing a new device.
 
 **With the service on a server.** The server also provides the web page, and the phone connects straight to it: tabs and files are there even while the Mac is off.
 
 1. Install Tailscale on that server with the same account, and run `sudo tailscale set --operator=$USER` there once, which allows your user to serve web pages. If something is still missing, **Settings → Web Access** says what.
 2. The address is a new one: scan the new code on the same page, add it to the Home Screen again and pair once more. The old address leads you to the new one.
-3. For the page to start by itself after the server restarts, add the line shown under “What goes there?” to the crontab there.
+
+After a restart of the server, the page starts by itself.
 
 “Machines” in the lower part of the list is the same list as on the Mac; tap one to connect. A gray one marked “Off” is shut down or asleep. Tap this Mac's row for its own terminals and files, and “‹” at the top left to go back. Machines missing from the list are those that the server cannot reach. You can also tap a machine that it has no key for, and type the password in the terminal. When nothing can be reached, the page says which machine it is, and that the sessions may have ended. The server's name appears in public certificate logs, as the Mac's does. PDF files and HEIC pictures on the server cannot be shown this way.
 
@@ -214,6 +217,34 @@ Open the same address in a browser on Windows, Linux or another Mac for a comple
 | Ctrl+Shift+T, Ctrl+Shift+W | New tab, close tab (installed as an app) |
 
 Ctrl+C copies when text is selected and interrupts the program otherwise; Ctrl+V pastes.
+
+## On Linux, without a Mac
+
+carTerm does not need a Mac: install it on a Linux machine that is always on. That machine is then the service and provides the web page, and phones, tablets and the browser of any computer show the same tabs. A Mac can [join it](#the-service-who-keeps-your-sessions) later.
+
+```sh
+curl -fsSL https://github.com/LiLinos/carTerm/releases/latest/download/install.sh | sh
+```
+
+It needs no administrator rights, downloads about 5 MB and runs on x86-64 and ARM. When it is done, the terminal shows the address, a QR code and 6 digits: open the address in a browser and enter the digits.
+
+**Where to open it.** On that machine itself, open `http://localhost:7788` (if the port is taken it uses another one; the terminal shows which). Other devices reach it through Tailscale: use the same account on that machine and on your devices, and run `sudo tailscale set --operator=$USER` there once. From a computer without Tailscale, forward the port with `ssh -L 7788:localhost:7788 that-machine` and open `http://localhost:7788`.
+
+**Adding machines.** Hosts in the `~/.ssh/config` of that machine are in the list already. Add others on the page with **Add a machine**, as described [above](#on-a-phone-or-tablet).
+
+| Command | |
+|---|---|
+| `carterm` | Addresses, number of sessions, paired devices |
+| `carterm pair` | Pairs a new device; the digits are good for 5 minutes |
+| `carterm update` | Updates; what is running goes on |
+| `carterm remove` | Stops it and takes it away; the machines and settings in `~/.config/carterm` stay |
+
+`carterm` is in `~/.local/bin`. If the shell does not find it, write `~/.local/bin/carterm`.
+
+- It starts with the computer, by a systemd service of your own user, or by a line in your crontab where there is none. Programs that were running before a restart do not come back.
+- `carterm update` checks the signature and needs OpenSSH 8.1 or newer for it. On an older system, run the command above again; it does the same.
+- The machines and settings are two text files that you can edit; see [Settings files](settings-file.md).
+- The Git panel, port forwards and the interface for AI tools are only on the Mac.
 
 ## Server integration (optional)
 

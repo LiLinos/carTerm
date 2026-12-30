@@ -195,16 +195,16 @@
     },
     "%@ 上的后台已经删掉，以后的会话由这台 Mac 保管" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 上的后台已经删掉，以后的会话由这台 Mac 保管"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The service on %@ has been removed. From now on this Mac keeps the sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上的后台已经删掉，以后的会话由这台 Mac 保管"
           }
         }
       }
@@ -2497,32 +2497,32 @@
     },
     "不再用" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不再用"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stop Using It"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再用"
           }
         }
       }
     },
     "不再用 %@ 上的后台？" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不再用 %@ 上的后台？"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stop using the service on %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再用 %@ 上的后台？"
           }
         }
       }
@@ -2817,16 +2817,16 @@
     },
     "两边的机器合成一份列表，在哪边改都一样" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "两边的机器合成一份列表，在哪边改都一样"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The machines of both become one list, whichever side changes it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "两边的机器合成一份列表，在哪边改都一样"
           }
         }
       }
@@ -2945,16 +2945,16 @@
     },
     "交过去的是名字、地址、用户、端口、跳板机、颜色和配色。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交过去的是名字、地址、用户、端口、跳板机、颜色和配色。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "What goes there: names, addresses, users, ports, jump hosts, colors and themes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交过去的是名字、地址、用户、端口、跳板机、颜色和配色。"
           }
         }
       }
@@ -3105,16 +3105,16 @@
     },
     "从这台 Mac 交过去" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从这台 Mac 交过去"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Go there from this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从这台 Mac 交过去"
           }
         }
       }
@@ -3137,16 +3137,16 @@
     },
     "从那边加进来" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从那边加进来"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Come from there"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从那边加进来"
           }
         }
       }
@@ -5539,12 +5539,6 @@
     },
     "另有 %lld 台 Mac 在用" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "另有 %lld 台 Mac 在用"
-          }
-        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -5561,6 +5555,12 @@
                 }
               }
             }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另有 %lld 台 Mac 在用"
           }
         }
       }
@@ -7269,16 +7269,16 @@
     },
     "它上面已经装好，现在没有运行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它上面已经装好，现在没有运行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It is installed there and not running just now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它上面已经装好，现在没有运行"
           }
         }
       }
@@ -7333,28 +7333,22 @@
     },
     "它已经在运行" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它已经在运行"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It is running already"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它已经在运行"
           }
         }
       }
     },
     "它已经在运行：%lld 个会话" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它已经在运行：%lld 个会话"
-          }
-        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -7372,21 +7366,27 @@
               }
             }
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它已经在运行：%lld 个会话"
+          }
         }
       }
     },
     "它已经在运行：%lld 个会话，另有 %lld 台 Mac 在用" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它已经在运行：%1$lld 个会话，另有 %2$lld 台 Mac 在用"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It is running already. Sessions: %1$lld; other Macs that use it: %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它已经在运行：%1$lld 个会话，另有 %2$lld 台 Mac 在用"
           }
         }
       }
@@ -7409,16 +7409,16 @@
     },
     "它用自己的密钥能登录的机器，会话由它保管；其余的照旧由这台 Mac 连，要交给它，在“能登录的机器…”里勾。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它用自己的密钥能登录的机器，会话由它保管；其余的照旧由这台 Mac 连，要交给它，在“能登录的机器…”里勾。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Where it can log in with its own key, it keeps the sessions. This Mac still connects to the others itself; tick them in “Machines It Can Log In To…” to hand them over."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它用自己的密钥能登录的机器，会话由它保管；其余的照旧由这台 Mac 连，要交给它，在“能登录的机器…”里勾。"
           }
         }
       }
@@ -9661,16 +9661,16 @@
     },
     "接上去" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接上去"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Join"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接上去"
           }
         }
       }
@@ -9741,16 +9741,16 @@
     },
     "接到 %@ 上的后台？" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接到 %@ 上的后台？"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Join the service on %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接到 %@ 上的后台？"
           }
         }
       }
@@ -12263,6 +12263,22 @@
         }
       }
     },
+    "机器列表和网页的配色在 ~/.config/carterm/ 里，停止后留着。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "机器列表和网页的配色在 ~/.config/carterm/ 里，停止后留着。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The list of machines and the page's colors are in ~/.config/carterm/ and stay there after Stop…."
+          }
+        }
+      }
+    },
     "机器设置…" : {
       "localizations" : {
         "en" : {
@@ -14437,16 +14453,16 @@
     },
     "私钥和密码留在这台 Mac" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "私钥和密码留在这台 Mac"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Private keys and passwords stay on this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私钥和密码留在这台 Mac"
           }
         }
       }
@@ -17177,16 +17193,16 @@
     },
     "这台 Mac 不再用它…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台 Mac 不再用它…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stop Using It on This Mac…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 不再用它…"
           }
         }
       }
@@ -18137,16 +18153,16 @@
     },
     "那边什么都不动，正在运行的照常运行。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "那边什么都不动，正在运行的照常运行。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing changes there; what is running goes on."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边什么都不动，正在运行的照常运行。"
           }
         }
       }
@@ -18265,12 +18281,6 @@
     },
     "配对过的 %lld 台设备要重新配对。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配对过的 %lld 台设备要重新配对。"
-          }
-        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -18287,6 +18297,12 @@
                 }
               }
             }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对过的 %lld 台设备要重新配对。"
           }
         }
       }
