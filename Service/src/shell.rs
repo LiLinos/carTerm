@@ -47,7 +47,7 @@ pub fn run(args: &[&str]) -> ! {
         ["end", ids @ ..] => close(ids).map(|()| 0),
         // The one that runs goes on as this one; ssh sessions come back to it by themselves.
         ["update"] => update().map(|()| 0),
-        ["update", "by", id] => macs::put_by(id).and_then(|_| update()).map(|()| 0),
+        ["by", id] => macs::put_by(id).map(|_| 0),
         ["quit"] => quit().map(|()| 0),
         ["remove"] => quit().map(|()| remove()).map(|()| 0),
         ["page", "on"] => page_on().map(|()| 0),

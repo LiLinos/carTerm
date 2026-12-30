@@ -5546,9 +5546,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld more Macs use it"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more Mac uses it"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more Macs use it"
+                }
+              }
+            }
           }
         }
       }
@@ -7344,9 +7356,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It is running already: %lld sessions"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It is running already: %lld session"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It is running already: %lld sessions"
+                }
+              }
+            }
           }
         }
       }
@@ -7362,7 +7386,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is running already: %1$lld sessions, %2$lld more Macs use it"
+            "value" : "It is running already. Sessions: %1$lld; other Macs that use it: %2$lld"
           }
         }
       }
@@ -18248,9 +18272,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The %lld paired devices will have to be paired again."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The paired device will have to be paired again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The %lld paired devices will have to be paired again."
+                }
+              }
+            }
           }
         }
       }

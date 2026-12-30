@@ -234,7 +234,9 @@ extension DebugDesignTests {
         let sheet = Task { await HubMove.begin(there, in: w) }
         await until("sheet") { HubSheet.currentForTests != nil }
         HubSheet.currentForTests?.goForTests()
-        await until("the older one is there", 30) { HubSheet.currentForTests == nil && servers.found[there]?.build == older.build }
+        // That one cannot take keys of other machines from us: the sheet says so.
+        await until("the older one is there", 30) { servers.found[there]?.build == older.build && (HubSheet.currentForTests == nil || HubSheet.currentForTests?.problemForTests != nil) }
+        if let s = w.attachedSheet { w.endSheet(s) }
         _ = await sheet.value
         center.openTab(there)
         let s = center.active

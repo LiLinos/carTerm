@@ -124,7 +124,9 @@ public enum ServerService {
             umask 077; d="$HOME/.carterm/bin"; mkdir -p "$d" && chmod 700 "$HOME/.carterm" "$d" || exit 1
             n="$d/new"; gzip -dc > "$n" && chmod 700 "$n" || exit 1
             if [ "$("$n" --build)" != \(SSHCommandLine.shellQuote(build)) ]; then echo "it does not run here" >&2; exit 1; fi
-            mv -f "$n" "$d/carterm-service" && printf '%s\\n' \(SSHCommandLine.shellQuote(version)) > "$d/version" && exec "$d/carterm-service" update\(mac.map { " by " + SSHCommandLine.shellQuote($0) } ?? "")
+            mv -f "$n" "$d/carterm-service" && printf '%s\\n' \(SSHCommandLine.shellQuote(version)) > "$d/version" || exit 1
+            \(mac.map { #""$d/carterm-service" by \#(SSHCommandLine.shellQuote($0)) || :"# } ?? ":")
+            exec "$d/carterm-service" update
             """)
     }
 
