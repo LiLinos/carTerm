@@ -32,9 +32,9 @@ extension DebugDesignTests {
             let surface = s?.surfaceForTests
             var answer = "ok"
             switch f[0] {
-            case "type": surface?.typeText(f[2], pressReturn: true)
-            case "keys": surface?.typeText(f[2], pressReturn: false)
-            case "press": if let k = TerminalKey(f[2]) { surface?.press(k) } else { answer = "?" }
+            case "type" where f.count > 2: surface?.typeText(f[2], pressReturn: true)
+            case "keys" where f.count > 2: surface?.typeText(f[2], pressReturn: false)
+            case "press" where f.count > 2: if let k = TerminalKey(f[2]) { surface?.press(k) } else { answer = "?" }
             case "text": answer = surface?.text(history: f.count > 2) ?? ""
             case "screen": answer = surface?.visibleTextForTests ?? ""
             case "grid": answer = "\(surface?.gridForTests ?? "") view \(Int(surface?.view.frame.width ?? 0))x\(Int(surface?.view.frame.height ?? 0)) of \(Int(s?.view.bounds.width ?? 0))x\(Int(s?.view.bounds.height ?? 0))"
