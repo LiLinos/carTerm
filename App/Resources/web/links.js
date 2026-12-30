@@ -1,6 +1,7 @@
 // Web addresses in the terminal's rows, found as on the Mac (TerminalLink, ScreenPicks):
 // technical-design.md §21.9.
-const address = /https?:\/\/[^\s"'<>`│“”‘’\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]+/gi;
+// `localhost:5173` is one as well, as many write it.
+const address = /(?:https?:\/\/|(?<![\w.:/@-])localhost:\d)[^\s"'<>`│“”‘’\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]+/gi;
 const piece = /^[^\s"'<>`│“”‘’\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]+/;
 // Blank or a box's side, between a row's edge and its text.
 const frame = c => /[\s│┃║|]/.test(c);
@@ -14,12 +15,23 @@ function trimmed(s) {
   }
 }
 
-// An address that can be opened on the phone, or ''. The phone's own `localhost` is not the Mac's.
+const near = /^(localhost|.*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/;
+// An address that can be opened on this device, or ''. The device's own `localhost` is another one
+// than the machine's: that is asked for by `place`, and only without encryption (§22.12).
 export function open(s) {
   let u;
-  try { u = new URL(s); } catch { return ''; }
+  try { u = new URL(/^localhost:/i.test(s) ? 'http://' + s : s); } catch { return ''; }
   if (!/^https?:$/.test(u.protocol) || !u.hostname || s.length > 8000) return '';
-  return /^(localhost|.*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/.test(u.hostname) ? '' : u.href;
+  return near.test(u.hostname) && u.protocol === 'https:' ? '' : u.href;
+}
+export const isNear = url => near.test(new URL(url).hostname);
+// `5173`, `10.0.0.2:8080/x` or a whole address: { to: 'localhost:5173', path }, seen from the
+// machine; null: it is none, or is encrypted.
+export function place(s) {
+  let u;
+  try { u = new URL(/^:?\d+(?=\/|$)/.test(s) ? 'http://localhost:' + s.replace(':', '') : /^[a-z][\w+.-]*:\/\//i.test(s) ? s : 'http://' + s); } catch { return null; }
+  if (u.protocol !== 'http:' || !u.hostname || u.username || u.port === '0') return null;
+  return { to: `${near.test(u.hostname) ? 'localhost' : u.hostname}:${u.port || 80}`, path: u.pathname + u.search + u.hash };
 }
 
 // text: what a program shows for a link of its own; url: where it leads. What the text claims, if
@@ -31,12 +43,13 @@ export function disguise(text, url, cut) {
   return said === real || cut && real.startsWith(said) ? '' : s;
 }
 
+export const may = text => /:\/\/|localhost:\d/i.test(text);
 // rows: { text, at, goesOn }: the text, the column and the width of each of its units
 // (`at[i] = [column, width]`), and whether the terminal itself cut the line after it.
 // Out: for each row its links, [{ from, to, url }] in columns.
 export function links(rows, columns) {
   const out = rows.map(() => []);
-  if (!rows.map(r => r.text).join('').includes('://')) return out;
+  if (!may(rows.map(r => r.text).join(''))) return out;
   const put = (r, a, b, url) => { const from = rows[r].at[a], to = rows[r].at[b - 1]; out[r].push({ from: from[0], to: to[0] + to[1], url }); };
   // The first text of a row, past a box's side.
   const start = r => { let i = 0; while (i < rows[r].text.length && frame(rows[r].text[i])) i++; return i; };

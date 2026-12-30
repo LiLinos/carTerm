@@ -336,14 +336,15 @@ export function cells(l) {
   return out.map(c => c.trim());
 }
 
-const parts = /(`+)(.+?)\1(?!`)|\*\*(?=\S)(.+?)(?<=\S)\*\*|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\w*])|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s"'<>`)\]，。；、）】》”’]+[^\s"'<>`)\].,;:!?，。；、）】》”’])/g;
+const parts = /(`+)(.+?)\1(?!`)|\*\*(?=\S)(.+?)(?<=\S)\*\*|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\w*])|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|((?:https?:\/\/|(?<![\w.:\/@-])localhost:\d)[^\s"'<>`)\]，。；、）】》”’]+[^\s"'<>`)\].,;:!?，。；、）】》”’])/g;
 export function inline(s) {
   const out = [];
   let last = 0;
   for (const m of s.matchAll(parts)) {
     if (m.index > last) out.push(s.slice(last, m.index));
     last = m.index + m[0].length;
-    if (m[2]) out.push(el('code', '', m[2]));
+    // An address of a program's own is often written like this.
+    if (m[2]) out.push(/^(?:https?:\/\/|localhost:\d)\S+$/i.test(m[2]) ? link(m[2], m[2], 'code') : el('code', '', m[2]));
     else if (m[3]) out.push(el('strong', '', ...inline(m[3])));
     else if (m[4]) out.push(el('s', '', ...inline(m[4])));
     else if (m[5]) out.push(el('em', '', ...inline(m[5])));
@@ -352,10 +353,10 @@ export function inline(s) {
   if (last < s.length) out.push(s.slice(last));
   return out;
 }
-function link(text, to) {
-  const url = openable(to);
-  if (!url) return text;
-  const a = el('a', '', text);
+function link(text, to, tag) {
+  const url = openable(to), said = tag ? el(tag, '', text) : text;
+  if (!url) return said;
+  const a = el('a', '', said);
   a.href = a.to = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
   // It says one site and leads to another: asked first.
   a.said = disguise(text, url, true);

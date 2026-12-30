@@ -181,7 +181,10 @@ export class Files {
   // Another machine; hidden files.
   choose() {
     const W = this.page.words(), { state, item } = this.page, t = this.page.last();
-    const l = [item(state.mac, () => this.go(null), this.host === null), ...state.hosts.map(h => item(h.name, () => this.go(h.name), h.name === this.host)), el('hr')];
+    const l = [item(state.mac, () => this.go(null), this.host === null), ...state.hosts.map(h => item(h.name, () => this.go(h.name), h.name === this.host))];
+    // The rest is about folders.
+    if (state.side === 'ports') return this.page.menu(l, this.at);
+    l.push(el('hr'));
     if (t && this.place && (this.path !== this.place || this.there !== this.host)) l.push(item(W.toTab, () => this.follow()));
     l.push(item(W.hidden, () => { this.hidden = !this.hidden; this.page.kept.set('hidden', this.hidden); const y = this.rows.scrollTop; this.draw(); this.rows.scrollTop = y; }, this.hidden));
     this.page.menu(l, this.at);

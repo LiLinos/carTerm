@@ -14,7 +14,7 @@ const picture = /^\p{Extended_Pictographic}$/u, always = /^\p{Emoji_Presentation
 const hex = n => '#' + (n & 0xFFFFFF).toString(16).padStart(6, '0');
 const cube = [0, 95, 135, 175, 215, 255];
 
-import { links, open as openable, disguise } from './links.js';
+import { links, may, open as openable, disguise } from './links.js';
 import { fold } from './fold.js';
 import { shapes, draw } from './shapes.js';
 import { isPlace, place, note, shrink, narrow, files, source } from './pictures.js';
@@ -474,7 +474,7 @@ export class Screen {
       const line = b.getLine(i), goesOn = i + 1 < to && !!b.getLine(i + 1)?.isWrapped;
       rows.push({ line, goesOn, text: line?.translateToString(!goesOn) ?? '' });
     }
-    const named = rows.map(r => files(r.text)), all = rows.map(r => r.text).join('').includes('://');
+    const named = rows.map(r => files(r.text)), all = may(rows.map(r => r.text).join(''));
     if (!all && !named.some(n => n.length)) return [];
     const cell = this.cell ??= b.getNullCell();
     for (const r of rows) {

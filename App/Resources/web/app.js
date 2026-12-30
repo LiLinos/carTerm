@@ -8,6 +8,8 @@ import { Desk } from './desk.js';
 import { Files, icons as shapesOf, isPicture, nameOf, folderOf, when } from './files.js';
 import { Doc, idOf, placeOf } from './file.js';
 import { Git } from './git.js';
+import { Ports } from './ports.js';
+import { isNear, place } from './links.js';
 import { Sheet } from './sheet.js';
 
 const words = {
@@ -49,6 +51,10 @@ const words = {
       remote: '远端分支', create: '新建分支…', createTitle: '新建分支', createText: '从当前提交新建并切换过去。', name: '分支名', createDo: '新建', fetch: '抓取', showRemotes: '历史里也画远端分支',
       failed: 'git 没有完成这个操作', tooLong: '60 秒内没有完成，已停止。', silent: n => `git 以 ${n} 退出，没有说明原因。`, hint: '[回车关闭]', ended: '完成。按回车关闭。', unended: '没有成功。按回车关闭。',
       noRepository: '这里不是 git 仓库', distrusts: '这个仓库属于另一个用户，git 不肯读', noGit: m => `${m} 上没有 git`, slow: '仓库较大，读取超时',
+    },
+    ports: {
+      title: '端口', address: '端口，或 主机:端口', open: '打开', stop: '停止', isOpen: '配对过的设备都能看', isNear: '已打开', on: h => `在 ${h} 上`, none: '没有程序在监听端口', ready: t => `${t} 可以看了`,
+      bad: '写端口号，或者 主机:端口', secure: '只用 HTTPS 的程序在这里打不开', box: '这是容器里的端口，要在它发布到的那台机器上打开', many: '已经开着 16 个了，先停止几个', way: (mac, why) => `${mac} 上的 Tailscale 没有接通` + (why ? `：${why}` : ''),
     },
     sheet: {
       settings: '设置', look: '外观', theme: '配色', language: '语言', asDevice: '跟随这台设备', devices: '配对过的设备', thisOne: '这台设备', connected: '正连着', part: '移除', pairNew: '配对新设备…', runsOn: '运行在', sessions: n => `${n} 个会话`, version: '版本',
@@ -106,6 +112,10 @@ const words = {
       failed: 'Git did not finish this', tooLong: 'It was stopped after 60 seconds.', silent: n => `Git ended with ${n} and gave no reason.`, hint: '[Return closes]', ended: 'Done. Return closes.', unended: 'It did not work. Return closes.',
       noRepository: 'Not a git repository', distrusts: 'This repository belongs to another user, and git does not read it', noGit: m => `There is no git on ${m}`, slow: 'This repository is large, and reading it took too long',
     },
+    ports: {
+      title: 'Ports', address: 'Port, or host:port', open: 'Open', stop: 'Stop', isOpen: 'Open to paired devices', isNear: 'Opened', on: h => `On ${h}`, none: 'No program is listening on a port', ready: t => `${t} can be seen now`,
+      bad: 'Enter a port, or host:port', secure: 'Programs that only speak HTTPS cannot be opened here', box: 'This port is inside a container: open it on the machine it is published to', many: '16 are open already; stop some first', way: (mac, why) => `Tailscale on ${mac} did not make the connection` + (why ? `: ${why}` : ''),
+    },
     sheet: {
       settings: 'Settings', look: 'Appearance', theme: 'Colors', language: 'Language', asDevice: 'Same as this device', devices: 'Paired devices', thisOne: 'This device', connected: 'Connected', part: 'Remove', pairNew: 'Pair a new device…', runsOn: 'Runs on', sessions: n => `${n} ${n === 1 ? 'session' : 'sessions'}`, version: 'Version',
       check: 'Check for updates', checking: 'Checking…', newest: 'Up to date', isNew: v => `${v} is available`, update: 'Update', updating: v => `Updating to ${v}…`,
@@ -160,6 +170,7 @@ const mine = (() => {
 })();
 // And at `localhost`, where a cookie would go to other users' pages too: what it was given (§23.12).
 let key = kept.get('key', '');
+const atHome = /^(localhost|127\.[\d.]+|\[::1\])$/.test(location.hostname);
 const base = () => there?.url ?? location.origin, keyFor = m => (m ? mine : key), withKey = m => (keyFor(m) ? { headers: { Authorization: 'Bearer ' + keyFor(m) } } : {});
 // Known of each machine by itself.
 const own = k => (there ? `${k}@${there.id}` : k);
@@ -183,7 +194,7 @@ const state = {
   // Of single tabs: what was chosen for a full-screen program; the size of text it was given by
   // two fingers.
   views: new Map(), zooms: new Map(),
-  // What the list shows: the tabs, the files or git; the tab that was looked at last (§22.11).
+  // What the list shows: the tabs, the files, git or ports; the tab that was looked at last (§22.11).
   side: kept.get('side', 'tabs'), last: null,
 };
 if (computer) state.over = state.side !== 'tabs' && kept.get('docked', false);
@@ -366,7 +377,8 @@ function heard(m, mine) {
     case 'commands': then(p => p.commands(m)); break;
     case 'gone': if (desk) desk.gone(m.stream); else if (m.stream === pane.stream) leave(pane.id === shut ? undefined : W.gone); break;
     case 'opened': if (asked && performance.now() - asked.at < 20000) { asked.act(m.tab); if (!desk) { passed(m.tab); passing = { id: m.tab, ends: asked.ends }; } asked = null; } if (desk) { tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
-    case 'git': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': questions.get(m.n)?.end(m); break;
+    case 'doors': ports.told(m.list); break;
+    case 'git': case 'ports': case 'port': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': questions.get(m.n)?.end(m); break;
     case 'past': for (const p of panes()) p.talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;
     // After all that this page had missed.
@@ -431,7 +443,7 @@ function turn(to) {
   state.views.clear(); state.zooms.clear();
   shown = ''; isNew = true;
   if (desk) desk.load();
-  files.clear(); git.clear();
+  files.clear(); git.clear(); ports.clear();
   $('pair').hidden = true; $('app').hidden = false;
   show(); start();
 }
@@ -537,7 +549,7 @@ document.addEventListener('visibilitychange', () => {
   // iOS cuts the line soon after anyway. A window that is covered goes on for a while; for the
   // whole night it would keep the Mac awake.
   if (document.hidden) for (const d of opened()) d.flush();
-  if (document.hidden) { if (computer) away = setTimeout(part, 300000); else part(); return; }
+  if (document.hidden) { if (computer || ports.waits) away = setTimeout(part, computer ? 300000 : 30000); else part(); return; }
   tries = 0;
   show(); connect();
   // Out of date, as far as anybody knows.
@@ -922,7 +934,7 @@ function pick({ title, text, choices, cancel }) {
   return new Promise(done => { d.onclose = () => done(chosen); });
 }
 $('view').addEventListener('click', e => {
-  if (e.target.closest('.doc')) return;
+  if (near(e) || e.target.closest('.doc')) return;
   if (e.target.closest('.past')) { const a = e.target.closest('a'); return a?.file ? follow(a, { rows: [a.file.said], index: 0, row: -1, column: 0, columns: 4000 }) : leads(a, e); }
   if (!e.target.closest('.sheet')) return;
   const { screen, hand } = pane, small = e.target.src;
@@ -937,6 +949,16 @@ $('view').addEventListener('click', e => {
   if (r?.answer) typing.direct(r.answer);
   else if (c) say({ t: 'click', stream: pane.stream, col: c.column, row: c.row });
 });
+// An address of the machine itself: what a program shows there (§22.12).
+function near(e) {
+  const a = e.target.closest('a[href^="http:"]');
+  if (!a || !isNear(a.href)) return false;
+  e.preventDefault();
+  const { to, path } = place(a.href), d = e.target.closest('.doc') && front(), act = () => ports.visit((d ? d.host : tab()?.host) ?? null, to, path);
+  if (a.said) ask({ title: W.leads, text: W.really(a.said, a.to), ok: W.openIt, act }); else act();
+  return true;
+}
+$('view').addEventListener('auxclick', near);
 function leads(a, e) {
   if (!a?.said) return;
   e.preventDefault();
@@ -970,7 +992,8 @@ const git = new Git({
   // On a phone and a tablet it also goes when another is shown.
   opens: (host, git, seen) => { asked = { at: performance.now(), ends: seen ? null : git.args.slice(0, 2), act: id => seen?.(id) }; say({ t: 'new', host: host ?? undefined, git, ...room() }); },
 }, $('git'));
-const files = git.files = new Files({ ...page, menu: dropMenu, moved: () => git.look() }, $('files')), ofDocs = { ...page, menu: dropMenu, list: page.folder };
+const ports = new Ports({ ...page, toast, sure: ask, near: () => atHome && !there, has: () => !key && !there && !navigator.standalone }, $('ports'));
+const files = git.files = ports.files = new Files({ ...page, menu: dropMenu, moved: () => { git.look(); ports.look(); } }, $('files')), ofDocs = { ...page, menu: dropMenu, list: page.folder };
 function docOf(p, reply) { const d = new Doc(ofDocs, p, reply); if (desk) docs.set(d.id, d); return d; }
 
 // over: the file with a link to this one; it is there again afterwards.
@@ -1129,7 +1152,7 @@ $('pair').querySelector('form').addEventListener('submit', e => { e.preventDefau
 // What does not change but with the language.
 function label() {
   typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('gear').ariaLabel = W.sheet.settings; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
-  $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; git.draw();
+  $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; $('which').children[3].textContent = W.ports.title; git.draw(); ports.draw();
 }
 
 async function start() {
