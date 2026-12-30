@@ -3158,6 +3158,11 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - **WSL2 会自己停**：微软的文档写明 systemd 服务不会让 WSL 保持运行；`wsl-config` 里 `instanceIdleTimeout` 默认 15 秒、`vmIdleTimeout` 默认 60 秒。所以要在 Windows 登录时启动一个隐藏的 `wsl.exe` 撑着，或者改 `.wslconfig`（那是用户自己的文件，不改）。`localhostForwarding` 默认开，Windows 的浏览器能打开 WSL2 里的 `localhost`。
 - **Windows 自带的 ssh 不能共用连接**（Win32-OpenSSH 的 Project Scope 把 ControlMaster 列为不支持）。Git for Windows 带的是 Cygwin 那一支，也不行。能共用的是 PuTTY 的 plink（命名管道，MIT 许可，1 MB；不读 `~/.ssh/config`，密钥要转格式）和 WSL 里的 ssh。
 - ConPTY 关掉时，里面的程序收到 `CTRL_CLOSE_EVENT` 就结束；微软没有写能不能交给另一个进程。
+- **在 `pc` 上看到的（2026-12-30，只看没有改）**：Windows 11 Pro，WSL 2.7.14，Ubuntu 24.04，开着 systemd，`networkingMode=mirrored`。
+    - 作者自己已经有一个登录时运行的计划任务（`wsl.exe … --exec sleep infinity`），它会弹出一个控制台窗口，窗口一关（任务结果 `0xC000013A`），就不再撑着 WSL。所以撑着 WSL 的程序必须没有窗口。
+    - WSL 的启动记录里有几次只活了 20 秒到十几分钟，和闲置后自己停相符。
+    - WSL 里的程序不带 `WSL_INTEROP`、只有 `HOME` 和 `USER` 时也能运行 Windows 的程序，所以后台可以直接调用 Windows 上的 `tailscale.exe`；它在 WSL 里不用另装。
+    - 镜像网络下，Windows 上连 `127.0.0.1` 能到 WSL 里监听的端口；从外面进来的连接默认被 Hyper-V 防火墙挡住，所以手机走 Windows 上的 `tailscale serve`，不直接连 WSL。默认的 NAT 网络没有试。
 
 **原生版的打算**（先做实验再定）
 
