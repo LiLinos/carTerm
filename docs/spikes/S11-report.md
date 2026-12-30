@@ -41,12 +41,12 @@
 | 问题 | 结果 |
 |---|---|
 | 什么都不开着，多久自己停 | **15 秒**，里面的程序全断，浏览器打不开 |
-| 用一个没有窗口的程序撑着 | 一直在运行。`conhost --headless wsl.exe …` 和 WSL 自带的 `wslg.exe` 都行；后者只有一个进程，2.2 MB，微软自己用它从开始菜单启动图形程序，**用它** |
+| 用一个没有窗口的程序撑着 | 一直在运行。用 `conhost --headless wsl.exe …`：三个很小的进程，合计 5 MB；WSL 被停掉（`wsl --terminate`）时它安静地结束。WSL 自带的 `wslg.exe` 不用：它出错时弹对话框（看过 WSL 的源码），换个启动方式又马上退出 |
 | Windows 的浏览器打开 `localhost:7788` | 能，配对到显示 0.8 秒 |
 | 打一个字到显示 | 约 15 毫秒 |
 | 网页在 Windows 的 Chrome 里 | 中文、表格线、图标、着色正常；`Ctrl+C`、`Ctrl+W`、`Alt+B` 对 |
 | WSL 里运行 Windows 的程序 | 只有 `HOME`、`USER` 时也行；WSL 这边结束它（`TERM`、`KILL`），Windows 上的也结束 |
-| 从 WSL 打开 Chrome | 直接启动（`setsid`）就行，`wslg.exe` 退出后窗口还在；`cmd /c start` 要一分钟，不能用 |
+| 从 WSL 打开 Chrome | 直接启动（`setsid`）就行，启动它的程序退出后窗口还在；`cmd /c start` 要一分钟，不能用 |
 | 占用 | WSL 的虚拟机在 Windows 上约 1.5 GB，其中 Linux 自己用了 0.6 GB；磁盘 1.3 GB |
 
 **要改的**

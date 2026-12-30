@@ -3170,7 +3170,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 - **装**：PowerShell 里 `irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex`，不要管理员权限。它只看有没有 WSL2 和一个默认的 Linux，然后在里面运行原来的 `install.sh`；没有的话写明先运行 `wsl --install`，不代为安装。直接在 WSL 里运行 `install.sh` 结果相同：Windows 这一侧的事由 `carterm install` 自己做。
 - **Windows 上放三样东西**，都在用户自己的文件夹里：开始菜单的 `carTerm`、“启动”文件夹里的 `carTerm`（任务管理器的“启动应用”里看得到、关得掉）、图标。`carterm remove` 全部删掉。
-- **两个快捷方式都是 `wslg.exe -d <名字> --cd ~ -- ~/.carterm/bin/carterm-service …`**，没有控制台窗口。登录时的那个（`hold`）启动后台，然后一直在，WSL 就不会停。开始菜单的那个（`window`）先确保后台在，再开 Chrome 的独立窗口（`--app=http://localhost:7788`）；没有别的在撑着时，它自己留下来撑。用户运行 `wsl --shutdown` 是他自己的意思，不去重新拉起；点一下图标就回来。
+- **两个快捷方式都是 `conhost.exe --headless wsl.exe -d <名字> --cd ~ --exec ~/.carterm/bin/carterm-service …`**，看不到窗口。WSL 自带的 `wslg.exe` 也没有窗口，但它出错时弹对话框，从别的程序里启动时又会马上退出，不用。名字不加引号，`wsl.exe` 会把引号当成名字的一部分。登录时的那个（`hold`）启动后台，然后一直在，WSL 就不会停。开始菜单的那个（`window`）先确保后台在，再开 Chrome 的独立窗口（`--app=http://localhost:7788`）；没有别的在撑着时，它自己留下来撑。用户运行 `wsl --shutdown` 是他自己的意思，不去重新拉起；点一下图标就回来。
 - **第一次打开不用输数字**：装好就开窗口，网址里带着配对的数字。
 - **标签页的环境和 Windows Terminal 里的 WSL 一样**：有 Windows 的 `PATH`、`DISPLAY`、`WAYLAND_DISPLAY`、`PULSE_SERVER` 等；`/etc/wsl.conf` 里关掉附加 Windows 路径的也照办。
 - **手机**：用 Windows 上的 `tailscale.exe`，做法和 Linux 上相同（`serve`，不在 WSL 里再装一个）。

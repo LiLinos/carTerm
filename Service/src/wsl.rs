@@ -32,7 +32,12 @@ fn drive() -> Option<PathBuf> {
 /// What this Linux is called there: `\\wsl.localhost\<name>\`. The variable is not everywhere.
 fn name() -> Option<String> {
     let of = |p: &str| p.trim_start_matches('\\').split('\\').nth(1).map(String::from);
-    env::var("WSL_DISTRO_NAME").ok().or_else(|| of(&wslpath(&["-w", "/"])?)).filter(|n| !n.is_empty() && !n.contains(['"', '\'', '\\']))
+    env::var("WSL_DISTRO_NAME").ok().or_else(|| of(&wslpath(&["-w", "/"])?)).filter(|n| is_plain(n))
+}
+
+/// WSL itself allows no others.
+fn is_plain(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
 /// Windows' own Tailscale serves what listens here, and nothing else has to be installed.
@@ -64,22 +69,23 @@ fn icon(png: &[u8], size: u8) -> Vec<u8> {
     b
 }
 
-/// WSL's own launcher that has no window; what it is told is not looked at by a shell.
+/// For `conhost`, which gives it a console that nobody sees. WSL has a launcher without one, but
+/// that says on the screen what goes wrong, and so whenever this Linux is stopped. Nothing is in
+/// quotes: WSL would take them for a part of the name. No shell looks at it.
 fn line(name: &str, program: &str, what: &str) -> String {
-    format!(r#"-d "{name}" --cd ~ --exec "{program}" {what}"#)
+    format!("--headless wsl.exe -d {name} --cd ~ --exec {program} {what}")
 }
 /// `icon`: of this Linux, as Windows sees it: it goes to where it is there without WSL.
 fn put(name: &str, program: &str, icon: &str) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "''"));
     let (window, hold) = (q(&line(name, program, "window")), q(&line(name, program, "hold")));
     format!(
-        "$w=@(\"$env:ProgramFiles\\WSL\\wslg.exe\",\"$env:SystemRoot\\System32\\wslg.exe\",\"$env:LOCALAPPDATA\\Microsoft\\WindowsApps\\wslg.exe\")|?{{Test-Path $_}}|select -First 1;\
-        if(!$w){{throw 'wslg'}};\
+        "$w=\"$env:SystemRoot\\System32\\conhost.exe\";\
         $d=\"$env:LOCALAPPDATA\\carTerm\";$null=New-Item -ItemType Directory -Force $d;\
         Copy-Item -LiteralPath {} \"$d\\carTerm.ico\" -Force;\
         $s=New-Object -ComObject WScript.Shell;\
         foreach($p in @(@('Programs',{window}),@('Startup',{hold}))){{\
-        $l=$s.CreateShortcut((Join-Path ([Environment]::GetFolderPath($p[0])) 'carTerm.lnk'));\
+        $l=$s.CreateShortcut((Join-Path ([Environment]::GetFolderPath($p[0],'Create')) 'carTerm.lnk'));\
         $l.TargetPath=$w;$l.Arguments=$p[1];$l.IconLocation=\"$d\\carTerm.ico\";$l.Description='carTerm';$l.Save()}};\
         Start-Process $w -ArgumentList {hold};'done'",
         q(icon)
@@ -87,10 +93,10 @@ fn put(name: &str, program: &str, icon: &str) -> String {
 }
 /// Only those that lead here: another Linux of the same Windows may have its own.
 fn take(name: &str, program: &str) -> String {
-    let end = format!(r#"-d "{name}" --cd ~ --exec "{program}" "#).replace('\'', "''");
+    let end = line(name, program, "").replace('\'', "''");
     format!(
         "$s=New-Object -ComObject WScript.Shell;$n=0;\
-        foreach($p in 'Programs','Startup'){{$f=Join-Path ([Environment]::GetFolderPath($p)) 'carTerm.lnk';\
+        foreach($p in 'Programs','Startup'){{$f=Join-Path ([Environment]::GetFolderPath($p,'DoNotVerify')) 'carTerm.lnk';\
         if((Test-Path $f) -and $s.CreateShortcut($f).Arguments.StartsWith('{end}')){{Remove-Item $f;$n++}}}};\
         if($n){{$d=\"$env:LOCALAPPDATA\\carTerm\";Remove-Item \"$d\\carTerm.ico\" -ErrorAction SilentlyContinue;\
         if((Test-Path $d) -and !(Get-ChildItem $d)){{Remove-Item $d}}}};'done'"
@@ -114,7 +120,7 @@ pub fn on() {
     if !is() || is_on() {
         return;
     }
-    let Some(name) = name() else { return };
+    let Some(name) = name().filter(|_| !program().contains([' ', '"'])) else { return };
     let ico = shell::folder().join("carterm.ico");
     let png = fs::read(Path::new(&crate::tailscale::home()).join(".carterm/page/web/icon-180.png")).unwrap_or_default();
     // Before the other one looks.
@@ -124,6 +130,8 @@ pub fn on() {
     let done = wslpath(&["-w", &ico.to_string_lossy()]).and_then(|i| powershell(&put(&name, &program(), &i)));
     let _ = fs::remove_file(ico);
     if done.as_deref() != Some("done") {
+        // Not one without the other.
+        powershell(&take(&name, &program()));
         let _ = fs::remove_file(mark());
     }
 }
@@ -222,7 +230,8 @@ mod tests {
     #[test]
     fn what_windows_is_told() {
         let s = put("Ubuntu-24.04", "/home/o'b/.carterm/bin/carterm-service", r"\\wsl.localhost\U\a");
-        assert!(s.contains(r#"'-d "Ubuntu-24.04" --cd ~ --exec "/home/o''b/.carterm/bin/carterm-service" window'"#) && s.contains(r"'\\wsl.localhost\U\a'"));
-        assert!(take("U", "/p").contains(r#"StartsWith('-d "U" --cd ~ --exec "/p" ')"#));
+        assert!(s.contains("'--headless wsl.exe -d Ubuntu-24.04 --cd ~ --exec /home/o''b/.carterm/bin/carterm-service window'") && s.contains(r"'\\wsl.localhost\U\a'"));
+        assert!(take("U", "/p").contains("StartsWith('--headless wsl.exe -d U --cd ~ --exec /p ')"));
+        assert!(is_plain("Ubuntu-24.04") && !is_plain("a b") && !is_plain(""));
     }
 }
