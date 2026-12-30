@@ -3,7 +3,7 @@
 use crate::boot::{self, By};
 use crate::shell;
 use crate::tailscale::home;
-use crate::{own, qr, sys};
+use crate::{own, qr, sys, wsl};
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
@@ -95,6 +95,8 @@ fn begin() -> io::Result<Value> {
 fn places(a: &Value) {
     let far = match a["state"].as_str().unwrap_or("") {
         "ready" => a["url"].as_str().unwrap_or("").to_string(),
+        "missing" if wsl::is() => say!("要用 Tailscale，在 Windows 上装：https://tailscale.com/download/windows", "need Tailscale on Windows: https://tailscale.com/download/windows"),
+        "notconnected" if wsl::is() => say!("Tailscale 没有连接，在 Windows 上打开它登录", "Tailscale is not connected: open it on Windows and log in"),
         "missing" => say!("要用 Tailscale，这里还没有装：https://tailscale.com/download/linux", "need Tailscale, which is not installed here: https://tailscale.com/download/linux"),
         "notconnected" => say!("Tailscale 没有连接，运行 sudo tailscale up", "Tailscale is not connected: sudo tailscale up"),
         "nocertificates" => say!("要先打开 HTTPS Certificates：https://login.tailscale.com/admin/dns", "need HTTPS Certificates turned on: https://login.tailscale.com/admin/dns"),
@@ -138,6 +140,9 @@ fn status() -> io::Result<()> {
 
 /// After it was set up.
 fn welcome() -> io::Result<()> {
+    if wsl::is() {
+        return welcome_to_windows();
+    }
     println!("{}", match boot::how() {
         Some(By::Systemd) => say!("carTerm 在运行，开机后会自己启动（systemd 用户服务）。", "carTerm is running, and starts with the computer (a systemd user service)."),
         Some(By::Cron) => say!("carTerm 在运行，开机后会自己启动（crontab）。", "carTerm is running, and starts with the computer (crontab)."),
@@ -146,10 +151,31 @@ fn welcome() -> io::Result<()> {
     pair(false)
 }
 
+/// Its window opens, and is paired already.
+fn welcome_to_windows() -> io::Result<()> {
+    if !wsl::is_on() {
+        println!("{}", say!("carTerm 在运行，但没能放进 Windows 的开始菜单和启动项：WSL 停下时它也会停。", "carTerm is running, but could not be put into Windows' Start menu and startup apps: when WSL stops, so does it."));
+        return pair(false);
+    }
+    println!("{}", say!("carTerm 在运行，登录 Windows 后会自己启动。以后从开始菜单打开它。", "carTerm is running, and starts when you log in to Windows. Open it from the Start menu."));
+    let before = begin()?;
+    let digits = digits();
+    let a = shell::about("pagecode", json!({ "digits": digits }))?.unwrap_or(before);
+    println!();
+    places(&a);
+    println!();
+    wsl::show(a["port"].as_u64().unwrap_or(0), Some(&digits));
+    println!("{}", say!("窗口已经打开。手机和别的电脑，在窗口的设置里配对。", "Its window is open. Pair phones and other computers in its settings."));
+    Ok(())
+}
+
+fn digits() -> String {
+    sys::random::<6>().iter().map(|b| char::from(b'0' + b % 10)).collect()
+}
 /// Digits, and where they go; `waits`: until they are used.
 fn pair(waits: bool) -> io::Result<()> {
     let before = begin()?;
-    let digits: String = sys::random::<6>().iter().map(|b| char::from(b'0' + b % 10)).collect();
+    let digits = digits();
     let a = shell::about("pagecode", json!({ "digits": digits }))?.unwrap_or(before);
     println!();
     places(&a);
@@ -190,6 +216,9 @@ fn remove() -> io::Result<()> {
         0 => say!("会删掉 ~/.carterm 里的程序和配对过的设备。", "This takes away the program in ~/.carterm and the paired devices."),
         _ => say!("会结束 {} 个会话，删掉 ~/.carterm 里的程序和配对过的设备。", "This ends {} sessions and takes away the program in ~/.carterm and the paired devices.", n),
     });
+    if wsl::is_on() {
+        println!("{}", say!("Windows 开始菜单和启动项里的 carTerm 也会拿掉。", "carTerm also goes from Windows' Start menu and startup apps."));
+    }
     print!("{} [y/N] ", say!("机器列表和设置留在 ~/.config/carterm。继续？", "The machines and settings stay in ~/.config/carterm. Go on?"));
     io::stdout().flush()?;
     let mut s = String::new();

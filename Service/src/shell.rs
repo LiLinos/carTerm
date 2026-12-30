@@ -4,7 +4,7 @@
 //! the service's. `again`: carTerm knows of one with that id. `list`, `end <id>…`, `update`,
 //! `quit`: about them. `to <machine>`: an ssh to another machine; `settings`: which there are
 //! (§23.12), `leave <id>`: a Mac goes. `page …`: the page for the user's devices; `again`: when the computer has started.
-use crate::{boot, macs, own};
+use crate::{boot, macs, own, wsl};
 use crate::tailscale::home;
 use crate::wire::{self, BUILD, Frame, Incoming};
 use serde::Deserialize;
@@ -58,6 +58,9 @@ pub fn run(args: &[&str]) -> ! {
         ["page", "without", mac] => page("pageleave", json!({ "mac": mac })),
         ["page", "drop", device] => page("pagedrop", json!({ "device": device })),
         ["again"] => again().map(|()| 0),
+        // Windows runs these, where this is its Linux (§23.13).
+        ["hold"] => wsl::hold().map(|()| 0),
+        ["window"] => wsl::window().map(|()| 0),
         _ => Err(io::Error::other("unknown words")),
     };
     mode(false);
@@ -275,6 +278,7 @@ fn to(machine: &str, rest: &[&str]) -> io::Error {
 fn tailscale() -> Option<String> {
     let path = env::var("PATH").unwrap_or_default();
     path.split(':').chain(["/usr/bin", "/usr/local/bin", "/usr/sbin", "/snap/bin"]).map(|d| format!("{d}/tailscale")).find(|p| p.starts_with('/') && fs::metadata(p).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0))
+        .or_else(|| wsl::is().then(wsl::tailscale).flatten())
 }
 
 /// The page, from now on. `env`: what programs find in their environment.
@@ -288,7 +292,11 @@ pub fn page_with(env: Map<String, Value>, machines: Value) -> io::Result<Value> 
     let (line, mut from, _) = service(true)?;
     ask(&line, "page", v)?;
     let (a, ..) = next(&mut from).ok_or_else(gone)?;
-    if a["t"] == "page" { Ok(a) } else { Err(io::Error::other(a["why"].to_string())) }
+    if a["t"] != "page" {
+        return Err(io::Error::other(a["why"].to_string()));
+    }
+    wsl::on();
+    Ok(a)
 }
 /// carTerm wants it, and says on the input how devices find it (`machines`). Our environment is
 /// that of somebody who logs in.
@@ -328,6 +336,7 @@ fn again() -> io::Result<()> {
 /// All that was put or written here, by name: nothing else in these folders is ours.
 pub fn remove() {
     boot::off();
+    wsl::off();
     let (dir, all) = (folder(), PathBuf::from(home()).join(".carterm"));
     for f in ["service", "service.lock", "service.log", "service.json", "macs.json", "agent"] {
         let _ = fs::remove_file(dir.join(f));

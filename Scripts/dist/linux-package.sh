@@ -1,7 +1,7 @@
 #!/bin/bash
 # carTerm for Linux as files of a release (technical-design.md §23.12): for each processor a
 # package of the service and its page, a list of them with its signature (for `carterm update`),
-# and install.sh.
+# and install.sh; for Windows, install.ps1, which runs that in WSL.
 # Usage: linux-package.sh <version> <repo> <tag> <out>, with SPARKLE_ED_KEY in the environment;
 # without, the list is not signed (for tests).
 set -euo pipefail
@@ -46,6 +46,13 @@ made=${made/@VERSION@/$version} made=${made/@FROM@/https://github.com/$repo/rele
 printf '%s\n' "$made" > "$out/install.sh"
 printf %s "$list" > "$out/carterm-linux.txt"
 sh -n "$out/install.sh"
+# For Windows' PowerShell, which may take it for any kind of text: only ASCII.
+/usr/bin/python3 -I - "$here/install.ps1" "https://github.com/$repo/releases/download/$tag" > "$out/install.ps1" <<'P'
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+assert s.count("@FROM@") == 1
+print(re.sub(r"[^\x00-\x7f]", lambda m: "\\u%04x" % ord(m[0]), s.replace("@FROM@", sys.argv[2])), end="")
+P
 [ -n "${SPARKLE_ED_KEY:-}" ] || exit 0
 # With the key of carTerm's updates, as OpenSSH writes a signature (PROTOCOL.sshsig).
 . "$here/release-identity"

@@ -55,7 +55,9 @@ fn systemctl(args: &[&str]) -> bool {
     quietly(c.arg("--user").args(args))
 }
 fn loginctl(what: &str) -> bool {
-    quietly(Command::new("loginctl").args(["--no-ask-password", what]))
+    let ask = |who: &[&str]| quietly(Command::new("loginctl").args(["--no-ask-password", what]).args(who));
+    // In WSL no session is known to it, so it has to be told whose.
+    ask(&[]) || ask(&[&user()])
 }
 
 /// By which of them it is.

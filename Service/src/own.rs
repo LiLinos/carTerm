@@ -201,14 +201,19 @@ pub fn program() -> String {
 /// What programs find in their environment, as when somebody logs in: not what happens to be set
 /// in the terminal that this is run in. The login shell does the rest.
 pub fn environment() -> Map<String, Value> {
-    const KEPT: [&str; 13] = ["HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "MAIL", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_DISTRO_NAME", "WSL_INTEROP"];
+    const KEPT: [&str; 12] = ["HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "MAIL", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_DISTRO_NAME"];
+    // What WSL tells those that Windows starts: where its programs are, and its windows.
+    const WINDOWS: [&str; 4] = ["DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "WSL2_GUI_APPS_ENABLED"];
     let has = Command::new("locale").arg("-a").stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|o| o.status.success());
     let has = has.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-    let own = KEPT.into_iter().filter_map(|k| {
+    let is_wsl = crate::wsl::is();
+    let own = KEPT.into_iter().chain(WINDOWS.into_iter().filter(|_| is_wsl)).filter_map(|k| {
         let v = std::env::var(k).ok().filter(|v| !v.is_empty())?;
         Some((k.to_string(), if k.starts_with('L') && k != "LOGNAME" { spoken(k, v, has.as_deref())? } else { v }.into()))
     });
-    own.chain([("PATH".to_string(), PATH.into())]).collect()
+    let path = std::env::var("PATH").unwrap_or_default();
+    let path: Vec<_> = [PATH].into_iter().chain(crate::wsl::added(&path).filter(|_| is_wsl)).collect();
+    own.chain([("PATH".to_string(), path.join(":").into())]).collect()
 }
 /// The service itself has none.
 pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";

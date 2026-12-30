@@ -35,6 +35,7 @@ mod tailscale;
 mod term;
 mod web;
 mod wire;
+mod wsl;
 
 use crate::core::Core;
 use os::{is_ours, log};
