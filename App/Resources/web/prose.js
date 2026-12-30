@@ -35,8 +35,11 @@ export function prose(text, { go, picture }) {
     out.push(...plain(s.slice(last)));
     return out;
   };
-  // Without the marks of HTML; `\*` is a star.
-  const plain = s => inline(s.replace(/<!--.*?-->/g, '').replace(/<\/?[a-z][^>]*>/gi, '').replace(/&nbsp;/g, '\u00A0').replace(/&(amp|lt|gt|quot);/g, (_, n) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[n])).map(x => typeof x === 'string' ? x.replace(/\\([\\`*_{}\[\]()#+\-.!|~<>])/g, '$1') : x);
+  // Without the marks of HTML, but for what is written as code; `<https://…>` is an address.
+  const marks = /(`+)(?!`).+?(?<!`)\1(?!`)|<(https?:\/\/[^\s<>]+|[\w.+-]+@[\w.-]+)>|<!--.*?-->|<\/[a-z][\w-]*\s*>|<[a-z][\w-]*(?:\s+[a-z_:@][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>|&(nbsp|amp|lt|gt|quot);/gi;
+  const bare = (all, code, to, sign) => code ? all : to ? /^http[^[\]]+$/i.test(to) ? `[${to}](${to})` : to : sign ? { nbsp: '\u00A0', amp: '&', lt: '<', gt: '>', quot: '"' }[sign.toLowerCase()] : '';
+  // `\*` is a star.
+  const plain = s => inline(s.replace(marks, bare)).map(x => typeof x === 'string' ? x.replace(/\\([\\`*_{}\[\]()#+\-.!|~<>])/g, '$1') : x);
   const paragraph = lines => {
     const out = [];
     lines.forEach((l, i) => {
