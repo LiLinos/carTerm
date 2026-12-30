@@ -36,7 +36,7 @@
 
 ## 四：WSL2
 
-2026-12-30 在作者的 Windows 11 上做，用的是专给 ssh 的账户（`CarPC`），新建了一个单独的 Ubuntu 24.04（`carterm-test`，默认的 NAT 网络），装上 0.17.1。WSL 2.7.14，Chrome 160。
+2026-12-30 在作者的 Windows 11 上做，用的是专给 ssh 的账户，新建了一个单独的 Ubuntu 24.04（`carterm-test`，默认的 NAT 网络），装上 0.17.1。WSL 2.7.14，Chrome 160。
 
 | 问题 | 结果 |
 |---|---|

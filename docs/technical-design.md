@@ -3180,7 +3180,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 网页在真 Windows 上过一遍（标题栏合并、快捷键、中文输入法）和第 2 步一起做。最终目标是原生版，WSL2 让 Windows 先能用起来。
 
-**试的机器**：作者的机器列表里，`pc` 是那台 Windows 里的 WSL2，`CarPC` 是同一台 Windows 上专给 ssh 用的账户（作者 2026-12-30）。
+**试的机器**：作者的机器列表里，`pc` 是那台 Windows 里的 WSL2，另一项是同一台 Windows 上专给 ssh 用的账户（作者 2026-12-30）。
 
 **已核实的（2026-12-30）**
 
@@ -3213,7 +3213,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 作者 2026-12-30 定的要求：**必须能共用 ssh 连接**，可以带一个不是系统自带的 ssh；**Mac 客户端必须接得上**；安装程序被 SmartScreen 拦一下可以接受。先补网页上缺的（Git、端口转发、AI 接口，§23.9 第 5 步），再做这一步。
 
-- **共用连接**：一台机器登录一次，标签页、文件、Git、端口都走这一条，和 Mac 上相同。Windows 自带的 ssh 做不到。候选都还没有验证，在 `CarPC` 上实验比较后由作者选：PuTTY 的 plink（命名管道，约 1 MB；不读 `~/.ssh/config`，密钥要转格式）；带一份 Cygwin 或 MSYS 的 OpenSSH（读 `~/.ssh/config`；它的 ControlMaster 普通模式不行，`-O proxy` 那种模式行不行没有试）；装了 WSL2 的走 WSL 里的 ssh。用 ssh 库自己实现违反“SSH 一律通过系统 OpenSSH”，前面几种都不行时再问作者。
+- **共用连接**：一台机器登录一次，标签页、文件、Git、端口都走这一条，和 Mac 上相同。Windows 自带的 ssh 做不到。候选都还没有验证，在作者的 Windows 上实验比较后由作者选：PuTTY 的 plink（命名管道，约 1 MB；不读 `~/.ssh/config`，密钥要转格式）；带一份 Cygwin 或 MSYS 的 OpenSSH（读 `~/.ssh/config`；它的 ControlMaster 普通模式不行，`-O proxy` 那种模式行不行没有试）；装了 WSL2 的走 WSL 里的 ssh。用 ssh 库自己实现违反“SSH 一律通过系统 OpenSSH”，前面几种都不行时再问作者。
 - **Mac 客户端接过来**：现在的做法是经 ssh 到那台机器上运行 `carterm-service`（§23.11）。Windows 默认没有开 ssh 服务，打开要管理员权限，Mac 这边往对面放程序、启动程序的代码也只会 Unix 那一套，所以原先写成“第一版接不到”。两条路都要实验：
     - 不经 ssh：Mac 客户端和网页一样连那台机器的 Tailscale 地址，配对一次。Windows 上什么都不用打开，Linux 上的后台也能这样接。先试这条。
     - 经 ssh：用户打开了 Windows 自带的 ssh 服务时，照现在的做法接。
