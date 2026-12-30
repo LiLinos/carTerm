@@ -80,7 +80,12 @@ final class ServerPrograms {
                 appLog.error("service on \(t.value, privacy: .public): \(why, privacy: .public)")
                 if isNew { say(L("\(t.value)：断线后程序不会继续运行。\(why)"), 10) }
             }
-            guard found[t]?.build.isEmpty == false else { return }
+            guard let f = found[t] else { return }
+            guard !f.build.isEmpty else {
+                // Taken away there: it is not for this Mac to put it back.
+                Hub.shared.set(nil)
+                return say(L("\(t.value) 上的后台已经删掉，以后的会话由这台 Mac 保管"), 10)
+            }
             await HubLogins.shared.hubConnected(t)
             await page(on: t)
         }
@@ -88,16 +93,30 @@ final class ServerPrograms {
 
     /// The service is another machine's now: no page here any more.
     func leave(_ t: SSHTarget) async {
-        _ = await run(ServerService.pageOff, on: t)
         await clear(t)
     }
-    /// It had the service before: once nothing runs there any more, all that is there of it goes.
+    /// It had the service before. Where only this Mac has used it, all that is there of it goes
+    /// once nothing runs there any more; else it stays, without this Mac.
     private func clear(_ t: SSHTarget) async {
         guard Hub.shared.before.contains(t.value), !Hub.shared.isOn(t) else { return }
+        let r = await run(ServerService.leave(Hub.me), on: t), left = ServerService.Left(said: r.stdout)
         await refresh(t)
-        guard let f = found[t] else { return }
-        if f.build.isEmpty { Hub.shared.cleared(t.value) } else if !f.terminals.contains(where: { !$0.ended }) { _ = await remove(from: t) }
+        guard let f = found[t], Hub.shared.before.contains(t.value) else { return }
+        let runs = f.terminals.filter { !$0.ended }.map { $0.id.lowercased() }
+        switch left {
+        case .gone: Hub.shared.cleared(t.value)
+        case .kept: break
+        case .shared: if here.isDisjoint(with: runs) { Hub.shared.cleared(t.value) }
+        // One of 0.16 does not know the word.
+        case nil:
+            if f.build.isEmpty { Hub.shared.cleared(t.value) } else if r.stderr.contains("unknown words") {
+                _ = await run(ServerService.pageOff, on: t)
+                if runs.isEmpty { _ = await remove(from: t) }
+            }
+        }
     }
+    /// What this Mac shows, by the ids.
+    private var here: Set<String> { Set(((NSApp.delegate as? AppDelegate)?.everySession ?? []).map { $0.id.uuidString.lowercased() }) }
 
     // MARK: The page for devices
 
@@ -124,7 +143,9 @@ final class ServerPrograms {
     /// The page there is as this Mac has it, or gone; what it says of itself then.
     func page(on t: SSHTarget) async {
         guard WebAccess.shared.isOn else {
-            if WebAccess.shared.hasPage(on: t), await run(ServerService.pageOff, on: t).status == 0 { WebAccess.shared.heard(nil) }
+            // Where others use it as well the page is not only this Mac's.
+            let off = Hub.shared.isOurs ? ServerService.pageOff : ServerService.page(without: Hub.me)
+            if WebAccess.shared.hasPage(on: t), await run(off, on: t).status == 0 { WebAccess.shared.heard(nil) }
             return
         }
         guard let files = await Self.pageFiles.value else { return }
@@ -214,6 +235,8 @@ final class ServerPrograms {
         switch ServerService.plan(f, build: files.build, version: Self.version) {
         case .unsupported(let why): return why
         case .ready: take(f, of: t)
+        // It is put there only when the user says so.
+        case .install where w == nil && f.build.isEmpty: take(f, of: t)
         case .install(let kind):
             guard let file = files.files[kind] else { return L("这个 carTerm 没有带上给服务器用的程序。") }
             var packed = Self.here(file)
@@ -222,14 +245,10 @@ final class ServerPrograms {
                 if let w {
                     packed = await ServerDownload.get(file, for: t.value, in: w)
                     if packed == nil { return "" }
-                } else if !f.build.isEmpty {
-                    get(file, for: t)
-                } else {
-                    do { packed = try await file.get(into: ServerDownload.folder) } catch { return error.text }
-                }
+                } else { get(file, for: t) }
             }
             guard let packed else { break }
-            let i = await run(ServerService.install(build: files.build, version: Self.version), on: t, input: packed)
+            let i = await run(ServerService.install(build: files.build, version: Self.version, by: f.wasPut ? Hub.me.id : nil), on: t, input: packed)
             appLog.info("programs on \(t.value, privacy: .public): \(file.name, privacy: .public) put there, status \(i.status)")
             guard i.status == 0 else { return Self.last(i.stderr) ?? L("程序放不上去（状态 \(i.status)）。") }
             missed = nil
@@ -306,7 +325,7 @@ final class ServerPrograms {
     /// What goes on on that machine that no tab here shows, and who keeps it: itself, or the one
     /// that has the service or had it.
     func left(on t: SSHTarget) -> [(keeper: SSHTarget, its: ServerService.Terminal)] {
-        let here = Set(((NSApp.delegate as? AppDelegate)?.everySession ?? []).map { $0.id.uuidString.lowercased() })
+        let here = here
         return found.flatMap { k, f in f.terminals.filter { ($0.host ?? k.value) == t.value && !$0.ended && !here.contains($0.id.lowercased()) }.map { (k, $0) } }.sorted { $0.its.started < $1.its.started }
     }
 

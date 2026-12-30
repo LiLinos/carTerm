@@ -87,8 +87,8 @@ final class HubLogins {
         return await t.value
     }
     /// What it says of itself.
-    func kept(_ hub: SSHTarget) async -> (its: ServerService.Kept?, why: String?) {
-        let r = await ServerPrograms.shared.run(ServerService.settings, on: hub)
+    private func kept(_ hub: SSHTarget, as mac: ServerService.Mac?) async -> (its: ServerService.Kept?, why: String?) {
+        let r = await ServerPrograms.shared.run(ServerService.settings(as: mac), on: hub)
         return r.status == 0 ? (.init(r.stdout), nil) : (nil, ServerPrograms.last(r.stderr))
     }
 
@@ -96,7 +96,7 @@ final class HubLogins {
         let none = L("没有连着这台服务器。")
         ways = await handovers(to: hub)
         let known = await known(hub)
-        var (its, why) = await kept(hub), keeps: Bool?, isUnanswered = false
+        var (its, why) = await kept(hub, as: Hub.me), keeps: Bool?, isUnanswered = false
         // Somebody else may be faster.
         for _ in 0..<4 {
             guard let there = its, let k = KeyLogin.PublicKey(path: "", text: there.key) else { return (nil, why ?? none) }
@@ -106,7 +106,7 @@ final class HubLogins {
             let old = agreed[hub.value]
             var r: SharedMachines.Result?
             if !isUnanswered { do {
-                r = try joined(hub, there, there.hosts.text.isEmpty ? nil : old?.machines, keeps: keeps ?? false)
+                r = try joined(hub, there, ways, there.hosts.text.isEmpty ? nil : old?.machines, keeps: keeps ?? false)
             } catch {
                 // Left alone until it is right again; the way to the machines goes on.
                 appLog.error("\(hub.value, privacy: .public): hosts.json: \(error, privacy: .public)")
@@ -120,18 +120,19 @@ final class HubLogins {
             new.settings = settings(there, hub, old?.theme)
             if new.hosts != nil || new.settings != nil || !new.known.isEmpty {
                 (new.seen["hosts"], new.seen["settings"]) = (there.hosts.mark, there.settings.mark)
-                let said = await ServerPrograms.shared.run(ServerService.putSettings, on: hub, saying: (try? JSONEncoder().encode(new)) ?? Data())
+                let said = await ServerPrograms.shared.run(ServerService.putSettings(as: Hub.me), on: hub, saying: (try? JSONEncoder().encode(new)) ?? Data())
                 guard said.status == 0, let now = ServerService.Kept(said.stdout) else { return (nil, ServerPrograms.last(said.stderr) ?? none) }
                 told.formUnion(new.known)
                 guard now.refused.isEmpty else { its = now; continue }
             }
             if let r { take(r, hub) }
+            if Hub.shared.isOn(hub) { Hub.shared.heard(there) }
             return (k, nil)
         }
         return (key, nil)
     }
 
-    private func joined(_ hub: SSHTarget, _ there: ServerService.Kept, _ old: SharedMachines.Agreed?, keeps: Bool) throws -> SharedMachines.Result {
+    private func joined(_ hub: SSHTarget, _ there: ServerService.Kept, _ ways: [SSHHandover], _ old: SharedMachines.Agreed?, keeps: Bool = false) throws -> SharedMachines.Result {
         guard case .object(let hosts) = there.hosts.text.isEmpty ? .object(.init()) : try JSONText(there.hosts.text).value else { throw CocoaError(.fileReadCorruptFile) }
         let store = context.settings, names = context.hostAliases(), saved = Set(store.savedHosts.map(\.name))
         var looks: [String: JSON.Object] = [:]
@@ -142,6 +143,20 @@ final class HubLogins {
             .init(mac: DemoMode.localName, hub: hub.value, hosts: SettingsValues(store).hostsObject(home: Self.home), all: Set(names), aliases: Set(names).subtracting(saved),
                   ways: Dictionary(ways.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a }), looks: looks),
             .init(name: there.name, user: there.user, hosts: hosts, aliases: its), agreed: old, themes: Self.themes, keeps: keeps)
+    }
+    /// What it has and who uses it, and which machines each would get from the other; nothing is
+    /// changed. Names, entries as in hosts.json.
+    struct Meeting { var others = 0, come: [(String, JSON.Object)] = [], go: [(String, JSON.Object)] = [] }
+    func meeting(_ hub: SSHTarget) async -> Meeting {
+        let ways = await handovers(to: hub)
+        // One of 0.16 has no list yet.
+        let its = await kept(hub, as: nil).its
+        guard let r = try? its.map({ try joined(hub, $0, ways, nil) }), let its else {
+            return .init(go: ways.map { ($0.name, .init([("hostName", .string($0.host)), ("user", $0.user.map(JSON.string)), ("port", $0.port == 22 ? nil : .number(Double($0.port)))])) })
+        }
+        let had = (try? JSONText(its.hosts.text).value).flatMap { if case .object(let o) = $0 { o } else { nil } } ?? .init()
+        return .init(others: its.others(than: Hub.me), come: r.new.sorted().compactMap { n in r.here.object(n).map { (n, $0) } },
+                     go: r.there.keys.filter { had[$0] == nil && its.aliases[$0] == nil && $0 != its.name }.sorted().compactMap { n in r.there.object(n).map { (n, $0) } })
     }
     private static let home = DemoMode.home ?? NSHomeDirectory()
     private static let themes = Set([TerminalTheme.automaticID] + TerminalTheme.builtIn.map(\.id))
@@ -239,6 +254,24 @@ final class HubLogins {
     private func tries(_ name: String, _ hub: SSHTarget) async -> String? {
         let r = await ServerPrograms.shared.run(ServerService.tries(self.name(of: name, on: hub)), on: hub)
         return r.status == 0 ? nil : ServerPrograms.last(r.stderr) ?? L("从那边登录不了")
+    }
+
+    /// Those that it can log in to anyway: a key of its own is there already.
+    func look(_ hub: SSHTarget) async {
+        guard let all = agreed[hub.value]?.machines.hosts.keys else { return }
+        let names = context.hostAliases().filter { n in
+            its[n] == nil && all.contains(name(of: n, on: hub)) && n != hub.value && context.target(for: n).map { !AgentService.shared.isProduction($0) } == true
+        }
+        // One connection does not take many at a time.
+        await withTaskGroup(of: String?.self) { g in
+            var left = names[...]
+            func next() { if let n = left.popFirst() { g.addTask { await self.tries(n, hub) == nil ? n : nil } } }
+            for _ in 0..<4 { next() }
+            for await n in g {
+                if let n, Hub.shared.isOn(hub) { its[n] = Its(ready: true) }
+                next()
+            }
+        }
     }
 
     /// Those that were not connected when they were ticked, now that `t` is.

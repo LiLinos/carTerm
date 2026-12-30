@@ -228,5 +228,5 @@ public enum SharedMachines {
 }
 
 extension JSON.Object {
-    func object(_ k: String) -> JSON.Object? { if case .object(let o)? = self[k] { o } else { nil } }
+    public func object(_ k: String) -> JSON.Object? { if case .object(let o)? = self[k] { o } else { nil } }
 }

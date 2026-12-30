@@ -63,7 +63,7 @@ fn answer(web: &'static Web, p: &Arc<Peer>, a: &Asked) -> Result<Value, Wrong> {
         }
         "settings" => {
             let o = own::load();
-            Ok(json!({ "server": true, "name": o.name, "theme": o.theme, "themes": own::themes(), "devices": web.devices(p), "sessions": web.away.sessions(), "version": crate::setup::version(), "problems": o.problems }))
+            Ok(json!({ "server": true, "name": o.name, "theme": o.theme, "themes": own::themes(), "devices": web.devices(p), "macs": crate::macs::load().macs.into_values().collect::<Vec<_>>(), "sessions": web.away.sessions(), "version": crate::setup::version(), "problems": o.problems }))
         }
         _ => set(web, a),
     }

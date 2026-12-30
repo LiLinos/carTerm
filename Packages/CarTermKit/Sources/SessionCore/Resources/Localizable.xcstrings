@@ -687,16 +687,16 @@
     },
     "会话名只能用字母、数字、- 和 _" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会话名只能用字母、数字、- 和 _"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The session name may only have letters, digits, - and _"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话名只能用字母、数字、- 和 _"
           }
         }
       }
@@ -1023,16 +1023,16 @@
     },
     "备用地址无效：%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "备用地址无效：%@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not a valid address: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备用地址无效：%@"
           }
         }
       }

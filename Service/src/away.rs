@@ -327,6 +327,10 @@ impl Away {
         let of: Vec<_> = self.kit.lock().unwrap().iter().flat_map(|k| &k.tabs).filter(|t| t.host.as_deref() == Some(host)).filter_map(Tab::term).collect();
         of.iter().for_each(|t| t.now.lock().unwrap().asked = false);
     }
+    /// The page of that Mac is not offered here any more.
+    pub fn without(&self, mac: &str) {
+        self.kit.lock().unwrap().iter_mut().for_each(|k| k.machines.retain(|m| m.get("id").and_then(Value::as_str) != Some(mac)));
+    }
     pub fn kit(&self) -> Option<Kit> {
         self.kit.lock().unwrap().clone()
     }

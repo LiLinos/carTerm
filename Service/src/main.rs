@@ -12,6 +12,7 @@ mod http;
 mod input;
 mod jsonc;
 mod links;
+mod macs;
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 mod os;
@@ -292,6 +293,10 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             (Ask::PageDrop { device }, None) => {
                 web::web().part_with(&device);
                 let _ = wire::tell(s, &web::web().stands(), None);
+            }
+            (Ask::PageLeave { mac }, None) => {
+                web::web().without(&mac);
+                let _ = wire::tell(s, &Tell::Done, None);
             }
             (Ask::Size(z), Some(t)) => t.resize(z),
             (Ask::Leave { seen, look }, Some(t)) => {

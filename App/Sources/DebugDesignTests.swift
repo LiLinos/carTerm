@@ -52,7 +52,7 @@ enum DebugDesignTests {
         "newer": newer,
         "web": web,
         "machines": machines,
-        "hub": hub,
+        "hub": hub, "hubJoin": hubJoin,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.

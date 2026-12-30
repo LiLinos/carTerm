@@ -323,7 +323,10 @@ final class AppContext {
     /// Session-list names: ~/.ssh/config aliases, saved connections, then containers.
     func hostAliases() -> [String] {
         #if DEBUG
-        if let f = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") { return SSHConfigHostLister().hosts(configPath: f) }
+        if let f = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") {
+            // Those that came from a server count as well where that is what is tested.
+            return SSHConfigHostLister().hosts(configPath: f) + (UserDefaults.standard.string(forKey: "selfTest") == "hubJoin" ? settings.savedHosts.map(\.name) : [])
+        }
         #endif
         let config = configAliases()
         return config + settings.savedHosts.map(\.name).filter { !config.contains($0) }

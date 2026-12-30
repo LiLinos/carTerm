@@ -43,6 +43,9 @@ public enum ServerService {
         public var terminals: [Terminal] = []
         /// When the service that runs was started.
         public var since: Date?
+        /// Whoever puts the program there now is the one that has it put there: there is none, or
+        /// one of 0.16, which only a Mac could put anywhere and which did not write down who.
+        public var wasPut: Bool { build.isEmpty || ServerService.isNewer("0.17", than: version) }
         public init() {}
     }
 
@@ -114,13 +117,14 @@ public enum ServerService {
 
     static func isNewer(_ a: String, than b: String) -> Bool { a.compare(b, options: .numeric) == .orderedDescending }
 
-    /// Reads the packed program from its input. Says why when it does not work.
-    public static func install(build: String, version: String) -> String {
+    /// Reads the packed program from its input. Says why when it does not work. `by`: this Mac's
+    /// id, when it is the one that has the service put there.
+    public static func install(build: String, version: String, by mac: String? = nil) -> String {
         sh("""
             umask 077; d="$HOME/.carterm/bin"; mkdir -p "$d" && chmod 700 "$HOME/.carterm" "$d" || exit 1
             n="$d/new"; gzip -dc > "$n" && chmod 700 "$n" || exit 1
             if [ "$("$n" --build)" != \(SSHCommandLine.shellQuote(build)) ]; then echo "it does not run here" >&2; exit 1; fi
-            mv -f "$n" "$d/carterm-service" && printf '%s\\n' \(SSHCommandLine.shellQuote(version)) > "$d/version" && exec "$d/carterm-service" update
+            mv -f "$n" "$d/carterm-service" && printf '%s\\n' \(SSHCommandLine.shellQuote(version)) > "$d/version" && exec "$d/carterm-service" update\(mac.map { " by " + SSHCommandLine.shellQuote($0) } ?? "")
             """)
     }
 
@@ -130,10 +134,24 @@ public enum ServerService {
 
     // MARK: Its machines and settings (§23.12)
 
-    /// Its files, and what else there is to know of it (`Kept`).
-    public static var settings: String { sh("exec \(program) settings") }
+    /// A Mac that uses it: by an id of its own, whatever its name.
+    public struct Mac: Sendable {
+        public var id: String, name: String
+        public init(id: String, name: String) { (self.id, self.name) = (id, name) }
+        var said: String { " as \(SSHCommandLine.shellQuote(id)) \(SSHCommandLine.shellQuote(name))" }
+    }
+    /// Its files, and what else there is to know of it (`Kept`). `mac` uses it from now on; nil:
+    /// only a look.
+    public static func settings(as mac: Mac?) -> String { sh("exec \(program) settings\(mac?.said ?? "")") }
     /// Reads what they are to be (`New`); says how they are then.
-    public static var putSettings: String { sh("exec \(program) settings put") }
+    public static func putSettings(as mac: Mac) -> String { sh("exec \(program) settings put\(mac.said)") }
+    /// That Mac does not use it any more; says what is left there (`Left`).
+    public static func leave(_ mac: Mac) -> String { sh("exec \(program) leave \(SSHCommandLine.shellQuote(mac.id))") }
+    public enum Left: String, Sendable {
+        /// Others use it as well. It was only this Mac's: programs run there still; nothing.
+        case shared, kept, gone
+        public init?(said: String) { self.init(rawValue: said.split(whereSeparator: \.isNewline).last.map(String.init) ?? "") }
+    }
 
     public struct Kept: Decodable, Sendable {
         public struct File: Decodable, Sendable { public var mark: String, text: String }
@@ -147,6 +165,12 @@ public enum ServerService {
         public var key: String
         /// Files that were others already than `seen` says.
         public var refused: [String]
+        /// The Mac that has put it there, by its id; nil: it was installed there.
+        public var by: String?
+        /// The names of those that use it, by their ids.
+        public var macs: [String: String]?
+        public func isOnly(_ mac: Mac) -> Bool { by == mac.id && others(than: mac) == 0 }
+        public func others(than mac: Mac) -> Int { macs?.keys.count { $0 != mac.id } ?? 0 }
         public init?(_ out: String) {
             guard let l = out.split(whereSeparator: \.isNewline).last, let k = try? JSONDecoder().decode(Kept.self, from: Data(l.utf8)) else { return nil }
             self = k
@@ -184,6 +208,8 @@ public enum ServerService {
     public static var page: String { sh("exec \(program) page") }
     /// The digits that pair a device; nil: no longer.
     public static func pageCode(_ digits: String?) -> String { sh("exec \(program) page code \(digits.map(SSHCommandLine.shellQuote) ?? "")") }
+    /// Devices are not offered the page of that Mac there any more.
+    public static func page(without mac: Mac) -> String { sh("exec \(program) page without \(SSHCommandLine.shellQuote(mac.id))") }
     public static func pageDrop(_ device: UUID) -> String { sh("exec \(program) page drop \(device.uuidString)") }
 
     /// Ends all that it keeps, and takes away all that is there of it.

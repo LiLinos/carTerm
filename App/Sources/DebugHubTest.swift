@@ -22,16 +22,6 @@ extension DebugDesignTests {
             await servers.refresh(there)
             return "\((servers.found[there]?.terminals ?? []).map { "\($0.program)@\($0.host ?? "-")\($0.shown ? "" : " unseen")\($0.ended ? " ended" : "")" })"
         }
-        func drawn(_ s: NSWindow, _ name: String) {
-            guard let v = s.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds), let dir = UserDefaults.standard.string(forKey: "selfTestPictures") else { return }
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-            s.effectiveAppearance.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill(); v.bounds.fill() }
-            NSGraphicsContext.restoreGraphicsState()
-            v.cacheDisplay(in: v.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/hub-\(name).png"))
-        }
-
         Hub.shared.set(nil)
         center.openTab(nil); await pause(0.6)
         center.openTab(inner)
@@ -109,6 +99,73 @@ extension DebugDesignTests {
         log("kept by \(center.active?.keeper?.value ?? "this Mac")")
         if let s { center.closeTab(s.id, quietly: true) }
         await until("closed: all is taken away there", 30) { Hub.shared.before.isEmpty }
+        for s in center.sessions { center.closeTab(s.id, quietly: true) }
+    }
+}
+
+extension DebugDesignTests {
+    /// A sheet as it is drawn, wherever it is.
+    static func drawn(_ s: NSWindow, _ name: String) {
+        guard let v = s.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds), let dir = UserDefaults.standard.string(forKey: "selfTestPictures") else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        s.effectiveAppearance.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill(); v.bounds.fill() }
+        NSGraphicsContext.restoreGraphicsState()
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/hub-\(name).png"))
+    }
+
+    /// `-selfTest hubJoin -selfTestAgentSSHFile <as for hub> -selfTestServerHome <the home of a
+    /// user there who has installed carTerm by hand>` (§23.12): this Mac joins, goes, and joins
+    /// again; then it is taken away there.
+    static func hubJoin(_ c: MainWindowController) async {
+        let center = c.centerForTests, w = place(c, NSSize(width: 1100, height: 640)), servers = ServerPrograms.shared, ctx = AppContext.shared
+        guard let home = UserDefaults.standard.string(forKey: "selfTestServerHome"), let there = ctx.target(for: "there") else { return log("no server given") }
+        func until(_ what: String, _ seconds: Double = 15, _ f: () -> Bool) async {
+            let from = Date()
+            while !f(), Date().timeIntervalSince(from) < seconds { await pause(0.1) }
+            log("\(what): \(f()), after \(String(format: "%.1f", Date().timeIntervalSince(from))) s")
+        }
+        func on(_ command: String) async -> String { await servers.run(command, on: there).stdout.trimmingCharacters(in: .whitespacesAndNewlines) }
+        func macs() async -> String { await on("cat \(home)/.carterm/$(cat /proc/sys/kernel/hostname)/macs.json") }
+        func join(_ name: String) async {
+            let sheet = Task { await HubMove.begin(there, in: w) }
+            await until("sheet") { HubJoin.currentForTests != nil }
+            await pause(0.4)
+            log("says \(HubJoin.currentForTests?.saidForTests ?? "-")")
+            if let s = w.attachedSheet { drawn(s, name) }
+            log("only looked at: \(await macs())")
+            HubJoin.currentForTests?.joinForTests()
+            await until("joined", 40) { HubJoin.currentForTests == nil }
+            _ = await sheet.value
+            await until("heard", 20) { Hub.shared.host == "there" && !Hub.shared.isOurs }
+            log("on \(Hub.shared.host ?? "-"), ours \(Hub.shared.isOurs), others \(Hub.shared.others); machines \(ctx.hostAliases())")
+        }
+        Hub.shared.set(nil)
+        center.openTab(there); await until("connected") { center.active?.stateText == L("已连接") }
+        await join("join")
+        await until("logs in by itself to lab", 20) { HubLogins.shared.isReady("lab") }
+        log("inner \(HubLogins.shared.isReady("inner")), macs \(await macs())")
+        center.openTab(there)
+        let s = center.active
+        await until("a tab on it") { s?.isOnServer == true && s?.isLive == true }
+        let holder = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
+        holder.isReleasedWhenClosed = false
+        holder.contentViewController = HubPopover()
+        holder.orderBack(nil); await pause(0.3); await picture(holder, "popover"); holder.close()
+        HubMove.stop(in: w); await pause(0.5)
+        if let a = w.attachedSheet { drawn(a, "leave"); w.endSheet(a, returnCode: .alertFirstButtonReturn) }
+        await until("this Mac has it") { Hub.shared.host == nil }
+        await pause(2)
+        log("before \(Hub.shared.before), the tab goes on \(s?.isLive == true); macs \(await macs())")
+        if let s { center.closeTab(s.id, quietly: true) }
+        await until("nothing of this Mac's is there", 20) { Hub.shared.before.isEmpty }
+        await servers.refresh(there)
+        log("its own go on: \(servers.found[there]?.terminals.count { !$0.ended } ?? -1), build \(servers.found[there]?.build ?? "-"); page \(await on(ServerService.page).prefix(60))")
+        await join("again")
+        log("taken away there: \(await on("\(home)/.carterm/bin/carterm-service remove; ls -a \(home)/.carterm 2>&1"))")
+        servers.connected(there)
+        await until("this Mac has it again") { Hub.shared.host == nil && Hub.shared.before.isEmpty }
         for s in center.sessions { center.closeTab(s.id, quietly: true) }
     }
 }

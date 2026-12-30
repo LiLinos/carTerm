@@ -24,6 +24,15 @@ final class Hub {
             NotificationCenter.default.post(name: Self.didChange, object: nil)
         }
     }
+    /// This Mac has put it there, and no other Mac uses it: then it can be taken away from here.
+    /// As the service said last; before 0.17 only a Mac could put it anywhere.
+    private(set) var isOurs = defaults.object(forKey: "serviceIsOurs") as? Bool ?? true { didSet { Self.defaults.set(isOurs, forKey: "serviceIsOurs") } }
+    /// Other Macs that use it.
+    private(set) var others = 0
+    func heard(_ k: ServerService.Kept) { (isOurs, others) = (k.isOnly(Self.me), k.others(than: Self.me)) }
+    /// This Mac, as a service on another machine knows it.
+    static var me: ServerService.Mac { .init(id: WebAccess.shared.macID, name: DemoMode.localName) }
+
     /// Those that had it before, and still have what was opened then: until that is over.
     private(set) var before: [String] = defaults.stringArray(forKey: "serviceBefore") ?? [] { didSet { Self.defaults.set(before, forKey: "serviceBefore") } }
     /// From now on: what is there already stays where it is.
@@ -32,7 +41,7 @@ final class Hub {
         before = (before + [host].compactMap(\.self)).filter { $0 != name }
         let old = target
         HubLogins.shared.forget()
-        host = name
+        (host, isOurs, others) = (name, true, 0)
         WebAccess.shared.hubChanged()
         if let old, AppContext.shared.registry.isReady(old) { Task { await ServerPrograms.shared.leave(old) } }
     }
@@ -149,7 +158,7 @@ final class HubPopover: NSViewController {
         what.font = Fonts.ui
         status.font = Fonts.ui
         let move = NSButton(title: L("换到别的机器…"), target: self, action: #selector(choose(_:)))
-        let stop = NSButton(title: L("停止…"), target: self, action: #selector(stop(_:)))
+        let stop = NSButton(title: hub.isOurs ? L("停止…") : L("这台 Mac 不再用它…"), target: self, action: #selector(stop(_:)))
         // This Mac's ends with carTerm: ⌘Q asks.
         stop.isHidden = hub.host == nil
         let logins = NSButton(title: L("能登录的机器…"), target: self, action: #selector(logins(_:)))
@@ -182,7 +191,7 @@ final class HubPopover: NSViewController {
         let hub = Hub.shared, p = Palette.current
         let there = hub.target.map { AppContext.shared.registry.connection(for: $0).state == .ready } ?? true
         let n = HubMove.kept
-        let said = [busy.isEmpty ? there ? L("运行中") : L("现在没有连着它") : busy, busy.isEmpty ? L("\(n) 个会话") : nil, busy.isEmpty ? hub.since.map { L("开了 \(Machines.age($0))") } : nil].compactMap(\.self).joined(separator: " · ")
+        let said = [busy.isEmpty ? there ? L("运行中") : L("现在没有连着它") : busy, busy.isEmpty ? L("\(n) 个会话") : nil, busy.isEmpty && hub.others > 0 ? L("另有 \(hub.others) 台 Mac 在用") : nil, busy.isEmpty ? hub.since.map { L("开了 \(Machines.age($0))") } : nil].compactMap(\.self).joined(separator: " · ")
         let t = NSMutableAttributedString(string: "●  ", attributes: [.foregroundColor: there ? p.good : p.warn, .font: NSFont.systemFont(ofSize: 9), .baselineOffset: 1])
         t.append(.init(string: said, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: Fonts.ui]))
         status.attributedStringValue = t

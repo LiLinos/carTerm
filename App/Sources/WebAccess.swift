@@ -281,10 +281,10 @@ final class WebAccess {
         #endif
         guard case .ready(let u) = address else { return .init(nil) }
         let m = Self.mark
-        return .init(.init(id: id, name: DemoMode.localName, url: u, shape: m.shape, color: m.color))
+        return .init(.init(id: macID, name: DemoMode.localName, url: u, shape: m.shape, color: m.color))
     }
     /// What this Mac is known by there, whatever its name or address.
-    private lazy var id: String = {
+    private(set) lazy var macID: String = {
         let i = Self.defaults.string(forKey: "webID") ?? UUID().uuidString
         Self.defaults.set(i, forKey: "webID")
         return i

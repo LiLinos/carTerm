@@ -124,6 +124,8 @@ pub enum Ask {
     PageCode { digits: Option<String> },
     /// That one may not come any more.
     PageDrop { device: String },
+    /// That Mac does not use this service any more.
+    PageLeave { mac: String },
 
     // On a terminal's line.
     Size(Size),

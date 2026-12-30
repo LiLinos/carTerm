@@ -29,6 +29,8 @@ enum HubMove {
         guard await Hub.reach(t) else { return no(L("没有连着它。先开一个它的标签页登录，再来换。")) }
         switch await ServerPrograms.shared.canTake(t) {
         case let why?: no(why)
+        // It has one: this Mac joins those that use it.
+        case nil where ServerPrograms.shared.found[t]?.build.isEmpty == false: await HubJoin.show(t, in: w)
         case nil: await HubSheet.show(t, isMove: true, in: w)
         }
     }
@@ -40,10 +42,15 @@ enum HubMove {
         ask(L("把后台放回这台 Mac？"), [L("以后的会话由这台 Mac 保管，关机就断开。"), n > 0 ? L("现在的 \(n) 个会话留在 \(old)，直到关掉。") : nil], L("放回来"), in: w) { Hub.shared.set(nil) }
     }
 
+    /// Taken away, if it is only this Mac's; else this Mac goes, and all stays as it is there.
     static func stop(in w: NSWindow) {
         guard let t = Hub.shared.target else { return }
         let host = t.value, n = kept
-        ask(L("停止 \(host) 上的后台？"), [n > 0 ? L("上面的 \(n) 个会话会结束。") : nil, L("放在那边的程序和密钥会删掉，后台回到这台 Mac。")], L("停止"), destroys: true, in: w) {
+        guard Hub.shared.isOurs else {
+            return ask(L("不再用 \(host) 上的后台？"), [L("那边什么都不动，正在运行的照常运行。"), L("以后的会话由这台 Mac 保管，关机就断开。")], L("不再用"), in: w) { Hub.shared.set(nil) }
+        }
+        let devices = WebAccess.shared.pageDevices.count
+        ask(L("停止 \(host) 上的后台？"), [n > 0 ? L("上面的 \(n) 个会话会结束。") : nil, L("放在那边的程序和密钥会删掉，后台回到这台 Mac。"), devices > 0 ? L("配对过的 \(devices) 台设备要重新配对。") : nil], L("停止"), destroys: true, in: w) {
             Task {
                 guard await Hub.reach(t) else { return tell(L("没有连着 \(host)"), L("它关着的话，用“换到别的机器…”换回这台 Mac。"), in: w) }
                 if let why = await ServerPrograms.shared.remove(from: t) { return tell(L("\(host)：没有删掉"), why, in: w) }
@@ -84,7 +91,7 @@ final class HubSheet: NSWindowController {
     private let problem = NSTextField(wrappingLabelWithString: "")
     private let cancel = NSButton(title: L("取消"), target: nil, action: nil), go = NSButton(title: "", target: nil, action: nil)
     private let spinner = NSProgressIndicator()
-    private static let width: CGFloat = 420
+    static let width: CGFloat = 420
 
     /// `isMove`: it goes there now; else only the list.
     static func show(_ hub: SSHTarget, isMove: Bool, in w: NSWindow) async {
@@ -126,21 +133,14 @@ final class HubSheet: NSWindowController {
             let n = HubMove.kept, old = Hub.shared.host
             let said = [L("以后的会话由它保管，Mac 关机也不断"), n == 0 ? nil : old.map { L("现在的 \(n) 个会话留在 \($0)，直到关掉") } ?? L("现在的 \(n) 个会话留在这台 Mac，直到关掉"),
                         L("它会替你登录下面的机器，别选多人共用的"), WebAccess.shared.isOn ? L("手机和网页要重新配对一次") : nil]
-            for s in said.compactMap(\.self) {
-                let l = NSTextField(wrappingLabelWithString: "·  " + s)
-                l.isSelectable = false
-                l.preferredMaxLayoutWidth = Self.width
-                stack.addArrangedSubview(l)
-            }
+            said.compactMap(\.self).forEach { stack.addArrangedSubview(Self.point($0)) }
         }
         if !rows.isEmpty {
             let what = NSTextField(labelWithString: L("让它能登录"))
             what.textColor = .secondaryLabelColor
             stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
             if isMove { stack.addArrangedSubview(what) }
-            let box = list()
-            stack.addArrangedSubview(box)
-            box.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+            stack.addArrangedSubview(Self.list(rows, atMost: 8))
         }
         problem.textColor = .systemRed
         problem.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -164,6 +164,20 @@ final class HubSheet: NSWindowController {
         stack.addArrangedSubview(buttons)
         buttons.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
         stack.setCustomSpacing(10, after: title)
+        let v = Self.sheet(stack)
+        window?.contentView = v
+        window?.setContentSize(v.fittingSize)
+        window?.initialFirstResponder = go
+    }
+
+    /// One line of what it means.
+    static func point(_ s: String) -> NSView {
+        let l = NSTextField(wrappingLabelWithString: "·  " + s)
+        l.isSelectable = false
+        l.preferredMaxLayoutWidth = width
+        return l
+    }
+    static func sheet(_ stack: NSStackView) -> NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         let v = NSView()
         v.addSubview(stack)
@@ -172,13 +186,11 @@ final class HubSheet: NSWindowController {
             stack.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 20), stack.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -20),
             stack.widthAnchor.constraint(equalToConstant: Self.width),
         ])
-        window?.contentView = v
-        window?.setContentSize(v.fittingSize)
-        window?.initialFirstResponder = go
+        return v
     }
 
     /// In the order of the machines; more than fit are scrolled to.
-    private func list() -> NSView {
+    static func list(_ rows: [NSView], atMost: Int) -> NSView {
         let s = FlippedStack(views: rows)
         s.orientation = .vertical
         s.alignment = .leading
@@ -198,25 +210,26 @@ final class HubSheet: NSWindowController {
         NSLayoutConstraint.activate([
             s.topAnchor.constraint(equalTo: scroll.contentView.topAnchor), s.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             s.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-            scroll.heightAnchor.constraint(equalToConstant: CGFloat(min(rows.count, 8)) * Row.height + 12),
+            scroll.heightAnchor.constraint(equalToConstant: CGFloat(min(rows.count, atMost)) * Row.height + 12), scroll.widthAnchor.constraint(equalToConstant: width),
         ] + rows.map { $0.widthAnchor.constraint(equalTo: s.widthAnchor) })
         return scroll
     }
     private final class FlippedStack: NSStackView { override var isFlipped: Bool { true } }
 
     /// One machine: whether the key is to go there, and how that went.
-    private final class Row: NSView {
+    final class Row: NSView {
         static let height: CGFloat = 28
         let name: String
         private let tick = NSButton(checkboxWithTitle: "", target: nil, action: nil), note = NSTextField(labelWithString: ""), label: NSTextField
         var isOn: Bool { tick.state == .on && tick.isEnabled }
 
-        init(_ name: String) {
+        /// `detail`: only to be read, with no box to tick.
+        init(_ name: String, _ given: HostMark? = nil, detail: String? = nil) {
             self.name = name
             label = NSTextField(labelWithString: name)
             super.init(frame: .zero)
             let mark = HostMarkView()
-            mark.mark = AppContext.shared.hostMark(name)
+            mark.mark = given ?? AppContext.shared.hostMark(name)
             for a in [mark.widthAnchor, mark.heightAnchor] { a.constraint(equalToConstant: 12).isActive = true }
             tick.setAccessibilityLabel(name)
             label.lineBreakMode = .byTruncatingMiddle
@@ -227,6 +240,8 @@ final class HubSheet: NSWindowController {
             label.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
             let space = NSView()
             space.setContentHuggingPriority(.init(1), for: .horizontal)
+            tick.isHidden = detail != nil
+            note.stringValue = detail ?? ""
             let s = NSStackView(views: [tick, mark, label, space, note])
             s.spacing = 8
             s.translatesAutoresizingMaskIntoConstraints = false

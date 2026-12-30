@@ -3,8 +3,8 @@
 //! terminal with that id, or a new one. The session may break off at any time: the terminal is
 //! the service's. `again`: carTerm knows of one with that id. `list`, `end <id>…`, `update`,
 //! `quit`: about them. `to <machine>`: an ssh to another machine; `settings`: which there are
-//! (§23.12). `page …`: the page for the user's devices; `again`: when the computer has started.
-use crate::{boot, own};
+//! (§23.12), `leave <id>`: a Mac goes. `page …`: the page for the user's devices; `again`: when the computer has started.
+use crate::{boot, macs, own};
 use crate::tailscale::home;
 use crate::wire::{self, BUILD, Frame, Incoming};
 use serde::Deserialize;
@@ -37,12 +37,17 @@ pub fn run(args: &[&str]) -> ! {
             show(id, again, host, command)
         }
         ["to", machine, rest @ ..] => Err(to(machine, rest)),
-        ["settings"] => settings(false).map(|()| 0),
-        ["settings", "put"] => settings(true).map(|()| 0),
+        // `as`: the Mac that uses it from now on, by its id and its name.
+        ["settings", rest @ ..] => {
+            let (put, rest) = match rest { ["put", r @ ..] => (true, r), r => (false, r) };
+            match rest { ["as", id, name] => macs::came(id, name).map(|_| ()), _ => Ok(()) }.and_then(|()| settings(put)).map(|()| 0)
+        }
+        ["leave", id] => leave(id).map(|()| 0),
         ["list"] => about("list", json!({})).map(|a| println!("{}", a.map_or(json!([]), |a| a["terms"].clone()))).map(|()| 0),
         ["end", ids @ ..] => close(ids).map(|()| 0),
         // The one that runs goes on as this one; ssh sessions come back to it by themselves.
         ["update"] => update().map(|()| 0),
+        ["update", "by", id] => macs::put_by(id).and_then(|_| update()).map(|()| 0),
         ["quit"] => quit().map(|()| 0),
         ["remove"] => quit().map(|()| remove()).map(|()| 0),
         ["page", "on"] => page_on().map(|()| 0),
@@ -50,6 +55,7 @@ pub fn run(args: &[&str]) -> ! {
         ["page"] => page("pagestate", json!({})),
         // None: no longer.
         ["page", "code", digits @ ..] => page("pagecode", json!({ "digits": digits.first() })),
+        ["page", "without", mac] => page("pageleave", json!({ "mac": mac })),
         ["page", "drop", device] => page("pagedrop", json!({ "device": device })),
         ["again"] => again().map(|()| 0),
         _ => Err(io::Error::other("unknown words")),
@@ -213,7 +219,27 @@ fn settings(put: bool) -> io::Result<()> {
     }
     let mut v = own::told()?;
     v["refused"] = refused.into();
+    let all = macs::load();
+    v["by"] = all.by.into();
+    v["macs"] = all.macs.into_iter().map(|(id, m)| (id, m.name.into())).collect::<Map<String, Value>>().into();
     println!("{v}");
+    Ok(())
+}
+
+/// That Mac does not use it any more. Where it was the only one, and has put it here, all goes
+/// that is not needed any more; says how things stand then.
+fn leave(id: &str) -> io::Result<()> {
+    println!("{}", if !macs::left(id)? {
+        about("pageleave", json!({ "mac": id }))?;
+        "shared"
+    } else if about("list", json!({}))?.is_some_and(|a| a["terms"].as_array().is_some_and(|l| l.iter().any(|t| t["ended"] != true))) {
+        page_off()?;
+        "kept"
+    } else {
+        quit()?;
+        remove();
+        "gone"
+    });
     Ok(())
 }
 
@@ -303,7 +329,7 @@ fn again() -> io::Result<()> {
 pub fn remove() {
     boot::off();
     let (dir, all) = (folder(), PathBuf::from(home()).join(".carterm"));
-    for f in ["service", "service.lock", "service.log", "service.json", "agent"] {
+    for f in ["service", "service.lock", "service.log", "service.json", "macs.json", "agent"] {
         let _ = fs::remove_file(dir.join(f));
     }
     for f in ["carterm-service", "version", "new"] {

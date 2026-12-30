@@ -242,6 +242,11 @@ impl Web {
         self.all_peers().iter().for_each(|p| self.away.tell_machines(p));
         self.tick();
     }
+    pub fn without(&self, mac: &str) {
+        self.away.without(mac);
+        self.write_down();
+        self.all_peers().iter().for_each(|p| self.away.tell_machines(p));
+    }
     pub fn show(&self, digits: Option<String>) {
         self.state.lock().unwrap().devices.show(digits);
     }

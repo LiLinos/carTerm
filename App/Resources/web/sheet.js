@@ -251,7 +251,7 @@ export class Sheet {
       const device = d => this.row('', d.name, [d.me ? S.thisOne : d.here ? S.connected : this.page.when(d.seen), this.act(S.part, () => this.part(d, again), true)]);
       view.body = [
         this.head(S.look), this.row(S.theme, named, more(), () => this.show({ title: S.theme, body: [this.head(''), this.themes(s.themes, s.theme, null, async t => { await paint(t); draw(s); }), ...(s.server ? [] : [this.note(S.notMac)])] })), speech(),
-        this.head(S.devices), ...s.devices.sort((a, b) => b.me - a.me || b.here - a.here || b.seen - a.seen).map(device), this.row('', el('span', 'do', S.pairNew), null, () => this.pair(s.devices.length)),
+        this.head(S.devices), ...s.devices.sort((a, b) => b.me - a.me || b.here - a.here || b.seen - a.seen).map(device), ...(s.macs ?? []).map(m => this.row('', m.name, this.page.when(m.seen))), this.row('', el('span', 'do', S.pairNew), null, () => this.pair(s.devices.length)),
         this.head(this.W.hub), this.row(S.runsOn, s.name, S.sessions(s.sessions)), this.version(s),
         ...(s.server ? [] : [this.note(S.macHub)]),
       ];
