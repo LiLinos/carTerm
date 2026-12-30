@@ -84,9 +84,6 @@ pub struct Tab {
     /// Its connection was made anew there.
     #[serde(default)]
     pub again: bool,
-    /// For one command, and gone with it.
-    #[serde(default)]
-    pub once: bool,
     /// Its terminal on a server that is a Mac (§7.7).
     #[serde(default)]
     pub tty: Option<String>,
@@ -149,6 +146,7 @@ pub struct Change {
     new: bool,
     grid: Option<(u16, u16)>,
     status: Option<String>,
+    once: bool,
 }
 
 #[derive(Default)]
@@ -253,6 +251,10 @@ fn all() -> &'static Arc<Service> {
 }
 
 impl Tab {
+    /// For one command, and gone with it (§22.12).
+    fn once(&self) -> bool {
+        self.web.get("once").is_some_and(|x| x == true)
+    }
     fn term(&self) -> Option<Arc<Term>> {
         all().term(&self.id)
     }
@@ -357,6 +359,7 @@ impl Away {
             new: t.new,
             grid: t.grid,
             status: t.status.clone(),
+            once: t.once(),
         });
         Changes { tabs: tabs.collect(), shut: k.shut.clone() }
     }
@@ -863,9 +866,10 @@ impl Away {
         web.insert("loose".into(), true.into());
         let once = git.is_some();
         if let Some(g) = git {
+            web.insert("once".into(), true.into());
             web.insert("title".into(), typable(&g.title).chars().take(80).collect::<String>().into());
         }
-        k.tabs.push(Tab { id: id.clone(), web, host, named: once, colors, status, new: true, again: false, renamed: once, once, tty: None, grid: Some(grid) });
+        k.tabs.push(Tab { id: id.clone(), web, host, named: once, colors, status, new: true, again: false, renamed: once, tty: None, grid: Some(grid) });
         Some(id)
     }
 
@@ -928,7 +932,7 @@ impl Kit {
         new.sort_by_key(|t| t.started);
         for t in new {
             let (web, colors) = self.told(&t.id, t.host.as_deref());
-            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, colors, status: None, new: false, again: false, renamed: false, once: false, tty: None, grid: None });
+            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, colors, status: None, new: false, again: false, renamed: false, tty: None, grid: None });
         }
     }
     fn can_go_on(&self, t: &Tab) -> bool {
@@ -1000,7 +1004,7 @@ impl Kit {
             w.remove(k);
         }
         if ended {
-            let is_lost = !t.once && match &self.server {
+            let is_lost = !t.once() && match &self.server {
                 // Its program is ssh itself.
                 Some(_) => !is_local && x.now.lock().unwrap().ended.is_some_and(|(s, _)| s == 255),
                 // login says 0 whatever happened.

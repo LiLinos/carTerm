@@ -23,6 +23,8 @@ public struct AwayChanges: Decodable, Sendable {
         public var grid: [Int]?
         /// Where ssh's wrapper writes how it ended.
         public var status: String?
+        /// For one command, and gone with it.
+        public var once: Bool?
     }
     public var tabs: [Tab] = [], shut: [UUID] = []
     public init() {}

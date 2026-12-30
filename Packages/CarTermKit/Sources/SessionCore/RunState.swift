@@ -13,6 +13,8 @@ public struct SavedProgram: Codable, Equatable, Sendable {
     public var fixedTitle: String?
     /// Opened for viewing only.
     public var readOnly: Bool?
+    /// For one command about a repository, and gone with it (§22.12).
+    public var once: Bool?
     /// What the terminal runs; nil: a login shell.
     public var command: String?
     /// Where ssh's wrapper writes how it ended.
@@ -20,9 +22,9 @@ public struct SavedProgram: Codable, Equatable, Sendable {
     /// The timestamp column; only when handing over.
     public var times: LineStamps.Saved?
 
-    public init(id: UUID, title: String? = nil, fixedTitle: String? = nil, readOnly: Bool? = nil, command: String? = nil,
+    public init(id: UUID, title: String? = nil, fixedTitle: String? = nil, readOnly: Bool? = nil, once: Bool? = nil, command: String? = nil,
                 exitStatusFile: String? = nil, times: LineStamps.Saved? = nil) {
-        self.id = id; self.title = title; self.fixedTitle = fixedTitle; self.readOnly = readOnly
+        self.id = id; self.title = title; self.fixedTitle = fixedTitle; self.readOnly = readOnly; self.once = once
         self.command = command; self.exitStatusFile = exitStatusFile; self.times = times
     }
 }

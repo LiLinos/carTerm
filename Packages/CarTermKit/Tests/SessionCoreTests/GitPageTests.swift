@@ -61,7 +61,7 @@ import Testing
         let f = out.components(separatedBy: "\0\u{1d}\0")
         #expect(f.count == 2)
         let top = f[0].components(separatedBy: "\0")
-        #expect(top[0].hasSuffix("/repo with space") && top[1].hasSuffix(" 60  "))
+        #expect(top[0].hasSuffix("/repo with space") && top[1].hasSuffix(" 60   " + top[0]))
         // The page has it all as carTerm would.
         let text = top.dropFirst(2).joined(separator: "\0") + "\0", s = Git.Status(porcelain: Data(text.utf8))
         #expect(s.changes.count == 5)

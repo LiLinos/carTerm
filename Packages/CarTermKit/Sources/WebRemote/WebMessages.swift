@@ -233,6 +233,8 @@ public struct WebTab: Codable, Equatable, Sendable {
     public var whole: Bool?
     /// Opened on a device, and as large as the device has room for (§22.5).
     public var loose: Bool?
+    /// For one command, and gone with it (§22.12): no place where the user works.
+    public var once: Bool?
     /// The host, if a password was asked for at its login: with a key it need not be (§23.12).
     public var key: String?
 

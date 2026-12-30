@@ -27,9 +27,16 @@ final class DeviceTabs {
         return s
     }
 
-    /// One command about a repository (§22.12); the tab goes with it.
+    /// One command about a repository (§22.12); the tab goes with it, and nothing keeps it.
     func show(_ git: WebGitAsked, on target: SSHTarget?, _ grid: TerminalGrid) -> SessionViewController {
-        let s = SessionViewController(target: target, remoteCommand: GitWatcher.tabEnvironment + GitPage.command(git.do, in: git.path, git.args), title: git.title.map { String($0.prefix(80)) })
+        var command = GitWatcher.tabEnvironment + GitPage.command(git.do, in: git.path, git.args)
+        if target == nil {
+            // One simple command, for `exec -l`; the user's own pager is where their login shell finds it.
+            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh", knows = ["zsh", "bash", "fish", "ksh"].contains((shell as NSString).lastPathComponent)
+            command = (knows ? shell + " -l" : "/bin/sh") + " -c " + SSHCommandLine.portableQuote(command)
+        }
+        let s = SessionViewController(target: target, remoteCommand: command, title: git.title.map { String($0.prefix(80)) }, readOnly: true)
+        s.isOnce = true
         add(s, grid)
         s.start()
         return s
@@ -108,7 +115,8 @@ final class DeviceTabs {
         guard let p = t.tab.program, let h = KeptPrograms.shared.take(p) else { return }
         let x = t.tab.host.flatMap { AppContext.shared.target(for: $0) }
         guard x != nil || t.tab.host == nil else { return KeptPrograms.shared.end(h) }
-        let s = SessionViewController(target: x, title: p.fixedTitle, startDirectory: x == nil ? t.tab.directory : nil, kept: (t.tab, h))
+        let s = SessionViewController(target: x, title: p.fixedTitle, readOnly: p.readOnly == true, startDirectory: x == nil ? t.tab.directory : nil, kept: (t.tab, h))
+        s.isOnce = p.once == true
         s.takeName(t.tab.name)
         add(s, TerminalGrid(columns: t.columns, rows: t.rows))
         s.start()

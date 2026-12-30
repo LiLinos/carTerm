@@ -353,7 +353,7 @@ final class SessionViewController: NSViewController {
         var t = SavedTab(host: target?.value, directory: currentDirectory, editing: editingFile)
         t.name = givenName
         if isOnServer { (t.onServer, t.keeper) = (id, keeper?.value) }
-        t.program = SavedProgram(id: id, title: terminalTitle, fixedTitle: fixedTitle, readOnly: editingReadOnly ? true : nil,
+        t.program = SavedProgram(id: id, title: terminalTitle, fixedTitle: fixedTitle, readOnly: editingReadOnly ? true : nil, once: isOnce ? true : nil,
                                  command: launchCommand, exitStatusFile: exitStatusFile, times: times ? stamps.saved : nil)
         return t
     }
@@ -419,7 +419,7 @@ final class SessionViewController: NSViewController {
     /// Its name where it stands alone: without the spinner a program draws in it, and without
     /// the host, except when that is all there is.
     var plainTitle: String {
-        if let givenName { return givenName }
+        if let name = givenName ?? (isOnce ? fixedTitle : nil) { return name }
         let n = AgentTabs.name(host: displayName, title: tabTitle), host = displayName + " · "
         return n.hasPrefix(host) ? String(n.dropFirst(host.count)) : n
     }
@@ -613,6 +613,8 @@ final class SessionViewController: NSViewController {
         }
     }
     var isLoose: Bool { deviceGrid != nil }
+    /// Opened by a device for one command about a repository (§22.12).
+    var isOnce = false
 
     /// ZMODEM, and a shell without rz / sz (§6.6). The files are chosen in this tab's window.
     private func watchForTransfers() {

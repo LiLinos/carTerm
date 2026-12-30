@@ -47,12 +47,12 @@ export function when(at, W, now = Date.now() / 1000) {
 }
 
 export class Files {
-  // page: { ask(message), words(), state, open(file), sign(host), menu(items, below), item(text, act, on), connect(host), ahead(): the file in front, last(): the tab }.
+  // page: { ask(message), words(), state, open(file), sign(host), menu(items, below), item(text, act, on), connect(host), ahead(): the file in front, last(): the tab, moved(): it may show another folder now }.
   constructor(page, box) {
     Object.assign(this, { page, box });
     this.at = el('button', 'on-host'); this.crumbs = el('div', 'crumbs'); this.rows = el('div', 'rows');
     this.crumbs.onscroll = () => this.crumbs.classList.toggle('faded', this.crumbs.scrollLeft > 2);
-    box.append(el('div', 'spot', this.at, this.crumbs), this.rows);
+    box.prepend(el('div', 'spot', this.at, this.crumbs), this.rows);
     this.at.onclick = () => this.choose();
     this.host = null; this.path = null; this.items = null; this.tab = this.place = undefined; this.turn = 0; this.took = 0; this.scrolled = new Map();
     this.hidden = page.kept.get('hidden', false);
@@ -63,11 +63,11 @@ export class Files {
 
   // Whenever anything may have changed: another tab, the list shown again.
   look() {
-    if (!this.seen) { clearTimeout(this.next); this.next = 0; return; }
+    if (!this.seen) { clearTimeout(this.next); this.next = 0; return this.page.moved(); }
     const t = this.page.last();
     if ((t?.id ?? null) !== this.tab) return this.follow();
     if (!this.next && !this.asks) this.poll();
-    this.mark();
+    this.mark(); this.page.moved();
   }
   follow() { const t = this.page.last(); this.tab = t?.id ?? null; this.place = null; return this.load(t ? { tab: t.id } : {}); }
   // It stays there until the tab is another one, or goes somewhere else itself.
@@ -113,6 +113,7 @@ export class Files {
     const y = other ? this.scrolled.get(this.key) ?? 0 : this.rows.scrollTop;
     this.draw();
     this.rows.scrollTop = y;
+    this.page.moved();
   }
   // Of another machine altogether.
   clear() {

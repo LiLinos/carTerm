@@ -334,8 +334,9 @@ final class KeptPrograms {
 private extension RunState.DeviceTab {
     init(_ t: AwayChanges.Tab) {
         var x = SavedTab(host: t.host)
-        x.name = t.name.flatMap(SavedTab.cleanedName)
-        x.program = SavedProgram(id: t.id, exitStatusFile: t.status)
+        let name = t.name.flatMap(SavedTab.cleanedName)
+        if t.once != true { x.name = name }
+        x.program = SavedProgram(id: t.id, fixedTitle: t.once == true ? name : nil, readOnly: t.once, once: t.once, exitStatusFile: t.status)
         self.init(tab: x, columns: t.grid?.first ?? 80, rows: t.grid?.last ?? 24)
     }
 }

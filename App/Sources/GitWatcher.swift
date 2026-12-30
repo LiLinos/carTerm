@@ -284,7 +284,7 @@ final class GitWatcher {
 
     static var testEnvironment: [String] {
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTestGit") != nil { return ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"] }
+        if UserDefaults.standard.string(forKey: "selfTestGit") != nil { return ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "LESSHISTFILE=-"] }
         #endif
         return []
     }

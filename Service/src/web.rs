@@ -138,7 +138,7 @@ pub fn web() -> &'static Web {
 
 /// The page's files: these and no others.
 fn file(path: &str) -> Option<(String, &'static str)> {
-    const SCRIPTS: &str = "early app screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file text prose sheet sw lib/xterm-headless lib/addon-unicode11";
+    const SCRIPTS: &str = "early app screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file git commits text prose sheet sw lib/xterm-headless lib/addon-unicode11";
     const FONTS: &str = "Regular Bold Italic BoldItalic";
     let p = path.strip_prefix('/')?;
     let kind = match p {

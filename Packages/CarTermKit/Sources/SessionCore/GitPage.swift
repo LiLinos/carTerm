@@ -33,7 +33,7 @@ public enum GitPage {
         }
         see() {
           b=$(date +%s)
-          LESS=${LESS-R} "$g" -C "$d" "$@"
+          LESS="-c~ ${LESS-R}" "$g" -C "$d" "$@"
           [ $(($(date +%s) - b)) -gt 0 ] || { printf '\n\033[2m%s\033[0m' "$hint"; read -r _; }
         }
         case $op in
@@ -47,7 +47,7 @@ public enum GitPage {
           esac
           d=$r
           u=$(p rev-parse --abbrev-ref '@{upstream}' 2>/dev/null) || u=
-          v="$({ (p symbolic-ref -q HEAD); (p show-ref --head); } 2>/dev/null | cksum) $n $all $u"
+          v="$({ (p symbolic-ref -q HEAD); (p show-ref --head); } 2>/dev/null | cksum) $n $all $u $r"
           printf '%s\0%s\0' "$r" "$v"
           q status --porcelain=v2 --branch -z --untracked-files=normal 2>/dev/null || exit
           [ "$v" = "$seen" ] && exit 0

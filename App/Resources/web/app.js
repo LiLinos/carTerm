@@ -7,6 +7,7 @@ import { Pane } from './pane.js';
 import { Desk } from './desk.js';
 import { Files, icons as shapesOf, isPicture, nameOf, folderOf, when } from './files.js';
 import { Doc, idOf, placeOf } from './file.js';
+import { Git } from './git.js';
 import { Sheet } from './sheet.js';
 
 const words = {
@@ -40,6 +41,15 @@ const words = {
     goneTitle: n => `“${n}”已经不在了`, goneText: '你打开它之后，它被删除或改了名字。你的改动还在。', makeAgain: '用我的内容重新建一个', theirs: '这是文件现在的内容，你的改动还留着', toMine: '回到我的改动',
     said: { lost: '已断开', blocked: '在等你', permission: '在等你许可', question: '在等你回答', auth: '在等你登录', error: '出错了', done: '已完成', working: '正在运行' },
     discard: n => `放弃对“${n}”的改动？`, discardText: '文件保持原来的样子。', throwAway: '放弃改动', goOn: '继续改', saveFirst: n => `保存对“${n}”的改动？`, dontSave: '不保存',
+    git: {
+      switch: '切换分支', detached: h => `没有检出分支（${h}）`, pull: (u, n) => `拉取（比 ${u} 落后 ${n} 个提交）`, push: (u, n) => `推送（比 ${u} 领先 ${n} 个提交）`, noUpstream: '这个分支没有上游，无从拉取', noBranch: '没有检出分支，无从推送', pushNew: b => `推送，并把 origin/${b} 设为上游`,
+      message: '提交说明', commit: '提交', staged: n => `已暂存 ${n}`, unstaged: n => `未暂存 ${n}`, stage: '暂存', unstage: '取消暂存', stageAll: '全部暂存', unstageAll: '全部取消暂存', others: n => `还有 ${n} 个`,
+      history: '提交历史', earlier: '更早的提交…', none: '还没有提交', changed: n => `改动了 ${n} 个文件`, unchanged: '没有文件改动', whole: '完整差异', copyHash: '拷贝哈希', unreadable: '读不到这次提交的详情', diff: '看差异',
+      discardIt: '丢弃改动…', discard: p => `丢弃对“${p}”的改动？`, discardText: '文件回到暂存区里的内容，没有暂存的改动无法恢复。', discardDo: '丢弃', deleteIt: '删除…', delete: p => `删除“${p}”？`, deleteText: 'git 还没有跟踪它，删除后无法恢复。', deleteDo: '删除',
+      remote: '远端分支', create: '新建分支…', createTitle: '新建分支', createText: '从当前提交新建并切换过去。', name: '分支名', createDo: '新建', fetch: '抓取', showRemotes: '历史里也画远端分支',
+      failed: 'git 没有完成这个操作', tooLong: '60 秒内没有完成，已停止。', silent: n => `git 以 ${n} 退出，没有说明原因。`, hint: '[回车关闭]', ended: '完成。按回车关闭。', unended: '没有成功。按回车关闭。',
+      noRepository: '这里不是 git 仓库', distrusts: '这个仓库属于另一个用户，git 不肯读', noGit: m => `${m} 上没有 git`, slow: '仓库较大，读取超时',
+    },
     sheet: {
       settings: '设置', look: '外观', theme: '配色', language: '语言', asDevice: '跟随这台设备', devices: '配对过的设备', thisOne: '这台设备', connected: '正连着', part: '移除', pairNew: '配对新设备…', runsOn: '运行在', sessions: n => `${n} 个会话`, version: '版本',
       check: '检查更新', checking: '正在检查…', newest: '已是最新', isNew: v => `有新版本 ${v}`, update: '更新', updating: v => `正在更新到 ${v}…`,
@@ -87,6 +97,15 @@ const words = {
     goneTitle: n => `“${n}” is no longer there`, goneText: 'Since you opened it, it was deleted or renamed. Your changes are still here.', makeAgain: 'Create it again with my text', theirs: 'This is what the file has now; your changes are kept', toMine: 'Back to my changes',
     said: { lost: 'Disconnected', blocked: 'Waiting for you', permission: 'Waiting for your permission', question: 'Waiting for your answer', auth: 'Waiting for you to log in', error: 'Failed', done: 'Done', working: 'Working' },
     discard: n => `Discard your changes to “${n}”?`, discardText: 'The file stays as it was.', throwAway: 'Discard', goOn: 'Keep editing', saveFirst: n => `Save your changes to “${n}”?`, dontSave: 'Don’t save',
+    git: {
+      switch: 'Switch branch', detached: h => `No branch (${h})`, pull: (u, n) => `Pull (${n} behind ${u})`, push: (u, n) => `Push (${n} ahead of ${u})`, noUpstream: 'This branch has no upstream to pull from', noBranch: 'No branch is checked out to push', pushNew: b => `Push, and set origin/${b} as the upstream`,
+      message: 'Commit message', commit: 'Commit', staged: n => `Staged ${n}`, unstaged: n => `Changes ${n}`, stage: 'Stage', unstage: 'Unstage', stageAll: 'Stage All', unstageAll: 'Unstage All', others: n => `${n} more`,
+      history: 'History', earlier: 'Earlier commits…', none: 'No commits yet', changed: n => `${n} ${n === 1 ? 'file' : 'files'} changed`, unchanged: 'No files changed', whole: 'Full Diff', copyHash: 'Copy hash', unreadable: 'This commit cannot be read', diff: 'View Diff',
+      discardIt: 'Discard Changes…', discard: p => `Discard the changes to “${p}”?`, discardText: 'The file goes back to what is staged. Changes that were not staged cannot be recovered.', discardDo: 'Discard', deleteIt: 'Delete…', delete: p => `Delete “${p}”?`, deleteText: 'Git does not track it: it cannot be recovered.', deleteDo: 'Delete',
+      remote: 'Remote branches', create: 'New Branch…', createTitle: 'New branch', createText: 'Made from the current commit, and switched to.', name: 'Name of the branch', createDo: 'Create', fetch: 'Fetch', showRemotes: 'Remote branches in the history',
+      failed: 'Git did not finish this', tooLong: 'It was stopped after 60 seconds.', silent: n => `Git ended with ${n} and gave no reason.`, hint: '[Return closes]', ended: 'Done. Return closes.', unended: 'It did not work. Return closes.',
+      noRepository: 'Not a git repository', distrusts: 'This repository belongs to another user, and git does not read it', noGit: m => `There is no git on ${m}`, slow: 'This repository is large, and reading it took too long',
+    },
     sheet: {
       settings: 'Settings', look: 'Appearance', theme: 'Colors', language: 'Language', asDevice: 'Same as this device', devices: 'Paired devices', thisOne: 'This device', connected: 'Connected', part: 'Remove', pairNew: 'Pair a new device…', runsOn: 'Runs on', sessions: n => `${n} ${n === 1 ? 'session' : 'sessions'}`, version: 'Version',
       check: 'Check for updates', checking: 'Checking…', newest: 'Up to date', isNew: v => `${v} is available`, update: 'Update', updating: v => `Updating to ${v}…`,
@@ -164,10 +183,10 @@ const state = {
   // Of single tabs: what was chosen for a full-screen program; the size of text it was given by
   // two fingers.
   views: new Map(), zooms: new Map(),
-  // What the list shows: the tabs or the files; the tab that was looked at last (§22.11).
+  // What the list shows: the tabs, the files or git; the tab that was looked at last (§22.11).
   side: kept.get('side', 'tabs'), last: null,
 };
-if (computer) state.over = state.side === 'files' && kept.get('docked', false);
+if (computer) state.over = state.side !== 'tabs' && kept.get('docked', false);
 
 // peer: what the Mac knows this page by, also after its line was cut: it goes on from the `got`th
 // message then (§23.8). life: another one, and nothing of the one before counts.
@@ -187,7 +206,7 @@ const page = {
   drawn: p => { if (p === pane) keyboard.place(); },
   // What only the window of a computer needs.
   front: p => { pane = p; keyboard?.to(p.screen); }, take: () => keyboard.take(), list: showList, listed: () => state.over,
-  docked: () => state.over && state.side === 'files', forget: id => { docs.get(id)?.end(); docs.delete(id); },
+  docked: () => state.over && state.side !== 'tabs', forget: id => { docs.get(id)?.end(); docs.delete(id); },
   sign, end: t => signs(t), menu: tabMenu, close, reconnect: t => say({ t: 'reconnect', tab: t.id }),
   add: (like, r) => say({ t: 'new', like, ...(r ?? room(pane)) }),
   icons: {
@@ -285,16 +304,18 @@ function hello(m) {
 // each may be asked twice.
 const questions = new Map();
 let questioned = 0;
-function question(m, patience = 40000) {
+// once: it changes something, and is not asked twice; whether it was done, who asked has to see.
+function question(m, patience = 40000, once = false) {
   return new Promise(done => {
-    const n = ++questioned, q = { m: { ...m, n }, wait: 0, end: r => { clearTimeout(q.wait); questions.delete(n); done(r); } };
+    const n = ++questioned, q = { m: { ...m, n }, once, wait: 0, end: r => { clearTimeout(q.wait); questions.delete(n); done(r); } };
     q.wait = setTimeout(() => q.end({ why: state.online ? 'none' : 'away' }), patience);
     questions.set(n, q);
-    say(q.m);
+    if (!say(q.m) && once) q.end({ why: 'away' });
   });
 }
 function askAgain() {
-  for (const q of questions.values()) say(q.m);
+  // What was answered meanwhile comes now.
+  for (const q of questions.values()) if (q.once) { clearTimeout(q.wait); q.wait = setTimeout(() => q.end({ why: 'none' }), 3000); } else say(q.m);
   for (const d of opened()) { d.flush(true); d.draw(); }
   files.look();
 }
@@ -344,8 +365,8 @@ function heard(m, mine) {
     case 'screen': then(p => { p.picture = m; }); break;
     case 'commands': then(p => p.commands(m)); break;
     case 'gone': if (desk) desk.gone(m.stream); else if (m.stream === pane.stream) leave(pane.id === shut ? undefined : W.gone); break;
-    case 'opened': if (desk) { tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
-    case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': questions.get(m.n)?.end(m); break;
+    case 'opened': if (asked && performance.now() - asked.at < 20000) { asked.act(m.tab); if (!desk) { passed(m.tab); passing = { id: m.tab, ends: asked.ends }; } asked = null; } if (desk) { tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
+    case 'git': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': questions.get(m.n)?.end(m); break;
     case 'past': for (const p of panes()) p.talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;
     // After all that this page had missed.
@@ -354,6 +375,14 @@ function heard(m, mine) {
 }
 
 let shut = null;
+// A tab for a diff: asked for just now, and on its way; and the one that a phone or a tablet
+// shows, which ends when another is shown: at once, or (`ends`) if one of these is its last line.
+let asked = null, passing = null;
+function passed(id) {
+  if (!passing || passing.id === id) return;
+  if (!passing.ends || passing.ends.some(t => pane.stage.querySelector('.sheet')?.textContent.trimEnd().endsWith(t))) say({ t: 'shut', tab: passing.id });
+  passing = null;
+}
 
 // Just opened, or turned to another machine.
 let isNew = true;
@@ -402,7 +431,7 @@ function turn(to) {
   state.views.clear(); state.zooms.clear();
   shown = ''; isNew = true;
   if (desk) desk.load();
-  files.clear();
+  files.clear(); git.clear();
   $('pair').hidden = true; $('app').hidden = false;
   show(); start();
 }
@@ -436,18 +465,20 @@ function room(p = pane) {
 function choose(id) {
   showMenu(false);
   if (desk) { tuck(); desk.choose(id); return keyboard.take(); }
+  passed(id);
   state.over = false;
   while (stack.length) stack.pop().end();
   if (pane.id === id) return show();
   if (!wide.matches && !$('app').classList.contains('showing')) history.pushState({ tab: id }, '');
   $('app').classList.add('showing');
-  state.last = id;
+  if (!state.tabs.find(t => t.id === id)?.once) state.last = id;
   pane.look(id);
   show();
   keyboard.take();
 }
 
 function leave(why) {
+  passed(null);
   pane.leave(why ?? W.pick);
   showMenu(false);
   $('app').classList.remove('showing');
@@ -467,7 +498,7 @@ $('back').onclick = goBack;
 // Without a tab there is nothing but the list.
 function showList(on) {
   if (desk) {
-    if (on != null) { state.over = on; if (state.side === 'files') kept.set('docked', on); }
+    if (on != null) { state.over = on; if (state.side !== 'tabs') kept.set('docked', on); }
     $('app').classList.toggle('listed', state.over); $('app').classList.toggle('docks', page.docked());
     files.look();
     return desk.draw();
@@ -555,7 +586,7 @@ function show() {
   // Not under a finger: the row that is held or pulled would be gone.
   if (sign !== shown && !press) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
   const t = tab(), f = front();
-  if (t) { $('title').textContent = t.title; state.last = t.id; }
+  if (t) { $('title').textContent = t.title; if (!t.once) state.last = t.id; }
   $('app').classList.toggle('filed', !!stack.length);
   showList();
   typing.look(t, state.online);
@@ -755,7 +786,7 @@ function ring(n) {
 
 // MARK: The menu
 
-const item = (text, act, checked) => { const b = el('button', checked ? 'on' : '', text); b.onclick = () => { showMenu(false); act(); }; return b; };
+const item = (text, act, checked) => { const b = el('button', checked ? 'on' : ''); b.append(el('span', '', text)); b.onclick = () => { showMenu(false); act(); }; return b; };
 // What can be done with a tab, wherever it is asked for.
 function deeds(t) {
   const l = [item(W.rename, () => rename(t))];
@@ -930,7 +961,13 @@ Object.assign(page, {
   // instead: what turned out to be a folder.
   folder: (host, path, instead) => { if (desk || wide.matches) { if (instead) page.done(instead); } else if (stack.length || history.state?.tab) history.go(-stack.length - (history.state?.tab ? 1 : 0)); setSide('files'); showList(true); files.go(host, path); },
 });
-const files = new Files({ ...page, menu: dropMenu }, $('files')), ofDocs = { ...page, menu: dropMenu, list: page.folder };
+const git = new Git({
+  ...page, menu: dropMenu, toast, sure: ask, shown: () => (desk ? desk.now.on : pane.id),
+  // One command about a repository, in a tab that goes with it; seen(id): it is there.
+  // On a phone and a tablet it also goes when another is shown.
+  opens: (host, git, seen) => { asked = { at: performance.now(), ends: seen ? null : git.args.slice(0, 2), act: id => seen?.(id) }; say({ t: 'new', host: host ?? undefined, git, ...room() }); },
+}, $('git'));
+const files = git.files = new Files({ ...page, menu: dropMenu, moved: () => git.look() }, $('files')), ofDocs = { ...page, menu: dropMenu, list: page.folder };
 function docOf(p, reply) { const d = new Doc(ofDocs, p, reply); if (desk) docs.set(d.id, d); return d; }
 
 // over: the file with a link to this one; it is there again afterwards.
@@ -1014,7 +1051,7 @@ function toast(s, time) { const t = $('toast'); clearTimeout(toasting); t.textCo
 
 function setSide(side) {
   state.side = side; kept.set('side', side);
-  $('app').classList.toggle('filing', side === 'files');
+  $('app').classList.toggle('filing', side !== 'tabs'); $('files').dataset.side = side;
   for (const b of $('which').children) b.classList.toggle('on', b.dataset.side === side);
   if (desk) showList(state.over); else files.look();
 }
@@ -1089,7 +1126,7 @@ $('pair').querySelector('form').addEventListener('submit', e => { e.preventDefau
 // What does not change but with the language.
 function label() {
   typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('gear').ariaLabel = W.sheet.settings; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
-  $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files;
+  $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; git.draw();
 }
 
 async function start() {
