@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds and publishes a release on this Mac, as .github/workflows/release.yml does, for when
-# GitHub has no machine to spare (technical-design.md §9.5). For the author: it asks for the
-# password of the signing certificate. No unit tests: those ran on this Mac before the commit.
+# Builds the Mac's part of a release on this Mac, adds the programs for Linux that GitHub has
+# compiled from the same tag, and publishes it all (technical-design.md §9.5). For the author: it
+# asks for the password of the signing certificate. No unit tests: those ran before the commit.
 #
 #   Scripts/dist/release-local.sh <version> [--no-publish]
 #
@@ -40,6 +40,25 @@ if [ -n "$publish" ]; then
   case $there in *published*) stop "$tag 已经发布过了，不覆盖。" ;; esac
 fi
 
+work=$(mktemp -d "${TMPDIR:-/tmp}/carterm-release.XXXXXX")
+keychain=$work/signing.keychain-db
+clean() {
+  security delete-keychain "$keychain" 2> /dev/null || true
+  rm -rf "$work"
+  git -C "$root" worktree remove --force "$tree" 2> /dev/null || true
+}
+trap clean EXIT
+
+# First, since the app has their checksums in it; and before the password, since it may take
+# GitHub a few minutes.
+step "Linux 和 Windows 用的程序，由 GitHub 编译"
+got=0; Scripts/dist/linux-programs.sh "$repo" "$commit" "$work/linux" || got=$?
+case $got in
+  0) echo "取来了。" ;;
+  3) read -rp "在这台 Mac 上编译它们？输入 y 继续：" answer; [ "$answer" = y ] || stop "没有发布。" ;;
+  *) exit 1 ;;
+esac
+
 # Checked here: a typing mistake should ask again, not end the run.
 export SIGNING_P12_PASSWORD
 for try in 1 2 3 4; do
@@ -49,14 +68,6 @@ for try in 1 2 3 4; do
   then echo "密码正确，接下来约一分钟，最后会问要不要发布。"; break; fi
   echo "密码不对，再试一次。"
 done
-work=$(mktemp -d "${TMPDIR:-/tmp}/carterm-release.XXXXXX")
-keychain=$work/signing.keychain-db
-clean() {
-  security delete-keychain "$keychain" 2> /dev/null || true
-  rm -rf "$work"
-  git worktree remove --force "$tree" 2> /dev/null || true
-}
-trap clean EXIT
 
 step "取出 ${tag}（${commit:0:7}）"
 git worktree remove --force "$tree" 2> /dev/null || true
@@ -68,6 +79,7 @@ if [ -d build/DerivedData/SourcePackages ]; then
 fi
 # What the service is built from (§23.8), likewise.
 if [ -d build/service ]; then mkdir -p "$tree/build" && cp -Rc build/service "$tree/build/" 2> /dev/null || rm -rf "$tree/build/service"; fi
+if [ $got = 0 ]; then mkdir -p "$tree/build/service" && rm -rf "$tree/build/service/linux" && cp -R "$work/linux" "$tree/build/service/"; fi
 cd "$tree"
 . Scripts/dist/release-identity
 Scripts/dist/release-notes.sh "$version" "$repo" "$tag" > "$work/notes.md"
@@ -83,6 +95,8 @@ quiet make dist VERSION="$version" SIGN_ID="$CERT_SHA1" SIGN_KEYCHAIN="$keychain
   FEED_URL="https://github.com/$repo/releases/latest/download/appcast.xml"
 app=build/DerivedData/Build/Products/Release/CarTerm.app
 Scripts/dist/check-identity.sh "$app"
+# `make` compiles them itself where they are of another source.
+[ $got != 0 ] || cmp -s "$work/linux/list" build/service/linux/list || stop "GitHub 编译的不是这个版本的程序。"
 
 step "增量更新"
 ARCHIVES=$root/build/dist "$root/Scripts/dist/previous-archives.sh" "$version" "$repo" "$work/previous"

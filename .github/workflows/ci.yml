@@ -1,7 +1,6 @@
 # Unit tests and a Release build, only on request (technical-design.md §9.6): push a tag
 # like ci-20261125 or ci-gutter, or run it from the Actions page. macOS minutes count ten
-# times on a private repository, so ordinary pushes do not run it; release tags (v*) run
-# the same tests in release.yml.
+# times on a private repository, so ordinary pushes do not run it, and neither do release tags.
 name: CI
 
 on:

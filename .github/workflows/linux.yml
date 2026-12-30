@@ -1,0 +1,53 @@
+# Compiles carterm-service for Linux, x86_64 and aarch64; Windows runs the same programs in WSL
+# (technical-design.md §9.5, §23.13). By itself for every release tag, before the author builds
+# the Mac's part: Scripts/dist/release-local.sh takes what this has made of the same commit.
+# Nothing is published or signed here, and it needs no secret.
+name: Linux
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  programs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ZIG: zig-x86_64-linux-0.17.1
+      ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tools
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors -o zig.tar.xz "https://ziglang.org/download/0.17.1/$ZIG.tar.xz"
+          echo "$ZIG_SHA256  zig.tar.xz" | sha256sum -c
+          tar -xf zig.tar.xz && echo "$RUNNER_TEMP/$ZIG" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+
+      - name: Compile
+        run: Service/build.sh linux
+
+      # The one for this machine's processor runs and says that it is this source.
+      - name: Try it
+        run: |
+          cat build/service/linux/list
+          gzip -dc build/service/linux/carterm-service-linux-x86_64.gz > "$RUNNER_TEMP/carterm-service"
+          chmod +x "$RUNNER_TEMP/carterm-service"
+          grep -qx "build $("$RUNNER_TEMP/carterm-service" --build)" build/service/linux/list
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: build/service/linux/
+          if-no-files-found: error
+          retention-days: 30

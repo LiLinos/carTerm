@@ -1,11 +1,9 @@
 # Builds carTerm-<version>.dmg and publishes it to the GitHub Release of a tag
-# (technical-design.md §9.3, §9.5). Push a tag like v0.2.0, or run it by hand for an
-# existing tag.
+# (technical-design.md §9.3, §9.5). Only by hand, for an existing tag: the author builds the
+# Mac's part with Scripts/dist/release-local.sh, and linux.yml compiles the one for Linux.
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
@@ -16,7 +14,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-${{ github.event.inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -24,7 +22,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      TAG: ${{ github.event.inputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:

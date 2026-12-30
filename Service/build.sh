@@ -22,7 +22,8 @@ core() {
 }
 # Which service is which: by what it is made of (§23.6).
 PTY=Packages/CarTermKit/Sources/CarTermPTY
-SERVICE_BUILD=$( (echo $COMMIT $MODE; cat Service/Cargo.* Service/build.rs Service/src/* $PTY/carterm_pty.c $PTY/carterm_line.c) | shasum -a 256 | cut -c1-12)
+# The files in the same order everywhere: GitHub compiles for Linux what a Mac packs.
+SERVICE_BUILD=$( (export LC_ALL=C; echo $COMMIT $MODE; cat Service/Cargo.* Service/build.rs Service/src/* $PTY/carterm_pty.c $PTY/carterm_line.c) | shasum -a 256 | cut -c1-12)
 export SERVICE_BUILD
 # No folders of whoever builds it in the program.
 FLAGS="--remap-path-prefix=$HOME="
@@ -31,7 +32,7 @@ LIB=$PWD/build/service/$TAG-$MODE
 if [ "${1:-}" = linux ]; then
   TO=build/service/linux
   [ -n "${2:-}" ] || ! grep -qx "build $SERVICE_BUILD" $TO/list 2> /dev/null || exit 0
-  R=$(rustup run stable rustc --print sysroot) W=$PWD/build/service/zig
+  R=$(rustup run stable rustc --print sysroot) HOST=$(rustup run stable rustc -vV | sed -n 's/^host: //p') W=$PWD/build/service/zig
   mkdir -p "$W" "$TO"
   [ -n "${2:-}" ] || rm -f $TO/*
   LIST=
@@ -44,12 +45,12 @@ if [ "${1:-}" = linux ]; then
     core $A-linux-musl "$LIB-$A-linux"
     # shellcheck disable=SC2097,SC2098
     env PATH="$R/bin:$PATH" ZIG_TARGET=$A-linux-musl VT_LIB="$LIB-$A-linux" TARGET_CC="$W/cc" TARGET_AR="$W/ar" \
-      RUSTFLAGS="-Clinker=$R/lib/rustlib/$(uname -m | sed s/arm64/aarch64/)-apple-darwin/bin/rust-lld -Clinker-flavor=ld.lld -Crelocation-model=static $FLAGS" \
+      RUSTFLAGS="-Clinker=$R/lib/rustlib/$HOST/bin/rust-lld -Clinker-flavor=ld.lld -Crelocation-model=static $FLAGS" \
       cargo "${2:-build}" ${3:-} --quiet --locked --release --target $T --manifest-path Service/Cargo.toml --target-dir build/service/target
     [ -z "${2:-}" ] || continue
     F=carterm-service-linux-$A.gz P=build/service/target/$T/release/carterm-service
     gzip -9nc $P > "$TO/$F"
-    LIST+="$A $F $(stat -f %z "$TO/$F") $(shasum -a 256 < "$TO/$F" | cut -c1-64) $(shasum -a 256 < $P | cut -c1-64)"$'\n'
+    LIST+="$A $F $(wc -c < "$TO/$F" | tr -d ' ') $(shasum -a 256 < "$TO/$F" | cut -c1-64) $(shasum -a 256 < $P | cut -c1-64)"$'\n'
   done
   [ -n "${2:-}" ] || printf 'build %s\n%s' "$SERVICE_BUILD" "$LIST" > "$TO/list"
   exit
