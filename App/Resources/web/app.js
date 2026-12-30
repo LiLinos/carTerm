@@ -565,7 +565,7 @@ function paintAll() {
   if (!state.looks) return;
   paintPage(lit(state.looks));
   // For the next time (early.js).
-  const its = c => ({ dark: c.dark, bar: bar(c), ui: { ...c.ui, ...(computer && { bg: c.terminal.background }) } }), { light } = state.looks;
+  const its = c => ({ dark: c.dark, bar: bar(c), ui: { ...c.ui, bg: c.terminal.background } }), { light } = state.looks;
   kept.set('looks', { ...its(state.looks), ...(light && { light: its(light) }) });
   state.colors = lit(state.looks).terminal;
   for (const p of panes()) if (p.own) { if (p.own.light) p.screen.setColors(lit(p.own)); } else p.screen.setColors(state.colors);
