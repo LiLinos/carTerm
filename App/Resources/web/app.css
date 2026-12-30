@@ -310,7 +310,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 #picture::backdrop { background: none; }
 #picture div { position: absolute; inset: var(--top) 0 0; display: flex; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
 /* Seen only where the picture is transparent. */
-#picture img { flex: none; margin: auto; max-width: none; background: repeating-conic-gradient(#c9c9c9 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+#picture img { flex: none; margin: auto; max-width: none; background: repeating-conic-gradient(#c9c9c9 0 25%, #fff 0 50%) 0 0 / 16px 16px; } #picture img.paper { background: #fff; }
 #picture p { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #d0d0d0; }
 #picture button { position: absolute; top: calc(10px + var(--top)); right: calc(12px + var(--right)); width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; background: rgb(40 40 40 / .8); outline: none; } #picture button svg { width: 17px; height: 17px; }
 

@@ -133,9 +133,11 @@ export class Viewer {
     this.words.textContent = words;
     if (!this.box.open) this.box.showModal();
   }
-  // Takes the place of one that is shown, as large as that. of: its name, or where it is.
-  show(of, failed) {
+  // Takes the place of one that is shown, as large as that. of: its name, or where it is; paper:
+  // a page, white where nothing is on it.
+  show(of, failed, paper) {
     const i = new Image();
+    i.className = paper ? 'paper' : '';
     this.asked = i;
     i.onload = () => {
       if (this.asked !== i || !this.box.open) return;

@@ -25,8 +25,10 @@ export function named(e, apple, selected) {
   return alt && !graph && !apple && /^[!-~]$/.test(key) ? 'alt+' + key : '';
 }
 
+// An iPhone or iPad, whatever it says it is.
+export const touched = navigator.maxTouchPoints > 1 && /Mac|iPhone|iPad/.test(navigator.platform);
 // It has a mouse, and is no iPad: that says so too once it has a trackpad.
-export const computer = matchMedia('(hover: hover) and (pointer: fine)').matches && !(navigator.maxTouchPoints > 1 && /Mac|iPad/.test(navigator.platform));
+export const computer = matchMedia('(hover: hover) and (pointer: fine)').matches && !touched;
 
 export class Keyboard {
   // may(): there is a terminal to type in. key, text: to it. kept: what this browser remembers.

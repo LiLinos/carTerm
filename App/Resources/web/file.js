@@ -2,6 +2,7 @@
 // on a tablet, a tab on a computer. It is the Mac's, or a host's: nothing of it stays on this device,
 // and what is not saved yet is kept on the Mac.
 import { blob, source } from './pictures.js';
+import { touched } from './keyboard.js';
 import { Text } from './text.js';
 import { prose } from './prose.js';
 import { keyOf, press, drag } from './typing.js';
@@ -144,7 +145,7 @@ export class Doc {
 
   // The computer cannot draw it: the browser, if it can. On an iPhone or iPad it draws the first page.
   whole(name) {
-    if (navigator.pdfViewerEnabled && !matchMedia('(pointer: coarse)').matches) {
+    if (navigator.pdfViewerEnabled && !touched) {
       const f = el('iframe', 'whole');
       f.title = this.title;
       blob(name).then(u => { f.src = u; }, () => {});

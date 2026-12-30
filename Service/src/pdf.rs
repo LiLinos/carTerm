@@ -1,25 +1,26 @@
 //! Pages of a PDF as pictures, where this computer has poppler (technical-design.md §23.13): on a
 //! Mac the app draws them itself (`PageFiles.pdf`).
+use crate::own::PATH;
 use crate::procs;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
 pub fn can() -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("pdftoppm").is_file() && d.join("pdfinfo").is_file()))
+    PATH.split(':').any(|d| ["pdftoppm", "pdfinfo"].iter().all(|p| Path::new(d).join(p).is_file()))
 }
 
 /// How large each page is, and that one as JPEG; of a later one its own size only.
 pub fn page(file: &Path, n: i64) -> Option<(Vec<[i64; 2]>, Vec<u8>)> {
     let own = n.clamp(1, 1 << 20).to_string();
     let last = if n > 1 { &own } else { "2000" };
-    let said = procs::output(Command::new("pdfinfo").env("LC_ALL", "C").args(["-f", &own, "-l", last]).arg(file), Duration::from_secs(10))?;
+    let said = procs::output(Command::new("pdfinfo").env("PATH", PATH).env("LC_ALL", "C").args(["-f", &own, "-l", last]).arg(file), Duration::from_secs(10))?;
     let sizes = sizes(&String::from_utf8_lossy(&said));
     let [w, h] = sizes.first()?.map(|n| n as f64);
     let scale = (1800. / w).min(3600. / h);
     let [w, h] = [w, h].map(|n| ((n * scale) as i64).max(1).to_string());
     let mut c = Command::new("pdftoppm");
-    c.args(["-jpeg", "-jpegopt", "quality=86", "-singlefile", "-cropbox", "-f", &own, "-l", &own, "-scale-to-x", &w, "-scale-to-y", &h]).arg(file);
+    c.env("PATH", PATH).args(["-jpeg", "-jpegopt", "quality=86", "-singlefile", "-cropbox", "-f", &own, "-l", &own, "-scale-to-x", &w, "-scale-to-y", &h]).arg(file);
     let b = procs::output(&mut c, Duration::from_secs(20)).filter(|b| b.starts_with(b"\xff\xd8\xff"))?;
     Some((sizes, b))
 }

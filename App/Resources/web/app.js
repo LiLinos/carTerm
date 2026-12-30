@@ -910,7 +910,7 @@ const trouble = (why, host) => (W.why[why === 'connect' && closed(host) ? (state
 Object.assign(page, {
   ask: question, wide, trouble, closed, item, sizes, ahead: front, choose: pick,
   last: () => state.tabs.find(t => t.id === state.last) ?? null,
-  open: openFile, view: (d, name, src) => { viewer.open(W.loadingPicture); viewer.show(src ?? name, W.noPicture); },
+  open: openFile, view: (d, name, src) => { viewer.open(W.loadingPicture); viewer.show(src ?? name, W.noPicture, !!src); },
   connect: host => { if (host) say({ t: 'new', host, ...room() }); },
   side: () => showList($('app').classList.contains('away')), leave: leaveFile,
   copy: async s => { try { await navigator.clipboard.writeText(s); toast(W.copied, 1200); } catch { /* not allowed */ } },

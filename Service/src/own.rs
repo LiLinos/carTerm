@@ -208,8 +208,10 @@ pub fn environment() -> Map<String, Value> {
         let v = std::env::var(k).ok().filter(|v| !v.is_empty())?;
         Some((k.to_string(), if k.starts_with('L') && k != "LOGNAME" { spoken(k, v, has.as_deref())? } else { v }.into()))
     });
-    own.chain([("PATH".to_string(), "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into())]).collect()
+    own.chain([("PATH".to_string(), PATH.into())]).collect()
 }
+/// The service itself has none.
+pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// A language as this computer has it: ssh brings that of the other end along, and where it is
 /// not installed bash complains about it in every terminal. `has`: what `locale -a` says.
