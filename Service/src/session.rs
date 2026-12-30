@@ -65,7 +65,7 @@ pub fn to(machine: &str, rest: &[&str]) -> io::Result<i32> {
     let (dir, m) = (folder().join("ssh"), own::one(machine).unwrap_or(own::Machine::named(machine)));
     let label = m.label();
     let mut c = Command::new("ssh");
-    c.arg("-F").arg(dir.join("config"));
+    c.arg("-F").arg(dir.join("config")).envs(m.lang.as_ref().map(|l| ("LANG", l)));
     let quiet = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "RemoteCommand=none"];
     let at = m.at(&dir).into_iter().flatten().flat_map(|o| ["-o".into(), o]);
     // Whether a key opens it; asks nobody.

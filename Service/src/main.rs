@@ -52,6 +52,9 @@ mod wire;
 #[cfg_attr(windows, path = "windows/desktop.rs")]
 mod wsl;
 #[cfg(windows)]
+#[path = "windows/keys.rs"]
+mod keys;
+#[cfg(windows)]
 #[path = "windows/mux.rs"]
 mod mux;
 #[cfg(windows)]
@@ -214,7 +217,10 @@ fn main() {
         resume::restore(fd.parse().expect("a number"), size.parse().expect("a number"), all);
     }
     #[cfg(windows)]
-    resume::restore(all);
+    {
+        resume::restore(all);
+        keys::listen();
+    }
     if let Some(p) = PLACE.get() {
         web::web().begin(p.with_extension("json"));
     }

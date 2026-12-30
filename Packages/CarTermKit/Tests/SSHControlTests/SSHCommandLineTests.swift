@@ -31,14 +31,14 @@ import Testing
         #expect(args == [
             "-o", "ControlMaster=auto", "-o", "ControlPath=/Users/me/.carterm/cm/%C",
             "-o", "ControlPersist=600", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-            "-o", "SetEnv=LANG=C.UTF-8", "-o", "SendEnv=COLORTERM", "-t", "--", "debian_NAS",
+            "-o", "SendEnv=LANG", "-o", "SendEnv=COLORTERM", "-t", "--", "debian_NAS",
         ])
     }
 
     @Test func terminalWithRemoteCommandAndNoLang() {
         let args = SSHCommandLine.terminalArguments(
             t, controlPath: cp, options: .init(remoteLang: nil, remoteCommand: "  tmux new -A -s main "))
-        #expect(!args.contains { $0.hasPrefix("SetEnv") })
+        #expect(!args.contains { $0.hasPrefix("SetEnv") || $0 == "SendEnv=LANG" })
         #expect(args.suffix(3) == ["--", "debian_NAS", "tmux new -A -s main"])
         // carTerm's own command: a RemoteCommand in the user's config must not clash with it.
         #expect(args.contains("RemoteCommand=none"))

@@ -84,7 +84,8 @@ pub struct Machine {
     theme: Option<String>,
     /// Run in place of the login shell.
     command: Option<String>,
-    lang: Option<String>,
+    /// Of its sessions; ssh sends that of its own environment (`to`).
+    pub lang: Option<String>,
     /// Only a command of the user's own ssh gets there.
     by_command: bool,
     /// As it is shown: `user@address:port`.
@@ -501,8 +502,9 @@ impl Own {
         // Ours before those of the user: it asks for no passphrase.
         let ours = [format!("{dir}/key")];
         let keys = |all: &[&[String]]| all.concat().iter().map(|k| format!("  IdentityFile \"{k}\"\n")).collect::<String>();
-        let only = |own: &[String]| keys(&[own, &ours, &theirs]) + "  IdentitiesOnly yes\n";
-        let mut out = "# Written by carTerm; changes here are lost.\nIgnoreUnknown SetEnv\n".to_string();
+        // Only a key that was chosen keeps those of ssh's agent out.
+        let only = |own: &[String]| keys(&[own, &ours, &theirs]) + if own.is_empty() { "" } else { "  IdentitiesOnly yes\n" };
+        let mut out = "# Written by carTerm; changes here are lost.\n".to_string();
         for m in &self.machines {
             let mut l = vec![];
             if let Some(h) = &m.host {
@@ -514,7 +516,6 @@ impl Own {
                 let hop = |h: &str| if self.machines.iter().any(|m| m.name == h) { label(h) } else { h.into() };
                 l.extend(m.jump.iter().map(|j| format!("ProxyJump {}", j.split(',').map(hop).collect::<Vec<_>>().join(","))));
             }
-            l.extend(m.lang.iter().map(|v| format!("SetEnv LANG={v}")));
             // Another address, another connection.
             let id = format!("{}\n{}", m.name, l.join("\n")).bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
             // On Windows nobody but us can use that (`ssh.rs`).
@@ -532,7 +533,7 @@ impl Own {
         }
         out += &format!("\nHost *\n  UserKnownHostsFile {} {}\n", quoted(&format!("{dir}/known_hosts")), quoted(&format!("{}/.ssh/known_hosts", home())));
         out += if cfg!(windows) { "" } else { "  ControlMaster auto\n  ControlPersist 60\n" };
-        out += "  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv LC_CARTERM_SESSION COLORTERM\n";
+        out += "  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv LANG LC_CARTERM_SESSION COLORTERM\n";
         if Path::new(&home()).join(".ssh/config").exists() {
             out += "\nHost *\n  Include ~/.ssh/config\n";
         }
@@ -701,12 +702,15 @@ mod tests {
     #[test]
     fn the_config_of_ssh() {
         let of = |n: &str, v: Value| machine(n, &v).unwrap();
-        let o = Own { name: "nas".into(), theme: "carterm".into(), machines: vec![of("web", json!({ "hostName": "10.0.0.1", "proxyJump": "gate,me@10.0.0.9" })), of("gate", json!({ "hostName": "gate.example", "port": 2222 })), of("alias", json!({}))], ..Default::default() };
+        let o = Own { name: "nas".into(), theme: "carterm".into(), machines: vec![of("web", json!({ "hostName": "10.0.0.1", "proxyJump": "gate,me@10.0.0.9" })), of("gate", json!({ "hostName": "gate.example", "port": 2222, "identityFile": "/h/k" })), of("alias", json!({}))], ..Default::default() };
         let c = o.config("/h/.carterm/nas/ssh");
+        let entry = |n: &str| c.split(&format!("\nHost {n}\n")).nth(1).unwrap().split("\nHost").next().unwrap().to_string();
         assert!(c.contains("\nHost web\n  HostName 10.0.0.1\n  Port 22\n  HostKeyAlias 10.0.0.1\n  ProxyJump gate,me@10.0.0.9\n") && c.contains("HostKeyAlias [gate.example]:2222\n"), "{c}");
         // The one on the way gets our key as well; the user's own alias keeps its keys beside it.
         assert!(c.contains("\nHost 10.0.0.9\n  IdentityFile \"/h/.carterm/nas/ssh/key\"\n"));
-        assert!(c.split("\nHost alias\n").nth(1).unwrap().split("\nHost").next().unwrap().lines().filter(|l| l.contains("Identity")).eq(["  IdentityFile \"/h/.carterm/nas/ssh/key\""]));
+        assert!(entry("alias").lines().filter(|l| l.contains("Identity")).eq(["  IdentityFile \"/h/.carterm/nas/ssh/key\""]));
+        // Those of ssh's agent are tried as well, unless one was chosen.
+        assert!(entry("gate").contains("  IdentityFile \"/h/k\"\n") && entry("gate").contains("IdentitiesOnly yes") && !entry("web").contains("IdentitiesOnly"));
     }
 
     #[test]

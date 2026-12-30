@@ -105,7 +105,7 @@ import Testing
 @Suite struct TerminalLaunchTests {
     @Test func defaultLaunch() throws {
         let l = TerminalLaunch(target: try SSHTarget("debian_NAS"), controlPath: "/x/%C", settings: HostSettings())
-        #expect(l.command.contains("-o SetEnv=LANG=C.UTF-8"))
+        #expect(l.command.contains("-o SendEnv=LANG"))
         #expect(l.command.hasSuffix("-t -- debian_NAS"))
         #expect(l.environment == ["LANG": "C.UTF-8"])
     }
@@ -113,7 +113,7 @@ import Testing
     @Test func tmuxAndNoLang() throws {
         let l = TerminalLaunch(target: try SSHTarget("h"), controlPath: "/x/%C",
                                settings: HostSettings(remoteCommand: "tmux new -A -s main", remoteLang: "  "))
-        #expect(!l.command.contains("SetEnv"))
+        #expect(!l.command.contains("LANG"))
         #expect(l.command.hasSuffix("-- h 'tmux new -A -s main'"))
         #expect(l.environment.isEmpty)
     }
@@ -191,8 +191,8 @@ import Testing
     @Test func markerTravelsWithSendEnv() throws {
         let l = TerminalLaunch(target: try SSHTarget("h"), controlPath: "/x/%C", settings: HostSettings(),
                                sessionMarker: "0a1b2c3d-0000-4000-8000-123456789abc")
-        // LANG with SetEnv; the marker from the ssh's own environment with SendEnv (§7.6).
-        #expect(l.command.contains("-o SetEnv=LANG=C.UTF-8"))
+        // Both from the ssh's own environment (§7.6).
+        #expect(l.command.contains("-o SendEnv=LANG"))
         #expect(l.command.contains("-o SendEnv=LC_CARTERM_SESSION"))
         #expect(!l.command.contains("LC_CARTERM_SESSION=0a1b"))
         #expect(l.environment["LC_CARTERM_SESSION"] == "0a1b2c3d-0000-4000-8000-123456789abc")

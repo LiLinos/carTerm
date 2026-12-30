@@ -5,7 +5,7 @@
 use crate::mux::{self, Piece, Session, What};
 use crate::pty::Mode;
 use crate::wire::Size;
-use crate::{log, os, own, sys, tailscale::home};
+use crate::{keys, log, os, own, sys, tailscale::home};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -46,7 +46,7 @@ pub fn command(name: &str, words: &[&str]) -> Command {
     let mut path = program(name).parent().unwrap_or(Path::new("")).as_os_str().to_owned();
     path.push(";");
     path.push(std::env::var_os("PATH").unwrap_or_default());
-    c.env("HOME", home()).env("SHELL", "/usr/bin/sh").env("PATH", path);
+    c.env("HOME", home()).env("SHELL", "/usr/bin/sh").env("PATH", path).envs(keys::told());
     c
 }
 
@@ -109,6 +109,42 @@ fn control(config: &str, label: &str) -> Option<PathBuf> {
     // No word for ssh itself: one started for a machine on the way would try to use it, and cannot.
     let l = its.lines().find_map(|l| l.trim().strip_prefix("# ControlPath "))?;
     Some(l.trim_matches('"').into())
+}
+
+/// What ssh's config says of the sessions of a machine: the ssh of the connection has none, so it
+/// is for us to do.
+#[derive(Default, PartialEq, Debug)]
+struct Wishes {
+    env: Vec<(String, String)>,
+    command: Option<String>,
+    agent: bool,
+}
+fn wishes(machine: &str, mut has: BTreeMap<String, String>) -> Option<Wishes> {
+    let config = own::ssh_folder(&own::load()).ok()?.join("config");
+    let m = own::one(machine).unwrap_or(own::Machine::named(machine));
+    has.extend(m.lang.iter().map(|l| ("LANG".into(), l.clone())));
+    let mut c = command("ssh", &["-F", &slashed(&config), "-G", "--", &m.label()]);
+    let out = crate::procs::output(c.stdin(Stdio::null()).stderr(Stdio::null()), Duration::from_secs(5))?;
+    Some(wished(&String::from_utf8_lossy(&out), &has))
+}
+/// `said`: by `ssh -G`. `has`: the environment of the tab.
+fn wished(said: &str, has: &BTreeMap<String, String>) -> Wishes {
+    let all = |k: &'static str| said.lines().filter_map(move |l| l.trim_end().split_once(' ').filter(|l| l.0 == k).map(|l| l.1));
+    let sent = has.iter().filter(|(k, _)| all("sendenv").any(|p| fits(p.as_bytes(), k.as_bytes()))).map(|(k, v)| (k.clone(), v.clone()));
+    Wishes {
+        // The later one holds.
+        env: sent.chain(all("setenv").filter_map(|l| l.split_once('=')).map(|(k, v)| (k.into(), v.into()))).collect(),
+        command: all("remotecommand").next().filter(|c| *c != "none").map(String::from),
+        agent: all("forwardagent").next().is_some_and(|w| w != "no"),
+    }
+}
+/// `*` and `?` in the pattern.
+fn fits(p: &[u8], s: &[u8]) -> bool {
+    match (p, s) {
+        ([b'*', rest @ ..], _) => fits(rest, s) || !s.is_empty() && fits(p, &s[1..]),
+        ([a, p @ ..], [b, s @ ..]) => (a == b || *a == b'?') && fits(p, s),
+        _ => p.is_empty() && s.is_empty(),
+    }
 }
 
 /// The connection to a machine, which there is from now on; whether it is a new one. `login`: who
@@ -333,16 +369,21 @@ impl Far {
         let run = match rest { [r, c] if r == "run" => Some(c.clone()), _ => None };
         let l = Arc::new(Login { machine: machine.clone(), token: sys::hex(&sys::random::<16>()), now: Mutex::new(State { size, ..State::default() }), more: Condvar::new() });
         logins().lock().unwrap().insert(l.token.clone(), l.clone());
-        // What the user's own shell there is to know; few servers take all of it.
-        let its: Vec<(String, String)> = ["LANG", "COLORTERM", "LC_CARTERM_SESSION"].iter().filter_map(|k| Some((k.to_string(), env.get(*k)?.clone()))).collect();
         let kind = env.get("TERM").cloned().unwrap_or("xterm-256color".into());
-        let (me, machine) = (l.clone(), machine.clone());
+        let (me, machine, env) = (l.clone(), machine.clone(), env.clone());
         thread::spawn(move || {
-            let env: Vec<_> = its.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            // While it is logged in to.
+            let m = machine.clone();
+            let mut wishes = Some(thread::spawn(move || wishes(&m, env)));
+            let mut its = Wishes::default();
             let mut size = me.now.lock().unwrap().size;
             let session = over_one(|n| lead(&machine, n, Some(&me)).map(|(l, new)| (l.control.clone(), l, new)), |control| {
+                if let Some(w) = wishes.take() {
+                    its = w.join().ok().flatten().unwrap_or_default();
+                }
                 size = me.now.lock().unwrap().size;
-                Session::open(control, run.as_ref().map_or(What::Shell, |c| What::Exec(c)), Some((size, &kind)), &env)
+                let what = run.as_ref().or(its.command.as_ref()).map_or(What::Shell, |c| What::Exec(c));
+                Session::open(control, what, Some((size, &kind)), &its.env, its.agent)
             });
             logins().lock().unwrap().remove(&me.token);
             match session {
@@ -479,7 +520,7 @@ impl Far {
 /// `ConnectionRefused`: nobody listens there.
 pub fn way(machine: &str, host: &str, port: u16) -> io::Result<TcpStream> {
     let lead = place(machine, 0).now().ok_or(io::ErrorKind::NotConnected)?;
-    let s = Arc::new(Session::open(&lead.control, What::To(host, port), None, &[])?);
+    let s = Arc::new(Session::open(&lead.control, What::To(host, port), None, &[], false)?);
     // Two ends of a line in this computer: whoever asks gets one like any other.
     let at = TcpListener::bind(("127.0.0.1", 0))?;
     let ours = TcpStream::connect(at.local_addr()?)?;
@@ -523,7 +564,7 @@ pub fn run(lead: impl FnMut(usize) -> io::Result<(PathBuf, (), bool)>, rest: &[&
         ["files", "direct"] => What::Exec(&own::built().sftp),
         _ => return Err(io::Error::other("unknown words")),
     };
-    let s = Arc::new(over_one(lead, |control| Session::open(control, what, None, &[]))?.1);
+    let s = Arc::new(over_one(lead, |control| Session::open(control, what, None, &[], false))?.1);
     let up = s.clone();
     thread::spawn(move || {
         let (mut from, mut b) = (io::stdin().lock(), vec![0; 32 << 10]);
@@ -554,6 +595,14 @@ pub fn run(lead: impl FnMut(usize) -> io::Result<(PathBuf, (), bool)>, rest: &[&
 mod tests {
     use super::*;
 
+    #[test]
+    fn what_the_config_wants_of_a_session() {
+        let has = [("LC_ALL", "C"), ("COLORTERM", "truecolor"), ("LCX", "1"), ("PATH", "x")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        let w = wished("host a\nforwardagent yes\r\nremotecommand tmux new -A -s main\nsendenv LC_*\nsendenv COLORTER?\nsetenv LANG=zh_CN.UTF-8\nsetenv A=b=c d\n", &has);
+        let env = [("COLORTERM", "truecolor"), ("LC_ALL", "C"), ("LANG", "zh_CN.UTF-8"), ("A", "b=c d")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        assert_eq!(w, Wishes { env, command: Some("tmux new -A -s main".into()), agent: true });
+        assert_eq!(wished("forwardagent no\nremotecommand none\n", &has), Wishes::default());
+    }
     #[test]
     fn where_its_socket_is() {
         let c = "# Written by carTerm\n\nHost a\n  HostName x\n  # ControlPath \"C:/Users/a b/ssh/m-1\"\n  IdentitiesOnly yes\n\nHost ab\n  # ControlPath \"C:/m-2\"\n\nHost *\n  ServerAliveInterval 15\n";

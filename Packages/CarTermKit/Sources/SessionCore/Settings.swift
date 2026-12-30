@@ -155,7 +155,7 @@ public struct SavedForward: Codable, Equatable, Sendable {
 public struct HostSettings: Codable, Equatable, Sendable {
     /// e.g. `tmux new -A -s main`; empty or nil = plain login shell.
     public var remoteCommand: String?
-    /// Sent as `SetEnv=LANG=…`; nil = don't send. A server whose PAM sets LANG wins.
+    /// Sent as `LANG`; nil = don't send. A server whose PAM sets LANG wins.
     public var remoteLang: String? = "C.UTF-8"
     /// Tab and session-list colour; nil = none.
     public var color: HostColor?

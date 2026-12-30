@@ -74,7 +74,7 @@ fn wrong(s: &str) -> io::Error {
 fn send(mut s: &TcpStream, b: &[u8]) -> io::Result<()> {
     s.write_all(&[&(b.len() as u32).to_be_bytes()[..], b].concat())
 }
-fn next(s: &mut impl Read) -> io::Result<Vec<u8>> {
+pub fn next(s: &mut impl Read) -> io::Result<Vec<u8>> {
     let mut n = [0; 4];
     s.read_exact(&mut n)?;
     let n = u32::from_be_bytes(n) as usize;
@@ -86,16 +86,16 @@ fn next(s: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(b)
 }
 
-/// To ssh's socket. Cygwin has a file for each, with a port of this computer's and a secret:
+/// To a socket of Cygwin's. It has a file for each, with a port of this computer's and a secret:
 /// whoever may read it knows both.
-fn connect(file: &Path) -> io::Result<TcpStream> {
+pub fn reach(file: &Path) -> io::Result<TcpStream> {
     let t = String::from_utf8_lossy(&std::fs::read(file)?).into_owned();
     let of = |t: &str| {
         let (port, rest) = t.strip_prefix("!<socket >")?.split_once(' ')?;
         let secret: Vec<u8> = rest.strip_prefix("s ")?.trim_end_matches(['\0', ' ']).split('-').filter_map(|h| u32::from_str_radix(h, 16).ok()).flat_map(u32::to_le_bytes).collect();
         Some((port.parse::<u16>().ok()?, <[u8; 16]>::try_from(secret).ok()?))
     };
-    let (port, secret) = of(&t).ok_or_else(|| wrong("no socket of ssh's"))?;
+    let (port, secret) = of(&t).ok_or_else(|| wrong("no socket"))?;
     // Not to be taken for a program there that nobody answers for (`Session::open`).
     let s = os::near(&([127, 0, 0, 1], port).into()).map_err(|_| io::ErrorKind::NotConnected)?;
     s.set_nodelay(true)?;
@@ -111,6 +111,11 @@ fn connect(file: &Path) -> io::Result<TcpStream> {
     who[..4].copy_from_slice(&std::process::id().to_le_bytes());
     (&s).write_all(&who)?;
     (&s).read_exact(&mut who)?;
+    Ok(s)
+}
+/// To ssh's own.
+fn connect(file: &Path) -> io::Result<TcpStream> {
+    let s = reach(file)?;
     // Both say which version they are.
     send(&s, &[1u32.to_be_bytes(), 4u32.to_be_bytes()].concat())?;
     next(&mut &s)?;
@@ -197,9 +202,9 @@ pub struct Session {
 }
 
 impl Session {
-    /// `tty`: with a terminal, as large as that, of that kind. `ConnectionRefused`: that machine
-    /// does not want it, or nobody listens there.
-    pub fn open(control: &Path, what: What, tty: Option<(Size, &str)>, env: &[(&str, &str)]) -> io::Result<Session> {
+    /// `tty`: with a terminal, as large as that, of that kind. `agent`: its programs may use the
+    /// keys here. `ConnectionRefused`: that machine does not want it, or nobody listens there.
+    pub fn open(control: &Path, what: What, tty: Option<(Size, &str)>, env: &[(String, String)], agent: bool) -> io::Result<Session> {
         let s = connect(control)?;
         if order(&s, 0x1000_000f)? != Some(0x8000_000f) {
             return Err(wrong("ssh does not take it"));
@@ -228,6 +233,9 @@ impl Session {
         };
         let (its, room) = its.zip(room).ok_or(io::ErrorKind::InvalidData)?;
         let me = Session { out: s.into(), gone: false.into(), from: from.into(), its, room: Mutex::new(room as usize), more: Condvar::new(), status: Mutex::default() };
+        if agent {
+            me.ask("auth-agent-req@openssh.com", &[], false)?;
+        }
         for (k, v) in env {
             let mut b = vec![];
             text(&mut b, k.as_bytes());
@@ -489,7 +497,7 @@ mod tests {
         std::iter::from_fn(|| next(s).ok()).map(|b| { assert_eq!(b[2..6], [0, 0, 0, 7]); b[1] }).collect()
     }
     fn program(f: &Path) -> io::Result<Session> {
-        Session::open(f, What::To("localhost", 80), None, &[])
+        Session::open(f, What::To("localhost", 80), None, &[], false)
     }
 
     #[test]
@@ -540,7 +548,7 @@ mod tests {
     #[test]
     fn a_full_one_and_the_next() {
         let refuses = || stand_in(|s| to_us(&s, REFUSED, &[&[0, 0, 0, 2, 0, 0, 0, 4][..], b"full", &[0; 4]].concat()));
-        let shell = |f: &Path| Session::open(f, What::Shell, None, &[]);
+        let shell = |f: &Path| Session::open(f, What::Shell, None, &[], false);
         let all = [refuses(), stand_in(|s| opened(&s)), refuses()];
         let (n, _) = crate::ssh::over_one(|n| Ok((all[n].0.clone(), n, n > 0)), shell).unwrap();
         assert_eq!(n, 1);

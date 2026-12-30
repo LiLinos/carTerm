@@ -55,8 +55,7 @@ public enum ChildEnvironment {
         }
     }
 
-    /// Extra variables for a terminal child. LANG matches the `SetEnv` value so a
-    /// `SendEnv LANG` in ssh_config sends the same thing.
+    /// Extra variables for a terminal child: what its ssh sends along.
     public static func terminalVariables(remoteLang: String?) -> [String: String] {
         guard let lang = remoteLang, !lang.isEmpty else { return [:] }
         return ["LANG": lang]

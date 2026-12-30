@@ -475,7 +475,7 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 
 - 从其他终端用 `open` 启动时会继承调用者的环境（实测 `LC_TERMINAL=iTerm2` 被转发）。app 启动时显式构造子进程环境，至少去掉 `LC_TERMINAL`、`LC_TERMINAL_VERSION`。
 - Finder 启动时没有 `LANG`，按系统区域推导可能得到服务器不存在的 locale（作者机器为 `en_CN.UTF-8`，服务器只有 `en_AU.UTF-8`、`C.utf8`）。M1 提供会话级"远端 LANG"设置，`carterm-doctor.sh` 检查远端是否存在该 locale。
-- **[M1 实测]** 终端命令行带 `-o SetEnv=LANG=<值>`（默认 `C.UTF-8`），子进程环境中的 `LANG` 设为同一值；`SetEnv` 经 mux 客户端同样生效（准确地说：经同一 master 的所有会话都用 **master 的** `SetEnv`，见 §7.6；LANG 各标签相同，所以没有区别）。Debian 的 sshd 经 PAM 读取 `/etc/default/locale`，会覆盖客户端发来的 `LANG`（作者服务器最终为 `en_AU.UTF-8`），因此效果是"服务器配置了默认 locale 时以服务器为准，否则为 `C.UTF-8`"。客户端发来的 `LC_*` 不会被覆盖：从终端启动 app 时继承的 `LC_CTYPE=UTF-8` 会在服务器上报 `Cannot set LC_CTYPE`，所以 app 启动时清除全部 `LC_*`。
+- **[M1 实测]** 子进程环境中的 `LANG` 设为会话设置里的值（默认 `C.UTF-8`），终端命令行带 `-o SendEnv=LANG` 把它带到服务器。2026-12-31 以前用的是 `-o SetEnv=LANG=<值>`：ssh 的 `SetEnv` 只认最先出现的一条，用户在 `~/.ssh/config` 里自己写的 `SetEnv` 因此全都不起作用；`SendEnv` 可以叠加，不会挡住别的。Debian 的 sshd 经 PAM 读取 `/etc/default/locale`，会覆盖客户端发来的 `LANG`（作者服务器最终为 `en_AU.UTF-8`），因此效果是"服务器配置了默认 locale 时以服务器为准，否则为 `C.UTF-8`"。客户端发来的 `LC_*` 不会被覆盖：从终端启动 app 时继承的 `LC_CTYPE=UTF-8` 会在服务器上报 `Cannot set LC_CTYPE`，所以 app 启动时清除全部 `LC_*`。
 - **24 位色（2026-12-27）**：`TERM=xterm-256color` 不说明终端支持 24 位色，程序（vim、bat、delta、Claude Code 等）认的是 `COLORTERM=truecolor`，本机标签有，经 ssh 到服务器后就没了，于是退回 256 色。终端 ssh 加 `-o SendEnv=COLORTERM`。要服务器的 `AcceptEnv` 收才生效：Debian 13 的默认配置收（作者的 NAS 即是），Debian 12、Ubuntu 24.04 只收 `LANG LC_*`，那里与以前相同。它与会话标记一样取决于 master 的 `SendEnv` 列表（§7.6），已经连着的主机重连后才有。
 
 **SFTP**（参照 `sftp(1)` 自身调用 ssh 的方式）：
@@ -1029,7 +1029,7 @@ zsh 版本用 `chpwd` + `precmd` 钩子实现同一逻辑，M3 交付并测试�
 
 服务器没有安装集成时，目录跟随靠只读查询：
 
-- 终端 ssh 发送 `LC_CARTERM_SESSION=<标签 UUID>`（常见的 `AcceptEnv LANG LC_*` 会接受，且 PAM 不覆盖），该标签的远端进程因此带有标记，不写任何文件。标记放在该 ssh 进程自己的环境里，以 `-o SendEnv=LC_CARTERM_SESSION` 发送；`LANG` 仍用 `SetEnv`。
+- 终端 ssh 发送 `LC_CARTERM_SESSION=<标签 UUID>`（常见的 `AcceptEnv LANG LC_*` 会接受，且 PAM 不覆盖），该标签的远端进程因此带有标记，不写任何文件。标记放在该 ssh 进程自己的环境里，以 `-o SendEnv=LC_CARTERM_SESSION` 发送；`LANG` 同样（§5.1）。
 - **~~标记用 `SetEnv` 发送~~**（2026-11-25 发现并修正）：经 ControlMaster 复用连接时，OpenSSH 对每个会话都发送 **master 的** `SetEnv`，mux 客户端自己的 `SetEnv` 不起作用；`SendEnv` 则按 master 的 `SendEnv` 列表转发 **mux 客户端自己环境里** 的变量（`clientloop.c` 的 `client_session2_setup`）。结果是同一主机上所有标签（连同探测命令自己）都带着第一个标签的标记：第二个及以后的标签找不到自己的进程，目录跟随失效；第一个标签的探测还可能把别的标签的进程当成自己的。**[实测 debian_NAS]** 同一 master 下：master 会话用 `SetEnv` 的标记出现在所有会话（含探测命令）里；mux 会话用 `SetEnv` 的标记找不到；改用 `SendEnv` 后每个标签各自的标记都在。
 - 标签处于活动状态、文件面板可见、开启跟随、app 在前台时，每秒经 master 执行一次只读脚本（`DirectoryProbe`）：用 `grep -lzx` 在 `/proc/*/environ` 中找带标记的进程；其中有 tmux 客户端（`comm` 为 `tmux: client`）就执行 `tmux display-message -p -c <tty> '#{pane_current_path}'`；否则读终端前台进程组（`ps -o tpgid`）的 `/proc/<pid>/cwd`。
 - 2026-11-27 起脚本在目录后面还输出前台程序的名称、进程号和命令行（tmux 里只有 `#{pane_current_command}`，没有进程号和命令行），供“最近”判断在哪个目录里干了活（§6.4 收藏与最近）。跟随的条件不满足（文件面板隐藏、关了跟随）但 app 在前台、窗口可见时，仍每 3 秒查询一次，只用于“最近”，不改文件面板。本机标签直接读进程表（前台进程号、`proc_name`、`proc_pidinfo` 取目录）。
@@ -3120,6 +3120,7 @@ Mac 上的 carTerm ──ssh──┐
 
 - 那台 Linux 自己的 `~/.ssh/config` 里的机器，直接用系统的 `ssh`，和 Mac 上的做法相同：用户自己的密钥和 ssh-agent，只读不改。
 - 其余的照 §23.11：carTerm 自己的那把密钥，`-F ~/.carterm/<主机名>/ssh/config`。
+- 私钥按 ssh 平常的规则：没有指定私钥文件时，默认的几把和 agent 里的都试；指定了就只用指定的（和 Mac 上一样，§5.4）。
 - 不存密码（Linux 上没有各处都有的钥匙串）。要密码的在终端里输入；登录成功后可以选“以后免密登录”，经这条连接把公钥加过去，不需要 Mac。
 
 **安装、配对、更新**
@@ -3257,6 +3258,8 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 - **共用连接（作者 2026-12-31 定）**：带一份原版 OpenSSH（MSYS2 编译的，Git for Windows 带的就是它，下载 6.6 MB）。它平常的共用办法在 Windows 上不行，但 `-O proxy` 可以，后台自己说那种话（OpenSSH 的 `PROTOCOL.mux` 第 9 节）：登录、加密、`~/.ssh/config`、密钥、跳板机仍归 OpenSSH，后台只在登录好的连接上开会话，不引入加密库。一条命令 6 毫秒，每个标签页不再另起 ssh 进程。没选的：plink 不读 `~/.ssh/config`，密钥要转格式；微软的 OpenSSH 发布版不能共用；WSL 里的要先装 WSL2。
     - 登录时 ssh 的提问经 `SSH_ASKPASS` 写进标签页，用户在标签页里回答。
+    - ssh 配置里关于会话的几项（`SetEnv`、`SendEnv`、`RemoteCommand`、`ForwardAgent`）平常由每个标签页自己的 ssh 照办。这里没有那个 ssh，所以开标签页时另问一次 `ssh -G`（约 30 毫秒，与登录同时进行），由后台照办。
+    - **别的程序保管的私钥**：Windows 自带的 ssh-agent、1Password 等都在命名管道 `\\.\pipe\openssh-ssh-agent` 上回答，而随带的 ssh 只认 Cygwin 的套接字。后台开一个那样的套接字，把一问一答转过去，私钥不经过这里。环境变量 `SSH_AUTH_SOCK` 写着别的管道时用那一个，写着别的套接字时不插手。
     - 没人用的连接一分钟后结束；后台退出时全部结束，更新时不断。
     - 一条连接上能开的会话有上限（OpenSSH 服务器默认 10 个）。满了就再开一条，标签页照常打开，用密码登录的机器会再问一次；Mac 上的 ssh 也是这样。
     - 会话的“关闭”只发一次，之后关于它的话一句也不再说：服务器没有这个会话时会断开整条连接，编号已经给了别人时会关掉别人的。**[实测 2026-12-31]** 原先多发了一次，同时打开几个网页就把连接弄断。

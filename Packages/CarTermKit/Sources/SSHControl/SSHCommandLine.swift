@@ -54,7 +54,7 @@ public enum SSHCommandLine {
         public var controlPersistSeconds = 600
         public var serverAliveInterval = 15
         public var serverAliveCountMax = 3
-        /// Sent with `SetEnv`; a server whose PAM sets LANG (Debian /etc/default/locale) wins.
+        /// A server whose PAM sets LANG (Debian /etc/default/locale) wins.
         public var remoteLang: String? = "C.UTF-8"
         /// Optional remote command, e.g. `tmux new -A -s main`.
         public var remoteCommand: String?
@@ -87,11 +87,10 @@ public enum SSHCommandLine {
             "-o", "ServerAliveCountMax=\(options.serverAliveCountMax)",
         ]
         if let s = options.connectTimeout { args += ["-o", "ConnectTimeout=\(s)"] }
-        // LANG is the same for every tab: SetEnv. The marker is per tab and must come from
-        // this ssh's own environment with SendEnv: sessions multiplexed over a master all
-        // get the master's SetEnv (technical-design.md §7.6). The caller puts the marker in
-        // ssh process environment (TerminalLaunch.environment).
-        if let lang = options.remoteLang, !lang.isEmpty { args += ["-o", "SetEnv=LANG=\(lang)"] }
+        // From this ssh's own environment, where the caller puts them (TerminalLaunch.environment).
+        // Not SetEnv: sessions multiplexed over a master all get the master's (technical-design.md
+        // §7.6), and ssh takes only the first one there is, so ours would hide the user's own.
+        if let lang = options.remoteLang, !lang.isEmpty { args += ["-o", "SendEnv=LANG"] }
         if let m = options.sessionMarker, !m.isEmpty { args += ["-o", "SendEnv=\(sessionMarkerVariable)"] }
         // 24-bit colours, where the server takes it (Debian 13 does as installed).
         args += ["-o", "SendEnv=COLORTERM"]
