@@ -1,6 +1,7 @@
 //! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
 mod away;
+mod boot;
 mod colour;
 mod core;
 mod devices;
@@ -9,16 +10,20 @@ mod files;
 mod here;
 mod http;
 mod input;
+mod jsonc;
 mod links;
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 mod os;
+mod own;
 mod peer;
 mod pictures;
 mod procs;
 mod pty;
+mod qr;
 mod resume;
 mod said;
+mod setup;
 mod sftp;
 mod shell;
 mod status;
@@ -56,6 +61,10 @@ extern "C" fn note(n: c_int) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let args: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+    // Where it is installed by itself (§23.12).
+    if setup::is_called() {
+        setup::run(&args);
+    }
     if args == ["--build"] {
         return println!("{}", wire::BUILD);
     }
@@ -260,8 +269,8 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 web::web().app(&line, config, &mut from);
                 break;
             }
-            (Ask::Page { lang, page, tailscale, kit }, None) => {
-                web::web().serve(lang, page, tailscale, *kit);
+            (Ask::Page { page, tailscale, env, shell, machines }, None) => {
+                web::web().serve(page, tailscale, env, *shell, machines);
                 let _ = wire::tell(s, &web::web().stands(), None);
             }
             (Ask::PageOff, None) => {

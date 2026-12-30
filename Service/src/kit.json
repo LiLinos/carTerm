@@ -1,0 +1,653 @@
+{
+  "automatic" : {
+    "dark" : "carterm-dark",
+    "id" : "carterm",
+    "light" : "carterm-light"
+  },
+  "key" : "exec /bin/sh -c 'umask 077; cd || exit 1; [ -d .ssh ] || mkdir .ssh || exit 1; f=.ssh/authorized_keys; if [ -f \"$f\" ] && grep -qF -- \"$2\" \"$f\"; then echo present; exit 0; fi; if [ -s \"$f\" ] && [ -n \"$(tail -c 1 \"$f\")\" ]; then echo >> \"$f\" || exit 1; fi; printf '\\''%s'\\\\'n'\\'' \"$1\" >> \"$f\" || exit 1; command -v restorecon >/dev/null 2>&1 && restorecon -F .ssh \"$f\" >/dev/null 2>&1; echo added'",
+  "probe" : "exec /bin/sh -c 'm='\\''LC_CARTERM_SESSION=00000000-0000-4000-8000-000000000000'\\''\ncommand -v tmux >/dev/null 2>&1 || PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin\nif [ ! -d /proc/self ]; then\n[ \"$(uname)\" = Darwin ] || exit 2\nt='\\'\\''\nr=$(ps -axo pid=,ppid=,pgid=,tpgid=,tty=,comm= | awk -v me=$$ -v want=\"$t\" '\\''\n  { p=$1; pp[p]=$2; pg[p]=$3; tp[p]=$4; tt[p]=$5; $1=$2=$3=$4=$5=\"\"; sub(/^ +/,\"\"); c[p]=$0 }\n  END {\n    p=me; while (p>1 && c[p] !~ /^([^ ]*'\\\\'/)?sshd/) p=pp[p]\n    if (p<=1) exit\n    for (q in pp) {\n      if (pp[q]!=p || tt[q] !~ /^ttys/) continue\n      if (want==\"\") { print tt[q]; continue }\n      if (tt[q]!=want) continue\n      f=tp[q]\n      if (!(f in pp)) { f=q; for (o in pp) if (tt[o]==want && pg[o]==tp[q]) f=o }\n      print f, q, c[f]\n    }\n  }'\\'')\n[ -n \"$r\" ] || exit 4\nif [ -z \"$t\" ]; then\n  for x in $r; do (printf '\\'\\\\'033]6973;carterm-tty=%s'\\\\'007'\\'' \"$x\" >\"/dev/$x\") </dev/null >/dev/null 2>&1 & done\n  exit 5\nfi\nset -- $r\nfg=$1; sh=$2; shift 2; c=\"$*\"; c=${c##*/}; c=${c#-}\ncase $c in\n  tmux*) tmux -u display-message -p -c \"/dev/$t\" '\\''#{pane_current_path}\t#{pane_current_command}\t'\\'' 2>/dev/null && exit 0 ;;\nesac\n\nd=\nfor p in $fg $sh; do\n  d=$(lsof -w -a -p \"$p\" -d cwd -Fn 2>/dev/null | sed -n '\\''s/^n//p'\\'')\n  [ -n \"$d\" ] && break\ndone\n[ -n \"$d\" ] || exit 6\na=$(ps -ww -o args= -p \"$fg\" 2>/dev/null | head -c 512 | tr -d '\\'\\\\'n'\\'' | tr '\\'' '\\\\'t'\\'' '\\'\\\\'037'\\\\'037'\\'')\nprintf '\\''%s\t%s\t%s\t%s\n'\\'' \"$d\" \"$c\" \"$fg\" \"$a\"; exit 0\nfi\npids=$(grep -lsF -- \"$m\" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3)\n[ -n \"$pids\" ] || exit 3\nfor p in $pids; do\n  case \"$(cat /proc/$p/comm 2>/dev/null)\" in\n    tmux*client*)\n      t=$(readlink /proc/$p/fd/0)\n      tmux -u display-message -p -c \"$t\" '\\''#{pane_current_path}\t#{pane_current_command}\t'\\'' 2>/dev/null && exit 0 ;;\n  esac\ndone\nfor p in $pids; do\n  case \"$(readlink /proc/$p/fd/0)\" in /dev/pts/*|/dev/tty*) ;; *) continue ;; esac\n  # Field 8 of /proc/<pid>/stat (after the parenthesised name); no ps in slim images.\n  fg=$(sed '\\''s/.*) //'\\'' \"/proc/$p/stat\" 2>/dev/null | cut -d'\\'' '\\'' -f6)\n  if [ -n \"$fg\" ] && [ \"$fg\" -gt 0 ] 2>/dev/null && d=$(readlink \"/proc/$fg/cwd\"); then\n    \n    a=$(head -c 512 \"/proc/$fg/cmdline\" 2>/dev/null | tr '\\'\\\\'000'\\\\'t'\\\\'n'\\'' '\\'\\\\'037  '\\'')\n    printf '\\''%s\t%s\t%s\t%s\n'\\'' \"$d\" \"$(cat \"/proc/$fg/comm\" 2>/dev/null)\" \"$fg\" \"$a\"; exit 0\n  fi\ndone\nexit 4'",
+  "rules" : {
+    "entries" : {
+      "address" : 60,
+      "datetime" : 60,
+      "error" : 54,
+      "info" : 57,
+      "number" : 59,
+      "option" : 61,
+      "path" : 62,
+      "permissions" : 58,
+      "string" : 63,
+      "success" : 56,
+      "url" : 57,
+      "warn" : 55
+    },
+    "full" : true,
+    "groups" : [
+      "permissions",
+      "error",
+      "warn",
+      "success",
+      "info",
+      "url",
+      "datetime",
+      "address",
+      "datetime",
+      "address",
+      "number",
+      "error",
+      "warn",
+      "path",
+      "option",
+      "string"
+    ],
+    "names" : "^[dl][-r][-w][-xsStT][-r][-w][-xsStT][-r][-w][-xsStT][.+@]?\\s.*?\\s(?:(?:\\p{L}{3,9}\\.?|\\d{1,2}月)\\s+\\d{1,2}日?\\s+(?:\\d{1,2}:\\d{2}|\\d{4})|\\d{1,2}\\s+(?:\\p{L}{3,9}\\.?|\\d{1,2}月)\\s+(?:\\d{1,2}:\\d{2}|\\d{4})|\\d{4}-\\d{2}-\\d{2}(?:\\s+\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:\\s+[-+]\\d{4})?)?|\\d{2}-\\d{2}\\s+\\d{2}:\\d{2})\\s+(\\S.*?)\\s*$",
+    "on" : true,
+    "pattern" : "((?<!\\S)[-bcCdDlMnpPs?][-r][-w][-xsStT][-r][-w][-xsStT][-r][-w][-xsStT][.+@]?(?=\\s|$))|(?<![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])(?:(?=[A-Za-z])(?:(?i:(?<![./-])(?<!(?<![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])(?:0|no|zero|without)\\s)(?<!没有\\s?)(?<!(?<!\\d)0\\s?个\\s?)(errors?|err!|fail(?:ed|ure|ures|s)?|fatal|denied|refused|invalid|cannot|can't|couldn't|unable|not found|no such [a-z]+(?: or directory)?|unsupported|unknown|panic|segmentation fault|aborted|forbidden|unauthorized|exception|traceback|killed)(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]]|[/-]|\\.\\w)|(warn(?:ing|ings)?|deprecated|caution|skipped|stopped|exited|terminated|disconnected|closed|retrying|timeout|timed out|debug)(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])|(ok|okay|success|successful(?:ly)?|succeeded|passed|done|completed?|ready|enabled|active|running|true|yes)(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])|(info|notice|note|connected|listening|started|starting|loading|login|logged in|password|permission|authentication)(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]]))|((?:https?|ftp|ssh|sftp|file)://[^\\s\"'<>“”‘’—…\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]+)|((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\\s+\\d{1,2}(?:,?\\s+(?:\\d{4}|\\d{1,2}:\\d{2}(?::\\d{2})?))?(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]]))|((?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])))|(?=[0-9])(?:((?:\\d{4}年\\s?)?\\d{1,2}月\\s*\\d{1,2}(?:日|(?=\\s))(?:\\s+(?:\\d{1,2}:\\d{2}(?::\\d{2})?|\\d{4})(?!\\d))?|\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}(?:[ T]\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?Z?)?(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])|\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]]))|((?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:/\\d{1,2}|:\\d{1,5})?(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]])|(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]]))|(?<!\\.)(?<![A-Za-z]-)((?:0x[0-9A-Fa-f]+|\\d+(?:\\.\\d+)*%?)(?![\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]]|\\.))))|(?=[错致严语失权没未命不拒连段设无])((?:致命|严重|语法)?错误(?=\\s?[:：\\]】]|\\s\\d)|(?<!没有\\s?)(?<!(?<!\\d)0\\s?个\\s?)失败(?=\\s?[:：]|\\s*$)|权限不够|没有那个文件或目录|未找到命令|命令未找到|不允许的操作|拒绝连接|连接被拒绝|段错误|设备上没有空间|没有到主机的路由|(?<=[:：]\\s?)无法(?:访问|打开|创建|删除|移动|复制|读取|写入|执行|连接|获取|解析|启动)(?:普通文件|文件|目录)?)|(?=[警连操请已])(警告(?=\\s?[:：\\]】])|(?:连接|操作|请求)超时|已弃用)|(?=[~./])((?<![\\w./~-])(?:~|\\.\\.?)?/[\\w.@+%=,-]+(?:/[\\w.@+%=,-]*)*|(?<=[\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF])(?:(?:~|\\.\\.?)/[A-Za-z0-9_.@+%=,-]+|/[A-Za-z0-9_.@+%=,-]+/[A-Za-z0-9_.@+%=,-]+)(?:/[A-Za-z0-9_.@+%=,-]*)*)|(?=-)((?:(?<!\\S)--?|(?<=[\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF])--)[A-Za-z](?:[\\w&&[^\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]]|-)*(?:=[^\\s，。；、）]*)?)|(?=[\"'])(\"[^\"\\n]*\"|'[^'\\n]*')"
+  },
+  "sftp" : "exec /bin/sh -c 'for p in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/ssh/sftp-server /usr/libexec/sftp-server /usr/lib/sftp-server /usr/lib/misc/sftp-server /usr/sbin/sftp-server /opt/libexec/sftp-server /usr/local/libexec/sftp-server; do [ -x \"$p\" ] && exec \"$p\" -e; done; p=$(command -v sftp-server 2>/dev/null) && [ -x \"$p\" ] && exec \"$p\" -e; echo '\\''carterm: no sftp-server'\\'' >&2; exit 127'",
+  "themes" : [
+    {
+      "colors" : {
+        "dark" : true,
+        "terminal" : {
+          "ansi" : [
+            "#41403c",
+            "#f95b57",
+            "#35ca68",
+            "#ecb40d",
+            "#559bfc",
+            "#db65ed",
+            "#28c4de",
+            "#d5d4d1",
+            "#767470",
+            "#ff8482",
+            "#59e48a",
+            "#fccf28",
+            "#7eb8fe",
+            "#ea8ef9",
+            "#4bddf5",
+            "#fafaf9"
+          ],
+          "background" : "#0a0a09",
+          "cursor" : "#facc15",
+          "others" : {
+            "54" : "#ff7070",
+            "55" : "#e0a43a",
+            "56" : "#52b95a",
+            "57" : "#6d94dc",
+            "58" : "#b083e6",
+            "59" : "#a585e0",
+            "60" : "#8a9f4e",
+            "61" : "#c98a50",
+            "62" : "#a39b60",
+            "63" : "#a39b60"
+          },
+          "selection" : "#701a75",
+          "text" : "#e5e4e2"
+        },
+        "ui" : {
+          "accent" : "#facc15",
+          "bad" : "#f95b57",
+          "chrome" : "#191817",
+          "dim" : "#a3a29f",
+          "good" : "#35ca68",
+          "hover" : "#201f1e",
+          "line" : "#201f1e",
+          "mark" : "#e879f9",
+          "panel" : "#121110",
+          "selected" : "#282726",
+          "text" : "#e5e4e2",
+          "warn" : "#f38937"
+        }
+      },
+      "dark" : true,
+      "id" : "carterm-dark",
+      "look" : {
+        "background" : [
+          10,
+          10,
+          9
+        ],
+        "dark" : true,
+        "foreground" : [
+          229,
+          228,
+          226
+        ],
+        "name" : "ghostty 1.4.1-HEAD+5ebe501a6"
+      },
+      "marks" : [
+        "#28c4de",
+        "#559bfc",
+        "#35ca68",
+        "#c5c4c1"
+      ],
+      "name" : "",
+      "tags" : {
+        "blue" : "#0091ff",
+        "green" : "#30d158",
+        "orange" : "#ff9230",
+        "purple" : "#db34f2",
+        "red" : "#ff4245",
+        "yellow" : "#ffd600"
+      }
+    },
+    {
+      "colors" : {
+        "dark" : false,
+        "terminal" : {
+          "ansi" : [
+            "#282725",
+            "#dc2626",
+            "#15803d",
+            "#a16207",
+            "#1d4ed8",
+            "#a21caf",
+            "#0e7490",
+            "#55534e",
+            "#74716b",
+            "#b91c1c",
+            "#166534",
+            "#854d0e",
+            "#1e40af",
+            "#86198f",
+            "#155e75",
+            "#a4a29b"
+          ],
+          "background" : "#ffffff",
+          "cursor" : "#a16207",
+          "others" : {
+            "54" : "#b91c1c",
+            "55" : "#a15c07",
+            "56" : "#15803d",
+            "57" : "#2f62cf",
+            "58" : "#8b3fd1",
+            "59" : "#7a4fd0",
+            "60" : "#5b7a1f",
+            "61" : "#b0561c",
+            "62" : "#83672a",
+            "63" : "#83672a"
+          },
+          "selection" : "#fae8ff",
+          "text" : "#282725"
+        },
+        "ui" : {
+          "accent" : "#a16207",
+          "bad" : "#dc2626",
+          "chrome" : "#f5f4f3",
+          "dim" : "#55534e",
+          "good" : "#15803d",
+          "hover" : "#eeedeb",
+          "line" : "#eeedeb",
+          "mark" : "#a21caf",
+          "panel" : "#fafaf9",
+          "selected" : "#e4e3e0",
+          "text" : "#282725",
+          "warn" : "#bf4218"
+        }
+      },
+      "dark" : false,
+      "id" : "carterm-light",
+      "look" : {
+        "background" : [
+          255,
+          255,
+          255
+        ],
+        "dark" : false,
+        "foreground" : [
+          40,
+          39,
+          37
+        ],
+        "name" : "ghostty 1.4.1-HEAD+5ebe501a6"
+      },
+      "marks" : [
+        "#0e7490",
+        "#1d4ed8",
+        "#15803d",
+        "#403e3a"
+      ],
+      "name" : "",
+      "tags" : {
+        "blue" : "#0088ff",
+        "green" : "#34c759",
+        "orange" : "#ff8d28",
+        "purple" : "#cb30e0",
+        "red" : "#ff383c",
+        "yellow" : "#ffcc00"
+      }
+    },
+    {
+      "colors" : {
+        "dark" : true,
+        "terminal" : {
+          "ansi" : [
+            "#000000",
+            "#ff4245",
+            "#30d158",
+            "#ffd600",
+            "#0091ff",
+            "#db34f2",
+            "#00d2e0",
+            "#ffffff",
+            "#98989d",
+            "#ff4245",
+            "#30d158",
+            "#ffd600",
+            "#0091ff",
+            "#db34f2",
+            "#00d2e0",
+            "#ffffff"
+          ],
+          "background" : "#282c34",
+          "cursor" : "#61afef",
+          "others" : {
+            "54" : "#ff7c7c",
+            "55" : "#e0a43a",
+            "56" : "#52b95a",
+            "57" : "#6d94dc",
+            "58" : "#b083e6",
+            "59" : "#a585e0",
+            "60" : "#8a9f4e",
+            "61" : "#c98a50",
+            "62" : "#a39b60",
+            "63" : "#a39b60"
+          },
+          "selection" : "#595b61",
+          "text" : "#e9eaea"
+        },
+        "ui" : {
+          "accent" : "#61afef",
+          "bad" : "#ff4245",
+          "chrome" : "#181b20",
+          "dim" : "#aaabae",
+          "good" : "#30d158",
+          "hover" : "#3f4249",
+          "line" : "#3f4249",
+          "mark" : "#ff9230",
+          "panel" : "#1f2229",
+          "selected" : "#595b61",
+          "text" : "#e9eaea",
+          "warn" : "#ff9028"
+        }
+      },
+      "dark" : true,
+      "id" : "default",
+      "look" : {
+        "background" : [
+          40,
+          44,
+          52
+        ],
+        "dark" : true,
+        "foreground" : [
+          255,
+          255,
+          255
+        ],
+        "name" : "ghostty 1.4.1-HEAD+5ebe501a6"
+      },
+      "marks" : [
+        "#00d2e0",
+        "#0091ff",
+        "#30d158",
+        "#cacbcd"
+      ],
+      "name" : "Ghostty Default",
+      "tags" : {
+        "blue" : "#0091ff",
+        "green" : "#30d158",
+        "orange" : "#ff9230",
+        "purple" : "#db34f2",
+        "red" : "#ff4245",
+        "yellow" : "#ffd600"
+      }
+    },
+    {
+      "colors" : {
+        "dark" : true,
+        "terminal" : {
+          "ansi" : [
+            "#073642",
+            "#dc322f",
+            "#859900",
+            "#b58900",
+            "#268bd2",
+            "#d33682",
+            "#2aa198",
+            "#eee8d5",
+            "#002b36",
+            "#cb4b16",
+            "#586e75",
+            "#657b83",
+            "#839496",
+            "#6c71c4",
+            "#93a1a1",
+            "#fdf6e3"
+          ],
+          "background" : "#002b36",
+          "cursor" : "#93a1a1",
+          "others" : {
+            "54" : "#ff7171",
+            "55" : "#e0a43a",
+            "56" : "#52b95a",
+            "57" : "#6d94dc",
+            "58" : "#b083e6",
+            "59" : "#a585e0",
+            "60" : "#8a9f4e",
+            "61" : "#c98a50",
+            "62" : "#a39b60",
+            "63" : "#a39b60"
+          },
+          "selection" : "#073642",
+          "text" : "#839496"
+        },
+        "ui" : {
+          "accent" : "#268bd2",
+          "bad" : "#dc322f",
+          "chrome" : "#001a22",
+          "dim" : "#4f696e",
+          "good" : "#859900",
+          "hover" : "#1c414a",
+          "line" : "#1c414a",
+          "mark" : "#ff9230",
+          "panel" : "#00212a",
+          "selected" : "#3e5a62",
+          "text" : "#76898c",
+          "warn" : "#c95e19"
+        }
+      },
+      "dark" : true,
+      "id" : "solarized-dark",
+      "look" : {
+        "background" : [
+          0,
+          43,
+          54
+        ],
+        "dark" : true,
+        "foreground" : [
+          131,
+          148,
+          150
+        ],
+        "name" : "ghostty 1.4.1-HEAD+5ebe501a6"
+      },
+      "marks" : [
+        "#2aa198",
+        "#268bd2",
+        "#859900",
+        "#63797d"
+      ],
+      "name" : "Solarized Dark",
+      "tags" : {
+        "blue" : "#0091ff",
+        "green" : "#30d158",
+        "orange" : "#ff9230",
+        "purple" : "#db34f2",
+        "red" : "#ff4245",
+        "yellow" : "#ffd600"
+      }
+    },
+    {
+      "colors" : {
+        "dark" : false,
+        "terminal" : {
+          "ansi" : [
+            "#073642",
+            "#dc322f",
+            "#859900",
+            "#b58900",
+            "#268bd2",
+            "#d33682",
+            "#2aa198",
+            "#eee8d5",
+            "#002b36",
+            "#cb4b16",
+            "#586e75",
+            "#657b83",
+            "#839496",
+            "#6c71c4",
+            "#93a1a1",
+            "#fdf6e3"
+          ],
+          "background" : "#fdf6e3",
+          "cursor" : "#586e75",
+          "others" : {
+            "54" : "#b91c1c",
+            "55" : "#a15c07",
+            "56" : "#15803d",
+            "57" : "#2f62cf",
+            "58" : "#8b3fd1",
+            "59" : "#7a4fd0",
+            "60" : "#5b791f",
+            "61" : "#b0561c",
+            "62" : "#83672a",
+            "63" : "#83672a"
+          },
+          "selection" : "#eee8d5",
+          "text" : "#657b83"
+        },
+        "ui" : {
+          "accent" : "#268bd2",
+          "bad" : "#dc322f",
+          "chrome" : "#ede6d4",
+          "dim" : "#afb6b0",
+          "good" : "#859900",
+          "hover" : "#f1ead8",
+          "line" : "#f1ead8",
+          "mark" : "#ff8d28",
+          "panel" : "#f7f0de",
+          "selected" : "#e0dac9",
+          "text" : "#7a8b8f",
+          "warn" : "#c95e19"
+        }
+      },
+      "dark" : false,
+      "id" : "solarized-light",
+      "look" : {
+        "background" : [
+          253,
+          246,
+          227
+        ],
+        "dark" : false,
+        "foreground" : [
+          101,
+          123,
+          131
+        ],
+        "name" : "ghostty 1.4.1-HEAD+5ebe501a6"
+      },
+      "marks" : [
+        "#2aa198",
+        "#268bd2",
+        "#859900",
+        "#95a1a0"
+      ],
+      "name" : "Solarized Light",
+      "tags" : {
+        "blue" : "#0088ff",
+        "green" : "#34c759",
+        "orange" : "#ff8d28",
+        "purple" : "#cb30e0",
+        "red" : "#ff383c",
+        "yellow" : "#ffcc00"
+      }
+    },
+    {
+      "colors" : {
+        "dark" : true,
+        "terminal" : {
+          "ansi" : [
+            "#21222c",
+            "#ff5555",
+            "#50fa7b",
+            "#f1fa8c",
+            "#bd93f9",
+            "#ff79c6",
+            "#8be9fd",
+            "#f8f8f2",
+            "#6272a4",
+            "#ff6e6e",
+            "#69ff94",
+            "#ffffa5",
+            "#d6acff",
+            "#ff92df",
+            "#a4ffff",
+            "#ffffff"
+          ],
+          "background" : "#282a36",
+          "cursor" : "#f8f8f2",
+          "others" : {
+            "54" : "#ff7979",
+            "55" : "#e0a43a",
+            "56" : "#52b95a",
+            "57" : "#6d94dc",
+            "58" : "#b083e6",
+            "59" : "#a585e0",
+            "60" : "#8a9f4e",
+            "61" : "#c98a50",
+            "62" : "#a39b60",
+            "63" : "#a39b60"
+          },
+          "selection" : "#44475a",
+          "text" : "#f8f8f2"
+        },
+        "ui" : {
+          "accent" : "#bd93f9",
+          "bad" : "#ff5555",
+          "chrome" : "#181922",
+          "dim" : "#a6a6a6",
+          "good" : "#50fa7b",
+          "hover" : "#3f404a",
+          "line" : "#3f404a",
+          "mark" : "#ff9230",
+          "panel" : "#1f202a",
+          "selected" : "#595a62",
+          "text" : "#e3e3df",
+          "warn" : "#f8ac72"
+        }
+      },
+      "dark" : true,
+      "id" : "dracula",
+      "look" : {
+        "background" : [
+          40,
+          42,
+          54
+        ],
+        "dark" : true,
+        "foreground" : [
+          248,
+          248,
+          242
+        ],
+        "name" : "ghostty 1.4.1-HEAD+5ebe501a6"
+      },
+      "marks" : [
+        "#8be9fd",
+        "#bd93f9",
+        "#50fa7b",
+        "#c5c5c3"
+      ],
+      "name" : "Dracula",
+      "tags" : {
+        "blue" : "#0091ff",
+        "green" : "#30d158",
+        "orange" : "#ff9230",
+        "purple" : "#db34f2",
+        "red" : "#ff4245",
+        "yellow" : "#ffd600"
+      }
+    },
+    {
+      "colors" : {
+        "dark" : true,
+        "terminal" : {
+          "ansi" : [
+            "#282828",
+            "#cc241d",
+            "#98971a",
+            "#d79921",
+            "#458588",
+            "#b16286",
+            "#689d6a",
+            "#a89984",
+            "#928374",
+            "#fb4934",
+            "#b8bb26",
+            "#fabd2f",
+            "#83a598",
+            "#d3869b",
+            "#8ec07c",
+            "#ebdbb2"
+          ],
+          "background" : "#282828",
+          "cursor" : "#ebdbb2",
+          "others" : {
+            "54" : "#ff7474",
+            "55" : "#e0a43a",
+            "56" : "#52b95a",
+            "57" : "#6d94dc",
+            "58" : "#b083e6",
+            "59" : "#a585e0",
+            "60" : "#8a9f4e",
+            "61" : "#c98a50",
+            "62" : "#a39b60",
+            "63" : "#a39b60"
+          },
+          "selection" : "#504945",
+          "text" : "#ebdbb2"
+        },
+        "ui" : {
+          "accent" : "#458588",
+          "bad" : "#cc241d",
+          "chrome" : "#181818",
+          "dim" : "#9e947a",
+          "good" : "#98971a",
+          "hover" : "#3f3f3f",
+          "line" : "#3f3f3f",
+          "mark" : "#ff9230",
+          "panel" : "#1f1f1f",
+          "selected" : "#595959",
+          "text" : "#d7c9a4",
+          "warn" : "#d2611f"
+        }
+      },
+      "dark" : true,
+      "id" : "gruvbox-dark",
+      "look" : {
+        "background" : [
+          40,
+          40,
+          40
+        ],
+        "dark" : true,
+        "foreground" : [
+          235,
+          219,
+          178
+        ],
+        "name" : "ghostty 1.4.1-HEAD+5ebe501a6"
+      },
+      "marks" : [
+        "#689d6a",
+        "#458588",
+        "#98971a",
+        "#bbaf8f"
+      ],
+      "name" : "Gruvbox Dark",
+      "tags" : {
+        "blue" : "#0091ff",
+        "green" : "#30d158",
+        "orange" : "#ff9230",
+        "purple" : "#db34f2",
+        "red" : "#ff4245",
+        "yellow" : "#ffd600"
+      }
+    }
+  ],
+  "tmux" : "/bin/sh -c 'command -v tmux >/dev/null 2>&1 || PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin; exec tmux -u new-session -A -s SESSION'; exec /bin/sh -c 'exec \"${SHELL:-/bin/sh}\" -l'"
+}

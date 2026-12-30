@@ -25,8 +25,8 @@ const words = {
     closing: t => `关闭“${t}”？`, ends: '里面正在运行的程序会结束。', leads: '打开这个网址？', really: (said, to) => `文字写的是：${said}\n实际通向：${to}`, openIt: '打开', cancel: '取消', done: '完成', closeIt: '关闭',
     write: '输入，写好再发送', send: '发送并回车', only: '只打进去，不回车', paste: '粘贴', keyboard: '键盘', hideKeyboard: '收起键盘',
     keys: { escape: '退出', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: '方向键', enter: '回车', detach: '断开 tmux 会话' },
-    pair: '配对这台设备', how: '在 Mac 上打开 carTerm 的 设置 ▸ 网页访问，点“配对新设备”，把那里显示的 6 位数字输入到这里。',
-    wrong: '数字不对，再看一下', none: '这组数字已经失效，请在 Mac 上再点一次“配对新设备”', failed: '没有连上 Mac，请再试一次',
+    pair: '配对这台设备', how: '在 Mac 上打开 carTerm 的 设置 ▸ 网页访问，点“配对新设备”，把那里显示的 6 位数字输入到这里。', howThere: m => `在 ${m} 上运行 carterm pair，把那里显示的 6 位数字输入到这里。装了 carTerm 的 Mac 也能给出数字：设置 ▸ 网页访问 ▸ 配对新设备。`,
+    wrong: '数字不对，再看一下', none: '这组数字已经失效，请在 Mac 上再点一次“配对新设备”', noneThere: '这组数字已经失效，请再运行一次 carterm pair', failed: '没有连上，请再试一次',
     home: '想要没有地址栏的整屏画面：先点分享按钮，选“添加到主屏幕”，再从主屏幕的图标打开并配对。图标和浏览器要各配对一次。',
     locale: 'zh-CN', month: 'long', files: '文件', justNow: '刚刚', minutesAgo: n => `${n} 分钟前`, today: t => `今天 ${t}`, yesterday: t => `昨天 ${t}`,
     drafts: '没保存的改动', folder: '这个文件夹', empty: '空文件夹', onlyHidden: '只有隐藏文件', notAll: (n, all) => `只列出前 ${n} 个，一共 ${all} 个`, hidden: '显示隐藏文件', toTab: '回到标签页所在的文件夹',
@@ -34,9 +34,10 @@ const words = {
     set: '排版', plain: '原文', toStart: '到开头', toEnd: '到末尾', copyPath: '复制路径', showInList: '在文件列表里显示', copied: '已复制',
     unknown: size => `这种文件不能在这里看（${size}）`,
     fixed: { red: () => '这台机器设成了只读，文件只能看', big: size => `文件有 ${size}，在这里只能看`, encoding: () => '不是 UTF-8 编码，只能看，有些字可能不对', long: () => '有一行特别长，在这里只能看', ends: () => '换行方式不统一，在这里改会全部变掉，所以只能看', denied: () => '没有写入权限，只能看' },
-    why: { connect: h => `${h} 没有连接`, away: (h, mac) => `连不上 ${mac}`, closed: h => `${h} 只能在 Mac 上连接，连上后可以在这里看它的文件`, shut: (h, mac) => `${mac} 登录不了 ${h}。要看它的文件，先在 Mac 上把它加进“能登录的机器”`, missing: () => '文件不在了', denied: () => '没有权限', none: () => '没有得到回答，请再试一次', red: () => '这台主机只能看', big: () => '文件太大', lost: () => '没有找到这个文件' },
+    why: { connect: h => `${h} 没有连接`, away: (h, mac) => `连不上 ${mac}`, closed: h => `${h} 只能在 Mac 上连接，连上后可以在这里看它的文件`, shut: (h, mac) => `${mac} 登录不了 ${h}。要看它的文件，先在 Mac 上把它加进“能登录的机器”`, missing: () => '文件不在了', denied: () => '没有权限', none: () => '没有得到回答，请再试一次', red: () => '这台主机只能看', big: () => '文件太大', large: () => '文件太大，不能在这里显示', lost: () => '没有找到这个文件' },
     notSaved: '没有存进去', changedTitle: n => `“${n}”刚刚被改过`, changedText: (h, at) => `你打开它之后，${h} 上的这个文件又有了新内容（${at}），可能是正在运行的程序改的。`, lookNow: '先看它现在的内容', overwrite: '用我的版本覆盖',
     goneTitle: n => `“${n}”已经不在了`, goneText: '你打开它之后，它被删除或改了名字。你的改动还在。', makeAgain: '用我的内容重新建一个', theirs: '这是文件现在的内容，你的改动还留着', toMine: '回到我的改动',
+    said: { lost: '已断开', blocked: '在等你', permission: '在等你许可', question: '在等你回答', auth: '在等你登录', error: '出错了', done: '已完成', working: '正在运行' },
     discard: n => `放弃对“${n}”的改动？`, discardText: '文件保持原来的样子。', throwAway: '放弃改动', goOn: '继续改', saveFirst: n => `保存对“${n}”的改动？`, dontSave: '不保存',
   },
   en: {
@@ -55,8 +56,8 @@ const words = {
     closing: t => `Close “${t}”?`, ends: 'The program running in it will end.', leads: 'Open this address?', really: (said, to) => `The text says: ${said}\nIt leads to: ${to}`, openIt: 'Open', cancel: 'Cancel', done: 'Done', closeIt: 'Close',
     write: 'Write here, then send', send: 'Send, with Return', only: 'Type it, without Return', paste: 'Paste', keyboard: 'Keyboard', hideKeyboard: 'Hide keyboard',
     keys: { escape: 'Escape', tab: 'Tab', ctrl: 'Control', shift: 'Shift', arrows: 'Arrow keys', enter: 'Return', detach: 'Detach tmux Session' },
-    pair: 'Pair this device', how: 'On the Mac, open carTerm’s Settings ▸ Web Access, click “Pair New Device”, and enter the 6 digits shown there.',
-    wrong: 'Those are not the digits', none: 'These digits are no longer valid: click “Pair New Device” on the Mac again', failed: 'The Mac could not be reached; try again',
+    pair: 'Pair this device', how: 'On the Mac, open carTerm’s Settings ▸ Web Access, click “Pair New Device”, and enter the 6 digits shown there.', howThere: m => `On ${m}, run carterm pair and enter the 6 digits shown there. A Mac with carTerm has them too: Settings ▸ Web Access ▸ Pair New Device.`,
+    wrong: 'Those are not the digits', none: 'These digits are no longer valid: click “Pair New Device” on the Mac again', noneThere: 'These digits are no longer valid: run carterm pair again', failed: 'It could not be reached; try again',
     home: 'For a full screen without the address bar: tap Share, choose “Add to Home Screen”, then open and pair from the icon. The icon and the browser are paired separately.',
     locale: 'en', month: 'short', files: 'Files', justNow: 'just now', minutesAgo: n => `${n} min ago`, today: t => `today ${t}`, yesterday: t => `yesterday ${t}`,
     drafts: 'Unsaved changes', folder: 'This folder', empty: 'Empty folder', onlyHidden: 'Only hidden files', notAll: (n, all) => `The first ${n} of ${all}`, hidden: 'Show hidden files', toTab: 'Back to the tab’s folder',
@@ -64,13 +65,16 @@ const words = {
     set: 'Typeset', plain: 'Source', toStart: 'Go to the beginning', toEnd: 'Go to the end', copyPath: 'Copy path', showInList: 'Show in the list of files', copied: 'Copied',
     unknown: size => `This kind of file cannot be shown here (${size})`,
     fixed: { red: () => 'This host is set to view only in carTerm: its files can only be read', big: size => `The file has ${size} and can only be read here`, encoding: () => 'Not UTF-8: it can only be read, and some characters may be wrong', long: () => 'One line is very long: it can only be read here', ends: () => 'Its line endings are mixed, and editing it here would change them all: it can only be read', denied: () => 'You may not write to it: it can only be read' },
-    why: { connect: h => `${h} is not connected`, away: (h, mac) => `${mac} cannot be reached`, closed: h => `${h} can only be connected on the Mac; its files can be read here after that`, shut: (h, mac) => `${mac} cannot log in to ${h}. To see its files, add it to “Machines It Can Log In To” on the Mac first`, missing: () => 'The file is no longer there', denied: () => 'Permission denied', none: () => 'No answer; try again', red: () => 'This host is view only', big: () => 'The file is too large', lost: () => 'No such file was found' },
+    why: { connect: h => `${h} is not connected`, away: (h, mac) => `${mac} cannot be reached`, closed: h => `${h} can only be connected on the Mac; its files can be read here after that`, shut: (h, mac) => `${mac} cannot log in to ${h}. To see its files, add it to “Machines It Can Log In To” on the Mac first`, missing: () => 'The file is no longer there', denied: () => 'Permission denied', none: () => 'No answer; try again', red: () => 'This host is view only', big: () => 'The file is too large', large: () => 'The file is too large to be shown here', lost: () => 'No such file was found' },
     notSaved: 'It was not saved', changedTitle: n => `“${n}” has just been changed`, changedText: (h, at) => `Since you opened it, this file on ${h} has new contents (${at}), perhaps from a program that is running.`, lookNow: 'See what is in it now', overwrite: 'Replace it with my version',
     goneTitle: n => `“${n}” is no longer there`, goneText: 'Since you opened it, it was deleted or renamed. Your changes are still here.', makeAgain: 'Create it again with my text', theirs: 'This is what the file has now; your changes are kept', toMine: 'Back to my changes',
+    said: { lost: 'Disconnected', blocked: 'Waiting for you', permission: 'Waiting for your permission', question: 'Waiting for your answer', auth: 'Waiting for you to log in', error: 'Failed', done: 'Done', working: 'Working' },
     discard: n => `Discard your changes to “${n}”?`, discardText: 'The file stays as it was.', throwAway: 'Discard', goOn: 'Keep editing', saveFirst: n => `Save your changes to “${n}”?`, dontSave: 'Don’t save',
   },
 };
-let W = words[navigator.language.startsWith('zh') ? 'zh' : 'en'];
+let W;
+// As this device has it, else as the Mac says, else as the browser is.
+const speak = lang => { const l = (kept.get('lang', '') || lang || navigator.language).slice(0, 2) === 'zh' ? 'zh' : 'en'; W = words[l]; document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en'; };
 
 const $ = id => document.getElementById(id);
 const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text != null) e.textContent = text; return e; };
@@ -90,6 +94,8 @@ const kept = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window */ } },
 };
 
+speak('');
+
 // Where this page looks (§23.11): the machine with the service, which it is from (null), or one
 // that has terminals of its own as well, the user's Mac: { id, name, url, shape, color }. The
 // service says which there are.
@@ -100,10 +106,12 @@ const mine = (() => {
   if (!k) kept.set('own', k = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/[+/=]/g, c => ({ '+': '-', '/': '_' })[c] ?? ''));
   return k;
 })();
-const base = () => there?.url ?? location.origin, withKey = m => (m ? { headers: { Authorization: 'Bearer ' + mine } } : {});
+// And at `localhost`, where a cookie would go to other users' pages too: what it was given (§23.12).
+let key = kept.get('key', '');
+const base = () => there?.url ?? location.origin, keyFor = m => (m ? mine : key), withKey = m => (keyFor(m) ? { headers: { Authorization: 'Bearer ' + keyFor(m) } } : {});
 // Known of each machine by itself.
 const own = k => (there ? `${k}@${there.id}` : k);
-const comesFrom = () => { const m = there; picturesFrom(m && (name => fetch(`${m.url}/api/picture/${name}`, withKey(m)))); };
+const comesFrom = () => { const m = there; picturesFrom(keyFor(m) && (name => fetch(`${m?.url ?? ''}/api/picture/${name}`, withKey(m)))); };
 comesFrom();
 
 if (computer) Screen.high = 1.32;
@@ -132,14 +140,14 @@ if (computer) state.over = state.side === 'files' && kept.get('docked', false);
 // message then (§23.8). life: another one, and nothing of the one before counts.
 let peer = '', got = 0, life = 0;
 let ws = null, last = null, silent = 0, tries = 0, retry = 0, pinger = 0, order = Promise.resolve(), away = 0, keyboard = null;
-const say = m => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
+const say = m => { if (ws?.readyState !== 1) return false; if (m.t === 'new') m.light = day.matches; ws.send(JSON.stringify(m)); return true; };
 
 // MARK: The terminals
 
 // pane: the one that is typed in; on a phone and a tablet the only one.
 let pane = null;
 const page = {
-  computer, phone, kept, state, layout: { get: () => kept.get(own('desk'), {}), set: v => kept.set(own('desk'), v) }, say, room, show, words: () => W, tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
+  computer, phone, kept, state, layout: { get: () => kept.get(own('desk'), {}), set: v => kept.set(own('desk'), v) }, say, room, show, words: () => W, lit: c => lit(c), tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
   drawn: p => { if (p === pane) keyboard.place(); },
   // What only the window of a computer needs.
   front: p => { pane = p; keyboard?.to(p.screen); }, take: () => keyboard.take(), list: showList, listed: () => state.over,
@@ -180,7 +188,7 @@ function connect() {
   // A computer that is off refuses nothing, it only never answers.
   silent ||= setTimeout(() => { state.lost = true; show(); for (const d of opened()) d.draw(); }, 8000);
   // A page can say nothing else to a server when it opens a line.
-  const s = ws = new WebSocket(base().replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`), there ? ['carterm', mine] : []);
+  const s = ws = new WebSocket(base().replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`), keyFor(there) ? ['carterm', keyFor(there)] : []);
   last = s;
   s.binaryType = 'arraybuffer';
   // A phone that has just woken may wait long for an old network.
@@ -280,11 +288,12 @@ function heard(m, mine) {
   const then = act => { order = order.then(() => { const p = mine === life && of(m.stream); if (p) act(p); }); };
   switch (m.t) {
     case 'tabs':
+      // A service by itself says it in no language.
+      for (const t of m.tabs) for (const k of ['words', 'broken']) if (t[k]) t[k] = W.said[t[k]] ?? t[k];
       Object.assign(state, { tabs: m.tabs, hosts: m.hosts, mac: m.mac, mark: m.mark, server: !!m.server });
       if (!there) { kept.set('mac', m.mac); kept.set('mark', m.mark); if (!m.server && machines.length) heardOf([]); }
-      paintPage(m.colors);
-      state.colors = m.colors.terminal;
-      for (const p of panes()) if (!p.own) p.screen.setColors(state.colors);
+      state.looks = m.colors;
+      paintAll();
       $('app').hidden = false; $('pair').hidden = true;
       desk?.sync();
       show();
@@ -458,6 +467,15 @@ addEventListener('online', () => { tries = 0; connect(); });
 
 // MARK: What is shown
 
+// Some colours have others by day (§23.12): as the device has it.
+const day = matchMedia('(prefers-color-scheme: light)'), lit = c => (day.matches && c?.light ? c.light : c);
+function paintAll() {
+  if (!state.looks) return;
+  paintPage(lit(state.looks));
+  state.colors = lit(state.looks).terminal;
+  for (const p of panes()) if (p.own) { if (p.own.light) p.screen.setColors(lit(p.own)); } else p.screen.setColors(state.colors);
+}
+day.addEventListener('change', () => { paintAll(); shown = ''; show(); });
 function paintPage(c) {
   const s = document.documentElement.style, ui = c.ui;
   for (const k in ui) s.setProperty('--' + k, ui[k]);
@@ -537,7 +555,7 @@ function sign(t) {
   if (t.file) return shapesOf.file();
   if (!t.shape) { const s = svg('0 0 15 12', '', ['rect', { x: 2.4, y: 1, width: 10.2, height: 7.4, rx: 1.2 }], ['path', { d: 'M.6 10.6h13.8' }]); s.style.width = '15px'; s.style.strokeWidth = 1.2; return s; }
   const s = svg('0 0 12 12', '', shapes[t.shape]);
-  s.style.width = '12px'; s.style.fill = t.color; s.style.stroke = 'none';
+  s.style.width = '12px'; s.style.fill = day.matches && t.light || t.color; s.style.stroke = 'none';
   return s;
 }
 
@@ -905,10 +923,12 @@ $('more').onclick = () => showMenu($('menu').hidden);
 
 // MARK: Pairing
 
+// The server that this page is of; '': a Mac.
+let from = '';
 function askToPair() {
   $('app').hidden = true; $('pair').hidden = false; $('pair').querySelector('form').hidden = false;
   $('pair').querySelector('h1').textContent = W.pair;
-  $('how').textContent = W.how; $('wrong').textContent = ''; $('others').replaceChildren();
+  $('how').textContent = from ? W.howThere(from) : W.how; $('wrong').textContent = ''; $('others').replaceChildren();
   const installed = navigator.standalone || !matchMedia('(display-mode: browser)').matches;
   $('home').textContent = installed ? '' : computer ? W.install : W.home;
 }
@@ -938,8 +958,9 @@ async function pair() {
   try {
     const its = await crypto.subtle?.digest('SHA-256', new TextEncoder().encode(mine));
     const a = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ code, name: deviceName(), own: its && btoa(String.fromCharCode(...new Uint8Array(its))) }) });
-    if (a.ok) { $('code').blur(); $('pair').hidden = true; connect(); return; }
-    $('wrong').textContent = (await a.json().catch(() => ({}))).error === 'wrong' ? W.wrong : W.none;
+    const said = await a.json().catch(() => ({}));
+    if (a.ok) { if (said.key) { kept.set('key', key = said.key); comesFrom(); } $('code').blur(); $('pair').hidden = true; connect(); return; }
+    $('wrong').textContent = said.error === 'wrong' ? W.wrong : from ? W.noneThere : W.none;
   } catch { $('wrong').textContent = W.failed; } finally { pairing = false; $('code').value = ''; }
 }
 $('code').addEventListener('input', () => { $('wrong').textContent = ''; pair(); });
@@ -948,17 +969,20 @@ $('pair').querySelector('form').addEventListener('submit', e => { e.preventDefau
 // MARK: Start
 
 async function start() {
-  const from = there, s = await session();
-  if (from !== there) return;
+  const at = there, s = await session();
+  if (at !== there) return;
   if (!s) { offline(); clearTimeout(retry); retry = setTimeout(start, 3000); return; }
   state.lost = false;
-  W = words[s.lang === 'zh' ? 'zh' : 'en'];
-  document.documentElement.lang = s.lang === 'zh' ? 'zh-CN' : 'en';
+  speak(s.lang);
+  if (!there) from = s.server ?? '';
   typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
   $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; setSide(state.side);
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
-  if (!s.paired) return refused(s);
+  // Scanned, or opened from the terminal that shows them: with the digits (§23.12).
+  const digits = /^#(\d{6})$/.exec(location.hash)?.[1];
+  if (digits) history.replaceState(null, '', '/');
+  if (!s.paired) { refused(s); if (digits && !there) { $('code').value = digits; pair(); } return; }
   $('pair').hidden = true;
   connect();
 }

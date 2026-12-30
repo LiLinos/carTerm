@@ -19,7 +19,7 @@ LOCAL_SIGN_ID := $(or $(shell security find-identity -v -p codesigning 2>/dev/nu
 XCB := xcodebuild -project CarTerm.xcodeproj -scheme CarTerm -derivedDataPath $(DERIVED) \
        -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: bootstrap project service build test run release dist install logs clean icon-preview screenshots l10n l10n-check
+.PHONY: bootstrap project service service-kit build test run release dist install logs clean icon-preview screenshots l10n l10n-check
 
 bootstrap:
 	@command -v xcodebuild >/dev/null || { echo "Xcode is required (xcode-select --install / App Store)"; exit 1; }
@@ -40,6 +40,11 @@ service:
 	@if command -v zig >/dev/null && [ "$$(rustup target list --installed --toolchain stable 2>/dev/null | grep -c linux-musl)" = 2 ]; then Service/build.sh linux; \
 	elif [ -n "$(NEEDS_SERVICE)" ]; then echo "the service for servers needs Rust's parts for Linux: see Service/build.sh" >&2; exit 1; \
 	else echo "without the service for servers (see Service/build.sh)"; fi
+
+# What the service knows by itself of carTerm's looks, from the app (technical-design.md §23.12):
+# after a change of a theme, of the colouring or of a script for servers; then build again.
+service-kit: build
+	@"$(CURDIR)/build/DerivedData/Build/Products/Debug/CarTerm.app/Contents/MacOS/CarTerm" --service-kit > build/kit.json && mv build/kit.json Service/src/kit.json
 
 build: project service
 	$(XCB) -configuration Debug build
@@ -71,6 +76,7 @@ release: project service
 # build/dist/carTerm-<version>.dmg (+ .sha256); technical-design.md §9.3, §9.5.
 dist: NEEDS_SERVICE = 1
 dist: release
+	@"$(REL_APP)/Contents/MacOS/CarTerm" --service-kit | cmp - Service/src/kit.json || { echo "Service/src/kit.json is behind: make service-kit" >&2; exit 1; }
 	Scripts/dist/make-dmg.sh "$(REL_APP)" "$(VERSION)" "$(CURDIR)/build/dist"
 
 install: SIGN_ID = $(LOCAL_SIGN_ID)

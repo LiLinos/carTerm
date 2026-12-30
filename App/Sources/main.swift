@@ -25,6 +25,12 @@ if CommandLine.arguments.dropFirst().contains("--for-page") {
     dispatchMain()
 }
 
+// Into the service, when it is built (§23.12).
+if CommandLine.arguments.dropFirst().contains("--service-kit") {
+    print(MainActor.assumeIsolated { ServiceKit.json() })
+    exit(0)
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate()

@@ -9,7 +9,7 @@ export const HISTORY = 2000, MOST = 50000;
 let streams = 0;
 
 export class Pane {
-  // page: { computer, state, say(message), words(), tab(id), room(pane), drawn(pane) }.
+  // page: { computer, state, say(message), words(), lit(colours), tab(id), room(pane), drawn(pane) }.
   // host: what has the terminal's own colours.
   constructor(stage, page, host) {
     const part = c => stage.querySelector('.' + c);
@@ -96,8 +96,8 @@ export class Pane {
     if (b[0] === 2) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
     const p = this.picture;
     if (!p || !there() || stream !== this.stream) return;
-    this.own = !!p.colors;
-    screen.setColors(p.colors ?? this.page.state.colors);
+    this.own = p.colors ?? null;
+    screen.setColors(this.page.lit(p.colors) ?? this.page.state.colors);
     this.grid = { cols: p.cols, rows: p.rows };
     this.place();
     screen.earlier.textContent = this.page.words().fetching;

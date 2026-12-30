@@ -1,0 +1,569 @@
+//! What a server knows by itself (technical-design.md §23.12): which machines there are and how
+//! all looks. From the two files of settings, which a person may edit too (§16.4), from the
+//! user's own ~/.ssh/config, which is only read, and from what carTerm has built in
+//! (`kit.json`: `make service-kit`).
+use crate::away::{Host, Kit, Launch};
+use crate::colour::Rules;
+use crate::shell::folder;
+use crate::tailscale::home;
+use crate::wire::Look;
+use crate::{jsonc, sys};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::ffi::{CStr, CString};
+use std::io::{self, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
+use std::{fs, net};
+
+#[derive(Deserialize)]
+pub struct Built {
+    pub themes: Vec<Theme>,
+    /// `id`, which stands for one by day and one by night.
+    automatic: BTreeMap<String, String>,
+    rules: Rules,
+    probe: String,
+    /// For machines whose logins get no files.
+    pub sftp: String,
+    tmux: String,
+    /// Puts a key there: its line, and its middle part.
+    pub key: String,
+}
+#[derive(Deserialize)]
+pub struct Theme {
+    pub id: String,
+    pub name: String,
+    colors: Value,
+    look: Look,
+    marks: Vec<String>,
+    tags: BTreeMap<String, String>,
+}
+
+pub fn built() -> &'static Built {
+    static B: OnceLock<Built> = OnceLock::new();
+    B.get_or_init(|| serde_json::from_str(include_str!("kit.json")).expect("the app's own"))
+}
+impl Built {
+    fn theme(&self, id: &str) -> Option<&Theme> {
+        self.themes.iter().find(|t| t.id == id)
+    }
+    pub fn is_theme(&self, id: &str) -> bool {
+        self.automatic["id"] == id || self.theme(id).is_some()
+    }
+    /// By night, or always; and by day, if that is another.
+    pub fn both(&self, id: &str) -> (&Theme, Option<&Theme>) {
+        let of = |k: &str| self.theme(&self.automatic[k]).expect("there");
+        self.theme(id).map_or_else(|| (of("dark"), Some(of("light"))), |t| (t, None))
+    }
+}
+
+/// One of the user's machines.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Machine {
+    pub name: String,
+    /// None: it is of the user's own ~/.ssh/config here.
+    pub host: Option<String>,
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    jump: Option<String>,
+    /// Its own keys, by their files.
+    keys: Vec<String>,
+    /// Other addresses of the same machine.
+    alternates: Vec<(String, Option<u16>)>,
+    pub color: Option<String>,
+    theme: Option<String>,
+    /// Run in place of the login shell.
+    command: Option<String>,
+    lang: Option<String>,
+    /// Only a command of the user's own ssh gets there.
+    by_command: bool,
+    /// As it is shown: `user@address:port`.
+    pub detail: String,
+}
+
+#[derive(Default)]
+pub struct Own {
+    /// This one, as the user calls it; its colour and what it starts with are those of its entry.
+    pub name: String,
+    me: Machine,
+    pub theme: String,
+    pub machines: Vec<Machine>,
+    /// What is wrong with the files, in Chinese and in English.
+    pub problems: Vec<[String; 2]>,
+}
+
+fn alnum(s: &str, more: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || more.contains(c))
+}
+pub fn is_name(s: &str) -> bool {
+    alnum(s, "._-@:%+") && !s.starts_with('-')
+}
+/// `host`, `host:port`, `[v6]:port` or a bare IPv6 address.
+fn address(s: &str) -> Option<(String, Option<u16>)> {
+    let port = |p: &str| p.parse().ok().filter(|p| *p > 0);
+    let (h, p) = match s.strip_prefix('[').and_then(|r| r.split_once(']')) {
+        Some((h, "")) => (h, None),
+        Some((h, r)) => (h, Some(port(r.strip_prefix(':')?)?)),
+        None if s.matches(':').count() == 1 => s.split_once(':').and_then(|(h, p)| Some((h, Some(port(p)?))))?,
+        None => (s, None),
+    };
+    (alnum(h, ".-_:%") && !h.starts_with('-')).then(|| (h.into(), p))
+}
+/// As ssh's config has it: `a@b` is a user and a host to ssh, whatever is there.
+fn label(name: &str) -> String {
+    name.replace('@', "_at_")
+}
+fn with_port(host: &str, port: Option<u16>) -> String {
+    match port.filter(|p| *p != 22) {
+        Some(p) if host.contains(':') => format!("[{host}]:{p}"),
+        Some(p) => format!("{host}:{p}"),
+        None => host.into(),
+    }
+}
+
+/// An entry of hosts.json; Err: it cannot be used so.
+pub fn machine(name: &str, v: &Value) -> Result<Machine, [&'static str; 2]> {
+    let text = |k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    if !is_name(name) {
+        return Err(["名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头", "a name has only letters, digits and . _ - @ : % +, and does not begin with -"]);
+    }
+    let mut m = Machine { name: name.into(), user: text("user"), jump: text("proxyJump"), keys: text("identityFile").into_iter().collect(), color: text("color"), theme: text("theme"), ..Default::default() };
+    if let Some(h) = text("hostName") {
+        let h = h.trim_matches(['[', ']']).to_string();
+        if !alnum(&h, ".-:%_") || h.starts_with('-') {
+            return Err(["地址只能包含字母、数字和 . - : [ ] %", "an address has only letters, digits and . - : [ ] %"]);
+        }
+        m.host = Some(h);
+    }
+    if m.user.as_ref().is_some_and(|u| !alnum(u, ".-_$") || u.starts_with('-')) {
+        return Err(["用户名不能包含空白、引号等特殊符号", "a user name has no blanks, quotes or other signs"]);
+    }
+    if !v["port"].is_null() {
+        m.port = v["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0);
+        if m.port.is_none() {
+            return Err(["端口应为 1–65535", "a port is from 1 to 65535"]);
+        }
+    }
+    let is_hop = |h: &str| { let a = h.rsplit_once('@').map_or(h, |(u, a)| if alnum(u, ".-_$") && !u.starts_with('-') { a } else { "" }); address(a).is_some() };
+    if m.jump.as_ref().is_some_and(|j| !j.split(',').all(|h| is_name(h) || is_hop(h))) {
+        return Err(["跳板机格式应为 [user@]host[:port]，多个用逗号分隔", "jump hosts are [user@]host[:port], with commas between them"]);
+    }
+    if m.keys.iter().any(|i| i.contains(['"', '\n', '\r'])) {
+        return Err(["私钥路径不能包含换行或双引号", "the path of a key has no double quote and no line feed"]);
+    }
+    if !v["proxy"].is_null() {
+        return Err(["经代理的连接只能在 Mac 上用", "a connection through a proxy can only be used on the Mac"]);
+    }
+    m.alternates = v["alternates"].as_array().into_iter().flatten().filter_map(|a| address(a.as_str()?)).collect();
+    m.command = match text("tmuxSession").filter(|s| alnum(s, "_-")) {
+        Some(s) => Some(built().tmux.replace("SESSION", &s)),
+        None => text("remoteCommand").map(|c| if c.contains("tmux") { c.replace(" -CC", "") } else { c }),
+    };
+    m.lang = match v["remoteLang"].as_str() { Some("") => None, Some(l) if alnum(l, "._-@") => Some(l.into()), _ => Some("C.UTF-8".into()) };
+    m.detail = m.says().unwrap_or_default();
+    Ok(m)
+}
+
+// The files.
+
+pub fn place() -> PathBuf {
+    PathBuf::from(home()).join(".config/carterm")
+}
+fn text_of(file: &str) -> Option<String> {
+    fs::read(place().join(file)).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+/// Which version of a file that is; nobody writes over another one than they have seen.
+pub fn mark(text: &str) -> String {
+    sys::hex(&sys::sha256(text.as_bytes())[..8])
+}
+/// When any of them has changed.
+pub fn stamp() -> Vec<Option<SystemTime>> {
+    let of = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
+    [place().join("hosts.json"), place().join("settings.json"), PathBuf::from(home()).join(".ssh/config")].into_iter().map(of).collect()
+}
+
+/// Our program, whichever version is there now.
+pub fn program() -> String {
+    let p = PathBuf::from(home()).join(".carterm/bin/carterm-service");
+    let p = if p.exists() { p } else { std::env::current_exe().unwrap_or(p) };
+    p.to_string_lossy().trim_end_matches(" (deleted)").into()
+}
+
+/// What programs find in their environment, as when somebody logs in: not what happens to be set
+/// in the terminal that this is run in. The login shell does the rest.
+pub fn environment() -> Map<String, Value> {
+    const KEPT: [&str; 13] = ["HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "MAIL", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_DISTRO_NAME", "WSL_INTEROP"];
+    let own = KEPT.into_iter().filter_map(|k| Some((k.to_string(), std::env::var(k).ok().filter(|v| !v.is_empty())?.into())));
+    own.chain([("PATH".to_string(), "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into())]).collect()
+}
+
+pub fn hostname() -> String {
+    let h = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    Some(h.trim()).filter(|h| is_name(h)).unwrap_or("server").into()
+}
+
+pub fn load() -> Own {
+    let mut o = Own::default();
+    let mut read = |f: &str| {
+        text_of(f).map_or(json!({}), |t| jsonc::read(&t).unwrap_or_else(|p| {
+            o.problems.push([format!("{f} 第 {} 行：{}", p.line, p.what[0]), format!("{f}, line {}: {}", p.line, p.what[1])]);
+            json!({})
+        }))
+    };
+    let (hosts, settings) = (read("hosts.json"), read("settings.json"));
+    o.name = settings["name"].as_str().filter(|n| is_name(n)).map_or_else(hostname, String::from);
+    o.theme = settings["theme"].as_str().filter(|t| built().is_theme(t)).unwrap_or(&built().automatic["id"]).into();
+    let mut colours = BTreeMap::new();
+    for (name, v) in hosts.as_object().into_iter().flatten().filter(|(n, _)| !n.contains(' ') && !n.starts_with("docker:")) {
+        match machine(name, v) {
+            Err(why) => o.problems.push([format!("hosts.json：“{name}”：{}", why[0]), format!("hosts.json: “{name}”: {}", why[1])]),
+            Ok(m) if *name == o.name => o.me = m,
+            Ok(m) if m.host.is_some() => o.machines.push(m),
+            Ok(m) => _ = colours.insert(name.clone(), m),
+        }
+    }
+    for (name, its) in aliases() {
+        if name != o.name && !o.machines.iter().any(|m| m.name == name) {
+            o.machines.push(Machine { host: None, detail: its.detail, keys: its.keys, name: name.clone(), ..colours.remove(&name).unwrap_or(Machine { lang: Some("C.UTF-8".into()), ..Default::default() }) });
+        }
+    }
+    o.machines.sort_by_key(|m| m.name.to_lowercase());
+    o
+}
+
+/// The way to one of them, without a look at the others.
+pub fn one(name: &str) -> Option<Machine> {
+    let all = jsonc::read(&text_of("hosts.json")?).ok()?;
+    machine(name, all.get(name)?).ok()
+}
+
+/// Changes a file; `seen`: and only if it is still as it was then. Err(None): it is another now.
+pub fn edit(file: &str, seen: Option<&str>, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), Option<String>> {
+    over(file, seen, |had| {
+        let old = match had { Some(t) => jsonc::read(t).map_err(|p| format!("{file}:{}: {}", p.line, p.what[1]))?, None => json!({}) };
+        let mut new = old.as_object().cloned().unwrap_or_default();
+        change(&mut new);
+        let new = Value::Object(new);
+        Ok((new != old).then(|| had.and_then(|t| jsonc::change(t, &old, &new).ok()).unwrap_or_else(|| jsonc::new(&new))))
+    })
+}
+/// The whole of it.
+pub fn put(file: &str, seen: Option<&str>, text: &str) -> Result<(), Option<String>> {
+    over(file, seen, |had| match jsonc::read(text) {
+        Ok(_) => Ok((had != Some(text)).then(|| text.into())),
+        Err(p) => Err(format!("{file}:{}: {}", p.line, p.what[1])),
+    })
+}
+fn over(file: &str, seen: Option<&str>, new: impl FnOnce(Option<&str>) -> Result<Option<String>, String>) -> Result<(), Option<String>> {
+    let no = |e: io::Error| Some(e.to_string());
+    fs::create_dir_all(place()).map_err(no)?;
+    let lock = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(place().join(".lock")).map_err(no)?;
+    // SAFETY: plain call.
+    unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
+    let had = text_of(file);
+    if seen.is_some_and(|s| s != mark(had.as_deref().unwrap_or(""))) {
+        return Err(None);
+    }
+    let Some(text) = new(had.as_deref()).map_err(Some)? else { return Ok(()) };
+    // Where it really is: a repository's, linked here.
+    let real = fs::canonicalize(place().join(file)).unwrap_or_else(|_| place().join(file));
+    write(&real, &text).map_err(no)
+}
+
+/// All that another carTerm goes by: the files with the marks of what they are now; the machines
+/// of the user's own config here, where others get there too; who logs in where an entry names
+/// nobody; and what opens the machines.
+pub fn told() -> io::Result<Value> {
+    let o = load();
+    let dir = ssh_folder(&o)?;
+    let file = |f: &str| { let t = text_of(f).unwrap_or_default(); json!({ "mark": mark(&t), "text": t }) };
+    let is_far = |m: &Machine| !m.by_command && m.host.as_ref().is_some_and(|h| h != "localhost" && h != "::1" && !h.starts_with("127."));
+    let own: Map<_, _> = aliases().into_iter().filter(|(n, m)| is_far(m) && o.machines.iter().any(|m| m.host.is_none() && m.name == *n)).map(|(n, m)| {
+        let its = [("hostName", m.host.map(Value::from)), ("user", m.user.map(Value::from)), ("port", m.port.filter(|p| *p != 22).map(Value::from)), ("proxyJump", m.jump.map(Value::from))];
+        (n, its.into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect::<Map<_, _>>().into())
+    }).collect();
+    Ok(json!({ "name": o.name, "user": std::env::var("USER").unwrap_or_default(), "hosts": file("hosts.json"), "settings": file("settings.json"), "aliases": own, "problems": o.problems, "key": fs::read_to_string(dir.join("key.pub"))?.trim() }))
+}
+/// Keys of machines that somebody knows, beside those that were accepted here.
+pub fn know(lines: &[String]) -> io::Result<()> {
+    let file = ssh_folder(&load())?.join("known_hosts");
+    let mut known = fs::read_to_string(&file).unwrap_or_default();
+    let new: Vec<_> = lines.iter().filter(|l| !l.contains('\n') && !known.lines().any(|k| k == *l)).map(|l| format!("{l}\n")).collect();
+    if new.is_empty() { return Ok(()) }
+    known.extend(new);
+    write(&file, &known)
+}
+
+/// Whole or not at all, and for nobody else to read.
+pub fn write(file: &Path, s: &str) -> io::Result<()> {
+    let new = file.with_extension("new");
+    fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?.write_all(s.as_bytes())?;
+    fs::rename(new, file)
+}
+
+// The user's own ~/.ssh/config.
+
+/// The names in it that stand for one machine, with where each leads and its keys, as ssh says:
+/// `host` is not theirs to have here.
+type Alias = (String, Machine);
+fn aliases() -> Vec<Alias> {
+    static KNOWN: Mutex<(Option<SystemTime>, Vec<Alias>)> = Mutex::new((None, vec![]));
+    let file = PathBuf::from(home()).join(".ssh/config");
+    let at = fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let mut known = KNOWN.lock().unwrap();
+    if at.is_none() || known.0 != at {
+        let (mut names, mut seen) = (vec![], vec![]);
+        if at.is_some() {
+            walk(&file, &mut seen, &mut names);
+        }
+        *known = (at, names.into_iter().map(|n| { let m = leads_to(&n).unwrap_or_default(); (n, m) }).collect());
+    }
+    known.1.clone()
+}
+fn walk(file: &Path, seen: &mut Vec<PathBuf>, names: &mut Vec<String>) {
+    let Some(text) = fs::read(file).ok().filter(|_| !seen.iter().any(|s| s == file) && seen.len() < 64) else { return };
+    seen.push(file.into());
+    for l in String::from_utf8_lossy(&text).lines() {
+        let l = l.trim();
+        let Some((k, rest)) = l.split_once([' ', '\t', '=']) else { continue };
+        let words = rest.trim_start_matches([' ', '\t', '=']).split(" #").next().unwrap_or("").split_whitespace().map(|w| w.trim_matches('"'));
+        match k.to_lowercase().as_str() {
+            "host" => names.extend(words.filter(|w| is_name(w)).map(String::from).filter(|w| !names.contains(w)).collect::<Vec<_>>()),
+            "include" => words.flat_map(included).for_each(|f| walk(&f, seen, names)),
+            _ => {}
+        }
+    }
+}
+/// Relative ones are beside the config.
+fn included(p: &str) -> Vec<PathBuf> {
+    let p = match p.strip_prefix("~/") { Some(r) => format!("{}/{r}", home()), None if p.starts_with('/') => p.into(), None => format!("{}/.ssh/{p}", home()) };
+    let Ok(p) = CString::new(p) else { return vec![] };
+    // SAFETY: filled in by the call and freed after its last use.
+    unsafe {
+        let mut g: libc::glob_t = std::mem::zeroed();
+        let ok = libc::glob(p.as_ptr(), 0, None, &mut g) == 0;
+        let all = if ok { (0..g.gl_pathc as usize).map(|i| CStr::from_ptr(*g.gl_pathv.add(i)).to_string_lossy().into_owned().into()).collect() } else { vec![] };
+        libc::globfree(&mut g);
+        all
+    }
+}
+fn leads_to(name: &str) -> Option<Machine> {
+    let b = crate::procs::output(std::process::Command::new("ssh").args(["-G", "--", name]).stdin(Stdio::null()).stderr(Stdio::null()), Duration::from_secs(5))?;
+    let out = String::from_utf8_lossy(&b).into_owned();
+    let of = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(' ')).filter(|v| *v != "none");
+    // Those that there are by default are named as well.
+    let keys = out.lines().filter_map(|l| l.strip_prefix("identityfile ")).map(|k| k.strip_prefix("~/").map_or(k.into(), |r| format!("{}/{r}", home()))).filter(|k| Path::new(k).exists() && !k.contains('"')).collect();
+    let own = |k: &str| of(k).map(String::from);
+    let mut m = Machine { host: own("hostname"), user: own("user"), port: of("port").and_then(|p| p.parse().ok()), jump: own("proxyjump"), keys, by_command: of("proxycommand").is_some(), ..Default::default() };
+    m.detail = m.says()?;
+    Some(m)
+}
+
+// How it gets to them (§23.11): by an ssh config of ours, which has the user's own in it.
+
+fn quoted(s: &str) -> String {
+    if s.contains(' ') { format!("\"{s}\"") } else { s.into() }
+}
+impl Own {
+    pub fn config(&self, dir: &str) -> String {
+        let theirs: Vec<_> = ["id_ed25519", "id_ecdsa", "id_rsa"].map(|k| format!("{}/.ssh/{k}", home())).into_iter().filter(|k| Path::new(k).exists()).collect();
+        // Ours before those of the user: it asks for no passphrase.
+        let ours = [format!("{dir}/key")];
+        let keys = |all: &[&[String]]| all.concat().iter().map(|k| format!("  IdentityFile \"{k}\"\n")).collect::<String>();
+        let only = |own: &[String]| keys(&[own, &ours, &theirs]) + "  IdentitiesOnly yes\n";
+        let mut out = "# Written by carTerm; changes here are lost.\nIgnoreUnknown SetEnv\n".to_string();
+        for m in &self.machines {
+            let mut l = vec![];
+            if let Some(h) = &m.host {
+                l.extend([format!("HostName {h}"), format!("Port {}", m.port.unwrap_or(22))]);
+                // The name that its key is known by, whichever address is used.
+                l.push(format!("HostKeyAlias {}", match m.port { Some(p) if p != 22 => format!("[{h}]:{p}"), _ => h.clone() }));
+                l.extend(m.user.iter().map(|u| format!("User {u}")));
+                // One of the others, by its name, or an address.
+                let hop = |h: &str| if self.machines.iter().any(|m| m.name == h) { label(h) } else { h.into() };
+                l.extend(m.jump.iter().map(|j| format!("ProxyJump {}", j.split(',').map(hop).collect::<Vec<_>>().join(","))));
+            }
+            l.extend(m.lang.iter().map(|v| format!("SetEnv LANG={v}")));
+            // Another address, another connection.
+            let id = format!("{}\n{}", m.name, l.join("\n")).bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
+            l.push(format!("ControlPath \"{dir}/m-{id:x}\""));
+            out += &format!("\nHost {}\n{}{}", label(&m.name), l.iter().map(|l| format!("  {l}\n")).collect::<String>(), if m.host.is_some() { only(&m.keys) } else { keys(&[&ours, &m.keys]) });
+        }
+        // Those on the way that have no entry of their own.
+        let hop = |h: &str| address(h.rsplit_once('@').map_or(h, |(_, a)| a)).map(|(h, _)| h);
+        let mut hops: Vec<_> = self.machines.iter().filter_map(|m| m.jump.as_ref()).flat_map(|j| j.split(',')).filter(|h| !self.machines.iter().any(|m| m.name == *h)).filter_map(hop).collect();
+        hops.sort();
+        hops.dedup();
+        hops.retain(|h| !self.machines.iter().any(|m| m.name == *h));
+        if !hops.is_empty() {
+            out += &format!("\nHost {}\n{}", hops.join(" "), only(&[]));
+        }
+        out += &format!("\nHost *\n  UserKnownHostsFile {} {}\n", quoted(&format!("{dir}/known_hosts")), quoted(&format!("{}/.ssh/known_hosts", home())));
+        out += "  ControlMaster auto\n  ControlPersist 60\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv LC_CARTERM_SESSION COLORTERM\n";
+        if Path::new(&home()).join(".ssh/config").exists() {
+            out += "\nHost *\n  Include ~/.ssh/config\n";
+        }
+        out
+    }
+}
+
+/// The folder of our ssh, with its config as things are now, and a key.
+pub fn ssh_folder(own: &Own) -> io::Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = folder().join("ssh");
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    let (file, text) = (dir.join("config"), own.config(&dir.to_string_lossy()));
+    if fs::read_to_string(&file).ok().as_ref() != Some(&text) {
+        write(&file, &text)?;
+    }
+    if !dir.join("key").exists() {
+        let made = std::process::Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", &format!("carTerm on {}", own.name), "-f"]).arg(dir.join("key")).stdin(Stdio::null()).stdout(Stdio::null()).status()?;
+        if !made.success() {
+            return Err(io::Error::other("ssh-keygen does not work"));
+        }
+    }
+    Ok(dir)
+}
+
+impl Machine {
+    /// `user@address:port`, and what it goes through.
+    fn says(&self) -> Option<String> {
+        Some(format!("{}{}{}", self.user.as_ref().map_or(String::new(), |u| format!("{u}@")), with_port(self.host.as_ref()?, self.port), self.jump.as_ref().map_or(String::new(), |j| format!(" via {j}"))))
+    }
+    pub fn named(name: &str) -> Machine {
+        Machine { name: name.into(), ..Default::default() }
+    }
+    pub fn label(&self) -> String {
+        label(&self.name)
+    }
+    /// Where ssh is to go when it has several addresses: the first that answers, the one that did
+    /// last before the others. None: as its entry says.
+    pub fn at(&self, dir: &Path) -> Option<Vec<String>> {
+        let own = (self.host.clone()?, self.port);
+        if self.alternates.is_empty() || self.jump.is_some() {
+            return None;
+        }
+        let (all, file) = ([&own].into_iter().chain(&self.alternates).collect::<Vec<_>>(), dir.join(format!("at-{}", label(&self.name))));
+        let last = fs::read_to_string(&file).ok().and_then(|n| n.trim().parse::<usize>().ok()).filter(|n| *n < all.len());
+        let answers = |i: &usize| {
+            let a = (all[*i].0.as_str(), all[*i].1.or(self.port).unwrap_or(22));
+            net::ToSocketAddrs::to_socket_addrs(&a).into_iter().flatten().any(|a| net::TcpStream::connect_timeout(&a, Duration::from_millis(2500)).is_ok())
+        };
+        let i = last.into_iter().chain((0..all.len()).filter(|i| Some(*i) != last)).find(answers)?;
+        if last != Some(i) {
+            let _ = write(&file, &i.to_string());
+        }
+        (i > 0).then(|| ["HostName=".to_string() + &all[i].0, format!("Port={}", all[i].1.or(self.port).unwrap_or(22)), format!("ControlPath={}/a-{i}-{}", dir.display(), mark(&self.name))].into())
+    }
+}
+
+// What the page goes by.
+
+impl Own {
+    /// The sign of a machine: its shape by its name, its colour by its tag or its name.
+    fn sign(&self, name: &str, tag: Option<&String>) -> Map<String, Value> {
+        let h = name.bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
+        let (dark, light) = built().both(&self.theme);
+        let of = |t: &Theme| tag.and_then(|c| t.tags.get(c)).unwrap_or(&t.marks[(h >> 16) as usize % t.marks.len()]).clone();
+        let mut m = Map::from_iter([("shape".to_string(), Value::from(["circle", "square", "diamond", "triangle"][(h >> 8) as usize % 4])), ("color".into(), of(dark).into())]);
+        if let Some(l) = light {
+            m.insert("light".into(), of(l).into());
+        }
+        if tag.is_some_and(|c| c == "red") {
+            m.insert("readOnly".into(), true.into());
+        }
+        m
+    }
+    /// All of it but the tabs, the environment, and what others have told of themselves.
+    pub fn fill(&self, k: &mut Kit) {
+        let (b, program) = (built(), program());
+        // `light` in it: the same by day.
+        let colours = |id: &str, of: fn(&Theme) -> &Value| {
+            let (dark, light) = b.both(id);
+            let mut c = of(dark).clone();
+            if let Some(l) = light {
+                c["light"] = of(l).clone();
+            }
+            c
+        };
+        let looks = |id: &str| { let (d, l) = b.both(id); (d.look.clone(), l.map(|l| l.look.clone())) };
+        k.mac = self.name.clone();
+        let mut its = self.sign(&self.name, self.me.color.as_ref());
+        // Whoever is on the page is on this machine.
+        its.remove("readOnly");
+        k.server = Some(its);
+        k.colors = colours(&self.theme, |t| &t.colors);
+        (k.look, k.light) = looks(&self.theme);
+        k.words = BTreeMap::from([("here".into(), self.name.clone())]);
+        k.rules = Some(b.rules.clone());
+        k.probe = Some(b.probe.clone());
+        k.hosts = self.machines.iter().map(|m| {
+            let to = |more: &[&str]| [program.as_str(), "to", &m.name].iter().chain(more).map(|s| s.to_string()).collect::<Vec<_>>();
+            let mut web = self.sign(&m.name, m.color.as_ref());
+            web.extend([("name".into(), m.name.clone().into()), ("detail".into(), m.detail.clone().into())]);
+            let theme = m.theme.as_ref().filter(|t| b.is_theme(t));
+            let (look, light) = theme.map(|t| looks(t)).map_or((None, None), |(d, l)| (Some(d), l));
+            let run = to(&m.command.as_ref().map_or(vec![], |c| vec!["run", c]));
+            Host {
+                name: m.name.clone(), look, light, colors: theme.map(|t| colours(t, |t| &t.colors["terminal"])), reach: to(&["exec", crate::away::COMMAND]), sftp: to(&["files"]),
+                launch: (!web.contains_key("readOnly")).then(|| Launch { argv: run, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: home(), status: None }),
+                web,
+            }
+        }).collect();
+        let own = self.me.command.as_ref();
+        k.shell = Launch { argv: crate::shell::argv(None, own.map(String::as_str)), env: BTreeMap::from([("TERM".into(), "xterm-256color".into()), ("COLORTERM".into(), "truecolor".into())]), cwd: home(), status: None };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn machines() {
+        let m = machine("web-01", &json!({ "hostName": "[fd00::1]", "user": "deploy", "port": 2222, "proxyJump": "gate,me@10.0.0.9:2200", "alternates": ["web.lan", "10.1.1.1:23", "x y"], "color": "red", "tmuxSession": "main" })).unwrap();
+        assert_eq!((m.host.as_deref(), m.detail.as_str()), (Some("fd00::1"), "deploy@[fd00::1]:2222 via gate,me@10.0.0.9:2200"));
+        assert_eq!(m.alternates, [("web.lan".into(), None), ("10.1.1.1".into(), Some(23))]);
+        assert!(m.command.unwrap().contains("-s main"));
+        // Nothing that would be a line or an option of ssh's own.
+        for bad in [json!({ "hostName": "a\nProxyCommand x" }), json!({ "hostName": "-oProxyCommand=x" }), json!({ "hostName": "a b" }), json!({ "hostName": "a", "user": "x y" }), json!({ "hostName": "a", "port": 0 }), json!({ "hostName": "a", "port": 70000 }),
+            json!({ "hostName": "a", "proxyJump": "b c" }), json!({ "hostName": "a", "proxyJump": "b,-x" }), json!({ "hostName": "a", "identityFile": "k\"\n" }), json!({ "hostName": "a", "proxy": { "kind": "command", "value": "sh" } })] {
+            assert!(machine("x", &bad).is_err(), "{bad}");
+        }
+        assert!(machine("-x", &json!({ "hostName": "a" })).is_err() && machine("a*", &json!({ "hostName": "a" })).is_err());
+        assert_eq!(machine("x", &json!({ "hostName": "a", "remoteLang": "x\ny" })).unwrap().lang.as_deref(), Some("C.UTF-8"));
+        assert_eq!((address("[::1]:22"), address("a:x"), address("-a"), address("fe80::1%eth0")), (Some(("::1".into(), Some(22))), None, None, Some(("fe80::1%eth0".into(), None))));
+    }
+
+    #[test]
+    fn the_config_of_ssh() {
+        let of = |n: &str, v: Value| machine(n, &v).unwrap();
+        let o = Own { name: "nas".into(), theme: "carterm".into(), machines: vec![of("web", json!({ "hostName": "10.0.0.1", "proxyJump": "gate,me@10.0.0.9" })), of("gate", json!({ "hostName": "gate.example", "port": 2222 })), of("alias", json!({}))], ..Default::default() };
+        let c = o.config("/h/.carterm/nas/ssh");
+        assert!(c.contains("\nHost web\n  HostName 10.0.0.1\n  Port 22\n  HostKeyAlias 10.0.0.1\n  ProxyJump gate,me@10.0.0.9\n") && c.contains("HostKeyAlias [gate.example]:2222\n"), "{c}");
+        // The one on the way gets our key as well; the user's own alias keeps its keys beside it.
+        assert!(c.contains("\nHost 10.0.0.9\n  IdentityFile \"/h/.carterm/nas/ssh/key\"\n"));
+        assert!(c.split("\nHost alias\n").nth(1).unwrap().split("\nHost").next().unwrap().lines().filter(|l| l.contains("Identity")).eq(["  IdentityFile \"/h/.carterm/nas/ssh/key\""]));
+    }
+
+    #[test]
+    fn looks() {
+        let (d, l) = built().both("carterm");
+        assert_eq!((d.id.as_str(), l.unwrap().id.as_str()), ("carterm-dark", "carterm-light"));
+        assert!(built().both("dracula").1.is_none() && !built().is_theme("none"));
+        let o = Own { theme: "dracula".into(), ..Default::default() };
+        let mut k: Kit = serde_json::from_value(json!({ "mac": "", "tabs": [], "hosts": [], "shell": { "argv": [], "cwd": "/" }, "env": {}, "colors": null, "look": { "foreground": [0, 0, 0], "background": [0, 0, 0], "dark": true, "name": "" }, "words": {} })).unwrap();
+        let o = Own { name: "nas".into(), theme: "carterm".into(), machines: vec![machine("web-01", &json!({ "hostName": "10.0.0.1", "theme": "dracula" })).unwrap(), machine("db", &json!({ "hostName": "10.0.0.2", "color": "red" })).unwrap()], ..o };
+        o.fill(&mut k);
+        assert!(k.colors["light"]["ui"].is_object() && k.light.is_some() && k.hosts[0].web["detail"] == "10.0.0.1" && k.hosts[0].light.is_none() && k.hosts[0].colors.as_ref().unwrap()["background"] == "#282a36");
+        assert!(k.hosts[1].launch.is_none() && k.hosts[1].colors.is_none());
+        // As `HostMark` in the app has them.
+        assert_eq!(o.sign("web-01", None)["shape"], o.sign("web-01", Some(&"red".into()))["shape"]);
+        assert_eq!(o.sign("web-01", Some(&"red".into()))["readOnly"], true);
+    }
+}

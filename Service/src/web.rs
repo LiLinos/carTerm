@@ -1,7 +1,7 @@
 //! The page and its connections (technical-design.md §21, §23.8): listens on this Mac only.
 //! While carTerm runs, it answers what devices ask; this passes it on, and sends what comes
 //! back as fast as each device keeps up.
-use crate::away::{Away, Kit};
+use crate::away::{Away, Kit, Launch};
 use crate::devices::{Device, Devices};
 use crate::http::{self, Bad, Message, Messages, Request, Requests, Response, Said};
 use crate::peer::{Open, Peer, Wanted};
@@ -128,6 +128,8 @@ const SILENCE: Duration = Duration::from_secs(20);
 /// And after that it has so long to come back to where it was.
 const AWAY: Duration = Duration::from_secs(180);
 const MOST: usize = 64;
+/// On a server its address is one to keep: there it is installed as an app (§23.12).
+const PORT: u16 = 7788;
 
 pub fn web() -> &'static Web {
     static WEB: OnceLock<Web> = OnceLock::new();
@@ -219,19 +221,23 @@ impl Web {
 
     // On a server (§23.11).
 
-    /// Answers from here on, by what it is told now; the tabs and the devices are its own.
-    pub fn serve(&'static self, lang: String, page: String, tailscale: Option<String>, mut kit: Kit) {
+    /// Answers from here on; which machines there are and how it looks is in its own files.
+    pub fn serve(&'static self, page: String, tailscale: Option<String>, env: BTreeMap<String, String>, shell: Launch, mut machines: Vec<Map<String, Value>>) {
+        let (mut tabs, mut before) = (vec![], PORT);
         if let Some(k) = self.away.kit() {
-            kit.tabs = k.tabs;
+            tabs = k.tabs;
             // Those that others have told it of.
-            let is_new = |m: &Map<String, Value>| !kit.machines.iter().any(|n| n.get("id") == m.get("id"));
+            let is_new = |m: &Map<String, Value>| !machines.iter().any(|n| n.get("id") == m.get("id"));
             let mut others: Vec<_> = k.machines.into_iter().filter(is_new).collect();
-            kit.machines.append(&mut others);
+            machines.append(&mut others);
+            before = 0;
         }
-        self.away.take(Some(kit));
+        let nothing = Kit { mac: String::new(), mark: None, tabs, hosts: vec![], shell, env, colors: Value::Null, look: Default::default(), light: None, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines, probe: None };
+        self.away.take(Some(nothing));
+        self.away.read(true);
         self.stays.store(true, SeqCst);
         let devices = self.state.lock().unwrap().devices.list.clone();
-        self.start(Config { page, hub: None, lang, devices, tailscale, awake: false }, 0);
+        self.start(Config { page, hub: None, lang: String::new(), devices, tailscale, awake: false }, before);
         self.write_down();
         self.all_peers().iter().for_each(|p| self.away.tell_machines(p));
         self.tick();
@@ -242,7 +248,7 @@ impl Web {
     pub fn stands(&self) -> Tell<'static> {
         let state = self.way();
         let s = self.state.lock().unwrap();
-        Tell::Page { state, devices: s.devices.for_mac(), here: s.peers.values().filter(|p| p.is_here()).map(|p| p.device.clone()).collect(), code: s.devices.is_shown() }
+        Tell::Page { state, devices: s.devices.for_mac(), here: s.peers.values().filter(|p| p.is_here()).map(|p| p.device.clone()).collect(), code: s.devices.is_shown(), port: s.port }
     }
     /// The way to it, once that is known.
     fn way(&self) -> tailscale::State {
@@ -277,6 +283,7 @@ impl Web {
         let _ = self.file.set(file);
         if let Some(s) = saved {
             self.away.take(Some(s.kit));
+            self.away.read(true);
             self.stays.store(true, SeqCst);
             self.start(s.config, s.port);
         }
@@ -423,7 +430,10 @@ impl Web {
         // Another machine has the service now, or none other any more: whoever looks on comes in anew.
         let left = if old.as_ref().is_some_and(|o| o.hub != c.hub) { s.peers.values().cloned().collect() } else { vec![] };
         if s.port == 0 {
-            let l = match pty::alone(|| TcpListener::bind((Ipv4Addr::LOCALHOST, before)).or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))) {
+            // Another user's may be here as well.
+            let mut ports = if before == PORT { PORT..PORT + 20 } else { before..before + 1 }.chain([0]);
+            let bind = |p| TcpListener::bind((Ipv4Addr::LOCALHOST, p));
+            let l = match pty::alone(|| ports.find_map(|p| bind(p).ok()).map_or_else(|| bind(0), Ok)) {
                 Ok(l) => l,
                 Err(e) => {
                     s.on = None;
@@ -553,10 +563,11 @@ impl Web {
     }
 
     /// Whether this Mac's page was asked for, under one of its names: another site's name that
-    /// points here gets nothing (DNS rebinding). And whether the browser is on this Mac.
+    /// points here gets nothing (DNS rebinding). And whether the browser is on this Mac, or
+    /// thinks so: `ssh -L` leads here from other ports.
     fn origin(&self, r: &Request) -> Option<(String, bool)> {
         let (host, s) = (r.header("host").to_lowercase(), self.state.lock().unwrap());
-        if [format!("127.0.0.1:{}", s.port), format!("localhost:{}", s.port)].contains(&host) {
+        if ["127.0.0.1:", "localhost:"].iter().any(|h| host.strip_prefix(h).is_some_and(|p| p.parse::<u16>().is_ok())) {
             return Some((host, true));
         }
         matches!(&s.way, tailscale::State::Ready { url } if url.strip_prefix("https://").is_some_and(|u| u.eq_ignore_ascii_case(&host))).then_some((host, false))
@@ -578,12 +589,11 @@ impl Web {
         // What changes or tells something is only for the page itself.
         let own = server || r.header("origin").to_lowercase() == format!("{}://{host}", if local { "http" } else { "https" });
         const ITS: &str = "carterm";
-        let secret = if server {
-            // A page can give a WebSocket nothing else along.
-            r.header("authorization").strip_prefix("Bearer ").or_else(|| r.header("sec-websocket-protocol").split(',').map(str::trim).find(|w| *w != ITS))
-        } else {
-            r.cookie(ITS)
-        };
+        // A page can give a WebSocket nothing else along.
+        let said = r.header("authorization").strip_prefix("Bearer ").or_else(|| r.header("sec-websocket-protocol").split(',').map(str::trim).find(|w| !["", ITS].contains(w)));
+        // Browsers give a cookie of this address to every other port of it, whoever has that:
+        // here the page keeps its secret itself. (Those of before have one.)
+        let secret = if server || local && said.is_some() { said } else { r.cookie(ITS) };
         let device = || self.state.lock().unwrap().devices.with(secret).cloned();
         const PICTURES: &str = "/api/picture/";
         Ok(match (r.method.as_str(), r.path.as_str()) {
@@ -598,7 +608,7 @@ impl Web {
                 if http::packs(r.header("sec-websocket-extensions")) {
                     a = a.with("Sec-WebSocket-Extensions", http::PACKED);
                 }
-                if server {
+                if !r.header("sec-websocket-protocol").is_empty() {
                     a = a.with("Sec-WebSocket-Protocol", ITS);
                 }
                 return Err((a, d));
@@ -606,6 +616,10 @@ impl Web {
             ("GET", "/api/session") => {
                 let lang = self.state.lock().unwrap().on.as_ref().map_or(String::new(), |c| c.lang.clone());
                 let mut a = json!({ "paired": device().is_some(), "lang": lang });
+                // Of a server: its name, to say where digits are to be had.
+                if let Some(k) = self.away.kit().filter(|k| k.server.is_some() && self.is_alone()) {
+                    a["server"] = k.mac.into();
+                }
                 if let Some(h) = hub {
                     a["moved"] = h.into();
                 }
@@ -627,9 +641,11 @@ impl Web {
                     Ok((secret, d)) => {
                         log(&format!("web: paired {}", d.name), false);
                         self.keep_devices();
+                        if local {
+                            return Ok(Response::json(200, json!({ "paired": true, "key": secret })));
+                        }
                         // Longer than browsers keep any cookie: 400 days is their limit.
-                        let secure = if local { "" } else { "; Secure" };
-                        Response::json(200, json!({ "paired": true })).with("Set-Cookie", format!("carterm={secret}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict{secure}"))
+                        Response::json(200, json!({ "paired": true })).with("Set-Cookie", format!("carterm={secret}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict; Secure"))
                     }
                 }
             }

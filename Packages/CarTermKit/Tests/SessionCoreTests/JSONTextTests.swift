@@ -89,6 +89,35 @@ import Testing
         #expect(try changed("{\n  \"a\": 1\n}", to: "{}") == "{\n}")
     }
 
+    /// The service on a server edits these files too (`jsonc.rs`): what it is to make of the same.
+    /// It keeps no order of keys, so all of these are in the order of the alphabet.
+    @Test func forTheService() throws {
+        struct Case: Codable, Equatable { var text: String; var line: Int?; var old: String?; var new: String?; var result: String? }
+        struct Dice: RandomNumberGenerator { var x: UInt64 = 7; mutating func next() -> UInt64 { x = x &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return (x ^ (x >> 31)) &* 0x9E37_79B9_7F4A_7C15 } }
+        var g = Dice(), all: [Case] = []
+        func leaf() -> String { ["1", "true", "\"中 x, } // y\"", "[1, 2]", "[]", "null", "{}", "[{\"k\": \"}\"}]"].randomElement(using: &g)! }
+        func random(_ depth: Int) -> String {
+            let keys = (0..<5).filter { _ in Int.random(in: 0..<3, using: &g) > 0 }, inline = Int.random(in: 0..<5, using: &g) == 0
+            var s = inline ? "{" : "{\n"
+            for (n, k) in keys.enumerated() {
+                if !inline, Int.random(in: 0..<4, using: &g) == 0 { s += "  // about \(k), {\n" }
+                s += (inline ? " " : String(repeating: " ", count: 2 * (depth + 1))) + "\"k\(k)\": " + (depth < 2 && Bool.random(using: &g) ? random(depth + 1) : leaf())
+                if n < keys.count - 1 || Int.random(in: 0..<4, using: &g) == 0 { s += "," }
+                if !inline { s += Int.random(in: 0..<4, using: &g) == 0 ? " // end\n" : "\n" }
+            }
+            return s + (inline ? " }" : String(repeating: " ", count: 2 * depth) + "}")
+        }
+        for _ in 0..<60 {
+            let text = random(0), new = random(0)
+            guard case .object(let a) = try JSONText(text).value, case .object(let b) = try JSONText(new).value else { continue }
+            all.append(Case(text: text, old: JSON.object(a).flat, new: JSON.object(b).flat, result: try changed(text, to: new)))
+        }
+        for t in ["{\n  \"a\": 1\n  \"b\": 2\n}", "{\n  \"a\": 1,\n", "{\n  a: 1\n}", "{\n\n  \"a\": dark\n}", "{\n  \"a\": \"x\n}", "", "[]", "{}\n}", "{\n /* x", "{\n  \"a\" 1\n}", "{\n  \"a\": 1\n=======\n  \"b\": 2\n}"] {
+            do { _ = try JSONText(t); Issue.record("read: \(t)") } catch let p as JSONText.Problem { all.append(Case(text: t, line: p.line)) }
+        }
+        try Shared.check(all, "jsonc.json")
+    }
+
     @Test func layout() throws {
         let o = try object(#"{"web":{"user":"me","forwards":["-L 1:a:1","-D 1080"],"proxy":{"kind":"http","value":"x:1"}},"triggers":[{"name":"a","pattern":"b"}],"none":{}}"#)
         #expect(JSONText(new: o).text == """

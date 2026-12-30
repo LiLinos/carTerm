@@ -57,7 +57,7 @@ fi
 
 core aarch64-macos.15.0 "$LIB"
 export VT_LIB=$LIB MACOSX_DEPLOYMENT_TARGET=15.0 RUSTFLAGS=$FLAGS
-if [ "${1:-}" = test ]; then exec cargo test --locked --manifest-path Service/Cargo.toml --target-dir build/service/target; fi
+if [ "${1:-}" = test ]; then exec cargo test --locked --manifest-path Service/Cargo.toml --target-dir build/service/target "${@:2}"; fi
 cargo build --quiet --locked --release --manifest-path Service/Cargo.toml --target-dir build/service/target
 OUT=build/service/carterm-service
 # A new file: macOS does not run one that was written over while it ran.

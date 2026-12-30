@@ -13,7 +13,7 @@ use crate::tailscale::home;
 use crate::term::{self, Now, Service, Term, Watch};
 use crate::wire::{Look, Size};
 use crate::files::{Disk, Files};
-use crate::{core::Core, here, log, pictures, sftp::Sftp, sys};
+use crate::{core::Core, here, log, own, pictures, sftp::Sftp, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -23,7 +23,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// What carTerm leaves here for when it is closed.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -38,10 +38,13 @@ pub struct Kit {
     pub shell: Launch,
     /// The environment of all of them.
     pub env: BTreeMap<String, String>,
+    /// `light` in them: others by day.
     pub colors: Value,
     pub look: Look,
+    #[serde(default)]
+    pub light: Option<Look>,
     /// carTerm's words, in its language: here, ended, lost; attention, blocked, permission,
-    /// question, auth, error, done, working.
+    /// question, auth, error, done, working. Without them the page has its own.
     pub words: BTreeMap<String, String>,
     /// How plain output is coloured.
     #[serde(default)]
@@ -98,6 +101,8 @@ pub struct Host {
     pub colors: Option<Value>,
     #[serde(default)]
     pub look: Option<Look>,
+    #[serde(default)]
+    pub light: Option<Look>,
     /// Runs `COMMAND` there over the connection it has.
     #[serde(default)]
     pub reach: Vec<String>,
@@ -117,7 +122,7 @@ pub struct Launch {
     pub cwd: String,
     pub status: Option<String>,
 }
-const SAMPLE: &str = "00000000-0000-4000-8000-000000000000";
+pub const SAMPLE: &str = "00000000-0000-4000-8000-000000000000";
 /// … and this for what is run on another machine.
 pub const COMMAND: &str = "CARTERM-COMMAND";
 
@@ -142,6 +147,8 @@ pub struct Change {
 #[derive(Default)]
 pub struct Away {
     kit: Mutex<Option<Kit>>,
+    /// On a server: its files as they were read last (`own`).
+    read: Mutex<Vec<Option<SystemTime>>>,
     /// The list of tabs as it was sent last.
     told: Mutex<Vec<u8>>,
     /// Where a server keeps what was written on a page and not saved yet.
@@ -168,6 +175,8 @@ struct Asked {
     was: Option<String>,
     like: Option<String>,
     name: Option<String>,
+    /// The device is by day.
+    light: bool,
 }
 
 static LOOKS: AtomicU32 = AtomicU32::new(1 << 31);
@@ -268,6 +277,35 @@ impl Away {
         colour::set(k.as_ref().and_then(|k| k.rules.clone()));
         *self.kit.lock().unwrap() = k;
     }
+    /// On a server: by its own files, which may be others now.
+    pub fn read(&self, anyway: bool) {
+        if self.kit.lock().unwrap().as_ref().is_none_or(|k| k.server.is_none()) {
+            return;
+        }
+        let mut read = self.read.lock().unwrap();
+        let now = own::stamp();
+        if !anyway && *read == now {
+            return;
+        }
+        *read = now;
+        let o = own::load();
+        o.problems.iter().for_each(|p| log(&p[1], true));
+        if let Err(e) = own::ssh_folder(&o) {
+            log(&format!("ssh: {e}"), true);
+        }
+        if let Some(k) = self.kit.lock().unwrap().as_mut() {
+            o.fill(k);
+            // Tabs as well as what is still to be opened.
+            for i in 0..k.tabs.len() {
+                let (web, colors) = k.told(&k.tabs[i].id, k.tabs[i].host.as_deref());
+                let t = &mut k.tabs[i];
+                ["shape", "color", "light", "readOnly", "place"].iter().for_each(|w| _ = t.web.remove(*w));
+                t.web.extend(web);
+                t.colors = colors;
+            }
+            colour::set(k.rules.clone());
+        }
+    }
     pub fn kit(&self) -> Option<Kit> {
         self.kit.lock().unwrap().clone()
     }
@@ -290,6 +328,7 @@ impl Away {
 
     /// To everybody, if it is another than before; `anyway`: to this one.
     pub fn tell(&self, peers: &[Arc<Peer>], anyway: Option<&Arc<Peer>>) {
+        self.read(false);
         let Some((list, gone)) = self.list() else { return };
         {
             let mut told = self.told.lock().unwrap();
@@ -470,7 +509,7 @@ impl Away {
                 later(Box::new(move || _ = t.type_in(|c| match lines { Some(n) => c.wheel(n, x, y), None => c.click(x, y) })));
             }
             "new" => {
-                let Some(id) = self.start(a.host, a.like, a.cols.zip(a.rows)) else { return false };
+                let Some(id) = self.start(a.host, a.like, a.cols.zip(a.rows), a.light) else { return false };
                 // In its list first.
                 self.tell(&[], Some(p));
                 p.send(json(json!({ "t": "opened", "tab": id })));
@@ -626,7 +665,9 @@ impl Away {
             files.red = h.as_ref().is_some_and(|h| h.launch.is_none());
             // What is not saved yet is here, whoever has the file.
             if let Some(h) = h.filter(|_| a["t"] != "draft") {
-                let started = Sftp::start(&h.sftp).and_then(|mut s| Ok((s.real(".")?, s)));
+                // Some logins get no files; over the connection that there is now, what gives them is run.
+                let direct = || [&h.sftp[..], &["direct".to_string()]].concat();
+                let started = Sftp::start(&h.sftp).or_else(|_| Sftp::start(&direct())).and_then(|mut s| Ok((s.real(".")?, s)));
                 let Ok((home, s)) = started else {
                     let t = if a["t"] == "save" { json!("saved") } else { a["t"].clone() };
                     return Some(json!({ "t": t, "n": a["n"], "host": h.name, "path": a["path"].as_str().unwrap_or(""), "red": files.red, "ok": false, "why": "connect" }).to_string().into_bytes());
@@ -653,7 +694,7 @@ impl Away {
     }
 
     /// A tab on this Mac or on a host, or where another one is. Returns its id.
-    fn start(&self, host: Option<String>, like: Option<String>, room: Option<(i64, i64)>) -> Option<String> {
+    fn start(&self, host: Option<String>, like: Option<String>, room: Option<(i64, i64)>, light: bool) -> Option<String> {
         let other = match like {
             Some(l) => Some(self.tab(&l)?),
             None => None,
@@ -666,7 +707,7 @@ impl Away {
         let id = sys::uuid();
         let (c, r) = room.unwrap_or((100, 30));
         let grid = (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16);
-        let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 })?;
+        let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 }, light)?;
         let (mut web, colors) = k.told(&id, host.as_deref());
         web.insert("loose".into(), true.into());
         k.tabs.push(Tab { id: id.clone(), web, host, named: false, colors, status, new: true, again: false, renamed: false, tty: None, grid: Some(grid) });
@@ -680,11 +721,11 @@ impl Away {
             let k = kit.as_mut()?;
             let i = k.tabs.iter().position(|t| t.id == tab)?;
             let old = k.tabs[i].term().filter(|_| k.can_go_on(&k.tabs[i]))?;
-            let (size, ended) = { let n = old.now.lock().unwrap(); (n.size, n.ended.is_some()) };
+            let (size, ended, light) = { let n = old.now.lock().unwrap(); (n.size, n.ended.is_some(), !n.core.looks().dark) };
             if !ended {
                 return None;
             }
-            let status = k.run(tab, k.tabs[i].host.clone().as_deref(), None, size)?;
+            let status = k.run(tab, k.tabs[i].host.clone().as_deref(), None, size, light)?;
             (k.tabs[i].status, k.tabs[i].again, k.tabs[i].tty) = (status, true, None);
             old
         };
@@ -704,7 +745,7 @@ impl Kit {
     fn told(&self, id: &str, host: Option<&str>) -> (Map<String, Value>, Option<Value>) {
         let on = host.and_then(|n| self.hosts.iter().find(|h| h.name == n));
         let mut web = Map::from_iter([("id".to_string(), Value::from(id)), ("place".into(), host.map_or(self.word("here"), String::from).into())]);
-        for n in ["shape", "color", "readOnly"] {
+        for n in ["shape", "color", "light", "readOnly"] {
             if let Some(v) = on.and_then(|h| h.web.get(n)) {
                 web.insert(n.into(), v.clone());
             }
@@ -712,7 +753,7 @@ impl Kit {
         (web, on.and_then(|h| h.colors.clone()))
     }
     fn word(&self, k: &str) -> String {
-        self.words.get(k).cloned().unwrap_or_default()
+        self.words.get(k).cloned().unwrap_or(k.into())
     }
     /// What cannot be known here is not to be typed in: a host tagged red, or an ssh of one's own
     /// to somewhere else than a host that is none.
@@ -741,7 +782,7 @@ impl Kit {
 
     /// Starts what a tab runs, and has the service look after it. Returns where ssh's status
     /// goes; None: it does not start.
-    fn run(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size) -> Option<Option<String>> {
+    fn run(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, light: bool) -> Option<Option<String>> {
         let on = match host {
             Some(n) => Some(self.hosts.iter().find(|h| h.name == n)?),
             None => None,
@@ -763,7 +804,8 @@ impl Kit {
             }
         };
         let mut now = Now::new(Core::new(size), size);
-        now.leave(0, on.and_then(|h| h.look.clone()).unwrap_or(self.look.clone()));
+        let of = |dark: &Look, day: &Option<Look>| day.clone().filter(|_| light).unwrap_or(dark.clone());
+        now.leave(0, on.and_then(|h| h.look.as_ref().map(|l| of(l, &h.light))).unwrap_or_else(|| of(&self.look, &self.light)));
         let t = Term::new(id.into(), host.map(String::from), pty, term::milliseconds(), now);
         all().add(&t);
         t.begin(all());

@@ -2,9 +2,9 @@
 //! `shell <id> [again] [to <machine>] [run <command>]` in place of the login shell shows the
 //! terminal with that id, or a new one. The session may break off at any time: the terminal is
 //! the service's. `again`: carTerm knows of one with that id. `list`, `end <id>…`, `update`,
-//! `quit`: about them. `to <machine>`: an ssh to another machine, by what `logins` has written
-//! (§23.11). `page …`: the page for the user's devices; `again`: when the computer has started.
-use crate::away;
+//! `quit`: about them. `to <machine>`: an ssh to another machine; `settings`: which there are
+//! (§23.12). `page …`: the page for the user's devices; `again`: when the computer has started.
+use crate::{boot, own};
 use crate::tailscale::home;
 use crate::wire::{self, BUILD, Frame, Incoming};
 use serde::Deserialize;
@@ -14,6 +14,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio, exit};
 use std::sync::{Mutex, OnceLock};
@@ -36,9 +37,10 @@ pub fn run(args: &[&str]) -> ! {
             show(id, again, host, command)
         }
         ["to", machine, rest @ ..] => Err(to(machine, rest)),
-        ["logins"] => logins().map(|()| 0),
+        ["settings"] => settings(false).map(|()| 0),
+        ["settings", "put"] => settings(true).map(|()| 0),
         ["list"] => about("list", json!({})).map(|a| println!("{}", a.map_or(json!([]), |a| a["terms"].clone()))).map(|()| 0),
-        ["end", ids @ ..] => about("end", json!({ "ids": ids })).map(|_| 0),
+        ["end", ids @ ..] => close(ids).map(|()| 0),
         // The one that runs goes on as this one; ssh sessions come back to it by themselves.
         ["update"] => update().map(|()| 0),
         ["quit"] => quit().map(|()| 0),
@@ -60,17 +62,18 @@ pub fn run(args: &[&str]) -> ! {
 }
 
 /// Of this computer: the home folder may be shared by several.
-fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     let host = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
     let host: String = host.trim().chars().filter(|c| c.is_ascii_alphanumeric() || ".-_".contains(*c)).collect();
     PathBuf::from(home()).join(".carterm").join(if host.trim_matches('.').is_empty() { "server".into() } else { host })
 }
 
 /// The service of this user; `starts`: started if there is none.
-fn service(starts: bool) -> io::Result<(UnixStream, Incoming, String)> {
+pub fn service(starts: bool) -> io::Result<(UnixStream, Incoming, String)> {
     let dir = folder();
     let socket = dir.join("service");
     let line = match UnixStream::connect(&socket) {
+        Err(_) if starts && boot::start() => UnixStream::connect(&socket)?,
         Err(_) if starts => start(&dir, &socket)?,
         r => r?,
     };
@@ -130,7 +133,7 @@ pub fn own_env() -> impl Iterator<Item = (String, String)> {
 }
 
 /// One question, one answer; None: there is no service.
-fn about(what: &str, v: Value) -> io::Result<Option<Value>> {
+pub fn about(what: &str, v: Value) -> io::Result<Option<Value>> {
     let Ok((line, mut from, _)) = service(false) else { return Ok(None) };
     ask(&line, what, v)?;
     match next(&mut from) {
@@ -139,7 +142,9 @@ fn about(what: &str, v: Value) -> io::Result<Option<Value>> {
         None => Err(gone()),
     }
 }
-fn update() -> io::Result<()> {
+pub fn update() -> io::Result<()> {
+    // Where there is one, it is the user's systemd that has it from now on.
+    boot::by_systemd();
     let Ok((line, mut from, build)) = service(false) else { return Ok(()) };
     if build == BUILD {
         return Ok(());
@@ -152,8 +157,20 @@ fn update() -> io::Result<()> {
     let (_, _, now) = service(false)?;
     if now == BUILD { Ok(()) } else { Err(io::Error::other(format!("still {now}"))) }
 }
+/// They are told to end, and have ended: whoever asks next what goes on is not told of them.
+fn close(ids: &[&str]) -> io::Result<()> {
+    about("end", json!({ "ids": ids }))?;
+    let goes_on = |t: &Value| t["ended"] != true && t["id"].as_str().is_some_and(|i| ids.iter().any(|x| x.eq_ignore_ascii_case(i)));
+    for _ in 0..25 {
+        if !about("list", json!({}))?.is_some_and(|a| a["terms"].as_array().is_some_and(|l| l.iter().any(goes_on))) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
 /// Ends all there is.
-fn quit() -> io::Result<()> {
+pub fn quit() -> io::Result<()> {
     if service(false).is_err() {
         return Ok(());
     }
@@ -167,61 +184,61 @@ fn quit() -> io::Result<()> {
     Err(io::Error::other("the service does not end"))
 }
 
-// Other machines (§23.11).
+// Other machines (§23.11, §23.12).
 
-/// Whole or not at all, and for nobody else to read.
-fn write(file: &Path, s: &str) -> io::Result<()> {
-    let new = file.with_extension("new");
-    fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?.write_all(s.as_bytes())?;
-    fs::rename(new, file)
-}
-
-/// How ssh gets to the user's other machines, as carTerm has it on the input: `config`, in which
-/// `{}` stands for our folder, and the keys of theirs that it knows. Says our public key.
-fn logins() -> io::Result<()> {
-    #[derive(Deserialize)]
-    struct Told {
-        config: String,
+/// The files that say which there are, for a carTerm that has them too: as they are, or, with
+/// `put`, as they are to be, on the input: `hosts` and `settings` are texts, `seen` the marks of
+/// those that they were made from, `known` lines of `known_hosts`.
+fn settings(put: bool) -> io::Result<()> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct New {
+        hosts: Option<String>,
+        settings: Option<String>,
+        seen: BTreeMap<String, String>,
         known: Vec<String>,
     }
-    let t: Told = serde_json::from_reader(io::stdin().lock())?;
-    let dir = folder().join("ssh");
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-    write(&dir.join("config"), &t.config.replace("{}", &dir.to_string_lossy()))?;
-    // Beside those that were accepted here.
-    let (file, key) = (dir.join("known_hosts"), dir.join("key"));
-    let mut known = fs::read_to_string(&file).unwrap_or_default();
-    for l in &t.known {
-        if !known.lines().any(|k| k == l) {
-            known.push_str(&format!("{l}\n"));
+    let mut refused = vec![];
+    if put {
+        let n: New = serde_json::from_reader(io::stdin().lock())?;
+        own::know(&n.known)?;
+        for (what, text) in [("hosts", n.hosts), ("settings", n.settings)] {
+            let Some(text) = text else { continue };
+            match own::put(&format!("{what}.json"), n.seen.get(what).map(String::as_str), &text) {
+                Ok(()) => {}
+                Err(None) => refused.push(what),
+                Err(Some(why)) => return Err(io::Error::other(why)),
+            }
         }
     }
-    write(&file, &known)?;
-    if !key.exists() {
-        let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
-        let made = Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", &format!("carTerm on {}", name.trim()), "-f"]).arg(&key).stdin(Stdio::null()).status()?;
-        if !made.success() {
-            return Err(io::Error::other("ssh-keygen does not work"));
-        }
-    }
-    print!("{}", fs::read_to_string(key.with_extension("pub"))?);
+    let mut v = own::told()?;
+    v["refused"] = refused.into();
+    println!("{v}");
     Ok(())
 }
 
-/// Nothing of the user's own ssh here is read or written. Returns only when there is no ssh.
+/// Nothing of the user's own ssh here is written. Returns only when there is no ssh.
 fn to(machine: &str, rest: &[&str]) -> io::Error {
+    let (dir, m) = (folder().join("ssh"), own::one(machine).unwrap_or(own::Machine::named(machine)));
+    let label = m.label();
     let mut c = Command::new("ssh");
-    c.arg("-F").arg(folder().join("ssh/config"));
+    c.arg("-F").arg(dir.join("config"));
+    let quiet = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "RemoteCommand=none"];
+    let at = m.at(&dir).into_iter().flatten().flat_map(|o| ["-o".into(), o]);
+    // Whether a key opens it; asks nobody.
+    if let ["try"] = rest {
+        // What is said first counts.
+        return c.args(quiet).args(["-o", "ControlPath=none", "-o", "PasswordAuthentication=no"]).args(at).args(["--", &label, "true"]).exec();
+    }
+    c.args(at);
     match rest {
-        ["run", command] => c.args(["-t", "-o", "RemoteCommand=none", "--", machine, command]),
-        // Whether our key opens it, there or at another address; asks nobody.
-        ["try", at @ ..] => {
-            if let [host, port] = at {
-                c.args(["-o", &format!("HostName={host}"), "-o", &format!("Port={port}")]);
-            }
-            c.args(["-T", "-o", "ControlPath=none", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "RemoteCommand=none", "--", machine, "true"])
-        }
-        _ => c.args(["-t", "--", machine]),
+        ["run", command] => c.args(["-t", "-o", "RemoteCommand=none", "--", &label, command]),
+        // For ourselves.
+        ["exec", command] => c.args(quiet).args(["--", &label, command]),
+        // Its files; `direct`: over the connection that there is, and no other.
+        ["files"] => c.args(quiet).args(["-s", "--", &label, "sftp"]),
+        ["files", "direct"] => c.args(quiet).args(["-o", "ControlMaster=no", "-o", "ProxyCommand=false", "--", &label, &own::built().sftp]),
+        _ => c.args(["-t", "--", &label]),
     };
     c.exec()
 }
@@ -234,43 +251,26 @@ fn tailscale() -> Option<String> {
     path.split(':').chain(["/usr/bin", "/usr/local/bin", "/usr/sbin", "/snap/bin"]).map(|d| format!("{d}/tailscale")).find(|p| p.starts_with('/') && fs::metadata(p).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0))
 }
 
-/// What carTerm has said on the input, with what only this server knows: its shell, and what
-/// programs find in their environment when somebody logs in.
-fn page_on() -> io::Result<()> {
-    let mut v: Value = serde_json::from_reader(io::stdin().lock())?;
-    let its: Map<String, Value> = env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).filter(|(k, _)| !k.starts_with("SSH_") && k != MARKER && k != "_").map(|(k, v)| (k, v.into())).collect();
-    v["kit"]["env"] = its.into();
-    v["kit"]["shell"] = json!({ "argv": argv(None, None), "cwd": home(), "env": { "TERM": "xterm-256color", "COLORTERM": "truecolor" } });
-    v["tailscale"] = tailscale().into();
-    v["page"] = Path::new(&home()).join(".carterm/page").to_string_lossy().into();
-    // carTerm says what is run there, and we how to get there.
-    let program = env::current_exe()?.to_string_lossy().into_owned();
-    for h in v["kit"]["hosts"].as_array_mut().into_iter().flatten() {
-        let name = h["name"].clone();
-        // For ourselves; asks nobody. Where a login gets no files, carTerm knows what gives them.
-        let ssh = |how: &str, what: Value| -> Value {
-            let mut a = vec!["ssh".into(), "-F".into(), folder().join("ssh/config").to_string_lossy().into(), how.into()];
-            a.extend(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "RemoteCommand=none", "--"].map(Value::from));
-            a.extend([name.clone(), what]);
-            a.into()
-        };
-        h["reach"] = ssh("-T", away::COMMAND.into());
-        h["sftp"] = h["sftp"].get(0).cloned().map_or_else(|| ssh("-s", "sftp".into()), |c| ssh("-T", c));
-        let l = &mut h["launch"];
-        if !l.is_object() {
-            continue;
-        }
-        let rest = l["argv"].as_array().cloned().unwrap_or_default();
-        l["argv"] = [vec![program.as_str().into(), "to".into(), name], rest].concat().into();
-        l["cwd"] = home().into();
-    }
+/// The page, from now on. `env`: what programs find in their environment.
+pub fn page_with(env: Map<String, Value>, machines: Value) -> io::Result<Value> {
+    let v = json!({
+        "env": env, "machines": machines, "tailscale": tailscale(), "page": Path::new(&home()).join(".carterm/page").to_string_lossy(),
+        "shell": { "argv": argv(None, None), "cwd": home() },
+    });
+    // First, that it may be started so.
+    boot::on();
     let (line, mut from, _) = service(true)?;
     ask(&line, "page", v)?;
-    let (mut a, ..) = next(&mut from).ok_or_else(gone)?;
-    if a["t"] != "page" {
-        return Err(io::Error::other(a["why"].to_string()));
-    }
-    a["boot"] = (a["state"] != "missing" && at_boot(true)).into();
+    let (a, ..) = next(&mut from).ok_or_else(gone)?;
+    if a["t"] == "page" { Ok(a) } else { Err(io::Error::other(a["why"].to_string())) }
+}
+/// carTerm wants it, and says on the input how devices find it (`machines`). Our environment is
+/// that of somebody who logs in.
+fn page_on() -> io::Result<()> {
+    let v: Value = serde_json::from_reader(io::stdin().lock())?;
+    let its = env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).filter(|(k, _)| !k.starts_with("SSH_") && k != MARKER && k != "_").map(|(k, v)| (k, v.into())).collect();
+    let mut a = page_with(its, v.get("machines").cloned().unwrap_or(json!([])))?;
+    a["boot"] = (boot::how().is_some()).into();
     println!("{a}");
     Ok(())
 }
@@ -278,7 +278,7 @@ fn page_on() -> io::Result<()> {
 fn page_off() -> io::Result<()> {
     about("pageoff", json!({}))?;
     let _ = fs::remove_file(folder().join("service.json"));
-    at_boot(false);
+    boot::cron(false);
     Ok(())
 }
 /// How it stands, after that.
@@ -293,45 +293,16 @@ fn again() -> io::Result<()> {
         // SAFETY: there are no other threads yet.
         unsafe { env::set_var("USER", n) };
     }
-    if folder().join("service.json").exists() { service(true).map(|_| ()) } else { Ok(()) }
-}
-
-/// The user's table of cron with our line in it, or without; None: as it is.
-fn with_line(table: &str, on: bool) -> Option<String> {
-    const LINE: &str = r#"@reboot "$HOME/.carterm/bin/carterm-service" again"#;
-    let (is_ours, has) = (|l: &str| l.trim() == LINE, table.lines().any(|l| l.trim() == LINE));
-    if has == on {
-        return None;
+    let dir = folder();
+    if service(false).is_ok() {
+        return Ok(());
     }
-    Some(match on {
-        true => format!("{table}{}{LINE}\n", if table.is_empty() || table.ends_with('\n') { "" } else { "\n" }),
-        false => table.split_inclusive('\n').filter(|l| !is_ours(l)).collect(),
-    })
-}
-/// Whether it is so now. A table that cannot be read is left alone.
-fn at_boot(on: bool) -> bool {
-    let cron = || { let mut c = Command::new("crontab"); c.env("LC_ALL", "C"); c };
-    let Ok(old) = cron().arg("-l").output() else { return !on };
-    let said = String::from_utf8_lossy(&old.stderr).to_lowercase();
-    if !old.status.success() && !said.contains("no crontab") && !said.contains("no such file") {
-        return !on;
-    }
-    let Ok(table) = String::from_utf8(old.stdout) else { return !on };
-    let Some(new) = with_line(&table, on) else { return true };
-    if new.is_empty() {
-        return cron().arg("-r").status().is_ok_and(|s| s.success());
-    }
-    let write = || -> io::Result<bool> {
-        let mut c = cron().arg("-").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-        c.stdin.take().ok_or_else(gone)?.write_all(new.as_bytes())?;
-        Ok(c.wait()?.success())
-    };
-    write().unwrap_or(false)
+    start(&dir, &dir.join("service")).map(|_| ())
 }
 
 /// All that was put or written here, by name: nothing else in these folders is ours.
-fn remove() {
-    at_boot(false);
+pub fn remove() {
+    boot::off();
     let (dir, all) = (folder(), PathBuf::from(home()).join(".carterm"));
     for f in ["service", "service.lock", "service.log", "service.json", "agent"] {
         let _ = fs::remove_file(dir.join(f));
@@ -428,7 +399,7 @@ fn agent() -> Option<String> {
     Some(link.to_string_lossy().into_owned())
 }
 
-fn argv(host: Option<&str>, command: Option<&str>) -> Vec<String> {
+pub fn argv(host: Option<&str>, command: Option<&str>) -> Vec<String> {
     if let Some(h) = host {
         let program = env::current_exe().map_or("carterm-service".into(), |p| p.to_string_lossy().into_owned());
         return [&program, "to", h].into_iter().chain(command.iter().flat_map(|c| ["run", c])).map(String::from).collect();
@@ -548,23 +519,5 @@ fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) -> io:
         // It goes on as another version, or we took nothing for too long.
         at = Some(shown);
         (line, from, _) = service(false)?;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn one_line_in_the_table_of_cron() {
-        let ours = "@reboot \"$HOME/.carterm/bin/carterm-service\" again\n";
-        assert_eq!(with_line("", true).unwrap(), ours);
-        for t in ["# mine\n0 3 * * * /srv/backup.sh\n", "0 3 * * * x %a\n\n"] {
-            let with = with_line(t, true).unwrap();
-            assert_eq!(with, t.to_string() + ours);
-            assert_eq!((with_line(&with, true), with_line(&with, false), with_line(t, false)), (None, Some(t.into()), None));
-        }
-        assert_eq!(with_line("@daily x", true).unwrap(), "@daily x\n".to_string() + ours);
-        assert_eq!(with_line(&format!("{ours}@daily x"), false).unwrap(), "@daily x");
     }
 }

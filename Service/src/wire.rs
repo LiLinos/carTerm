@@ -107,11 +107,15 @@ pub enum Ask {
     Web(crate::web::Config),
     /// On a server: the page for the user's devices, which it answers itself (§23.11).
     Page {
-        lang: String,
         /// Where the page's files are.
         page: String,
         tailscale: Option<String>,
-        kit: Box<crate::away::Kit>,
+        /// Of the programs that are started from it.
+        env: std::collections::BTreeMap<String, String>,
+        shell: Box<crate::away::Launch>,
+        /// Others with a service of their own, that devices reach by themselves: the user's Macs.
+        #[serde(default)]
+        machines: Vec<serde_json::Map<String, serde_json::Value>>,
     },
     PageOff,
     /// How devices get there, and which there are.
@@ -188,6 +192,8 @@ pub enum Tell<'a> {
         here: Vec<String>,
         /// The digits can still be used.
         code: bool,
+        /// On this machine itself it is here.
+        port: u16,
     },
     Failed { why: String },
     /// After all of its output.
