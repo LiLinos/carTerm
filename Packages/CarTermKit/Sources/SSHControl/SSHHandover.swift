@@ -1,24 +1,22 @@
 import Foundation
 
-/// How another machine gets to one of the user's (technical-design.md §23.11): a part of the
-/// ssh config that carTerm writes there, from what `ssh -G` says here. No key and no password.
+/// How another machine gets to one of the user's (technical-design.md §23.11), from what `ssh -G`
+/// says here. No key and no password.
 public struct SSHHandover: Equatable, Sendable {
     public var name: String
     public var host: String
     public var port: Int
     public var user: String?
-    /// The name that its key is known by, whichever address is used.
+    /// The name that its key is known by here.
     public var keyName: String
     /// In the order they are crossed, as plain addresses.
     public var jumps: [SSHProxy.Hop]
     /// What this Mac's own ssh is told to get to each of those.
     public var through: [[String]] = []
-    /// For its terminals, as this Mac sets it.
-    public var lang: String?
 
     /// `config`: what `ssh -G` says to these arguments; `hub`: the machine that is to go there,
     /// which needs no jump to itself. nil: only this Mac gets there.
-    public static func make(_ target: SSHTarget, lang: String?, hub: SSHEffectiveConfig?, config: @Sendable ([String]) async -> SSHEffectiveConfig?) async -> SSHHandover? {
+    public static func make(_ target: SSHTarget, hub: SSHEffectiveConfig?, config: @Sendable ([String]) async -> SSHEffectiveConfig?) async -> SSHHandover? {
         guard !target.isContainer, !target.value.contains(where: { "*?!,\" \t".contains($0) }),
               // Not the address in use just now: the host's own.
               let c = await config(target.options + ["--", target.value]), let host = c.hostname, let way = await way(c, config, 0) else { return nil }
@@ -28,7 +26,7 @@ public struct SSHHandover: Equatable, Sendable {
         // This Mac itself, a virtual machine on it perhaps.
         if own == nil, left.isEmpty, isLoopback(host) { return nil }
         if own == nil, let first = left.first, isLoopback(first.host) { return nil }
-        return .init(name: target.value, host: host, port: c.port ?? 22, user: c.user, keyName: c.hostKeyAlias ?? HostRoute.knownHostsName(host: host, port: c.port), jumps: left, through: way.suffix(left.count).map(\.mine), lang: lang)
+        return .init(name: target.value, host: host, port: c.port ?? 22, user: c.user, keyName: c.hostKeyAlias ?? HostRoute.knownHostsName(host: host, port: c.port), jumps: left, through: way.suffix(left.count).map(\.mine))
     }
 
     /// The jump hosts with what the user's config says of each; nil: there is a proxy.
@@ -56,49 +54,21 @@ public struct SSHHandover: Equatable, Sendable {
         return out
     }
 
-    static func isLoopback(_ host: String) -> Bool { host == "localhost" || host == "::1" || host.hasPrefix("127.") }
+    public static func isLoopback(_ host: String) -> Bool { host == "localhost" || host == "::1" || host.hasPrefix("127.") }
 
-    /// The names to look up in this Mac's `known_hosts`.
-    public var keyNames: [String] { [keyName] + jumps.map { HostRoute.knownHostsName(host: $0.host, port: $0.port) } }
-
-    /// The same machine at another of its addresses.
-    public func at(_ a: HostAddress) -> SSHHandover {
-        var h = self
-        (h.host, h.port) = (a.host, a.port ?? port)
-        return h
+    /// The names to look up in this Mac's `known_hosts`, and what each is called there.
+    public var keyNames: [String: String] {
+        .init([(keyName, HostRoute.knownHostsName(host: host, port: port))] + jumps.map { let n = HostRoute.knownHostsName(host: $0.host, port: $0.port); return (n, n) }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// The whole file; `{}` stands for the folder that it is in.
-    public static func config(_ all: [SSHHandover]) -> String {
-        func quoted(_ s: String) -> String { s.contains(" ") ? "\"\(s)\"" : s }
-        var out = "# Written by carTerm; changes here are lost.\n"
-        for h in all {
-            var lines = ["HostName \(h.host)", "Port \(h.port)", "HostKeyAlias \(h.keyName)"]
-            if let u = h.user { lines.append("User \(quoted(u))") }
-            if !h.jumps.isEmpty { lines.append("ProxyJump \(h.jumps.map(\.spec).joined(separator: ","))") }
-            if let l = h.lang, !l.isEmpty { lines.append("SetEnv LANG=\(quoted(l))") }
-            // Another address, another connection.
-            let id = lines.joined(separator: "\n").utf8.reduce(into: UInt32(2_166_136_261)) { $0 = ($0 ^ UInt32($1)) &* 16_777_619 }
-            lines.append("ControlPath \"{}/m-\(String(id, radix: 16))\"")
-            out += "\nHost \(h.name)\n" + lines.map { "  \($0)\n" }.joined()
+    /// Lines of this Mac's `known_hosts` as `ssh-keygen -F` finds them, for the name `there`.
+    public static func known(_ found: String, _ name: String, as there: String) -> [String] {
+        found.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.compactMap { l in
+            var f = l.split(separator: " ").map(String.init)
+            guard f.count >= 3 else { return nil }
+            guard name != there else { return String(l) }
+            f[f[0].hasPrefix("@") ? 1 : 0] = there
+            return f.joined(separator: " ")
         }
-        return out + """
-
-            Host *
-              IdentityFile "{}/key"
-              IdentitiesOnly yes
-              UserKnownHostsFile "{}/known_hosts"
-              ControlMaster auto
-              ControlPersist 60
-              ServerAliveInterval 15
-              ServerAliveCountMax 3
-              SendEnv \(SSHCommandLine.sessionMarkerVariable) COLORTERM
-
-            """
-    }
-
-    /// Lines of this Mac's `known_hosts` as `ssh-keygen -F` finds them.
-    public static func known(_ found: String) -> [String] {
-        found.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.hasPrefix("#") && $0.split(separator: " ").count >= 3 }
     }
 }

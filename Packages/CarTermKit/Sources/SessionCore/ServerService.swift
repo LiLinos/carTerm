@@ -37,8 +37,9 @@ public enum ServerService {
         public var system = "", machine = "", build = "", version = "", shell = ""
         /// Which page for devices it has.
         public var page = ""
-        /// It ends all of a user's programs when the last session is over.
-        public var endsAll = false
+        /// It ends all of a user's programs when the last session is over: but not those that the
+        /// user's own systemd runs, if that is allowed to go on.
+        public var endsAll = false, hasOwn = false, goesOn = false
         public var terminals: [Terminal] = []
         /// When the service that runs was started.
         public var since: Date?
@@ -64,6 +65,8 @@ public enum ServerService {
         echo "build $(\(program) --build 2>/dev/null)"; echo "version $(cat "$HOME/.carterm/bin/version" 2>/dev/null)"
         echo "page $(cat "$HOME/.carterm/page/version" 2>/dev/null)"
         echo "ends $(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses 2>/dev/null)"
+        echo "own $(systemctl --user show-environment >/dev/null 2>&1 && echo yes)"
+        echo "on $([ -e "$HOME/.config/systemd/user/carterm.service" ] && [ -e "/var/lib/systemd/linger/$(id -un)" ] && echo yes)"
         echo "since $(stat -c %Y "$HOME/.carterm/$(cat /proc/sys/kernel/hostname)/service" 2>/dev/null)"
         echo "terminals $(\(program) list 2>/dev/null)"
         """) }
@@ -80,6 +83,8 @@ public enum ServerService {
             case "version": f.version = v
             case "page": f.page = v
             case "ends": f.endsAll = v == "b true"
+            case "own": f.hasOwn = v == "yes"
+            case "on": f.goesOn = v == "yes"
             case "since": f.since = Double(v).map(Date.init(timeIntervalSince1970:))
             case "terminals": f.terminals = (try? JSONDecoder().decode([Terminal].self, from: Data(v.utf8))) ?? []
             default: break
@@ -123,19 +128,42 @@ public enum ServerService {
         sh("exec \(program) end " + ids.map(SSHCommandLine.shellQuote).joined(separator: " "))
     }
 
-    // MARK: Other machines (§23.11)
+    // MARK: Its machines and settings (§23.12)
 
-    /// Reads how it gets to them (`logins`). Says its public key.
-    public static var logins: String { sh("exec \(program) logins") }
-    public struct Logins: Encodable, Sendable {
-        /// An ssh config, and lines of `known_hosts`.
-        var config: String, known: [String]
-        public init(config: String, known: [String]) { self.config = config; self.known = known }
+    /// Its files, and what else there is to know of it (`Kept`).
+    public static var settings: String { sh("exec \(program) settings") }
+    /// Reads what they are to be (`New`); says how they are then.
+    public static var putSettings: String { sh("exec \(program) settings put") }
+
+    public struct Kept: Decodable, Sendable {
+        public struct File: Decodable, Sendable { public var mark: String, text: String }
+        /// What it calls itself, and who logs in from there where an entry names nobody.
+        public var name: String, user: String
+        public var hosts: File, settings: File
+        /// The machines of its own ~/.ssh/config: `hostName`, `user`, `port`, `proxyJump`.
+        public var aliases: [String: Alias]
+        public struct Alias: Codable, Sendable { public var hostName: String, user: String?, port: Int?, proxyJump: String? }
+        /// Its public key.
+        public var key: String
+        /// Files that were others already than `seen` says.
+        public var refused: [String]
+        public init?(_ out: String) {
+            guard let l = out.split(whereSeparator: \.isNewline).last, let k = try? JSONDecoder().decode(Kept.self, from: Data(l.utf8)) else { return nil }
+            self = k
+        }
     }
-    /// Whether it gets into that one with its key; `at`: at another address.
-    public static func tries(_ machine: String, at a: HostAddress? = nil) -> String {
-        sh("exec \(program) to " + ([machine, "try"] + (a.map { [$0.host, String($0.port ?? 22)] } ?? [])).map(SSHCommandLine.shellQuote).joined(separator: " "))
+    public struct New: Encodable, Sendable {
+        /// The texts of the files; nil: as they are.
+        public var hosts: String?, settings: String?
+        /// The marks of those that they were made from.
+        public var seen: [String: String] = [:]
+        /// Lines of `known_hosts`.
+        public var known: [String] = []
+        public init() {}
     }
+
+    /// Whether it gets into that one by itself.
+    public static func tries(_ machine: String) -> String { sh("exec \(program) to \(SSHCommandLine.shellQuote(machine)) try") }
 
     // MARK: The page for devices
 
@@ -146,10 +174,7 @@ public enum ServerService {
             printf '%s\\n' \(SSHCommandLine.shellQuote(version)) > "$p.new/version" && rm -rf "$p" && mv "$p.new" "$p"
             """)
     }
-    /// The line in the user's table of cron while devices reach the server by themselves
-    /// (`with_line` in `shell.rs`).
-    public static let atBoot = #"@reboot "$HOME/.carterm/bin/carterm-service" again"#
-    /// Reads what it goes by (`WebAway.told`). Says how devices get there (`WebWay`). `lang`:
+    /// Reads which Macs give a page out too (`WebMachines`). Says how devices get there (`WebWay`). `lang`:
     /// for its terminals, where the server sets none.
     public static func pageOn(lang: String?) -> String {
         sh((lang.map { "export LANG=\"${LANG:-\"\(SSHCommandLine.shellQuote($0))\"}\"; " } ?? "") + "exec \(program) page on")

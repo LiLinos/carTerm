@@ -135,7 +135,7 @@ final class ServerPrograms {
             guard r.status == 0 else { return }
             found[t]?.page = files.version
         }
-        guard let d = WebAccess.shared.told(t) else { return }
+        guard let d = try? JSONEncoder().encode(WebAccess.shared.machines) else { return }
         // Its terminals are told the language as a login of this Mac's is.
         let r = await run(ServerService.pageOn(lang: context.settings.hostSettings(for: t.value).remoteLang), on: t, saying: d)
         let w = WebWay(Data((r.stdout.split(separator: "\n").last ?? "").utf8))
@@ -149,6 +149,9 @@ final class ServerPrograms {
         if r.status == 0, Hub.shared.isOn(t), let w = WebWay(Data((r.stdout.split(separator: "\n").last ?? "").utf8)) { WebAccess.shared.heard(w) }
     }
 
+    /// Something may have been changed there meanwhile: a look now and then, when the user comes
+    /// back to carTerm.
+    func lookAgain() { if Date().timeIntervalSince(HubLogins.shared.last) > 30 { tellHub() } }
     private var telling: DispatchWorkItem?
     /// Machines, colours or the way to this Mac may have changed: said in a moment.
     func tellHub() {
@@ -200,8 +203,8 @@ final class ServerPrograms {
         let r = await run(ServerService.probe, on: t)
         guard r.status == 0, let f = ServerService.parse(r.stdout) else { return Self.last(r.stderr) ?? L("没有连着这台服务器。") }
         if case .unsupported(let why) = ServerService.plan(f, build: files.build, version: Self.version) { return why }
-        found[t] = f
-        return f.endsAll ? L("这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。") : nil
+        take(f, of: t)
+        return f.endsAll && !f.hasOwn ? L("这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。") : nil
     }
 
     private func check(_ t: SSHTarget, _ w: NSWindow?) async -> String? {
@@ -232,7 +235,7 @@ final class ServerPrograms {
             missed = nil
             await refresh(t)
         }
-        return found[t]?.endsAll == true ? L("这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。") : nil
+        return found[t].map { $0.endsAll && !$0.goesOn } == true ? L("这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。") : nil
     }
 
     /// Downloads ours while the older one goes on, then puts it there.
@@ -258,6 +261,9 @@ final class ServerPrograms {
         err.split(whereSeparator: \.isNewline).last { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.hasPrefix("Connection closed by UNKNOWN") }.map(String.init)
     }
     private func take(_ f: ServerService.Found, of t: SSHTarget) {
+        var f = f
+        // By what they are called here.
+        for i in f.terminals.indices { f.terminals[i].host = f.terminals[i].host.map { HubLogins.shared.name(here: $0, on: t) } }
         found[t] = f
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }

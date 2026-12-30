@@ -43,9 +43,9 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var web: WebHost
         public var colors: WebColors.Terminal?
         public var look: Look?
-        /// Runs `command` there over the connection it has. A server knows itself how it gets there.
+        /// Runs `command` there over the connection it has.
         public var reach: [String]
-        /// Its files, over the same. For a server: what to run instead, where a login gets none.
+        /// Its files, over the same.
         public var sftp: [String]
         /// nil: only to be looked at.
         public var launch: Launch?
@@ -83,17 +83,6 @@ public struct WebAway: Encodable, Equatable, Sendable {
     /// done, working.
     public var words: [String: String]
     public var rules: Rules?
-    /// On a server: what the page is told of all of its tabs, the server's sign.
-    public var server: [String: String]?
-    /// On a server: machines that devices reach without it, this Mac (§23.11).
-    public var machines: [Machine]?
-    /// On a server: tells where a tab on another machine is, run there.
-    public var probe: String?
-    public struct Machine: Encodable, Equatable, Sendable {
-        /// Another name or address of it takes the place of the one before.
-        var id, name: String, url: URL, shape, color: String
-        public init(id: String, name: String, url: URL, shape: String, color: String) { self.id = id; self.name = name; self.url = url; self.shape = shape; self.color = color }
-    }
     public init(mac: String, mark: WebMark? = nil, tabs: [Tab], hosts: [Host], shell: Launch, env: [String: String], colors: WebColors, look: Look, words: [String: String], rules: Rules?) {
         self.mac = mac; self.mark = mark; self.tabs = tabs; self.hosts = hosts; self.shell = shell; self.env = env; self.colors = colors; self.look = look; self.words = words; self.rules = rules
     }

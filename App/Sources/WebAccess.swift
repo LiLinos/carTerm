@@ -273,20 +273,15 @@ final class WebAccess {
         if let host = Hub.shared.host, case .ready(let u)? = w?.address { there = There(host: host, url: u, devices: w?.devices ?? []) } else if w == nil { there = nil } else if let d = w?.devices { there?.devices = d }
         changed()
     }
-    /// What the page there goes by (`WebAway.told`).
-    func told(_ t: SSHTarget) -> Data? {
-        var k = kit(tabs: false, for: t)
-        k.probe = SSHCommandLine.shCommand(DirectoryProbe.script(marker: WebAway.sample))
-        k.words["large"] = L("文件太大，不能在这里显示")
-        var me: WebAway.Machine?, address = address
+    /// Where this Mac's own page is, for the one there.
+    var machines: WebMachines {
+        var address = address
         #if DEBUG
         if UserDefaults.standard.string(forKey: "selfTestWebDir") != nil, let port, let u = URL(string: "http://127.0.0.1:\(port)") { address = .ready(u) }
         #endif
-        if case .ready(let u) = address {
-            let m = AppContext.shared.hostMark(Machines.mac)
-            me = .init(id: id, name: DemoMode.localName, url: u, shape: "\(m.shape)", color: m.color.webHex)
-        }
-        return k.told(at: webHost(t.value, t), lang: settings.lang, me: me)
+        guard case .ready(let u) = address else { return .init(nil) }
+        let m = AppContext.shared.hostMark(Machines.mac)
+        return .init(.init(id: id, name: DemoMode.localName, url: u, shape: "\(m.shape)", color: m.color.webHex))
     }
     /// What this Mac is known by there, whatever its name or address.
     private lazy var id: String = {
@@ -471,8 +466,7 @@ final class WebAccess {
         return line
     }
 
-    /// `hub`: for the page on that machine, which itself gets to those that it can.
-    private func kit(tabs: Bool = true, for hub: SSHTarget? = nil) -> WebAway {
+    private func kit(tabs: Bool = true) -> WebAway {
         let ctx = AppContext.shared, engine = TerminalEngine.shared
         let common = engine.launch(command: "").environment
         func launch(_ command: String?, _ env: [String: String], _ directory: String?, _ status: String? = nil) -> WebAway.Launch {
@@ -481,17 +475,12 @@ final class WebAccess {
         }
         func look(_ t: TerminalTheme) -> WebAway.Look { let l = engine.look(t); return .init(foreground: l.foreground, background: l.background, dark: l.dark, name: l.name) }
         let status = (TerminalLaunch.newExitStatusFile() as NSString).deletingLastPathComponent + "/" + WebAway.sample
-        let within = hub == nil ? nil : HubLogins.shared.within ?? []
-        let there: [WebAway.Host] = (hub == nil && isElsewhere ? [] : hostList()).compactMap { h in
-            guard within?.contains(h.name) ?? true, let t = ctx.target(for: h.name) else { return nil }
+        let there: [WebAway.Host] = (isElsewhere ? [] : hostList()).compactMap { h in
+            guard let t = ctx.target(for: h.name) else { return nil }
             var s = ctx.settings.hostSettings(for: h.name)
             s.remoteCommand = s.launchCommand.map(TmuxLaunch.plain)
             let style = ctx.style(for: t), theme = style.config?.theme
             let colors = theme.flatMap { x in style.palette.map { WebColors.Terminal($0, x) } }
-            if hub != nil {
-                let l = WebAway.Launch(argv: s.remoteCommand.map { ["run", $0] } ?? [], env: [SSHCommandLine.sessionMarkerVariable: WebAway.sample, "COLORTERM": "truecolor"], cwd: "/", status: nil)
-                return .init(web: h, colors: colors, look: theme.map(look), reach: [], sftp: ctx.registry.sftp(for: t).route == .direct ? [SSHCommandLine.sftpServerCommand] : [], launch: h.readOnly == true ? nil : l)
-            }
             let l = TerminalLaunch(target: t, controlPath: ctx.controlPath, settings: s, exitStatusFile: status, sessionMarker: WebAway.sample)
             let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
             let files = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: ctx.registry.sftp(for: t).route == .direct)

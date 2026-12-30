@@ -177,6 +177,22 @@
         }
       }
     },
+    "%@ 上改了这些，这台 Mac 也改？" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上改了这些，这台 Mac 也改？"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These were changed on %@. Change them on this Mac too?"
+          }
+        }
+      }
+    },
     "%@ 上的后台没有更新" : {
       "localizations" : {
         "en" : {
@@ -423,6 +439,22 @@
         }
       }
     },
+    "%@：不再是红色主机" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：不再是红色主机"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: no longer a red host"
+          }
+        }
+      }
+    },
     "%@：断线后程序不会继续运行。%@" : {
       "localizations" : {
         "en" : {
@@ -451,6 +483,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@：没有删掉"
+          }
+        }
+      }
+    },
+    "%@：连上后运行 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：连上后运行 %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: runs %2$@ once connected"
           }
         }
       }
@@ -2763,6 +2811,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "之后打开的终端生效"
+          }
+        }
+      }
+    },
+    "也改" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也改"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change Here Too"
           }
         }
       }
@@ -8323,6 +8387,22 @@
         }
       }
     },
+    "开机后自己起来，用你自己的 systemd 用户服务；没有就在 crontab 里加一行。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开机后自己起来，用你自己的 systemd 用户服务；没有就在 crontab 里加一行。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts again after a reboot as your own systemd user service, or else by a line in your crontab."
+          }
+        }
+      }
+    },
     "当前标签页" : {
       "localizations" : {
         "en" : {
@@ -9957,16 +10037,16 @@
     },
     "断了，正在重试…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "断了，正在重试…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Interrupted; trying again…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断了，正在重试…"
           }
         }
       }
@@ -15351,22 +15431,6 @@
         }
       }
     },
-    "网页要在重启后自己起来，在那边的 crontab 里加一行：" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "For the web page to start again after a reboot, a line in the crontab there:"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网页要在重启后自己起来，在那边的 crontab 里加一行："
-          }
-        }
-      }
-    },
     "网页访问" : {
       "localizations" : {
         "en" : {
@@ -17819,6 +17883,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "都在 ~/.carterm/ 里，不需要管理员权限，“停止…”时一起删掉："
+          }
+        }
+      }
+    },
+    "都改回去" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都改回去"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change Them Back"
           }
         }
       }

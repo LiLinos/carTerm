@@ -79,7 +79,8 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         try await Task.sleep(for: .milliseconds(20))
         let a = try await ask("/api/pair", ["Origin": "http://\(address)"], post: #"{"code":"\#(digits)","name":"\#(name)"}"#)
         #expect(a.0 == 200)
-        return String(try #require(a.2.value(forHTTPHeaderField: "Set-Cookie")).prefix { $0 != ";" })
+        // Those that were paired here before still come with a cookie.
+        return "carterm=" + (try next(of: a.1, "key"))
     }
 
     @Test func thePageAndPairing() async throws {
@@ -103,13 +104,13 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         #expect(events.isEmpty)
         let paired = try await ask("/api/pair", own, post: right)
         #expect(paired.0 == 200)
-        let cookie = try #require(paired.2.value(forHTTPHeaderField: "Set-Cookie"))
-        #expect(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict") && !cookie.contains("Secure"))
+        // At `localhost` a cookie would go to whatever other users serve on other ports (§23.12).
+        #expect(paired.2.value(forHTTPHeaderField: "Set-Cookie") == nil)
         await wait(1)
         #expect(events == ["used"] && lock.withLock { _devices }.map(\.name) == ["iPhone"])
         #expect(try await ask("/api/pair", own, post: right).1 == #"{"error":"none"}"#)
         // What a terminal shows is for paired devices.
-        let allowed = ["Cookie": String(cookie.prefix { $0 != ";" })]
+        let allowed = ["Authorization": "Bearer " + (try next(of: paired.1, "key"))]
         #expect(try await ask("/api/picture/abc").0 == 401)
         let picture = try await ask("/api/picture/abc", allowed)
         #expect(picture.0 == 200 && picture.1 == "PNG" && picture.2.value(forHTTPHeaderField: "Content-Type") == "image/png")

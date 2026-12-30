@@ -37,7 +37,7 @@ final class Hub {
         if let old, AppContext.shared.registry.isReady(old) { Task { await ServerPrograms.shared.leave(old) } }
     }
     /// Nothing of it is left on that one.
-    func cleared(_ name: String) { before.removeAll { $0 == name } }
+    func cleared(_ name: String) { before.removeAll { $0 == name }; HubLogins.shared.cleared(name) }
 
     /// In the list: this Mac has one only if this carTerm was built with it.
     var key: String? { host ?? (KeptPrograms.shared.canStay ? Machines.mac : nil) }
@@ -62,6 +62,7 @@ final class Hub {
         for n in [SettingsStore.savedHostsDidChange, SettingsStore.hostSettingsDidChange, Palette.didChange, AppContext.profilesDidChange] {
             observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { ServerPrograms.shared.tellHub() } })
         }
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { ServerPrograms.shared.lookAgain() } })
         look()
     }
     /// How things stand on it is known, also with no tab there.

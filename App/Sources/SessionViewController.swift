@@ -775,7 +775,7 @@ final class SessionViewController: NSViewController {
         let statusFile = TerminalLaunch.newExitStatusFile()
         exitStatusFile = statusFile
         var launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
-                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker, kept: kept, again: isOnServer, by: keeper, loggedIn: connection.state == .ready)
+                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker, kept: kept, again: isOnServer, by: keeper, there: keeper.map { HubLogins.shared.name(of: target.value, on: $0) }, loggedIn: connection.state == .ready)
         launch.environment.merge(Askpass.environment(for: logins ?? [], answered: TerminalLaunch.answeredFile(beside: statusFile), store: AppContext.shared.passwords,
                                                      program: Bundle.main.executablePath ?? CommandLine.arguments[0])) { $1 }
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")

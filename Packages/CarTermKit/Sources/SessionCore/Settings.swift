@@ -526,14 +526,14 @@ public struct TerminalLaunch: Equatable, Sendable {
     /// `exitStatusFile`, the ssh runs inside `/bin/sh -c '…; echo $? > file'` — still a
     /// single simple command for libghostty's `exec -l` — and the status is read back.
     /// `kept`: the server has the service (§23.11); `again`: maybe this tab's program from before.
-    /// `by`: another machine has it, and goes on to `target`; `loggedIn`: what else this Mac wants
+    /// `by`: another machine has it, and goes on to `target`, which is called `there` on it; `loggedIn`: what else this Mac wants
     /// of the target has its connection already.
     public init(target: SSHTarget, controlPath: String, settings: HostSettings, exitStatusFile: String? = nil,
-                sessionMarker: String? = nil, kept: Bool = false, again: Bool = false, by hub: SSHTarget? = nil, loggedIn: Bool = false) {
+                sessionMarker: String? = nil, kept: Bool = false, again: Bool = false, by hub: SSHTarget? = nil, there: String? = nil, loggedIn: Bool = false) {
         let lang = settings.remoteLang.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         var command = settings.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines)
         if command?.isEmpty == true { command = nil }
-        if let m = sessionMarker, hub != nil || again || kept && Self.canBeKept(target, settings) { command = ServerService.shell(id: m, again: again, to: hub.map { _ in target.value }, command: command) }
+        if let m = sessionMarker, hub != nil || again || kept && Self.canBeKept(target, settings) { command = ServerService.shell(id: m, again: again, to: hub.map { _ in there ?? target.value }, command: command) }
         var options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: command, sessionMarker: sessionMarker)
         // There is another way, which is offered then.
         if hub != nil { options.connectTimeout = 5 }

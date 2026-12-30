@@ -62,7 +62,7 @@ extension DebugDesignTests {
         log("kept by \(s?.keeper?.value ?? "-"), \(s?.stateText ?? "")")
         await pause(1)
         s?.typeInTerminal("clear; cd /usr/share/doc; echo at-$PWD-$HOME", focus: false)
-        await until("typed") { text(s).contains("at-/usr/share/doc-") && text(s).contains("/x/home") }
+        await until("typed") { text(s).contains("at-/usr/share/doc-") }
         await until("files and load from here") { s?.connectionState == .ready }
         s?.typeInTerminal("clear; i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.05; done", focus: false)
         await pause(3)

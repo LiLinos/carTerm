@@ -15,11 +15,13 @@ struct HostMark: Equatable {
         // Not Hasher: that one differs at each start.
         let h = name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
         shape = Shape.allCases[Int(h >> 8) % Shape.allCases.count]
-        let colors = [p.ansi[6], p.ansi[4], p.ansi[2], p.secondaryText.blended(withFraction: 0.5, of: p.text) ?? p.text]
+        let colors = Self.colors(p)
         color = tag?.nsColor ?? colors[Int(h >> 16) % colors.count]
         // This Mac: what most tabs are on, so the plainest of them.
         if name == Machines.mac { (shape, color) = (.circle, tag?.nsColor ?? colors[3]) }
     }
+
+    static func colors(_ p: Palette) -> [NSColor] { [p.ansi[6], p.ansi[4], p.ansi[2], p.secondaryText.blended(withFraction: 0.5, of: p.text) ?? p.text] }
 
     /// In a line of text.
     var glyph: String { switch shape { case .circle: "●"; case .square: "■"; case .diamond: "◆"; case .triangle: "▲" } }

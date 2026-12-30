@@ -2,20 +2,15 @@ import Foundation
 
 /// The page when another machine has the service (technical-design.md §23.11): that one gives it
 /// out and knows the devices.
-extension WebAway {
-    /// What it goes by: `carterm-service page on` reads it. `at`: the machine itself; `me`: this
-    /// Mac, once devices can reach it.
-    public func told(at h: WebHost, lang: String, me: Machine?) -> Data {
-        struct Told: Encodable { var lang: String, kit: WebAway }
-        var kit = self
-        kit.mac = h.name
-        kit.words["here"] = h.name
-        (kit.tabs, kit.env, kit.machines) = ([], [:], me.map { [$0] })
-        // Its own shell: it knows that itself.
-        kit.shell = .init(argv: [], env: [:], cwd: "/", status: nil)
-        kit.server = ["shape": h.shape, "color": h.color]
-        return (try? JSONEncoder().encode(Told(lang: lang, kit: kit))) ?? Data()
+/// `carterm-service page on` reads it: where this Mac's own page is, once devices can reach it.
+public struct WebMachines: Encodable, Sendable {
+    public struct Machine: Encodable, Equatable, Sendable {
+        /// `id`: another name or address of it takes the place of the one before.
+        var id: String, name: String, url: URL, shape: String, color: String
+        public init(id: String, name: String, url: URL, shape: String, color: String) { (self.id, self.name, self.url, self.shape, self.color) = (id, name, url, shape, color) }
     }
+    var machines: [Machine]
+    public init(_ me: Machine?) { machines = me.map { [$0] } ?? [] }
 }
 
 /// How devices get to it and which there are, as it says to `page …`.
