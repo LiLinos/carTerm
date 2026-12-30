@@ -2251,6 +2251,13 @@ final class SessionViewController: NSViewController {
     }
 
     /// After a login that asked for a password (§5.4 以后免密登录): once per host per run.
+    /// It was let in by a password, and a key of this Mac's could do that from now on; for a page,
+    /// which asks by itself.
+    var mayUseKey: Bool {
+        guard let t = target, !t.isContainer, isConnected == true, recentOutput.askedForPassword else { return false }
+        return KeyLoginFlow.mayOffer(t)
+    }
+
     private func offerKeyLogin() {
         guard let t = target, tmuxSession == nil, tmuxWindow == nil, tmuxPaneOf == nil, editingFile == nil, !isLoose,
               KeyLoginFlow.shouldHint(t) else { return }

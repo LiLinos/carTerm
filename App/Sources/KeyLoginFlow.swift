@@ -13,6 +13,9 @@ enum KeyLoginFlow {
         !t.isContainer && !hintedThisRun.contains(t.value)
             && !(UserDefaults.standard.stringArray(forKey: offKey) ?? []).contains(t.value)
     }
+    private static var done: Set<String> = []
+    /// Not refused for good, nor done already.
+    static func mayOffer(_ t: SSHTarget) -> Bool { !done.contains(t.value) && !(UserDefaults.standard.stringArray(forKey: offKey) ?? []).contains(t.value) }
     static func hinted(_ t: SSHTarget) { hintedThisRun.insert(t.value) }
     static func neverHint(_ t: SSHTarget) {
         var off = UserDefaults.standard.stringArray(forKey: offKey) ?? []
@@ -89,18 +92,14 @@ enum KeyLoginFlow {
         a.addButton(withTitle: L("取消"))
         guard await ask(a, in: window) == 0 else { return }
 
-        let r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: KeyLogin.installCommand(key)))
-        let said = KeyLogin.installAnswer(r.stdout)
-        appLog.info("key login \(host, privacy: .public): install status \(r.status) “\(said, privacy: .public)” \(r.stderr.suffix(200), privacy: .public)")
-        guard r.status == 0, said == "added" || said == "present" else {
-            let why = r.status == 255 ? L("没有连接到 \(host)。先连上这台主机再试。") : Self.lastLine(r.stderr) ?? L("退出状态 \(r.status)")
+        let put = await put(key, on: t)
+        if let why = put.why {
             await tell(L("没能把公钥加到 \(host)"), why, style: .warning, in: window)
             return
         }
-        let v = await ProcessSSHRunner().run(Invocation(SSHCommandLine.sshPath, KeyLogin.verifyArguments(t)))
-        appLog.info("key login \(host, privacy: .public): verify status \(v.status) \(v.stderr.suffix(200), privacy: .public)")
+        let v = put.login
         if v.status == 0 {
-            await tell(L("完成"), (said == "present" ? L("这把钥匙原来就在 \(host) 上。") + "\n" : "")
+            await tell(L("完成"), (put.said == "present" ? L("这把钥匙原来就在 \(host) 上。") + "\n" : "")
                        + L("以后连接 \(host) 用 \(identity) 登录，不再问密码。"), in: window)
         } else {
             await tell(L("公钥已经加到 \(host)，但用它登录没有成功"),
@@ -108,6 +107,28 @@ enum KeyLoginFlow {
                        + L("常见原因：服务器不允许公钥登录、AuthorizedKeysFile 设在别处、~/.ssh 的权限过宽、钥匙有口令而没有存进钥匙串，或者经跳板机而跳板机还要密码。"),
                        style: .warning, in: window)
         }
+    }
+
+    /// Over the connection that there is; `login`: the first by that key.
+    private static func put(_ key: KeyLogin.PublicKey, on t: SSHTarget) async -> (said: String, why: String?, login: SSHRunResult) {
+        let host = t.value, r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: KeyLogin.installCommand(key)))
+        let said = KeyLogin.installAnswer(r.stdout)
+        appLog.info("key login \(host, privacy: .public): install status \(r.status) “\(said, privacy: .public)” \(r.stderr.suffix(200), privacy: .public)")
+        guard r.status == 0, said == "added" || said == "present" else {
+            return (said, r.status == 255 ? L("没有连接到 \(host)。先连上这台主机再试。") : Self.lastLine(r.stderr) ?? L("退出状态 \(r.status)"), r)
+        }
+        let v = await ProcessSSHRunner().run(Invocation(SSHCommandLine.sshPath, KeyLogin.verifyArguments(t)))
+        appLog.info("key login \(host, privacy: .public): verify status \(v.status) \(v.stderr.suffix(200), privacy: .public)")
+        if v.status == 0 { done.insert(host) }
+        return (said, nil, v)
+    }
+
+    /// For a page, where it was asked for already; says why not.
+    static func put(on t: SSHTarget) async -> String? {
+        guard let c = await AppContext.shared.registry.effectiveConfig(for: t) else { return L("无法读取 \(t.value) 的 SSH 配置") }
+        guard let key = KeyLogin.publicKey(identityFiles: c.identityFiles, home: home, read: { try? String(contentsOfFile: $0, encoding: .utf8) }) else { return L("这台 Mac 还没有 SSH 密钥") }
+        let p = await put(key, on: t)
+        return p.why ?? (p.login.status == 0 ? nil : L("公钥已经加到 \(t.value)，但用它登录没有成功"))
     }
 
     private static func lastLine(_ s: String) -> String? {

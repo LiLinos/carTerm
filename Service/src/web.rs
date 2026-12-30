@@ -251,7 +251,7 @@ impl Web {
         Tell::Page { state, devices: s.devices.for_mac(), here: s.peers.values().filter(|p| p.is_here()).map(|p| p.device.clone()).collect(), code: s.devices.is_shown(), port: s.port }
     }
     /// The way to it, once that is known.
-    fn way(&self) -> tailscale::State {
+    pub fn way(&self) -> tailscale::State {
         for _ in 0..100 {
             let s = self.state.lock().unwrap();
             if s.on.is_none() || s.way != tailscale::State::Looking {
@@ -267,6 +267,21 @@ impl Web {
 
     pub fn stays(&self) -> bool {
         self.stays.load(SeqCst)
+    }
+    pub fn is_a_server(&self) -> bool {
+        self.away.kit().is_some_and(|k| k.server.is_some())
+    }
+    /// The files say something else now.
+    pub fn look_again(&self) {
+        self.away.read(true);
+        self.away.tell(&self.all_peers(), None);
+        self.write_down();
+    }
+    /// Those that were paired, for one of them.
+    pub fn devices(&self, p: &Peer) -> Value {
+        let s = self.state.lock().unwrap();
+        let is_here = |id: &str| s.peers.values().any(|p| p.is_here() && p.device == id);
+        s.devices.list.iter().map(|d| json!({ "id": d.id, "name": d.name, "seen": d.seen + 978_307_200.0, "me": d.id == p.device, "here": is_here(&d.id) })).collect()
     }
     fn all_peers(&self) -> Vec<Arc<Peer>> {
         self.state.lock().unwrap().peers.values().cloned().collect()
@@ -813,6 +828,7 @@ impl Web {
                 });
                 if !self.is_alone() {
                     self.tell(&Event::Said { peer: p.id, text });
+                } else if crate::settings::said(self, p, text) {
                 } else if self.away.said(p, text) {
                     self.away.tell(&self.all_peers(), None);
                     self.write_down();

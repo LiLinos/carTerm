@@ -14,6 +14,15 @@ unsafe extern "C" {
     fn carterm_pty_resize(master: c_int, cols: c_ushort, rows: c_ushort, px_w: c_ushort, px_h: c_ushort) -> c_int;
 }
 
+/// How its terminal takes what is typed: as lines, as lines that nobody is to see, or as it
+/// comes, for a program that shows it itself.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Shown,
+    Hidden,
+    Raw,
+}
+
 pub struct Pty {
     pub master: OwnedFd,
     pub pid: libc::pid_t,
@@ -151,12 +160,19 @@ impl Pty {
         true
     }
 
-    /// It asks for something that is not shown.
-    pub fn reads_secret(&self) -> bool {
+    pub fn line(&self) -> Mode {
         // SAFETY: filled in when it succeeds.
-        unsafe {
+        let t = unsafe {
             let mut t: libc::termios = std::mem::zeroed();
-            libc::tcgetattr(self.master.as_raw_fd(), &mut t) == 0 && t.c_lflag & libc::ICANON != 0 && t.c_lflag & libc::ECHO == 0
+            if libc::tcgetattr(self.master.as_raw_fd(), &mut t) != 0 {
+                return Mode::Shown;
+            }
+            t
+        };
+        match (t.c_lflag & libc::ICANON != 0, t.c_lflag & libc::ECHO != 0) {
+            (true, true) => Mode::Shown,
+            (true, false) => Mode::Hidden,
+            _ => Mode::Raw,
         }
     }
     /// The process in front.

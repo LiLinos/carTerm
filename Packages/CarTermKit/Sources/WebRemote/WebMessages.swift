@@ -1,4 +1,5 @@
 import Foundation
+import SessionCore
 
 /// What a phone asks for (technical-design.md §21.6), but for what the service answers itself.
 /// Whatever does not fit is dropped.
@@ -37,6 +38,13 @@ public enum WebRequest: Equatable, Sendable {
     case save(n: Int, host: String?, path: String, text: String, tag: String, crlf: Bool, over: Bool)
     /// Written and not saved; nil: not any more.
     case draft(host: String?, path: String, text: String?, tag: String)
+    /// What is set on the page (§23.12); `n` is answered. A machine as it is kept, "" for a new
+    /// one; what was changed of it, by the names of hosts.json, `was` its name until now.
+    case machine(n: Int, name: String)
+    case keep(n: Int, name: String, was: String?, set: JSON.Object)
+    case drop(n: Int, name: String)
+    case settings(n: Int)
+    case set(n: Int, what: String, value: String)
 
     public struct Grid: Equatable, Sendable {
         public var columns, rows: Int
@@ -80,6 +88,7 @@ public enum WebRequest: Equatable, Sendable {
         var cols: Int?, rows: Int?, col: Int?, row: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
         var path: String?, tag: String?, was: String?, from: Int?, until: Int?, line: Int?, page: Int?, crlf: Bool?, over: Bool?
+        var set: JSONValue?, what: String?, value: String?
     }
 
     public init?(_ text: String) {
@@ -136,6 +145,18 @@ public enum WebRequest: Equatable, Sendable {
         case "draft":
             guard let p = r.path, Self.isPath(p), (r.text?.utf8.count ?? 0) <= 2 * WebFiles.editable else { return nil }
             self = .draft(host: r.host, path: p, text: r.text, tag: r.tag ?? "")
+        case "machine", "keep", "drop", "settings", "set":
+            guard let n = r.n else { return nil }
+            let name = r.name ?? ""
+            switch r.t {
+            case "machine": self = .machine(n: n, name: name)
+            case "keep":
+                guard let v = r.set, case .object(let o)? = try? JSON(encoding: v) else { return nil }
+                self = .keep(n: n, name: name, was: r.was, set: o)
+            case "drop": self = .drop(n: n, name: name)
+            case "settings": self = .settings(n: n)
+            default: self = .set(n: n, what: r.what ?? "", value: r.value ?? "")
+            }
         default: return nil
         }
     }
@@ -156,6 +177,8 @@ public struct WebTab: Codable, Equatable, Sendable {
     /// The host's sign (§13 主机记号): circle, square, diamond, triangle; nil on this Mac.
     public var shape: String?
     public var color: String?
+    /// That by day, if it is another.
+    public var light: String?
     /// blocked, error, done, working, attention; nil: nothing to say.
     public var state: String?
     /// The state in the Mac's words, and what the program says itself.
@@ -179,6 +202,8 @@ public struct WebTab: Codable, Equatable, Sendable {
     public var whole: Bool?
     /// Opened on a device, and as large as the device has room for (§22.5).
     public var loose: Bool?
+    /// A password was asked for at its login: with a key it need not be (§23.12).
+    public var key: Bool?
 
     public init(id: UUID, title: String, place: String) { self.id = id.uuidString; self.title = title; self.place = place }
 }
@@ -186,7 +211,9 @@ public struct WebTab: Codable, Equatable, Sendable {
 /// What a machine is known by at a glance.
 public struct WebMark: Codable, Equatable, Sendable {
     public var shape, color: String
-    public init(shape: String, color: String) { self.shape = shape; self.color = color }
+    /// That by day, if it is another.
+    public var light: String?
+    public init(shape: String, color: String, light: String? = nil) { self.shape = shape; self.color = color; self.light = light }
 }
 
 /// A host in the phone's list: a tap opens a tab there.
@@ -196,9 +223,10 @@ public struct WebHost: Codable, Equatable, Sendable {
     public var detail: String
     public var shape: String
     public var color: String
+    public var light: String?
     public var readOnly: Bool?
-    public init(name: String, detail: String, shape: String, color: String, readOnly: Bool?) {
-        self.name = name; self.detail = detail; self.shape = shape; self.color = color; self.readOnly = readOnly
+    public init(name: String, detail: String, mark: WebMark, readOnly: Bool?) {
+        self.name = name; self.detail = detail; (shape, color, light) = (mark.shape, mark.color, mark.light); self.readOnly = readOnly
     }
 }
 
@@ -217,7 +245,17 @@ public struct WebColors: Codable, Equatable, Sendable {
     /// By the names of the page's style sheet.
     public var ui: [String: String]
     public var dark: Bool
+    /// Those by day, if it goes with the device.
+    public var light: Day?
     public init(terminal: Terminal, ui: [String: String], dark: Bool) { self.terminal = terminal; self.ui = ui; self.dark = dark }
+
+    public final class Day: Codable, Equatable, Sendable {
+        public let colors: WebColors
+        public init(_ c: WebColors) { colors = c }
+        public init(from d: Decoder) throws { colors = try WebColors(from: d) }
+        public func encode(to e: Encoder) throws { try colors.encode(to: e) }
+        public static func == (a: Day, b: Day) -> Bool { a.colors == b.colors }
+    }
 }
 
 /// What stands beside the lines of a terminal (technical-design.md §22.10). Rows are counted
@@ -266,6 +304,8 @@ public enum WebReply: Sendable {
     case folder(WebFolder)
     case file(WebFile)
     case saved(WebSaved)
+    /// To one of those about settings: `what` was asked.
+    case answer(String, Int, [String: JSONValue])
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, mark: WebMark, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
     private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? }
@@ -292,6 +332,7 @@ public enum WebReply: Sendable {
         case .folder(let f): d = try? e.encode(f)
         case .file(let f): d = try? e.encode(f)
         case .saved(let s): d = try? e.encode(s)
+        case .answer(let what, let n, let a): d = try? e.encode(a.merging(["t": .string(what), "n": .number(Double(n))]) { _, b in b })
         case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
         }
         return d ?? Data("{}".utf8)

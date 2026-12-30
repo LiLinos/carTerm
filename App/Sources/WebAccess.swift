@@ -280,8 +280,8 @@ final class WebAccess {
         if UserDefaults.standard.string(forKey: "selfTestWebDir") != nil, let port, let u = URL(string: "http://127.0.0.1:\(port)") { address = .ready(u) }
         #endif
         guard case .ready(let u) = address else { return .init(nil) }
-        let m = AppContext.shared.hostMark(Machines.mac)
-        return .init(.init(id: id, name: DemoMode.localName, url: u, shape: "\(m.shape)", color: m.color.webHex))
+        let m = Self.mark
+        return .init(.init(id: id, name: DemoMode.localName, url: u, shape: m.shape, color: m.color))
     }
     /// What this Mac is known by there, whatever its name or address.
     private lazy var id: String = {
@@ -348,7 +348,7 @@ final class WebAccess {
             if whole { t.whole = true }
             return t
         }
-        let colors = WebColors(Palette.current, Palette.currentTheme)
+        let colors = paint.colors
         let hosts = hosts.map { var h = $0; h.detail = summaries[h.name] ?? ""; return h }
         for v in viewers.values {
             v.look(tabs, hosts, colors)
@@ -376,13 +376,29 @@ final class WebAccess {
         }
     }
     /// This Mac's.
-    fileprivate static var mark: WebMark {
-        let m = AppContext.shared.hostMark(Machines.mac)
-        return .init(shape: "\(m.shape)", color: m.color.webHex)
+    fileprivate static var mark: WebMark { shared.paint.mark(Machines.mac) }
+    /// What has just been set there.
+    func machinesChanged(_ names: String...) {
+        for n in names { summaries[n] = nil }
+        lookAtHosts()
+        look()
+        tellAway()
+    }
+
+    /// How the page looks: as this Mac, or by a theme of its own. The other way round nothing
+    /// follows: no device changes how this Mac looks (§23.12).
+    var pageTheme: String? {
+        get { Self.defaults.string(forKey: "webTheme") }
+        set { Self.defaults.set(newValue, forKey: "webTheme"); look(); tellAway() }
+    }
+    private var painted: (id: String, paint: PagePaint)?
+    fileprivate var paint: PagePaint {
+        guard let id = pageTheme else { return PagePaint(Palette.current, Palette.currentTheme) }
+        if painted?.id != id { painted = (id, PagePaint(id)) }
+        return painted!.paint
     }
     private func webHost(_ name: String, _ t: SSHTarget) -> WebHost {
-        let m = AppContext.shared.hostMark(name)
-        return WebHost(name: name, detail: summaries[name] ?? "", shape: "\(m.shape)", color: m.color.webHex, readOnly: AgentService.shared.isProduction(t) ? true : nil)
+        WebHost(name: name, detail: summaries[name] ?? "", mark: paint.mark(name), readOnly: AgentService.shared.isProduction(t) ? true : nil)
     }
 
     /// Tabs of servers with a full-screen program on: what is in front there, once asked.
@@ -496,7 +512,7 @@ final class WebAccess {
                                  ("done", .done, nil), ("working", .working, nil)] as [(String, ProgramReport.State, ProgramReport.Kind?)] { words[k] = ProgramReport(state: state, kind: kind).words }
         let r = OutputHighlighter.rules
         return WebAway(mac: DemoMode.localName, mark: Self.mark, tabs: own, hosts: there, shell: launch(ctx.startCommand(on: nil).flatMap { TmuxLaunch.entersControlMode($0) ? nil : $0 } ?? DemoMode.localShellCommand, AgentService.shared.environment(tab: WebAway.sample), DemoMode.home),
-                       env: common, colors: WebColors(Palette.current, Palette.currentTheme), look: look(Palette.currentTheme), words: words,
+                       env: common, colors: paint.colors, look: look(Palette.currentTheme), words: words,
                        rules: .init(on: HighlightSettings.isEnabled, full: HighlightSettings.fullScreen, pattern: r.pattern, groups: r.groups, names: r.names, entries: r.entries))
     }
 
@@ -624,6 +640,9 @@ final class WebViewer {
             let device = WebAccess.shared.devices.first { $0.id == peer.device }?.name ?? ""
             Task { peer.send(.saved(await PageFiles.save(n, host: host, path, text, tag: tag, crlf: crlf, over: over, by: device))) }
         case .draft(let host, let path, let text, let tag): PageFiles.draft(host: host, path, text, tag: tag)
+        // What is set there (§23.12).
+        case .machine, .keep, .drop, .settings, .set:
+            Task { if let a = await WebSettings.answer(r, device: peer.device) { peer.send(a) } }
         }
     }
 
@@ -807,6 +826,45 @@ extension NSColor {
     }
 }
 
+/// The colours of the page: the same always, or by night and by day.
+@MainActor
+struct PagePaint {
+    private let looks: [(palette: Palette, appearance: NSAppearance)]
+    let colors: WebColors
+
+    init(_ p: Palette, _ t: TerminalTheme) { (looks, colors) = ([(p, NSApp.effectiveAppearance)], WebColors(p, t)) }
+    /// A theme's, whatever this Mac's is: some of its colours are the system's, and those differ
+    /// by day and by night.
+    init(_ id: String) {
+        let auto = id == TerminalTheme.automaticID, themes = auto ? [TerminalTheme.carTermDark, .carTermLight] : [TerminalTheme.named(id)]
+        var both: [(Palette, NSAppearance)] = [], all: [WebColors] = []
+        for t in themes {
+            let a = NSAppearance(named: t.isDark ? .darkAqua : .aqua)!
+            a.performAsCurrentDrawingAppearance {
+                let p = Palette(theme: t)
+                both.append((p, a))
+                all.append(WebColors(p, t))
+            }
+        }
+        var c = all[0]
+        if auto { c.light = .init(all[1]) }
+        (looks, colors) = (both, c)
+    }
+
+    func mark(_ key: String) -> WebMark {
+        let tag = AppContext.shared.settings.hostSettings(for: key).color
+        var shape = "", all: [String] = []
+        for l in looks {
+            l.appearance.performAsCurrentDrawingAppearance {
+                let m = HostMark(key, tag: tag, palette: l.palette)
+                shape = "\(m.shape)"
+                all.append(m.color.webHex)
+            }
+        }
+        return .init(shape: shape, color: all[0], light: all.count > 1 && all[1] != all[0] ? all[1] : nil)
+    }
+}
+
 extension WebColors {
     @MainActor init(_ p: Palette, _ theme: TerminalTheme) {
         self.init(terminal: .init(p, theme), ui: [
@@ -835,13 +893,14 @@ extension WebTab {
         // On a device "this Mac" would be another one.
         let machine = s.isLocal ? DemoMode.localName : s.displayName, where_ = [machine, s.tmuxLabel].compactMap { $0 }.joined(separator: " · ")
         self.init(id: s.id, title: s.plainTitle == s.displayName ? machine : s.plainTitle, place: where_)
-        let m = AppContext.shared.hostMark(Machines.key(s.target))
-        (shape, color) = ("\(m.shape)", m.color.webHex)
+        let m = WebAccess.shared.paint.mark(Machines.key(s.target))
+        (shape, color, light) = (m.shape, m.color, m.light)
         if title == where_, let d = s.currentDirectory { place = s.isLocal ? (d as NSString).abbreviatingWithTildeInPath : d }
         if s.isLive == false || !s.isRunning { broken = s.stateText }
         if s.canReconnect { over = true }
         if WebAccess.shared.isReadOnly(s) { readOnly = true }
         if s.isLoose { loose = true }
+        if s.mayUseKey { key = true }
         if s.isRunning, s.tmuxWindow == nil, !s.isAtPrompt { busy = true }
         if s.liveSurface?.readsSecret == true { secret = true }
         let r = s.programStatus

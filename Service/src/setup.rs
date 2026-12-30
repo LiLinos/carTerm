@@ -30,7 +30,9 @@ pub fn run(args: &[&str]) -> ! {
     let r = match args {
         [] => status(),
         ["pair"] => pair(true),
-        ["update"] => update(),
+        ["update"] => update(false),
+        // For the page: which one there is.
+        ["update", "check"] => update(true),
         ["remove"] => remove(),
         // The installer: from the folder that all was unpacked in.
         ["install"] => install(),
@@ -64,7 +66,7 @@ fn help() {
     let n = l.iter().map(|(c, _)| me().len() + c.len()).max().unwrap_or(0);
     l.iter().for_each(|(c, what)| println!("  {:n$}   {what}", me().to_string() + c));
 }
-fn version() -> String {
+pub fn version() -> String {
     fs::read_to_string(all().join("bin/version")).unwrap_or_default().trim().into()
 }
 fn all() -> PathBuf {
@@ -196,13 +198,16 @@ fn remove() -> io::Result<()> {
         return Ok(());
     }
     shell::quit()?;
+    take_away();
+    println!("{}", say!("已删掉。", "It is gone."));
+    Ok(())
+}
+pub fn take_away() {
     shell::remove();
     let link = link();
     if fs::read_link(&link).is_ok_and(|t| t == all().join("bin/carterm-service")) {
         let _ = fs::remove_file(&link);
     }
-    println!("{}", say!("已删掉。", "It is gone."));
-    Ok(())
 }
 
 // Versions.
@@ -292,15 +297,15 @@ fn is_newer(a: &str, b: &str) -> bool {
     n(a) > n(b)
 }
 
-fn update() -> io::Result<()> {
+fn update(only_looks: bool) -> io::Result<()> {
     let dir = all().join("update");
     let _ = fs::remove_dir_all(&dir);
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-    let r = update_in(&dir);
+    let r = update_in(&dir, only_looks);
     let _ = fs::remove_dir_all(&dir);
     r
 }
-fn update_in(dir: &Path) -> io::Result<()> {
+fn update_in(dir: &Path, only_looks: bool) -> io::Result<()> {
     let at = |n: &str| dir.join(n);
     fetch(LIST, &at("list"))?;
     fetch(&format!("{LIST}.sig"), &at("sig"))?;
@@ -315,6 +320,12 @@ fn update_in(dir: &Path) -> io::Result<()> {
         return Err(io::Error::other(say!("签名不对，没有更新", "the signature is wrong; nothing was changed")));
     }
     let p = pack(&fs::read_to_string(at("list"))?).ok_or_else(|| io::Error::other(say!("没有给这种处理器的版本", "there is none for this processor")))?;
+    if only_looks {
+        if is_newer(&p.version, &version()) {
+            println!("{}", p.version);
+        }
+        return Ok(());
+    }
     if !is_newer(&p.version, &version()) {
         println!("{}", say!("已经是最新的（{}）", "It is up to date ({})", version()));
         return Ok(());

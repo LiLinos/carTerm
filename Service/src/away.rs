@@ -7,7 +7,7 @@ use crate::http::Message;
 use crate::input::Key;
 use crate::peer::{Open, Peer, Wanted};
 use crate::procs::{self, Process, Tmux};
-use crate::pty::Pty;
+use crate::pty::{Mode, Pty};
 use crate::status::{BLOCKED, DONE, ERROR, WORKING};
 use crate::tailscale::home;
 use crate::term::{self, Now, Service, Term, Watch};
@@ -201,7 +201,7 @@ fn line(of: &'static OnceLock<mpsc::Sender<Act>>, a: Act) {
     let _ = to.send(a);
 }
 
-fn json(v: Value) -> Message {
+pub fn json(v: Value) -> Message {
     Message::text(v.to_string())
 }
 
@@ -305,6 +305,23 @@ impl Away {
             }
             colour::set(k.rules.clone());
         }
+    }
+    /// A machine has another name: its tabs are still its own.
+    pub fn renamed(&self, was: &str, name: &str) {
+        for t in self.kit.lock().unwrap().iter_mut().flat_map(|k| &mut k.tabs).filter(|t| t.host.as_deref() == Some(was)) {
+            t.host = Some(name.into());
+        }
+    }
+    pub fn sessions(&self) -> usize {
+        all().all().iter().filter(|t| t.now.lock().unwrap().ended.is_none()).count()
+    }
+    pub fn host_of(&self, tab: &str) -> Option<String> {
+        self.tab(tab)?.host
+    }
+    /// The next login there asks nothing.
+    pub fn logged_in(&self, host: &str) {
+        let of: Vec<_> = self.kit.lock().unwrap().iter().flat_map(|k| &k.tabs).filter(|t| t.host.as_deref() == Some(host)).filter_map(Tab::term).collect();
+        of.iter().for_each(|t| t.now.lock().unwrap().asked = false);
     }
     pub fn kit(&self) -> Option<Kit> {
         self.kit.lock().unwrap().clone()
@@ -830,7 +847,7 @@ impl Kit {
             (title, full, at_prompt, ended, n.board.top().cloned(), n.bell, n.progress)
         };
         let mut w = t.web.clone();
-        for k in ["over", "broken", "busy", "secret", "tmux", "whole", "state", "words", "detail", "progress", "readOnly"] {
+        for k in ["key", "over", "broken", "busy", "secret", "tmux", "whole", "state", "words", "detail", "progress", "readOnly"] {
             w.remove(k);
         }
         if ended {
@@ -873,8 +890,17 @@ impl Kit {
         if !waits && !at_prompt {
             w.insert("busy".into(), true.into());
         }
-        if x.pty.reads_secret() {
+        let line = x.pty.line();
+        if line == Mode::Hidden {
             w.insert("secret".into(), true.into());
+        }
+        if self.server.is_some() && !is_local {
+            let mut now = x.now.lock().unwrap();
+            now.asked |= line == Mode::Hidden;
+            // It is let in: with a key it need not ask again.
+            if now.asked && line == Mode::Raw {
+                w.insert("key".into(), true.into());
+            }
         }
         if full && is_local && let Some(p) = &front {
             if Tmux::find(p.pid).is_some() {

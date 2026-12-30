@@ -23,6 +23,7 @@ mod pty;
 mod qr;
 mod resume;
 mod said;
+mod settings;
 mod setup;
 mod sftp;
 mod shell;
@@ -157,6 +158,23 @@ pub fn done() {
     }
 }
 
+/// Ends all there is; `removes`: and takes away what is ours on this computer.
+pub fn quit(removes: bool) -> ! {
+    let all = ALL.get_or_init(Default::default);
+    web::web().quit();
+    all.all().iter().for_each(|t| _ = t.close());
+    // Those that do not go are ended after a second.
+    for _ in 0..30 {
+        if all.all().iter().all(|t| t.now.lock().unwrap().ended.is_some()) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    if removes {
+        setup::take_away();
+    }
+    end()
+}
 fn end() -> ! {
     // SAFETY: as in `main`; it is not closed here.
     let listener = std::mem::ManuallyDrop::new(unsafe { UnixListener::from_raw_fd(LISTENER) });
@@ -240,19 +258,8 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 let _ = wire::tell(s, &Tell::Done, None);
             }
             (Ask::Quit, None) => {
-                web::web().quit();
-                all.all().iter().for_each(|t| _ = t.close());
                 let _ = wire::tell(s, &Tell::Done, None);
-                thread::spawn(move || {
-                    // Those that do not go are ended after a second.
-                    for _ in 0..30 {
-                        if all.all().iter().all(|t| t.now.lock().unwrap().ended.is_some()) {
-                            break;
-                        }
-                        thread::sleep(Duration::from_millis(100));
-                    }
-                    end();
-                });
+                thread::spawn(|| quit(false));
             }
             (Ask::Update { path, far }, None) => {
                 let _gate = GATE.write().unwrap();

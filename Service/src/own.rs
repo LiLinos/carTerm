@@ -258,15 +258,118 @@ pub fn one(name: &str) -> Option<Machine> {
     machine(name, all.get(name)?).ok()
 }
 
-/// Changes a file; `seen`: and only if it is still as it was then. Err(None): it is another now.
-pub fn edit(file: &str, seen: Option<&str>, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), Option<String>> {
-    over(file, seen, |had| {
-        let old = match had { Some(t) => jsonc::read(t).map_err(|p| format!("{file}:{}: {}", p.line, p.what[1]))?, None => json!({}) };
+/// What is wrong, in Chinese and in English.
+pub type Wrong = [String; 2];
+
+/// Changes a file, but for what `change` finds wrong.
+pub fn edit(file: &str, change: impl FnOnce(&mut Map<String, Value>) -> Result<(), Wrong>) -> Result<(), Wrong> {
+    let mut wrong = None;
+    let done = over(file, None, |had| {
+        let old = match had {
+            Some(t) => jsonc::read(t).map_err(|p| {
+                wrong = Some([format!("{file} 第 {} 行：{}", p.line, p.what[0]), format!("{file}, line {}: {}", p.line, p.what[1])]);
+                String::new()
+            })?,
+            None => json!({}),
+        };
         let mut new = old.as_object().cloned().unwrap_or_default();
-        change(&mut new);
+        change(&mut new).map_err(|w| { wrong = Some(w); String::new() })?;
         let new = Value::Object(new);
         Ok((new != old).then(|| had.and_then(|t| jsonc::change(t, &old, &new).ok()).unwrap_or_else(|| jsonc::new(&new))))
-    })
+    });
+    done.map_err(|e| wrong.unwrap_or_else(|| { let e = e.unwrap_or_default(); [e.clone(), e] }))
+}
+
+/// What a page may set of a machine. The rest is of the Mac that made it, and stays.
+const SET: [&str; 10] = ["hostName", "user", "port", "proxyJump", "alternates", "color", "theme", "tmuxSession", "remoteCommand", "remoteLang"];
+
+/// A machine as hosts.json has it.
+pub fn entry(name: &str) -> Map<String, Value> {
+    let all = text_of("hosts.json").and_then(|t| jsonc::read(&t).ok()).unwrap_or_default();
+    all.get(name).and_then(Value::as_object).cloned().unwrap_or_default()
+}
+/// Changes some of what a machine has, or makes one; `was`: its name until now.
+pub fn keep(was: Option<&str>, name: &str, set: Map<String, Value>) -> Result<(), Wrong> {
+    let now = load();
+    let (is_here, is_alias) = (was == Some(&now.name), was.is_some_and(|w| now.machines.iter().any(|m| m.name == w && m.host.is_none())));
+    let is_taken = name != was.unwrap_or("") && (name == now.name || now.machines.iter().any(|m| m.name == name));
+    // Asked twice, when the answer to the first was lost.
+    if is_taken && was.is_some_and(|w| !now.machines.iter().any(|m| m.name == w) && entry(name).contains_key("hostName")) {
+        return Ok(());
+    }
+    let wrong = |w: [&str; 2]| Err(w.map(String::from));
+    if is_taken || is_alias && was != Some(name) {
+        return wrong(["已经有叫这个名字的机器了", "there is a machine of that name already"]);
+    }
+    edit("hosts.json", |all| change(all, was, name, set, is_here, is_alias))?;
+    if is_here && name != now.name {
+        edit("settings.json", |s| { s.insert("name".into(), name.into()); Ok(()) })?;
+    }
+    Ok(())
+}
+
+/// The entry with that done to it, if ssh can use it so. One of the user's own ssh config says
+/// there where it is, and this machine is where it is.
+fn change(all: &mut Map<String, Value>, was: Option<&str>, name: &str, set: Map<String, Value>, is_here: bool, is_alias: bool) -> Result<(), Wrong> {
+    let wrong = |w: [&str; 2]| Err(w.map(String::from));
+    let mut m = was.and_then(|w| all.remove(w)).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    for (k, v) in set.into_iter().filter(|(k, _)| SET.contains(&k.as_str()) && !(is_alias && SET[..4].contains(&k.as_str()))) {
+        if v.is_null() || v == "" && k != "remoteLang" || v.as_array().is_some_and(Vec::is_empty) { m.remove(&k); } else { m.insert(k, v); }
+    }
+    if !is_here && !is_alias && !m.contains_key("hostName") {
+        return wrong(["还没有写地址", "it has no address yet"]);
+    }
+    let v = Value::Object(m);
+    // Only the Mac gets there through a proxy; that it has one is no mistake.
+    let mut plain = v.clone();
+    plain.as_object_mut().expect("made so").remove("proxy");
+    machine(name, &plain).map_err(|w| w.map(String::from))?;
+    if let Some(a) = v["alternates"].as_array().into_iter().flatten().find(|a| a.as_str().is_none_or(|a| address(a).is_none())) {
+        let a = a.as_str().unwrap_or("");
+        return Err([format!("备用地址不对：{a}"), format!("this is no address: {a}")]);
+    }
+    if v["tmuxSession"].as_str().is_some_and(|s| !alnum(s, "_-")) {
+        return wrong(["tmux 会话名只能用字母、数字、- 和 _", "the name of a tmux session has only letters, digits, - and _"]);
+    }
+    if v["proxyJump"].as_str().is_some_and(|j| j.split(',').any(|h| h == name)) {
+        return wrong(["它不能经过它自己", "it cannot be reached through itself"]);
+    }
+    if let Some(was) = was.filter(|w| *w != name) {
+        for o in all.values_mut() {
+            if let Some(j) = o["proxyJump"].as_str().map(|j| j.split(',').map(|h| if h == was { name } else { h }).collect::<Vec<_>>().join(",")) {
+                o["proxyJump"] = j.into();
+            }
+        }
+    }
+    if v.as_object().is_some_and(|m| !m.is_empty()) {
+        all.insert(name.into(), v);
+    }
+    Ok(())
+}
+
+/// For somebody to choose from: what each looks like in a few words.
+pub fn themes() -> Value {
+    let b = built();
+    let four = |t: &Theme| { let c = &t.colors["terminal"]; json!([c["background"], c["text"], c["ansi"][2], c["ansi"][4]]) };
+    let of = |k: &str| four(b.theme(&b.automatic[k]).expect("there"));
+    let first = json!({ "id": b.automatic["id"], "colors": of("dark"), "light": of("light") });
+    [first].into_iter().chain(b.themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "colors": four(t) }))).collect()
+}
+
+/// Our key on a machine, over the connection that there is. The next login is by it, or else it
+/// says why not.
+pub fn put_key(name: &str) -> Result<(), Wrong> {
+    let failed = |e: io::Error| [e.to_string(), e.to_string()];
+    let key = fs::read_to_string(ssh_folder(&load()).map_err(failed)?.join("key.pub")).map_err(failed)?;
+    let (line, part) = (key.trim(), key.split(' ').nth(1).unwrap_or(""));
+    let run = |rest: &[&str]| { let mut c = Command::new(program()); c.args(["to", name]).args(rest); c };
+    let said = crate::procs::output(&mut run(&["exec", &format!("{} sh '{line}' '{part}'", built().key)]), Duration::from_secs(20)).unwrap_or_default();
+    // What its shell says at every login comes first.
+    if !matches!(String::from_utf8_lossy(&said).lines().last().map(str::trim), Some("added" | "present")) {
+        return Err([format!("没能把公钥放到 {name} 上，先连上它再试"), format!("the key could not be put on {name}; connect to it first")]);
+    }
+    let works = run(&["try"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    if works { Ok(()) } else { Err([format!("公钥已经放到 {name} 上，但用它登录没有成功，可能是那台机器不允许公钥登录"), format!("the key is on {name}, but a login by it did not work; that machine may not allow keys")]) }
 }
 /// The whole of it.
 pub fn put(file: &str, seen: Option<&str>, text: &str) -> Result<(), Option<String>> {
@@ -565,6 +668,26 @@ mod tests {
         assert!(machine("-x", &json!({ "hostName": "a" })).is_err() && machine("a*", &json!({ "hostName": "a" })).is_err());
         assert_eq!(machine("x", &json!({ "hostName": "a", "remoteLang": "x\ny" })).unwrap().lang.as_deref(), Some("C.UTF-8"));
         assert_eq!((address("[::1]:22"), address("a:x"), address("-a"), address("fe80::1%eth0")), (Some(("::1".into(), Some(22))), None, None, Some(("fe80::1%eth0".into(), None))));
+    }
+
+    #[test]
+    fn set_on_the_page() {
+        let mut all = json!({ "web": { "hostName": "10.0.0.1", "identityFile": "~/k", "color": "red" }, "db": { "hostName": "10.0.0.2", "proxyJump": "a@web:23,web" }, "nas": {} }).as_object().unwrap().clone();
+        let mut on = |was: Option<&str>, name: &str, set: Value, here: bool, alias: bool| change(&mut all, was, name, set.as_object().unwrap().clone(), here, alias).map(|_| Value::Object(all.clone())).map_err(|w| w[1].clone());
+        // Only what was changed; what the page does not know stays.
+        let now = on(Some("web"), "web-01", json!({ "user": "me", "port": 2222, "color": null, "identityFile": "/etc/passwd", "proxy": {} }), false, false).unwrap();
+        assert_eq!(now, json!({ "web-01": { "hostName": "10.0.0.1", "identityFile": "~/k", "user": "me", "port": 2222 }, "db": { "hostName": "10.0.0.2", "proxyJump": "a@web:23,web-01" }, "nas": {} }));
+        // One of the ssh config is told how it looks, and not where it is.
+        assert_eq!(on(None, "alias", json!({ "hostName": "x", "theme": "dracula" }), false, true).unwrap()["alias"], json!({ "theme": "dracula" }));
+        assert!(on(Some("alias"), "alias", json!({ "theme": null }), false, true).unwrap().get("alias").is_none());
+        assert_eq!(on(Some("nas"), "home", json!({ "remoteCommand": "tmux new" }), true, false).unwrap()["home"], json!({ "remoteCommand": "tmux new" }));
+        for (set, why) in [(json!({}), "no address"), (json!({ "hostName": "a b" }), "letters"), (json!({ "hostName": "a", "alternates": ["b", "x y"] }), "x y"), (json!({ "hostName": "a", "tmuxSession": "a b" }), "tmux"), (json!({ "hostName": "a", "proxyJump": "db,new" }), "itself"), (json!({ "hostName": "a", "port": 0 }), "port")] {
+            assert!(on(None, "new", set.clone(), false, false).unwrap_err().contains(why), "{set}");
+        }
+        assert!(on(None, "a b", json!({ "hostName": "a" }), false, false).is_err());
+        // Nothing of those that were wrong has stayed.
+        assert_eq!(all.keys().collect::<Vec<_>>(), ["db", "home", "web-01"]);
+        assert!(themes()[0]["light"][0] == "#ffffff" && themes().as_array().unwrap().len() == built().themes.len() + 1);
     }
 
     #[test]
