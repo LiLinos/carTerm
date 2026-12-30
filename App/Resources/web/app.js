@@ -336,6 +336,7 @@ function heard(m, mine) {
       desk?.sync();
       show();
       for (const p of panes()) p.lay();
+      if (isNew) { isNew = false; begin(); }
       if (renewed) { renewed = false; setup.settings(); }
       if (state.held && ![...state.tabs, ...state.hosts].some(t => (t.id ?? t.name) === state.held) && state.held !== state.mac) showMenu(false);
       break;
@@ -353,6 +354,15 @@ function heard(m, mine) {
 }
 
 let shut = null;
+
+// Just opened, or turned to another machine.
+let isNew = true;
+// On a computer there is a terminal to type in, as in any other: not a page that says how to get one.
+function begin() {
+  if (!desk || desk.areas.some(a => a.tabs.length)) return;
+  pane.none.textContent = '';
+  say({ t: 'new', ...room() });
+}
 
 // MARK: Machines (§23.11)
 
@@ -390,7 +400,7 @@ function turn(to) {
   comesFrom();
   Object.assign(state, { tabs: [], hosts: [], mac: to?.name ?? kept.get('mac', ''), mark: to ?? kept.get('mark', null), server: false, lost: false, last: null, order: kept.get(own('order'), []) });
   state.views.clear(); state.zooms.clear();
-  shown = '';
+  shown = ''; isNew = true;
   if (desk) desk.load();
   files.clear();
   $('pair').hidden = true; $('app').hidden = false;

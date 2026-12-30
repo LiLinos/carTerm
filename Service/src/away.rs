@@ -356,7 +356,7 @@ impl Away {
     pub fn tell(&'static self, peers: &[Arc<Peer>], anyway: Option<&Arc<Peer>>) {
         self.read(false);
         self.look_there();
-        let Some((list, gone)) = self.list() else { return };
+        let Some((list, there)) = self.list() else { return };
         {
             let mut told = self.told.lock().unwrap();
             if *told != list {
@@ -369,7 +369,7 @@ impl Away {
             self.tell_machines(p);
         }
         for p in peers {
-            for (stream, _) in p.opens().iter().filter(|(_, o)| gone.contains(&o.tab)) {
+            for (stream, _) in p.opens().iter().filter(|(_, o)| !there.contains(&o.tab)) {
                 p.looks(|o| o.remove(stream));
                 p.send(json(json!({ "t": "gone", "stream": stream })));
             }
@@ -382,7 +382,7 @@ impl Away {
         }
     }
 
-    /// As the page is told, and those that are not there any more.
+    /// As the page is told, and which are in it.
     fn list(&self) -> Option<(Vec<u8>, Vec<String>)> {
         let mut kit = self.kit.lock().unwrap();
         let k = kit.as_mut()?;
@@ -400,9 +400,10 @@ impl Away {
         k.tabs.retain(|t| !((t.new || k.server.is_some()) && gone.contains(&t.id)));
         let hosts: Vec<_> = k.hosts.iter().map(|h| &h.web).collect();
         let list = json!({ "t": "tabs", "mac": k.mac, "mark": k.server.as_ref().or(k.mark.as_ref()), "server": k.server.is_some(), "tabs": tabs, "hosts": hosts, "colors": k.colors });
+        let there = k.tabs.iter().map(|t| t.id.clone()).filter(|t| !gone.contains(t)).collect();
         drop(kit);
         over.iter().for_each(|t| all().forget(t));
-        Some((list.to_string().into_bytes(), gone))
+        Some((list.to_string().into_bytes(), there))
     }
 
     // Looking.
