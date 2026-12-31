@@ -18,6 +18,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketA
 use std::path::PathBuf;
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -253,10 +254,12 @@ impl Talk {
         self.here.over();
         self.there.over();
     }
-    /// No more comes from here; what was sent arrives before the end.
-    fn said(&self) {
+    /// No more comes from here; what was sent arrives before the end. The device may still be
+    /// sending, and `goes_on` with that: ended now, Windows would take back what it was told.
+    fn said(&self, goes_on: &Receiver<()>) {
         self.here.said();
-        self.here.ready(1000);
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(30) && goes_on.recv_timeout(Duration::from_secs(1)).is_ok() {}
         self.end();
     }
 }
@@ -551,6 +554,7 @@ impl Door {
         let mut first = r.clone().onward(&own, to).data();
         first.extend(rest);
         let (me, up) = (self.clone(), talk.clone());
+        let (more, goes_on) = mpsc::sync_channel(1);
         thread::spawn(move || {
             let mut hears = (&up.there).write_all(&first).is_ok();
             let mut b = vec![0; 32 << 10];
@@ -561,6 +565,7 @@ impl Door {
                     return up.end();
                 }
                 me.looked_at();
+                let _ = more.try_send(());
                 // One that has answered already may not want the rest.
                 hears = hears && (&up.there).write_all(&b[..n]).is_ok();
             }
@@ -588,7 +593,7 @@ impl Door {
             }
             break;
         }
-        talk.said();
+        talk.said(&goes_on);
         self.now.lock().unwrap().talks.remove(&id);
     }
     /// Instead of the program's answer.
@@ -988,7 +993,11 @@ mod tests {
         }
 
         let mut much = start("POST /much", "Content-Length: 9000000\r\n");
-        let _ = much.write_all(&vec![b'y'; 300_000]);
+        // Like a browser it goes on for a while, and only then looks for an answer.
+        for _ in 0..6 {
+            let _ = much.write_all(&vec![b'y'; 50_000]);
+            thread::sleep(Duration::from_millis(30));
+        }
         let (h, mut b) = Head::read(&much, vec![], "HTTP/").unwrap();
         much.read_to_end(&mut b).unwrap();
         assert_eq!((h.status(), b.as_slice()), ("413", &b"much"[..]));

@@ -72,8 +72,11 @@ pub fn tailscale() -> Option<String> {
 /// Says after each command where it is: PowerShell tells that nobody but its own prompt.
 const TELLS: &str = r#"$global:CarTermPrompt=$function:prompt;function global:prompt{$l=$executionContext.SessionState.Path.CurrentLocation;$o='';if($l.Provider.Name -eq 'FileSystem'){$o="$([char]27)]7;file:///$($l.ProviderPath.Replace('%','%25').Replace('\','/').TrimStart('/'))$([char]7)"};"$o$(&$global:CarTermPrompt)"}"#;
 
-/// PowerShell 7, where the user has it, and the one of Windows.
-const POWERSHELL: [(&str, &str); 2] = [("ProgramFiles", r"PowerShell\7\pwsh.exe"), ("SystemRoot", r"System32\WindowsPowerShell\v1.0\powershell.exe")];
+/// PowerShell 7, where the user has it, and the one of Windows. The Store, winget and scoop have
+/// their places for it, which are in the user's PATH.
+fn powershells() -> [Option<String>; 2] {
+    [at(("ProgramFiles", r"PowerShell\7\pwsh.exe")).or_else(|| os::in_path("pwsh.exe")), at(("SystemRoot", r"System32\WindowsPowerShell\v1.0\powershell.exe"))]
+}
 fn at((folder, p): (&str, &str)) -> Option<String> {
     Some(Path::new(&env::var_os(folder)?).join(p)).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
 }
@@ -83,7 +86,7 @@ pub fn shells() -> Vec<(String, String, Vec<String>)> {
     let system = |p| at(("SystemRoot", p));
     let mut all: Vec<(String, String, Vec<String>)> = vec![];
     let mut has = |name: &str, command: String, program: String, words: &[&str]| all.push((name.into(), command, [program.as_str()].iter().chain(words).map(|w| w.to_string()).collect()));
-    if let [Some(_), Some(p)] = POWERSHELL.map(at) {
+    if let [Some(_), Some(p)] = powershells() {
         has("Windows PowerShell", "powershell".into(), p, &["-NoLogo", "-NoExit", "-Command", TELLS]);
     }
     if let Some(p) = system(r"System32\cmd.exe") {
@@ -106,7 +109,7 @@ pub fn argv(host: Option<&str>, command: Option<&str>) -> Vec<String> {
         return s.2;
     }
     let own: &[&str] = match &command { Some(c) => &["-Command", c], None => &["-NoExit", "-Command", TELLS] };
-    let shell = POWERSHELL.into_iter().find_map(at).unwrap_or("powershell.exe".into());
+    let shell = powershells().into_iter().flatten().next().unwrap_or("powershell.exe".into());
     [shell, "-NoLogo".into()].into_iter().chain(own.iter().map(|w| w.to_string())).collect()
 }
 

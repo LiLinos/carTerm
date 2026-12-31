@@ -250,7 +250,11 @@ fn plain(title: &str) -> String {
 }
 /// What a console of Windows calls itself is the path of its shell, and then what runs in it
 /// (`Administrator: C:\Windows\system32\cmd.exe - ping`): only that (`ShellTitle` in the app).
+/// Git Bash says no more than its folder (`MINGW64:/c/src`).
 fn in_console(t: &str) -> &str {
+    if t.split_once(":/").is_some_and(|(k, _)| ["MINGW64", "MINGW32", "UCRT64", "CLANG64", "CLANGARM64", "MSYS"].contains(&k)) {
+        return "";
+    }
     let is_drive = |at: usize| t[..at].ends_with(|c: char| c.is_ascii_alphabetic()) && (at == 1 || t[..at - 1].ends_with([' ', '：']));
     let end = t.find(":\\").filter(|at| is_drive(*at)).and_then(|at| Some(at + t[at..].to_ascii_lowercase().find(".exe")? + 4));
     match end.map(|e| t[e..].trim_start()) {
@@ -1224,6 +1228,7 @@ mod tests {
     fn names() {
         for (t, is) in [
             (r"Administrator: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe", ""), (r"管理员：C:\Windows\system32\cmd.exe - ping -t ::1", "ping -t ::1"), (r"D:\my tools\pwsh.EXE", ""),
+            ("MINGW64:/c/Users/me/网店 shop", ""), ("UCRT64:/", ""), ("MINGW64: a talk", "MINGW64: a talk"),
             ("vim a.exe", "vim a.exe"), (r"C:\work\notes.txt", r"C:\work\notes.txt"), (r"C:\a.exe is new", r"C:\a.exe is new"),
             ("✳ Fix the build", "Fix the build"), ("⠐ 正在写文档", "正在写文档"), ("ml@gpu-box: ~/train", "~/train"), ("~/src", "~/src"), ("", ""), ("a\tb", "a b"),
             ("/very/long/path/that/goes/on/and/on/and/on/and/on/and/on/and/on/to/the/end.txt", "…/path/that/goes/on/and/on/and/on/and/on/and/on/and/on/to/the/end.txt"),

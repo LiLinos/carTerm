@@ -15,7 +15,8 @@ import Testing
         #expect(ShellTitle.inConsole(#"Administrator: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe"#) == "")
         #expect(ShellTitle.inConsole(#"管理员：C:\Windows\system32\cmd.exe - ping  -t 10.0.0.1"#) == "ping  -t 10.0.0.1")
         #expect(ShellTitle.inConsole(#"D:\my tools\pwsh.EXE"#) == "")
-        for other in ["vim a.exe", #"C:\work\notes.txt"#, #"C:\a.exe is new"#, "✳ claude", ""] { #expect(ShellTitle.inConsole(other) == other) }
+        for git in ["MINGW64:/c/Users/me/网店 shop", "UCRT64:/", "CLANGARM64:/c"] { #expect(ShellTitle.inConsole(git) == "") }
+        for other in ["MINGW64: a talk", "vim a.exe", #"C:\work\notes.txt"#, #"C:\a.exe is new"#, "✳ claude", ""] { #expect(ShellTitle.inConsole(other) == other) }
     }
 
     @Test func anythingElseIsAName() {

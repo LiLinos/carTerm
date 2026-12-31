@@ -387,9 +387,6 @@ pub fn is_ours(_: &UnixStream) -> bool {
 /// One end of a talk between a browser and a program (`doors.rs`).
 pub struct End(TcpStream);
 impl End {
-    pub fn ready(&self, ms: i32) -> bool {
-        readable(self.0.as_raw_socket(), ms)
-    }
     pub fn said(&self) {
         let _ = self.0.shutdown(Shutdown::Write);
     }
@@ -494,6 +491,13 @@ pub fn of_git(name: &str) -> Option<String> {
     let at = ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"].into_iter().filter_map(|k| Some(PathBuf::from(std::env::var_os(k)?)));
     let mut at = at.flat_map(|p| [p.join("Git"), p.join(r"Programs\Git")]).chain(std::env::split_paths(&path).filter_map(|p| Some(p.parent()?.to_path_buf()))).map(|g| g.join("bin").join(name));
     at.find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+/// The first of that name in the user's PATH, also when it has come since we were started. What the
+/// Store puts there is an alias, which can be started but not opened.
+pub fn in_path(name: &str) -> Option<String> {
+    let has = |p: &PathBuf| p.is_absolute() && std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir());
+    let find = |path: String| std::env::split_paths(&path).map(|p| p.join(name)).find(has).map(|p| p.to_string_lossy().into_owned());
+    std::env::var("PATH").ok().and_then(find).or_else(|| find(login().into_iter().find(|v| v.0.eq_ignore_ascii_case("PATH"))?.1))
 }
 /// The output, as it is: `io::stdout` looks for lines.
 pub fn out() -> io::Result<File> {

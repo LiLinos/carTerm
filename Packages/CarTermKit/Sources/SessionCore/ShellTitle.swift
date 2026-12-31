@@ -16,8 +16,10 @@ public enum ShellTitle {
     }
 
     /// What a console of Windows calls itself is the path of its shell, and then what runs in it
-    /// (`Administrator: C:\Windows\system32\cmd.exe - ping`): only that. Another title as it is.
+    /// (`Administrator: C:\Windows\system32\cmd.exe - ping`): only that. Git Bash says no more
+    /// than its folder (`MINGW64:/c/src`). Another title as it is.
     public static func inConsole(_ title: String) -> String {
+        if title.range(of: "^(MINGW(32|64)|UCRT64|CLANG(ARM)?64|MSYS):/", options: .regularExpression) != nil { return "" }
         guard let shell = title.range(of: #"^(.*[ ：])?[A-Za-z]:\\.*?\.exe(?=$|\s)"#, options: [.regularExpression, .caseInsensitive]) else { return title }   // l10n: ignore
         let rest = title[shell.upperBound...].trimmingCharacters(in: .whitespaces)
         return rest.isEmpty ? "" : rest.hasPrefix("- ") ? String(rest.dropFirst(2)) : title

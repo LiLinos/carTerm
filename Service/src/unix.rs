@@ -179,9 +179,6 @@ pub fn comes(l: &TcpListener) {
 /// One end of a talk between a browser and a program (`doors.rs`): a socket of whichever kind.
 pub struct End(File);
 impl End {
-    pub fn ready(&self, ms: i32) -> bool {
-        readable(self.0.as_raw_fd(), ms)
-    }
     /// No more comes from here.
     pub fn said(&self) {
         // SAFETY: plain call; it is open.
