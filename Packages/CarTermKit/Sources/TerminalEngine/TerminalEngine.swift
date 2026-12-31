@@ -277,7 +277,7 @@ public final class TerminalEngine {
         remember(program, bridge)
         if onServer { watchForPast(view, bridge) }
         DispatchQueue.main.async { bridge.placed() }
-        start(program, view, bridge) { [size, unfinished, redraws, content] in
+        start(program, view, bridge) { [size, unfinished, redraws, content, front = past?.front] in
             bridge.waitForGrid(columns: size.columns, rows: size.rows, limit: 0.6)
             let now = bridge.size
             // Without its picture, still on the screen and in the modes the program thinks it is.
@@ -298,6 +298,7 @@ public final class TerminalEngine {
                     viewRef.value?.isReplaying = false
                     // For the time column, which has let everything pass until now.
                     viewRef.value?.emit?(.output)
+                    front.map { viewRef.value?.emit?(.inFront($0)) }
                 }
             }
             // From here on what is typed reaches the program, and it learns of a new size.

@@ -49,12 +49,15 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var sftp: [String]
         /// Tells ssh to lead to a program there (`command`: what is to be done; `way`); empty: it cannot.
         public var lead: [String]
+        /// Speaks with the service of a machine without ssh, which answers itself what a device
+        /// asks about its terminals (§23.13).
+        public var own: [String]
         /// nil: only to be looked at.
         public var launch: Launch?
         /// Runs `command` there in a terminal.
         public var see: Launch?
-        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], sftp: [String], lead: [String] = [], launch: Launch?, see: Launch? = nil) {
-            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.sftp = sftp; self.lead = lead; self.launch = launch; self.see = see
+        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], sftp: [String], lead: [String] = [], own: [String] = [], launch: Launch?, see: Launch? = nil) {
+            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.sftp = sftp; self.lead = lead; self.own = own; self.launch = launch; self.see = see
         }
     }
 

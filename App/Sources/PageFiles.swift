@@ -112,17 +112,18 @@ enum PageFiles {
 
     static func git(_ a: WebGitAsked, host: String?) async -> WebSaid {
         guard let changes = a.changes else { return .init(0, why: "none") }
-        return await said(host, changes: changes, there: GitWatcher.tabEnvironment + GitPage.command(a.do, in: a.path, a.args), here: GitWatcher.testEnvironment + ["/bin/sh"] + GitPage.arguments(a.do, in: a.path, a.args))
+        let command = GitWatcher.tabEnvironment + GitPage.command(a.do, in: a.path, a.args)
+        return await said(host, changes: changes, there: { SSHCommandLine.exec($0, controlPath: AppContext.shared.controlPath, command: command) }, here: GitWatcher.testEnvironment + ["/bin/sh"] + GitPage.arguments(a.do, in: a.path, a.args))
     }
     /// What a script of ours says, on that host or on this Mac (what `env` is given).
-    private static func said(_ host: String?, changes: Bool, there: String, here: [String]) async -> WebSaid {
+    private static func said(_ host: String?, changes: Bool, there: (SSHTarget) -> Invocation, here: [String]) async -> WebSaid {
         let t: SSHTarget?
         do { t = try target(host) } catch { return .init(0, why: "connect") }
         if let t {
             let ctx = AppContext.shared
             guard !changes || !AgentService.shared.isProduction(t) else { return .init(0, why: "red") }
             guard await ctx.registry.connection(for: t).verify() else { return .init(0, why: "connect") }
-            let r = await ProcessSSHRunner().run(SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: there))
+            let r = await ProcessSSHRunner().run(there(t))
             return r.status == 255 ? .init(0, why: "connect") : .init(0, status: Int(r.status), out: r.stdout)
         }
         let r = await TimedProcess.run("/usr/bin/env", here, timeout: changes ? 70 : 20)
@@ -132,7 +133,7 @@ enum PageFiles {
     // MARK: Ports (§22.12)
 
     static func ports(host: String?) async -> WebSaid {
-        var r = await said(host, changes: false, there: RemoteListeners.command, here: ["/bin/sh", "-c", RemoteListeners.script])
+        var r = await said(host, changes: false, there: { RemoteListeners.invocation(on: $0, controlPath: AppContext.shared.controlPath) }, here: ["/bin/sh", "-c", RemoteListeners.script])
         r.t = "ports"
         return r
     }

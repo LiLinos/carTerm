@@ -11,6 +11,8 @@ import WebRemote
 @MainActor
 enum TabPast {
     case said(String, Conversation.Piece?), rows(TmuxRows), nothing
+    /// As the service of a machine without ssh has answered.
+    case given([String: JSONValue])
 
     /// On this Mac, of the program with that number and those below it.
     static func here(_ pid: Int32, _ p: PastPlace) async -> TabPast {
@@ -53,6 +55,7 @@ enum TabPast {
         case .said(let id, let p): .past(n, id, p)
         case .rows(let r): .rows(n, r)
         case .nothing: .past(n, nil, nil)
+        case .given(let a): .answer("past", n, a)
         }
     }
 }
@@ -73,6 +76,8 @@ enum PageHelper {
         var reach: [String]?
         var marker: String?
         var tty: String?
+        /// What the service there has said is in front, on a machine without ssh (§23.13).
+        var front: String?
         /// The host whose files are meant (nil: this Mac's), what reaches them, and whether they
         /// are only to be looked at (§22.11).
         var host: String?
@@ -139,6 +144,7 @@ enum PageHelper {
     /// Where the tab is.
     private static func place(_ q: Question) async -> String? {
         if let pid = q.pid { return await PageFiles.place(TerminalSurface.tmuxClient(from: pid), q.directory) }
+        if let f = q.front { return DirectoryProbe.parse(f)?.path }
         guard let reach = q.reach, let program = reach.first, let marker = q.marker else { return nil }
         let r = await TimedProcess.run(program, reach.dropFirst().map { $0.replacingOccurrences(of: WebAway.command, with: DirectoryProbe.command(marker: marker, tty: q.tty, sampleDir: nil)) }, timeout: 8)
         if r.status == DirectoryProbe.askedStatus || q.tty != nil && r.status == DirectoryProbe.wrongTerminalStatus { status = r.status }

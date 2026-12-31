@@ -213,7 +213,7 @@ public final class PortForwards {
     /// Listening TCP ports on the server (read-only command over the master).
     public func listeners() async -> Result<[RemoteListener], ListenerError> {
         guard connectionReady else { return .failure(.notConnected) }
-        let r = await runner.run(RemoteListeners.invocation(on: target, controlPath: controlPath, system: connection.system))
+        let r = await runner.run(RemoteListeners.invocation(on: target, controlPath: controlPath))
         guard r.status == 0 else { return .failure(.command(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))) }
         return .success(RemoteListeners.parse(r.stdout))
     }

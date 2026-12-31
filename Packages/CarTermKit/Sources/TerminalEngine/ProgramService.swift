@@ -45,6 +45,8 @@ struct ProgramPast {
     /// Rows the history has grown by since, and when they were written: [first row, counted
     /// from the end, how many, seconds since 1970]. nil: nobody can tell.
     var written: (added: Int, times: [[Int]])?
+    /// What is in front on a machine without ssh, as it says it (`ServerPast`).
+    var front: String?
     /// The output itself. Once, by the terminal's reader, before it reads on.
     var bytes: @Sendable () -> Data
 }
@@ -182,7 +184,7 @@ public final class ProgramService: @unchecked Sendable {
         }
         lock.withLock { _ = mine.insert(id) }
         let written = r.added.flatMap { $0 < 0 ? nil : (added: $0, times: r.times ?? []) }
-        return ((l, master, pid), ProgramPast(what: what, length: r.length ?? 0, size: (r.cols ?? 0, r.rows ?? 0), written: written, bytes: { l.past(r.length ?? 0) }))
+        return ((l, master, pid), ProgramPast(what: what, length: r.length ?? 0, size: (r.cols ?? 0, r.rows ?? 0), written: written, front: r.front, bytes: { l.past(r.length ?? 0) }))
     }
 
     private struct Take: Encodable {
@@ -265,7 +267,7 @@ final class ServiceLine: @unchecked Sendable {
         var t: String
         var version: Int?, build: String?
         var pid: pid_t?
-        var cols: Int?, rows: Int?, what: ProgramPast.What?, length: Int?, added: Int?, times: [[Int]]?
+        var cols: Int?, rows: Int?, what: ProgramPast.What?, length: Int?, added: Int?, times: [[Int]]?, front: String?
         var ids: [String]?, away: AwayChanges?
         var why: String?
         var status: Int32?, ms: UInt64?

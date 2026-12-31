@@ -492,7 +492,7 @@ final class SessionViewController: NSViewController {
         case .authenticating: return L("连接中…")
         case .ready: return L("已连接")
         case .disconnected: return L("已断开")
-        case .failed(let why): return L("失败：\(why)")
+        case .failed: return L("连不上")
         }
     }
 
@@ -1181,6 +1181,16 @@ final class SessionViewController: NSViewController {
                        directory: found.path)
     }
 
+    /// What a device asks about this tab goes on to the service of a machine without ssh, which has
+    /// the terminal itself (§23.13); nil: no answer.
+    private func passed(_ what: String, _ p: PastPlace = .init(), to page: ServicePage) async -> [String: JSONValue]? {
+        var a: [String: JSONValue] = ["t": .string(what), "n": .number(0), "tab": .string(id.uuidString)]
+        for (k, n) in [("before", p.before), ("after", p.after), ("seen", p.seen), ("have", p.have)] { a[k] = n.map { .number(Double($0)) } }
+        let i = page.at(["passed", String(decoding: (try? JSONEncoder().encode(a)) ?? Data(), as: UTF8.self)])
+        let r = await TimedProcess.run(i.executable, i.arguments, timeout: 8)
+        return r.status == 0 ? try? JSONDecoder().decode([String: JSONValue].self, from: Data(r.stdout.utf8)) : nil
+    }
+
     /// What a device shows above this tab's full-screen program (§21.13). nil: the server did not
     /// answer.
     func past(_ p: PastPlace) async -> TabPast? {
@@ -1192,6 +1202,7 @@ final class SessionViewController: NSViewController {
             return await TabPast.here(front, p)
         }
         guard isTmux || isConnected == true else { return nil }
+        if let page = target.page { return await passed("past", p, to: page).map { .given($0) } }
         for _ in 0..<2 {
             let find = isTmux ? tmuxPID.map { "front \($0)" } : DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, purpose: .front(then: "front"))
             guard let find else { return .nothing }
@@ -1227,6 +1238,8 @@ final class SessionViewController: NSViewController {
         if isLocal {
             guard let c = surface?.tmuxClient else { return }
             _ = await TimedProcess.run(c.executable, TmuxClientPanes.detach(client: c.args, tty: c.tty), timeout: 3)
+        } else if let page = target?.page {
+            _ = await passed("detach", to: page)
         } else if isConnected == true, let target {
             let script = DirectoryProbe.script(marker: sessionMarker, tty: remoteTTY, purpose: .leaveTmux)
             _ = await ImpatientRunner().run(SSHCommandLine.exec(target, controlPath: AppContext.shared.controlPath, command: SSHCommandLine.shCommand(script)))

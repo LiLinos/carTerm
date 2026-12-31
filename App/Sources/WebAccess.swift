@@ -507,7 +507,9 @@ final class WebAccess {
             let see = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command, terminal: WebAway.sample)
             let files = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: ctx.registry.sftp(for: t).route == .direct)
             let lead = SSHCommandLine.lead(t, controlPath: ctx.controlPath, WebAway.command, WebAway.way).map { [$0.executable] + $0.arguments } ?? []
-            return .init(web: h, colors: colors, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, lead: lead, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status),
+            let its = t.page?.at([])
+            return .init(web: h, colors: colors, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, lead: lead,
+                         own: its.map { [$0.executable] + $0.arguments } ?? [], launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status),
                          see: h.readOnly == true ? nil : .init(argv: [see.executable] + see.arguments, env: l.environment, cwd: NSHomeDirectory(), status: nil))
         }
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in

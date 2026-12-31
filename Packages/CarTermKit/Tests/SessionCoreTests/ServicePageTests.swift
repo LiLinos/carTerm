@@ -55,7 +55,8 @@ import Testing
         // Not a way to anywhere else.
         #expect(try SavedHost(name: "b", hostName: "10.0.0.2", proxyJump: "desk-pc").target(savedHosts: [h]).options.contains("ProxyJump=desk-pc"))
         // Nor in what ssh and other machines are given.
-        #expect(SSHCommandLine.closeMaster(t, controlPath: "/x") == nil && SSHCommandLine.lead(t, controlPath: "/x", "forward", "/s:a:1") == nil)
+        #expect(SSHCommandLine.closeMaster(t, controlPath: "/x") == nil && SSHCommandLine.lead(t, controlPath: "/x", "COMMAND", "/s:a:1")?.arguments.suffix(2) == ["forward", "/s:a:1"])
+        #expect(RemoteListeners.invocation(on: t, controlPath: "/x").arguments.last == "listeners")
         var v = SettingsValues(), back = SettingsValues()
         v.savedHosts = [h]
         #expect(back.read(hosts: v.hostsObject(home: "/Users/me"), home: "/Users/me", known: .init(themes: [], shortcuts: [])) == [])

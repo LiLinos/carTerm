@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import SessionCore
+import SSHControl
 import TerminalEngine
 import WebRemote
 
@@ -69,6 +70,8 @@ extension DebugDesignTests {
                     for _ in 0..<150 where Hub.shared.host != t.value { await pause(0.1) }
                 }
                 answer = Hub.shared.host ?? "-"
+            // address <name> <where>: a machine joined by the address of its page (§23.13); then `server`.
+            case "address": AppContext.shared.settings.saveHost(SavedHost(name: f[1], hostName: f[2], service: "x"))
             case "server":
                 guard let t = AppContext.shared.target(for: f[1]) else { answer = "no such host"; break }
                 let before = center.sessions.count

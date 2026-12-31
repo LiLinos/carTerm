@@ -108,8 +108,10 @@ extension SSHCommandLine {
     }
 
     /// The same from a Unix socket, for a program's page on a device (§22.12). `what`: one of
-    /// the operations; `way`: `/a/socket:host:port`. nil: there is no such way without ssh.
+    /// the operations; `way`: `/a/socket:host:port`. A machine without ssh: our own program leads
+    /// there as long as its input is open. nil: there is no such way, in a container.
     public static func lead(_ target: SSHTarget, controlPath: String, _ what: String, _ way: String) -> Invocation? {
-        !target.isSSH ? nil : Invocation(sshPath, controlPathOption(controlPath) + ["-O", what, "-L", way] + target.destination)
+        if let p = target.page { return p.at(["forward", way]) }
+        return !target.isSSH ? nil : Invocation(sshPath, controlPathOption(controlPath) + ["-O", what, "-L", way] + target.destination)
     }
 }

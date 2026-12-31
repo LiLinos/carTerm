@@ -35,10 +35,9 @@ public enum RemoteListeners {
     echo '#proc'; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null
     """#
     public static let command = SSHCommandLine.shCommand(script)
-    /// `system`: of a machine without ssh; Windows has nobody to run that.
-    static func invocation(on t: SSHTarget, controlPath: String, system: String?) -> Invocation {
-        if let p = t.page, system == "windows" { return p.at(["listeners"]) }
-        return SSHCommandLine.exec(t, controlPath: controlPath, command: command)
+    /// The service of a machine without ssh says it itself: Windows has nobody to run that.
+    public static func invocation(on t: SSHTarget, controlPath: String) -> Invocation {
+        t.page?.at(["listeners"]) ?? SSHCommandLine.exec(t, controlPath: controlPath, command: command)
     }
 
     /// Output of `command`, deduplicated by (address, port), sorted by port.
