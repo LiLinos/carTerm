@@ -692,7 +692,7 @@ impl Away {
             let Some(k) = kit.as_ref() else { return json!({ "why": "none" }) };
             let on = |n: &String| k.hosts.iter().find(|h| h.name == *n);
             match host.as_ref().map(on) {
-                None => (os::script(argv), k.env.clone()),
+                None => (os::script(argv), k.env()),
                 Some(None) => return json!({ "why": "connect" }),
                 Some(Some(h)) if changes && h.launch.is_none() => return json!({ "why": "red" }),
                 Some(Some(h)) => {
@@ -981,7 +981,7 @@ impl Away {
         // What carTerm itself has run is for the shell that every other system has; the rest is the
         // user's own, for the one that there is.
         let by_line = host.is_none() && (cfg!(unix) || c.strip_prefix("exec ").unwrap_or(c).starts_with("/bin/sh "));
-        let (argv, more) = by_line.then(|| os::line(c, k.env.get("SHELL").map(String::as_str))).flatten().unwrap_or_else(|| (crate::session::argv(host, Some(c)), None));
+        let (argv, more) = if by_line { os::line(c, k.env.get("SHELL").map(String::as_str)) } else { (crate::session::argv(host, Some(c)), None) };
         // The rest of it as ever.
         let mut k = k.clone();
         let l = match host {
@@ -1021,6 +1021,15 @@ impl Away {
 }
 
 impl Kit {
+    /// What programs find in their environment. On Windows no login shell sees to it, so it is as of
+    /// now: what has been installed since is there in a new tab, as in one of its own terminals.
+    pub fn env(&self) -> BTreeMap<String, String> {
+        #[cfg(windows)]
+        return os::login();
+        #[cfg(unix)]
+        self.env.clone()
+    }
+
     /// What a page is told of a tab on that machine, whatever happens in it; and its colours.
     fn told(&self, id: &str, host: Option<&str>) -> (Map<String, Value>, Option<Value>) {
         let on = host.and_then(|n| self.hosts.iter().find(|h| h.name == n));
@@ -1089,7 +1098,7 @@ impl Kit {
             None => {}
         }
         let own = |s: &String| s.replace(SAMPLE, &id.to_lowercase());
-        let mut env = self.env.clone();
+        let mut env = self.env();
         env.extend(l.env.iter().map(|(k, v)| (k.clone(), own(v))));
         let status = l.status.as_ref().map(own);
         if let Some(s) = &status {

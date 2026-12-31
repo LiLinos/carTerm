@@ -97,7 +97,16 @@ final class RemoteBackend: FileBackend {
         if lacksShell(r) { r.stderr = L("这要用到 Git for Windows 带的命令，先在那台电脑上装好它") }
         return r
     }
-    /// A Windows machine has no such shell of its own (§23.13).
+    /// A Windows machine has no such shell of its own, nor an editor for a terminal: both come with
+    /// Git for Windows (§23.13).
+    func hasShell() async -> Bool {
+        guard target.page != nil, AppContext.shared.registry.connection(for: target).system == "windows", !Self.withShell.contains(target) else { return true }
+        guard await runScript("exit 0", arguments: []).status != 127 else { return false }
+        Self.withShell.insert(target)
+        return true
+    }
+    /// Those where one was found.
+    private static var withShell: Set<SSHTarget> = []
     private func lacksShell(_ r: SSHRunResult) -> Bool { target.page != nil && r.status == 127 && r.stderr.contains("Git for Windows is not installed") }
 
     func move(_ from: String, _ to: String) async throws {

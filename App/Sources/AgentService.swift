@@ -688,6 +688,9 @@ final class AgentService {
             AgentPreview.shared.show(url, key: key(t, path))
             return .init(ok: true, text: "Showing \(path) from \(t.value) in Quick Look.")
         }
+        guard await RemoteBackend(service: AppContext.shared.registry.sftp(for: t), controlPath: AppContext.shared.controlPath).hasShell() else {
+            throw ToolError("Not shown: \(t.value) has no editor for a terminal, that comes with Git for Windows. show_in_files works.")
+        }
         let cmd = RemoteEditor.command(for: path, conveniences: AppContext.shared.settings.preferences.editorConveniences, readOnly: readOnly)
         w.openTab(t, command: cmd, title: title, editing: path, readOnly: readOnly)
         return .init(ok: true, text: "Opened \(path) on \(t.value) in a new tab\(readOnly ? " (read-only)" : "").")

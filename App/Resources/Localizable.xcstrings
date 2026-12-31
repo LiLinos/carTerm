@@ -4803,16 +4803,16 @@
     },
     "刚刚" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刚刚"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "just now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刚刚"
           }
         }
       }
@@ -11111,6 +11111,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法把服务器的端口 %lld 转发到本机"
+          }
+        }
+      }
+    },
+    "无法搜索" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法搜索"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could Not Search"
           }
         }
       }

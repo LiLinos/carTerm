@@ -1,6 +1,7 @@
 import AppKit
 import SessionCore
 import SFTPKit
+import UniformTypeIdentifiers
 
 /// Files handed to Mac apps (technical-design.md §6.4), from the files panel and from paths
 /// clicked in a terminal (§13 ⌘ 点击路径).
@@ -53,6 +54,9 @@ struct FileOpener {
         }
     }
 
+    /// What this Mac opens plain text with.
+    static var textEditor: URL? { NSWorkspace.shared.urlForApplication(toOpen: .plainText) }
+
     /// A local copy edited in a Mac app, uploaded on save (§6.4).
     func edit(_ f: File, app: URL? = nil) {
         guard let service else { return open([f], app: app) }
@@ -90,7 +94,7 @@ struct FileOpener {
         let command = line.flatMap { n in (app ?? NSWorkspace.shared.urlForApplication(toOpen: u)).flatMap { Self.command(of: $0, u.path, line: n) } }
         #if DEBUG
         // Self-tests record instead of launching Preview & co. on the author's desktop.
-        if UserDefaults.standard.bool(forKey: "selfTestNoOpen") {
+        if UserDefaults.standard.string(forKey: "selfTest") != nil {
             Self.openedForTests.append(command.map { "\($0.tool.lastPathComponent) \($0.arguments.joined(separator: " "))" }
                 ?? u.path + (app.map { " with " + $0.lastPathComponent } ?? ""))
             return

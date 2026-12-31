@@ -226,13 +226,38 @@ extension DebugDesignTests {
         // An alert waits for somebody: read, and away.
         func over() { for x in w.sheets { log("over the window: \(views(NSTextField.self, in: x.contentView).map(\.stringValue).filter { !$0.isEmpty })"); w.endSheet(x) } }
         if does("files") { await fileWork(dir, be, files, windows); over() }
+        if UserDefaults.standard.string(forKey: "selfTestOnly")?.contains("bare") == true {
+            // Windows without Git: what needs a shell says so, a text opens in an app of this Mac.
+            try? await be.mkdir(dir); try? await be.createFile(dir + "/notes 中.txt")
+            files.setFollowForTests(false); files.navigate(to: dir); await pause(0.7)
+            FileOpener.openedForTests = []
+            let had = center.sessions.count
+            c.editForTests(dir + "/notes 中.txt", sudo: false)
+            await until("opened here") { !FileOpener.openedForTests.isEmpty }
+            log("\(FileOpener.openedForTests), \(center.sessions.count - had) more tabs"); over()
+            files.selectForTests(dir + "/notes 中.txt"); files.computeSizeForTests(); await pause(1); over()
+            await files.compressForTests([dir + "/notes 中.txt"], as: "a.zip"); await pause(1); over()
+            await files.search("notes", in: dir); await pause(0.3); over()
+            log("copied: \(await be.copyItems([(dir + "/notes 中.txt", dir + "/b.txt")]) ?? "ok"); exit \(await sh("\(program) at \(address) exec 'ls'; echo $?"))")
+            center.openTab(s!.target, remoteCommand: RemoteEditor.command(for: dir + "/notes 中.txt"), title: "x")
+            let e = center.active
+            await until("its command ended") { e?.isRunning == false }
+            log("in a tab: \(flat(text(e)))")
+            await picture(w, "use-bare")
+            if let e { center.closeTab(e.id, quietly: true) }
+            center.select(s!.id)
+            files.toggleGit(nil); await pause(1.5)
+            await picture(w, "use-bare-git"); over()
+            files.toggleGit(nil)
+            try? await be.delete(dir)
+        }
         if does("editor") {
             // Our editor tab, by Git's shell on Windows; and one that only shows.
             _ = await be.runScript(#"mkdir -p "$1" && printf 'line one\nline two\nline three\n' > "$1/notes 中.txt""#, arguments: [dir])
             files.setFollowForTests(false); files.navigate(to: dir); await pause(0.5)
             c.editForTests(dir + "/notes 中.txt", sudo: false)
+            await until("the editor") { center.active?.editingFile != nil && text(center.active).contains("line two") }
             let e = center.active
-            await until("the editor") { text(e).contains("line two") }
             log("editor: \(flat(String(text(e).prefix(160)))); title “\(e?.tabTitle ?? "")”")
             await picture(w, "use-editor")
             if let e { center.closeTab(e.id, quietly: true) }

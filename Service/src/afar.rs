@@ -45,22 +45,17 @@ pub fn comes(s: TcpStream, rest: Vec<u8>) {
 pub fn here(words: &[String], line: &Arc<Line>, from: &mut Incoming) -> io::Result<()> {
     let kit = web::web().away.kit();
     let by_shell = words.len() == 2 && words[0] == "exec";
-    let what = if by_shell {
+    let (argv, more) = if by_shell {
         os::line(&words[1], kit.as_ref().and_then(|k| k.env.get("SHELL")).map(String::as_str))
     } else {
-        Some((iter::once(env::current_exe()?.to_string_lossy().into_owned()).chain(words.iter().cloned()).collect(), None))
-    };
-    let Some((argv, more)) = what else {
-        line.json(&Tell::Failed { why: "Git for Windows is not installed\n".into() });
-        line.json(&Tell::Exit { status: 127, ms: 0 });
-        return Ok(());
+        (iter::once(env::current_exe()?.to_string_lossy().into_owned()).chain(words.iter().cloned()).collect(), None)
     };
     let mut c = Command::new(&argv[0]);
     os::quietly(&mut c).args(&argv[1..]).current_dir(home()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // As if they had logged in: the service itself was given next to nothing. On Windows it has
     // all that it needs, and only what the user runs is to find theirs.
     if let Some(k) = kit.filter(|_| cfg!(unix) || by_shell) {
-        c.env_clear().envs(k.env);
+        c.env_clear().envs(k.env());
     }
     let mut child = pty::alone(|| c.envs(more).spawn())?;
     let (mut input, out, err) = (child.stdin.take(), child.stdout.take(), child.stderr.take());

@@ -111,7 +111,7 @@ pub fn tailscale() -> Option<String> {
 // The ssh session's terminal.
 
 static BEFORE: OnceLock<libc::termios> = OnceLock::new();
-/// It is as it was.
+/// Lines are lines again.
 pub fn over() {
     mode(false);
 }
@@ -126,7 +126,10 @@ fn mode(raw: bool) {
                 libc::tcsetattr(0, libc::TCSANOW, &t);
             }
         } else if let Some(t) = BEFORE.get() {
-            libc::tcsetattr(0, libc::TCSADRAIN, t);
+            // It ends with us: what it still answers to a last question is not to be written there.
+            let mut t = *t;
+            t.c_lflag &= !libc::ECHO;
+            libc::tcsetattr(0, libc::TCSADRAIN, &t);
         }
     }
 }

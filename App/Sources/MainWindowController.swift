@@ -658,14 +658,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         let title = "✎ " + (path as NSString).lastPathComponent
-        if let t = active.target {
-            center.openTab(t, remoteCommand: RemoteEditor.command(for: path,
-                           conveniences: AppContext.shared.settings.preferences.editorConveniences, line: line), title: title, editing: path)
-        } else {
-            center.openTab(nil, remoteCommand: Self.localEditorCommand(path, line: line), title: title, editing: path)
+        func tab(_ t: SSHTarget?) {
+            let command = t == nil ? Self.localEditorCommand(path, line: line)
+                : RemoteEditor.command(for: path, conveniences: AppContext.shared.settings.preferences.editorConveniences, line: line)
+            center.openTab(t, remoteCommand: command, title: title, editing: path)
+            // The panel follows the new tab to the file's directory; show which file it is.
+            if files.followTerminal { Task { await files.reveal(path, isDirectory: false) } }
         }
-        // The panel follows the new tab to the file's directory; show which file it is.
-        if files.followTerminal { Task { await files.reveal(path, isDirectory: false) } }
+        guard let t = active.target, t.page != nil else { return tab(active.target) }
+        // Without an editor there, one of this Mac's does it (§23.13).
+        let service = AppContext.shared.registry.sftp(for: t)
+        Task {
+            if await RemoteBackend(service: service, controlPath: AppContext.shared.controlPath).hasShell() { tab(t) }
+            else { FileOpener(service: service, window: window).edit(.init(path: path, line: line), app: FileOpener.textEditor) }
+        }
     }
 
     /// A file on this Mac in the terminal editor, at `line` (在 ~/.ssh/config 中编辑…, §5.5).

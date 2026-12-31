@@ -485,12 +485,18 @@ pub fn is_chinese() -> bool {
     // SAFETY: plain call.
     unsafe { GetUserDefaultUILanguage() & 0x3ff == 4 }
 }
-/// A shell that Git for Windows brings along.
+/// A shell that Git for Windows brings along, also when that has come since we were started.
 pub fn of_git(name: &str) -> Option<String> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let at = ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"].into_iter().filter_map(|k| Some(PathBuf::from(std::env::var_os(k)?)));
-    let mut at = at.flat_map(|p| [p.join("Git"), p.join(r"Programs\Git")]).chain(std::env::split_paths(&path).filter_map(|p| Some(p.parent()?.to_path_buf()))).map(|g| g.join("bin").join(name));
-    at.find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+    let find = |env: BTreeMap<String, String>| {
+        let var = |k: &str| env.iter().find(|v| v.0.eq_ignore_ascii_case(k)).map(|v| PathBuf::from(v.1));
+        let usual = ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"].into_iter().filter_map(var).flat_map(|p| [p.join("Git"), p.join(r"Programs\Git")]);
+        // scoop says where it is; whoever else has it says so by the PATH.
+        let path = var("PATH").unwrap_or_default();
+        let by_path = std::env::split_paths(&path).filter_map(|p| Some(p.parent()?.to_path_buf()));
+        let p = usual.chain(var("GIT_INSTALL_ROOT")).chain(by_path).map(|g| g.join("bin").join(name)).find(|p| p.is_file())?;
+        Some(p.to_string_lossy().into_owned())
+    };
+    find(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect()).or_else(|| find(login()))
 }
 /// The first of that name in the user's PATH, also when it has come since we were started. What the
 /// Store puts there is an alias, which can be started but not opened.
@@ -504,12 +510,15 @@ pub fn out() -> io::Result<File> {
     Ok(io::stdout().as_handle().try_clone_to_owned()?.into())
 }
 /// A command line from another machine, and what it is to find in its environment: for a shell as
-/// every other system has one, by the one that comes with Git. None: there is none.
-pub fn line(command: &str, _: Option<&str>) -> Option<(Vec<String>, Option<(String, String)>)> {
+/// every other system has one, by the one that comes with Git. Without that it says so.
+pub fn line(command: &str, _: Option<&str>) -> (Vec<String>, Option<(String, String)>) {
+    let Some(sh) = of_git("sh.exe") else {
+        return (["cmd.exe", "/d", "/c", "echo Git for Windows is not installed>&2& exit 127"].map(String::from).into(), None);
+    };
     // What it is started with it takes apart once more, and a long word it cuts short: 5000 signs
     // came through, 9000 did not. So it goes another way.
     let own = r#"c=$CARTERM_LINE; unset CARTERM_LINE; eval "$c""#;
-    Some((vec![of_git("sh.exe")?, "-c".into(), own.into()], Some(("CARTERM_LINE".into(), theirs(command)))))
+    (vec![sh, "-c".into(), own.into()], Some(("CARTERM_LINE".into(), theirs(command))))
 }
 /// `/C:/Users` is `C:/Users` to those programs, wherever a word can begin; a drive alone is the
 /// folder that it begins with.
@@ -537,10 +546,9 @@ fn theirs(command: &str) -> String {
 /// How our script for Git is run here (`git.rs`): by that, which has the folder in its own way.
 /// Without it there is no Git either: status 127.
 pub fn script(mut argv: Vec<String>) -> Vec<String> {
-    static SH: OnceLock<Option<String>> = OnceLock::new();
-    match SH.get_or_init(|| of_git("sh.exe")) {
+    match of_git("sh.exe") {
         Some(s) => {
-            argv[0] = s.clone();
+            argv[0] = s;
             argv.iter_mut().skip(5).take(1).for_each(|folder| *folder = own(folder).to_string_lossy().replace('\\', "/"));
             argv
         }

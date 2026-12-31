@@ -103,8 +103,8 @@ pub fn out() -> io::Result<File> {
 }
 /// A command line from another machine, and what it is to find in its environment: for the
 /// user's shell, as sshd has it done.
-pub fn line(command: &str, shell: Option<&str>) -> Option<(Vec<String>, Option<(String, String)>)> {
-    Some(([shell.filter(|s| !s.is_empty()).unwrap_or("/bin/sh"), "-c", command].map(String::from).into(), None))
+pub fn line(command: &str, shell: Option<&str>) -> (Vec<String>, Option<(String, String)>) {
+    ([shell.filter(|s| !s.is_empty()).unwrap_or("/bin/sh"), "-c", command].map(String::from).into(), None)
 }
 /// One of ssh's programs.
 pub fn ssh(name: &str, words: &[&str]) -> Command {

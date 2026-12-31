@@ -2008,6 +2008,10 @@ final class RemoteFilesViewController: NSViewController {
         let shownAtStart = currentDir
         let id = BackgroundCommands.shared.begin(host: c.hostLabel, kind: .command, text: "find \(dir) -iname \(FileSearch.pattern(query))", cwd: dir)
         let r = await c.runScript(FileSearch.script, arguments: [dir, FileSearch.pattern(query), showHidden ? "1" : "0"])
+        guard r.status != 127 else {
+            BackgroundCommands.shared.finish(id, status: r.status, detail: r.stderr)
+            return showMessage(L("无法搜索"), r.stderr)
+        }
         let (paths, more) = FileSearch.parse(r.stdout)
         BackgroundCommands.shared.finish(id, status: r.status, detail: more ? L("\(paths.count)+ 个结果") : L("\(paths.count) 个结果"))
         // Types and sizes for the rows, a batch of requests at a time.
