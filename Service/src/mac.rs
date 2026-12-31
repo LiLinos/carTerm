@@ -3,9 +3,12 @@ pub use crate::unix::*;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io;
 use std::mem::{size_of, zeroed};
+use std::net::Ipv4Addr;
 use std::ops::Range;
 use std::os::fd::{AsRawFd, FromRawFd};
+use std::process::Command;
 use std::ptr::null_mut;
+use std::time::{Duration, Instant};
 
 unsafe extern "C" {
     fn CC_SHA1(p: *const c_void, n: u32, out: *mut u8) -> *mut u8;
@@ -13,7 +16,7 @@ unsafe extern "C" {
     fn carterm_log(s: *const c_char, bad: c_int);
     fn carterm_plugged_in() -> c_int;
     fn carterm_stay_awake(on: c_int);
-    fn carterm_secure(host: *const c_char, port: *const c_char, seconds: c_int) -> c_int;
+    fn carterm_secure(host: *const c_char, port: *const c_char, at: *const c_char, seconds: c_int) -> c_int;
     fn notify_register_file_descriptor(name: *const c_char, fd: *mut c_int, flags: c_int, token: *mut c_int) -> u32;
     fn notify_cancel(token: c_int) -> u32;
     fn proc_listchildpids(pid: libc::pid_t, buf: *mut c_void, size: c_int) -> c_int;
@@ -28,12 +31,22 @@ pub fn log(s: &str, bad: bool) {
 
 /// To that name's program, over the system's TLS, within so many seconds.
 pub fn secure(host: &str, port: &str, within: i32) -> io::Result<OwnedFd> {
-    let [h, p] = [host, port].map(|s| CString::new(s).unwrap_or_default());
-    // SAFETY: both are strings for as long as it takes; the descriptor is ours from here on.
-    unsafe {
-        let fd = carterm_secure(h.as_ptr(), p.as_ptr(), within);
-        if fd < 0 { Err(io::Error::new(io::ErrorKind::NotConnected, format!("{host} does not answer"))) } else { Ok(OwnedFd::from_raw_fd(fd)) }
-    }
+    let to = |at: &str| {
+        let [h, p, at] = [host, port, at].map(|s| CString::new(s).unwrap_or_default());
+        // SAFETY: these are strings for as long as it takes; the descriptor is ours from here on.
+        unsafe {
+            let fd = carterm_secure(h.as_ptr(), p.as_ptr(), at.as_ptr(), within);
+            (fd >= 0).then(|| OwnedFd::from_raw_fd(fd))
+        }
+    };
+    let began = Instant::now();
+    // Only Tailscale knows its names, and other programs change whom the system asks.
+    let by_tailscale = || {
+        let o = Command::new("/usr/bin/dig").args(["+short", "+time=2", "+tries=1", "@100.100.100.100", host]).output().ok()?;
+        to(&String::from_utf8_lossy(&o.stdout).lines().find_map(|l| l.parse::<Ipv4Addr>().ok())?.to_string())
+    };
+    let its = to(host).or_else(|| if host.ends_with(".ts.net") && began.elapsed() < Duration::from_secs(3) { by_tailscale() } else { None });
+    its.ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, format!("{host} does not answer")))
 }
 
 pub fn sha1(b: &[u8]) -> [u8; 20] {

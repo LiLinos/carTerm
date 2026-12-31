@@ -47,13 +47,15 @@ static void *give(void *p) {
 }
 
 // A socket whose other end is that program, over TLS to its name. -1: it is not there, or not who it should be.
-int carterm_secure(const char *host, const char *port, int seconds) {
+// `at`: the address, when the system does not know the name.
+int carterm_secure(const char *host, const char *port, const char *at, int seconds) {
     int ends[2], on = 1;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, ends) != 0) return -1;
     setsockopt(ends[1], SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
     nw_parameters_t p = nw_parameters_create_secure_tcp(^(nw_protocol_options_t o) {
         sec_protocol_options_t t = nw_tls_copy_sec_protocol_options(o);
         sec_protocol_options_add_tls_application_protocol(t, "http/1.1");
+        sec_protocol_options_set_tls_server_name(t, host);
         sec_release(t);
     }, ^(nw_protocol_options_t o) {
         nw_tcp_options_set_no_delay(o, true);
@@ -62,7 +64,7 @@ int carterm_secure(const char *host, const char *port, int seconds) {
         nw_tcp_options_set_keepalive_interval(o, 5);
         nw_tcp_options_set_keepalive_count(o, 3);
     });
-    nw_endpoint_t e = nw_endpoint_create_host(host, port);
+    nw_endpoint_t e = nw_endpoint_create_host(at, port);
     nw_connection_t c = nw_connection_create(e, p);
     nw_release(e), nw_release(p);
     dispatch_semaphore_t known = dispatch_semaphore_create(0);
