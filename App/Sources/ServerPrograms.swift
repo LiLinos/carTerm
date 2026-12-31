@@ -105,8 +105,10 @@ final class ServerPrograms {
             }
             guard let f = found[t] else { return }
             guard !f.build.isEmpty || t.page != nil else {
-                // Taken away there: it is not for this Mac to put it back.
+                // Taken away there: it is not for this Mac to put it back. Its key went with it,
+                // so it is no member of the network any more (§23.14).
                 Hub.shared.remove(t.value)
+                await Linked.shared.gone(t.value)
                 return say(L("\(t.value) 上的后台已经删掉，以后的会话由这台 Mac 保管"), 10)
             }
             await HubLogins.shared.hubConnected(t)

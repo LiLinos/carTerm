@@ -260,8 +260,12 @@ final class Linked {
     /// All that was on that machine has been taken away, its key with it: it is no member any
     /// more. What it has let in stays.
     func gone(_ key: String) async {
-        guard let id = ids[key], let m = net?.service(id) else { return }
-        _ = await asked(LinkedAsk.expel(key: m.key, keep: devices(by: key).map(\.key)))
+        guard let id = ids[key], let m = net?.service(id) else {
+            return appLog.info("link \(key, privacy: .public): gone, and not in the list here (its id \(self.ids[key] == nil ? "is not known" : "is known", privacy: .public), \(self.net?.services.count ?? -1, privacy: .public) services)")
+        }
+        if let why = LinkedAsk.failure(await asked(LinkedAsk.expel(key: m.key, keep: devices(by: key).map(\.key)))) {
+            appLog.error("link \(key, privacy: .public): gone, but not taken out of the list: \(why, privacy: .public)")
+        }
         (ids[key], trouble[key]) = (nil, nil)
     }
     /// A device is not to get in anywhere any more.

@@ -7,7 +7,8 @@ import TerminalEngine
 /// `-selfTest onServer -selfTestAgentSSHFile <config with there> -selfTestServerHome <a folder
 /// there>` (technical-design.md §23.7): programs that a server keeps, on a real Linux server but
 /// nowhere near its user's own home. `-selfTestPhase leave` puts the program there, loses the
-/// connection and quits as a user does; `back` finds the tabs, closes them and takes all away.
+/// connection and quits as a user does; `back` (with `-selfTestRestorePhase check`, which keeps
+/// the windows that the first run saved) finds the tabs, closes them and takes all away.
 extension DebugDesignTests {
     /// The numbers that a counting program has printed: which are missing, which are twice.
     static func counted(_ text: String) -> String {

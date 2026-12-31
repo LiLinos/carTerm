@@ -63,7 +63,7 @@ extension DebugDesignTests {
             holder.contentViewController = p
             holder.orderBack(nil)
             await pause(0.2)
-            log("popover of \(key): \(buttons(p.view).filter { !$0.isEmpty })")
+            log("popover of \(Machines.name(key)): \(buttons(p.view).filter { !$0.isEmpty })")
             await picture(holder, name)
             holder.close()
         }
@@ -112,12 +112,13 @@ extension DebugDesignTests {
         hosts.forEach { AppContext.shared.remove($0.name) }
         for s in center.sessions { center.closeTab(s.id, quietly: true) }
     }
-    /// `-selfTest linkedHandLive -selfTestKeeper YES -selfTestPhase ssh|tmux|kept|take
+    /// `-selfTest linkedHandLive -selfTestKeeper YES -selfTestPhase ssh|tmux|kept|take|wiped
     /// -selfTestAgentSSHFile <config with there and inner> -selfTestServerHome <a folder there>`:
     /// a real Linux server becomes a service in one network with this Mac's own; a tab on
     /// another machine goes to it and back: one on a plain login, one in tmux (also while the
-    /// service is away), one that the machine's own program holds; and the service is taken
-    /// out with the sheet. One phase a run, each short.
+    /// service is away), one that the machine's own program holds; the service is taken out
+    /// with the sheet; and it is deleted on its machine behind carTerm's back. One phase a run,
+    /// each short.
     static func linkedHandLive(_ c: MainWindowController) async {
         let center = c.centerForTests, w = place(c, NSSize(width: 1240, height: 640)), ctx = AppContext.shared, hub = Hub.shared, servers = ServerPrograms.shared
         let phase = UserDefaults.standard.string(forKey: "selfTestPhase") ?? "ssh"
@@ -166,11 +167,23 @@ extension DebugDesignTests {
         if let s = w.attachedSheet { w.endSheet(s) }
         _ = await sheet.value
         await until("one network", 25) { Linked.shared.isMember("there") }
+        // The one of this run: a trial that was wiped behind carTerm's back leaves others of that name.
+        let its = Linked.shared.id(of: "there") ?? "-"
         log("services \(Linked.shared.net?.services.map(\.name) ?? []), standing \(Linked.shared.net?.standing ?? "-"), trouble \(Linked.shared.trouble["there"] ?? "none"); it gets in to inner \(HubLogins.shared.isReady("inner", on: "there"))")
         // Whoever opens them keeps the tabs of inner: this Mac.
         hub.keep("inner", by: nil)
 
         switch phase {
+        case "wiped":
+            // All of it is deleted on the machine behind carTerm's back: when this Mac is
+            // connected to it the next time, it does without it, and its key leaves the list.
+            guard let home = UserDefaults.standard.string(forKey: "selfTestServerHome"), home.hasPrefix("/tmp/carterm-trial-"), !home.contains(" ") else { return log("not a trial's home") }
+            let r = await servers.run("rm -rf \(home)/.carterm", on: there)
+            log("deleted there: status \(r.status); a member still \(Linked.shared.net?.service(its) != nil)")
+            center.openTab(there)
+            await until("this Mac does without it", 25) { !hub.names.contains("there") }
+            await until("no member any more", 8) { Linked.shared.net?.service(its) == nil }
+            log("services \(Linked.shared.net?.services.map(\.name) ?? []); tabs: \(tabs()); kept by \(keeper(center.active))")
         case "ssh", "tmux":
             center.openTab(inner)
             let s = center.active
@@ -311,13 +324,14 @@ extension DebugDesignTests {
 
         // This Mac does without it: what it has stays until it is closed, then all is taken away there.
         for s in center.sessions { center.closeTab(s.id, quietly: true) }
-        await pause(0.8)
-        hub.set(nil)
-        await until("all is taken away there", 30) { hub.before.isEmpty }
+        // The list of machines that stays there is to say nothing that the next test is asked about.
         mine.remoteCommand = nil
         ctx.settings.setHostSettings(mine, for: "inner")
+        await pause(phase == "tmux" ? 2.5 : 0.8)
+        hub.set(nil)
+        await until("all is taken away there", 30) { hub.before.isEmpty }
         // Its service is gone with its key: no member any more.
-        await until("it has left the network", 8) { Linked.shared.net?.services.contains { $0.name == "there" } != true }
+        await until("it has left the network", 8) { Linked.shared.net?.service(its) == nil }
         log("alone \(hub.isAlone), services left \(Linked.shared.net?.services.map(\.name) ?? [])")
     }
 }
