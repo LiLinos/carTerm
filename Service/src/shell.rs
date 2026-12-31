@@ -76,6 +76,13 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
             io::stdin().lock().read_to_string(&mut said)?;
             linked("join", json!({ "records": serde_json::from_str::<Value>(&said).map_err(io::Error::other)? }))
         }
+        // … lets another service in, which says on the input who it is (`Ask::Admit`): the
+        // answer has the records that it begins with. For one that is alone and uses this one.
+        ["link", "admit"] => {
+            let mut said = String::new();
+            io::stdin().lock().read_to_string(&mut said)?;
+            linked("admit", serde_json::from_str::<Value>(&said).map_err(io::Error::other)?)
+        }
         // … takes a tab over from another service: what is known of it on the input, as that
         // service told it (`Ask::Adopt`).
         ["link", "take"] => {

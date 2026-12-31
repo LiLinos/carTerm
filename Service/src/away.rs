@@ -610,12 +610,24 @@ impl Away {
                     return false;
                 }
                 let t = k.tabs.remove(i);
+                // Where its machine's own program holds the terminal (§23.14), that is told as
+                // well: the program there would go on for nobody.
+                let held = t.host.as_ref().and_then(|h| k.hosts.iter().find(|x| x.name == *h)).filter(|h| h.web.get("hangs").is_some_and(|v| v == "kept")).map(|h| (h.reach.clone(), t.id.to_lowercase()));
                 if !t.new && k.server.is_none() {
                     k.shut.push(t.id);
                 }
                 drop(kit);
                 if let Some(t) = term && !t.close() {
                     all().forget(&t);
+                }
+                if let Some((reach, id)) = held {
+                    thread::spawn(move || {
+                        let own = format!(r#""$HOME/.carterm/bin/carterm-service" end {id}"#);
+                        let words: Vec<_> = reach.iter().map(|w| w.replace(COMMAND, &own)).collect();
+                        if let Some(p) = words.first() {
+                            let _ = procs::ended(Command::new(p).args(&words[1..]), PATIENCE);
+                        }
+                    });
                 }
                 return true;
             }

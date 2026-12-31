@@ -196,13 +196,24 @@ impl Link {
         for e in saved.said.into_iter().filter(Entry::is_sound) {
             s.said.insert(e.by.clone(), e);
         }
+        // What carTerm said last: the Mac's service may be started without it, at login.
+        let me: Value = std::fs::read(s.place.as_ref().expect("just set").with_extension("me")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        if let (Some(id), Some(name)) = (me["id"].as_str().filter(|i| is_id(i)), me["name"].as_str()) {
+            s.me = Some((id.into(), name.into()));
+            s.mark = me["mark"].as_str().unwrap_or("").into();
+        }
     }
     /// A Mac's service is told by carTerm which one it is. `mark`: its shape and colours.
     pub fn me(&self, id: &str, name: &str, mark: &str) {
         if is_id(id) {
             let mut s = self.state.lock().unwrap();
+            let had = (s.me.clone(), s.mark.clone());
             s.me = Some((id.into(), name.chars().filter(|c| !c.is_control()).take(64).collect()));
             s.mark = mark.chars().filter(|c| !c.is_control()).take(64).collect();
+            // Kept beside the key, for when it is started without carTerm.
+            if had != (s.me.clone(), s.mark.clone()) && let (Some(p), Some((id, name))) = (&s.place, &s.me) {
+                let _ = std::fs::write(p.with_extension("me"), json!({ "id": id, "name": name, "mark": s.mark }).to_string());
+            }
             drop(s);
             self.says();
         }
@@ -636,7 +647,7 @@ mod tests {
         assert!(!checks(&place, &key, "other text\n", &sig) && !checks(&place, PHONE, "some text\n", &sig) && !checks(&place, &key, "some text\n", "AAAA"));
         // Nothing is left of the checking.
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        assert!(left.iter().all(|n| ["service.link", "service.link.pub"].contains(&n.as_str())), "{left:?}");
+        assert!(left.iter().all(|n| ["service.link", "service.link.pub", "service.me"].contains(&n.as_str())), "{left:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -673,10 +684,13 @@ mod tests {
         let again = Link::default();
         again.begin(da.join("service"));
         assert_eq!((again.key().unwrap(), names(&again)), (ka.clone(), names(&a)));
-        // Taken away, it is by itself, with another key.
+        // And who carTerm said it is: it may be started without carTerm the next time.
+        assert_eq!((again.who(), again.state.lock().unwrap().mark.clone()), (a.who(), "circle #5b8def".to_string()));
+        // Taken away, it is by itself, with another key; it is still the same machine.
         a.remove(&kb, vec![]).unwrap();
         b.take(a.all());
         assert!(b.standing() == Standing::Alone && b.key().unwrap() != kb);
+        assert!(db.join("service.me").is_file());
         let _ = [da, db].map(std::fs::remove_dir_all);
     }
 

@@ -19,7 +19,7 @@ pub fn secure(host: &str, port: &str, _: i32) -> io::Result<OwnedFd> {
     let (ours, its) = UnixStream::pair()?;
     let mut c = std::process::Command::new("openssl");
     c.args(["s_client", "-quiet", "-no_ign_eof", "-verify_return_error", "-verify_hostname", host, "-servername", host, "-connect", &format!("{host}:{port}")]);
-    c.stdin(its.try_clone()?).stdout(its).stderr(std::process::Stdio::null());
+    c.stdin(OwnedFd::from(its.try_clone()?)).stdout(OwnedFd::from(its)).stderr(std::process::Stdio::null());
     let mut child = crate::pty::alone(|| c.spawn()).map_err(|_| io::Error::new(io::ErrorKind::Unsupported, "there is no openssl here to connect with"))?;
     std::thread::spawn(move || _ = child.wait());
     Ok(ours.into())
