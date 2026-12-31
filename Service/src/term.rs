@@ -10,6 +10,7 @@ use crate::procs::{self, Process};
 use crate::pty::Pty;
 use crate::wire::{self, Listed, Look, Size, Tell, What};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::net::Shutdown;
@@ -444,6 +445,41 @@ impl Term {
         Some(Process { place: place.filter(|_| procs::is_shell(&p.name)), ..p })
     }
 
+    /// Says what is in front and where, whenever that is something else, for as long as that line
+    /// shows it. There is a look only after it has printed something, and one more a while later:
+    /// a program that has just been started may not be there yet.
+    pub fn tells(self: &Arc<Self>, line: &Arc<Line>) {
+        let (t, line) = (Arc::downgrade(self), Arc::downgrade(line));
+        thread::spawn(move || {
+            let (mut told, mut end, mut once_more) = (String::new(), None, true);
+            // One that is just being started is still called as we are.
+            thread::sleep(Duration::from_millis(300));
+            while let (Some(t), Some(l)) = (t.upgrade(), line.upgrade()) {
+                let now = {
+                    let n = t.now.lock().unwrap();
+                    if !n.line.as_ref().is_some_and(|x| Arc::ptr_eq(x, &l)) {
+                        return;
+                    }
+                    Some(n.end)
+                };
+                let mut often = 1;
+                if now != end || once_more {
+                    (once_more, end) = (now != end, now);
+                    if let Some((s, in_tmux)) = t.front().and_then(|f| f.said()) {
+                        if s != told && !l.json(&Tell::Front { said: s.clone() }) {
+                            return;
+                        }
+                        told = s;
+                        // It takes another program to ask tmux.
+                        often = if in_tmux { 3 } else { 1 };
+                    }
+                }
+                drop((t, l));
+                thread::sleep(Duration::from_secs(often));
+            }
+        });
+    }
+
     /// The carTerm on that line is gone, or has said that it goes.
     pub fn left_by(self: &Arc<Self>, line: &Arc<Line>) {
         let mut now = self.now.lock().unwrap();
@@ -504,6 +540,10 @@ impl Service {
     }
     pub fn all(&self) -> Vec<Arc<Term>> {
         self.terms.lock().unwrap().values().cloned().collect()
+    }
+    /// As a message.
+    pub fn listed(&self) -> Value {
+        json!({ "t": "listed", "terms": self.all().iter().map(|t| json!(t.listed())).collect::<Vec<_>>() })
     }
 }
 

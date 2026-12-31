@@ -1,209 +1,329 @@
-//! A Mac uses the service of another machine without ssh (technical-design.md §23.13): by the
-//! address of its page, as a device that was paired. `carterm-service at <address> …` there says
-//! to it what it would say to one of its own machine (`wire.rs`), or has it run its words. The
-//! key of the device is in the environment, where no list of processes shows it to others.
-use crate::os::UnixStream;
-use crate::term::Line;
-use crate::wire::{Frame, Incoming, Tell};
-#[cfg(unix)]
-use crate::wire;
-use crate::{PLACE, os, pty};
-use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+//! The service of another machine without ssh (technical-design.md §23.13), for a Mac: by the
+//! address of its page, as a device that was paired. `carterm-service at <address> <words>` says
+//! to it what it would say to one of its own machine (`wire.rs`), or has it run the words there.
+//! For these it has no words of its own: `who` is there; `pair <digits> <name> [<id>]`; `forget`,
+//! which it does on both sides; `watch`: whether it can be reached, and its terminals, until the
+//! input ends (a line on that: look at once); `forward <port>:<to>:<port>`, as `ssh -L`, as long.
+//! `find <name>…`: which of those machines have a page. `afar.rs` is the other side.
+use crate::os::{self, OwnedFd, UnixStream};
+use crate::shell::{ask, gone, next, service};
+use crate::wire::{self, Frame};
+use serde_json::{Value, json};
+use std::io::{self, BufRead, ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{OnceLock, mpsc};
+use std::time::Duration;
 use std::{env, thread};
 
-fn pass(mut from: impl Read, mut to: impl Write) {
-    let mut b = vec![0; 64 << 10];
-    while let Ok(n) = from.read(&mut b) {
-        if n == 0 || to.write_all(&b[..n]).is_err() {
-            break;
+static AT: OnceLock<String> = OnceLock::new();
+/// How long it may take to answer.
+const PATIENCE: u64 = 15;
+
+pub fn run(address: &str, words: &[&str]) -> io::Result<i32> {
+    let a = AT.get_or_init(|| address.trim_end_matches('/').into());
+    match words {
+        ["who"] => who(a).map(|v| println!("{v}")).map(|()| 0),
+        ["pair", digits, name, id @ ..] => pair(a, digits, name, id.first()),
+        ["forget"] => forget(a),
+        ["watch"] => watch(),
+        ["forward", way] => forward(way),
+        // This one shows the terminal itself.
+        ["shell", ..] => crate::shell::does(words),
+        _ => relayed(words),
+    }
+}
+/// None: this process has to do with the service here.
+pub fn address() -> Option<&'static str> {
+    AT.get().map(String::as_str)
+}
+/// How it ends when it cannot do that, as ssh has it: 255 is for the connection. 254: this Mac is
+/// not paired there.
+pub fn status(e: &io::Error) -> i32 {
+    match e.kind() {
+        ErrorKind::PermissionDenied => 254,
+        ErrorKind::Other | ErrorKind::InvalidInput | ErrorKind::Unsupported => 1,
+        _ => 255,
+    }
+}
+
+// To the page's port.
+
+/// A name is asked for by TLS, the system's own; without that only this machine's own is asked.
+fn port(a: &str, within: u64) -> io::Result<(UnixStream, &str)> {
+    if let Some(h) = a.strip_prefix("https://") {
+        let (host, port) = h.split_once(':').unwrap_or((h, "443"));
+        return Ok((os::secure(host, port, within as i32)?.into(), h));
+    }
+    let h = a.strip_prefix("http://").filter(|h| ["127.0.0.1:", "localhost:", "[::1]:"].iter().any(|n| h.starts_with(n))).ok_or(ErrorKind::InvalidInput)?;
+    let t = TcpStream::connect(h)?;
+    t.set_nodelay(true)?;
+    Ok((OwnedFd::from(t).into(), h))
+}
+/// What it answers, up to the empty line.
+fn head(s: &mut UnixStream, within: u64) -> io::Result<String> {
+    let (mut b, mut one) = (vec![], [0]);
+    s.set_read_timeout(Some(Duration::from_secs(within)))?;
+    while !b.ends_with(b"\r\n\r\n") {
+        if b.len() > 16 << 10 || s.read(&mut one)? == 0 {
+            return Err(gone());
         }
+        b.push(one[0]);
+    }
+    s.set_read_timeout(None)?;
+    Ok(String::from_utf8_lossy(&b).into_owned())
+}
+fn is(head: &str, status: &str) -> bool {
+    head.split(' ').nth(1) == Some(status)
+}
+/// One question; its answer's head, and what it is.
+fn asks(a: &str, what: &str, key: Option<&str>, more: Option<Value>, within: u64) -> io::Result<(String, String)> {
+    let (mut s, host) = port(a, within)?;
+    let mut q = format!("{what} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
+    if let Some(k) = key {
+        q += &format!("Authorization: Bearer {k}\r\n");
+    }
+    let more = more.map_or(String::new(), |v| v.to_string());
+    if !more.is_empty() {
+        q += &format!("Origin: {a}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n", more.len());
+    }
+    s.write_all((q + "\r\n" + &more).as_bytes())?;
+    let (h, mut b) = (head(&mut s, within)?, vec![]);
+    s.set_read_timeout(Some(Duration::from_secs(within)))?;
+    let _ = s.take(64 << 10).read_to_end(&mut b);
+    Ok((h, String::from_utf8_lossy(&b).into_owned()))
+}
+/// The service there, as `UnixStream::connect` gives the one here.
+pub fn connect(a: &str) -> io::Result<UnixStream> {
+    let key = key::find(a).ok_or_else(not_paired)?;
+    let (mut s, host) = port(a, PATIENCE)?;
+    s.write_all(format!("GET /line HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\nConnection: Upgrade\r\nUpgrade: carterm\r\n\r\n").as_bytes())?;
+    let h = head(&mut s, PATIENCE)?;
+    match h.split(' ').nth(1).unwrap_or_default() {
+        "101" => Ok(s),
+        "401" => Err(not_paired()),
+        "404" | "405" => Err(io::Error::other("the carTerm there is too old for that: update it there")),
+        // Whoever stands before it says that it is not there.
+        _ => Err(io::Error::new(ErrorKind::NotConnected, format!("no service there: {}", h.lines().next().unwrap_or_default()))),
+    }
+}
+fn not_paired() -> io::Error {
+    io::Error::new(ErrorKind::PermissionDenied, "this Mac is not paired there")
+}
+
+// Who is there, and whether it knows this Mac.
+
+/// `server`: what it calls itself, `id`: which one it is; without them it is a Mac. `paired`.
+fn who(a: &str) -> io::Result<Value> {
+    let (h, said) = asks(a, "GET /api/session", key::find(a).as_deref(), None, PATIENCE)?;
+    let v: Value = serde_json::from_str(&said).unwrap_or_default();
+    if is(&h, "200") && v["paired"].is_boolean() { Ok(v) } else { Err(io::Error::other("no carTerm there")) }
+}
+/// By the digits that the other machine shows. `wrong`, or `none`: it shows none any more.
+fn pair(a: &str, digits: &str, name: &str, id: Option<&&str>) -> io::Result<i32> {
+    let (h, said) = asks(a, "POST /api/pair", None, Some(json!({ "code": digits, "name": name, "id": id })), PATIENCE)?;
+    let said: Value = serde_json::from_str(&said).unwrap_or_default();
+    if let Some(why) = said["error"].as_str() {
+        println!("{why}");
+        return Ok(1);
+    }
+    let cookie = h.lines().find_map(|l| l.split_once(": carterm=")?.1.split(';').next());
+    let key = said["key"].as_str().or(cookie).filter(|_| is(&h, "200")).ok_or_else(|| io::Error::other("no carTerm there"))?;
+    key::keep(a, key).inspect_err(|_| _ = asks(a, "DELETE /api/session", Some(key), None, PATIENCE)).map(|()| 0)
+}
+/// There, if it can be reached, and here.
+fn forget(a: &str) -> io::Result<i32> {
+    if let Some(k) = key::find(a) {
+        let _ = asks(a, "DELETE /api/session", Some(&k), None, 5);
+    }
+    key::drop(a);
+    Ok(0)
+}
+/// Each as soon as it answers.
+pub fn find(names: &[&str]) -> i32 {
+    let all = names.iter().flat_map(|n| ["", ":8443", ":10443"].map(|p| format!("https://{n}{p}")));
+    let all: Vec<_> = all.map(|a| thread::spawn(move || {
+        let Ok((h, said)) = asks(&a, "GET /api/session", None, None, 8) else { return };
+        let v: Value = serde_json::from_str(&said).unwrap_or_default();
+        if is(&h, "200") && v["paired"].is_boolean() {
+            println!("{}", json!({ "address": a, "server": v["server"], "id": v["id"] }));
+        }
+    })).collect();
+    all.into_iter().for_each(|t| _ = t.join());
+    0
+}
+
+/// The key that this Mac is let in with: in the login keychain, by macOS's own `security`, as the
+/// app has the passwords there (`PasswordStore`). For tests: `CARTERM_KEYCHAIN`, another one;
+/// `CARTERM_KEY`, the key itself.
+mod key {
+    use super::*;
+    const SERVICE: &str = "carTerm service";
+
+    fn security(words: &[&str], said: &str) -> io::Result<String> {
+        let own = env::var("CARTERM_KEYCHAIN").ok();
+        // Told of one that is not there, it takes the user's.
+        if own.as_ref().is_some_and(|k| !std::path::Path::new(k).is_file()) {
+            return Err(io::Error::other("no such keychain"));
+        }
+        let mut c = Command::new("/usr/bin/security").args(words).args(own.filter(|_| said.is_empty())).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        // On its input: every program can read what another was started with.
+        let _ = c.stdin.take().map(|mut i| i.write_all(said.as_bytes()));
+        let o = c.wait_with_output()?;
+        let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+        if o.status.success() { Ok(text(&o.stdout)) } else { Err(io::Error::other(text(&o.stderr))) }
+    }
+    pub fn find(a: &str) -> Option<String> {
+        let told = env::var("CARTERM_KEY").ok().filter(|k| !k.is_empty());
+        told.or_else(|| security(&["find-generic-password", "-a", a, "-s", SERVICE, "-w"], "").ok())
+    }
+    pub fn keep(a: &str, key: &str) -> io::Result<()> {
+        if !a.bytes().chain(key.bytes()).all(|b| b.is_ascii_graphic() && !b"\"\\".contains(&b)) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let place = env::var("CARTERM_KEYCHAIN").map_or(String::new(), |k| format!(" \"{k}\""));
+        security(&["-i"], &format!("add-generic-password -U -a \"{a}\" -s \"{SERVICE}\" -l \"carTerm: {a}\" -D \"carTerm key\" -w \"{key}\"{place}\n")).map(|_| ())
+    }
+    pub fn drop(a: &str) {
+        let _ = security(&["delete-generic-password", "-a", a, "-s", SERVICE], "");
     }
 }
 
-/// From the page's port to the service itself; `rest`: what came with the request already.
-pub fn comes(s: TcpStream, rest: Vec<u8>) {
-    let ends = || -> io::Result<_> {
-        s.set_read_timeout(None)?;
-        let own = UnixStream::connect(PLACE.get().ok_or(io::ErrorKind::NotFound)?)?;
-        Ok((s.try_clone()?, os::End::from(own.try_clone()?), os::End::from(own)))
-    };
-    let Ok((to, from, own)) = ends() else { return };
-    thread::spawn(move || {
-        pass(&from, &to);
-        let _ = to.shutdown(Shutdown::Both);
-    });
-    if (&own).write_all(&rest).is_ok() {
-        pass(&s, &own);
-    }
-    own.over();
-}
+// What goes on over it.
 
-/// Runs one of our own commands for whoever is on the line: what follows are bytes for its input,
-/// none are the end of that.
-pub fn here(words: &[String], line: &Arc<Line>, from: &mut Incoming) -> io::Result<()> {
-    let mut c = Command::new(env::current_exe()?);
-    os::quietly(&mut c).args(words).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = pty::alone(|| c.spawn())?;
-    let (mut input, out, err) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    let l = line.clone();
+/// The words are run there, with this one's input and output.
+fn relayed(words: &[&str]) -> io::Result<i32> {
+    let (line, mut from, _) = service(false)?;
+    ask(&line, "run", json!({ "words": words }))?;
     thread::spawn(move || {
-        let says = l.clone();
-        let errors = thread::spawn(move || {
-            let mut b = vec![];
-            let _ = err.map(|mut e| e.read_to_end(&mut b));
-            let _ = says.json(&Tell::Failed { why: String::from_utf8_lossy(&b).into_owned() });
-        });
-        let mut b = vec![0; 64 << 10];
-        let mut out = out;
-        while let Some(Ok(n)) = out.as_mut().map(|o| o.read(&mut b)) {
-            if n == 0 || !l.bytes(&b[..n]) {
+        let (mut b, mut i) = (vec![0; 64 << 10], io::stdin().lock());
+        while let Ok(n) = i.read(&mut b) {
+            if wire::send(&line, 1, &b[..n], None).is_err() || n == 0 {
                 break;
             }
         }
-        drop(out);
-        let _ = errors.join();
-        l.json(&Tell::Exit { status: child.wait().ok().and_then(|s| s.code()).unwrap_or(255), ms: 0 });
-        let _ = l.socket.shutdown(Shutdown::Both);
     });
-    while let Some(Frame::Bytes(b)) = from.frame() {
-        if b.is_empty() || input.as_mut().is_some_and(|i| i.write_all(&b).is_err()) {
-            input = None;
-        }
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-pub use there::*;
-#[cfg(unix)]
-mod there {
-    use super::*;
-    use crate::shell::{ask, gone, service};
-    use serde_json::{Value, json};
-    use std::os::fd::OwnedFd;
-    use std::sync::OnceLock;
-    use std::time::Duration;
-
-    static AT: OnceLock<String> = OnceLock::new();
-    const KEY: &str = "CARTERM_KEY";
-
-    pub fn run(address: &str, words: &[&str]) -> io::Result<i32> {
-        let _ = AT.set(address.trim_end_matches('/').into());
-        match words {
-            ["pair", digits, name] => pair(digits, name).map(|key| println!("{key}")).map(|()| 0),
-            ["shell", ..] => crate::shell::does(words),
-            _ => relayed(words),
-        }
-    }
-    /// None: this process has to do with the service here.
-    pub fn address() -> Option<&'static str> {
-        AT.get().map(String::as_str)
-    }
-
-    /// To the page's port. A name is asked for by TLS, the system's own.
-    fn port(a: &str) -> io::Result<(UnixStream, String)> {
-        let s = |f: OwnedFd| UnixStream::from(f);
-        if let Some(h) = a.strip_prefix("https://") {
-            let (host, port) = h.split_once(':').unwrap_or((h, "443"));
-            return Ok((s(os::secure(host, port)?), h.into()));
-        }
-        let h = a.strip_prefix("http://").ok_or(io::ErrorKind::InvalidInput)?;
-        let t = TcpStream::connect(h)?;
-        t.set_nodelay(true)?;
-        Ok((s(t.into()), h.into()))
-    }
-    /// What it answers, up to the empty line.
-    fn head(s: &mut UnixStream) -> io::Result<String> {
-        let (mut b, mut one) = (vec![], [0]);
-        s.set_read_timeout(Some(Duration::from_secs(15)))?;
-        while !b.ends_with(b"\r\n\r\n") {
-            if b.len() > 16 << 10 || s.read(&mut one)? == 0 {
-                return Err(gone());
-            }
-            b.push(one[0]);
-        }
-        s.set_read_timeout(None)?;
-        Ok(String::from_utf8_lossy(&b).into_owned())
-    }
-    fn is(head: &str, status: &str) -> bool {
-        head.split(' ').nth(1) == Some(status)
-    }
-    /// The service there, as `UnixStream::connect` gives the one here.
-    pub fn connect(a: &str) -> io::Result<UnixStream> {
-        let (mut s, host) = port(a)?;
-        let key = env::var(KEY).unwrap_or_default();
-        s.write_all(format!("GET /line HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\nConnection: Upgrade\r\nUpgrade: carterm\r\n\r\n").as_bytes())?;
-        let h = head(&mut s)?;
-        if is(&h, "101") { Ok(s) } else { Err(io::Error::other(if is(&h, "401") { "this Mac is not paired".into() } else { format!("no service there: {}", h.lines().next().unwrap_or("")) })) }
-    }
-    /// By the digits that the other machine shows; the key it is let in with from then on.
-    fn pair(digits: &str, name: &str) -> io::Result<String> {
-        let a = address().unwrap_or_default();
-        let (mut s, host) = port(a)?;
-        let b = json!({ "code": digits, "name": name }).to_string();
-        s.write_all(format!("POST /api/pair HTTP/1.1\r\nHost: {host}\r\nOrigin: {a}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).as_bytes())?;
-        let h = head(&mut s)?;
-        let mut b = String::new();
-        let _ = s.read_to_string(&mut b);
-        let said: Value = serde_json::from_str(&b).unwrap_or_default();
-        let cookie = h.lines().find_map(|l| l.split_once(": carterm=")?.1.split(';').next());
-        said["key"].as_str().or(cookie).filter(|_| is(&h, "200")).map(String::from).ok_or_else(|| io::Error::other(said["error"].to_string()))
-    }
-
-    /// The words are run there, with this one's input and output.
-    fn relayed(words: &[&str]) -> io::Result<i32> {
-        let (line, mut from, _) = service(false)?;
-        ask(&line, "run", json!({ "words": words }))?;
-        thread::spawn(move || {
-            let (mut b, mut i) = (vec![0; 64 << 10], io::stdin().lock());
-            while let Ok(n) = i.read(&mut b) {
-                if wire::send(&line, 1, &b[..n], None).is_err() || n == 0 {
-                    break;
+    let mut out = os::out()?;
+    loop {
+        match from.frame().ok_or_else(gone)? {
+            Frame::Json(j) => {
+                let v: Value = serde_json::from_slice(&j).unwrap_or_default();
+                match v["t"].as_str() {
+                    Some("exit") => return Ok(v["status"].as_i64().unwrap_or(255) as i32),
+                    _ => eprint!("{}", v["why"].as_str().unwrap_or("")),
                 }
             }
-        });
-        let mut out = io::stdout().lock();
-        loop {
-            match from.frame().ok_or_else(gone)? {
-                Frame::Json(j) => {
-                    let v: Value = serde_json::from_slice(&j).unwrap_or_default();
-                    match v["t"].as_str() {
-                        Some("exit") => return Ok(v["status"].as_i64().unwrap_or(255) as i32),
-                        _ => eprint!("{}", v["why"].as_str().unwrap_or("")),
+            Frame::Bytes(b) | Frame::Web(b) => out.write_all(&b)?,
+        }
+    }
+}
+
+/// `on`, `terminals <list>`, `off <why>` or `unpaired`, each on a line, whenever it is so.
+fn watch() -> io::Result<i32> {
+    /// Somebody wants to know now; what the line says, by its number.
+    enum Heard {
+        Asked,
+        Said(u32, Option<Value>),
+    }
+    let (tell, told) = mpsc::channel();
+    let asks = tell.clone();
+    thread::spawn(move || {
+        io::stdin().lock().lines().map_while(Result::ok).for_each(|_| _ = asks.send(Heard::Asked));
+        std::process::exit(0);
+    });
+    let (mut n, mut wait) = (0, 2);
+    loop {
+        n += 1;
+        let line = service(false).and_then(|(line, mut from, _)| {
+            ask(&line, "watch", json!({}))?;
+            let tell = tell.clone();
+            thread::spawn(move || {
+                while let Some(f) = from.frame() {
+                    if let Frame::Json(j) = f {
+                        let _ = tell.send(Heard::Said(n, serde_json::from_slice(&j).ok()));
                     }
                 }
-                Frame::Bytes(b) | Frame::Web(b) => out.write_all(&b).and_then(|()| out.flush())?,
+                let _ = tell.send(Heard::Said(n, None));
+            });
+            Ok(line)
+        });
+        match line {
+            Ok(line) => {
+                println!("on");
+                wait = 2;
+                // It answers within some seconds, or is not there any more.
+                let mut within = Duration::from_secs(8);
+                loop {
+                    match told.recv_timeout(within) {
+                        Ok(Heard::Asked) if ask(&line, "list", json!({})).is_ok() => within = Duration::from_secs(8),
+                        Ok(Heard::Said(m, _)) if m != n => {}
+                        Ok(Heard::Said(_, Some(v))) => {
+                            if v["terms"].is_array() {
+                                println!("terminals {}", v["terms"]);
+                            }
+                            within = Duration::from_secs(365 << 16);
+                        }
+                        _ => break,
+                    }
+                }
+                let _ = line.shutdown(Shutdown::Both);
+                println!("off {}", gone());
             }
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => println!("unpaired"),
+            Err(e) => println!("off {e}"),
         }
+        // Asked meanwhile, or by and by.
+        while let Ok(Heard::Said(..)) = told.recv_timeout(Duration::from_secs(wait)) {}
+        wait = (wait * 2).min(30);
     }
 }
 
-#[cfg(all(test, unix))]
-mod tests {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-
-    #[test]
-    fn who_is_let_in() {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let a = format!("http://{}", l.local_addr().unwrap());
-        // What comes right behind the answer is of the line already.
-        let answers = ["101 Switching Protocols\r\nUpgrade: carterm\r\n\r\nfirst", "401 Unauthorized\r\n\r\n", "404 Not Found\r\n\r\n"];
-        let t = std::thread::spawn(move || answers.map(|s| {
-            let (mut c, _) = l.accept().unwrap();
-            let mut b = [0; 4096];
-            let n = c.read(&mut b).unwrap();
-            c.write_all(format!("HTTP/1.1 {s}").as_bytes()).unwrap();
-            String::from_utf8_lossy(&b[..n]).into_owned()
-        }));
-        let mut said = String::new();
-        super::connect(&a).unwrap().read_to_string(&mut said).unwrap();
-        let why = || super::connect(&a).unwrap_err().to_string();
-        assert_eq!((said.as_str(), why().as_str(), why().as_str()), ("first", "this Mac is not paired", "no service there: HTTP/1.1 404 Not Found"));
-        let asked = &t.join().unwrap()[0];
-        assert!(asked.starts_with("GET /line HTTP/1.1\r\n") && asked.contains("\r\nAuthorization: Bearer ") && asked.ends_with("\r\nUpgrade: carterm\r\n\r\n"), "{asked}");
+/// `<port>:<to>:<port>`: whoever connects here is there.
+fn forward(way: &str) -> io::Result<i32> {
+    let (port, to) = way.split_once(':').ok_or(ErrorKind::InvalidInput)?;
+    let port: u16 = port.parse().map_err(|_| ErrorKind::InvalidInput)?;
+    // Taken, say: no matter of the connection.
+    let l = TcpListener::bind(("127.0.0.1", port)).map_err(|e| io::Error::other(e.to_string()))?;
+    println!("on {}", l.local_addr()?.port());
+    thread::spawn(|| {
+        let _ = io::stdin().lock().read_to_end(&mut vec![]);
+        std::process::exit(0);
+    });
+    for s in l.incoming().flatten() {
+        let to = to.to_string();
+        thread::spawn(move || {
+            let _ = s.set_nodelay(true);
+            if through(&s, &to).is_err() {
+                let _ = s.shutdown(Shutdown::Both);
+            }
+        });
     }
+    Ok(0)
+}
+fn through(s: &TcpStream, to: &str) -> io::Result<()> {
+    let (line, mut from, _) = service(false)?;
+    ask(&line, "reach", json!({ "at": to }))?;
+    match next(&mut from) {
+        Some((v, ..)) if v["t"] == "done" => {}
+        _ => return Err(gone()),
+    }
+    let own = s.try_clone()?;
+    let back = thread::spawn(move || {
+        while let Some(Frame::Bytes(b)) = from.frame() {
+            if b.is_empty() || (&own).write_all(&b).is_err() {
+                break;
+            }
+        }
+        let _ = own.shutdown(Shutdown::Write);
+    });
+    let mut b = vec![0; 64 << 10];
+    loop {
+        let n = { s }.read(&mut b).unwrap_or(0);
+        if wire::send(&line, 1, &b[..n], None).is_err() || n == 0 {
+            break;
+        }
+    }
+    let _ = back.join();
+    let _ = line.shutdown(Shutdown::Both);
+    Ok(())
 }

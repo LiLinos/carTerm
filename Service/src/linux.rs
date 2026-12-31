@@ -10,7 +10,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 /// Only a Mac uses the service of another machine so (`at.rs`).
-pub fn secure(_: &str, _: &str) -> io::Result<OwnedFd> {
+pub fn secure(_: &str, _: &str, _: i32) -> io::Result<OwnedFd> {
     Err(io::ErrorKind::Unsupported.into())
 }
 

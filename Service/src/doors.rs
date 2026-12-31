@@ -201,6 +201,16 @@ fn path_of(url: &str, to: &str) -> Option<String> {
 fn on_this(port: u16) -> [SocketAddr; 2] {
     [(Ipv4Addr::LOCALHOST, port).into(), (Ipv6Addr::LOCALHOST, port).into()]
 }
+/// To a program on this machine, or on another that this one gets to.
+pub fn way_to(at: &str) -> Option<TcpStream> {
+    let (name, port) = address(at)?;
+    let s = match name.as_str() {
+        "localhost" => on_this(port).iter().find_map(|a| pty::alone(|| os::near(a)).ok()),
+        _ => at.to_socket_addrs().ok()?.find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(5)).ok()),
+    }?;
+    let _ = s.set_nodelay(true);
+    Some(s)
+}
 /// `name:port`, `127.0.0.1:port` or `[address]:port`.
 fn address(s: &str) -> Option<(String, u16)> {
     let (host, port) = s.rsplit_once(':')?;
@@ -368,15 +378,10 @@ impl Door {
     }
     /// Its connection may have gone since: once more then, for all who wait.
     fn program(&self) -> Option<End> {
-        let Some((name, port)) = address(&self.at) else { return None };
         if self.host.is_none() {
-            let s = match name.as_str() {
-                "localhost" => on_this(port).iter().find_map(|a| pty::alone(|| os::near(a)).ok()),
-                _ => self.at.to_socket_addrs().ok()?.find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(5)).ok()),
-            }?;
-            let _ = s.set_nodelay(true);
-            return Some(s.into());
+            return way_to(&self.at).map(End::from);
         }
+        let (name, port) = address(&self.at)?;
         let line = || self.line(&name, port);
         let had = self.told.lock().unwrap().0;
         line().unwrap_or_else(|| {

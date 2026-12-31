@@ -1,0 +1,185 @@
+//! A Mac at the service of another machine without ssh (technical-design.md §23.13): both ends
+//! are the program itself, in a home folder of the test's, with a keychain of the test's.
+#![cfg(target_os = "macos")]
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+use std::{fs, thread};
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_carterm-service");
+const MAC: &str = "3F2504E0-4F89-41D3-9A0C-0305E82C3301";
+
+struct There {
+    /// No longer than a socket's name may be.
+    home: PathBuf,
+    service: Child,
+    address: String,
+}
+impl Drop for There {
+    fn drop(&mut self) {
+        let _ = self.service.kill();
+        let _ = self.service.wait();
+        let _ = fs::remove_dir_all(&self.home);
+    }
+}
+impl There {
+    /// As `carterm-service page on` has it on a server, without what that looks for there.
+    fn new() -> There {
+        let home = PathBuf::from(format!("/tmp/ct-{:x}", std::process::id()));
+        let dir = home.join(".carterm/server");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir(home.join("my proj")).unwrap();
+        let home = fs::canonicalize(home).unwrap();
+        let listener = UnixListener::bind(dir.join("service")).unwrap();
+        let fd = listener.as_raw_fd();
+        let mut c = Command::new(PROGRAM);
+        c.env_clear().env("HOME", &home).env("USER", "me").stdin(Stdio::null()).stderr(Stdio::null());
+        // As its descriptor 3, which it may have here too.
+        unsafe { c.pre_exec(move || { if fd == 3 { libc::fcntl(3, libc::F_SETFD, 0) } else { libc::dup2(fd, 3) }; Ok(()) }) };
+        let service = c.spawn().unwrap();
+        // Nobody waits for one that is not there.
+        drop(listener);
+        let mut its = UnixStream::connect(dir.join("service")).unwrap();
+        its.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let q = format!(r#"{{"t":"page","page":"/nowhere","tailscale":null,"env":{{"HOME":"{0}","USER":"me","SHELL":"/bin/sh","PATH":"/usr/bin:/bin"}},"shell":{{"argv":["/bin/sh"],"cwd":"{0}"}}}}"#, home.display());
+        its.write_all(&[&(q.len() as u32 + 1).to_be_bytes()[..], &[0], q.as_bytes()].concat()).unwrap();
+        let mut said = String::new();
+        while !said.contains("\"port\":") {
+            let mut head = [0; 5];
+            its.read_exact(&mut head).unwrap();
+            let mut b = vec![0; u32::from_be_bytes(head[..4].try_into().unwrap()) as usize - 1];
+            its.read_exact(&mut b).unwrap();
+            said = String::from_utf8(b).unwrap();
+        }
+        let port: String = said.split("\"port\":").nth(1).unwrap().chars().take_while(char::is_ascii_digit).collect();
+        let t = There { home, service, address: format!("http://127.0.0.1:{port}") };
+        let keys = t.keys();
+        assert!(Command::new("/usr/bin/security").args(["create-keychain", "-p", "x", &keys]).status().unwrap().success());
+        t
+    }
+    fn keys(&self) -> String {
+        self.home.join("t.keychain-db").to_string_lossy().into_owned()
+    }
+    fn command(&self, words: &[&str]) -> Command {
+        let mut c = Command::new(PROGRAM);
+        c.args(["at", &self.address]).args(words).env("CARTERM_KEYCHAIN", self.keys()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c
+    }
+    fn starts(&self, words: &[&str]) -> (Child, BufReader<std::process::ChildStdout>) {
+        let mut c = self.command(words).spawn().unwrap();
+        let out = BufReader::new(c.stdout.take().unwrap());
+        (c, out)
+    }
+    /// Its status, and what it says and complains of.
+    fn asked(&self, words: &[&str], input: &str) -> (i32, String, String) {
+        let mut c = self.command(words).spawn().unwrap();
+        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let o = c.wait_with_output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap())
+    }
+    /// What the user does there.
+    fn shows(&self, digits: &str) {
+        assert!(Command::new(PROGRAM).args(["page", "code", digits]).env("HOME", &self.home).stdout(Stdio::null()).status().unwrap().success());
+    }
+}
+fn until(from: &mut impl Read, end: &str) -> String {
+    let (mut said, mut b) = (vec![], [0]);
+    while !String::from_utf8_lossy(&said).ends_with(end) {
+        assert!(from.read(&mut b).unwrap() == 1, "{}", String::from_utf8_lossy(&said));
+        said.push(b[0]);
+    }
+    String::from_utf8(said).unwrap()
+}
+fn line(from: &mut impl BufRead) -> String {
+    let mut s = String::new();
+    from.read_line(&mut s).unwrap();
+    s.trim_end().into()
+}
+
+#[test]
+fn all_of_it() {
+    // Whoever waits for something that does not come does not wait for ever.
+    thread::spawn(|| { thread::sleep(Duration::from_secs(40)); eprintln!("stands still"); std::process::abort() });
+    let t = There::new();
+
+    // Who may come.
+    let (status, said, _) = t.asked(&["who"], "");
+    assert!(status == 0 && said.contains(r#""paired":false"#) && said.contains(r#""id":""#) && said.contains(r#""server":"#), "{said}");
+    assert_eq!((t.asked(&["list"], "").0, t.asked(&["pair", "123456", "Mac", MAC], "")), (254, (1, "none\n".into(), String::new())));
+    t.shows("123456");
+    assert_eq!(t.asked(&["pair", "111111", "Mac", MAC], ""), (1, "wrong\n".into(), String::new()));
+    assert_eq!(t.asked(&["pair", "123456", "Mac", MAC], ""), (0, String::new(), String::new()));
+    assert!(t.asked(&["who"], "").1.contains(r#""paired":true"#));
+    // Once more, it is still one.
+    t.shows("654321");
+    assert_eq!(t.asked(&["pair", "654321", "Mac", MAC], "").0, 0);
+    let (_, page, _) = t.asked(&["page"], "");
+    assert!(page.matches(r#""name":"Mac""#).count() == 1 && page.contains(&format!(r#""here":["{MAC}"]"#)), "{page}");
+
+    // What is run there: as if they had logged in.
+    let home = t.home.to_string_lossy().into_owned();
+    assert_eq!(t.asked(&["exec", "echo $HOME $PATH; pwd; cat; echo no >&2; exit 7"], "typed"), (7, format!("{home} /usr/bin:/bin\n{home}\ntyped"), "no\n".into()));
+    let (_, probe, _) = t.asked(&["probe"], "");
+    assert!(["system macos\n", "\nbuild ", "\nid ", "\nsince 1", "\nterminals []\n"].iter().all(|w| probe.contains(w)), "{probe}");
+    let hello = [&5u32.to_be_bytes()[..], &[1, 0, 0, 0, 3]].concat();
+    let mut files = t.command(&["files"]).spawn().unwrap();
+    files.stdin.take().unwrap().write_all(&hello).unwrap();
+    assert_eq!(files.wait_with_output().unwrap().stdout[4..9], [2, 0, 0, 0, 3]);
+
+    // The line that says what there is; and a terminal.
+    let (mut watch, mut says) = t.starts(&["watch"]);
+    assert_eq!([line(&mut says), line(&mut says)], ["on", "terminals []"]);
+    let id = "11111111-1111-4111-8111-111111111111";
+    let its = format!("{home}/my proj");
+    let (mut shell, mut out) = t.starts(&["shell", id, "in", &its, "run", "echo $LC_CARTERM_SESSION; exec cat"]);
+    let first = until(&mut out, "\u{7}");
+    assert_eq!(first, "\x1b]6973;carterm-again=new\x07");
+    assert!(until(&mut out, "\r\n").contains(id));
+    let front = until(&mut out, "\u{7}");
+    assert!(front.contains(&format!("\x1b]6973;carterm-front={its}\tcat\t")), "{front:?}");
+    let there = line(&mut says);
+    assert!(there.contains(id) && there.contains(r#""shown":true"#), "{there}");
+    // It stays when we go, and we come back to it.
+    shell.kill().unwrap();
+    assert!(line(&mut says).contains(r#""shown":false"#));
+    let (mut shell, mut out) = t.starts(&["shell", id, "again"]);
+    assert!(!until(&mut out, "\u{7}").contains("none"));
+    shell.stdin.take().unwrap().write_all(b"\x04").unwrap();
+    assert_eq!(shell.wait().unwrap().code(), Some(0));
+    while line(&mut says) != "terminals []" {}
+
+    // Programs that listen there.
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    thread::spawn(move || for mut s in l.incoming().flatten() {
+        let mut b = String::new();
+        s.read_to_string(&mut b).unwrap();
+        s.write_all(b.to_uppercase().as_bytes()).unwrap();
+    });
+    let (mut way, mut says_way) = t.starts(&["forward", &format!("0:localhost:{port}")]);
+    let own = line(&mut says_way).strip_prefix("on ").unwrap().to_string();
+    let mut s = TcpStream::connect(format!("127.0.0.1:{own}")).unwrap();
+    s.write_all("ab".repeat(200_000).as_bytes()).unwrap();
+    s.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut back = String::new();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    s.read_to_string(&mut back).unwrap();
+    assert!(back == "AB".repeat(200_000));
+    drop(way.stdin.take());
+    assert_eq!(way.wait().unwrap().code(), Some(0));
+
+    // No longer: the line is cut, and nothing is left on either side.
+    assert_eq!(t.asked(&["forget"], "").0, 0);
+    assert!(line(&mut says).starts_with("off ") && line(&mut says) == "unpaired");
+    drop(watch.stdin.take());
+    assert_eq!(watch.wait().unwrap().code(), Some(0));
+    assert_eq!(t.asked(&["list"], "").0, 254);
+    // Nobody there, and none but this machine without TLS.
+    let ends = |a: &str| Command::new(PROGRAM).args(["at", a, "list"]).env("CARTERM_KEY", "x").stderr(Stdio::null()).status().unwrap().code().unwrap();
+    assert_eq!([ends("http://127.0.0.1:1"), ends("http://example.org")], [255, 1]);
+}

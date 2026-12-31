@@ -77,6 +77,9 @@ pub enum Ask {
         size: Option<Size>,
         #[serde(default)]
         far: bool,
+        /// It is to be said what is in front, and where (`Front`).
+        #[serde(default)]
+        tells: bool,
     },
     /// One that carTerm started itself, with its descriptor. The next message, of bytes, is
     /// what it shows.
@@ -92,11 +95,19 @@ pub enum Ask {
         id: String,
         #[serde(default)]
         host: Option<String>,
+        /// In place of the shell; and the folder that it begins in.
+        #[serde(default)]
+        command: Option<String>,
+        #[serde(default)]
+        cwd: Option<String>,
         #[serde(flatten)]
         size: Size,
     },
-    /// … and one of our commands, on this line.
+    /// … one of our commands, on this line; a program that listens at `at`, on this line.
     Run { words: Vec<String> },
+    Reach { at: String },
+    /// `Listed`, now and whenever it is another list. More may be asked meanwhile.
+    Watch,
     /// The terminals that nobody looks at.
     Left,
     /// End those.
@@ -174,12 +185,19 @@ pub struct Listed<'a> {
 #[derive(Serialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum Tell<'a> {
-    Hello { version: u32, build: &'a str },
+    Hello {
+        version: u32,
+        build: &'a str,
+        /// Which service it is (`own::id`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
     /// With the terminal's descriptor.
     Opened { pid: i32 },
     /// Another session shows it from now on.
     Taken,
-    Listed { terms: Vec<Listed<'a>> },
+    /// `Process::said`.
+    Front { said: String },
     Attached {
         pid: i32,
         #[serde(flatten)]

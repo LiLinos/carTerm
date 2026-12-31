@@ -77,6 +77,20 @@ pub fn there(said: &[u8]) -> Option<(String, Process)> {
     Some((folder, Process { pid, name, args: args.split('\x1f').filter(|a| !a.is_empty()).map(String::from).collect(), place: None }))
 }
 
+impl Process {
+    /// The same of a terminal here: the folder, the name, the number and the words of what is in
+    /// front; in tmux of what is in front in its pane. And whether it is tmux that says so.
+    pub fn said(&self) -> Option<(String, bool)> {
+        let one = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+        if let Some(s) = Tmux::find(self.pid).and_then(|t| t.own("#{pane_current_path}\t#{pane_current_command}\t")) {
+            return Some((s, true));
+        }
+        let mut words = self.args.iter().map(|a| one(a)).collect::<Vec<_>>().join("\x1f");
+        words.truncate(words.floor_char_boundary(512));
+        Some((format!("{}\t{}\t{}\t{words}", one(&self.directory()?), one(&self.name), self.pid), false))
+    }
+}
+
 /// A tmux client that draws in the terminal: the program in front, or one below it that passes
 /// tmux through. Control-mode clients draw nothing.
 pub struct Tmux {
@@ -381,6 +395,16 @@ mod tests {
         let two = "0\ton\ttop\t0 0 0 49 20 /srv/left\t1 51 0 99 20 /srv/my right";
         assert_eq!([at(two, Some((1, 3))), at(two, Some((21, 60))), at(two, Some((0, 3))), at(two, None)].map(Option::unwrap), ["/srv/left", "/srv/my right", "/srv/my right", "/srv/my right"]);
         assert_eq!(at("1\ton\tbottom\t0 0 0 49 20 /a\t1 0 0 99 20 /zoomed", Some((1, 3))).unwrap(), "/zoomed");
+    }
+
+    #[test]
+    fn said_and_heard() {
+        let mut me = Process::find(std::process::id() as i32).unwrap();
+        me.args = vec!["a\tb".into(), "c\nd".into(), "ü".repeat(400)];
+        let (s, in_tmux) = me.said().unwrap();
+        let (d, p) = there(s.as_bytes()).unwrap();
+        assert_eq!((Some(d), p.pid, p.name, in_tmux), (me.directory(), me.pid, me.name, false));
+        assert_eq!((&p.args[..2], p.args[2].starts_with("üüü"), s.lines().count()), (&["a b".to_string(), "c d".into()][..], true, 1));
     }
 
     #[test]

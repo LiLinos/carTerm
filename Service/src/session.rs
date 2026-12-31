@@ -188,7 +188,8 @@ pub fn argv(host: Option<&str>, command: Option<&str>) -> Vec<String> {
     }
 }
 
-pub fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) -> io::Result<i32> {
+/// `cwd`: where a new one begins, if we do not come by ssh.
+pub fn show(id: &str, again: bool, cwd: Option<&str>, host: Option<&str>, command: Option<&str>) -> io::Result<i32> {
     // SAFETY: before there are other threads.
     unsafe {
         env::set_var(MARKER, id);
@@ -224,7 +225,8 @@ pub fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) ->
     // Its output has been shown up to here.
     let mut at = None;
     loop {
-        let mut v = json!({ "id": id, "want": "picture", "far": true, "since": at });
+        // Whoever comes by ssh looks for itself.
+        let mut v = json!({ "id": id, "want": "picture", "far": true, "since": at, "tells": far });
         if let Some(z) = size() {
             v["size"] = z;
         }
@@ -233,17 +235,17 @@ pub fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) ->
         if said["t"] == "failed" {
             if at.is_some() {
                 // It was there a moment ago: its service has gone, and everything with it.
-                return Err(io::Error::other("the program is gone"));
+                return Err(io::Error::new(io::ErrorKind::NotConnected, "the program is gone"));
             }
             if far {
                 let mut v = size().unwrap_or(json!({ "cols": 80, "rows": 24 }));
-                (v["id"], v["host"]) = (id.into(), host.into());
+                (v["id"], v["host"], v["command"], v["cwd"]) = (id.into(), host.into(), command.into(), cwd.into());
                 ask(&line, "new", v)?;
                 match next(&mut from) {
                     Some((v, ..)) if v["t"] == "done" => {}
                     v => return Err(io::Error::other(v.map_or(String::new(), |v| v.0["why"].to_string()))),
                 }
-                ask(&line, "attach", json!({ "id": id, "want": "rest", "far": true }))?;
+                ask(&line, "attach", json!({ "id": id, "want": "rest", "far": true, "tells": true }))?;
                 (said, master, _) = next(&mut from).ok_or_else(gone)?;
                 if said["t"] == "failed" {
                     return Err(io::Error::other(said["why"].to_string()));
@@ -289,8 +291,9 @@ pub fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) ->
                     None => {
                         let (mut b, mut i) = (vec![0; 16 << 10], io::stdin().lock());
                         while let Ok(n) = i.read(&mut b) && n > 0 {
-                            if let Some(l) = &*NOW.lock().unwrap() {
-                                let _ = wire::send(l, 1, &b[..n], None);
+                            // Broken off, it waits for the next line.
+                            while !NOW.lock().unwrap().as_ref().is_some_and(|l| wire::send(l, 1, &b[..n], None).is_ok()) {
+                                thread::sleep(std::time::Duration::from_millis(100));
                             }
                         }
                     }
@@ -323,10 +326,23 @@ pub fn show(id: &str, again: bool, host: Option<&str>, command: Option<&str>) ->
                 return Ok(v["status"].as_i64().unwrap_or(0) as i32);
             } else if v["t"] == "taken" {
                 return Ok(TAKEN);
+            } else if let (true, Some(s)) = (v["t"] == "front", v["said"].as_str()) {
+                let s: String = s.chars().map(|c| if c.is_control() && !"\t\x1f".contains(c) { ' ' } else { c }).collect();
+                write!(out, "\x1b]6973;carterm-front={s}\x07")?;
+                out.flush()?;
             }
         }
         // It goes on as another version, or we took nothing for too long.
         at = Some(shown);
-        (line, from, _) = service(false)?;
+        let mut new = service(false);
+        // From afar nobody is there for a moment then, and a network may have changed.
+        for _ in 0..10 {
+            if !far || !matches!(&new, Err(e) if e.kind() != io::ErrorKind::PermissionDenied) {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(300));
+            new = service(false);
+        }
+        (line, from, _) = new?;
     }
 }

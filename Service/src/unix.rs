@@ -4,7 +4,7 @@ use std::ffi::{CStr, CString};
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdout, Command};
@@ -51,6 +51,16 @@ pub fn inherit(old: &str, new: &Path) -> bool {
 pub fn rename(new: &Path, old: &str) -> io::Result<()> {
     std::fs::rename(new, old)
 }
+pub fn permit(p: &Path, mode: u32) -> io::Result<()> {
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode & 0o7777))
+}
+/// Open as far as it takes to say when it was changed.
+pub fn touched(p: &Path) -> io::Result<File> {
+    File::open(p).or_else(|_| File::options().write(true).open(p))
+}
+pub fn leads(to: &str, at: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(to, at)
+}
 
 pub fn home() -> String {
     if let Some(h) = std::env::var("HOME").ok().filter(|h| h.starts_with('/')) {
@@ -91,6 +101,15 @@ pub fn fitting(pattern: &str) -> Vec<PathBuf> {
     }
 }
 
+/// The output, as it is: `io::stdout` looks for lines.
+pub fn out() -> io::Result<File> {
+    Ok(io::stdout().as_fd().try_clone_to_owned()?.into())
+}
+/// A command line from another machine, and what it is to find in its environment: for the
+/// user's shell, as sshd has it done.
+pub fn line(command: &str, shell: Option<&str>) -> Option<(Vec<String>, Option<(String, String)>)> {
+    Some(([shell.filter(|s| !s.is_empty()).unwrap_or("/bin/sh"), "-c", command].map(String::from).into(), None))
+}
 /// One of ssh's programs.
 pub fn ssh(name: &str, words: &[&str]) -> Command {
     let mut c = Command::new(name);

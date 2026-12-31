@@ -64,7 +64,8 @@ impl Devices {
     }
     /// The device's secret, for the one time it is said; or why not: `none` (no code is shown,
     /// or it is too old) or `wrong`.
-    pub fn pair(&mut self, digits: &str, name: &str, own: Option<&str>) -> Result<(String, Device), &'static str> {
+    /// `id`: one that has an id of its own, a Mac: paired once more it is still one.
+    pub fn pair(&mut self, digits: &str, name: &str, own: Option<&str>, id: Option<&str>) -> Result<(String, Device), &'static str> {
         let Some((code, until, left)) = self.code.take().filter(|c| c.1 > Instant::now()) else { return Err("none") };
         if !same(digits, &code) {
             self.code = (left > 1).then_some((code, until, left - 1));
@@ -75,7 +76,9 @@ impl Devices {
         if shown.is_empty() {
             shown = "?".into();
         }
-        let d = Device { id: sys::uuid(), name: shown, hash: hash(&secret), paired: at, seen: at, own: own.filter(|o| o.len() == 44).map(String::from) };
+        let id = id.filter(|i| i.len() == 36 && i.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).map_or_else(sys::uuid, String::from);
+        self.remove(&id);
+        let d = Device { id, name: shown, hash: hash(&secret), paired: at, seen: at, own: own.filter(|o| o.len() == 44).map(String::from) };
         self.list.push(d.clone());
         Ok((secret, d))
     }
@@ -100,13 +103,13 @@ mod tests {
     #[test]
     fn pairing() {
         let mut all = Devices::default();
-        assert_eq!(all.pair("000000", "x", None).err(), Some("none"));
+        assert_eq!(all.pair("000000", "x", None, None).err(), Some("none"));
         all.show(Some("123456".into()));
-        assert_eq!([all.pair("111111", "x", None).err(), all.pair("", "x", None).err()], [Some("wrong"); 2]);
-        let (secret, d) = all.pair("123456", "iPhone\n", None).unwrap();
+        assert_eq!([all.pair("111111", "x", None, None).err(), all.pair("", "x", None, None).err()], [Some("wrong"); 2]);
+        let (secret, d) = all.pair("123456", "iPhone\n", None, None).unwrap();
         assert_eq!((d.name.as_str(), secret.len()), ("iPhone", 64));
         // Once only.
-        assert_eq!(all.pair("123456", "x", None).err(), Some("none"));
+        assert_eq!(all.pair("123456", "x", None, None).err(), Some("none"));
         assert_eq!(all.with(Some(&secret)), Some(&d));
         assert!([Some(secret.to_uppercase().as_str()), Some(""), None].iter().all(|s| all.with(*s).is_none()));
         assert!(!serde_json::to_string(&all.list).unwrap().contains(&secret));
@@ -118,14 +121,20 @@ mod tests {
         assert!(all.with(Some(&secret)).is_none());
         // Too often, too late, taken back.
         all.show(Some("123456".into()));
-        (0..TRIES).for_each(|_| _ = all.pair("111111", "x", None));
-        assert!(!all.is_shown() && all.pair("123456", "x", None).err() == Some("none"));
+        (0..TRIES).for_each(|_| _ = all.pair("111111", "x", None, None));
+        assert!(!all.is_shown() && all.pair("123456", "x", None, None).err() == Some("none"));
         all.show(Some("123456".into()));
         all.code.as_mut().unwrap().1 = Instant::now();
-        assert_eq!(all.pair("123456", "x", None).err(), Some("none"));
+        assert_eq!(all.pair("123456", "x", None, None).err(), Some("none"));
         all.show(Some("123456".into()));
         all.show(None);
-        assert_eq!(all.pair("123456", "x", None).err(), Some("none"));
+        assert_eq!(all.pair("123456", "x", None, None).err(), Some("none"));
+        // A Mac that comes again: one, with the new secret only.
+        let id = "3F2504E0-4F89-41D3-9A0C-0305E82C3301";
+        let [a, b] = ["old", "new"].map(|n| { all.show(Some("123456".into())); all.pair("123456", n, None, Some(id)).unwrap() });
+        assert_eq!((all.list.len(), all.with(Some(&a.0)), all.with(Some(&b.0)).unwrap().id.as_str()), (1, None, id));
+        all.show(Some("123456".into()));
+        assert_eq!(all.pair("123456", "x", None, Some("../x")).unwrap().1.id.len(), 36);
     }
 
     /// As versions of carTerm before the service have kept it.
@@ -142,14 +151,14 @@ mod tests {
     fn two_secrets() {
         let mut all = Devices::default();
         all.show(Some("123456".into()));
-        let (secret, _) = all.pair("123456", "iPhone", Some(&hash("its own"))).unwrap();
+        let (secret, _) = all.pair("123456", "iPhone", Some(&hash("its own")), None).unwrap();
         let mut mac = Devices::default();
         mac.take(all.for_mac());
         assert_eq!([all.with(Some(&secret)).is_some(), all.with(Some("its own")).is_some()], [true, false]);
         assert_eq!([mac.with(Some(&secret)).is_some(), mac.with(Some("its own")).is_some()], [false, true]);
         // One without: nobody can be it.
         all.show(Some("123456".into()));
-        all.pair("123456", "old", None).unwrap();
+        all.pair("123456", "old", None, None).unwrap();
         mac.take(all.for_mac());
         assert_eq!((mac.list.len(), mac.with(Some("")).is_none()), (2, true));
     }

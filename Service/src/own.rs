@@ -183,6 +183,20 @@ pub fn place() -> PathBuf {
 fn text_of(file: &str) -> Option<String> {
     fs::read(place().join(file)).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
 }
+/// Which service this is, whatever its address, its name and its version come to be (§23.14).
+/// None: a Mac's own, which carTerm knows by its own.
+pub fn id() -> Option<String> {
+    static ID: OnceLock<String> = OnceLock::new();
+    let its = || {
+        let file = folder().join("id");
+        fs::read_to_string(&file).ok().map(|s| s.trim().to_string()).filter(|s| s.len() == 36).unwrap_or_else(|| {
+            let new = sys::uuid();
+            let _ = fs::write(&file, &new);
+            new
+        })
+    };
+    crate::web::web().is_a_server().then(|| ID.get_or_init(its).clone())
+}
 /// Which version of a file that is; nobody writes over another one than they have seen.
 pub fn mark(text: &str) -> String {
     sys::hex(&sys::sha256(text.as_bytes())[..8])
@@ -645,7 +659,7 @@ impl Own {
             }
         }).collect();
         let own = self.me.command.as_ref();
-        k.shell = Launch { argv: crate::session::argv(None, own.map(String::as_str)), env: BTreeMap::from([("TERM".into(), "xterm-256color".into()), ("COLORTERM".into(), "truecolor".into())]), cwd: os::said(Path::new(&home())), status: None };
+        k.shell = Launch { argv: crate::session::argv(None, own.map(String::as_str)), env: BTreeMap::from([("TERM".into(), "xterm-256color".into()), ("COLORTERM".into(), "truecolor".into()), ("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into())]), cwd: os::said(Path::new(&home())), status: None };
     }
 }
 

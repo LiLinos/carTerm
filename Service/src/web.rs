@@ -10,7 +10,7 @@ use crate::peer::{Open, Peer, Wanted};
 use crate::tailscale::{self, Outside, Tailscale};
 use crate::term::Line;
 use crate::wire::{Frame, Incoming, Tell};
-use crate::{at, files, log, pictures, pty, sys};
+use crate::{afar, files, log, own, pictures, pty, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -99,6 +99,8 @@ struct State {
     app: Option<Arc<Line>>,
     peers: BTreeMap<u32, Arc<Peer>>,
     peers_ever: u32,
+    /// The user's Macs that use this service from afar (`afar.rs`): whose line that is.
+    lines: BTreeMap<u32, (String, TcpStream)>,
     fetches: BTreeMap<u32, mpsc::Sender<File>>,
     fetches_ever: u32,
 }
@@ -286,7 +288,7 @@ impl Web {
     pub fn stands(&self) -> Tell<'static> {
         let state = self.way();
         let s = self.state.lock().unwrap();
-        Tell::Page { state, devices: s.devices.for_mac(), here: s.peers.values().filter(|p| p.is_here()).map(|p| p.device.clone()).collect(), code: s.devices.is_shown(), port: s.port }
+        Tell::Page { state, devices: s.devices.for_mac(), here: s.peers.values().filter(|p| p.is_here()).map(|p| p.device.clone()).chain(s.lines.values().map(|l| l.0.clone())).collect(), code: s.devices.is_shown(), port: s.port }
     }
     /// The way to it, once that is known.
     pub fn way(&self) -> tailscale::State {
@@ -318,7 +320,7 @@ impl Web {
     /// Those that were paired, for one of them.
     pub fn devices(&self, p: &Peer) -> Value {
         let s = self.state.lock().unwrap();
-        let is_here = |id: &str| s.peers.values().any(|p| p.is_here() && p.device == id);
+        let is_here = |id: &str| s.peers.values().any(|p| p.is_here() && p.device == id) || s.lines.values().any(|l| l.0 == id);
         s.devices.list.iter().map(|d| json!({ "id": d.id, "name": d.name, "seen": d.seen + 978_307_200.0, "me": d.id == p.device, "here": is_here(&d.id) })).collect()
     }
     fn all_peers(&self) -> Vec<Arc<Peer>> {
@@ -444,6 +446,7 @@ impl Web {
         self.keep_devices();
         let its: Vec<_> = self.state.lock().unwrap().peers.values().filter(|p| p.device == device).cloned().collect();
         its.iter().for_each(|p| self.leave(p));
+        self.state.lock().unwrap().lines.values().filter(|l| l.0 == device).for_each(|l| _ = l.1.shutdown(Shutdown::Both));
         self.doors.part_with(device);
     }
 
@@ -460,7 +463,7 @@ impl Web {
     pub fn pair_for_tests(&self) -> (String, String) {
         let mut s = self.state.lock().unwrap();
         s.devices.show(Some("123456".into()));
-        s.devices.pair("123456", "iPhone", None).map(|(k, d)| (k, d.id)).unwrap()
+        s.devices.pair("123456", "iPhone", None, None).map(|(k, d)| (k, d.id)).unwrap()
     }
     pub fn tailscale(&self) -> Option<String> {
         self.state.lock().unwrap().on.as_ref().and_then(|c| c.tailscale.clone())
@@ -575,6 +578,7 @@ impl Web {
             }
             s.devices.show(None);
             s.fetches.clear();
+            s.lines.values().for_each(|l| _ = l.1.shutdown(Shutdown::Both));
             (std::mem::take(&mut s.peers), std::mem::take(&mut s.port))
         };
         self.doors.end();
@@ -648,12 +652,33 @@ impl Web {
                 }
                 Err((a, d)) => {
                     if s.write_all(&a.data(false)).is_ok() {
-                        if r.path == "/line" { at::comes(s, requests.0) } else { self.talk(&r, d, s, requests.0) }
+                        if r.path == "/line" { self.line(&d.id, s, requests.0) } else { self.talk(&r, d, s, requests.0) }
                     }
                     return;
                 }
             }
         }
+    }
+
+    /// A Mac of the user's, for as long as it may come. It has one for each of its tabs and more:
+    /// they do not count.
+    fn line(&self, device: &str, s: TcpStream, rest: Vec<u8>) {
+        let Ok(copy) = s.try_clone() else { return };
+        let n = {
+            let mut all = self.state.lock().unwrap();
+            if all.on.is_none() || !all.devices.list.iter().any(|d| d.id == device) {
+                return;
+            }
+            all.devices.seen(device);
+            all.peers_ever += 1;
+            let n = all.peers_ever;
+            all.lines.insert(n, (device.into(), copy));
+            n
+        };
+        self.connections.fetch_sub(1, SeqCst);
+        afar::comes(s, rest);
+        self.connections.fetch_add(1, SeqCst);
+        self.state.lock().unwrap().lines.remove(&n);
     }
 
     /// Whether this Mac's page was asked for, under one of its names: another site's name that
@@ -708,8 +733,13 @@ impl Web {
                 return Err((a, d));
             }
             // A Mac of the user's (`at.rs`): no page can say that it is a device that way.
-            ("GET", "/line") => {
+            ("GET", "/line") | ("DELETE", "/api/session") => {
                 let Some(d) = r.header("authorization").strip_prefix("Bearer ").and_then(|s| self.state.lock().unwrap().devices.with(Some(s)).cloned()) else { return Ok(Response::status(401)) };
+                // It does not come any more.
+                if r.method == "DELETE" {
+                    self.part_with(&d.id);
+                    return Ok(Response::status(204));
+                }
                 if r.header("upgrade") != ITS {
                     return Ok(Response::status(400));
                 }
@@ -720,7 +750,7 @@ impl Web {
                 let mut a = json!({ "paired": device().is_some(), "lang": lang });
                 // Of a server: its name, to say where digits are to be had.
                 if let Some(k) = self.away.kit().filter(|k| k.server.is_some() && self.is_alone()) {
-                    a["server"] = k.mac.into();
+                    (a["server"], a["id"]) = (k.mac.into(), own::id().into());
                 }
                 if let Some(h) = hub {
                     a["moved"] = h.into();
@@ -733,7 +763,7 @@ impl Web {
                 let (true, Some(code)) = (own, asked["code"].as_str()) else { return Ok(Response::status(403)) };
                 let (paired, shown) = {
                     let mut s = self.state.lock().unwrap();
-                    (s.devices.pair(code, asked["name"].as_str().unwrap_or(""), asked["own"].as_str()), s.devices.is_shown())
+                    (s.devices.pair(code, asked["name"].as_str().unwrap_or(""), asked["own"].as_str(), asked["id"].as_str()), s.devices.is_shown())
                 };
                 if !shown {
                     self.tell(&Event::Used);

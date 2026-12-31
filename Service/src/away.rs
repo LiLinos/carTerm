@@ -896,9 +896,27 @@ impl Away {
         Some(id)
     }
 
-    /// A terminal that a Mac wants from afar; the list finds it by itself.
-    pub fn starts(&self, id: &str, host: Option<&str>, size: Size) -> bool {
-        self.kit.lock().unwrap().as_ref().is_some_and(|k| k.run(id, host, None, size, false, None).is_some())
+    /// A terminal that a Mac wants from afar; the list finds it by itself. `command`: in place of
+    /// the shell; `cwd`: where it begins, if there is such a folder.
+    pub fn starts(&self, id: &str, host: Option<&str>, command: Option<&str>, cwd: Option<String>, size: Size) -> bool {
+        let kit = self.kit.lock().unwrap();
+        let Some(k) = kit.as_ref() else { return false };
+        let cwd = cwd.filter(|d| host.is_none() && os::own(d).is_dir());
+        let Some(c) = command else { return k.run(id, host, cwd, size, false, None).is_some() };
+        // What carTerm itself has run is for the shell that every other system has; the rest is the
+        // user's own, for the one that there is.
+        let by_line = host.is_none() && (cfg!(unix) || c.starts_with("/bin/sh "));
+        let (argv, more) = by_line.then(|| os::line(c, k.env.get("SHELL").map(String::as_str))).flatten().unwrap_or_else(|| (crate::session::argv(host, Some(c)), None));
+        // The rest of it as ever.
+        let mut k = k.clone();
+        let l = match host {
+            None => Some(&mut k.shell),
+            Some(n) => k.hosts.iter_mut().find(|h| h.name == n).and_then(|h| h.launch.as_mut()),
+        };
+        let Some(l) = l else { return false };
+        l.argv = argv;
+        l.env.extend(more);
+        k.run(id, host, cwd, size, false, None).is_some()
     }
 
     /// Its connection is lost: another one, in the same tab.

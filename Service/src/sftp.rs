@@ -31,46 +31,64 @@ impl Drop for Sftp {
     }
 }
 
+/// What is said of a file, as far as it is.
+#[derive(Default)]
+pub struct Set {
+    pub size: Option<u64>,
+    pub owner: Option<(u32, u32)>,
+    pub mode: Option<u32>,
+    /// When it was read and changed last, in seconds since 1970.
+    pub times: Option<(u32, u32)>,
+    pub hidden: bool,
+}
+
 /// What a message says, bit by bit.
-struct Said<'a>(&'a [u8]);
+pub struct Said<'a>(pub &'a [u8]);
 impl<'a> Said<'a> {
     fn some(&mut self, n: usize) -> io::Result<&'a [u8]> {
         let (a, b) = self.0.split_at_checked(n).ok_or(ErrorKind::InvalidData)?;
         self.0 = b;
         Ok(a)
     }
-    fn int(&mut self) -> io::Result<u32> {
+    pub fn int(&mut self) -> io::Result<u32> {
         Ok(u32::from_be_bytes(self.some(4)?.try_into().expect("four")))
     }
-    fn bytes(&mut self) -> io::Result<&'a [u8]> {
+    pub fn long(&mut self) -> io::Result<u64> {
+        Ok((self.int()? as u64) << 32 | self.int()? as u64)
+    }
+    pub fn bytes(&mut self) -> io::Result<&'a [u8]> {
         let n = self.int()? as usize;
         self.some(n)
     }
-    fn look(&mut self) -> io::Result<Look> {
+    pub fn set(&mut self) -> io::Result<Set> {
         let has = self.int()?;
-        let mut l = Look::default();
+        let mut s = Set::default();
         if has & 1 != 0 {
-            l.size = (self.int()? as u64) << 32 | self.int()? as u64;
+            s.size = Some(self.long()?);
         }
         if has & 2 != 0 {
-            l.owner = (self.int()?, self.int()?);
+            s.owner = Some((self.int()?, self.int()?));
         }
         if has & 4 != 0 {
-            l.mode = self.int()?;
+            s.mode = Some(self.int()?);
         }
         if has & 8 != 0 {
-            self.int()?;
-            l.modified = self.int()? as i64;
+            s.times = Some((self.int()?, self.int()?));
         }
         if has & 0x8000_0000 != 0 {
             for _ in 0..self.int()? {
-                (self.bytes()?, self.bytes()?);
+                let (name, _) = (self.bytes()?, self.bytes()?);
+                s.hidden |= name == crate::sftpd::HIDDEN.as_bytes();
             }
         }
-        Ok(l)
+        Ok(s)
+    }
+    pub fn look(&mut self) -> io::Result<Look> {
+        let s = self.set()?;
+        Ok(Look { size: s.size.unwrap_or(0), owner: s.owner.unwrap_or_default(), mode: s.mode.unwrap_or(0), modified: s.times.map_or(0, |t| t.1 as i64), nanos: None, hidden: s.hidden })
     }
 }
-fn bytes(b: &[u8]) -> Vec<u8> {
+pub fn bytes(b: &[u8]) -> Vec<u8> {
     [&(b.len() as u32).to_be_bytes()[..], b].concat()
 }
 fn mode(m: u32) -> Vec<u8> {

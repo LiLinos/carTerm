@@ -9,8 +9,8 @@ use std::mem::{size_of, zeroed};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::ops::Deref;
 use std::os::windows::ffi::OsStringExt;
-use std::os::windows::fs::{FileExt as _, MetadataExt as _};
-use std::os::windows::io::{AsRawHandle, AsRawSocket, FromRawSocket, RawSocket};
+use std::os::windows::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
+use std::os::windows::io::{AsHandle, AsRawHandle, AsRawSocket, FromRawSocket, RawSocket};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -107,6 +107,18 @@ pub fn rename(new: &Path, old: &str) -> io::Result<()> {
     let done = unsafe { ReplaceFileW(wide(own(old)).as_ptr(), wide(new).as_ptr(), null(), 2, null_mut(), null_mut()) };
     if done != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
+pub fn permit(_: &Path, _: u32) -> io::Result<()> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "Windows has no such rights"))
+}
+/// Open as far as it takes to say when it was changed: that much of a folder too.
+pub fn touched(p: &Path) -> io::Result<File> {
+    OpenOptions::new().access_mode(0x100).custom_flags(0x0200_0000).open(p)
+}
+pub fn leads(to: &str, at: &Path) -> io::Result<()> {
+    let to = if to.starts_with('/') { own(to) } else { to.replace('/', "\\").into() };
+    let is_dir = at.parent().is_some_and(|d| d.join(&to).is_dir());
+    if is_dir { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) }
+}
 /// A file goes, or a folder with all in it. What still runs can only go out of the way: `later`.
 pub fn remove(p: &Path) {
     if p.is_dir() {
@@ -171,10 +183,19 @@ pub trait OpenOptionsExt {
 impl OpenOptionsExt for OpenOptions {}
 pub trait FileExt {
     fn read_at(&self, b: &mut [u8], at: u64) -> io::Result<usize>;
+    fn write_all_at(&self, b: &[u8], at: u64) -> io::Result<()>;
 }
 impl FileExt for File {
     fn read_at(&self, b: &mut [u8], at: u64) -> io::Result<usize> {
-        self.seek_read(b, at)
+        // Behind its end is an error here.
+        self.seek_read(b, at).or_else(|e| if e.raw_os_error() == Some(38) { Ok(0) } else { Err(e) })
+    }
+    fn write_all_at(&self, mut b: &[u8], mut at: u64) -> io::Result<()> {
+        while !b.is_empty() {
+            let n = self.seek_write(b, at)?;
+            (b, at) = (&b[n..], at + n as u64);
+        }
+        Ok(())
     }
 }
 pub trait MetadataExt {
@@ -192,7 +213,13 @@ pub trait MetadataExt {
 const SINCE: i64 = 116_444_736_000_000_000;
 impl MetadataExt for Metadata {
     fn mode(&self) -> u32 {
-        if self.is_dir() { 0o040_755 } else if self.is_file() { 0o100_644 } else { 0 }
+        // What leads to a folder is no folder: whoever takes one away as a whole does not look into it.
+        match () {
+            _ if self.is_symlink() => 0o120_777,
+            _ if self.is_dir() => 0o040_755,
+            _ if self.is_file() => if self.permissions().readonly() { 0o100_444 } else { 0o100_644 },
+            _ => 0,
+        }
     }
     fn mtime(&self) -> i64 {
         (self.last_write_time() as i64 - SINCE).div_euclid(10_000_000)
@@ -471,6 +498,41 @@ pub fn of_git(name: &str) -> Option<String> {
     let at = ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"].into_iter().filter_map(|k| Some(PathBuf::from(std::env::var_os(k)?)));
     let mut at = at.flat_map(|p| [p.join("Git"), p.join(r"Programs\Git")]).chain(std::env::split_paths(&path).filter_map(|p| Some(p.parent()?.to_path_buf()))).map(|g| g.join("bin").join(name));
     at.find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+/// The output, as it is: `io::stdout` looks for lines.
+pub fn out() -> io::Result<File> {
+    Ok(io::stdout().as_handle().try_clone_to_owned()?.into())
+}
+/// A command line from another machine, and what it is to find in its environment: for a shell as
+/// every other system has one, by the one that comes with Git. None: there is none.
+pub fn line(command: &str, _: Option<&str>) -> Option<(Vec<String>, Option<(String, String)>)> {
+    // What it is started with it takes apart once more, and a long word it cuts short: 5000 signs
+    // came through, 9000 did not. So it goes another way.
+    let own = r#"c=$CARTERM_LINE; unset CARTERM_LINE; eval "$c""#;
+    Some((vec![of_git("sh.exe")?, "-c".into(), own.into()], Some(("CARTERM_LINE".into(), theirs(command)))))
+}
+/// `/C:/Users` is `C:/Users` to those programs, wherever a word can begin; a drive alone is the
+/// folder that it begins with.
+fn theirs(command: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(command.len()), command);
+    while let Some(i) = rest.find('/') {
+        out.push_str(&rest[..i]);
+        let (at, begins) = (&rest[i..], out.chars().next_back().is_none_or(|c| " '\"=(\n\t".contains(c)));
+        match at.as_bytes() {
+            [_, d, b':', more @ ..] if begins && d.is_ascii_alphabetic() && more.first().is_none_or(|n| b"/'\" ;)\n\t".contains(n)) => {
+                out.push_str(&at[1..3]);
+                if more.first() != Some(&b'/') {
+                    out.push('/');
+                }
+                rest = &at[3..];
+            }
+            _ => {
+                out.push('/');
+                rest = &at[1..];
+            }
+        }
+    }
+    out + rest
 }
 /// How our script for Git is run here (`git.rs`): by that, which has the folder in its own way.
 /// Without it there is no Git either: status 127.
@@ -921,6 +983,16 @@ mod tests {
             let all: Vec<String> = all.into_iter().map(String::from).collect();
             let back: Vec<_> = all.iter().filter(|w| !w.is_empty()).cloned().collect();
             assert_eq!(split(&joined(&all)), back);
+        }
+    }
+    #[test]
+    fn for_another_shell() {
+        for (said, meant) in [
+            ("cd '/C:/Users/me/a b' && ls /D:", "cd 'C:/Users/me/a b' && ls D:/"),
+            ("cat \"/c:/x\" --in=/E:/é (/C:)", "cat \"c:/x\" --in=E:/é (C:/)"),
+            ("a/C:/b /usr/bin:/x /CD:/ /C:x http://c:/", "a/C:/b /usr/bin:/x /CD:/ /C:x http://c:/"),
+        ] {
+            assert_eq!(theirs(said), meant);
         }
     }
     #[test]

@@ -1,11 +1,12 @@
 //! What carTerm and its ssh sessions run on a server (technical-design.md §23.7):
-//! `shell <id> [again] [to <machine>] [run <command>]` in place of the login shell shows the
-//! terminal with that id, or a new one. The session may break off at any time: the terminal is
-//! the service's. `again`: carTerm knows of one with that id. `list`, `end <id>…`, `update`,
-//! `quit`: about them. `to <machine>`: an ssh to another machine; `settings`: which there are
-//! (§23.12), `leave <id>`: a Mac goes. `page …`: the page for the user's devices; `again`: when the computer has started.
-//! `at <address> …`: all that at another machine's service, without ssh (`at.rs`); `probe` and
-//! `files` are for that.
+//! `shell <id> [again] [in <folder>] [to <machine>] [run <command>]` in place of the login shell
+//! shows the terminal with that id, or a new one. The session may break off at any time: the
+//! terminal is the service's. `again`: carTerm knows of one with that id; `in`: only without ssh.
+//! `list`, `end <id>…`, `update`, `quit`: about them. `to <machine>`: an ssh to another machine;
+//! `settings`: which there are (§23.12), `leave <id>`: a Mac goes. `page …`: the page for the
+//! user's devices; `again`: when the computer has started.
+//! `at <address> …`: all that at another machine's service, without ssh (`at.rs`); for that are
+//! `probe`, `files` and `exec <command>`, which ssh has by itself.
 use crate::os::{self, OwnedFd, UnixStream};
 #[cfg(unix)]
 use crate::at;
@@ -18,7 +19,7 @@ use std::io;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::exit;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 use std::{env, fs, thread};
 
 pub fn run(args: &[&str]) -> ! {
@@ -26,6 +27,10 @@ pub fn run(args: &[&str]) -> ! {
     session::over();
     exit(r.unwrap_or_else(|e| {
         eprintln!("carterm-service: {e}");
+        #[cfg(unix)]
+        if at::address().is_some() {
+            return at::status(&e);
+        }
         1
     }))
 }
@@ -33,9 +38,10 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
     match args {
         ["shell", id, rest @ ..] => {
             let (again, rest) = match rest { ["again", r @ ..] => (true, r), r => (false, r) };
+            let (cwd, rest) = match rest { ["in", d, r @ ..] => (Some(*d), r), r => (None, r) };
             let (host, rest) = match rest { ["to", h, r @ ..] => (Some(*h), r), r => (None, r) };
             let command = match rest { ["run", c] => Some(*c), _ => None };
-            session::show(id, again, host, command)
+            session::show(id, again, cwd, host, command)
         }
         ["to", machine, rest @ ..] => session::to(machine, rest),
         // `as`: the Mac that uses it from now on, by its id and its name.
@@ -67,28 +73,31 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         // The one of another machine, by the address of its page.
         #[cfg(unix)]
         ["at", address, rest @ ..] => at::run(address, rest),
+        #[cfg(unix)]
+        ["find", names @ ..] => Ok(at::find(names)),
         ["probe"] => probe().map(|()| 0),
-        ["files"] => files(),
+        ["files"] => crate::sftpd::serve(io::stdin().lock(), os::out()?).map(|()| 0),
+        ["exec", command] => exec(command),
         _ => Err(io::Error::other("unknown words")),
     }
 }
-/// The files here by SFTP, for a Mac that does not come by ssh.
-fn files() -> io::Result<i32> {
-    #[cfg(windows)]
-    let mut c = crate::ssh::command("sftp-server", &["-d", &home()]);
-    #[cfg(unix)]
-    let mut c = {
-        let all = ["/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server", "/usr/libexec/openssh/sftp-server", "/usr/lib/ssh/sftp-server"];
-        let mut c = std::process::Command::new(all.iter().find(|p| fs::exists(p).unwrap_or(false)).ok_or_else(|| io::Error::other("no sftp-server"))?);
-        c.args(["-d", &home()]);
-        c
+/// As sshd has it done, for a Mac that does not come by ssh.
+fn exec(command: &str) -> io::Result<i32> {
+    let Some((argv, more)) = os::line(command, env::var("SHELL").ok().as_deref()) else {
+        eprintln!("Git for Windows is not installed");
+        return Ok(127);
     };
-    Ok(c.status()?.code().unwrap_or(255))
+    let mut c = std::process::Command::new(&argv[0]);
+    Ok(os::quietly(&mut c).args(&argv[1..]).envs(more).current_dir(home()).status()?.code().unwrap_or(255))
 }
 /// How things stand here, for a Mac that does not come by ssh (`ServerService.probe`).
 fn probe() -> io::Result<()> {
     let page = os::ours().join("page/version");
     println!("system {}\nmachine {}\nbuild {BUILD}\nversion {}\npage {}", env::consts::OS, env::consts::ARCH, crate::setup::version(), fs::read_to_string(page).unwrap_or_default().trim());
+    println!("id {}", fs::read_to_string(folder().join("id")).unwrap_or_default().trim());
+    // It has made its socket when it was started.
+    let since = fs::symlink_metadata(folder().join("service")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+    println!("since {}", since.map_or(String::new(), |s| s.as_secs().to_string()));
     println!("terminals {}", about("list", json!({}))?.map_or(json!([]), |a| a["terms"].clone()));
     Ok(())
 }
@@ -124,7 +133,7 @@ pub fn service(starts: bool) -> io::Result<(UnixStream, Incoming, String)> {
     Ok((line, from, build))
 }
 pub fn gone() -> io::Error {
-    io::Error::other("the service does not answer")
+    io::Error::new(io::ErrorKind::NotConnected, "the service does not answer")
 }
 
 /// Who the user is: a user that a directory service knows is in no file here.
@@ -302,7 +311,7 @@ pub fn remove() {
     boot::off();
     wsl::off();
     let (dir, all) = (folder(), os::ours());
-    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "macs.json", "agent"] {
+    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "macs.json", "agent", "id"] {
         let _ = fs::remove_file(dir.join(f));
     }
     for f in ["carterm-service", "version", "new"] {

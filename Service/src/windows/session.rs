@@ -111,7 +111,7 @@ pub fn argv(host: Option<&str>, command: Option<&str>) -> Vec<String> {
 }
 
 pub fn over() {}
-pub fn show(_: &str, _: bool, _: Option<&str>, _: Option<&str>) -> io::Result<i32> {
+pub fn show(_: &str, _: bool, _: Option<&str>, _: Option<&str>, _: Option<&str>) -> io::Result<i32> {
     Err(io::Error::other("not on Windows"))
 }
 

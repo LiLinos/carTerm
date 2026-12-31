@@ -1,6 +1,8 @@
 //! carterm-service (technical-design.md §23): has the programs of carTerm's terminals, so that
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+mod afar;
+#[cfg(unix)]
 mod at;
 mod away;
 #[cfg_attr(windows, path = "windows/boot.rs")]
@@ -41,6 +43,7 @@ mod session;
 mod settings;
 mod setup;
 mod sftp;
+mod sftpd;
 mod shell;
 mod status;
 mod sys;
@@ -296,7 +299,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
     let mut from = Incoming::new(copy);
     let line = Line::new(socket);
     let s = &line.socket;
-    let _ = wire::tell(s, &Tell::Hello { version: wire::VERSION, build: wire::BUILD }, None);
+    let _ = wire::tell(s, &Tell::Hello { version: wire::VERSION, build: wire::BUILD, id: own::id() }, None);
     let mut mine: Option<Arc<Term>> = None;
     // Connections that whoever has asked uses for as long as this lasts.
     #[cfg(windows)]
@@ -333,7 +336,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 }
                 Err(e) => failed(e.to_string()),
             },
-            (Ask::Attach { id, want, since, size, far }, None) => {
+            (Ask::Attach { id, want, since, size, far, tells }, None) => {
                 if far {
                     line.is_far();
                 }
@@ -342,24 +345,33 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                     t.resize(z);
                 }
                 match t {
-                    Some(t) if t.attach(&line, want, since, far, all) => mine = Some(t),
+                    Some(t) if t.attach(&line, want, since, far, all) => {
+                        if tells {
+                            t.tells(&line);
+                        }
+                        mine = Some(t);
+                    }
                     _ => failed("no such terminal".into()),
                 }
             }
-            (Ask::New { id, host, size }, None) => {
-                let started = web::web().away.starts(&id, host.as_deref(), size);
+            (Ask::New { id, host, command, cwd, size }, None) => {
+                let started = web::web().away.starts(&id, host.as_deref(), command.as_deref(), cwd, size);
                 let _ = wire::tell(s, &if started { Tell::Done } else { Tell::Failed { why: "it does not start".into() } }, None);
             }
             (Ask::Run { words }, None) => {
-                if let Err(e) = at::here(&words, &line, &mut from) {
+                if let Err(e) = afar::here(&words, &line, &mut from) {
                     failed(e.to_string());
                 }
                 break;
             }
-            (Ask::List, None) => {
-                let terms = all.all();
-                let _ = wire::tell(s, &Tell::Listed { terms: terms.iter().map(|t| t.listed()).collect() }, None);
+            (Ask::Reach { at }, None) => {
+                if let Err(e) = afar::reach(&at, &line, &mut from) {
+                    failed(e.to_string());
+                }
+                break;
             }
+            (Ask::Watch, None) => afar::watches(&line, all),
+            (Ask::List, None) => _ = line.json(&all.listed()),
             #[cfg(unix)]
             (Ask::Take { id, size, look }, None) => {
                 let (Some(master), Some(Frame::Bytes(shown))) = (from.fds.pop_front(), from.frame()) else { break };

@@ -26,13 +26,13 @@ pub fn log(s: &str, bad: bool) {
     unsafe { carterm_log(s.as_ptr(), bad as c_int) };
 }
 
-/// To that name's program, over the system's TLS.
-pub fn secure(host: &str, port: &str) -> io::Result<OwnedFd> {
+/// To that name's program, over the system's TLS, within so many seconds.
+pub fn secure(host: &str, port: &str, within: i32) -> io::Result<OwnedFd> {
     let [h, p] = [host, port].map(|s| CString::new(s).unwrap_or_default());
     // SAFETY: both are strings for as long as it takes; the descriptor is ours from here on.
     unsafe {
-        let fd = carterm_secure(h.as_ptr(), p.as_ptr(), 15);
-        if fd < 0 { Err(io::Error::other(format!("{host} does not answer"))) } else { Ok(OwnedFd::from_raw_fd(fd)) }
+        let fd = carterm_secure(h.as_ptr(), p.as_ptr(), within);
+        if fd < 0 { Err(io::Error::new(io::ErrorKind::NotConnected, format!("{host} does not answer"))) } else { Ok(OwnedFd::from_raw_fd(fd)) }
     }
 }
 
