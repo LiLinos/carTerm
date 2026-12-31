@@ -95,6 +95,8 @@
 
 ## 还没做的
 
+（当天都做了，见 [M19 报告](../milestones/M19-report.md)。）
+
 - 安装和卸载、开始菜单、登录时启动。
 - Mac app 里的界面。上面的数字是用命令行里的 `carterm-service at …` 量的。
 - 设置页里给 Linux 写的那些话（`sudo`、Tailscale 的下载地址等）换成 Windows 的。
