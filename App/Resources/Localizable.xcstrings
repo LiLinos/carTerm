@@ -4801,6 +4801,22 @@
         }
       }
     },
+    "刚刚" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刚刚"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "just now"
+          }
+        }
+      }
+    },
     "刚刚用过" : {
       "localizations" : {
         "en" : {

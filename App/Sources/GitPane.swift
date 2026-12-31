@@ -950,7 +950,9 @@ private final class GitCommitCell: NSTableCellView {
             ]))
             s.append(NSAttributedString(string: "   ", attributes: [.font: Self.metaFont]))
         }
-        s.append(NSAttributedString(string: "\(c.author) · \(Self.relative.localizedString(for: c.date, relativeTo: Date()))",
+        // The clock of a server may be ahead of this one.
+        let ago = c.date.timeIntervalSinceNow > -60 ? L("刚刚") : Self.relative.localizedString(for: c.date, relativeTo: Date())
+        s.append(NSAttributedString(string: "\(c.author) · \(ago)",
                                     attributes: [.font: Self.metaFont, .foregroundColor: p.secondaryText]))
         s.keepOnOneLine(.byTruncatingTail)
         meta.attributedStringValue = s
