@@ -279,6 +279,9 @@ mod tests {
         assert_eq!(text(at, APP, "DisplayVersion"), Some((1, "1.2.3".into())));
         assert!(text(at, APP, "UninstallString").unwrap().1.ends_with(".exe\" uninstall"));
         drop(Own::new(at));
-        let _ = fs::remove_file(file);
+        // Windows writes two more beside it.
+        for end in ["", ".LOG1", ".LOG2"] {
+            fs::remove_file(format!("{}{end}", file.display())).unwrap();
+        }
     }
 }
