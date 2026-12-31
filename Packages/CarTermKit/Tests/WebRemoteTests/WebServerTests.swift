@@ -164,6 +164,8 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         #expect(try await next(t).hasPrefix(#"{"opens":[],"peer":""#))
         // Which ports are open for paired devices (§22.12).
         #expect(try await next(t).hasPrefix(#"{"list":[],"served":["#))
+        // Who is in the network (§23.14): nobody but this one.
+        #expect(try await next(t).contains(#""services":[],"standing":"alone","t":"members""#))
         try await t.send(.string(#"{"t":"ping","n":3}"#))
         #expect(try await next(t) == #"{"n":3,"t":"pong"}"#)
         try await t.send(.string(#"{"t":"open","stream":7,"tab":"\#(id)"}"#))
@@ -196,6 +198,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         await wait(2)
         let p = try #require(peers.first)
         #expect(try await next(t).contains(#""t":"doors""#))
+        #expect(try await next(t).contains(#""t":"members""#))
         p.send(.typed(1, true))
         #expect(try await next(t).contains(#""n":1"#))
         t.cancel()
@@ -203,8 +206,8 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
         #expect(events.last == "away")
         p.send(.typed(2, true))
         p.send(.typed(3, true))
-        // It has the first two only.
-        t = socket(h, "?peer=\(token)&got=2")
+        // It has the first three only.
+        t = socket(h, "?peer=\(token)&got=3")
         #expect(try await next(t).contains(#""resumed":true"#))
         #expect(try await [next(t), next(t)].map { $0.prefix(6) } == [#"{"n":2"#, #"{"n":3"#])
         await wait(4)
