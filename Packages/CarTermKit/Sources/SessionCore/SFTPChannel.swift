@@ -116,6 +116,10 @@ public enum SFTPChannel {
                 return (try await SFTPClient.connect(SFTPBridgeTransport(fs: await bridgeFileSystem(c))), .bridge)
             }
         }
+        if let p = target.page {
+            let inv = p.at(["files"]), transport = ProcessTransport(executable: inv.executable, arguments: inv.arguments)
+            do { return (try await SFTPClient.connect(transport), .direct) } catch { throw Failed(subsystem: nil, direct: await attempt(transport)) }
+        }
         if known != .direct {
             let inv = SSHCommandLine.sftp(target, controlPath: controlPath, separate: separate)
             let transport = ProcessTransport(executable: inv.executable, arguments: inv.arguments)

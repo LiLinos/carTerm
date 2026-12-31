@@ -85,10 +85,10 @@ public enum MasterSocket {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [Key: String] = [:]
 
-    /// The literal socket path for background commands; `pattern` itself for a container,
+    /// The literal socket path for background commands; `pattern` itself without ssh,
     /// a pattern without tokens, or when ssh cannot say (within 2 s).
     public static func path(for target: SSHTarget, pattern: String) -> String {
-        guard target.container == nil, pattern.contains("%") else { return pattern }
+        guard target.isSSH, pattern.contains("%") else { return pattern }
         let key = Key(target: target, pattern: pattern)
         if let p = lock.withLock({ cache[key] }) { return p }
         let p = resolve(target, pattern: pattern) ?? pattern
@@ -103,7 +103,7 @@ public enum MasterSocket {
 
     /// Resolves again: the master was (re)started and may have been made with another config.
     public static func refresh(_ target: SSHTarget, pattern: String) async {
-        guard target.container == nil, pattern.contains("%") else { return }
+        guard target.isSSH, pattern.contains("%") else { return }
         let p = await Task.detached { resolve(target, pattern: pattern) ?? pattern }.value
         lock.withLock { cache[Key(target: target, pattern: pattern)] = p }
     }

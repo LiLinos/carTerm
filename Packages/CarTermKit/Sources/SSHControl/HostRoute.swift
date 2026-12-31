@@ -107,7 +107,7 @@ public enum HostRoutes {
     }
 
     static func options(for target: SSHTarget) -> [String] {
-        guard target.container == nil else { return [] }
+        guard target.isSSH else { return [] }
         return lock.withLock { table[target]?.options } ?? []
     }
 }

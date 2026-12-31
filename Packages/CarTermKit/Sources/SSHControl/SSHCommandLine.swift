@@ -9,6 +9,10 @@ public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
     public let options: [String]
     /// Set for a local container (§5.11); `value` is then `docker:<name>`.
     public let container: ContainerRef?
+    /// Set for a machine that is reached by the address of its page (§23.13).
+    public let page: ServicePage?
+    /// ssh gets there: neither of these.
+    public var isSSH: Bool { container == nil && page == nil }
 
     public enum ValidationError: Error, Equatable {
         case empty
@@ -29,13 +33,17 @@ public struct SSHTarget: Hashable, Sendable, CustomStringConvertible {
         }
         value = raw
         self.options = options
-        container = nil
+        (container, page) = (nil, nil)
     }
 
-    init(uncheckedValue: String, container: ContainerRef?) {
+    public init(_ name: String, page: ServicePage) throws {
+        self.init(uncheckedValue: try SSHTarget(name).value, page: page)
+    }
+
+    init(uncheckedValue: String, container: ContainerRef? = nil, page: ServicePage? = nil) {
         value = uncheckedValue
         options = []
-        self.container = container
+        (self.container, self.page) = (container, page)
     }
 
     public var description: String { value }
@@ -234,18 +242,20 @@ public enum SSHCommandLine {
         ] + (terminal ? ["-o", "RemoteCommand=none", "-o", "PermitLocalCommand=no", "-tt"] : backgroundOptions + ["-T"]) + target.destination + [command]
     }
 
-    // MARK: Per-target invocations (SSH or container, §5.11)
+    // MARK: Per-target invocations (SSH, a container of §5.11, a page of §23.13)
 
-    /// A command on the target, non-interactive but for `terminal`.
-    public static func exec(_ target: SSHTarget, controlPath: String, command: String, terminal: Bool = false) -> Invocation {
-        if let c = target.container { return Docker.exec(c, command: command, terminal: terminal) }
+    /// A command on the target, non-interactive but for `terminal`: the id of the one that shows it.
+    public static func exec(_ target: SSHTarget, controlPath: String, command: String, terminal: String? = nil) -> Invocation {
+        if let c = target.container { return Docker.exec(c, command: command, terminal: terminal != nil) }
+        if let p = target.page { return p.at(terminal.map { ["shell", $0, "run", command] } ?? ["exec", command]) }
         // The master's own socket, not one re-derived without its jump host (§5.1).
-        return Invocation(sshPath, execArguments(target, controlPath: MasterSocket.path(for: target, pattern: controlPath), command: command, terminal: terminal))
+        return Invocation(sshPath, execArguments(target, controlPath: MasterSocket.path(for: target, pattern: controlPath), command: command, terminal: terminal != nil))
     }
 
     /// Is the connection up: `-O check`, or the container running (stdout `true`).
     public static func check(_ target: SSHTarget, controlPath: String) -> Invocation {
         if let c = target.container { return Docker.running(c) }
+        if let p = target.page { return p.at(["list"]) }
         return Invocation(sshPath, controlArguments(target, controlPath: controlPath, .check))
     }
 
@@ -254,9 +264,9 @@ public enum SSHCommandLine {
         return target.container == nil || r.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
     }
 
-    /// `-O exit`; nil for containers (no master).
+    /// `-O exit`; nil where there is no master.
     public static func closeMaster(_ target: SSHTarget, controlPath: String) -> Invocation? {
-        target.isContainer ? nil : Invocation(sshPath, controlArguments(target, controlPath: controlPath, .exit))
+        !target.isSSH ? nil : Invocation(sshPath, controlArguments(target, controlPath: controlPath, .exit))
     }
 
     /// The SFTP channel.
@@ -264,6 +274,7 @@ public enum SSHCommandLine {
     /// always runs it.
     public static func sftp(_ target: SSHTarget, controlPath: String, separate: Bool = false, direct: Bool = false) -> Invocation {
         if let c = target.container { return Docker.sftp(c) }
+        if let p = target.page { return p.at(["files"]) }
         // The master's own socket, not one re-derived without its jump host (§5.1). The
         // separate connection makes its own master, beside it.
         return Invocation(sshPath, separate ? separateSFTPArguments(target, controlPath: controlPath, direct: direct)

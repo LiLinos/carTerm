@@ -31,4 +31,14 @@ import Testing
         #expect(go("~") == "/home/me")
         #expect(go("/") == "/")
     }
+
+    /// As `links.rs` has it.
+    @Test func ofWindows() {
+        func go(_ s: String) -> String? { TerminalLink.resolve(PathInput.clean(s, windows: true), base: "/C:/code", home: "/C:/Users/me") }
+        for (said, meant) in [(#"src\main.rs"#, "/C:/code/src/main.rs"), (#"C:\a\..\b"#, "/C:/b"), ("c:/x", "/C:/x"), ("/d/x", "/D:/x"), ("/d", "/D:"), (#"\\nas\a"#, "/nas/a"), (#"~\n"#, "/C:/Users/me/n"),
+                              ("/C:/x", "/C:/x"), ("C:x", "/C:/code/C:x"), (#""C:\Program Files""#, "/C:/Program Files"), ("me@pc:/C:/x", "/C:/x"), ("/", "/")] { #expect(go(said) == meant, "\(said)") }
+        #expect(TerminalLink.parse(#"C:\code\a.rs:12:5"#) == .path(candidates: [#"C:\code\a.rs"#], line: 12, column: 5))
+        #expect(Git.place("C:/code") == "/C:/code" && Git.place("//nas/a") == "/nas/a" && Git.place("/srv/a:/b") == "/srv/a:/b")
+        #expect(!TerminalLink.isWindows("/home/me") && !TerminalLink.isWindows(nil) && !TerminalLink.isWindows("/"))
+    }
 }

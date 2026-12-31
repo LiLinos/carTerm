@@ -168,7 +168,7 @@ public enum TerminalLink: Equatable, Sendable {
     /// An absolute path on the host: `~` from its home, relative ones from `base` (the shell's
     /// directory), with `.` and `..` worked out. nil when the needed directory is unknown.
     public static func resolve(_ path: String, base: String?, home: String?) -> String? {
-        let joined: String
+        let joined: String, path = isWindows(home) ? ofWindows(path) : path
         if path.hasPrefix("/") { joined = path }
         else if path == "~" || path.hasPrefix("~/") {
             guard let home else { return nil }
@@ -184,6 +184,29 @@ public enum TerminalLink: Equatable, Sendable {
             parts.append(c)
         }
         return "/" + parts.joined(separator: "/")
+    }
+
+    /// The user's folder tells whether a machine has Windows: `/C:/Users/me`.
+    public static func isWindows(_ home: String?) -> Bool {
+        let b = Array((home ?? "").utf8.prefix(3))
+        return b.count == 3 && b[0] == 0x2F && b[2] == 0x3A && isLetter(b[1])
+    }
+    private static func isLetter(_ b: UInt8) -> Bool { (0x41...0x5A).contains(b & 0xDF) }
+
+    /// `C:\a`, `\\server\a`, and `/c/a` as Git Bash writes it, the way files of Windows are called
+    /// here (§23.13). As in `links.rs`.
+    public static func ofWindows(_ path: String) -> String {
+        let p = path.replacingOccurrences(of: "\\", with: "/"), b = Array(p.utf8.prefix(3))
+        func drive(_ d: UInt8) -> String { "/" + String(UnicodeScalar(d)).uppercased() + ":" + p.dropFirst(2) }
+        if b.count >= 2, isLetter(b[0]), b[1] == 0x3A, b.count == 2 || b[2] == 0x2F { return drive(b[0]) }
+        if b.count >= 2, b[0] == 0x2F, isLetter(b[1]), b.count == 2 || b[2] == 0x2F { return drive(b[1]) }
+        return p
+    }
+
+    /// `/C:/Users/me` as a Linux on that Windows has it: `/mnt/c/Users/me`.
+    public static func inWSL(_ path: String) -> String {
+        guard isWindows(path), let d = path.dropFirst().first else { return path }
+        return "/mnt/" + d.lowercased() + path.dropFirst(3)
     }
 
     /// Not a number, a flag or bare punctuation; `~user` forms are left out.

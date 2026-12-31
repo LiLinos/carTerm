@@ -87,22 +87,36 @@ public struct ProcessSSHRunner: SSHRunner {
             p.standardOutput = out
             p.standardError = err
             p.standardInput = input.flatMap { try? FileHandle(forReadingFrom: $0) } ?? FileHandle.nullDevice
-            p.terminationHandler = { proc in
-                let o = out.fileHandleForReading.readDataToEndOfFile()
-                let e = err.fileHandleForReading.readDataToEndOfFile()
-                cont.resume(returning: SSHRunResult(
-                    status: proc.terminationStatus,
-                    stdout: String(decoding: o, as: UTF8.self),
-                    stderr: String(decoding: e, as: UTF8.self)))
-            }
+            // Read while it runs: it stands still when it has more to say than a pipe holds.
+            let done = DispatchGroup(), said = Said()
+            done.enter()
+            p.terminationHandler = { _ in done.leave() }
             do { try p.run() } catch {
-                cont.resume(returning: SSHRunResult(status: -1, stderr: "\(error)"))
+                p.terminationHandler = nil
+                return cont.resume(returning: SSHRunResult(status: -1, stderr: "\(error)"))
+            }
+            for (pipe, place) in [(out, \Said.out), (err, \Said.err)] {
+                done.enter()
+                DispatchQueue.global().async {
+                    let d = pipe.fileHandleForReading.readDataToEndOfFile()
+                    said.lock.withLock { said[keyPath: place] = d }
+                    done.leave()
+                }
+            }
+            done.notify(queue: .global()) {
+                cont.resume(returning: SSHRunResult(status: p.terminationStatus, stdout: String(decoding: said.out, as: UTF8.self), stderr: String(decoding: said.err, as: UTF8.self)))
             }
         }
     }
 }
 
-/// Tracks one host's ControlMaster by polling `ssh -O check`.
+private final class Said: @unchecked Sendable {
+    let lock = NSLock()
+    var out = Data(), err = Data()
+}
+
+/// Tracks one host's ControlMaster by polling `ssh -O check`; of a machine without ssh its
+/// service, which says by itself how it stands (§23.13).
 @MainActor
 public final class HostConnection {
     public struct Timing: Sendable {
@@ -126,6 +140,18 @@ public final class HostConnection {
     private var observers: [UUID: (ConnectionState) -> Void] = [:]
     private var pollTask: Task<Void, Never>?
 
+    // Without ssh.
+
+    /// `carterm-service at … watch`.
+    private var watch: StandingProgram?
+    private var asked: [CheckedContinuation<Bool, Never>] = []
+    /// What it runs on (`linux`, `windows`), once it has answered.
+    public private(set) var system: String?
+    /// It can be reached, but does not know this Mac (any more).
+    public private(set) var isUnpaired = false
+    /// Whenever other terminals are there: a list of `ServerService.Terminal`.
+    public var onTerminals: ((String) -> Void)?
+
     public init(target: SSHTarget, controlPath: String, runner: any SSHRunner = ProcessSSHRunner(), timing: Timing = .init()) {
         self.target = target
         self.controlPath = controlPath
@@ -146,12 +172,12 @@ public final class HostConnection {
     public func send(_ event: ConnectionEvent) {
         state = ConnectionReducer.reduce(state, event)
         switch event {
-        case .terminalStarted where state == .ready && pollTask == nil:
+        case .terminalStarted where state == .ready && !isWatched:
             // Ready as last seen, unchecked since the host's last tab closed (§5.3): if the
             // master expired meanwhile, this terminal is making a new one.
             Task {
                 if await self.checkOnce() {
-                    if self.pollTask == nil { self.startPolling() }
+                    if !self.isWatched { self.startPolling() }
                 } else {
                     self.send(.terminalStarted)
                 }
@@ -169,19 +195,27 @@ public final class HostConnection {
     }
 
     /// Whether something keeps checking the master (the host has a tab open).
-    public var isWatched: Bool { pollTask != nil }
+    public var isWatched: Bool { pollTask != nil || watch != nil }
 
     /// `ready` confirmed (§5.3): with nothing polling since the host's last tab closed, the
     /// master may have expired (ControlPersist); then one check, and gone means disconnected.
     @discardableResult
     public func verify() async -> Bool {
         guard state == .ready else { return false }
-        return pollTask != nil ? true : await checkOnce()
+        return isWatched ? true : await checkOnce()
     }
 
     /// One `-O check`; feeds the result into the state machine.
     @discardableResult
     public func checkOnce() async -> Bool {
+        if target.page != nil {
+            // One that is only being started says so by itself.
+            if let watch { watch.ask() } else { startPolling() }
+            let ok = await withCheckedContinuation { asked.append($0) }
+            // Nobody waits for it to come.
+            if case .idle = state { stopPolling() }
+            return ok
+        }
         let r = await runner.run(SSHCommandLine.check(target, controlPath: controlPath))
         let ok = SSHCommandLine.checkSucceeded(target, r)
         if ok {
@@ -205,9 +239,43 @@ public final class HostConnection {
     public func stopPolling() {
         pollTask?.cancel()
         pollTask = nil
+        watch?.end()
+        watch = nil
+        answer(false)
+    }
+
+    /// Without ssh: `ready` comes by itself once it is there, also after a failure.
+    public func keepWatching() { if target.page != nil { startPolling() } }
+
+    private func answer(_ isThere: Bool) {
+        let all = asked
+        asked = []
+        all.forEach { $0.resume(returning: isThere) }
+    }
+    /// It tries again by itself, however it stands.
+    private func startWatching(_ p: ServicePage) {
+        guard watch == nil else { return }
+        let its = StandingProgram(p.at(["watch"]))
+        its.heard = { [weak self] line, _ in
+            guard let self else { return }
+            let word = line?.prefix { $0 != " " } ?? "", rest = String(line?.dropFirst(word.count + 1) ?? "")
+            switch word {
+            case "on":
+                (self.system, self.isUnpaired) = (rest, false)
+                self.send(.checkSucceeded)
+            case "terminals": self.onTerminals?(rest)
+            default:
+                self.isUnpaired = word == "unpaired"
+                if line == nil { self.watch = nil }
+                self.send(.checkFailed)
+            }
+            self.answer(word == "on" || word == "terminals")
+        }
+        watch = its
     }
 
     private func startPolling() {
+        if let p = target.page { return startWatching(p) }
         pollTask?.cancel()
         pollTask = Task { [weak self, timing] in
             let start = ContinuousClock.now

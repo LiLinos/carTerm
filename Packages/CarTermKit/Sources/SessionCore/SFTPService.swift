@@ -62,7 +62,7 @@ public final class SFTPService {
     /// when the preference is on, this Mac has rsync and the server does (probed once per
     /// connection with `command -v rsync`).
     func rsyncRoute() async -> RsyncRoute? {
-        guard useRsync, !target.isContainer, state == .ready,
+        guard useRsync, target.isSSH, state == .ready,
               FileManager.default.isExecutableFile(atPath: Rsync.path) else { return nil }
         if rsyncAvailable == nil {
             let probe = rsyncProbe ?? Task { [target, controlPath] in
@@ -164,7 +164,7 @@ public final class SFTPService {
         if let pending = transferConnecting { return try await pending.value }
         guard state == .ready else { throw SFTPError.connectionLost(L("SFTP 未连接")) }
         let gen = generation
-        let separate = separateTransferConnection
+        let separate = separateTransferConnection && target.isSSH
         let task = Task { () throws -> SFTPClient in
             if separate {
                 do {
@@ -176,7 +176,8 @@ public final class SFTPService {
                     self.transferFallbackReason = String(describing: error)
                 }
             }
-            self.queue.windowOverride = nil
+            // Without ssh each has its own.
+            self.queue.windowOverride = self.target.page != nil ? 16 : nil
             return try await self.openClient(gen: gen)
         }
         transferConnecting = task
@@ -188,7 +189,7 @@ public final class SFTPService {
 
     /// `-O exit` for the separate transfer connection's master, if one was started.
     public func closeSeparateConnection(runner: any SSHRunner) async {
-        guard !target.isContainer else { return }
+        guard target.isSSH else { return }
         _ = await runner.run(SSHCommandLine.controlArguments(
             target, controlPath: SSHCommandLine.transferControlPath(from: controlPath), .exit))
     }
@@ -197,7 +198,7 @@ public final class SFTPService {
         let (c, how) = try await SFTPChannel.connect(target, controlPath: controlPath, separate: separate, known: route)
         if how != route {
             if how == .bridge { SFTPChannel.log("\(target.value): no sftp-server in the container, using the SFTP bridge") }
-            if how == .direct, !target.isContainer { SFTPChannel.log("\(target.value): sftp-server runs directly (no SFTP subsystem)") }
+            if how == .direct, target.isSSH { SFTPChannel.log("\(target.value): sftp-server runs directly (no SFTP subsystem)") }
             route = how
         }
         c.onClose = { [weak self] error in

@@ -5,6 +5,7 @@ import Testing
 
 /// Programs that servers keep (technical-design.md §23.7).
 @Suite struct ServerServiceTests {
+    private func run(_ command: ServerService.Said, home: String) -> (status: Int32, out: String) { run(command.line, home: home) }
     private func run(_ command: String, home: String, marker: String = "x") -> (status: Int32, out: String) {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")

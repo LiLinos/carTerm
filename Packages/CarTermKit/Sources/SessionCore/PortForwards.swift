@@ -30,6 +30,9 @@ public final class PortForwards {
     /// Should run whenever the connection is ready (started by the user, or auto-start).
     private var wanted = Set<PortForward>()
     private var connectionReady = false
+    private let connection: HostConnection
+    /// Without ssh (§23.13): the program that listens on this Mac, for each.
+    private var listening: [PortForward: StandingProgram] = [:]
     private var observers: [UUID: () -> Void] = [:]
 
     public init(target: SSHTarget, controlPath: String, runner: any SSHRunner, store: SettingsStore, connection: HostConnection) {
@@ -37,6 +40,7 @@ public final class PortForwards {
         self.controlPath = controlPath
         self.runner = runner
         self.store = store
+        self.connection = connection
         wanted = Set(saved.filter(\.autoStart).map(\.forward))
         connection.observe { [weak self] state in self?.connectionChanged(state == .ready) }
     }
@@ -75,6 +79,8 @@ public final class PortForwards {
         } else {
             // The master is gone and its forwardings with it; `wanted` brings them back.
             for f in states.keys { states[f] = .stopped }
+            listening.values.forEach { $0.end() }
+            listening = [:]
             notify()
         }
     }
@@ -83,7 +89,8 @@ public final class PortForwards {
     public var running: [PortForward] {
         get { states.filter { $0.value == .running }.map(\.key).sorted { ($0.listenPort, $0.host) < ($1.listenPort, $1.host) } }
         set {
-            for f in newValue { states[f] = .running; wanted.insert(f) }
+            // Without ssh they ended with the carTerm before.
+            for f in newValue { if target.isSSH { states[f] = .running }; wanted.insert(f) }
             notify()
         }
     }
@@ -151,7 +158,8 @@ public final class PortForwards {
     public func stop(_ f: PortForward) async {
         wanted.remove(f)
         guard states[f] == .running, connectionReady else { setState(f, .stopped); return }
-        _ = await runner.run(SSHCommandLine.forwardArguments(target, controlPath: controlPath, .cancel, f))
+        if target.page == nil { _ = await runner.run(SSHCommandLine.forwardArguments(target, controlPath: controlPath, .cancel, f)) }
+        await listening.removeValue(forKey: f)?.over()
         setState(f, .stopped)
     }
 
@@ -168,15 +176,36 @@ public final class PortForwards {
             return why
         }
         setState(f, .starting)
-        let r = await runner.run(SSHCommandLine.forwardArguments(target, controlPath: controlPath, .forward, f))
-        guard r.status == 0 else {
-            let msg = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            let why = msg.isEmpty ? L("ssh -O forward 失败（\(r.status)）") : msg
+        let why = if let page = target.page { await listen(page, f) } else { await forward(f) }
+        if let why {
             setState(f, .failed(why))
             return why
         }
         setState(f, .running)
         return nil
+    }
+    private func forward(_ f: PortForward) async -> String? {
+        let r = await runner.run(SSHCommandLine.forwardArguments(target, controlPath: controlPath, .forward, f))
+        if r.status == 0 { return nil }
+        let msg = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        return msg.isEmpty ? L("ssh -O forward 失败（\(r.status)）") : msg
+    }
+    private func listen(_ p: ServicePage, _ f: PortForward) async -> String? {
+        guard f.kind == .local else { return L("这台机器不走 ssh，只能把它的端口转到本机") }
+        let its = StandingProgram(p.at(["forward", String(f.text.dropFirst(3))]))
+        listening[f] = its
+        return await withCheckedContinuation { (first: CheckedContinuation<String?, Never>) in
+            var first: CheckedContinuation<String?, Never>? = first
+            // It holds itself until it has ended.
+            its.heard = { [weak self] line, complaint in
+                let why = line == nil ? complaint.isEmpty ? L("已断开") : complaint : nil
+                if line == nil { its.heard = { _, _ in } }
+                if let f = first { first = nil; f.resume(returning: why) } else if let why, let self, listening[f] === its {
+                    listening[f] = nil
+                    setState(f, .failed(why))
+                }
+            }
+        }
     }
 
     // MARK: Server listeners
@@ -184,7 +213,7 @@ public final class PortForwards {
     /// Listening TCP ports on the server (read-only command over the master).
     public func listeners() async -> Result<[RemoteListener], ListenerError> {
         guard connectionReady else { return .failure(.notConnected) }
-        let r = await runner.run(SSHCommandLine.exec(target, controlPath: controlPath, command: RemoteListeners.command))
+        let r = await runner.run(RemoteListeners.invocation(on: target, controlPath: controlPath, system: connection.system))
         guard r.status == 0 else { return .failure(.command(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))) }
         return .success(RemoteListeners.parse(r.stdout))
     }

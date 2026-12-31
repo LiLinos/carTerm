@@ -35,6 +35,11 @@ public enum RemoteListeners {
     echo '#proc'; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null
     """#
     public static let command = SSHCommandLine.shCommand(script)
+    /// `system`: of a machine without ssh; Windows has nobody to run that.
+    static func invocation(on t: SSHTarget, controlPath: String, system: String?) -> Invocation {
+        if let p = t.page, system == "windows" { return p.at(["listeners"]) }
+        return SSHCommandLine.exec(t, controlPath: controlPath, command: command)
+    }
 
     /// Output of `command`, deduplicated by (address, port), sorted by port.
     public static func parse(_ output: String) -> [RemoteListener] {
@@ -145,7 +150,8 @@ public enum RemoteListeners {
 
 /// One sample of the server's load (technical-design.md §5.8).
 public struct ServerSample: Equatable, Sendable {
-    public var load: (Double, Double, Double) = (0, 0, 0)
+    /// Of 1, 5 and 15 minutes; Windows has none.
+    public var load: [Double] = []
     public var memTotal: UInt64 = 0          // bytes
     public var memAvailable: UInt64 = 0
     public var swapTotal: UInt64 = 0
@@ -166,15 +172,13 @@ public struct ServerSample: Equatable, Sendable {
 
     public init() {}
 
-    public static func == (a: Self, b: Self) -> Bool {
-        a.load == b.load && a.memTotal == b.memTotal && a.memAvailable == b.memAvailable
-            && a.swapTotal == b.swapTotal && a.swapFree == b.swapFree && a.cpuTotal == b.cpuTotal
-            && a.cpuIdle == b.cpuIdle && a.cpuPercent == b.cpuPercent && a.interface == b.interface && a.rxBytes == b.rxBytes
-            && a.txBytes == b.txBytes && a.diskUsedPercent == b.diskUsedPercent && a.diskMount == b.diskMount
-    }
-
     /// Read-only; prints sections between markers. `dir` is shell-quoted by the caller.
     public static func command(dir: String) -> String { SSHCommandLine.shCommand(script(dir: dir)) }
+    /// `dir`: nil: the user's home. `system`: of a machine without ssh.
+    public static func invocation(on t: SSHTarget, controlPath: String, dir: String?, system: String?) -> Invocation {
+        if let p = t.page, system == "windows" { return p.at(["load", dir ?? "/C:"]) }
+        return SSHCommandLine.exec(t, controlPath: controlPath, command: command(dir: dir.map(SSHCommandLine.shellQuote) ?? "\"$HOME\""))
+    }
 
     static func script(dir: String) -> String {
         "LC_ALL=C; export LC_ALL; if [ ! -r /proc/stat ]; then [ \"$(uname)\" = Darwin ] || exit 3\n\(macScript(dir: dir))\nexit 0; fi; "
@@ -209,7 +213,7 @@ public struct ServerSample: Equatable, Sendable {
             let f = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
             switch section {
             case "@load":
-                if f.count >= 3, let a = Double(f[0]), let b = Double(f[1]), let c = Double(f[2]) { s.load = (a, b, c) }
+                if f.count >= 3, let a = Double(f[0]), let b = Double(f[1]), let c = Double(f[2]) { s.load = [a, b, c] }
             case "@mem":
                 guard f.count >= 2, let v = UInt64(f[1]) else { continue }
                 switch f[0] {
@@ -230,7 +234,8 @@ public struct ServerSample: Equatable, Sendable {
             case "@cpupercent":
                 if let v = f.first.flatMap(Double.init) { s.cpuPercent = min(100, v); sawCPU = true }
             case "@if":
-                if f.count == 3, let rx = UInt64(f[1]), let tx = UInt64(f[2]) { s.interface = f[0]; s.rxBytes = rx; s.txBytes = tx }
+                // The name may be of several words.
+                if f.count >= 3, let rx = UInt64(f[f.count - 2]), let tx = UInt64(f[f.count - 1]) { s.interface = f.dropLast(2).joined(separator: " "); s.rxBytes = rx; s.txBytes = tx }
             case "@route": route.append(line)
             case "@net": net.append(line)
             case "@df":
@@ -316,7 +321,7 @@ public struct ServerLoad: Equatable, Sendable {
     }
 
     public var details: String {
-        var l = [String(format: L("负载（1/5/15 分钟）：%.2f  %.2f  %.2f"), sample.load.0, sample.load.1, sample.load.2)]
+        var l = sample.load.isEmpty ? [] : [String(format: L("负载（1/5/15 分钟）：%.2f  %.2f  %.2f"), sample.load[0], sample.load[1], sample.load[2])]
         if sample.memTotal > 0 {
             l.append(String(format: L("内存：已用 %@ / 共 %@（%.0f%%）"), Self.size(Double(memUsed)), Self.size(Double(sample.memTotal)), memPercent))
         }

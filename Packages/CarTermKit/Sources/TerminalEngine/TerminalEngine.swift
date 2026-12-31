@@ -164,7 +164,9 @@ public final class TerminalEngine {
 
     private func watchForPast(_ view: SurfaceView, _ bridge: HostIOBridge) {
         let viewRef = MainThreadRef(view)
-        bridge.watchForPast(missing: Data("\u{1B}[2m\(L("（原来的程序已经不在了，这是新开的终端）"))\u{1B}[0m\r\n".utf8)) { what, begins in
+        bridge.watchForPast(missing: Data("\u{1B}[2m\(L("（原来的程序已经不在了，这是新开的终端）"))\u{1B}[0m\r\n".utf8), front: { said in
+            DispatchQueue.main.async { MainActor.assumeIsolated { _ = viewRef.value?.emit?(.inFront(said)) } }
+        }) { what, begins in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     // As for a program that is taken over (`adoptSurface`): nothing in it is news.

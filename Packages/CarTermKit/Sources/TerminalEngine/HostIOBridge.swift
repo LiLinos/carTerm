@@ -438,9 +438,10 @@ final class HostIOBridge: @unchecked Sendable {
 
     /// Told of what is in the output for carTerm; `true`: what the terminal showed is about to
     /// be written, `false`: it has been. Reader thread; set before the program starts.
-    private var serverPast: (scanner: ServerPast, missing: Data, told: @Sendable (ServerTerminal, Bool) -> Void)?
-    /// `missing`: said in place of what the terminal showed when that is gone.
-    func watchForPast(missing: Data, _ told: @escaping @Sendable (ServerTerminal, Bool) -> Void) { serverPast = (ServerPast(), missing, told) }
+    private var serverPast: (scanner: ServerPast, missing: Data, front: @Sendable (String) -> Void, told: @Sendable (ServerTerminal, Bool) -> Void)?
+    /// `missing`: said in place of what the terminal showed when that is gone. `front`: told what
+    /// is in front there, by a machine without ssh.
+    func watchForPast(missing: Data, front: @escaping @Sendable (String) -> Void, _ told: @escaping @Sendable (ServerTerminal, Bool) -> Void) { serverPast = (ServerPast(), missing, front, told) }
 
     /// Child → terminal, on the reader thread. Colouring happens before the write lock.
     func output(_ bytes: UnsafeRawBufferPointer, write: (UnsafeMutableRawPointer, UnsafeRawBufferPointer) -> Void) {
@@ -450,6 +451,7 @@ final class HostIOBridge: @unchecked Sendable {
             switch p {
             case .output(let r): chunk.withUnsafeBytes { printed(UnsafeRawBufferPointer(rebasing: $0[r]), write: write) }
             case .new: told(.new, false)
+            case .front(let f): serverPast?.front(f)
             case .missing:
                 replay(serverPast?.missing ?? Data())
                 told(.missing, false)

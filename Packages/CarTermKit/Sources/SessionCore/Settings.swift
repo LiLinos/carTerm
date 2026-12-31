@@ -527,13 +527,19 @@ public struct TerminalLaunch: Equatable, Sendable {
     /// single simple command for libghostty's `exec -l` — and the status is read back.
     /// `kept`: the server has the service (§23.11); `again`: maybe this tab's program from before.
     /// `by`: another machine has it, and goes on to `target`, which is called `there` on it; `loggedIn`: what else this Mac wants
-    /// of the target has its connection already.
+    /// of the target has its connection already. `folder`: where it begins on a machine without
+    /// ssh, where nothing is run for that.
     public init(target: SSHTarget, controlPath: String, settings: HostSettings, exitStatusFile: String? = nil,
-                sessionMarker: String? = nil, kept: Bool = false, again: Bool = false, by hub: SSHTarget? = nil, there: String? = nil, loggedIn: Bool = false) {
+                sessionMarker: String? = nil, kept: Bool = false, again: Bool = false, by hub: SSHTarget? = nil, there: String? = nil, loggedIn: Bool = false, folder: String? = nil) {
         let lang = settings.remoteLang.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         var command = settings.remoteCommand?.trimmingCharacters(in: .whitespacesAndNewlines)
         if command?.isEmpty == true { command = nil }
-        if let m = sessionMarker, hub != nil || again || kept && Self.canBeKept(target, settings) { command = ServerService.shell(id: m, again: again, to: hub.map { _ in there ?? target.value }, command: command) }
+        // Without ssh the service is all that there is (§23.13).
+        let by = hub ?? target
+        if by.page != nil || sessionMarker != nil && (hub != nil || again || kept && Self.canBeKept(target, settings)) {
+            let its = ServerService.shell(id: sessionMarker ?? UUID().uuidString.lowercased(), again: again, in: folder, to: hub.map { _ in there ?? target.value }, command: command)
+            command = by.page?.at(its.words).commandLine ?? its.line
+        }
         var options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: command, sessionMarker: sessionMarker)
         // There is another way, which is offered then.
         if hub != nil { options.connectTimeout = 5 }
@@ -550,11 +556,11 @@ public struct TerminalLaunch: Equatable, Sendable {
             environment = [:]
             return
         }
-        let ssh = SSHCommandLine.terminalCommand(hub ?? target, controlPath: controlPath, options: options)
+        let ssh = by.page != nil ? command ?? "" : SSHCommandLine.terminalCommand(by, controlPath: controlPath, options: options)
         if exitStatusFile != nil || hub != nil {
             // Both in one terminal: a password is asked for here, as ever. Where the target cannot
             // be reached from this Mac the session comes all the same.
-            let first = hub == nil || loggedIn ? "" : SSHCommandLine.login(target, controlPath: controlPath, options: options) + "; "
+            let first = hub == nil || loggedIn || !target.isSSH ? "" : SSHCommandLine.login(target, controlPath: controlPath, options: options) + "; "
             let script = first + ssh + (exitStatusFile.map { "; echo $? > \(SSHCommandLine.shellQuote($0))" } ?? "")
             self.command = "/bin/sh -c \(SSHCommandLine.shellQuote(script))"
         } else {

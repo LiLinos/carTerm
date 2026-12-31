@@ -4,13 +4,14 @@ import Foundation
 /// quoting, escaping, URL or scp address it was copied with. `~`, relative paths, `.` and
 /// `..` are left to `TerminalLink.resolve`, which knows the host's home and the directory.
 public enum PathInput {
-    public static func clean(_ text: String) -> String {
+    /// `windows`: of such a machine, where `\` is no escape and `C:/a` no scp address.
+    public static func clean(_ text: String, windows: Bool = false) -> String {
         var s = text.split(whereSeparator: \.isNewline)
             .lazy.map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? ""
         if s.count >= 2, let q = s.first, q == "'" || q == "\"", s.last == q {
             s = String(s.dropFirst().dropLast())
-        } else if s.contains("\\") {
+        } else if s.contains("\\"), !windows {
             s = unescaped(s)
         }
         if s.lowercased().hasPrefix("file://") {
@@ -23,6 +24,7 @@ public enum PathInput {
                 s = rest.removingPercentEncoding ?? rest
             }
         }
+        if windows, s.dropFirst().hasPrefix(":") { return s }
         if let p = scpPath(s) { s = p }
         return s
     }

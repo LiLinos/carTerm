@@ -139,7 +139,7 @@ public struct SettingsValues: Equatable, Sendable {
             if let h = saved[n] {
                 o = .init([("hostName", .string(h.hostName)), ("user", h.user.map(JSON.string)), ("port", h.port.map { .number(Double($0)) }),
                            ("identityFile", h.identityFile.map { .string(Self.short($0, home: home)) }), ("proxyJump", h.proxyJump.map(JSON.string)),
-                           ("proxy", h.proxy.map { .object(.init([("kind", .string($0.kind.rawValue)), ("value", .string($0.value))])) })])
+                           ("proxy", h.proxy.map { .object(.init([("kind", .string($0.kind.rawValue)), ("value", .string($0.value))])) }), ("service", h.service.map(JSON.string))])
             }
             if let s = hostSettings[n] {
                 o["color"] = s.color.map { .string($0.rawValue) }
@@ -272,7 +272,7 @@ public struct SettingsValues: Equatable, Sendable {
                 var proxy: SSHProxy?
                 if let v = f.take("proxy") { proxy = try? v.decode(SSHProxy.self); if proxy == nil { f.wrong("proxy", v) } }
                 entries.append(SavedHost(name: name, hostName: host, user: f.string("user"), port: f.number("port").map { Int($0) },
-                                         identityFile: f.string("identityFile"), proxyJump: f.string("proxyJump"), proxy: proxy).normalized)
+                                         identityFile: f.string("identityFile"), proxyJump: f.string("proxyJump"), proxy: proxy, service: f.string("service")).normalized)
             }
             var s = HostSettings(remoteCommand: f.string("remoteCommand"), color: f.word("color"), tmuxSession: f.string("tmuxSession"))
             if let lang = f.string("remoteLang") { s.remoteLang = lang.isEmpty ? nil : lang }

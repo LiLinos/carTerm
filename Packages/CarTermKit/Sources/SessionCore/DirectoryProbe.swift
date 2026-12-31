@@ -174,6 +174,10 @@ public enum DirectoryProbe {
         public var asked = false
         /// `tty` was not one of the connection's terminals.
         public var wrongTerminal = false
+
+        init(result: Result?, sample: Sample?, asked: Bool, wrongTerminal: Bool) { (self.result, self.sample, self.asked, self.wrongTerminal) = (result, sample, asked, wrongTerminal) }
+        /// Known without a probe: a machine without ssh says it by itself (§23.13).
+        public init(_ result: Result?) { self.init(result: result, sample: nil, asked: false, wrongTerminal: false) }
     }
 
     public static func probe(target: SSHTarget, controlPath: String, marker: String, tty: String? = nil, sampleDir: String? = nil,

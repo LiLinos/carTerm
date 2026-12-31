@@ -15,6 +15,14 @@ public enum ShellTitle {
         return path.isEmpty || path.hasPrefix("~") || path.hasPrefix("/")
     }
 
+    /// What a console of Windows calls itself is the path of its shell, and then what runs in it
+    /// (`Administrator: C:\Windows\system32\cmd.exe - ping`): only that. Another title as it is.
+    public static func inConsole(_ title: String) -> String {
+        guard let shell = title.range(of: #"^(.*[ ：])?[A-Za-z]:\\.*?\.exe(?=$|\s)"#, options: [.regularExpression, .caseInsensitive]) else { return title }
+        let rest = title[shell.upperBound...].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? "" : rest.hasPrefix("- ") ? String(rest.dropFirst(2)) : title
+    }
+
     /// Shells write the name up to its first dot, or all of it.
     private static func short(_ h: Substring) -> String { String(h.prefix { $0 != "." }) }
 

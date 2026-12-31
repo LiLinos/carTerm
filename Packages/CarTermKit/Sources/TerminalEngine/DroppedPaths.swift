@@ -19,8 +19,34 @@ public enum DroppedPaths {
 
     /// Plain words stay bare; anything else is single-quoted (POSIX, `'` as `'\''`).
     public static func quote(_ s: String) -> String {
+        if isOfWindows(s) { return quoteOfWindows(native(s)) }
         let safe = s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "/._-+,:@%=".contains($0)) }
         return safe ? s : "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    // Of Windows (technical-design.md §23.13).
+
+    /// `/C:/Users/me/a`, as files there are called in carTerm. No other machine has such.
+    static func isOfWindows(_ s: String) -> Bool {
+        let b = Array(s.utf8.prefix(4))
+        return b.count >= 3 && b[0] == 0x2F && (0x41...0x5A).contains(b[1] & 0xDF) && b[2] == 0x3A && (b.count == 3 || b[3] == 0x2F)
+    }
+    /// As the programs of its machine write it: `C:\Users\me\a`; others stay as they are.
+    public static func native(_ s: String) -> String {
+        guard isOfWindows(s) else { return s }
+        let p = s.dropFirst().replacingOccurrences(of: "/", with: "\\")
+        return p.count == 2 ? p + "\\" : p
+    }
+    /// Double quotes are what all of its shells know; `$` and a backtick only stay as they are in
+    /// PowerShell's single ones.
+    static func quoteOfWindows(_ s: String, always: Bool = false) -> String {
+        if s.contains(where: { "$`".contains($0) }) { return "'" + s.replacingOccurrences(of: "'", with: "''") + "'" }
+        let safe = !always && s.allSatisfy { !$0.isWhitespace && !"&|<>^()[]{};,'%!@#=~+".contains($0) }
+        return safe ? s : "\"\(s)\""
+    }
+    /// `cd` to a folder, for the shell in front.
+    public static func cd(_ folder: String) -> String {
+        "cd " + (isOfWindows(folder) ? quoteOfWindows(native(folder), always: true) : "'" + folder.replacingOccurrences(of: "'", with: "'\\''") + "'")
     }
 
     /// Paths on a drag pasteboard, one per item: our path type first, else a file URL.

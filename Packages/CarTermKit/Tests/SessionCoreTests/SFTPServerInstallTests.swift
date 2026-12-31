@@ -292,7 +292,7 @@ import SFTPKit
         let out = "/srv/app\tvim\t4242\tvim\u{1F}a.txt\n@@carterm-sample\n" + sample + "@@carterm-sample-end 0\n"
         let s = DirectoryProbe.split(status: 0, stdout: out)
         #expect(s.result?.path == "/srv/app" && s.result?.command == "vim" && s.result?.pid == 4242)
-        #expect(s.sample?.status == 0 && ServerSample.parse(s.sample?.output ?? "")?.load.0 == 0.10)
+        #expect(s.sample?.status == 0 && ServerSample.parse(s.sample?.output ?? "")?.load.first == 0.10)
         // The probe found nothing (status 3) but the sample is there.
         let none = DirectoryProbe.split(status: 3, stdout: "@@carterm-sample\n" + sample + "@@carterm-sample-end 0\n")
         #expect(none.result == nil && none.sample?.status == 0)

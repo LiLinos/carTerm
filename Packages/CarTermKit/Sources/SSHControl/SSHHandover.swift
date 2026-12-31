@@ -17,7 +17,7 @@ public struct SSHHandover: Equatable, Sendable {
     /// `config`: what `ssh -G` says to these arguments; `hub`: the machine that is to go there,
     /// which needs no jump to itself. nil: only this Mac gets there.
     public static func make(_ target: SSHTarget, hub: SSHEffectiveConfig?, config: @Sendable ([String]) async -> SSHEffectiveConfig?) async -> SSHHandover? {
-        guard !target.isContainer, !target.value.contains(where: { "*?!,\" \t".contains($0) }),
+        guard target.isSSH, !target.value.contains(where: { "*?!,\" \t".contains($0) }),
               // Not the address in use just now: the host's own.
               let c = await config(target.options + ["--", target.value]), let host = c.hostname, let way = await way(c, config, 0) else { return nil }
         let jumps = way.map(\.hop)

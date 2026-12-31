@@ -2,8 +2,25 @@ import Foundation
 import SSHControl
 
 /// Programs that a server keeps when the connection drops (technical-design.md §23.7):
-/// `carterm-service` on the server, and what is said to it over ssh.
+/// `carterm-service` on the server, and what is said to it: over ssh, or by the address of its
+/// page (§23.13).
 public enum ServerService {
+    /// One of its commands.
+    public struct Said: Equatable, Sendable {
+        public var words: [String]
+        /// What ssh runs for that, for `sh`.
+        var script: String
+        init(_ words: [String], before: String = "", script: String? = nil) {
+            self.words = words
+            self.script = script ?? before + "exec \(program) " + words.map(SSHCommandLine.shellQuoteIfNeeded).joined(separator: " ")
+        }
+        /// As a remote command.
+        public var line: String { sh(script) }
+        public func invocation(on t: SSHTarget, controlPath: String) -> Invocation {
+            t.page?.at(words) ?? SSHCommandLine.exec(t, controlPath: controlPath, command: line)
+        }
+    }
+
     /// Status of an ssh session whose terminal another one shows now (`shell.rs`).
     public static let takenStatus: Int32 = 253
 
@@ -22,11 +39,12 @@ public enum ServerService {
     /// missing or does not run: what it would have run, as if it were not there. `again`: the
     /// tab has been there before. `to`: a machine that it goes on to (§23.11); without the
     /// program there is no way, which is as if there were no connection.
-    public static func shell(id: String, again: Bool, to machine: String? = nil, command: String? = nil) -> String {
+    /// `folder`: where it begins; over ssh a command does that (`ShellStart`).
+    public static func shell(id: String, again: Bool, in folder: String? = nil, to machine: String? = nil, command: String? = nil) -> Said {
+        let words = ["shell", id] + (again ? ["again"] : []) + (folder.map { ["in", $0] } ?? []) + (machine.map { ["to", $0] } ?? []) + (command.map { ["run", $0] } ?? [])
         let q = SSHCommandLine.shellQuote
-        let its = program + " shell " + q(id) + (again ? " again" : "") + (machine.map { " to " + q($0) } ?? "") + (command.map { " run " + q($0) } ?? "")
         // Its own process is not one of the tab's (§7.1): those it marks itself.
-        return sh("if \(program) --build >/dev/null 2>&1; then unset \(SSHCommandLine.sessionMarkerVariable); exec \(its); fi; "
+        return Said(words, script: "if \(program) --build >/dev/null 2>&1; then unset \(SSHCommandLine.sessionMarkerVariable); \(Said(words).script); fi; "
             + (machine != nil ? "echo 'carterm-service: not here' >&2; exit 255" : command.map { #"exec "${SHELL:-/bin/sh}" -c "# + q($0) } ?? loginShell))
     }
 
@@ -63,7 +81,7 @@ public enum ServerService {
         public var host: String?
     }
 
-    public static var probe: String { sh("""
+    public static var probe: Said { Said(["probe"], script: """
         echo "system $(uname -s)"; echo "machine $(uname -m)"; echo "shell $SHELL"
         echo "build $(\(program) --build 2>/dev/null)"; echo "version $(cat "$HOME/.carterm/bin/version" 2>/dev/null)"
         echo "page $(cat "$HOME/.carterm/page/version" 2>/dev/null)"
@@ -105,6 +123,8 @@ public enum ServerService {
 
     /// `build`, `version`: of the one that this carTerm goes with.
     public static func plan(_ f: Found, build: String, version: String) -> Plan {
+        // It is reached by its page: it was installed there, and is updated there.
+        if ["linux", "macos", "windows"].contains(f.system) { return .ready }
         guard f.system == "Linux" else { return .unsupported(L("这台服务器是 \(f.system)，目前只支持 Linux。")) }
         // Another Mac with a newer carTerm has been here: its stays.
         if f.build == build || !f.build.isEmpty && isNewer(f.version, than: version) { return .ready }
@@ -130,9 +150,7 @@ public enum ServerService {
             """)
     }
 
-    public static func end(_ ids: [String]) -> String {
-        sh("exec \(program) end " + ids.map(SSHCommandLine.shellQuote).joined(separator: " "))
-    }
+    public static func end(_ ids: [String]) -> Said { Said(["end"] + ids) }
 
     // MARK: Its machines and settings (§23.12)
 
@@ -140,15 +158,15 @@ public enum ServerService {
     public struct Mac: Sendable {
         public var id: String, name: String
         public init(id: String, name: String) { (self.id, self.name) = (id, name) }
-        var said: String { " as \(SSHCommandLine.shellQuote(id)) \(SSHCommandLine.shellQuote(name))" }
+        var said: [String] { ["as", id, name] }
     }
     /// Its files, and what else there is to know of it (`Kept`). `mac` uses it from now on; nil:
     /// only a look.
-    public static func settings(as mac: Mac?) -> String { sh("exec \(program) settings\(mac?.said ?? "")") }
+    public static func settings(as mac: Mac?) -> Said { Said(["settings"] + (mac?.said ?? [])) }
     /// Reads what they are to be (`New`); says how they are then.
-    public static func putSettings(as mac: Mac) -> String { sh("exec \(program) settings put\(mac.said)") }
+    public static func putSettings(as mac: Mac) -> Said { Said(["settings", "put"] + mac.said) }
     /// That Mac does not use it any more; says what is left there (`Left`).
-    public static func leave(_ mac: Mac) -> String { sh("exec \(program) leave \(SSHCommandLine.shellQuote(mac.id))") }
+    public static func leave(_ mac: Mac) -> Said { Said(["leave", mac.id]) }
     public enum Left: String, Sendable {
         /// Others use it as well. It was only this Mac's: programs run there still; nothing.
         case shared, kept, gone
@@ -189,7 +207,7 @@ public enum ServerService {
     }
 
     /// Whether it gets into that one by itself.
-    public static func tries(_ machine: String) -> String { sh("exec \(program) to \(SSHCommandLine.shellQuote(machine)) try") }
+    public static func tries(_ machine: String) -> Said { Said(["to", machine, "try"]) }
 
     // MARK: The page for devices
 
@@ -202,18 +220,18 @@ public enum ServerService {
     }
     /// Reads which Macs give a page out too (`WebMachines`). Says how devices get there (`WebWay`). `lang`:
     /// for its terminals, where the server sets none.
-    public static func pageOn(lang: String?) -> String {
-        sh((lang.map { "export LANG=\"${LANG:-\"\(SSHCommandLine.shellQuote($0))\"}\"; " } ?? "") + "exec \(program) page on")
+    public static func pageOn(lang: String?) -> Said {
+        Said(["page", "on"], before: lang.map { "export LANG=\"${LANG:-\"\(SSHCommandLine.shellQuote($0))\"}\"; " } ?? "")
     }
-    public static var pageOff: String { sh("exec \(program) page off") }
+    public static var pageOff: Said { Said(["page", "off"]) }
     /// The rest say how things stand after that, as `pageOn` does.
-    public static var page: String { sh("exec \(program) page") }
+    public static var page: Said { Said(["page"]) }
     /// The digits that pair a device; nil: no longer.
-    public static func pageCode(_ digits: String?) -> String { sh("exec \(program) page code \(digits.map(SSHCommandLine.shellQuote) ?? "")") }
+    public static func pageCode(_ digits: String?) -> Said { Said(["page", "code"] + (digits.map { [$0] } ?? [])) }
     /// Devices are not offered the page of that Mac there any more.
-    public static func page(without mac: Mac) -> String { sh("exec \(program) page without \(SSHCommandLine.shellQuote(mac.id))") }
-    public static func pageDrop(_ device: UUID) -> String { sh("exec \(program) page drop \(device.uuidString)") }
+    public static func page(without mac: Mac) -> Said { Said(["page", "without", mac.id]) }
+    public static func pageDrop(_ device: UUID) -> Said { Said(["page", "drop", device.uuidString]) }
 
     /// Ends all that it keeps, and takes away all that is there of it.
-    public static var remove: String { sh("exec \(program) remove") }
+    public static var remove: Said { Said(["remove"]) }
 }

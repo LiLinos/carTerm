@@ -57,6 +57,8 @@ public struct SFTPAttributes: Sendable, Equatable {
     public var atime: UInt32?
     public var mtime: UInt32?
     public var extended: [(String, Data)] = []
+    /// Hidden on a system where a name does not say so: our own server's word on Windows (§23.13).
+    public var isMarkedHidden: Bool { extended.contains { $0.0 == "hidden@carterm" } }
 
     public init(size: UInt64? = nil, uid: UInt32? = nil, gid: UInt32? = nil,
                 permissions: UInt32? = nil, atime: UInt32? = nil, mtime: UInt32? = nil) {

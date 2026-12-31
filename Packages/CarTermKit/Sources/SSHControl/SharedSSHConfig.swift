@@ -22,7 +22,7 @@ public enum SharedSSHConfig {
 
 
             """
-        for h in hosts where !h.target.isContainer && !h.target.value.contains(where: { "*?!,\" \t".contains($0) }) {
+        for h in hosts where h.target.isSSH && !h.target.value.contains(where: { "*?!,\" \t".contains($0) }) {
             out += "Host \(h.target.value)\n"
             guard h.shared else { out += "  ControlPath none\n"; continue }
             // ssh takes the first value it reads: the address in use, then the host's own.

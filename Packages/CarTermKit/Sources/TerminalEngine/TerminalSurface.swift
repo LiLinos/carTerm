@@ -74,6 +74,9 @@ public enum TerminalEvent: Sendable, Equatable {
     case redrawn
     /// A server that keeps its programs has said which one this terminal shows (§23.7).
     case onServer(ServerTerminal)
+    /// The folder and the program in front there, whenever they change (§23.13): what
+    /// `DirectoryProbe` parses.
+    case inFront(String)
 }
 
 public enum ServerTerminal: Sendable, Equatable {

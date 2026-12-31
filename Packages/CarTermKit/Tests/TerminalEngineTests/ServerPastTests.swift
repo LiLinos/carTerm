@@ -6,7 +6,7 @@ import Testing
     /// Whatever the chunks are, the same comes out.
     @Test func piecesInAnyChunks() throws {
         let past = Data("one\r\ntwo\r\n".utf8), packed = try (past as NSData).compressed(using: .zlib) as Data
-        let marks: [(String, ServerPast.Piece?)] = [("none", .missing), ("new", .new), ("\(packed.count)", nil)]
+        let marks: [(String, ServerPast.Piece?)] = [("again=none", .missing), ("again=new", .new), ("again=\(packed.count)", nil), ("front=/C:/a b=c\tvim\t7\tvim\u{1F}x", .front("/C:/a b=c\tvim\t7\tvim\u{1F}x"))]
         for (word, expected) in marks {
             var all = Data("banner \u{1B}[1mbold\u{1B}[0m\r\n".utf8) + ServerPast.mark + Data("\(word)\u{07}".utf8)
             if expected == nil { all += packed }

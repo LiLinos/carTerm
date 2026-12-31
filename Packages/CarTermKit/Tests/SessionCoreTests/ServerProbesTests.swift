@@ -127,7 +127,7 @@ import Testing
         #expect(cpu >= 0 && cpu <= 100)
         let disk = try FileManager.default.attributesOfFileSystem(forPath: "/")[.systemSize] as? UInt64
         #expect(s.diskSize == disk && (0...100).contains(s.diskUsedPercent ?? -1))
-        #expect(s.load.0 > 0)
+        #expect(s.load[0] > 0)
     }
 
     static func sample(cpu: String, rx: UInt64, tx: UInt64) -> String {
@@ -158,7 +158,7 @@ import Testing
 
     @Test func parsesASample() throws {
         let s = try #require(ServerSample.parse(Self.sample(cpu: "cpu  53222 1233 36770 28457085 26003 0 7657 458 0 0", rx: 1000, tx: 2000)))
-        #expect(s.load.0 == 0.52 && s.load.2 == 0.20)
+        #expect(s.load == [0.52, s.load[1], 0.20])
         #expect(s.memTotal == 3940196 * 1024 && s.memAvailable == 3363340 * 1024)
         #expect(s.cpuTotal == 53222 + 1233 + 36770 + 28457085 + 26003 + 0 + 7657 + 458)
         #expect(s.cpuIdle == 28457085 + 26003)

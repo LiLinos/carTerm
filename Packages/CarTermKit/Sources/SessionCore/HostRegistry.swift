@@ -90,7 +90,8 @@ public final class HostRegistry {
     public func tabClosed(_ target: SSHTarget) -> Int {
         let n = max(0, (tabCounts[target] ?? 1) - 1)
         tabCounts[target] = n
-        if n == 0 { connections[target]?.stopPolling() }
+        // One that is reached by its page is asked for nothing: it says what changes, and goes on.
+        if n == 0, target.page == nil { connections[target]?.stopPolling() }
         return n
     }
 
@@ -109,7 +110,7 @@ public final class HostRegistry {
         var invocations: [Invocation] = []
         for (target, s) in sftpServices {
             s.disconnect(reason: L("退出"))
-            if separateTransferConnection, !target.isContainer {
+            if separateTransferConnection, target.isSSH {
                 invocations.append(Invocation(SSHCommandLine.sshPath, SSHCommandLine.controlArguments(
                     target, controlPath: SSHCommandLine.transferControlPath(from: controlPath), .exit)))
             }
@@ -146,9 +147,9 @@ public final class HostRegistry {
     /// Extra commands to run on quit (stopping containers carTerm started, §5.11).
     public var quitInvocations: [Invocation] = []
 
-    /// `ssh -G` summary for display (none for containers).
+    /// `ssh -G` summary for display (none without ssh).
     public func effectiveConfig(for target: SSHTarget) async -> SSHEffectiveConfig? {
-        guard !target.isContainer else { return nil }
+        guard target.isSSH else { return nil }
         let r = await runner.run(["-G"] + target.destination)
         return r.status == 0 ? SSHEffectiveConfig(sshGOutput: r.stdout) : nil
     }

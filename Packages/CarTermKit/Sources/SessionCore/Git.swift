@@ -491,6 +491,10 @@ public enum Git {
     /// Where the repository holding `dir` is: its root, its git directory, and `dir` relative
     /// to the root ("" or "a/b/"), one per line.
     public static let locateArguments = ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix"]
+    /// Git for Windows says `C:/x`, or `//server/x`: as files are called here (§23.13).
+    public static func place(_ said: String) -> String {
+        said.hasPrefix("//") ? String(said.dropFirst()) : said.dropFirst().hasPrefix(":/") ? "/" + said : said
+    }
     public static let statusArguments = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"]
 
     /// The history: HEAD, its upstream and the local branches; `remotes`: the remote ones too.

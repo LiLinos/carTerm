@@ -1,7 +1,8 @@
 import Foundation
 
 /// A connection created in carTerm instead of ~/.ssh/config (technical-design.md §5.10).
-/// carTerm stores these itself; ssh gets the parameters as `-o` options before `--`.
+/// carTerm stores these itself; ssh gets the parameters as `-o` options before `--`. Or a machine
+/// without ssh (§23.13): `hostName` is the address of its page then, and nothing else counts.
 public struct SavedHost: Codable, Equatable, Sendable {
     /// What the session list shows and settings are keyed by; also ssh's destination.
     public var name: String
@@ -12,9 +13,11 @@ public struct SavedHost: Codable, Equatable, Sendable {
     public var proxyJump: String?
     /// HTTP / SOCKS proxy or ProxyCommand; with `proxyJump`, it reaches the first jump host.
     public var proxy: SSHProxy?
+    /// Which service it is that has that page, whatever its address comes to be (§23.14).
+    public var service: String?
 
     public init(name: String = "", hostName: String, user: String? = nil, port: Int? = nil,
-                identityFile: String? = nil, proxyJump: String? = nil, proxy: SSHProxy? = nil) {
+                identityFile: String? = nil, proxyJump: String? = nil, proxy: SSHProxy? = nil, service: String? = nil) {
         self.name = name
         self.hostName = hostName
         self.user = user
@@ -22,7 +25,11 @@ public struct SavedHost: Codable, Equatable, Sendable {
         self.identityFile = identityFile
         self.proxyJump = proxyJump
         self.proxy = proxy
+        self.service = service
     }
+
+    /// Without ssh.
+    public var page: ServicePage? { hostName.contains("://") ? ServicePage(hostName) : nil }
 
     public enum Problem: Error, Equatable, CustomStringConvertible {
         case missingHost
@@ -68,12 +75,14 @@ public struct SavedHost: Codable, Equatable, Sendable {
             let v = p.value.trimmingCharacters(in: .whitespacesAndNewlines)
             h.proxy = v.isEmpty ? nil : SSHProxy(p.kind, v)
         }
+        if let page = h.page { h = SavedHost(name: h.name, hostName: page.address, service: service) }
         if h.name.isEmpty { h.name = h.defaultName }
         return h
     }
 
     /// `user@host`, with `:port` when it is not 22.
     public var defaultName: String {
+        if let page { return page.name }
         var s = user.map { "\($0)@" } ?? ""
         s += hostName.contains(":") && !hostName.hasPrefix("[") ? "[\(hostName)]" : hostName
         if let port, port != 22 { s += ":\(port)" }
@@ -88,7 +97,7 @@ public struct SavedHost: Codable, Equatable, Sendable {
 
     public func validate() throws(Problem) {
         guard !hostName.isEmpty else { throw .missingHost }
-        guard Self.matches(hostName, extra: ".-:[]%_") else { throw .badHost }
+        guard page != nil || Self.matches(hostName, extra: ".-:[]%_") else { throw .badHost }
         if let user, !Self.matches(user, extra: ".-_$") { throw .badUser }
         if let port, !(1...65535).contains(port) { throw .badPort }
         if let identityFile, identityFile.contains(where: { $0 == "\"" || $0.isNewline }) { throw .badIdentityFile }
@@ -130,6 +139,7 @@ public struct SavedHost: Codable, Equatable, Sendable {
 
     public func target(savedHosts: [SavedHost] = []) throws -> SSHTarget {
         try validate(savedHosts: savedHosts)
+        if let page { return try SSHTarget(name, page: page) }
         return try SSHTarget(name, options: sshOptions(savedHosts: savedHosts))
     }
 
@@ -138,7 +148,7 @@ public struct SavedHost: Codable, Equatable, Sendable {
     /// Saved connections by name, this one (possibly edited) included.
     static func byName(_ hosts: [SavedHost], with me: SavedHost) -> [String: SavedHost] {
         var d: [String: SavedHost] = [:]
-        for h in hosts where d[h.name] == nil { d[h.name] = h }
+        for h in hosts where d[h.name] == nil && h.page == nil { d[h.name] = h }
         d[me.name] = me
         return d
     }
@@ -200,6 +210,8 @@ public enum QuickConnect {
     public static func parse(_ input: String) -> SavedHost? {
         var words = split(input.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !words.isEmpty else { return nil }
+        // The address of a page (§23.13), whatever follows it.
+        if words[0].contains("://"), let p = ServicePage(words[0]) { return SavedHost(hostName: p.address) }
         if (words[0] as NSString).lastPathComponent == "ssh" { words.removeFirst() }
 
         var port: Int?, user: String?, identity: String?, jump: String?, proxy: SSHProxy?

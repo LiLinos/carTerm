@@ -2,20 +2,23 @@ import Foundation
 
 /// What a program on a server showed before this terminal (technical-design.md §23.7). In the
 /// output of ssh, `carterm-service shell` puts a mark first: the terminal is a new one, the one
-/// it was asked for is gone, or how many bytes follow with all that it showed, packed. Reader
-/// thread.
+/// it was asked for is gone, or how many bytes follow with all that it showed, packed. A machine
+/// without ssh puts others in between: what is in front there now (§23.13). Reader thread.
 struct ServerPast {
     enum Piece: Equatable {
         /// For the terminal, as it came.
         case output(Range<Int>)
         case new, missing
         case past(Data)
+        /// As `DirectoryProbe.parse` reads it.
+        case front(String)
     }
 
-    static let mark = Data("\u{1B}]6973;carterm-again=".utf8)
+    static let mark = Data("\u{1B}]6973;carterm-".utf8)
     /// More is not a picture.
     private static let most = 64 << 20
-    private static let longest = mark.count + 12
+    /// Folders have long names.
+    private static let longest = 8192
 
     /// The beginning of a mark at the end of a chunk; and a picture, until all of it is there.
     private var cut = Data()
@@ -51,10 +54,14 @@ struct ServerPast {
                 break
             }
             at = end + 1
-            switch String(decoding: all[start.upperBound..<end], as: UTF8.self) {
-            case "new": pieces.append(.new)
-            case "none": pieces.append(.missing)
-            case let n: if let n = Int(n), (1...Self.most).contains(n) { picture = (Data(capacity: n), n) }
+            let said = String(decoding: all[start.upperBound..<end], as: UTF8.self).split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            switch (said[0], said.count > 1 ? said[1] : "") {
+            case ("again", "new"): pieces.append(.new)
+            case ("again", "none"): pieces.append(.missing)
+            case ("again", let n): if let n = Int(n), (1...Self.most).contains(n) { picture = (Data(capacity: n), n) }
+            case ("front", let f): pieces.append(.front(String(f)))
+            // For somebody else (`TerminalMark`).
+            default: pieces.append(.output(start.lowerBound..<at))
             }
         }
         return (all, pieces)
