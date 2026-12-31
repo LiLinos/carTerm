@@ -21,6 +21,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private var shown: [String] = []
     /// In groups with their names: the services, the machines, the containers.
     private var isGrouped = false
+    /// The last row, where there are any: the devices that get in (§23.14). No machine.
+    static let devicesKey = "\u{1}devices"
+    private var devices: [Linked.Device] = []
     private var delays: Timer?
     private var summaries: [String: String] = [:]
     /// Modification dates of the ssh config files when the list was last read (§5.5).
@@ -96,6 +99,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         observers.append(NotificationCenter.default.addObserver(
             forName: HubWatch.didChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: Linked.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { if let self, self.isGrouped, Linked.shared.everyDevice != self.devices { self.applyFilter() } } })
         // How far away they are, while somebody can see it.
         delays = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.measure() } }
         delays?.tolerance = 5
@@ -180,6 +186,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         })
         isGrouped = !Hub.shared.isAlone
         if isGrouped { shown = [0, 1, 2].flatMap { kind in shown.filter { Self.kind($0) == kind } } }
+        devices = isGrouped && q.isEmpty ? Linked.shared.everyDevice : []
+        if !devices.isEmpty { shown.append(Self.devicesKey) }
         table.reloadData()
         measure()
         if let selected, let i = shown.firstIndex(of: selected) {
@@ -195,6 +203,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     }
 
     private func connect(_ alias: String) {
+        guard alias != Self.devicesKey else { return }
         if alias == Machines.mac { onOpenLocal?(); return }
         if let t = AppContext.shared.target(for: alias) { onConnect?(t) } else { NSSound.beep() }
     }
@@ -235,8 +244,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     /// that has the name.
     private static let groupGap: CGFloat = 9, headGap: CGFloat = 26
 
-    /// 0: it keeps tabs; 1: another machine; 2: a container.
-    private static func kind(_ key: String) -> Int { Hub.shared.keeps(key) ? 0 : Machines.isContainer(key) ? 2 : 1 }
+    /// 0: it keeps tabs; 1: another machine; 2: a container; 3: the devices.
+    private static func kind(_ key: String) -> Int { key == devicesKey ? 3 : Hub.shared.keeps(key) ? 0 : Machines.isContainer(key) ? 2 : 1 }
 
     private func startsGroup(_ row: Int) -> Bool {
         guard row < shown.count else { return false }
@@ -253,7 +262,38 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             let both = L("后台|\(shown.count { Self.kind($0) == 0 }) 台").split(separator: "|", maxSplits: 1).map(String.init)
             return (both.first ?? "", both.count > 1 ? both[1] : "")
         case 1: return (L("机器"), "")
-        default: return (L("容器"), "")
+        case 2: return (L("容器"), "")
+        default:
+            let both = L("设备|\(devices.count) 台").split(separator: "|", maxSplits: 1).map(String.init)
+            return (both.first ?? "", both.count > 1 ? both[1] : "")
+        }
+    }
+
+    /// The devices are no machine to select: a click says who they are.
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        guard row < shown.count, shown[row] == Self.devicesKey else { return true }
+        if NSApp.currentEvent?.type == .leftMouseDown {
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, let i = self.shown.firstIndex(of: Self.devicesKey) else { return }
+                    let m = NSMenu(), r = self.table.rect(ofRow: i)
+                    self.fillDevices(m)
+                    m.popUp(positioning: nil, at: NSPoint(x: r.minX + 24, y: r.maxY + 2), in: self.table)
+                }
+            }
+        }
+        return false
+    }
+    private func fillDevices(_ menu: NSMenu) {
+        menu.autoenablesItems = false
+        menu.addItem(.sectionHeader(title: L("配对过的设备，哪个后台都认")))
+        for d in devices {
+            let i = BlockMenuItem(title: L("移除 \(d.name)…")) { [weak self] in
+                guard let w = self?.view.window else { return }
+                HubMove.ask(L("移除“\(d.name)”？"), [L("它在哪个后台上都进不来了，要用时重新配对。")], L("移除"), destroys: true, in: w) { Linked.shared.remove(d) }
+            }
+            i.subtitle = d.by.map { L("在 \(Machines.name($0)) 上配对") }
+            menu.addItem(i)
         }
     }
 
@@ -270,6 +310,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
         cell.topInset = gap(row)
         let key = shown[row], c = AppContext.shared.container(named: key)
+        if key == Self.devicesKey {
+            cell.configure(devices: devices.map(\.name).joined(separator: L("、")), head: head(row))
+            return cell
+        }
         // Of a container its image and whether it runs; what this Mac is called.
         var detail = key == Machines.mac ? DemoMode.localName : c.map { "\($0.summary) · \($0.running ? L("运行中") : L("已停止"))" } ?? summaries[key] ?? ""
         var keeper: String?
@@ -383,6 +427,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         menu.removeAllItems()
         menu.autoenablesItems = false
         guard let key = selectedAlias, let w = view.window?.windowController as? MainWindowController else { return }
+        if key == Self.devicesKey { return fillDevices(menu) }
         // Taken out of a menu of their own.
         let its = Machines.menu(key, in: w)
         while let i = its.items.first { its.removeItem(i); menu.addItem(i) }
@@ -435,7 +480,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     }
     private func showCounts() {
         table.enumerateAvailableRowViews { [shown] v, row in
-            if row < shown.count { (v.view(atColumn: 0) as? HostCell)?.show(count: Machines.count(on: shown[row])) }
+            if row < shown.count, shown[row] != Self.devicesKey { (v.view(atColumn: 0) as? HostCell)?.show(count: Machines.count(on: shown[row])) }
         }
     }
 
@@ -612,6 +657,26 @@ final class HostCell: NSTableCellView {
         }
         (headName.stringValue, headCount.stringValue) = (head?.name ?? "", head?.count ?? "")
         self.summary = summary
+        needsLayout = true
+    }
+
+    /// The devices that get in, all in one line (§23.14): no machine, and no mark.
+    func configure(devices names: String, head: (name: String, count: String)?) {
+        key = SessionsPanelViewController.devicesKey
+        (mark.mark, mark.onClick, mark.toolTip, mark.isAway) = (nil, nil, nil, false)
+        name.stringValue = names
+        chip.isHidden = true
+        (keeper.isHidden, keeper.onClick, keeperWidth.constant) = (true, nil, 0)
+        (count.stringValue, count.toolTip) = ("", nil)
+        toolTip = L("配对过的手机、平板和浏览器：\(names)\n点一下，可以移除其中一台。")
+        let p = Palette.current
+        name.textColor = p.inPanel(p.secondaryText)
+        for l in [headName, headCount] {
+            l.isHidden = head == nil
+            l.textColor = p.inPanel(p.secondaryText)
+        }
+        (headName.stringValue, headCount.stringValue) = (head?.name ?? "", head?.count ?? "")
+        summary = ""
         needsLayout = true
     }
 

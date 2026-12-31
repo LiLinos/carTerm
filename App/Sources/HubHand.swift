@@ -183,7 +183,7 @@ final class HubHandSheet: NSWindowController {
         func passwords(_ items: [Item], _ k: String?) -> [String] {
             guard let k, k != Machines.mac else { return [] }
             let all = Set(items.compactMap(\.machine)).filter { !HubLogins.shared.isReady($0, on: k) }.sorted()
-            return all.isEmpty ? [] : [L("\(Machines.name(k)) 还没登录过 \(all.joined(separator: "、"))，要在终端里输一次密码。")]
+            return all.isEmpty ? [] : [L("\(Machines.name(k)) 还没登录过 \(all.joined(separator: L("、")))，要在终端里输一次密码。")]
         }
         let a = passwords(goOn, to(goOnTo)), b = (to(againTo) == nil ? [] : [L("正在运行的程序不会跟过去。")]) + passwords(again, to(againTo))
         (goOnNote.stringValue, goOnNote.isHidden) = (a.joined(), a.isEmpty)
@@ -202,7 +202,7 @@ final class HubHandSheet: NSWindowController {
         Task {
             var failed: [String] = []
             for (item, k) in plan {
-                if let why = await Linked.shared.hand(item, from: hub, to: k) { failed.append("\(item.title)：\(why)") }
+                if let why = await Linked.shared.hand(item, from: hub, to: k) { failed.append(L("\(item.title)：\(why)")) }
             }
             if failed.isEmpty, isTaking {
                 if let why = await Linked.shared.takeOut(hub, keeping: keeping) { failed.append(why) }

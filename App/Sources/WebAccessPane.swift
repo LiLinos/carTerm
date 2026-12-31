@@ -21,6 +21,8 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     private let digits = NSTextField(labelWithString: "")
     private let left = NSTextField(labelWithString: "")
     private var devices: [WebDevice] = []
+    /// Those that another service of the network has let in (§23.14): they get in here as well.
+    private var others: [Linked.Device] = []
     private var action: (() -> Void)?
     private var observer: NSObjectProtocol?
     private var clock: Timer?
@@ -185,13 +187,14 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         if shownURL != url || qr.image == nil { shownURL = url; qr.image = url.map { Self.code($0.absoluteString) } ?? Self.blank }
         steps.alphaValue = url == nil ? 0.5 : 1
 
-        let list = web.devices.sorted { $0.seen > $1.seen }
-        if list != devices || table.numberOfRows != list.count || !connected.elementsEqual(list.map(web.isConnected)) {
-            devices = list
+        let list = web.devices.sorted { $0.seen > $1.seen }, own = Set(list.map { $0.id.uuidString.lowercased() })
+        let more = Linked.shared.everyDevice.filter { !own.contains($0.id) }
+        if list != devices || more != others || table.numberOfRows != list.count + more.count || !connected.elementsEqual(list.map(web.isConnected)) {
+            (devices, others) = (list, more)
             connected = list.map(web.isConnected)
             table.reloadData()
         }
-        noDevices.isHidden = !list.isEmpty
+        noDevices.isHidden = !list.isEmpty || !more.isEmpty
         pair.isEnabled = web.port != nil
         if let c = web.code {
             digits.stringValue = c.digits.prefix(3) + " " + c.digits.suffix(3)
@@ -242,11 +245,12 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
 
     // MARK: Devices
 
-    func numberOfRows(in tableView: NSTableView) -> Int { devices.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { devices.count + others.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let d = devices[row]
-        let name = NSTextField(labelWithString: d.name), when = NSTextField(labelWithString: Self.when(d, isConnected: web.isConnected(d)))
+        let other = row >= devices.count ? others[row - devices.count] : nil
+        let name = NSTextField(labelWithString: other?.name ?? devices[row].name)
+        let when = NSTextField(labelWithString: other.map { o in o.by.map { L("在 \(Machines.name($0)) 上配对") } ?? L("在别的后台上配对") } ?? Self.when(devices[row], isConnected: web.isConnected(devices[row])))
         when.font = .systemFont(ofSize: 11)
         when.textColor = .secondaryLabelColor
         let remove = NSButton(title: L("移除"), target: self, action: #selector(removeDevice(_:)))
@@ -269,8 +273,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     @objc private func removeDevice(_ b: NSButton) {
-        guard devices.indices.contains(b.tag) else { return }
-        web.remove(devices[b.tag])
+        if devices.indices.contains(b.tag) { web.remove(devices[b.tag]) } else if others.indices.contains(b.tag - devices.count) { Linked.shared.remove(others[b.tag - devices.count]) }
         update()
     }
 }

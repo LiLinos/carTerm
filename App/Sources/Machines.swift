@@ -126,6 +126,20 @@ enum Machines {
             m.addItem(.sectionHeader(title: L("还在运行")))
             running.forEach { m.addItem(item($0, in: w)) }
         }
+        // Another service, or this Mac, keeps the tab from then on (§23.14 换手).
+        if let tab {
+            let takers = Linked.shared.takers(for: tab)
+            if !takers.isEmpty {
+                m.addItem(.separator())
+                m.addItem(.sectionHeader(title: L("交给")))
+                for k in takers {
+                    let i = BlockMenuItem(title: name(k)) { [weak w, weak tab] in if let tab { Linked.shared.hand(tab, to: k, in: w?.window) } }
+                    i.attributedTitle = title(k)
+                    i.toolTip = tab.hangs == .ssh ? L("在它上面重新登录。正在运行的程序不会跟过去。") : L("程序接着跑，改由它保管这个标签页。")
+                    m.addItem(i)
+                }
+            }
+        }
         if tab != nil {
             m.addItem(.separator())
             let i = m.addItem(withTitle: L("换一台机器"), action: nil, keyEquivalent: ""), others = NSMenu()

@@ -72,6 +72,12 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
     private var swatches: [Swatch] = []
     private let theme = NSPopUpButton(), font = NSPopUpButton()
     private let command = NSTextField(), tmux = NSTextField(), lang = NSTextField()
+    /// "断线后程序继续运行" (§23.14): only for a machine that is reached by ssh and has no service.
+    private let holds = NSButton(checkboxWithTitle: L("断线后程序继续运行"), target: nil, action: nil)
+    private var canHold: Bool {
+        guard let key, key != Machines.mac, !isPage, let t = Machines.target(key) else { return false }
+        return t.isSSH && !Hub.shared.isJoined(t)
+    }
 
     private init(key: String?, prefill: SavedHost?) {
         let ctx = AppContext.shared
@@ -356,7 +362,17 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         lang.placeholderString = L("不设置")
         lang.toolTip = L("服务器自己设了语言时以它为准")
         fields([command, tmux, lang])
-        let g = form([[label(L("命令")), command], [label("tmux"), tmux], [label(L("语言")), lang]])
+        let what = NSTextField(labelWithString: L("会在那台机器上放一个小程序（约 8 MB），由它拿着终端"))
+        what.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        what.textColor = .secondaryLabelColor
+        what.lineBreakMode = .byTruncatingTail
+        let hold = NSStackView(views: [holds, what])
+        hold.orientation = .vertical
+        hold.alignment = .leading
+        hold.spacing = 3
+        let g = form([[label(L("命令")), command], [label("tmux"), tmux], [label(L("语言")), lang], [NSView(), hold]])
+        g.cell(for: hold)?.row?.isHidden = !canHold
+        g.cell(for: hold)?.row?.topPadding = 4
         g.cell(for: lang)?.row?.isHidden = key == Machines.mac || isPage
         // Its service has every tab itself, and no tmux of its own.
         g.cell(for: tmux)?.row?.isHidden = isPage
@@ -370,6 +386,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         command.stringValue = s.remoteCommand ?? ""
         tmux.stringValue = s.tmuxSession ?? ""
         lang.stringValue = s.remoteLang ?? ""
+        holds.state = s.keepsPrograms ? .on : .off
         startChanged()
     }
     private func startChanged() { command.isEnabled = tmux.stringValue.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -388,6 +405,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         s.fontFamily = font.selectedItem?.representedObject as? String
         (s.remoteCommand, s.tmuxSession) = (text(command), text(tmux))
         if key != Machines.mac { s.remoteLang = text(lang) }
+        if canHold { s.keepsPrograms = holds.state == .on }
         return s
     }
 
@@ -592,6 +610,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         let store = AppContext.shared.settings, old = store.hostSettings(for: key)
         guard s != old else { return }
         store.setHostSettings(s, for: key)
+        if s.keepsPrograms != old.keepsPrograms { ServerPrograms.shared.wishChanged(key, in: window?.sheetParent) }
         // Terminals of it take their look anew.
         if (s.themeID, s.fontFamily) != (old.themeID, old.fontFamily) { NotificationCenter.default.post(name: AppContext.profilesDidChange, object: nil) }
     }

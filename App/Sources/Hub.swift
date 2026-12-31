@@ -88,6 +88,9 @@ final class Hub {
     }
     /// Nothing of it is left on that one.
     func cleared(_ name: String) { all.cleared(name); HubLogins.shared.cleared(name) }
+    /// Its own program held its terminals, and is not to any more: what this Mac has put there
+    /// goes once nothing of this Mac's runs there.
+    func left(_ name: String) { all.left(name) }
     #if DEBUG
     /// As when there was one at most: `name` alone, or none.
     func set(_ name: String?) {

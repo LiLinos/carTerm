@@ -84,9 +84,19 @@ final class ServerPrograms {
             // One network with this Mac's own service (§23.14).
             if !isHub { Task { await Linked.shared.link(t) } }
         }
-        guard isHub || Hub.shared.before.contains(t.value) || !toEnd(t.value).isEmpty else { return }
+        let wish = wishes(t)
+        guard isHub || wish || Hub.shared.before.contains(t.value) || !toEnd(t.value).isEmpty else { return }
         Task {
             await endThose(on: t)
+            if wish {
+                // Its own program holds its terminals, and nothing else (§23.14).
+                let isNew = found[t] == nil
+                if let why = await setUp(t), !why.isEmpty {
+                    appLog.error("program on \(t.value, privacy: .public): \(why, privacy: .public)")
+                    if isNew { say(L("\(t.value)：断线后程序不会继续运行。\(why)"), 10) }
+                }
+                return
+            }
             guard isHub else { return }
             let isNew = found[t] == nil
             if let why = await setUp(t) {
@@ -109,10 +119,29 @@ final class ServerPrograms {
     func leave(_ t: SSHTarget) async {
         await clear(t)
     }
+    /// "断线后程序继续运行" is on for it (§23.14): a machine without a service, whose own small
+    /// program is to hold its terminals for whoever keeps its tabs.
+    func wishes(_ t: SSHTarget) -> Bool { t.isSSH && !Hub.shared.isJoined(t) && context.settings.hostSettings(for: t.value).keepsPrograms }
+    /// The switch was turned. On: the program is put there now if the machine is connected,
+    /// else when it is next. Off: what this Mac has put there goes once nothing of this Mac's
+    /// runs there.
+    func wishChanged(_ name: String, in w: NSWindow?) {
+        guard let t = context.target(for: name), t.isSSH, !Hub.shared.isJoined(t) else { return }
+        guard wishes(t) else {
+            Hub.shared.left(name)
+            if context.registry.isReady(t) { Task { await clear(t) } }
+            return
+        }
+        guard context.registry.isReady(t) else { return }
+        Task {
+            if let why = await setUp(t, in: w), !why.isEmpty, let w { HubMove.tell(L("\(name)：断线后程序不会继续运行"), why, in: w) }
+        }
+    }
+
     /// This Mac has used its service before. Where only this Mac has used it, all that is there
     /// of it goes once nothing runs there any more; else it stays, without this Mac.
     private func clear(_ t: SSHTarget) async {
-        guard Hub.shared.before.contains(t.value), !Hub.shared.isJoined(t) else { return }
+        guard Hub.shared.before.contains(t.value), !Hub.shared.isJoined(t), !wishes(t) else { return }
         let r = await run(ServerService.leave(Hub.me), on: t), left = ServerService.Left(said: r.stdout)
         await refresh(t)
         guard let f = found[t], Hub.shared.before.contains(t.value) else { return }
@@ -245,8 +274,8 @@ final class ServerPrograms {
         switch ServerService.plan(f, build: files.build, version: Self.version) {
         case .unsupported(let why): return why
         case .ready: take(f, of: t)
-        // It is put there only when the user says so.
-        case .install where w == nil && f.build.isEmpty: take(f, of: t)
+        // It is put there only when the user says so: with the sheet, or by the machine's switch.
+        case .install where w == nil && f.build.isEmpty && !wishes(t): take(f, of: t)
         case .install(let kind):
             guard let file = files.files[kind] else { return L("这个 carTerm 没有带上给服务器用的程序。") }
             var packed = Self.here(file)
@@ -276,7 +305,7 @@ final class ServerPrograms {
             coming = nil
             missed = why
             appLog.info("\(f.name, privacy: .public): \(why ?? "downloaded", privacy: .public)")
-            if why == nil, Hub.shared.isJoined(t), context.registry.isReady(t) { connected(t) }
+            if why == nil, Hub.shared.isJoined(t) || wishes(t), context.registry.isReady(t) { connected(t) }
         }
     }
     /// The user waits for it now.

@@ -50,6 +50,12 @@ public struct Hubs: Codable, Equatable, Sendable {
         if isOurs { ours.insert(name) } else { ours.remove(name) }
     }
 
+    /// It had a program of this Mac's without being joined ("断线后程序继续运行", switched off
+    /// since): as one that this Mac has left.
+    public mutating func left(_ name: String) {
+        if !names.contains(name), !before.contains(name) { before.append(name) }
+    }
+
     /// Nothing of this Mac's is left on that one.
     public mutating func cleared(_ name: String) {
         before.removeAll { $0 == name }

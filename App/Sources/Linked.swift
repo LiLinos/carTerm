@@ -223,6 +223,29 @@ final class Linked {
     }
     func remove(_ device: LinkedNet.Member) async -> String? { LinkedAsk.failure(await asked(LinkedAsk.expel(key: device.key, keep: []))) }
 
+    /// A phone, a tablet or a browser that gets in: one of the network's list, or one that was
+    /// paired with this Mac before devices had keys and has not opened the page since.
+    struct Device: Equatable {
+        var id: String, name: String
+        /// The machine here whose service has let it in; nil: this Mac, or one unknown here.
+        var by: String?
+        var member: LinkedNet.Member?
+    }
+    var everyDevice: [Device] {
+        let own = WebAccess.shared.devices.map { (id: $0.id.uuidString.lowercased(), name: $0.name) }
+        var all = devices.map { m in
+            Device(id: m.id.lowercased(), name: own.first { $0.id == m.id.lowercased() }?.name ?? m.name, by: key(of: m.by).flatMap { $0 == Machines.mac ? nil : $0 }, member: m)
+        }
+        let seen = Set(all.map(\.id))
+        all += own.filter { !seen.contains($0.id) }.map { Device(id: $0.id, name: $0.name) }
+        return all
+    }
+    /// Nowhere any more: with this Mac, and with the others by its key.
+    func remove(_ d: Device) {
+        if let own = WebAccess.shared.devices.first(where: { $0.id.uuidString.lowercased() == d.id }) { WebAccess.shared.remove(own) }
+        else if let m = d.member { Task { _ = await remove(m) } }
+    }
+
     // MARK: From one to another (换手)
 
     /// The tabs that another service has taken over since are shown from that one.

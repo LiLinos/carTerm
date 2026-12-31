@@ -19,6 +19,20 @@ import Testing
         #expect(none.before == ["old-box"])
     }
 
+    @Test func aProgramOfThisMacsWithoutAService() {
+        // "断线后程序继续运行" was on for a machine and is off: what was put there goes later.
+        var h = Hubs()
+        h.left("gpu-01")
+        h.left("gpu-01")
+        #expect(h.before == ["gpu-01"] && h.names.isEmpty)
+        h.cleared("gpu-01")
+        #expect(h.before.isEmpty)
+        // One that this Mac uses as a service is none of those.
+        h.add("nas", isOurs: true)
+        h.left("nas")
+        #expect(h.before.isEmpty)
+    }
+
     @Test func oneMoreAndOneLess() throws {
         var h = Hubs()
         h.add("nas", isOurs: true)
