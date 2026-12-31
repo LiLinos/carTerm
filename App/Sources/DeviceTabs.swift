@@ -27,6 +27,16 @@ final class DeviceTabs {
         return s
     }
 
+    /// A tab that another service kept is this Mac's from now on (§23.14 换手), under its id.
+    @discardableResult
+    func take(_ target: SSHTarget, id: UUID, times: Int, _ grid: TerminalGrid) -> SessionViewController {
+        let s = SessionViewController(target: target, onServer: id)
+        add(s, grid)
+        s.takeOver(times: times)
+        s.start()
+        return s
+    }
+
     /// One command about a repository (§22.12); the tab goes with it, and nothing keeps it.
     func show(_ git: WebGitAsked, on target: SSHTarget?, _ grid: TerminalGrid) -> SessionViewController {
         var command = GitWatcher.tabEnvironment + GitPage.command(git.do, in: git.path, git.args)

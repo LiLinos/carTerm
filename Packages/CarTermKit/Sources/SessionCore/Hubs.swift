@@ -6,9 +6,6 @@ import Foundation
 public struct Hubs: Codable, Equatable, Sendable {
     /// Those that this Mac has joined, as they came.
     public private(set) var names: [String] = []
-    /// The one of them that gives out the page for devices (§23.11), until each of them does
-    /// (§23.14 第 2 步); nil: this Mac.
-    public private(set) var page: String?
     /// The one whose service has the tabs of a machine without one; none: whoever opens them.
     public private(set) var keepers: [String: String] = [:]
     /// Those that this Mac has left, and that still have what was opened then: until that is over.
@@ -24,7 +21,7 @@ public struct Hubs: Codable, Equatable, Sendable {
     public init(host: String?, isOurs: Bool, before: [String], wanted: [String]) {
         self.before = before.filter { $0 != host }
         guard let host else { return }
-        (names, page) = ([host], host)
+        names = [host]
         if isOurs { ours = [host] }
         for m in wanted where m != host { keepers[m] = host }
     }
@@ -32,12 +29,10 @@ public struct Hubs: Codable, Equatable, Sendable {
     public func has(_ name: String) -> Bool { names.contains(name) }
     public func isOurs(_ name: String) -> Bool { ours.contains(name) }
 
-    /// The first one to come has the page, as the only one had before.
     public mutating func add(_ name: String, isOurs: Bool) {
         if !names.contains(name) { names.append(name) }
         before.removeAll { $0 == name }
         if isOurs { ours.insert(name) } else { ours.remove(name) }
-        if page == nil { page = name }
         keepers[name] = nil
     }
 
@@ -46,7 +41,6 @@ public struct Hubs: Codable, Equatable, Sendable {
         guard names.contains(name) else { return }
         names.removeAll { $0 == name }
         if leaves, !before.contains(name) { before.append(name) }
-        if page == name { page = nil }
         keepers = keepers.filter { $0.value != name }
     }
 
@@ -67,7 +61,6 @@ public struct Hubs: Codable, Equatable, Sendable {
         guard old != new else { return }
         names = names.map { $0 == old ? new : $0 }
         before = before.map { $0 == old ? new : $0 }
-        if page == old { page = new }
         if ours.remove(old) != nil { ours.insert(new) }
         if let k = keepers.removeValue(forKey: old) { keepers[new] = k }
         keepers = keepers.mapValues { $0 == old ? new : $0 }

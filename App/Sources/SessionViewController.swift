@@ -305,6 +305,7 @@ final class SessionViewController: NSViewController {
          kept: (tab: SavedTab, held: LeftProgram)? = nil, onServer: UUID? = nil, keeper: SSHTarget? = nil) {
         self.id = kept?.tab.program?.id ?? onServer ?? UUID()
         self.isOnServer = onServer != nil || kept?.tab.onServer != nil
+        self.handovers = kept?.tab.times ?? 0
         if let k = keeper ?? kept?.tab.keeper.flatMap(AppContext.shared.target(for:)), k != target { self.keeper = k }
         self.kept = kept
         self.tmuxWindow = tmux
@@ -330,6 +331,7 @@ final class SessionViewController: NSViewController {
         var t = SavedTab(host: target?.value, directory: editingFile == nil ? currentDirectory : nil, editing: editingFile)
         t.name = givenName
         if isOnServer { (t.onServer, t.keeper) = (id, keeper?.value) }
+        if handovers > 0 { t.times = handovers }
         return t
     }
 
@@ -347,8 +349,27 @@ final class SessionViewController: NSViewController {
     var keptBy: String {
         guard let target, !target.isContainer else { return Machines.mac }
         if let keeper { return keeper.value }
-        return isOnServer || isKeptThere || target.page != nil ? target.value : Machines.mac
+        // A machine whose own program only holds the terminal (§23.14 "断线后程序继续运行") keeps
+        // no tabs: whoever opened this one does.
+        return Hub.shared.has(target) && (isOnServer || isKeptThere || target.page != nil) ? target.value : Machines.mac
     }
+    /// How often this tab has gone from one service to another (§23.14 换手): of two that say
+    /// they keep it, the one with the larger number does.
+    private(set) var handovers = 0
+    /// Where its program hangs when whoever keeps the tab is gone; nil: nothing that another
+    /// one could keep (a window of a tmux session, a file that is edited, one command).
+    var hangs: LinkedNet.Hangs? {
+        guard tmuxPaneOf == nil else { return nil }
+        guard let target, !target.isContainer else { return isTmux || editingFile != nil ? nil : .here }
+        // On a machine with a service of its own it is that one's own terminal.
+        guard !Hub.shared.has(target) else { return .here }
+        guard !isTmux, tmuxSession == nil, editingFile == nil, !isOnce else { return nil }
+        let s = AppContext.shared.settings.hostSettings(for: target.value), command = remoteCommandOverride == nil ? s.launchCommand : nil
+        guard !TmuxLaunch.entersControlMode(command) else { return nil }
+        return .init(local: false, tmux: command?.contains("tmux") == true, kept: s.keepsPrograms && (isOnServer || keeper != nil))
+    }
+    /// Another service, or this Mac, could keep it instead.
+    var canBeHanded: Bool { !isClosed && [.tmux, .kept, .ssh].contains(hangs) }
     /// That machine is away (§23.14 热插拔), since then: the tab is grey until it is back. One
     /// that this Mac keeps is an ordinary tab that has lost its connection.
     var away: Date? { ended == .connectionLost && keptBy != Machines.mac ? HubWatch.shared.away(carrier) : nil }
@@ -373,6 +394,7 @@ final class SessionViewController: NSViewController {
         var t = SavedTab(host: target?.value, directory: currentDirectory, editing: editingFile)
         t.name = givenName
         if isOnServer { (t.onServer, t.keeper) = (id, keeper?.value) }
+        if handovers > 0 { t.times = handovers }
         t.program = SavedProgram(id: id, title: terminalTitle, fixedTitle: fixedTitle, readOnly: editingReadOnly ? true : nil, once: isOnce ? true : nil,
                                  command: launchCommand, exitStatusFile: exitStatusFile, times: times ? stamps.saved : nil)
         return t
@@ -603,9 +625,16 @@ final class SessionViewController: NSViewController {
         ])
         bar.onReconnect = { [weak self] in
             guard let self else { return }
+            if isHandedAway { return Linked.shared.hand(self, to: Machines.mac, in: view.window) }
             if isUnpaired, let t = carrier, let w = view.window { PageJoin.again(t, in: w) } else { reconnect() }
         }
-        bar.onDirect = { [weak self] in self?.isDirect = true; self?.reconnect() }
+        bar.onDirect = { [weak self] in
+            guard let self else { return }
+            // The one that keeps it is away: another one has it from now on (§23.14 换手).
+            if let to = taker { taker = nil; return Linked.shared.hand(self, to: to, in: view.window) }
+            isDirect = true
+            reconnect()
+        }
         bar.onClose = { [weak self] in self?.onCloseTab?() }
         if tmuxWindow != nil {
             // The panes' views live here, placed by tmux's layout (§15.10).
@@ -793,8 +822,13 @@ final class SessionViewController: NSViewController {
         // Without ssh there is only its service: that has every tab, tmux too (§23.13).
         if target.page != nil { settings.remoteCommand = remoteCommandOverride == nil && startDirectory != nil ? nil : settings.remoteCommand.map(TmuxLaunch.plain) }
         settings.remoteCommand = claimTmux(settings.remoteCommand)
-        let kept = target.page != nil || Hub.shared.isJoined(target) && !editingReadOnly && TerminalLaunch.canBeKept(target, settings)
-        isKeptThere = kept
+        // A new login after the tab changed hands begins where the shell was (§23.14).
+        if let d = resumeDirectory, settings.remoteCommand == nil, target.page == nil { settings.remoteCommand = ShellStart.command(in: d, container: false) }
+        resumeDirectory = nil
+        let own = target.page != nil || Hub.shared.isJoined(target) && !editingReadOnly && TerminalLaunch.canBeKept(target, settings)
+        // Or only its small program holds the terminal: "断线后程序继续运行".
+        let kept = own || settings.keepsPrograms && !editingReadOnly && !isOnce && TerminalLaunch.canBeKept(target, settings)
+        isKeptThere = own
         isShownByKeeper = false
         countKeeper(keeper)
         launchCommand = settings.remoteCommand
@@ -925,7 +959,12 @@ final class SessionViewController: NSViewController {
         styleObservers.forEach(NotificationCenter.default.removeObserver)
         styleObservers = []
         // One that only shows a file does not come back with the others.
-        if isOnServer, byUser || editingReadOnly || !ServerPrograms.shared.isQuitting, let carrier { ServerPrograms.shared.end(id, on: carrier.value) }
+        if isOnServer, byUser || editingReadOnly || !ServerPrograms.shared.isQuitting, let carrier {
+            ServerPrograms.shared.end(id, on: carrier.value)
+            // Where the machine's own program holds the terminal for whoever keeps the tab
+            // (§23.14), that is told as well: the program there would go on for nobody.
+            if let target, target != carrier, AppContext.shared.settings.hostSettings(for: target.value).keepsPrograms { ServerPrograms.shared.end(id, on: target.value) }
+        }
         countKeeper(nil)
         for c in tmuxPanes.values {
             c.closeSession()
@@ -2413,6 +2452,65 @@ final class SessionViewController: NSViewController {
             return keeper == nil ? L("\(carrier.value) 不在线（\(at) 起）。它回来后自动接上。") : L("\(carrier.value) 不在线（\(at) 起），这个标签页由它保管。它回来后自动接上。")
         } ?? lostMessage
         if bar.message != said { bar.message = said }
+        // Another one can have it meanwhile, where its program is on a third machine.
+        let to = away == nil ? nil : Linked.shared.taker(for: self)
+        guard to != taker else { return }
+        taker = to
+        if let to {
+            bar.directButton.title = L("由 \(Machines.name(to)) 接手")
+            bar.directButton.toolTip = hangs == .ssh ? L("在它上面重新登录。正在运行的程序不会跟过去。") : L("程序接着跑，改由它保管这个标签页。")
+            bar.directButton.isHidden = false
+        } else {
+            (bar.directButton.title, bar.directButton.toolTip) = (L("直接连接"), L("不经过后台，由这台 Mac 连接和保管"))
+            bar.directButton.isHidden = !offersDirect
+        }
+    }
+    /// Who would take this tab over, as the bar offers it; whether it offers to do without the
+    /// service at all.
+    private var taker: String?
+    private var offersDirect = false
+
+    // MARK: From one service to another (technical-design.md §23.14 换手)
+
+    /// Where a new login begins once, after the tab has changed hands.
+    private var resumeDirectory: String?
+
+    /// Another service keeps this tab from now on, under the same id: it is shown from there.
+    /// What ran here for it ends, unless the machine itself holds it.
+    func handed(to k: SSHTarget, times: Int) {
+        guard !isClosed, !isTmux, let target, k != target else { return }
+        handovers = max(handovers, times)
+        (isDirect, isTaken, isHandedAway) = (false, false, false)
+        (isOnServer, keeper) = (true, k)
+        appLog.info("tab \(self.id.uuidString, privacy: .public): \(k.value, privacy: .public) keeps it now (\(self.handovers))")
+        reconnect()
+        onChange?()
+    }
+    /// This Mac keeps it from now on, as a tab that it has opened itself.
+    func takeOver(times: Int) {
+        guard !isClosed, !isTmux, let target else { return }
+        let s = AppContext.shared.settings.hostSettings(for: target.value)
+        handovers = max(handovers, times)
+        (isDirect, isTaken, isHandedAway) = (true, false, false)
+        // What the machine itself holds is found there under this tab's id; else a new login.
+        (isOnServer, keeper) = (s.keepsPrograms, nil)
+        if !s.keepsPrograms { resumeDirectory = pwd }
+        appLog.info("tab \(self.id.uuidString, privacy: .public): this Mac keeps it now (\(self.handovers))")
+        // One that has not been started yet begins so.
+        if connection != nil { reconnect() }
+        onChange?()
+    }
+    /// A service that this Mac has no way to has it now: nothing is shown here any more.
+    private var isHandedAway = false
+    func handedAway(to name: String, times: Int) {
+        guard !isClosed, !isTmux else { return }
+        handovers = max(handovers, times)
+        (isOnServer, isTaken, isHandedAway) = (false, false, true)
+        _ = newStart()
+        tearDownSurface()
+        ended = .unknown
+        showBar(message: L("这个标签页现在由 \(name) 保管"), again: L("由这台 Mac 接手 ⏎"))
+        onChange?()
     }
 
     private func showBar(message: String, direct: Bool = false, again: String = L("重新连接 ⏎"), lost: Bool = false) {
@@ -2421,6 +2519,8 @@ final class SessionViewController: NSViewController {
         lostMessage = lost ? message : nil
         bar.message = message
         bar.reconnectButton.title = again
+        (offersDirect, taker) = (direct, nil)
+        (bar.directButton.title, bar.directButton.toolTip) = (L("直接连接"), L("不经过后台，由这台 Mac 连接和保管"))
         bar.directButton.isHidden = !direct
         // The bar takes the keyboard from its own dead terminal, not from another pane.
         let keyboard = takesKeyboard

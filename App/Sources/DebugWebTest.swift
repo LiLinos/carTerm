@@ -51,7 +51,7 @@ extension DebugDesignTests {
                 WebAccess.shared.isOn = true
                 for _ in 0..<100 where WebAccess.shared.port == nil { await pause(0.05) }
                 answer = "\(WebAccess.shared.port ?? 0)"
-            case "devices": answer = WebAccess.shared.pageDevices.map { "\($0.name) \(WebAccess.shared.isConnected($0))" }.joined(separator: ", ")
+            case "devices": answer = WebAccess.shared.devices.map { "\($0.name) \(WebAccess.shared.isConnected($0))" }.joined(separator: ", ")
             case "tmux":
                 c.attachTmux(session: f[1], on: nil)
                 for _ in 0..<60 where center.active?.tmuxWindow == nil { await pause(0.1) }
@@ -85,7 +85,7 @@ extension DebugDesignTests {
                 Hub.shared.set(f[2] == "on" ? f[1] : nil)
                 if f[2] == "on" { if await Hub.reach(t) { ServerPrograms.shared.connected(t) } else { center.openTab(t) } }
                 for _ in 0..<300 where WebAccess.shared.hasPage(on: t) != (f[2] == "on") { await pause(0.1) }
-                answer = "\(WebAccess.shared.pageAddress)"
+                answer = "\(WebAccess.shared.ways[f[1]].map { "\($0.address)" } ?? "none")"
             // logs <host>: the service gets to log in there from where it is.
             case "logs":
                 guard let hub = Hub.shared.names.first.flatMap(Hub.shared.target) else { answer = "no service there"; break }

@@ -35,7 +35,7 @@ extension DebugDesignTests {
         await pause(0.4)
         log("with two more, alone \(hub.isAlone): \(rows())")
         log("cells: \(said())")
-        log("page from \(hub.page ?? "this Mac"); keeper of gpu-01 as wanted \(hub.chosen(for: "gpu-01") ?? "-"), in use \(hub.target("gpu-01").flatMap(hub.keeper)?.value ?? "none yet: no key there")")
+        log("keeper of gpu-01 as wanted \(hub.chosen(for: "gpu-01") ?? "-"), in use \(hub.target("gpu-01").flatMap(hub.keeper)?.value ?? "none yet: no key there")")
         log("who can keep gpu-01: \(HubMove.keepers(of: "gpu-01", in: w).items.map { ($0.state == .on ? "✓" : "") + ($0.title.isEmpty ? $0.attributedTitle?.string ?? "" : $0.title) })")
         log("what can be added: \(HubMove.menu(in: w) { _ in }.items.map { $0.isSeparatorItem ? "|" : $0.title })")
         log("row menu of gpu-01: \(menuOfRow("gpu-01", panel))")
@@ -135,7 +135,7 @@ extension DebugDesignTests {
         log("problem: \(HubSheet.currentForTests?.problemForTests ?? "none")")
         if let s = w.attachedSheet { w.endSheet(s) }
         _ = await sheet.value
-        log("joined \(hub.names), alone \(hub.isAlone), page from \(hub.page ?? "this Mac"); inner kept by \(hub.chosen(for: "inner") ?? "-"), it gets in there \(HubLogins.shared.isReady("inner", on: "there"))")
+        log("joined \(hub.names), alone \(hub.isAlone); inner kept by \(hub.chosen(for: "inner") ?? "-"), it gets in there \(HubLogins.shared.isReady("inner", on: "there"))")
 
         // What was open stays; what is opened now is its own, and the other machine's is its too.
         center.openTab(there)

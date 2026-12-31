@@ -150,6 +150,7 @@ public struct SettingsValues: Equatable, Sendable {
                 o["remoteCommand"] = s.remoteCommand.map(JSON.string)
                 if s.remoteLang != HostSettings().remoteLang { o["remoteLang"] = .string(s.remoteLang ?? "") }
                 if !s.alternates.isEmpty { o["alternates"] = .array(s.alternates.map(JSON.string)) }
+                if s.keepsPrograms { o["keepsPrograms"] = .bool(true) }
                 if !s.forwards.isEmpty {
                     o["forwards"] = .array(s.forwards.map { f in
                         f.autoStart ? .object(.init([("forward", .string(f.forward.text)), ("autoStart", .bool(true))])) : .string(f.forward.text)
@@ -278,6 +279,7 @@ public struct SettingsValues: Equatable, Sendable {
             if let lang = f.string("remoteLang") { s.remoteLang = lang.isEmpty ? nil : lang }
             if let p = f.string("profile") { s.profile = profiles[p]; if s.profile == nil { f.problems.append(Fields.place(name) + L("没有叫“\(p)”的配置方案")) } }
             s.alternates = f.strings("alternates")
+            s.keepsPrograms = f.bool("keepsPrograms") ?? false
             if let t = f.string("theme") { if known.themes.contains(t) { s.themeID = t } else { f.wrong("theme", .string(t)) } }
             s.fontFamily = f.string("font")
             s.forwards = f.items("forwards").compactMap { v in

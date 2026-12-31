@@ -81,6 +81,8 @@ final class ServerPrograms {
             // It has every tab there itself, and says when some come or go.
             context.registry.connection(for: t).onTerminals = { [weak self] in self?.heard($0, from: t) }
             if found[t] == nil, !isHub { Task { await refresh(t) } }
+            // One network with this Mac's own service (§23.14).
+            if !isHub { Task { await Linked.shared.link(t) } }
         }
         guard isHub || Hub.shared.before.contains(t.value) || !toEnd(t.value).isEmpty else { return }
         Task {
@@ -98,7 +100,8 @@ final class ServerPrograms {
                 return say(L("\(t.value) 上的后台已经删掉，以后的会话由这台 Mac 保管"), 10)
             }
             await HubLogins.shared.hubConnected(t)
-            if Hub.shared.isPage(t) { await page(on: t) }
+            await page(on: t)
+            await Linked.shared.link(t)
         }
     }
 
@@ -156,7 +159,7 @@ final class ServerPrograms {
         guard WebAccess.shared.isOn else {
             // Where others use it as well the page is not only this Mac's.
             let off = Hub.shared.isOurs(t.value) ? ServerService.pageOff : ServerService.page(without: Hub.me)
-            if WebAccess.shared.hasPage(on: t), await run(off, on: t).status == 0 { WebAccess.shared.heard(nil) }
+            if WebAccess.shared.hasPage(on: t), await run(off, on: t).status == 0 { WebAccess.shared.heard(nil, from: t) }
             return
         }
         guard let files = await Self.pageFiles.value else { return }
@@ -172,13 +175,7 @@ final class ServerPrograms {
         let r = await run(ServerService.pageOn(lang: context.settings.hostSettings(for: t.value).remoteLang), on: t, saying: d)
         let w = WebWay(Data((r.stdout.split(separator: "\n").last ?? "").utf8))
         if w == nil { appLog.error("page on \(t.value, privacy: .public): \(Self.last(r.stderr) ?? "no answer", privacy: .public)") }
-        if Hub.shared.isPage(t), let w { WebAccess.shared.heard(w) }
-    }
-    /// Digits, a device, or only how it stands: the page answers in one way.
-    func page(_ said: ServerService.Said) async {
-        guard let t = Hub.shared.pageTarget, context.registry.isReady(t) else { return }
-        let r = await run(said, on: t)
-        if r.status == 0, Hub.shared.isPage(t), let w = WebWay(Data((r.stdout.split(separator: "\n").last ?? "").utf8)) { WebAccess.shared.heard(w) }
+        if let w, Hub.shared.has(t) { WebAccess.shared.heard(w, from: t) }
     }
 
     /// Something may have been changed there meanwhile: a look now and then, when the user comes
@@ -194,7 +191,7 @@ final class ServerPrograms {
                 for t in Hub.shared.names.compactMap(Hub.shared.target) where self.context.registry.isReady(t) && self.found[t]?.build.isEmpty == false {
                     Task {
                         _ = await HubLogins.shared.tell(t)
-                        if Hub.shared.isPage(t) { await self.page(on: t) }
+                        await self.page(on: t)
                     }
                 }
             }
@@ -285,7 +282,7 @@ final class ServerPrograms {
     /// The user waits for it now.
     func update(_ t: SSHTarget, in w: NSWindow) async {
         if let why = await setUp(t, in: w), !why.isEmpty, found[t].map({ $0.build != Self.files?.build }) ?? true { return HubMove.tell(L("\(t.value) 上的后台没有更新"), why, in: w) }
-        if found[t]?.build.isEmpty == false, Hub.shared.isPage(t) { await page(on: t) }
+        if found[t]?.build.isEmpty == false, Hub.shared.has(t) { await page(on: t) }
     }
 
     static func last(_ err: String) -> String? {

@@ -26,6 +26,9 @@ public enum WebRequest: Equatable, Sendable {
     case reconnect(tab: UUID)
     /// Leave the tmux session it shows; that goes on (§21.11).
     case detach(tab: UUID)
+    /// A tab that another service of the network keeps is to be this Mac's (§23.14 换手): by
+    /// the id of that service, and what the page knows of the tab. `n` is answered.
+    case take(n: Int, tab: UUID, from: String, its: Taken, grid: Grid? = nil)
     /// What was said in the tab's Claude Code (§21.13): the latest, or what comes before or after a
     /// place. `n` is answered.
     /// seen, have: of the rows that tmux keeps, how many there were, and how many are here (§21.13).
@@ -87,13 +90,33 @@ public enum WebRequest: Equatable, Sendable {
 
     private static func isPath(_ s: String?) -> Bool { s.map { !$0.isEmpty && $0.utf8.count <= 4096 && !$0.contains("\0") } ?? true }
 
+    /// What a page knows of a tab that changes hands, as the service that keeps it told it.
+    public struct Taken: Decodable, Equatable, Sendable {
+        public var title: String?
+        /// Its machine, by the name that the other service has for it.
+        public var host: String?
+        public var hangs: String?
+        public var times: Int?
+        public init(title: String? = nil, host: String? = nil, hangs: String? = nil, times: Int? = nil) { (self.title, self.host, self.hangs, self.times) = (title, host, hangs, times) }
+    }
+    /// Rows of a file, or the id of a service.
+    private enum From: Decodable {
+        case number(Int), name(String)
+        init(from d: Decoder) throws {
+            let c = try d.singleValueContainer()
+            if let n = try? c.decode(Int.self) { self = .number(n) } else { self = .name(try c.decode(String.self)) }
+        }
+        var number: Int? { if case .number(let n) = self { n } else { nil } }
+        var name: String? { if case .name(let s) = self { s } else { nil } }
+    }
+
     private struct Raw: Decodable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, n: Int?
         var beside: Bool?, marks: Bool?, before: Int?, after: Int?, seen: Int?, have: Int?
         var cols: Int?, rows: Int?, col: Int?, row: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
-        var path: String?, tag: String?, was: String?, from: Int?, until: Int?, line: Int?, page: Int?, crlf: Bool?, over: Bool?
+        var path: String?, tag: String?, was: String?, from: From?, until: Int?, line: Int?, page: Int?, crlf: Bool?, over: Bool?, its: Taken?
         var set: JSONValue?, what: String?, value: String?
         var `do`: String?, args: [String]?, title: String?, git: WebGitAsked?, to: String?
     }
@@ -138,6 +161,9 @@ public enum WebRequest: Equatable, Sendable {
         case "detach":
             guard let id else { return nil }
             self = .detach(tab: id)
+        case "take":
+            guard let id, let n = r.n, let from = r.from?.name, from.count <= 64 else { return nil }
+            self = .take(n: n, tab: id, from: from, its: r.its ?? .init(), grid: .init(r.cols, r.rows))
         case "past":
             guard let id, let n = r.n else { return nil }
             self = .past(n: n, tab: id, before: r.before, after: r.after, seen: r.seen, have: r.have)
@@ -146,7 +172,7 @@ public enum WebRequest: Equatable, Sendable {
             self = .folder(n: n, tab: id, was: r.was, host: r.host, path: r.path, tag: r.tag)
         case "file":
             guard let n = r.n, Self.isPath(r.path), r.path != nil || id != nil && r.at?.isSound == true else { return nil }
-            self = .file(n: n, .init(host: r.host, path: r.path, tab: id, at: r.at, tag: r.tag, from: r.from, until: r.until, line: r.line, page: r.page))
+            self = .file(n: n, .init(host: r.host, path: r.path, tab: id, at: r.at, tag: r.tag, from: r.from?.number, until: r.until, line: r.line, page: r.page))
         case "save":
             guard let n = r.n, let p = r.path, Self.isPath(p), let t = r.text, let tag = r.tag else { return nil }
             self = .save(n: n, host: r.host, path: p, text: t, tag: tag, crlf: r.crlf ?? false, over: r.over ?? false)
@@ -250,6 +276,10 @@ public struct WebTab: Codable, Equatable, Sendable {
     public var once: Bool?
     /// The host, if a password was asked for at its login: with a key it need not be (§23.12).
     public var key: String?
+    /// Where its program hangs when this Mac is gone, and how often the tab has gone from one
+    /// service to another (§23.14 换手): another service can take it over where that is said.
+    public var hangs: String?
+    public var times: Int?
 
     public init(id: UUID, title: String, place: String) { self.id = id.uuidString; self.title = title; self.place = place }
 }

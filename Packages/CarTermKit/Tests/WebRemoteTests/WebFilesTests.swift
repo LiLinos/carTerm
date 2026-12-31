@@ -162,6 +162,12 @@ import SFTPKit
         #expect(WebRequest(#"{"t":"file","n":2,"host":"h","path":"/a","from":3}"#) == .file(n: 2, .init(host: "h", path: "/a", from: 3)))
         #expect(WebRequest(#"{"t":"save","n":3,"path":"","text":"","tag":""}"#) == nil)
         #expect(WebRequest(#"{"t":"draft","path":"/a"}"#) == .draft(host: nil, path: "/a", text: nil, tag: ""))
+        // A tab changes hands (§23.14): `from` is a service's id there, not rows of a file.
+        let take = #"{"t":"take","n":7,"tab":"\#(tab)","from":"22222222-2222-4222-8222-222222222222","its":{"title":"nightly","host":"build-box","hangs":"tmux","times":2,"entry":{"hostName":"10.0.0.7"},"named":false},"cols":80,"rows":24,"light":true,"text":"…"}"#
+        #expect(WebRequest(take) == .take(n: 7, tab: tab, from: "22222222-2222-4222-8222-222222222222", its: .init(title: "nightly", host: "build-box", hangs: "tmux", times: 2), grid: .init(80, 24)))
+        #expect(WebRequest(#"{"t":"take","n":7,"tab":"\#(tab)","from":"x"}"#) == .take(n: 7, tab: tab, from: "x", its: .init(), grid: nil))
+        #expect(WebRequest(#"{"t":"take","n":7,"tab":"\#(tab)","from":3}"#) == nil)
+        #expect(WebRequest(#"{"t":"take","tab":"\#(tab)","from":"x"}"#) == nil)
     }
 
     @Test func paths() {

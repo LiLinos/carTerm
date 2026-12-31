@@ -14,8 +14,6 @@ enum WebSettings {
     private static let themes = [TerminalTheme.automaticID] + TerminalTheme.builtIn.map(\.id)
 
     static func answer(_ r: WebRequest, device: UUID) async -> WebReply? {
-        // The other machine's page is asked, not this one.
-        guard Hub.shared.page == nil else { return nil }
         func done(_ t: String, _ n: Int, _ why: String?) -> WebReply { .answer(t, n, why.map { ["why": .string($0)] } ?? [:]) }
         switch r {
         case .machine(let n, let name): return .answer("machine", n, await machine(name))

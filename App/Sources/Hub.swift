@@ -37,10 +37,6 @@ final class Hub {
     /// Those that this Mac has joined: their machines and this Mac's are one list (§23.12), and
     /// they can keep the tabs of others.
     var names: [String] { all.names }
-    /// The one that gives out the page for devices (§23.11); nil: this Mac.
-    var page: String? { all.page }
-    var pageTarget: SSHTarget? { page.flatMap { AppContext.shared.target(for: $0) } }
-    func isPage(_ t: SSHTarget?) -> Bool { page != nil && t?.value == page }
     /// Those that this Mac has left, and that still have what was opened then: until that is over.
     var before: [String] { all.before }
     /// This Mac has put it there, and no other Mac uses it: then it can be taken away from here.
@@ -61,7 +57,8 @@ final class Hub {
         HubLogins.shared.renamed(old, new)
         HubWatch.shared.renamed(old, new)
         ServerPrograms.shared.renamed(old, new)
-        if page == old { WebAccess.shared.hubRenamed(new) }
+        WebAccess.shared.renamed(old, new)
+        Linked.shared.renamed(old, new)
         if let n = others.removeValue(forKey: old) { others[new] = n }
         all.rename(old, new)
     }
@@ -69,20 +66,17 @@ final class Hub {
     /// One more. What is open already stays where it is.
     func add(_ name: String) {
         guard !all.has(name) else { return }
-        let page = all.page
         // One that is reached by its page was installed there.
         all.add(name, isOurs: AppContext.shared.target(for: name)?.page == nil)
-        if all.page != page { WebAccess.shared.hubChanged() }
     }
     /// This Mac does without it from now on: what it has stays there until it is closed.
     func remove(_ name: String) {
         guard all.has(name) else { return }
-        let old = AppContext.shared.target(for: name), page = all.page
+        let old = AppContext.shared.target(for: name)
         HubLogins.shared.forget(name)
         HubWatch.shared.forget(name)
         others[name] = nil
         all.remove(name, leaves: true)
-        if all.page != page { WebAccess.shared.hubChanged() }
         if let old, AppContext.shared.registry.isReady(old) { Task { await ServerPrograms.shared.leave(old) } }
     }
     /// The machine is out of the list: as when this Mac does without it, and nobody keeps its
@@ -146,6 +140,7 @@ final class Hub {
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { ServerPrograms.shared.lookAgain() } })
         HubWatch.shared.start()
+        Linked.shared.start()
     }
 
     /// Since when it runs; nil: it does not, or nobody knows. `name` nil: this Mac's.
@@ -224,6 +219,8 @@ final class HubPopover: NSViewController {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private let status = NSTextField(labelWithString: ""), keeps = NSTextField(labelWithString: "")
+    /// Why it is not in one network with this Mac's service (§23.14), while that is so.
+    private let linked = NSTextField(wrappingLabelWithString: "")
     /// While the one there is older than this carTerm, or does not know this Mac any more.
     private let old = NSTextField(labelWithString: ""), newer = NSButton(title: L("再试…"), target: nil, action: nil)
     private lazy var older = NSStackView(views: [old, newer])
@@ -248,11 +245,23 @@ final class HubPopover: NSViewController {
             let add = NSButton(title: L("添加后台…"), target: self, action: #selector(choose(_:)))
             add.toolTip = L("让一台常开的机器保管标签页，Mac 关机也不断")
             buttons = [add]
-        } else if isJoined {
-            buttons = [NSButton(title: hub.isOurs(key) ? L("停止…") : L("这台 Mac 不再用它…"), target: self, action: #selector(stop(_:)))]
-        } else {
+        } else if isJoined || Linked.shared.isMember(key) {
+            // Both with the sheet about where its tabs go (§23.14 图 3).
+            let hand = NSButton(title: L("交出标签页…"), target: self, action: #selector(hand(_:)))
+            hand.toolTip = L("关机以前，把它保管的标签页交给别的后台")
+            let take = NSButton(title: L("拿走…"), target: self, action: #selector(stop(_:)))
+            take.toolTip = L("它变回单机，不再和别的后台连在一起")
+            buttons = [hand, take]
+        } else if target?.page != nil, Linked.shared.isOut(key) {
+            buttons = [NSButton(title: L("加回来"), target: self, action: #selector(letIn(_:)))]
+        } else if target?.page == nil {
             buttons = [NSButton(title: L("接上去…"), target: self, action: #selector(join(_:)))]
         }
+        linked.font = Fonts.ui
+        linked.textColor = Palette.current.warn
+        linked.lineBreakMode = .byWordWrapping
+        linked.maximumNumberOfLines = 3
+        linked.preferredMaxLayoutWidth = 300
         let logins = NSButton(title: L("能登录的机器…"), target: self, action: #selector(logins(_:)))
         logins.isBordered = false
         logins.contentTintColor = .linkColor
@@ -262,7 +271,7 @@ final class HubPopover: NSViewController {
         newer.action = #selector(update(_:))
         newer.isBordered = false
         newer.contentTintColor = .linkColor
-        let s = NSStackView(views: [title, what, status, keeps, older, logins, NSStackView(views: buttons)])
+        let s = NSStackView(views: [title, what, status, keeps, linked, older, logins, NSStackView(views: buttons)])
         s.orientation = .vertical
         s.alignment = .leading
         s.spacing = 7
@@ -276,7 +285,7 @@ final class HubPopover: NSViewController {
             s.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), view.trailingAnchor.constraint(equalTo: s.trailingAnchor, constant: 16),
         ] + s.arrangedSubviews.map { $0.trailingAnchor.constraint(lessThanOrEqualTo: s.trailingAnchor) })
         update()
-        for n in [ServerPrograms.didChange, HubWatch.didChange, Hub.didChange] {
+        for n in [ServerPrograms.didChange, HubWatch.didChange, Hub.didChange, Linked.didChange] {
             observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.update() } })
         }
     }
@@ -306,6 +315,8 @@ final class HubPopover: NSViewController {
         t.append(.init(string: busy.isEmpty ? said.status : busy, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: Fonts.ui]))
         status.attributedStringValue = t
         keeps.stringValue = said.keeps
+        linked.stringValue = Linked.shared.trouble[key] ?? ""
+        linked.isHidden = linked.stringValue.isEmpty
         let servers = ServerPrograms.shared
         older.isHidden = !isUnpaired && (!(target.map { Hub.shared.isJoined($0) && servers.isToDownload(for: $0) } ?? false) || !servers.isComing && servers.missed == nil)
         old.stringValue = isUnpaired ? L("它不再认识这台 Mac") : servers.isComing ? L("正在下载新版，现在的照常用") : L("还是旧版，新版没有下载下来")
@@ -335,7 +346,12 @@ final class HubPopover: NSViewController {
         if again { return PageJoin.again(t, in: w) }
         Task { if await Hub.reach(t) { await ServerPrograms.shared.update(t, in: w) } }
     }
-    @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.stop(key, in: w) } }
+    @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.take(key, in: w) } }
+    @objc private func hand(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.hand(key, in: w) } }
+    @objc private func letIn(_ b: NSButton) {
+        Self.shown?.close()
+        Task { await Linked.shared.letIn(key) }
+    }
     @objc private func join(_ b: NSButton) {
         guard let w = host_, let t = target else { return }
         Self.shown?.close()

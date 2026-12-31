@@ -151,6 +151,8 @@ public struct SavedTab: Codable, Equatable, Sendable {
     public var onServer: UUID?
     /// Which one that is, where it is not `host` itself (§23.11).
     public var keeper: String?
+    /// How often it has gone from one service to another (§23.14 换手); nil: never.
+    public var times: Int?
     public init(host: String?, directory: String? = nil, editing: String? = nil, tmux: String? = nil) {
         self.host = host; self.directory = directory; self.editing = editing; self.tmux = tmux
     }

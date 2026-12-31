@@ -43,26 +43,17 @@ enum HubMove {
         }
     }
 
-    /// Taken away, if it is only this Mac's; else this Mac goes, and all stays as it is there.
-    static func stop(_ host: String, in w: NSWindow) {
-        guard let t = Hub.shared.target(host), Hub.shared.isJoined(t) else { return }
-        let n = kept(host), after = L("它的标签页以后由这台 Mac 保管，关机就断开。")
-        guard Hub.shared.isOurs(host) else {
-            return ask(L("不再用 \(host) 上的后台？"), [L("那边什么都不动，正在运行的照常运行。"), after], L("不再用"), in: w) { Hub.shared.remove(host) }
-        }
-        let devices = Hub.shared.isPage(t) ? WebAccess.shared.pageDevices.count : 0
-        ask(L("停止 \(host) 上的后台？"), [n > 0 ? L("上面的 \(n) 个会话会结束。") : nil, L("放在那边的程序和密钥会删掉。"), after, devices > 0 ? L("配对过的 \(devices) 台设备要重新配对。") : nil], L("停止"), destroys: true, in: w) {
-            Task {
-                guard await Hub.reach(t) else {
-                    // What is there goes when it is reached again and nothing runs there.
-                    Hub.shared.remove(host)
-                    return tell(L("现在连不上 \(host)"), L("这台 Mac 先不再用它，上面的东西等下次连上时删掉。"), in: w)
-                }
-                if let why = await ServerPrograms.shared.remove(from: t) { return tell(L("\(host)：没有删掉"), why, in: w) }
-                Hub.shared.remove(host)
-                Hub.shared.cleared(host)
-            }
-        }
+    /// Out of the network (§23.14 拿走), with a say about where its tabs go (图 3). It is by
+    /// itself from then on; this Mac does without it, and what this Mac alone has put there
+    /// goes once nothing of this Mac's runs there (`ServerPrograms.clear`).
+    static func take(_ host: String, in w: NSWindow) {
+        guard Hub.shared.has(Hub.shared.target(host)) else { return }
+        HubHandSheet.show(host, taking: true, in: w)
+    }
+    /// Its tabs go elsewhere, as before its machine is shut down; it stays in the network.
+    static func hand(_ host: String, in w: NSWindow) {
+        guard Hub.shared.has(Hub.shared.target(host)) else { return }
+        HubHandSheet.show(host, taking: false, in: w)
     }
 
     /// What its service keeps now.
@@ -178,9 +169,9 @@ final class HubSheet: NSWindowController {
         stack.alignment = .leading
         stack.spacing = 6
         if isMove {
-            // The first one gives out the page as well (§23.11), until each of them does.
+            // Each gives out its own page for devices (§23.14).
             let said = [L("它和勾选的机器上的标签页由它保管，Mac 关机也不断"), L("已经开着的标签页不动"),
-                        L("它会替你登录勾选的机器，别选多人共用的"), WebAccess.shared.isOn && Hub.shared.page == nil ? L("手机和网页改由它提供，要重新配对一次") : nil]
+                        L("它会替你登录勾选的机器，别选多人共用的"), WebAccess.shared.isOn ? L("手机和网页上也能看到它保管的标签页") : nil]
             said.compactMap(\.self).forEach { stack.addArrangedSubview(Self.point($0)) }
         }
         if !rows.isEmpty {
@@ -360,7 +351,8 @@ final class HubSheet: NSWindowController {
                 case .failed(let why): allWell = false; r.set(why, enabled: false, bad: true)
                 }
             }
-            if Hub.shared.isPage(hub) { await ServerPrograms.shared.page(on: hub) }
+            await ServerPrograms.shared.page(on: hub)
+            await Linked.shared.link(hub)
             isDone = true
             if allWell { return close(nil) }
             (problem.stringValue, problem.isHidden) = (L("红字的机器照旧由这台 Mac 直接连。"), false)

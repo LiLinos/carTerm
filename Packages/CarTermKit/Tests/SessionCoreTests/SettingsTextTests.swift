@@ -59,6 +59,26 @@ import TestSupport
         #expect(SettingsValues().settingsObject(home: home).isEmpty && SettingsValues().hostsObject(home: home).isEmpty)
     }
 
+    /// "断线后程序继续运行" (§23.14): written only where it is on.
+    @Test func itsOwnProgramHoldsItsTerminals() throws {
+        var v = SettingsValues(), s = HostSettings()
+        s.keepsPrograms = true
+        v.hostSettings = ["build-box": s, "web-prod": HostSettings(color: .red)]
+        let o = v.hostsObject(home: home)
+        #expect(o.object("build-box")?["keepsPrograms"] == .bool(true))
+        #expect(o.object("web-prod")?["keepsPrograms"] == nil)
+        var back = SettingsValues()
+        #expect(back.read(hosts: o, home: home, known: known) == [])
+        #expect(back.hostSettings["build-box"]?.keepsPrograms == true && back.hostSettings["web-prod"]?.keepsPrograms == false)
+        // As carTerm keeps it for itself: an earlier one reads back what it wrote.
+        let kept = try JSONEncoder().encode(HostSettings(color: .red))
+        #expect(!String(decoding: kept, as: UTF8.self).contains("keepsPrograms"))
+        #expect(try JSONDecoder().decode(HostSettings.self, from: kept) == HostSettings(color: .red))
+        #expect(try JSONDecoder().decode(HostSettings.self, from: JSONEncoder().encode(s)) == s)
+        // What stood there before this was known.
+        #expect(try JSONDecoder().decode(HostSettings.self, from: Data(#"{"remoteLang":"C.UTF-8","forwards":[],"alternates":[]}"#.utf8)) == HostSettings())
+    }
+
     @Test func theFilesAsTheyLook() throws {
         #expect(JSONText(new: sample().settingsObject(home: home)).text == #"""
             {

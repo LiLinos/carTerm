@@ -156,6 +156,32 @@ public final class ProgramService: @unchecked Sendable {
         return ServiceWebLine(l)
     }
 
+    // MARK: The network of services (technical-design.md §23.14)
+
+    /// One question about the network that the service is in (`Service/src/link.rs`), and what
+    /// it answers, as it came; nil: there is no service to ask. Takes a moment: not on the main
+    /// thread.
+    public func asks(_ question: Data) -> Data? {
+        guard let l = connectStarting(true).flatMap(updated)?.line else { return nil }
+        defer { l.finish() }
+        return l.send(kind: 0, question) ? l.message() : nil
+    }
+
+    /// A line on which the service goes on saying something, as it does after `first`: who is
+    /// in the network, whenever that is another. As `webLine`.
+    public func standingLine(_ first: Data, received: @escaping @Sendable (Data) -> Void, over: @escaping @Sendable () -> Void) -> ServiceWebLine? {
+        guard let l = connectStarting(true).flatMap(updated)?.line else { return nil }
+        l.send(kind: 0, first)
+        let t = Thread {
+            while let m = l.message() { received(m) }
+            over()
+        }
+        t.name = "carterm-link"
+        t.qualityOfService = .utility
+        t.start()
+        return ServiceWebLine(l)
+    }
+
     private struct Open: Encodable {
         var t = "open"
         var id: UUID, argv: [String], env: [String: String], cwd: String

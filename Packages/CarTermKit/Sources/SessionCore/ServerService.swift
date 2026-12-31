@@ -232,6 +232,16 @@ public enum ServerService {
     public static func page(without mac: Mac) -> Said { Said(["page", "without", mac.id]) }
     public static func pageDrop(_ device: UUID) -> Said { Said(["page", "drop", device.uuidString]) }
 
+    /// The network of services (§23.14): who is in it there, and which one that service is.
+    public static var link: Said { Said(["link"]) }
+    /// Another service has let that one in: the records on the input, as `LinkedNet.records` has them.
+    public static var linkJoin: Said { Said(["link", "join"]) }
+    /// That one lets another in, which says who it is on the input (`LinkedAsk.admit`); the
+    /// answer has the records.
+    public static var linkAdmit: Said { Said(["link", "admit"]) }
+    /// That one takes a tab over: what is known of it on the input (`LinkedAsk.take`).
+    public static var linkTake: Said { Said(["link", "take"]) }
+
     /// Ends all that it keeps, and takes away all that is there of it.
     public static var remove: Said { Said(["remove"]) }
 }

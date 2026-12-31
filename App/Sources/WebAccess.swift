@@ -79,7 +79,7 @@ final class WebAccess {
 
     private var settings: WebRelay.Settings {
         .init(page: Bundle.main.resourcePath ?? "", lang: Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en",
-              devices: isElsewhere ? there!.devices : devices, tailscale: tailscale, awake: staysAwake, hub: isElsewhere ? there!.url : nil)
+              devices: devices, tailscale: tailscale, awake: staysAwake, hub: nil)
     }
     /// Its command.
     var tailscale: String? {
@@ -104,6 +104,8 @@ final class WebAccess {
         relay = r
         address = .looking
         TerminalPictures.shared.isOn = true
+        // The service is to know which one it is before a device asks (§23.14).
+        Linked.shared.start()
         let first = settings.data
         Task {
             let line = await Task.detached { service.webLine(first, received: { r.received($0) }, over: { tell.yield(nil); tell.finish() }) }.value
@@ -205,31 +207,23 @@ final class WebAccess {
     // MARK: Devices
 
     func remove(_ d: WebDevice) {
-        if Hub.shared.page != nil {
-            Task { await ServerPrograms.shared.page(ServerService.pageDrop(d.id)) }
-            return
-        }
         keep(devices.filter { $0.id != d.id })
         relay?.remove(d.id)
+        // With its key it would get in at the other services still (§23.14).
+        Linked.shared.remove(device: d.id)
         changed()
     }
     private func keep(_ list: [WebDevice]) {
         devices = list
         if let d = try? JSONEncoder().encode(list) { Self.defaults.set(d, forKey: "webDevices") }
     }
-    func isConnected(_ d: WebDevice) -> Bool { Hub.shared.page != nil ? way?.here.contains(d.id) == true : viewers.values.contains { $0.isHere && $0.peer.device == d.id } }
+    func isConnected(_ d: WebDevice) -> Bool { viewers.values.contains { $0.isHere && $0.peer.device == d.id } }
 
     /// New digits; those before them are void.
     func showCode() -> String {
         let digits = String(format: "%06d", Int.random(in: 0..<1_000_000)), expires = Date(timeIntervalSinceNow: 300)
         code = (digits, expires, false)
-        if Hub.shared.page == nil { relay?.show(digits) } else {
-            Task {
-                await ServerPrograms.shared.page(ServerService.pageCode(digits))
-                // This Mac is to know the new device as well, whatever window is open here.
-                while code?.expires == expires { try? await Task.sleep(for: .seconds(2)); await ServerPrograms.shared.page(ServerService.page) }
-            }
-        }
+        relay?.show(digits)
         DispatchQueue.main.asyncAfter(deadline: .now() + 300) { MainActor.assumeIsolated { if self.code?.expires == expires { self.hideCode() } } }
         changed()
         return digits
@@ -237,44 +231,29 @@ final class WebAccess {
     func hideCode() {
         guard code != nil else { return }
         code = nil
-        if Hub.shared.page == nil { relay?.show(nil) } else { Task { await ServerPrograms.shared.page(ServerService.pageCode(nil)) } }
+        relay?.show(nil)
         changed()
     }
 
-    // MARK: On another machine (§23.11)
+    // MARK: The pages of the other services (§23.14)
 
-    /// What this Mac goes by while that one gives the page out: where it is, and the devices.
-    private struct There: Codable, Equatable { var host: String, url: URL, devices: [WebDevice] }
-    private var there: There? = defaults.data(forKey: "webThere").flatMap { try? JSONDecoder().decode(There.self, from: $0) } {
-        didSet {
-            guard there != oldValue else { return }
-            Self.defaults.set(there.flatMap { try? JSONEncoder().encode($0) }, forKey: "webThere")
-            // What it had for them goes: this Mac has its tabs alone now, or everything again.
-            if there?.url != oldValue?.url { hosts = [] }
-            relay?.set(settings)
-            tellAway()
-        }
+    /// Each service that this Mac has joined gives out its own page while this Mac's is on; the
+    /// page of any of them connects to all. Those where this Mac has asked for it, by name.
+    private var pages = Set(defaults.stringArray(forKey: "webPagesOn") ?? []) {
+        didSet { if pages != oldValue { Self.defaults.set(pages.sorted(), forKey: "webPagesOn") } }
     }
-    /// As it said last; nil: it has not said anything yet.
-    private(set) var way: WebWay?
-    func hasPage(on t: SSHTarget) -> Bool { there?.host == t.value }
-    private var isElsewhere: Bool { there != nil && there?.host == Hub.shared.page }
-
-    /// The machine that has the service goes by another name here.
-    func hubRenamed(_ new: String) { there?.host = new }
-    /// Another machine has the service, or this Mac again.
-    func hubChanged() {
-        (way, code) = (nil, nil)
-        there = nil
+    func hasPage(on t: SSHTarget) -> Bool { pages.contains(t.value) }
+    /// As that one said: nil, there is none any more.
+    func heard(_ w: WebWay?, from t: SSHTarget) {
+        if w == nil { pages.remove(t.value) } else { pages.insert(t.value) }
+        ways[t.value] = w
         changed()
     }
-    /// The page there says how it stands; nil: there is none any more.
-    func heard(_ w: WebWay?) {
-        way = w
-        // The digits have been used.
-        if code != nil, w?.isPairing == false, code!.told { code = nil } else if w?.isPairing == true { code?.told = true }
-        if let host = Hub.shared.page, case .ready(let u)? = w?.address { there = There(host: host, url: u, devices: w?.devices ?? []) } else if w == nil { there = nil } else if let d = w?.devices { there?.devices = d }
-        changed()
+    /// What is wrong with the page of one of them, where something is: it is shown with that machine.
+    private(set) var ways: [String: WebWay] = [:]
+    func renamed(_ old: String, _ new: String) {
+        if pages.remove(old) != nil { pages.insert(new) }
+        if let w = ways.removeValue(forKey: old) { ways[new] = w }
     }
     /// Where this Mac's own page is, for the one there.
     var machines: WebMachines {
@@ -292,10 +271,6 @@ final class WebAccess {
         Self.defaults.set(i, forKey: "webID")
         return i
     }()
-
-    /// The page's own: wherever it is.
-    var pageAddress: WebAddress { Hub.shared.page == nil ? address : way?.address ?? .looking }
-    var pageDevices: [WebDevice] { Hub.shared.page == nil ? devices : way?.devices ?? there?.devices ?? [] }
 
     // MARK: Phones
 
@@ -315,8 +290,7 @@ final class WebAccess {
             address = a
             changed()
             ServerPrograms.shared.tellHub()
-        // Those of another machine are its own.
-        case .devices(let list): if !isElsewhere { keep(list); changed() }
+        case .devices(let list): keep(list); changed()
         case .used: code = nil; changed()
         case .peer(let p, let isHere):
             let v = viewers[p.id] ?? WebViewer(p)
@@ -341,7 +315,8 @@ final class WebAccess {
         guard !viewers.isEmpty else { return }
         if looks % 20 == 0 { lookAtHosts() }
         looks += 1
-        let seen = Set(viewers.values.flatMap(\.tabs).map(\.id)), all = Self.tabs.filter { !isElsewhere || !$0.isOnServer || !Hub.shared.isPage($0.carrier) }
+        // What a service with a page of its own keeps, pages have from that (§23.14).
+        let seen = Set(viewers.values.flatMap(\.tabs).map(\.id)), all = Self.tabs.filter { !Linked.shared.isShownThere($0) }
         DeviceTabs.shared.seen(seen)
         let marked = viewers.values.flatMap(\.marked)
         for s in all { let m = marked.contains { $0 === s }; if s.marksWanted != m { s.marksWanted = m } }
@@ -367,7 +342,7 @@ final class WebAccess {
     private var summaries: [String: String] = [:]
 
     /// The page of another machine has them itself.
-    private func lookAtHosts() { hosts = isElsewhere ? [] : hostList() }
+    private func lookAtHosts() { hosts = hostList() }
     private func hostList() -> [WebHost] {
         let ctx = AppContext.shared, registry = ctx.registry!
         return ctx.hostAliases().filter { !$0.hasPrefix(ContainerRef.namePrefix) }.compactMap { name in
@@ -382,6 +357,8 @@ final class WebAccess {
     }
     /// This Mac's.
     fileprivate static var mark: WebMark { shared.paint.mark(Machines.mac) }
+    /// As its own service says it to the others (§23.14): shape, colour, and that by day.
+    var ownMark: String { let m = Self.mark; return "\(m.shape) \(m.color) \(m.light ?? m.color)" }
     /// What has just been set there.
     func machinesChanged(_ names: String...) {
         for n in names { summaries[n] = nil }
@@ -496,7 +473,7 @@ final class WebAccess {
         }
         func look(_ t: TerminalTheme) -> WebAway.Look { let l = engine.look(t); return .init(foreground: l.foreground, background: l.background, dark: l.dark, name: l.name) }
         let status = (TerminalLaunch.newExitStatusFile() as NSString).deletingLastPathComponent + "/" + WebAway.sample
-        let there: [WebAway.Host] = (isElsewhere ? [] : hostList()).compactMap { h in
+        let there: [WebAway.Host] = hostList().compactMap { h in
             guard let t = ctx.target(for: h.name) else { return nil }
             var s = ctx.settings.hostSettings(for: h.name)
             s.remoteCommand = s.launchCommand.map(TmuxLaunch.plain)
@@ -513,7 +490,7 @@ final class WebAccess {
                          see: h.readOnly == true ? nil : .init(argv: [see.executable] + see.arguments, env: l.environment, cwd: NSHomeDirectory(), status: nil))
         }
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
-            guard !isElsewhere || !s.isOnServer || !Hub.shared.isPage(s.carrier), let r = s.savedRun(times: false), let p = r.program else { return nil }
+            guard !Linked.shared.isShownThere(s), let r = s.savedRun(times: false), let p = r.program else { return nil }
             return .init(id: p.id, web: WebTab(s), host: r.host, named: r.name != nil || p.fixedTitle != nil, colors: s.ownColors.map { .init($0.0, $0.1) }, status: p.exitStatusFile,
                          grid: s.deviceGrid.map { [$0.columns, $0.rows] }, tty: s.remoteTTY)
         }
@@ -621,6 +598,11 @@ final class WebViewer {
             guard let t = g.map({ DeviceTabs.shared.open(target, TerminalGrid($0), in: other?.currentDirectory) }) ?? app.windowToOpenIn().connectInBackground(to: target) else { return }
             show(t)
         case .rename(let id, let name): tab(id)?.rename(name.isEmpty ? nil : name)
+        // A tab of another service is to be this Mac's (§23.14 换手).
+        case .take(let n, let id, let from, let its, let g):
+            let why = Linked.shared.adopt(id, from: from, its, grid: g.map { TerminalGrid($0) })
+            peer.send(.answer("take", n, why.map { ["why": .string($0)] } ?? [:]))
+            WebAccess.shared.look()
         case .shut(let id):
             guard let t = tab(id), !WebAccess.shared.isReadOnly(t) else { return }
             if t.isLoose { DeviceTabs.shared.close(t) }
@@ -936,6 +918,8 @@ extension WebTab {
         if s.mayUseKey { key = s.target?.value }
         if s.isRunning, s.tmuxWindow == nil, !s.isAtPrompt { busy = true }
         if s.liveSurface?.readsSecret == true { secret = true }
+        // Another service can take it over (§23.14), where its program is on another machine.
+        if s.canBeHanded, !WebAccess.shared.isReadOnly(s) { (hangs, times) = (s.hangs?.rawValue, s.handovers) }
         let r = s.programStatus
         switch r?.state {
         case .blocked?: state = "blocked"

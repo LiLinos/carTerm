@@ -172,6 +172,9 @@ public struct HostSettings: Codable, Equatable, Sendable {
     /// The look of its terminals where it is not that of the profile (§23.11).
     public var themeID: String?
     public var fontFamily: String?
+    /// "断线后程序继续运行" (§23.14): a small program of carTerm's on the machine itself holds its
+    /// terminals, whoever keeps the tabs. Where the program is not there, tabs are as ever.
+    public var keepsPrograms = false
 
     public init(remoteCommand: String? = nil, remoteLang: String? = "C.UTF-8", color: HostColor? = nil,
                 forwards: [SavedForward] = [], tmuxSession: String? = nil, profile: UUID? = nil) {
@@ -189,7 +192,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         return remoteCommand
     }
 
-    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates, themeID, fontFamily }
+    private enum CodingKeys: String, CodingKey { case remoteCommand, remoteLang, color, forwards, tmuxSession, profile, alternates, themeID, fontFamily, keepsPrograms }
 
     // Settings stored by earlier versions lack the newer keys.
     public init(from decoder: Decoder) throws {
@@ -203,6 +206,21 @@ public struct HostSettings: Codable, Equatable, Sendable {
         alternates = try c.decodeIfPresent([String].self, forKey: .alternates) ?? []
         themeID = try c.decodeIfPresent(String.self, forKey: .themeID)
         fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
+        keepsPrograms = try c.decodeIfPresent(Bool.self, forKey: .keepsPrograms) ?? false
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(remoteCommand, forKey: .remoteCommand)
+        try c.encodeIfPresent(remoteLang, forKey: .remoteLang)
+        try c.encodeIfPresent(color, forKey: .color)
+        try c.encode(forwards, forKey: .forwards)
+        try c.encodeIfPresent(tmuxSession, forKey: .tmuxSession)
+        try c.encodeIfPresent(profile, forKey: .profile)
+        try c.encode(alternates, forKey: .alternates)
+        try c.encodeIfPresent(themeID, forKey: .themeID)
+        try c.encodeIfPresent(fontFamily, forKey: .fontFamily)
+        // Only where it is on: what an earlier carTerm reads back is as it wrote it.
+        if keepsPrograms { try c.encode(true, forKey: .keepsPrograms) }
     }
 }
 

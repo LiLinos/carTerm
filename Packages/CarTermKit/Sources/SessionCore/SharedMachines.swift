@@ -7,7 +7,7 @@ import SSHControl
 /// of its keys, neither goes nor comes.
 public enum SharedMachines {
     static let look = ["color", "theme", "font"], address = ["hostName", "user", "port", "proxyJump"]
-    static let keys = address + ["alternates"] + look + ["tmuxSession", "remoteCommand", "remoteLang", "bookmarks", owner]
+    static let keys = address + ["alternates"] + look + ["tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms", "bookmarks", owner]
     /// Whose ~/.ssh/config has it: only there its address can be changed.
     static let owner = "from"
 

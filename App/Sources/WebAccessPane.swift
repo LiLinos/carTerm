@@ -138,15 +138,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     override func viewDidAppear() {
         super.viewDidAppear()
         update()
-        askHub()
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.ticks += 1
-                if self.ticks % 3 == 0 { self.askHub() }
-                self.update()
-            }
-        }
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
         RunLoop.main.add(t, forMode: .common)
         clock = t
     }
@@ -176,13 +168,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         func open(_ s: String) -> () -> Void { { URL(string: s).map { _ = NSWorkspace.shared.open($0) } } }
         func copy(_ s: String) -> () -> Void { { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string) } }
-        let hub = Hub.shared.page, there = Hub.shared.pageTarget.map { AppContext.shared.registry.isReady($0) } ?? true
-        switch web.pageAddress {
-        // The page is on the machine with the service (§23.11), and what is wrong with it there.
-        case .looking where hub != nil && web.isOn && !there: say(L("没有连着 \(hub!)"))
-        case let a where hub != nil && web.isOn && a.isTrouble:
-            guard let w = web.way, let no = ServerPrograms.trouble(w) else { break }
-            if let l = no.line { say(L("在 \(hub!) 上运行一次：\(l)"), L("拷贝"), copy(l)); address.toolTip = no.why + "\n" + l } else if let u = no.url { say(no.why, no.go) { NSWorkspace.shared.open(u) } } else { say(no.why) }
+        switch web.address {
         case _ where web.failure != nil: say(L("没能启动：\(web.failure!)"))
         case .off: say(web.isOn ? L("正在准备…") : L("打开后显示在这里"))
         case .looking: say(L("正在准备…"))
@@ -199,14 +185,14 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         if shownURL != url || qr.image == nil { shownURL = url; qr.image = url.map { Self.code($0.absoluteString) } ?? Self.blank }
         steps.alphaValue = url == nil ? 0.5 : 1
 
-        let list = web.pageDevices.sorted { $0.seen > $1.seen }
+        let list = web.devices.sorted { $0.seen > $1.seen }
         if list != devices || table.numberOfRows != list.count || !connected.elementsEqual(list.map(web.isConnected)) {
             devices = list
             connected = list.map(web.isConnected)
             table.reloadData()
         }
         noDevices.isHidden = !list.isEmpty
-        if case .ready = web.pageAddress { pair.isEnabled = hub == nil ? web.port != nil : there } else { pair.isEnabled = hub == nil && web.port != nil }
+        pair.isEnabled = web.port != nil
         if let c = web.code {
             digits.stringValue = c.digits.prefix(3) + " " + c.digits.suffix(3)
             let s = max(0, Int(c.expires.timeIntervalSinceNow.rounded()))
@@ -215,13 +201,6 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
             digits.stringValue = ""
             left.stringValue = ""
         }
-    }
-    private var ticks = 0, isAsking = false
-    /// The page on another machine says how it stands only when it is asked.
-    private func askHub() {
-        guard Hub.shared.page != nil, web.isOn, !isAsking else { return }
-        isAsking = true
-        Task { await ServerPrograms.shared.page(ServerService.page); isAsking = false }
     }
     private var shownURL: URL?
     private var connected: [Bool] = []

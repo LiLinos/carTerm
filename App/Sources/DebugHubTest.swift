@@ -153,8 +153,8 @@ extension DebugDesignTests {
         holder.isReleasedWhenClosed = false
         holder.contentViewController = HubPopover(Hub.shared.names.first ?? Machines.mac)
         holder.orderBack(nil); await pause(0.3); await picture(holder, "popover"); holder.close()
-        HubMove.stop("there", in: w); await pause(0.5)
-        if let a = w.attachedSheet { drawn(a, "leave"); w.endSheet(a, returnCode: .alertFirstButtonReturn) }
+        HubMove.take("there", in: w); await pause(0.5)
+        if let a = w.attachedSheet { drawn(a, "leave"); log("the sheet: \(HubHandSheet.currentForTests?.stateForTests ?? "-")"); HubHandSheet.currentForTests?.goForTests() }
         await until("this Mac has it") { Hub.shared.names.isEmpty }
         await pause(2)
         log("before \(Hub.shared.before), the tab goes on \(s?.isLive == true); macs \(await macs())")

@@ -7,7 +7,6 @@ import Testing
     @Test func whatOneOfThemLeft() {
         let h = Hubs(host: "nas", isOurs: true, before: ["old-box", "nas"], wanted: ["gpu-01", "web-prod", "nas"])
         #expect(h.names == ["nas"])
-        #expect(h.page == "nas")
         #expect(h.isOurs("nas"))
         #expect(h.before == ["old-box"])
         #expect(h.keeper(of: "gpu-01") == "nas")
@@ -16,29 +15,29 @@ import Testing
         #expect(h.kept(by: "nas") == ["gpu-01", "web-prod"])
 
         let none = Hubs(host: nil, isOurs: true, before: ["old-box"], wanted: ["gpu-01"])
-        #expect(none.names.isEmpty && none.page == nil && none.keepers.isEmpty)
+        #expect(none.names.isEmpty && none.keepers.isEmpty)
         #expect(none.before == ["old-box"])
     }
 
-    @Test func theFirstHasThePage() {
+    @Test func oneMoreAndOneLess() throws {
         var h = Hubs()
         h.add("nas", isOurs: true)
         h.add("desk-pc", isOurs: false)
         #expect(h.names == ["nas", "desk-pc"])
-        #expect(h.page == "nas")
         #expect(h.isOurs("nas") && !h.isOurs("desk-pc"))
         // Again: nothing twice.
         h.add("nas", isOurs: true)
         #expect(h.names == ["nas", "desk-pc"])
-        // The one with the page goes: this Mac has it again, not the next one.
         h.remove("nas", leaves: true)
         #expect(h.names == ["desk-pc"])
-        #expect(h.page == nil)
         #expect(h.before == ["nas"])
         // And comes back: what is there is its own again.
         h.add("nas", isOurs: true)
         #expect(h.before.isEmpty)
-        #expect(h.page == "nas")
+        // As the build before kept it, when one of them gave out the page for all (第 1 步):
+        // each has its own now, and what was written about that is passed over.
+        let old = try JSONDecoder().decode(Hubs.self, from: Data(#"{"names":["nas","desk-pc"],"page":"nas","keepers":{"gpu-01":"nas"},"before":[],"ours":["nas"]}"#.utf8))
+        #expect(old.names == ["nas", "desk-pc"] && old.keeper(of: "gpu-01") == "nas" && old.isOurs("nas"))
     }
 
     @Test func whoKeepsAMachine() {
@@ -76,7 +75,7 @@ import Testing
     @Test func otherNames() {
         var h = Hubs(host: "nas", isOurs: true, before: ["old-box"], wanted: ["gpu-01"])
         h.rename("nas", "attic")
-        #expect(h.names == ["attic"] && h.page == "attic" && h.isOurs("attic") && !h.isOurs("nas"))
+        #expect(h.names == ["attic"] && h.isOurs("attic") && !h.isOurs("nas"))
         #expect(h.keeper(of: "gpu-01") == "attic")
         h.rename("gpu-01", "gpu")
         #expect(h.keeper(of: "gpu") == "attic" && h.keeper(of: "gpu-01") == nil)
