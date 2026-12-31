@@ -19,9 +19,10 @@ import Testing
         var all: [String] { lock.withLock { items } }
     }
 
-    func call(_ id: Int, seconds: Int) -> String {
-        #"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"run_command","arguments":{"host":"h","command":"sleep \#(seconds)"}}}"#
+    func call(_ id: Int, _ command: String) -> String {
+        #"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"run_command","arguments":{"host":"h","command":"\#(command)"}}}"#
     }
+    func call(_ id: Int, seconds: Int) -> String { call(id, "sleep \(seconds)") }
 
     @Test func callsRunSideBySideAndACancelledOneStops() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctmcp-\(UUID().uuidString.prefix(8))")
@@ -41,15 +42,13 @@ import Testing
         let out = Lines()
         let loop = MCPStdio.Loop(version: "test", environment: [AgentWire.socketVariable: server.path, AgentWire.tokenVariable: "t"]) { out.add($0) }
 
-        // Two 3-second calls side by side: one after the other they would take 6 s. The room is
-        // for a machine that is busy with the other tests.
-        let t0 = Date()
-        loop.feed(call(1, seconds: 3))
-        loop.feed(call(2, seconds: 3))
-        for _ in 0..<60 where out.reply(1) == nil || out.reply(2) == nil { try await Task.sleep(for: .milliseconds(100)) }
+        // Side by side: the first ends only once the second has run.
+        let mark = dir.appendingPathComponent("second").path
+        loop.feed(call(1, "until [ -e '\(mark)' ]; do sleep 0.05; done"))
+        loop.feed(call(2, "touch '\(mark)'"))
+        for _ in 0..<200 where out.reply(1) == nil || out.reply(2) == nil { try await Task.sleep(for: .milliseconds(100)) }
         let a = try #require(out.reply(1)), b = try #require(out.reply(2))
-        #expect(a.0.timeIntervalSince(t0) < 5.5 && b.0.timeIntervalSince(t0) < 5.5)
-        #expect(a.1.line.contains("done sleep 3") && b.1.line.contains("done sleep 3"))
+        #expect(a.1.line.contains("done until") && b.1.line.contains("done touch"))
 
         // A long one cancelled: no answer for it, its process stopped at once, and a call
         // sent after it is answered without waiting.
