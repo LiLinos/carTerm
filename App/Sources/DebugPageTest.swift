@@ -353,6 +353,8 @@ extension DebugDesignTests {
         files.navigate(to: dir)
         for _ in 0..<50 where files.currentDirForTests != dir { await pause(0.1) }
         log("path \(files.crumbTitlesForTests)")
+        for _ in 0..<20 where files.statusTextForTests.isEmpty { await pause(0.1) }
+        log("over it: “\(files.statusTextForTests)”")
         files.upload([mine], to: dir)
         let there = dir + "/" + mine.lastPathComponent
         var sent = false
@@ -362,7 +364,7 @@ extension DebugDesignTests {
             sent = small != nil && whole?.size == 3_000_000
         }
         for _ in 0..<30 where files.displayNamesForTests.count < 2 { await pause(0.1) }
-        log("sent \(sent); listed \(files.displayNamesForTests)")
+        log("sent \(sent); listed \(files.displayNamesForTests), over it: “\(files.statusTextForTests)”")
         let job = be.service.queue.download(there, toDirectory: back)
         await job.wait()
         log("fetched \((try? Data(contentsOf: back.appendingPathComponent(mine.lastPathComponent + "/数据 1.bin"))) == big), \((try? String(contentsOf: back.appendingPathComponent(mine.lastPathComponent + "/sub/更深/x'y.txt"), encoding: .utf8)) ?? "-")")

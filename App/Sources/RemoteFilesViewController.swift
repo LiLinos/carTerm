@@ -512,11 +512,9 @@ final class RemoteFilesViewController: NSViewController {
             clip.scroll(to: st.scroll)
             outline.enclosingScrollView?.reflectScrolledClipView(clip)
         }
-        let empty = !roots.contains { !$0.isParentLink }
-        statusIsNoMatch = false
-        status.stringValue = empty && isReady ? L("（空目录）") : ""
-        status.isHidden = !(empty && isReady)
-        updateFilterStatus()
+        status.stringValue = ""
+        status.isHidden = true
+        updateNote()
         updateHistoryButtons()
         // Left while its listing was still loading: load it now.
         if st.rootsDir != st.currentDir { navigate(to: st.currentDir, quiet: false, select: nil, history: false) }
@@ -532,7 +530,6 @@ final class RemoteFilesViewController: NSViewController {
         updateHistoryButtons()
         pathField.isEnabled = ready
         crumbs.isEnabled = ready
-        statusIsNoMatch = false
         switch state {
         case .idle: status.stringValue = service == nil ? L("打开一个会话后显示文件") : L("等待连接…")
         case .connecting: status.stringValue = L("正在打开 SFTP…")
@@ -546,6 +543,7 @@ final class RemoteFilesViewController: NSViewController {
         }
         installButton.isHidden = !(state == .noServer && service?.installPlan != nil)
         status.isHidden = ready && !roots.isEmpty || (ready && currentDir != nil)
+        updateNote()
         if ready && currentDir == nil, let start = pendingFollow ?? backend?.home {
             pendingFollow = nil
             navigate(to: start)
@@ -638,8 +636,7 @@ final class RemoteFilesViewController: NSViewController {
                 self.rootsDir = dir
                 self.outline.reloadData()
                 self.status.isHidden = true
-                if nodes.isEmpty { self.statusIsNoMatch = false; self.status.stringValue = L("（空目录）"); self.status.isHidden = false }
-                else { self.updateFilterStatus() }
+                self.updateNote()
                 if let select, let n = self.roots.first(where: { $0.path == select }) {
                     let row = self.outline.row(forItem: n)
                     if row >= 0 { self.outline.selectRowIndexes([row], byExtendingSelection: false); self.outline.scrollRowToVisible(row) }
@@ -737,6 +734,7 @@ final class RemoteFilesViewController: NSViewController {
                 guard currentDir == dir else { return }
                 roots = roots.filter(\.isParentLink) + merged
                 outline.reloadData()
+                updateNote()
             }
             restoreExpansion(expanded)
             // Rows shift when names come and go: keep the same items selected, not the rows.
@@ -906,23 +904,17 @@ final class RemoteFilesViewController: NSViewController {
         restoreExpansion(filterExpanded.sorted { depth($0) < depth($1) })
         applyingFilter = false
         if filterMatcher == nil { filterExpanded = [] }
-        updateFilterStatus()
+        updateNote()
     }
 
-    /// The status line shows the filter's "no match" note (not some other note).
-    private var statusIsNoMatch = false
-
-    private func updateFilterStatus() {
-        guard filterMatcher != nil else {
-            // Filter cleared: drop its "no match" note (the empty-directory note stays).
-            if statusIsNoMatch { status.stringValue = ""; status.isHidden = true; statusIsNoMatch = false }
-            return
-        }
-        guard currentDir != nil else { return }
-        let any = shown(roots).contains { !$0.isParentLink }
-        status.stringValue = any ? "" : L("没有匹配“\(filterField.stringValue)”的项目")
-        status.isHidden = any
-        statusIsNoMatch = !any
+    /// Over a list without rows: there is nothing, or nothing that fits the filter. What SFTP or
+    /// a search says there is their matter.
+    private func updateNote() {
+        guard isReady, searchState == nil, currentDir != nil, rootsDir == currentDir else { return }
+        let all = roots.contains { !$0.isParentLink }
+        let any = all && shown(roots).contains { !$0.isParentLink }
+        status.stringValue = any ? "" : all ? L("没有匹配“\(filterField.stringValue)”的项目") : L("（空目录）")
+        status.isHidden = any || showingGit
     }
 
     /// ⌘F with the files panel focused (the Edit menu's 查找 reaches the focused panel).
@@ -1051,7 +1043,8 @@ final class RemoteFilesViewController: NSViewController {
         gitPane.isHidden = !on
         outline.enclosingScrollView?.isHidden = on
         filterField.isHidden = on
-        if on { status.isHidden = true } else { status.isHidden = !(roots.isEmpty && currentDir != nil && statusText != nil) }
+        status.isHidden = on || statusText == nil
+        updateNote()
         installButton.isHidden = on || !(service?.state == .noServer && service?.installPlan != nil)
         git.wantsHistory = on
         if on { git.reload() }
