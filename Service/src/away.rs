@@ -913,10 +913,11 @@ impl Away {
         let kit = self.kit.lock().unwrap();
         let Some(k) = kit.as_ref() else { return false };
         let cwd = cwd.filter(|d| host.is_none() && os::own(d).is_dir());
-        let Some(c) = command else { return k.run(id, host, cwd, size, false, None).is_some() };
+        let begins = |k: &Kit| k.made(id, host, cwd, size, false, None).map(|(t, _)| t.begin_shown(all())).is_some();
+        let Some(c) = command else { return begins(k) };
         // What carTerm itself has run is for the shell that every other system has; the rest is the
         // user's own, for the one that there is.
-        let by_line = host.is_none() && (cfg!(unix) || c.starts_with("/bin/sh "));
+        let by_line = host.is_none() && (cfg!(unix) || c.strip_prefix("exec ").unwrap_or(c).starts_with("/bin/sh "));
         let (argv, more) = by_line.then(|| os::line(c, k.env.get("SHELL").map(String::as_str))).flatten().unwrap_or_else(|| (crate::session::argv(host, Some(c)), None));
         // The rest of it as ever.
         let mut k = k.clone();
@@ -927,7 +928,7 @@ impl Away {
         let Some(l) = l else { return false };
         l.argv = argv;
         l.env.extend(more);
-        k.run(id, host, cwd, size, false, None).is_some()
+        begins(&k)
     }
 
     /// Its connection is lost: another one, in the same tab.
@@ -1002,6 +1003,11 @@ impl Kit {
     /// Starts what a tab runs, and has the service look after it. Returns where ssh's status
     /// goes; None: it does not start.
     fn run(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, light: bool, git: Option<&git::Asked>) -> Option<Option<String>> {
+        let (t, status) = self.made(id, host, cwd, size, light, git)?;
+        t.begin(all());
+        Some(status)
+    }
+    fn made(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, light: bool, git: Option<&git::Asked>) -> Option<(Arc<Term>, Option<String>)> {
         let on = match host {
             Some(n) => Some(self.hosts.iter().find(|h| h.name == n)?),
             None => None,
@@ -1039,8 +1045,7 @@ impl Kit {
         now.leave(0, on.and_then(|h| h.look.as_ref().map(|l| of(l, &h.light))).unwrap_or_else(|| of(&self.look, &self.light)));
         let t = Term::new(id.into(), host.map(String::from), pty, term::milliseconds(), now);
         all().add(&t);
-        t.begin(all());
-        Some(status)
+        Some((t, status))
     }
 
     /// A tab as it stands; None: it is over.

@@ -30,6 +30,8 @@ struct Saved {
     look: Look,
     #[serde(default)]
     board: Board,
+    #[serde(default)]
+    answered: u64,
     /// Lengths of what follows, one terminal after the other.
     kept: usize,
     picture: usize,
@@ -74,6 +76,7 @@ pub fn become_version(path: &str, all: &Service) -> io::Error {
             closed: now.closed,
             look: now.core.looks().clone(),
             board: now.core.news().board.clone(),
+            answered: now.answered,
             kept: now.kept.len(),
             picture: picture.len(),
         });
@@ -128,7 +131,7 @@ pub fn restore(fd: RawFd, size: usize, all: &Arc<Service>) {
         let mut now = Now::new(core, s.size);
         now.kept.extend(&rest[..s.kept]);
         rest = &rest[s.kept + s.picture..];
-        (now.end, now.away, now.ended, now.closed) = (s.end, s.away, s.ended, s.closed);
+        (now.end, now.answered, now.away, now.ended, now.closed) = (s.end, s.answered, s.away, s.ended, s.closed);
         keep_open(s.master, false);
         // SAFETY: open since before.
         let pty = Pty { master: unsafe { OwnedFd::from_raw_fd(s.master) }, pid: s.pid, child: s.child };

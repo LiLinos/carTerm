@@ -35,6 +35,8 @@ struct Saved {
     closed: bool,
     look: Look,
     board: Board,
+    #[serde(default)]
+    answered: u64,
     /// Lengths of what follows, one terminal after the other.
     kept: usize,
     picture: usize,
@@ -92,6 +94,7 @@ fn give(line: Own, to: &Own, pid: u32, all: &Service) -> io::Result<Infallible> 
             closed: now.closed,
             look: now.core.looks().clone(),
             board: now.core.news().board.clone(),
+            answered: now.answered,
             kept: now.kept.len(),
             picture: picture.len(),
         });
@@ -140,7 +143,7 @@ pub fn restore(all: &Arc<Service>) {
         let mut now = Now::new(core, s.size);
         now.kept.extend(&rest[..s.kept]);
         rest = &rest[s.kept + s.picture..];
-        (now.end, now.away, now.ended, now.closed) = (s.end, s.away, s.ended, s.closed);
+        (now.end, now.answered, now.away, now.ended, now.closed) = (s.end, s.answered, s.away, s.ended, s.closed);
         let pty = match Pty::taken(s.pty.unwrap_or_default()) {
             Ok(p) => p,
             Err(e) => {

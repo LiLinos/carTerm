@@ -661,7 +661,9 @@ fn began(pid: i32) -> u64 {
 }
 pub fn name(pid: i32) -> Option<String> {
     let n = all().into_iter().find(|p| p.0 == pid)?.2;
-    Some(n.strip_suffix(".exe").or(n.strip_suffix(".EXE")).unwrap_or(&n).into())
+    let n = n.strip_suffix(".exe").or(n.strip_suffix(".EXE")).unwrap_or(&n);
+    // The old ones are called `PING.EXE`.
+    Some(if n.contains(char::is_lowercase) { n.into() } else { n.to_lowercase() })
 }
 pub fn path(pid: i32) -> Option<String> {
     let (h, mut b, mut n) = (open(pid, 0)?, vec![0u16; 32 << 10], 32 << 10);

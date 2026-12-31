@@ -197,6 +197,26 @@ fn all_of_it() {
     assert_eq!(shell.wait().unwrap().code(), Some(0));
     while line(&mut says) != "terminals []" {}
 
+    // What a program asks has one answer: ours when we show it, also as it starts; and what was
+    // answered there while the connection was broken we are not asked again.
+    let asks = "stty raw -echo; printf '\\033[c'; a=$(dd bs=1 count=5 2>/dev/null); stty sane; echo \"$a\" | cat -v";
+    let (mut shell, mut out) = t.starts(&["shell", "22222222-2222-4222-8222-222222222222", "run", &format!("{asks}; read x; sleep 0.3; {asks}; read x")]);
+    let mut typed = shell.stdin.take().unwrap();
+    until(&mut out, "\x1b[c");
+    typed.write_all(b"ours!").unwrap();
+    until(&mut out, "ours!\r\n");
+    typed.write_all(b"\n").unwrap();
+    until(&mut out, "\r\n");
+    t.way.breaks();
+    let past = until(&mut out, "\u{7}");
+    assert!(past.starts_with("\x1b]6973;carterm-again=") && !past.contains("new"), "{past:?}");
+    typed.write_all(b"\n").unwrap();
+    let mut rest = vec![];
+    out.read_to_end(&mut rest).unwrap();
+    assert!(!rest.windows(3).any(|w| w == b"\x1b[c"));
+    assert_eq!(shell.wait().unwrap().code(), Some(0));
+    while line(&mut says) != "terminals []" {}
+
     // Programs that listen there.
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();

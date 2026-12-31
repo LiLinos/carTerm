@@ -103,6 +103,9 @@ pub struct Now {
     pub end: u64,
     /// Where the carTerm on the line came in.
     from: u64,
+    /// What the program has asked up to here has its answer, from us: whoever is given those
+    /// bytes as they came would answer them again, and the program would take that as typed.
+    pub answered: u64,
     pub away: Option<Away>,
     pub line: Option<Arc<Line>>,
     /// Its status and how long it ran. The terminal stays until a carTerm has seen the end.
@@ -143,7 +146,7 @@ fn nanoseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, asked: false, there: None, looked: None }
+        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, asked: false, there: None, looked: None }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
@@ -157,6 +160,9 @@ impl Now {
         self.core.write(b);
         let answers = self.core.answers();
         if self.line.is_none() {
+            if !answers.is_empty() {
+                self.answered = self.end;
+            }
             pty.answer(&answers);
             self.note();
         }
@@ -263,7 +269,7 @@ impl Now {
     fn past(&mut self, want: What, since: Option<u64>) -> (What, Vec<u8>) {
         let from = self.end - self.kept.len() as u64;
         match (&self.away, want) {
-            _ if since.is_some_and(|s| s >= from && s <= self.end) => (What::Rest, self.kept.iter().skip((since.unwrap() - from) as usize).copied().collect()),
+            _ if since.is_some_and(|s| s >= from.max(self.answered) && s <= self.end) => (What::Rest, self.kept.iter().skip((since.unwrap() - from) as usize).copied().collect()),
             (_, What::Nothing) => (What::Nothing, vec![]),
             (Some(a), What::Rest) if a.seen >= from && a.seen <= self.end => (What::Rest, self.kept.iter().skip((a.seen - from) as usize).copied().collect()),
             _ => (What::Picture, self.whole()),
@@ -280,6 +286,17 @@ impl Term {
     pub fn begin(self: &Arc<Self>, all: &Arc<Service>) {
         let (t, all) = (self.clone(), all.clone());
         thread::spawn(move || t.read(&all));
+    }
+    /// The same for one that somebody is about to show: what it asks as it starts is for them.
+    pub fn begin_shown(self: &Arc<Self>, all: &Arc<Service>) {
+        let (t, all) = (self.clone(), all.clone());
+        thread::spawn(move || {
+            let since = Instant::now();
+            while t.now.lock().unwrap().line.is_none() && since.elapsed() < Duration::from_secs(3) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            t.read(&all)
+        });
     }
 
     fn read(self: Arc<Self>, all: &Arc<Service>) {
