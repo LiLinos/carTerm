@@ -173,7 +173,7 @@ pub fn next(l: &TcpListener) -> io::Result<TcpStream> {
 
 /// The page's files: these and no others.
 fn file(path: &str) -> Option<(String, &'static str)> {
-    const SCRIPTS: &str = "early app screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file git commits ports listeners text prose sheet sw lib/xterm-headless lib/addon-unicode11";
+    const SCRIPTS: &str = "early app keys link screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file git commits ports listeners text prose sheet sw lib/xterm-headless lib/addon-unicode11";
     const FONTS: &str = "Regular Bold Italic BoldItalic";
     let p = path.strip_prefix('/')?;
     let kind = match p {
@@ -258,7 +258,8 @@ impl Web {
 
     /// Answers from here on; which machines there are and how it looks is in its own files.
     pub fn serve(&'static self, page: String, tailscale: Option<String>, env: BTreeMap<String, String>, shell: Launch, mut machines: Vec<Map<String, Value>>) {
-        let (mut tabs, mut before) = (vec![], PORT);
+        // A test says which port (`CARTERM_NEAR`): the usual ones are the user's own.
+        let (mut tabs, mut before) = (vec![], std::env::var("CARTERM_NEAR").ok().and_then(|p| p.parse().ok()).filter(|p| *p >= 1024).unwrap_or(PORT));
         if let Some(k) = self.away.kit() {
             tabs = k.tabs;
             // Those that others have told it of.

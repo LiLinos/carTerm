@@ -119,8 +119,17 @@ pub struct Response {
 }
 
 /// Nothing but the page's own files, in no other page, and terminal text is never markup. The
-/// servers that it goes to directly (§23.7) are in the user's own tailnet.
-const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; frame-src blob:; connect-src 'self' https://*.ts.net wss://*.ts.net; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// services that it goes to directly (§23.14) are in the user's own tailnet, at one of the ports
+/// that Tailscale gives a page.
+fn policy() -> &'static str {
+    static IT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    IT.get_or_init(|| {
+        let nets: String = ["", ":8443", ":10443"].iter().map(|p| format!(" https://*.ts.net{p} wss://*.ts.net{p}")).collect();
+        // For tests, which have no Tailscale: the other services are on this machine.
+        let near = if std::env::var_os("CARTERM_NEAR").is_some() { " http://127.0.0.1:* ws://127.0.0.1:*" } else { "" };
+        format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; frame-src blob:; connect-src 'self'{nets}{near}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    })
+}
 
 impl Response {
     pub fn status(status: u16) -> Response {
@@ -153,7 +162,7 @@ impl Response {
             s += &format!("{k}: {v}\r\n");
         }
         if self.status != 101 {
-            s += &format!("Content-Length: {}\r\nContent-Security-Policy: {POLICY}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n", self.body.len());
+            s += &format!("Content-Length: {}\r\nContent-Security-Policy: {}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n", self.body.len(), policy());
             s += "Cross-Origin-Resource-Policy: same-origin\r\n";
         }
         let mut b = (s + "\r\n").into_bytes();

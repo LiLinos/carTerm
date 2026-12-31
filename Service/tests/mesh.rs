@@ -157,3 +157,117 @@ fn a_tab_goes_from_one_to_the_other() {
     assert_eq!(a.ask(json!({ "t": "adopt", "tab": tab, "from": idb, "its": its }))["t"], "done");
     comes("that it is back", || of(&b.members(), &ida).is_some_and(|t| t["times"] == 2) && of(&a.members(), &idb).is_none());
 }
+
+/// One request to a page's port: the status, the headers in small letters, what it says.
+fn http(url: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String, Value) {
+    let host = url.strip_prefix("http://").unwrap();
+    let mut s = std::net::TcpStream::connect(host).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let more: String = headers.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+    write!(s, "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n{more}\r\n{body}", body.len()).unwrap();
+    let (mut all, mut one) = (vec![], [0; 4096]);
+    let cut = loop {
+        if let Some(i) = all.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i;
+        }
+        let n = s.read(&mut one).unwrap();
+        assert!(n > 0, "it says nothing to {method} {path}");
+        all.extend_from_slice(&one[..n]);
+    };
+    let head = String::from_utf8_lossy(&all[..cut]).to_lowercase();
+    let long: usize = head.lines().find_map(|l| l.strip_prefix("content-length: ")).and_then(|l| l.parse().ok()).unwrap_or(0);
+    while all.len() < cut + 4 + long {
+        let n = s.read(&mut one).unwrap();
+        assert!(n > 0);
+        all.extend_from_slice(&one[..n]);
+    }
+    let status = head.split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    (status, head, serde_json::from_slice(&all[cut + 4..]).unwrap_or(Value::Null))
+}
+/// A device's key, as its browser has one: what `ssh-keygen` makes and signs with.
+struct Key {
+    file: PathBuf,
+    line: String,
+}
+impl Key {
+    fn new(at: &One, name: &str) -> Key {
+        let file = at.home.join(name);
+        assert!(Command::new("ssh-keygen").args(["-q", "-t", "ecdsa", "-b", "256", "-N", "", "-C", "", "-f"]).arg(&file).status().unwrap().success());
+        let line = fs::read_to_string(file.with_extension("pub")).unwrap().split(' ').take(2).collect::<Vec<_>>().join(" ");
+        Key { file, line }
+    }
+    /// One line, as the page sends it.
+    fn sign(&self, text: &str) -> String {
+        let mut c = Command::new("ssh-keygen").args(["-q", "-Y", "sign", "-n", "carterm-link", "-f"]).arg(&self.file).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        c.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        let out = String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap();
+        out.lines().filter(|l| !l.starts_with("-----")).collect()
+    }
+}
+
+/// A device shows its key (§23.14): paired where its page is from, it has a pass at the other
+/// service, whose answers that page may read; taken away, it has none any more.
+#[test]
+fn a_device_with_its_key() {
+    let (a, b) = (One::new("e"), One::new("f"));
+    let (ma, mb) = (a.members(), b.members());
+    let (ida, idb) = (ma["id"].as_str().unwrap().to_string(), mb["id"].as_str().unwrap().to_string());
+    let said = a.ask(json!({ "t": "admit", "key": mb["key"], "service": true, "id": idb, "name": "f" }));
+    assert_eq!(b.ask(json!({ "t": "join", "records": said["records"] }))["standing"], "member");
+    let url = |m: &Value, id: &str| m["services"].as_array().unwrap().iter().find(|s| s["id"] == id).and_then(|s| s["url"].as_str().map(String::from)).unwrap_or_default();
+    comes("their addresses", || url(&a.members(), &idb).starts_with("http://") && url(&b.members(), &ida).starts_with("http://"));
+    let (at_a, at_b) = (url(&b.members(), &ida), url(&a.members(), &idb));
+    // Paired at a, by the digits and with its key.
+    let (key, phone) = (Key::new(&a, "phone"), "3f2504e0-4f89-41d3-9a0c-0305e82c3302");
+    a.ask(json!({ "t": "pagecode", "digits": "246810" }));
+    let own = [("Origin", at_a.as_str())];
+    let (status, _, paired) = http(&at_a, "POST", "/api/pair", &own, &json!({ "code": "246810", "name": "iPhone", "id": phone, "key": key.line }).to_string());
+    assert_eq!((status, &paired["paired"], &paired["member"]), (200, &json!(true), &json!(true)), "{paired}");
+    comes("the phone at the other one", || b.names().contains(&"iPhone".to_string()));
+    // At b it asks who that is, and shows who it is itself.
+    let nonce = "00112233445566778899aabbccddeeff";
+    let (status, head, greeted) = http(&at_b, "POST", "/api/greet", &own, &json!({ "key": key.line, "nonce": nonce }).to_string());
+    assert_eq!(status, 200, "{greeted}");
+    assert!(head.contains(&format!("access-control-allow-origin: {at_a}")), "{head}");
+    assert_eq!((&greeted["key"], &greeted["id"]), (&mb["key"], &json!(idb)));
+    let (its_key, its_nonce) = (greeted["key"].as_str().unwrap(), greeted["nonce"].as_str().unwrap());
+    let text = format!("carterm-link pass\n{its_nonce}\n{its_key}\n{}\n", key.line);
+    // Another one's signature is none; neither is this one's a second time.
+    let stranger = Key::new(&a, "stranger");
+    let pass = |sig: String, with: &Key| http(&at_b, "POST", "/api/pass", &own, &json!({ "key": with.line, "nonce": its_nonce, "sig": sig }).to_string());
+    assert_eq!(pass(stranger.sign(&text), &key).0, 403);
+    let (_, _, greeted) = http(&at_b, "POST", "/api/greet", &own, &json!({ "key": key.line, "nonce": nonce }).to_string());
+    let its_nonce = greeted["nonce"].as_str().unwrap();
+    let text = format!("carterm-link pass\n{its_nonce}\n{its_key}\n{}\n", key.line);
+    let pass = |sig: String, with: &Key| http(&at_b, "POST", "/api/pass", &own, &json!({ "key": with.line, "nonce": its_nonce, "sig": sig }).to_string());
+    let (status, _, passed) = pass(key.sign(&text), &key);
+    assert_eq!((status, &passed["id"]), (200, &json!(phone)), "{passed}");
+    assert_eq!(pass(key.sign(&text), &key).0, 403, "a nonce is good once");
+    // With the pass it is a device there: that page may read the answer, another site's page may not.
+    let word = format!("Bearer {}", passed["pass"].as_str().unwrap());
+    let (status, head, session) = http(&at_b, "GET", "/api/session", &[("Origin", &at_a), ("Authorization", &word)], "");
+    assert_eq!((status, &session["paired"], &session["id"]), (200, &json!(true), &json!(idb)), "{session}");
+    assert!(head.contains(&format!("access-control-allow-origin: {at_a}")), "{head}");
+    let (_, head, _) = http(&at_b, "GET", "/api/session", &[("Origin", "https://elsewhere.example"), ("Authorization", &word)], "");
+    assert!(!head.contains("access-control-allow-origin"), "{head}");
+    // A line for what its tabs show, by the pass in the only place a page can put it.
+    let line = |pass: &str| http(&at_b, "GET", "/ws", &[("Origin", &at_a), ("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Version", "13"), ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="), ("Sec-WebSocket-Protocol", &format!("carterm, {pass}"))], "").0;
+    assert_eq!((line(passed["pass"].as_str().unwrap()), line("0123456789abcdef0123456789abcdef")), (101, 401));
+    // Whoever is no member is told so, and is none with a key of its own.
+    let (status, _, why) = http(&at_b, "POST", "/api/greet", &own, &json!({ "key": stranger.line, "nonce": nonce }).to_string());
+    assert!(status == 403 || why["nonce"].as_str().is_some_and(|n| pass_of(&at_b, &own, &stranger, n, its_key) == 403), "{status} {why}");
+    // Taken away where it was paired: its pass is worth nothing at the other one, and it gets no new one.
+    a.ask(json!({ "t": "expel", "key": key.line }));
+    comes("that its pass is void", || http(&at_b, "GET", "/api/session", &[("Origin", &at_a), ("Authorization", &word)], "").2["paired"] == false);
+    let (_, _, greeted) = http(&at_b, "POST", "/api/greet", &own, &json!({ "key": key.line, "nonce": nonce }).to_string());
+    if let Some(n) = greeted["nonce"].as_str() {
+        let text = format!("carterm-link pass\n{n}\n{its_key}\n{}\n", key.line);
+        let (status, _, why) = http(&at_b, "POST", "/api/pass", &own, &json!({ "key": key.line, "nonce": n, "sig": key.sign(&text) }).to_string());
+        assert_eq!((status, &why["error"]), (403, &json!("removed")), "{why}");
+        assert!(why["records"].as_array().is_some_and(|r| !r.is_empty()), "{why}");
+    }
+}
+fn pass_of(at: &str, own: &[(&str, &str)], key: &Key, nonce: &str, its_key: &str) -> u16 {
+    let text = format!("carterm-link pass\n{nonce}\n{its_key}\n{}\n", key.line);
+    http(at, "POST", "/api/pass", own, &json!({ "key": key.line, "nonce": nonce, "sig": key.sign(&text) }).to_string()).0
+}
