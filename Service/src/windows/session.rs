@@ -3,7 +3,7 @@
 //! its own between, which would draw all of it once more.
 use crate::os::{self, UnixStream};
 use crate::shell::{ask, gone, next, service};
-use crate::{boot, own, ssh};
+use crate::{boot, own, ssh, wsl};
 use serde_json::json;
 use std::io;
 use std::path::Path;
@@ -72,19 +72,59 @@ pub fn tailscale() -> Option<String> {
 /// Says after each command where it is: PowerShell tells that nobody but its own prompt.
 const TELLS: &str = r#"$global:CarTermPrompt=$function:prompt;function global:prompt{$l=$executionContext.SessionState.Path.CurrentLocation;$o='';if($l.Provider.Name -eq 'FileSystem'){$o="$([char]27)]7;file:///$($l.ProviderPath.Replace('%','%25').Replace('\','/').TrimStart('/'))$([char]7)"};"$o$(&$global:CarTermPrompt)"}"#;
 
-fn powershell() -> String {
-    let at = [("ProgramFiles", r"PowerShell\7\pwsh.exe"), ("SystemRoot", r"System32\WindowsPowerShell\v1.0\powershell.exe")];
-    at.into_iter().filter_map(|(k, p)| Some(Path::new(&env::var_os(k)?).join(p))).find(|p| p.is_file()).map_or("powershell.exe".into(), |p| p.to_string_lossy().into_owned())
+/// PowerShell 7, where the user has it, and the one of Windows.
+const POWERSHELL: [(&str, &str); 2] = [("ProgramFiles", r"PowerShell\7\pwsh.exe"), ("SystemRoot", r"System32\WindowsPowerShell\v1.0\powershell.exe")];
+fn at((folder, p): (&str, &str)) -> Option<String> {
+    Some(Path::new(&env::var_os(folder)?).join(p)).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+/// The shells that this computer has beside the usual one: the name, what a tab is told to run,
+/// and how that is started with nothing between.
+pub fn shells() -> Vec<(String, String, Vec<String>)> {
+    let system = |p| at(("SystemRoot", p));
+    let mut all: Vec<(String, String, Vec<String>)> = vec![];
+    let mut has = |name: &str, command: String, program: String, words: &[&str]| all.push((name.into(), command, [program.as_str()].iter().chain(words).map(|w| w.to_string()).collect()));
+    if let [Some(_), Some(p)] = POWERSHELL.map(at) {
+        has("Windows PowerShell", "powershell".into(), p, &["-NoLogo", "-NoExit", "-Command", TELLS]);
+    }
+    if let Some(p) = system(r"System32\cmd.exe") {
+        has("cmd", "cmd".into(), p, &[]);
+    }
+    if let Some(p) = os::of_git("bash.exe") {
+        has("Git Bash", format!("& \"{p}\" -l -i"), p, &["-l", "-i"]);
+    }
+    if let Some(p) = system(r"System32\wsl.exe") {
+        // In the home folder of its own.
+        wsl::linuxes().iter().for_each(|n| has(&format!("WSL {n}"), format!("wsl -d {n} --cd ~"), p.clone(), &["-d", n, "--cd", "~"]));
+    }
+    all
 }
 pub fn argv(host: Option<&str>, command: Option<&str>) -> Vec<String> {
     if let Some(h) = host {
         return [&own::program(), "to", h].into_iter().chain(command.iter().flat_map(|c| ["run", c])).map(String::from).collect();
     }
+    if let Some(s) = command.and_then(|c| shells().into_iter().find(|s| s.1 == c.trim())) {
+        return s.2;
+    }
     let own: &[&str] = match &command { Some(c) => &["-Command", c], None => &["-NoExit", "-Command", TELLS] };
-    [powershell(), "-NoLogo".into()].into_iter().chain(own.iter().map(|w| w.to_string())).collect()
+    let shell = POWERSHELL.into_iter().find_map(at).unwrap_or("powershell.exe".into());
+    [shell, "-NoLogo".into()].into_iter().chain(own.iter().map(|w| w.to_string())).collect()
 }
 
 pub fn over() {}
 pub fn show(_: &str, _: bool, _: Option<&str>, _: Option<&str>) -> io::Result<i32> {
     Err(io::Error::other("not on Windows"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shells_that_there_are() {
+        let all = shells();
+        assert!(all.iter().any(|s| s.1 == "cmd") && all.iter().all(|s| Path::new(&s.2[0]).is_file()), "{all:?}");
+        // One of them has nothing between; the rest is for PowerShell to read.
+        assert!(all.iter().all(|s| argv(None, Some(&s.1)) == s.2));
+        assert!(argv(None, None)[2..] == ["-NoExit", "-Command", TELLS] && argv(None, Some("cmd /c dir"))[2..] == ["-Command", "cmd /c dir"]);
+    }
 }

@@ -465,17 +465,18 @@ pub fn is_chinese() -> bool {
     // SAFETY: plain call.
     unsafe { GetUserDefaultUILanguage() & 0x3ff == 4 }
 }
-/// How our script for Git is run here (`git.rs`): by the shell that Git for Windows brings along,
-/// which has the folder in its own way. Without that there is no Git either: status 127.
+/// A shell that Git for Windows brings along.
+pub fn of_git(name: &str) -> Option<String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let at = ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"].into_iter().filter_map(|k| Some(PathBuf::from(std::env::var_os(k)?)));
+    let mut at = at.flat_map(|p| [p.join("Git"), p.join(r"Programs\Git")]).chain(std::env::split_paths(&path).filter_map(|p| Some(p.parent()?.to_path_buf()))).map(|g| g.join("bin").join(name));
+    at.find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+/// How our script for Git is run here (`git.rs`): by that, which has the folder in its own way.
+/// Without it there is no Git either: status 127.
 pub fn script(mut argv: Vec<String>) -> Vec<String> {
     static SH: OnceLock<Option<String>> = OnceLock::new();
-    let sh = SH.get_or_init(|| {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let at = ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"].into_iter().filter_map(|k| Some(PathBuf::from(std::env::var_os(k)?)));
-        let mut at = at.flat_map(|p| [p.join("Git"), p.join(r"Programs\Git")]).chain(std::env::split_paths(&path).filter_map(|p| Some(p.parent()?.to_path_buf()))).map(|g| g.join(r"bin\sh.exe"));
-        at.find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
-    });
-    match sh {
+    match SH.get_or_init(|| of_git("sh.exe")) {
         Some(s) => {
             argv[0] = s.clone();
             argv.iter_mut().skip(5).take(1).for_each(|folder| *folder = own(folder).to_string_lossy().replace('\\', "/"));

@@ -183,6 +183,10 @@ fn welcome_to_windows() -> io::Result<()> {
         return pair(false);
     }
     println!("{}", say!("carTerm 在运行，登录 Windows 后会自己启动。以后从开始菜单打开它。", "carTerm is running, and starts when you log in to Windows. Open it from the Start menu."));
+    // Whoever has come by ssh would not see a window there.
+    if env::var_os("SSH_CONNECTION").is_some() {
+        return pair(false);
+    }
     let before = begin()?;
     let digits = digits();
     let a = shell::about("pagecode", json!({ "digits": digits }))?.unwrap_or(before);
@@ -328,12 +332,13 @@ fn install() -> io::Result<()> {
     }
     // What runs is the new one from here on.
     shell::update(Path::new(&own::program())).map_err(|e| io::Error::other(say!("新版没有换上去，旧版还在运行：{}", "the new version did not take over, and the old one goes on: {}", e)))?;
-    shell::page_with(own::environment(), json!([]))?;
     // `no`: nothing in the Start menu, the startup apps, the path and the list of installed apps.
     #[cfg(windows)]
     if env::var("CARTERM_DESKTOP").as_deref() != Ok("no") {
         wsl::add(&new);
     }
+    // After that: its terminals find `carterm` in the path.
+    shell::page_with(own::environment(), json!([]))?;
     if was {
         println!("{}", match sessions()? {
             0 => say!("已更新到 {}。", "Updated to {}.", new),

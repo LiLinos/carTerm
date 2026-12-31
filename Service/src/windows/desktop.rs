@@ -99,6 +99,27 @@ fn text(at: Handle, key: &str, name: &str) -> Option<(u32, String)> {
         (get(b.as_mut_ptr(), &mut kind, &mut n) == 0).then(|| (kind, narrow(&b)))
     }
 }
+/// The Linuxes that WSL has for this user, but for those that a program has for itself.
+pub fn linuxes() -> Vec<String> {
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
+    let (mut key, mut all) = (null_mut(), vec![]);
+    // SAFETY: closed after its last use. 9: to be read, and what is below it.
+    unsafe {
+        if RegOpenKeyExW(USER, wide(KEY).as_ptr(), 0, 9, &mut key) != 0 {
+            return all;
+        }
+        for i in 0.. {
+            let (mut name, mut n) = ([0u16; 256], 256);
+            if RegEnumKeyExW(key, i, name.as_mut_ptr(), &mut n, null(), null_mut(), null_mut(), null_mut()) != 0 {
+                break;
+            }
+            all.extend(text(USER, &format!(r"{KEY}\{}", narrow(&name)), "DistributionName").map(|t| t.1));
+        }
+        RegCloseKey(key);
+    }
+    all.retain(|n: &String| !["docker-desktop", "rancher-desktop"].iter().any(|p| n.starts_with(p)));
+    all
+}
 fn set(at: Handle, key: &str, name: &str, kind: u32, v: &[u8]) -> bool {
     // SAFETY: as long as is said.
     unsafe { RegSetKeyValueW(at, wide(key).as_ptr(), wide(name).as_ptr(), kind, v.as_ptr().cast(), v.len() as u32) == 0 }
@@ -106,12 +127,17 @@ fn set(at: Handle, key: &str, name: &str, kind: u32, v: &[u8]) -> bool {
 fn set_text(at: Handle, key: &str, name: &str, kind: u32, v: &str) -> bool {
     set(at, key, name, kind, &wide(v).into_iter().flat_map(u16::to_le_bytes).collect::<Vec<_>>())
 }
-/// The user's part of the path: with that folder in it, or without. None: it is so.
+/// The user's part of the path: with that folder in it, or without, and then to the letter as it
+/// was before. None: it is so.
 fn path_with(path: &str, dir: &str, on: bool) -> Option<String> {
     let is = |p: &&str| p.trim_end_matches('\\').eq_ignore_ascii_case(dir);
     let has = path.split(';').any(|p| is(&p));
     match on {
-        true => (!has).then(|| if path.is_empty() || path.ends_with(';') { format!("{path}{dir}") } else { format!("{path};{dir}") }),
+        true => (!has).then(|| match path {
+            "" => dir.into(),
+            p if p.ends_with(';') => format!("{p}{dir};"),
+            p => format!("{p};{dir}"),
+        }),
         false => has.then(|| path.split(';').filter(|p| !is(p)).collect::<Vec<_>>().join(";")),
     }
 }
@@ -143,14 +169,19 @@ fn tell() {
 
 /// All that Windows has of it from now on. Every version says which it is; the rest is done once.
 pub fn add(version: &str) {
-    installed(USER, version);
-    if mark().exists() || fs::write(mark(), "").is_err() {
+    // Nothing has run yet that has made the folder for it.
+    let _ = fs::create_dir_all(shell::folder());
+    let is_new = !mark().exists();
+    if is_new && fs::write(mark(), "").is_err() {
         return;
     }
-    in_path(USER, true);
-    tell();
-    let program = own::program();
-    shortcuts().for_each(|(at, what)| _ = shortcut(&at, Path::new(&program), what));
+    installed(USER, version);
+    if is_new {
+        in_path(USER, true);
+        tell();
+        let program = own::program();
+        shortcuts().for_each(|(at, what)| _ = shortcut(&at, Path::new(&program), what));
+    }
 }
 pub fn off() {
     if fs::remove_file(mark()).is_ok() {
@@ -218,10 +249,10 @@ mod tests {
     #[test]
     fn a_folder_in_the_path() {
         let d = r"C:\Users\a b\AppData\Local\carTerm\bin";
-        for (p, with) in [("", d.to_string()), (r"%USERPROFILE%\x;", format!(r"%USERPROFILE%\x;{d}")), (r"C:\y", format!(r"C:\y;{d}"))] {
+        for (p, with) in [("", d.to_string()), (r"%USERPROFILE%\x;", format!(r"%USERPROFILE%\x;{d};")), (r"C:\y", format!(r"C:\y;{d}"))] {
             assert_eq!(path_with(p, d, true).unwrap(), with);
             assert_eq!(path_with(&with, d, true), None);
-            assert_eq!(path_with(&with, d, false).unwrap().trim_end_matches(';'), p.trim_end_matches(';'));
+            assert_eq!(path_with(&with, d, false).unwrap(), p);
         }
         assert_eq!(path_with(&format!(r"a;{}\;b", d.to_uppercase()), d, false).unwrap(), "a;b");
         assert_eq!(path_with("a;;b", d, false), None);
@@ -241,9 +272,9 @@ mod tests {
         set_text(at, "Environment", "Path", 2, r"%USERPROFILE%\bin;");
         in_path(at, true);
         in_path(at, true);
-        assert_eq!(text(at, "Environment", "Path"), Some((2, format!(r"%USERPROFILE%\bin;{bin}"))));
+        assert_eq!(text(at, "Environment", "Path"), Some((2, format!(r"%USERPROFILE%\bin;{bin};"))));
         in_path(at, false);
-        assert_eq!(text(at, "Environment", "Path"), Some((2, r"%USERPROFILE%\bin".into())));
+        assert_eq!(text(at, "Environment", "Path"), Some((2, r"%USERPROFILE%\bin;".into())));
         installed(at, "1.2.3");
         assert_eq!(text(at, APP, "DisplayVersion"), Some((1, "1.2.3".into())));
         assert!(text(at, APP, "UninstallString").unwrap().1.ends_with(".exe\" uninstall"));

@@ -263,7 +263,7 @@ irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | ie
 
 不需要管理员权限，下载约 12 MB。装好后窗口自己打开，已经配对好；以后从开始菜单打开 **carTerm**。窗口用的是 Chrome，没有 Chrome 时在默认浏览器里打开。想让标签页和窗口按钮排在同一行，在 Chrome 里打开 `http://localhost:7788`，点地址栏右边的“安装”，以后从装好的那个打开。
 
-- 标签页里是 PowerShell。想换成别的，在机器列表里右键这台电脑，选 **设置… → 启动**，“命令”里写 `cmd`、`wsl`，或者 `& "C:\Program Files\Git\bin\bash.exe" -l -i`（Git Bash）。
+- 标签页里是 PowerShell。想换成 cmd、Git Bash 或 WSL，在机器列表里右键这台电脑，选 **设置… → 启动**，按“命令”旁边的 **选择**。
 - `.ssh\config` 里的主机直接就在列表里。一台机器登录一次，标签页、文件和端口共用这条连接；ssh-agent 和 1Password 里的密钥也能用。
 - 登录 Windows 后它自己在后台运行，手机随时能连。不想这样，在 **任务管理器 → 启动应用** 里关掉；那以后打开过一次 carTerm 才能连。
 - 手机和别的电脑经 Tailscale，装在 Windows 上就行。电脑睡眠时连不上；注销或重启 Windows，正在跑的程序会结束。

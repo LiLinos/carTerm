@@ -158,10 +158,12 @@ export class Sheet {
       remoteCommand: e.remoteCommand ?? '', tmuxSession: e.tmuxSession ?? '', remoteLang: e.remoteLang ?? LANG };
     Object.assign(is, was);
     const field = (k, label, o = {}) => { const r = this.field(label, is[k], { id: k, ...o }); f[k] = r.input; r.input.addEventListener('input', () => { is[k] = r.input.value; o.also?.(); }); if (m.locked) r.input.disabled = true; return r; };
-    const jump = () => field('proxyJump', S.through, { hint: S.direct, end: m.others.length && !m.locked ? this.act(S.pick, () => this.choose(S.through, [['', S.direct], ...m.others.map(o => [o, o])], is.proxyJump, v => { is.proxyJump = f.proxyJump.value = v; })) : null });
+    // One that may be chosen from a list instead: [[value, words]].
+    const listed = (k, label, all, o = {}) => field(k, label, { ...o, end: all.length > 1 && !m.locked ? this.act(S.pick, () => this.choose(label, all, is[k], v => { is[k] = f[k].value = v; })) : null });
+    const jump = () => listed('proxyJump', S.through, [['', S.direct], ...m.others.map(o => [o, o])], { hint: S.direct });
     const start = () => {
       const both = () => { f.remoteCommand.disabled = !!m.locked || !!is.tmuxSession.trim(); };
-      const rows = [field('remoteCommand', S.command, { hint: m.shell || S.shell }), ...(m.shell ? [] : [field('tmuxSession', 'tmux', { hint: S.noTmux, also: both })])];
+      const all = m.shells ?? [], rows = [listed('remoteCommand', S.command, all, { hint: all[0]?.[1] ?? S.shell }), ...(all[0] ? [] : [field('tmuxSession', 'tmux', { hint: S.noTmux, also: both })])];
       both();
       return rows;
     };

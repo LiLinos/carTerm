@@ -263,7 +263,7 @@ irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | ie
 
 It needs no administrator rights and downloads about 12 MB. When it is done, the window opens and is paired already; from then on, open **carTerm** from the Start menu. The window is Chrome's; without Chrome it opens in your default browser. For tabs that share one row with the window's buttons, open `http://localhost:7788` in Chrome, click “Install” at the right of the address bar, and open that one from now on.
 
-- Tabs have PowerShell. For another shell, right-click this computer in the list of machines, choose **Settings… → Startup**, and write `cmd`, `wsl` or `& "C:\Program Files\Git\bin\bash.exe" -l -i` (Git Bash) as the command.
+- Tabs have PowerShell. For cmd, Git Bash or WSL, right-click this computer in the list of machines, choose **Settings… → Startup**, and press **Choose** next to the command.
 - The hosts of your `.ssh\config` are in the list already. You log in to a machine once; its tabs, files and ports share that connection. Keys in ssh-agent and 1Password work too.
 - It runs in the background once you have logged in to Windows, so that phones can connect at any time. To stop that, turn it off in **Task Manager → Startup apps**; phones can then connect only after you have opened carTerm once.
 - Phones and other computers come in through Tailscale, installed on Windows. While the computer sleeps, it cannot be reached; logging out or restarting Windows ends the programs that are running.

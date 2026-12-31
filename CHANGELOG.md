@@ -7,7 +7,7 @@
 Windows 上不再需要 WSL2：直接装在 Windows 上，标签页里就是 PowerShell。
 
 ### 新功能
-- **原生的 Windows 版**：还是那一条安装命令，下载约 12 MB，不要管理员权限。一台机器登录一次，标签页、文件和端口共用这条 ssh 连接；`.ssh\config`、跳板机、ssh-agent 和 1Password 里的密钥都能用。更新时正在运行的程序不断。以前装在 WSL2 里的照常能用，换过来的办法见[使用手册](docs/guide.zh-CN.md#装在-windows-上)。
+- **原生的 Windows 版**：还是那一条安装命令，下载约 12 MB，不要管理员权限。一台机器登录一次，标签页、文件和端口共用这条 ssh 连接；`.ssh\config`、跳板机、ssh-agent 和 1Password 里的密钥都能用。想用 cmd、Git Bash 或 WSL，在这台电脑的设置里选。更新时正在运行的程序不断。以前装在 WSL2 里的照常能用，换过来的办法见[使用手册](docs/guide.zh-CN.md#装在-windows-上)。
 
 ### 修复
 - 自己在 `~/.ssh/config` 里写的 `SetEnv` 不再被忽略。

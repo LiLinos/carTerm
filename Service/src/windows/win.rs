@@ -166,6 +166,9 @@ unsafe extern "system" {
     pub fn RegGetValueW(key: Handle, of: *const u16, name: *const u16, flags: u32, kind: *mut u32, to: *mut u16, n: *mut u32) -> i32;
     pub fn RegSetKeyValueW(key: Handle, of: *const u16, name: *const u16, kind: u32, v: *const c_void, n: u32) -> i32;
     pub fn RegDeleteTreeW(key: Handle, of: *const u16) -> i32;
+    pub fn RegOpenKeyExW(key: Handle, of: *const u16, zero: u32, access: u32, to: *mut Handle) -> i32;
+    pub fn RegEnumKeyExW(key: Handle, i: u32, name: *mut u16, n: *mut u32, zero: *const c_void, class: *mut u16, nc: *mut u32, when: *mut c_void) -> i32;
+    pub fn RegCloseKey(key: Handle) -> i32;
     #[cfg(test)]
     pub fn RegLoadAppKeyW(file: *const u16, key: *mut Handle, access: u32, how: u32, zero: u32) -> i32;
 }
