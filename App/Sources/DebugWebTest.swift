@@ -67,9 +67,9 @@ extension DebugDesignTests {
                     for _ in 0..<80 where HubJoin.currentForTests == nil { await pause(0.1) }
                     HubJoin.currentForTests?.joinForTests()
                     _ = await sheet.value
-                    for _ in 0..<150 where Hub.shared.host != t.value { await pause(0.1) }
+                    for _ in 0..<150 where Hub.shared.names.first != t.value { await pause(0.1) }
                 }
-                answer = Hub.shared.host ?? "-"
+                answer = Hub.shared.names.first ?? "-"
             // address <name> <where>: a machine joined by the address of its page (§23.13); then `server`.
             case "address": AppContext.shared.settings.saveHost(SavedHost(name: f[1], hostName: f[2], service: "x"))
             case "server":
@@ -88,7 +88,7 @@ extension DebugDesignTests {
                 answer = "\(WebAccess.shared.pageAddress)"
             // logs <host>: the service gets to log in there from where it is.
             case "logs":
-                guard let hub = Hub.shared.target else { answer = "no service there"; break }
+                guard let hub = Hub.shared.names.first.flatMap(Hub.shared.target) else { answer = "no service there"; break }
                 answer = "\(await HubLogins.shared.add(f[1], from: hub))"
                 ServerPrograms.shared.tellHub()
                 await pause(2)

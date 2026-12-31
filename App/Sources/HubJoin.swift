@@ -19,7 +19,7 @@ final class HubJoin: NSWindowController {
         current = s
         await w.beginSheet(s.window!)
         current = nil
-        if !Hub.shared.isOn(hub) { givenUp() }
+        if !Hub.shared.isJoined(hub) { givenUp() }
     }
 
     private init(_ hub: SSHTarget, _ its: HubLogins.Meeting) {
@@ -37,10 +37,10 @@ final class HubJoin: NSWindowController {
         stack.alignment = .leading
         stack.spacing = 6
         stack.setCustomSpacing(10, after: title)
-        let found = ServerPrograms.shared.found[hub], n = found?.terminals.count { !$0.ended } ?? 0, old = HubMove.kept
+        let found = ServerPrograms.shared.found[hub], n = found?.terminals.count { !$0.ended } ?? 0
         let runs = found?.since == nil ? L("它上面已经装好，现在没有运行") : its.others > 0 ? L("它已经在运行：\(n) 个会话，另有 \(its.others) 台 Mac 在用") : n > 0 ? L("它已经在运行：\(n) 个会话") : L("它已经在运行")
-        for s in [runs, L("以后的会话由它保管，Mac 关机也不断"), old == 0 ? nil : Hub.shared.host.map { L("现在的 \(old) 个会话留在 \($0)，直到关掉") } ?? L("现在的 \(old) 个会话留在这台 Mac，直到关掉"),
-                  L("两边的机器合成一份列表，在哪边改都一样")].compactMap(\.self) { stack.addArrangedSubview(HubSheet.point(s)) }
+        for s in [runs, L("它和它能登录的机器上的标签页由它保管，Mac 关机也不断"), L("已经开着的标签页不动"),
+                  L("两边的机器合成一份列表，在哪边改都一样"), WebAccess.shared.isOn && Hub.shared.page == nil ? L("手机和网页改由它提供，要重新配对一次") : nil].compactMap(\.self) { stack.addArrangedSubview(HubSheet.point(s)) }
         for (what, all) in [(L("从那边加进来"), its.come), (L("从这台 Mac 交过去"), its.go)] where !all.isEmpty {
             stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
             let l = NSTextField(labelWithString: what)
@@ -108,11 +108,11 @@ final class HubJoin: NSWindowController {
                 if let v = window?.contentView { window?.setContentSize(v.fittingSize) }
                 return
             }
-            Hub.shared.set(hub.value)
+            Hub.shared.add(hub.value)
             close(nil)
             await HubLogins.shared.tell(hub)
             await HubLogins.shared.look(hub)
-            await ServerPrograms.shared.page(on: hub)
+            if Hub.shared.isPage(hub) { await ServerPrograms.shared.page(on: hub) }
         }
     }
 

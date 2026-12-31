@@ -176,7 +176,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         func open(_ s: String) -> () -> Void { { URL(string: s).map { _ = NSWorkspace.shared.open($0) } } }
         func copy(_ s: String) -> () -> Void { { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string) } }
-        let hub = Hub.shared.host, there = Hub.shared.target.map { AppContext.shared.registry.isReady($0) } ?? true
+        let hub = Hub.shared.page, there = Hub.shared.pageTarget.map { AppContext.shared.registry.isReady($0) } ?? true
         switch web.pageAddress {
         // The page is on the machine with the service (§23.11), and what is wrong with it there.
         case .looking where hub != nil && web.isOn && !there: say(L("没有连着 \(hub!)"))
@@ -219,7 +219,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     private var ticks = 0, isAsking = false
     /// The page on another machine says how it stands only when it is asked.
     private func askHub() {
-        guard Hub.shared.host != nil, web.isOn, !isAsking else { return }
+        guard Hub.shared.page != nil, web.isOn, !isAsking else { return }
         isAsking = true
         Task { await ServerPrograms.shared.page(ServerService.page); isAsking = false }
     }

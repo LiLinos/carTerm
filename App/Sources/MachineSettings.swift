@@ -116,7 +116,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
             mark.mark = AppContext.shared.hostMark(key)
             for a in [mark.widthAnchor, mark.heightAnchor] { a.constraint(equalToConstant: 12).isActive = true }
             head.insertArrangedSubview(mark, at: 0)
-            if Hub.shared.key == key { head.addArrangedSubview(HubChip()) }
+            if Hub.shared.isService(key) { head.addArrangedSubview(HubChip()) }
         }
         segments.segmentCount = pages.count
         for (i, p) in pages.enumerated() {

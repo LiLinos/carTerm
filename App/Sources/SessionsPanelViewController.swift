@@ -5,7 +5,8 @@ import SSHControl
 /// Right panel, the machines (technical-design.md §23.11): this Mac, hosts from ~/.ssh/config
 /// (§5.5), connections saved in carTerm (§5.10) and containers. Double-click or Return opens a
 /// tab; typing filters; Return on text with `@` (user@host:port, an ssh command line) connects
-/// without saving.
+/// without saving. Where this Mac uses the services of other machines (§23.14) those that keep
+/// tabs come first, under "后台", and each of the others says who keeps its tabs.
 @MainActor
 final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     var onConnect: ((SSHTarget) -> Void)?
@@ -18,6 +19,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private let table = KeyTableView()
     private var allHosts: [String] = []
     private var shown: [String] = []
+    /// In groups with their names: the services, the machines, the containers.
+    private var isGrouped = false
+    private var delays: Timer?
     private var summaries: [String: String] = [:]
     /// Modification dates of the ssh config files when the list was last read (§5.5).
     private var configStamp: [String: Date] = [:]
@@ -88,7 +92,13 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         ) { [weak self] _ in MainActor.assumeIsolated { self?.countSoon() } })
         observers.append(NotificationCenter.default.addObserver(
             forName: Hub.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.applyFilter() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: HubWatch.didChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
+        // How far away they are, while somebody can see it.
+        delays = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.measure() } }
+        delays?.tolerance = 5
         observers.append(NotificationCenter.default.addObserver(
             forName: Palette.didChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
@@ -168,7 +178,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             $0.lowercased().contains(q) || (summaries[$0] ?? "").lowercased().contains(q)
                 || (AppContext.shared.container(named: $0)?.summary.lowercased().contains(q) ?? false)
         })
+        isGrouped = !Hub.shared.isAlone
+        if isGrouped { shown = [0, 1, 2].flatMap { kind in shown.filter { Self.kind($0) == kind } } }
         table.reloadData()
+        measure()
         if let selected, let i = shown.firstIndex(of: selected) {
             table.selectRowIndexes([i], byExtendingSelection: false)
         } else if !shown.isEmpty && !q.isEmpty {
@@ -218,31 +231,64 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
 
-    /// Containers (§5.11) after a small gap.
-    private static let groupGap: CGFloat = 9
+    /// Containers (§5.11) after a small gap; the groups with names (§23.14) after a larger one
+    /// that has the name.
+    private static let groupGap: CGFloat = 9, headGap: CGFloat = 26
+
+    /// 0: it keeps tabs; 1: another machine; 2: a container.
+    private static func kind(_ key: String) -> Int { Hub.shared.keeps(key) ? 0 : Machines.isContainer(key) ? 2 : 1 }
 
     private func startsGroup(_ row: Int) -> Bool {
-        row > 0 && row < shown.count && Machines.isContainer(shown[row]) && !Machines.isContainer(shown[row - 1])
+        guard row < shown.count else { return false }
+        if isGrouped { return row == 0 || Self.kind(shown[row]) != Self.kind(shown[row - 1]) }
+        return row > 0 && Machines.isContainer(shown[row]) && !Machines.isContainer(shown[row - 1])
+    }
+    private func gap(_ row: Int) -> CGFloat { startsGroup(row) ? isGrouped ? Self.headGap : Self.groupGap : 0 }
+    /// The name over the group that starts there, and how many it has.
+    private func head(_ row: Int) -> (name: String, count: String)? {
+        guard isGrouped, startsGroup(row) else { return nil }
+        switch Self.kind(shown[row]) {
+        case 0:
+            // One text, a bar between its ends, so that the name can agree with the number elsewhere.
+            let both = L("后台|\(shown.count { Self.kind($0) == 0 }) 台").split(separator: "|", maxSplits: 1).map(String.init)
+            return (both.first ?? "", both.count > 1 ? both[1] : "")
+        case 1: return (L("机器"), "")
+        default: return (L("容器"), "")
+        }
     }
 
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        tableView.rowHeight + (startsGroup(row) ? Self.groupGap : 0)
-    }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { tableView.rowHeight + gap(row) }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let v = FlatRowView()
-        v.groupGap = startsGroup(row) ? Self.groupGap : 0
+        (v.groupGap, v.gapLine) = (gap(row), !isGrouped)
         return v
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let id = NSUserInterfaceItemIdentifier("host")
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
-        cell.topInset = startsGroup(row) ? Self.groupGap : 0
+        cell.topInset = gap(row)
         let key = shown[row], c = AppContext.shared.container(named: key)
         // Of a container its image and whether it runs; what this Mac is called.
-        cell.configure(key, detail: key == Machines.mac ? DemoMode.localName : c.map { "\($0.summary) · \($0.running ? L("运行中") : L("已停止"))" } ?? summaries[key] ?? "")
+        var detail = key == Machines.mac ? DemoMode.localName : c.map { "\($0.summary) · \($0.running ? L("运行中") : L("已停止"))" } ?? summaries[key] ?? ""
+        var keeper: String?
+        if isGrouped, key != Machines.mac {
+            if Self.kind(key) == 0 {
+                // How far away it is says more there than where it is, which the tooltip has.
+                if HubWatch.shared.away(key) != nil { detail = L("不在线") } else if let d = HubWatch.shared.delay[key] { detail = HubWatch.text(d) }
+            } else {
+                // Only where one was chosen: the Mac that opens them needs no saying.
+                keeper = Hub.shared.chosen(for: key)
+            }
+        }
+        cell.configure(key, detail: detail, tip: summaries[key], head: head(row), isService: isGrouped && Self.kind(key) == 0, keeper: keeper)
         return cell
+    }
+
+    private func measure() {
+        guard isGrouped, let w = view.window, w.isVisible, !view.isHiddenOrHasHiddenAncestor else { return }
+        HubWatch.shared.measure()
     }
 
     @objc private func doubleClicked() {
@@ -282,6 +328,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     var tableForTests: NSTableView { table }
     var filterForTests: NSTextField { filter }
     func countForTests() { showCounts() }
+    /// What each row says, with the name of the group that it starts.
+    var cellsForTests: [String] {
+        (0..<shown.count).map { r in (head(r).map { "[\($0.name) \($0.count)] " } ?? "") + ((table.view(atColumn: 0, row: r, makeIfNecessary: true) as? HostCell)?.saidForTests ?? "?") }
+    }
     /// The row menu as it would show for the selected row: title and visibility of each item.
     func rowMenuForTests() -> [(title: String, hidden: Bool, enabled: Bool)] {
         guard let m = table.menu else { return [] }
@@ -339,6 +389,11 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let color = NSMenuItem(title: L("标记颜色"), action: nil, keyEquivalent: "")
         color.submenu = colors(of: key)
         menu.insertItem(color, at: 3)
+        if isGrouped, Self.kind(key) == 1, Machines.target(key)?.isSSH == true {
+            let keeper = NSMenuItem(title: L("标签页由谁保管"), action: nil, keyEquivalent: "")
+            keeper.submenu = HubMove.keepers(of: key, in: w.window)
+            menu.insertItem(keeper, at: 4)
+        }
         guard key != Machines.mac else { return }
         menu.addItem(.separator())
         menu.addItem(BlockMenuItem(title: L("拷贝名字")) {
@@ -390,7 +445,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         alert.messageText = L("删除连接“\(a)”？")
         let isPage = Machines.target(a)?.page != nil
         alert.informativeText = [isPage ? L("它的设置、端口转发和收藏一起删除。开着的标签页会断开，那边的程序照常运行。") : L("它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。"),
-                                 Hub.shared.host == a ? L("后台回到这台 Mac。") : nil].compactMap(\.self).joined(separator: "\n")
+                                 Hub.shared.isJoined(Machines.target(a)) ? L("这台 Mac 不再用它上面的后台。") : nil].compactMap(\.self).joined(separator: "\n")
         alert.addButton(withTitle: L("删除")).hasDestructiveAction = true
         alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { resp in
@@ -406,15 +461,67 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
 }
 
+/// A machine's mark in the list. With `onClick` a click on it does that; without, it is the
+/// row's like the rest of it.
+@MainActor
+final class SignButton: NSControl {
+    var mark: HostMark? { didSet { if mark != oldValue { needsDisplay = true } } }
+    /// Hollow and grey: it is away (§23.14).
+    var isAway = false { didSet { if isAway != oldValue { needsDisplay = true } } }
+    var onClick: (() -> Void)? { didSet { updateTrackingAreas() } }
+    private var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
+    private let side: CGFloat
+
+    init(side: CGFloat = 8) {
+        self.side = side
+        super.init(frame: .zero)
+        setAccessibilityRole(.button)
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { onClick == nil ? nil : super.hitTest(point) }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let mark else { return }
+        if isHovered, onClick != nil {
+            Palette.current.selection.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
+        }
+        let path = mark.path(in: NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side))
+        if isAway {
+            Palette.current.secondaryText.setStroke()
+            path.lineWidth = 1.2
+            path.stroke()
+        } else {
+            mark.color.setFill()
+            path.fill()
+        }
+    }
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        if onClick != nil { addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)) } else { isHovered = false }
+        super.updateTrackingAreas()
+    }
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func mouseDown(with event: NSEvent) { if let onClick { onClick() } else { super.mouseDown(with: event) } }
+    override func accessibilityPerformPress() -> Bool { onClick?(); return onClick != nil }
+}
+
 /// Mark and name on the left, "后台" on the one that has it; the dimmed address and the number
-/// of its sessions on the right.
+/// of its sessions on the right. Where this Mac uses the services of several machines (§23.14):
+/// over the first of a group its name; on one with a service a click on the mark says how it
+/// is; on another the mark of the one that keeps its tabs, before the number.
 @MainActor
 final class HostCell: NSTableCellView {
-    private let mark = HostMarkView()
+    private let mark = SignButton()
     private let name = NSTextField(labelWithString: "")
     private let chip = HubChip()
     private let detail = NSTextField(labelWithString: "")
+    private let keeper = SignButton(side: 7)
     private let count = NSTextField(labelWithString: "")
+    private let headName = NSTextField(labelWithString: ""), headCount = NSTextField(labelWithString: "")
+    private var keeperWidth: NSLayoutConstraint!
+    private var key = Machines.mac
     private var centres: [NSLayoutConstraint] = []
     /// A group's first row is taller: keep the content in its lower part.
     var topInset: CGFloat = 0 { didSet { centres.forEach { $0.constant = topInset / 2 } } }
@@ -432,23 +539,32 @@ final class HostCell: NSTableCellView {
         name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        chip.onClick = { [weak self] in if let self { HubPopover.show(from: self.chip) } }
+        chip.onClick = { [weak self] in if let self { HubPopover.show(self.key, from: self.chip) } }
         let left = NSStackView(views: [mark, name, chip])
         left.spacing = 6
         left.setCustomSpacing(8, after: name)
-        for v in [left, detail, count] as [NSView] {
+        for l in [headName, headCount] {
+            l.font = Fonts.uiSmall
+            l.isHidden = true
+        }
+        for v in [left, detail, keeper, count, headName, headCount] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
-        centres = [left, detail, count].map { $0.centerYAnchor.constraint(equalTo: centerYAnchor) }
+        centres = [left, detail, keeper, count].map { $0.centerYAnchor.constraint(equalTo: centerYAnchor) }
+        keeperWidth = keeper.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate(centres + [
             left.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             mark.widthAnchor.constraint(equalToConstant: 14),
             mark.heightAnchor.constraint(equalToConstant: 14),
             detail.leadingAnchor.constraint(greaterThanOrEqualTo: left.trailingAnchor, constant: 8),
-            detail.trailingAnchor.constraint(equalTo: count.leadingAnchor, constant: -4).yielding(),
+            detail.trailingAnchor.constraint(equalTo: keeper.leadingAnchor, constant: -4).yielding(),
+            keeperWidth, keeper.heightAnchor.constraint(equalToConstant: 16),
+            keeper.trailingAnchor.constraint(equalTo: count.leadingAnchor),
             count.widthAnchor.constraint(equalToConstant: 18),
             count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(),
+            headName.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), headName.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            headCount.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(), headCount.firstBaselineAnchor.constraint(equalTo: headName.firstBaselineAnchor),
         ])
     }
 
@@ -461,21 +577,50 @@ final class HostCell: NSTableCellView {
         count.toolTip = n > 0 ? L("\(n) 个会话") : nil
     }
 
-    func configure(_ key: String, detail summary: String) {
-        mark.mark = AppContext.shared.hostMark(key)
+    /// `tip`: where it is, when `summary` says something else. `head`: the group that begins
+    /// with it. `isService`: a click on its mark says how its service is. `keeper`: the key of
+    /// the one that keeps its tabs.
+    func configure(_ key: String, detail summary: String, tip: String? = nil, head: (name: String, count: String)? = nil, isService: Bool = false, keeper by: String? = nil) {
+        self.key = key
+        mark.mark = AppContext.shared.sign(key)
+        mark.isAway = isService && HubWatch.shared.away(key) != nil
+        mark.onClick = isService ? { [weak self] in if let self { HubPopover.show(key, from: self.mark) } } : nil
+        mark.toolTip = isService ? L("看它保管着什么") : nil
         name.stringValue = Machines.name(key)
-        chip.isHidden = Hub.shared.key != key
+        // Under "后台" the word is said already.
+        chip.isHidden = Hub.shared.isAlone ? !Hub.shared.isService(key) : true
         chip.needsDisplay = true
+        keeper.mark = by.map(AppContext.shared.hostMark)
+        keeper.isAway = by.map { HubWatch.shared.away($0) != nil } ?? false
+        keeper.isHidden = by == nil
+        keeperWidth.constant = by == nil ? 0 : 16
+        keeper.onClick = by == nil ? nil : { [weak self] in
+            guard let self else { return }
+            HubMove.keepers(of: key, in: self.window).popUp(positioning: nil, at: NSPoint(x: 0, y: self.keeper.bounds.maxY + 4), in: self.keeper)
+        }
+        keeper.toolTip = by.map { L("标签页由 \(Machines.name($0)) 保管，点一下换") }
         show(count: Machines.count(on: key))
-        toolTip = summary.isEmpty ? name.stringValue : "\(name.stringValue)\n\(summary)"
+        let place = tip ?? summary
+        toolTip = place.isEmpty ? name.stringValue : "\(name.stringValue)\n\(place)"
         let p = Palette.current
         name.textColor = p.inPanel(p.text)
         count.textColor = p.inPanel(p.text)
         detail.textColor = p.inPanel(p.secondaryText)
+        for l in [headName, headCount] {
+            l.isHidden = head == nil
+            l.textColor = p.inPanel(p.secondaryText)
+        }
+        (headName.stringValue, headCount.stringValue) = (head?.name ?? "", head?.count ?? "")
         self.summary = summary
         needsLayout = true
     }
 
+    #if DEBUG
+    var saidForTests: String {
+        [mark.mark.map { ($0.isPlain ? "·" : $0.glyph) + (mark.isAway ? "○" : "") + (mark.onClick == nil ? "" : "!") } ?? "", name.stringValue, chip.isHidden ? nil : "(chip)", summary,
+         keeper.isHidden ? nil : "by " + (keeper.mark?.glyph ?? "?") + (keeper.isAway ? "○" : ""), count.stringValue].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    #endif
     private var summary = ""
     /// The user goes first when there is no room for all of it.
     override func layout() {

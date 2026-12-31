@@ -12,8 +12,13 @@ final class TabBarView: SolidView {
         var subtitle: String
         /// Connection indicator: nil = none, true = connected, false = disconnected.
         var connected: Bool?
-        /// The host's shape and colour (§13 主机记号); nil on this Mac.
+        /// The mark of its machine (§13 主机记号); where this Mac uses the services of several, of
+        /// the one that keeps the tab (§23.14).
         var mark: HostMark? = nil
+        /// Its machine's name, written before the title where the mark does not say it.
+        var machine: String? = nil
+        /// The machine that keeps it is away: grey until it is back.
+        var away = false
         /// Host colour tag: top strip and a tint.
         var color: NSColor? = nil
         /// Background bell / notification (§5.9).
@@ -21,6 +26,8 @@ final class TabBarView: SolidView {
         var progress: TerminalProgress? = nil
         /// What the program says it is doing (OSC 7501, §5.9).
         var status: ProgramReport? = nil
+        /// All of it in one line.
+        var name: String { [machine ?? "", title].filter { !$0.isEmpty }.joined(separator: " ") }
     }
 
     var onSelect: ((UUID) -> Void)?
@@ -347,7 +354,7 @@ final class TabBarView: SolidView {
     private func listHidden(_ mark: TabOverflowMark) {
         let menu = NSMenu()
         for item in hiddenTabs(mark) {
-            let i = NSMenuItem(title: item.title, action: #selector(pickHidden(_:)), keyEquivalent: "")
+            let i = NSMenuItem(title: item.name, action: #selector(pickHidden(_:)), keyEquivalent: "")
             i.target = self
             i.representedObject = item.id
             i.toolTip = item.status?.line ?? item.subtitle
@@ -533,6 +540,7 @@ private final class TabView: NSControl {
     private let underline = NonMovingView()
     private var isSelected = false
     private var isHovered = false
+    private var isAway = false
     private var tagColor: NSColor?
     private var tracking: NSTrackingArea?
     private var dragStart: NSPoint?
@@ -607,11 +615,12 @@ private final class TabView: NSControl {
         isSelected = selected
         tagColor = item.color
         badge.set(attention: item.attention, progress: item.progress, status: item.status)
-        title.text = item.title
-        toolTip = [item.title, item.subtitle, item.status?.line ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+        (title.machine, title.text) = (item.machine, item.title)
+        toolTip = [item.name, item.subtitle, item.status?.line ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
         mark.mark = item.mark
         mark.isHidden = item.mark == nil
         mark.isHollow = item.connected == false
+        (mark.isAway, isAway) = (item.away, item.away)
         mark.isButton = selected
         needsLayout = true
         refresh()
@@ -622,7 +631,7 @@ private final class TabView: NSControl {
         var bg = isSelected ? p.terminalBackground : isHovered ? p.hover : p.chrome
         if let tagColor { bg = bg.blended(withFraction: isSelected ? 0.16 : 0.10, of: tagColor) ?? bg }
         layer?.backgroundColor = (tagColor == nil && !isSelected && !isHovered ? .clear : bg).cgColor
-        title.color = isSelected ? p.text : p.secondaryText
+        title.color = isSelected ? p.text : isAway ? p.secondaryText.withAlphaComponent(0.55) : p.secondaryText
         let strip: NSColor = tagColor.map { isSelected ? $0 : $0.withAlphaComponent(0.6) } ?? (isSelected ? p.accent(in: window) : .clear)
         underline.layer?.backgroundColor = strip.cgColor
         close.needsDisplay = true
@@ -738,7 +747,7 @@ private final class TabOverflowMark: NSControl {
         let states = hidden.compactMap { $0.status?.state }
         tint = states.contains(.blocked) ? p.warn : states.contains(.error) ? p.bad
             : hidden.contains { $0.attention } ? p.accent2 : p.secondaryText
-        toolTip = hidden.map(\.title).joined(separator: "\n")
+        toolTip = hidden.map(\.name).joined(separator: "\n")
         needsDisplay = true
     }
 
@@ -761,10 +770,12 @@ private final class TabOverflowMark: NSControl {
     }
 }
 
-/// A tab's title, drawn (truncated at the tail, vertically centred).
+/// A tab's title, drawn (truncated at the tail, vertically centred). `machine`: the name of its
+/// machine first, and the rest fainter (§23.14).
 @MainActor
 private final class TabTitleView: NSView {
     var text = "" { didSet { if text != oldValue { needsDisplay = true } } }
+    var machine: String? { didSet { if machine != oldValue { needsDisplay = true } } }
     var color: NSColor = .labelColor { didSet { needsDisplay = true } }
     override var mouseDownCanMoveWindow: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -775,7 +786,17 @@ private final class TabTitleView: NSView {
         let attrs: [NSAttributedString.Key: Any] = [.font: Fonts.ui, .foregroundColor: color, .paragraphStyle: para]
         let h = ceil(Fonts.ui.ascender - Fonts.ui.descender + Fonts.ui.leading)
         let r = NSRect(x: 0, y: (bounds.height - h) / 2, width: bounds.width, height: h)
-        (text as NSString).draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
+        guard let machine, !machine.isEmpty else {
+            (text as NSString).draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
+            return
+        }
+        let s = NSMutableAttributedString(string: machine, attributes: attrs)
+        if !text.isEmpty {
+            var rest = attrs
+            rest[.foregroundColor] = color.withAlphaComponent(color.alphaComponent * 0.62)
+            s.append(NSAttributedString(string: "  " + text, attributes: rest))
+        }
+        s.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 }
 

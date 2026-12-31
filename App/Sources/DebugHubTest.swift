@@ -43,7 +43,7 @@ extension DebugDesignTests {
         log("then \(last) \(HubSheet.currentForTests?.problemForTests ?? "")")
         if let s = w.attachedSheet { drawn(s, "sheet-after"); w.endSheet(s) }
         _ = await sheet.value
-        log("on \(Hub.shared.host ?? "-"), build there \(servers.found[there]?.build ?? "-"), logs in to inner \(HubLogins.shared.isReady("inner"))")
+        log("on \(Hub.shared.names.first ?? "-"), build there \(servers.found[there]?.build ?? "-"), logs in to inner \(HubLogins.shared.isReady("inner", on: "there"))")
 
         // A tab of the other machine: kept there, and what else goes there from here.
         center.openTab(inner)
@@ -56,7 +56,7 @@ extension DebugDesignTests {
         await until("files and load from here") { s?.connectionState == .ready }
         s?.typeInTerminal("clear; i=0; while :; do echo \"n$i.\"; i=$((i+1)); sleep 0.05; done", focus: false)
         await pause(3)
-        log("its folder \(await s?.placeNow(first: true) ?? "-"); kept there: \(await kept()); of inner \(Machines.count(on: "inner")), by the service \(HubMove.kept)")
+        log("its folder \(await s?.placeNow(first: true) ?? "-"); kept there: \(await kept()); of inner \(Machines.count(on: "inner")), by the service \(HubMove.kept("there"))")
         await picture(w, "through")
         // Its place here goes, then all connections at once.
         for t in [there, inner] { if let x = SSHCommandLine.closeMaster(t, controlPath: ctx.controlPath) { _ = await ProcessSSHRunner().run(x) } }
@@ -70,7 +70,7 @@ extension DebugDesignTests {
 
         let holder = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
         holder.isReleasedWhenClosed = false
-        holder.contentViewController = HubPopover()
+        holder.contentViewController = HubPopover(Hub.shared.names.first ?? Machines.mac)
         holder.orderBack(nil)
         await pause(0.3)
         await picture(holder, "popover")
@@ -138,24 +138,24 @@ extension DebugDesignTests {
             HubJoin.currentForTests?.joinForTests()
             await until("joined", 40) { HubJoin.currentForTests == nil }
             _ = await sheet.value
-            await until("heard", 20) { Hub.shared.host == "there" && !Hub.shared.isOurs }
-            log("on \(Hub.shared.host ?? "-"), ours \(Hub.shared.isOurs), others \(Hub.shared.others); machines \(ctx.hostAliases())")
+            await until("heard", 20) { Hub.shared.names.first == "there" && !Hub.shared.isOurs("there") }
+            log("on \(Hub.shared.names.first ?? "-"), ours \(Hub.shared.isOurs("there")), others \(Hub.shared.others["there"] ?? 0); machines \(ctx.hostAliases())")
         }
         Hub.shared.set(nil)
         center.openTab(there); await until("connected") { center.active?.stateText == L("已连接") }
         await join("join")
-        await until("logs in by itself to lab", 20) { HubLogins.shared.isReady("lab") }
-        log("inner \(HubLogins.shared.isReady("inner")), macs \(await macs())")
+        await until("logs in by itself to lab", 20) { HubLogins.shared.isReady("lab", on: "there") }
+        log("inner \(HubLogins.shared.isReady("inner", on: "there")), macs \(await macs())")
         center.openTab(there)
         let s = center.active
         await until("a tab on it") { s?.isOnServer == true && s?.isLive == true }
         let holder = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
         holder.isReleasedWhenClosed = false
-        holder.contentViewController = HubPopover()
+        holder.contentViewController = HubPopover(Hub.shared.names.first ?? Machines.mac)
         holder.orderBack(nil); await pause(0.3); await picture(holder, "popover"); holder.close()
-        HubMove.stop(in: w); await pause(0.5)
+        HubMove.stop("there", in: w); await pause(0.5)
         if let a = w.attachedSheet { drawn(a, "leave"); w.endSheet(a, returnCode: .alertFirstButtonReturn) }
-        await until("this Mac has it") { Hub.shared.host == nil }
+        await until("this Mac has it") { Hub.shared.names.isEmpty }
         await pause(2)
         log("before \(Hub.shared.before), the tab goes on \(s?.isLive == true); macs \(await macs())")
         if let s { center.closeTab(s.id, quietly: true) }
@@ -165,7 +165,7 @@ extension DebugDesignTests {
         await join("again")
         log("taken away there: \(await on("\(home)/.carterm/bin/carterm-service remove; ls -a \(home)/.carterm 2>&1"))")
         servers.connected(there)
-        await until("this Mac has it again") { Hub.shared.host == nil && Hub.shared.before.isEmpty }
+        await until("this Mac has it again") { Hub.shared.names.isEmpty && Hub.shared.before.isEmpty }
         for s in center.sessions { center.closeTab(s.id, quietly: true) }
     }
 }
@@ -225,7 +225,7 @@ extension DebugDesignTests {
         func popover(_ name: String) async {
             let h = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
             h.isReleasedWhenClosed = false
-            h.contentViewController = HubPopover()
+            h.contentViewController = HubPopover(Hub.shared.names.first ?? Machines.mac)
             h.orderBack(nil); await pause(0.3); await picture(h, "newer-" + name); h.close()
         }
         Hub.shared.set(nil)

@@ -64,7 +64,7 @@ extension DebugDesignTests {
         log("says \(sheet())")
         if let s = w.attachedSheet { await picture(s, "page-hub"); w.endSheet(s) }
         await pause(1.5)
-        log("given up: \(ctx.settings.savedHosts.map(\.name)), on \(Hub.shared.host ?? "-"); it knows this Mac \(await sh("\(program) at \(address) who"))")
+        log("given up: \(ctx.settings.savedHosts.map(\.name)), on \(Hub.shared.names.first ?? "-"); it knows this Mac \(await sh("\(program) at \(address) who"))")
 
         // Wanted.
         PageJoin.show(in: w)
@@ -74,9 +74,9 @@ extension DebugDesignTests {
         await until("what it brings") { HubJoin.currentForTests != nil }
         HubJoin.currentForTests?.joinForTests()
         await until("joined", 30) { HubJoin.currentForTests == nil }
-        guard let name = Hub.shared.host, let t = ctx.target(for: name) else { return log("not joined") }
+        guard let name = Hub.shared.names.first, let t = ctx.target(for: name) else { return log("not joined") }
         await until("heard") { HubLogins.shared.last > .distantPast }
-        log("on \(name), \(t.page?.address ?? "-"), ours \(Hub.shared.isOurs), others \(Hub.shared.others); found \(servers.found[t].map { "\($0.system) \($0.version) \($0.terminals.count)" } ?? "-"); list \(ctx.hostAliases())")
+        log("on \(name), \(t.page?.address ?? "-"), ours \(Hub.shared.isOurs(name)), others \(Hub.shared.others[name] ?? 0); found \(servers.found[t].map { "\($0.system) \($0.version) \($0.terminals.count)" } ?? "-"); list \(ctx.hostAliases())")
 
         // A tab of it.
         let windows = servers.found[t]?.system == "windows"
@@ -93,7 +93,7 @@ extension DebugDesignTests {
         log("files: \(c.filesForTests.displayNamesForTests.prefix(6)), path \(c.filesForTests.crumbTitlesForTests)")
         await until("load") { !center.statusForTests.loadTextForTests.isEmpty }
         log("load: \(center.statusForTests.loadTextForTests)")
-        log("of it \(Machines.count(on: name)), by the service \(HubMove.kept)")
+        log("of it \(Machines.count(on: name)), by the service \(HubMove.kept(name))")
         s?.typeInTerminal(windows ? "ping -t 127.0.0.1" : "sleep 300", focus: false)
         await pause(1.5)
         log("in front \(await s?.foregroundProgram().map { "\($0.name) \($0.args) prompt \($0.atPrompt)" } ?? "-"), title “\(s?.tabTitle ?? "")”")
@@ -114,7 +114,7 @@ extension DebugDesignTests {
         // It is asked what it has.
         let holder = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
         holder.isReleasedWhenClosed = false
-        holder.contentViewController = HubPopover()
+        holder.contentViewController = HubPopover(Hub.shared.names.first ?? Machines.mac)
         holder.orderBack(nil); await pause(0.5); await picture(holder, "page-popover"); holder.close()
         MachineSettings.present(name, in: w)
         await pause(0.4)
@@ -154,7 +154,7 @@ extension DebugDesignTests {
             Hub.shared.renamed("office", "desk")
         }
         await pause(1.5)
-        log("renamed: on \(Hub.shared.host ?? "-"), \(Hub.shared.target?.page?.address ?? "-"); machines \(ctx.settings.savedHosts.map(\.name))")
+        log("renamed: on \(Hub.shared.names.first ?? "-"), \(Hub.shared.names.first.flatMap(Hub.shared.target)?.page?.address ?? "-"); machines \(ctx.settings.savedHosts.map(\.name))")
         Hub.shared.set(nil)
         await pause(1)
         log("this Mac has it: the tab goes on \(s?.isLive == true); machines \(ctx.settings.savedHosts.map(\.name))")

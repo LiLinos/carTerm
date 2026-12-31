@@ -63,7 +63,8 @@ final class AutoReconnect {
             MainActor.assumeIsolated {
                 let s = AutoReconnect.shared
                 s.reconnect(s.dropped.values.compactMap(\.tab.tab))
-                Hub.shared.look()
+                HubWatch.shared.look()
+                HubWatch.shared.changed(after: 0)
             }
         }
         pass = w
@@ -82,6 +83,8 @@ final class AutoReconnect {
         let k = ObjectIdentifier(s)
         let e = dropped[k] ?? Entry(tab: WeakTab(s))
         dropped[k] = e
+        // Its service has the terminal (§23.14): looked for until it is back, whatever took it away.
+        HubWatch.shared.lost(t)
         // One without ssh says by itself when it is there again (§23.13): the tab waits for that.
         let d = t.page != nil ? .reconnect(after: 0) : policy.onDrop(now: Date(), lastEvent: lastEvent, networkUp: networkUp, attempts: e.attempts)
         appLog.info("auto reconnect: \(t.value, privacy: .public) “\(s.tabTitle, privacy: .public)” dropped after \(e.attempts) tries: \(String(describing: d), privacy: .public)")
@@ -121,6 +124,17 @@ final class AutoReconnect {
     }
 
     private func stillDropped(_ s: SessionViewController) -> Bool { !s.isClosed && s.ended == .connectionLost }
+
+    /// Tabs wait for that machine to be there again.
+    func waits(for t: SSHTarget) -> Bool { dropped.values.contains { $0.tab.tab.map { $0.carrier == t && stillDropped($0) } ?? false } }
+
+    /// The machine whose service keeps them (§23.14) answers again: its tabs are attached again.
+    func back(_ t: SSHTarget) {
+        let all = dropped.values.compactMap(\.tab.tab).filter { $0.carrier == t && stillDropped($0) }
+        guard !all.isEmpty else { return }
+        stopWaiting(t)
+        all.forEach(fire)
+    }
 
     private func reconnect(_ tabs: [SessionViewController]) {
         dropped = dropped.filter { $0.value.tab.tab.map { !$0.isClosed } ?? false }

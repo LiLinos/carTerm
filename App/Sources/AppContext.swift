@@ -277,6 +277,11 @@ final class AppContext {
 
     /// The machine's mark on its tabs and in the list (§13 主机记号).
     func hostMark(_ key: String) -> HostMark { HostMark(key, tag: settings.hostSettings(for: key).color, palette: Palette.current) }
+    /// What stands for it in lists and menus: its mark; a dot where this Mac uses the services
+    /// of several machines and it has none, for there the shapes say who keeps a tab (§23.14).
+    func sign(_ key: String) -> HostMark {
+        Hub.shared.isAlone || Hub.shared.keeps(key) ? hostMark(key) : .plain(tag: settings.hostSettings(for: key).color, palette: Palette.current)
+    }
 
     /// The machine's colour tag.
     func hostColor(_ target: SSHTarget?) -> HostColor? { settings.hostSettings(for: Machines.key(target)).color }

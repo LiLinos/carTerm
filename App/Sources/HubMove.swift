@@ -2,23 +2,24 @@ import AppKit
 import SessionCore
 import SSHControl
 
-/// Having the service on another machine, or here again (technical-design.md §23.11).
+/// Using the service of one more machine, or of one less (technical-design.md §23.14; with one
+/// at most it was moved there and back, §23.11).
 @MainActor
 enum HubMove {
-    /// Where it can go; `say`: how it stands meanwhile, for whoever shows the menu.
+    /// Those that can be added; `say`: how it stands meanwhile, for whoever shows the menu.
     static func menu(in w: NSWindow, say: @escaping (String) -> Void) -> NSMenu {
-        let m = NSMenu(), now = Hub.shared.key
-        for k in Machines.keys where !Machines.isContainer(k) && (k != Machines.mac || KeptPrograms.shared.canStay) {
+        let m = NSMenu()
+        m.autoenablesItems = false
+        for k in Machines.keys where !Machines.isContainer(k) {
+            guard let t = Machines.target(k), !Hub.shared.isJoined(t) else { continue }
             let i = BlockMenuItem(title: Machines.name(k)) {
-                guard k != now else { return }
-                guard let t = Machines.target(k) else { return back(in: w) }
                 say(L("正在看 \(k)…"))
                 Task { await begin(t, in: w); say("") }
             }
             i.attributedTitle = Machines.title(k)
-            i.state = k == now ? .on : .off
             m.addItem(i)
         }
+        if m.items.isEmpty { m.addItem(withTitle: L("还没有别的机器"), action: nil, keyEquivalent: "").isEnabled = false }
         if PageJoin.isPossible {
             m.addItem(.separator())
             m.addItem(BlockMenuItem(title: L("用网址接上别的电脑…")) { say(""); PageJoin.show(in: w) })
@@ -26,13 +27,13 @@ enum HubMove {
         return m
     }
 
-    /// Whether it can go there, then what goes with it.
+    /// Whether it can have one, then what goes with it.
     static func begin(_ t: SSHTarget, in w: NSWindow) async {
         let host = t.value
         func no(_ why: String) { tell(L("后台不能放到 \(host)"), why, in: w) }
         guard await Hub.reach(t) else {
             if AppContext.shared.registry.connection(for: t).isUnpaired { return PageJoin.again(t, in: w) }
-            return no(t.page == nil ? L("没有连着它。先开一个它的标签页登录，再来换。") : L("连不上它。它开着吗？两边的 Tailscale 都连着吗？"))
+            return no(t.page == nil ? L("没有连着它。先开一个它的标签页登录，再来加。") : L("连不上它。它开着吗？两边的 Tailscale 都连着吗？"))
         }
         switch await ServerPrograms.shared.canTake(t) {
         case let why?: no(why)
@@ -42,33 +43,70 @@ enum HubMove {
         }
     }
 
-    /// What is kept elsewhere stays there until it is closed.
-    static func back(in w: NSWindow) {
-        guard let old = Hub.shared.host else { return }
-        let n = kept
-        ask(L("把后台放回这台 Mac？"), [L("以后的会话由这台 Mac 保管，关机就断开。"), n > 0 ? L("现在的 \(n) 个会话留在 \(old)，直到关掉。") : nil], L("放回来"), in: w) { Hub.shared.set(nil) }
-    }
-
     /// Taken away, if it is only this Mac's; else this Mac goes, and all stays as it is there.
-    static func stop(in w: NSWindow) {
-        guard let t = Hub.shared.target else { return }
-        let host = t.value, n = kept
-        guard Hub.shared.isOurs else {
-            return ask(L("不再用 \(host) 上的后台？"), [L("那边什么都不动，正在运行的照常运行。"), L("以后的会话由这台 Mac 保管，关机就断开。")], L("不再用"), in: w) { Hub.shared.set(nil) }
+    static func stop(_ host: String, in w: NSWindow) {
+        guard let t = Hub.shared.target(host), Hub.shared.isJoined(t) else { return }
+        let n = kept(host), after = L("它的标签页以后由这台 Mac 保管，关机就断开。")
+        guard Hub.shared.isOurs(host) else {
+            return ask(L("不再用 \(host) 上的后台？"), [L("那边什么都不动，正在运行的照常运行。"), after], L("不再用"), in: w) { Hub.shared.remove(host) }
         }
-        let devices = WebAccess.shared.pageDevices.count
-        ask(L("停止 \(host) 上的后台？"), [n > 0 ? L("上面的 \(n) 个会话会结束。") : nil, L("放在那边的程序和密钥会删掉，后台回到这台 Mac。"), devices > 0 ? L("配对过的 \(devices) 台设备要重新配对。") : nil], L("停止"), destroys: true, in: w) {
+        let devices = Hub.shared.isPage(t) ? WebAccess.shared.pageDevices.count : 0
+        ask(L("停止 \(host) 上的后台？"), [n > 0 ? L("上面的 \(n) 个会话会结束。") : nil, L("放在那边的程序和密钥会删掉。"), after, devices > 0 ? L("配对过的 \(devices) 台设备要重新配对。") : nil], L("停止"), destroys: true, in: w) {
             Task {
-                guard await Hub.reach(t) else { return tell(L("没有连着 \(host)"), L("它关着的话，用“换到别的机器…”换回这台 Mac。"), in: w) }
+                guard await Hub.reach(t) else {
+                    // What is there goes when it is reached again and nothing runs there.
+                    Hub.shared.remove(host)
+                    return tell(L("现在连不上 \(host)"), L("这台 Mac 先不再用它，上面的东西等下次连上时删掉。"), in: w)
+                }
                 if let why = await ServerPrograms.shared.remove(from: t) { return tell(L("\(host)：没有删掉"), why, in: w) }
-                Hub.shared.set(nil)
+                Hub.shared.remove(host)
                 Hub.shared.cleared(host)
             }
         }
     }
 
-    /// What it keeps now.
-    static var kept: Int { Machines.keys.reduce(0) { $0 + Machines.kept($1) } }
+    /// What its service keeps now.
+    static func kept(_ key: String) -> Int { Machines.kept(by: key).reduce(0) { $0 + $1.count } }
+
+    // MARK: Who keeps the tabs of a machine without a service
+
+    /// The one that opens them, as with any terminal, or one of those that this Mac has joined.
+    static func keepers(of machine: String, in w: NSWindow?) -> NSMenu {
+        let m = NSMenu(), now = Hub.shared.chosen(for: machine)
+        m.autoenablesItems = false
+        m.addItem(.sectionHeader(title: L("\(Machines.name(machine)) 的标签页由谁保管")))
+        let own = BlockMenuItem(title: L("打开它的那一台")) { Hub.shared.keep(machine, by: nil) }
+        own.state = now == nil ? .on : .off
+        own.toolTip = L("和普通终端一样。选一台常开的，Mac 合上盖子以后那边的连接还在。")
+        m.addItem(own)
+        for name in Hub.shared.names {
+            let i = BlockMenuItem(title: Machines.name(name)) { keep(machine, by: name, in: w) }
+            i.attributedTitle = Machines.title(name)
+            i.state = now == name ? .on : .off
+            m.addItem(i)
+        }
+        return m
+    }
+
+    /// It has to get in there with a key of its own first: asked once.
+    static func keep(_ machine: String, by hub: String, in w: NSWindow?) {
+        guard Hub.shared.chosen(for: machine) != hub else { return }
+        if HubLogins.shared.isReady(machine, on: hub) { return Hub.shared.keep(machine, by: hub) }
+        guard let w = w ?? NSApp.mainWindow, let t = Hub.shared.target(hub) else { return }
+        ask(L("让 \(hub) 保管 \(machine) 的标签页？"), [L("会在 \(machine) 上加一把 \(hub) 的公钥，由它替你登录。"), L("已经开着的标签页不动。")], L("加上"), in: w) {
+            // As the user wants it, whether it gets in yet or not.
+            Hub.shared.keep(machine, by: hub)
+            Task {
+                switch await HubLogins.shared.add(machine, from: t) {
+                case .ready: break
+                case .later: tell(L("下次连上 \(machine) 时加上公钥"), L("在那之前，它的标签页照旧由这台 Mac 保管。"), in: w)
+                case .failed(let why):
+                    HubLogins.shared.drop(machine, on: hub)
+                    tell(L("\(hub) 登录不了 \(machine)"), why, in: w)
+                }
+            }
+        }
+    }
 
     static func ask(_ title: String, _ said: [String?], _ go: String, destroys: Bool = false, in w: NSWindow, _ act: @escaping () -> Void) {
         let a = NSAlert()
@@ -86,7 +124,7 @@ enum HubMove {
     }
 }
 
-/// What it means that the machine has the service, and which others it may log in to.
+/// What it means that the machine gets a service, and which others that may log in to.
 @MainActor
 final class HubSheet: NSWindowController {
     private static var current: HubSheet?
@@ -100,7 +138,7 @@ final class HubSheet: NSWindowController {
     private let spinner = NSProgressIndicator()
     static let width: CGFloat = 420
 
-    /// `isMove`: it goes there now; else only the list.
+    /// `isMove`: one is put there now; else only the list.
     static func show(_ hub: SSHTarget, isMove: Bool, in w: NSWindow) async {
         let ways = await HubLogins.shared.handovers(to: hub)
         let s = HubSheet(hub, isMove: isMove, ways)
@@ -121,8 +159,11 @@ final class HubSheet: NSWindowController {
                 r.set(on: false, L("只有这台 Mac 够得着"), enabled: false)
                 return r
             }
-            let isRed = AgentService.shared.isProduction(t), hadIt = !isMove && logins.isWanted(name)
-            r.set(on: hadIt || isMove && !isRed, hadIt ? (logins.isReady(name) ? L("能登录") : L("下次连接时加上")) : isRed ? L("红色主机，默认不加") : way.jumps.isEmpty ? L("加上它的公钥") : L("加上它的公钥，跳板机也加"))
+            let isRed = AgentService.shared.isProduction(t), hadIt = !isMove && logins.isWanted(name, on: hub.value)
+            // Another one keeps its tabs already: that stays so.
+            let other = Hub.shared.chosen(for: name).flatMap { $0 == hub.value ? nil : $0 }
+            r.set(on: hadIt || isMove && !isRed && other == nil,
+                  hadIt ? (logins.isReady(name, on: hub.value) ? L("能登录") : L("下次连接时加上")) : isRed ? L("红色主机，默认不加") : other.map { L("现在由 \($0) 保管") } ?? (way.jumps.isEmpty ? L("加上它的公钥") : L("加上它的公钥，跳板机也加")))
             return r
         }
         build()
@@ -130,16 +171,16 @@ final class HubSheet: NSWindowController {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private func build() {
-        let title = NSTextField(wrappingLabelWithString: isMove ? L("把后台放到 \(hub.value)？") : L("\(hub.value) 能登录的机器"))
+        let title = NSTextField(wrappingLabelWithString: isMove ? L("在 \(hub.value) 上放一个后台？") : L("\(hub.value) 能登录的机器"))
         title.font = .boldSystemFont(ofSize: 14)
         let stack = NSStackView(views: [title])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
         if isMove {
-            let n = HubMove.kept, old = Hub.shared.host
-            let said = [L("以后的会话由它保管，Mac 关机也不断"), n == 0 ? nil : old.map { L("现在的 \(n) 个会话留在 \($0)，直到关掉") } ?? L("现在的 \(n) 个会话留在这台 Mac，直到关掉"),
-                        L("它会替你登录下面的机器，别选多人共用的"), WebAccess.shared.isOn ? L("手机和网页要重新配对一次") : nil]
+            // The first one gives out the page as well (§23.11), until each of them does.
+            let said = [L("它和勾选的机器上的标签页由它保管，Mac 关机也不断"), L("已经开着的标签页不动"),
+                        L("它会替你登录勾选的机器，别选多人共用的"), WebAccess.shared.isOn && Hub.shared.page == nil ? L("手机和网页改由它提供，要重新配对一次") : nil]
             said.compactMap(\.self).forEach { stack.addArrangedSubview(Self.point($0)) }
         }
         if !rows.isEmpty {
@@ -162,7 +203,7 @@ final class HubSheet: NSWindowController {
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         cancel.target = self; cancel.action = #selector(close(_:)); cancel.keyEquivalent = "\u{1b}"
-        go.title = isMove ? L("放过去") : L("保存")
+        go.title = isMove ? L("放上去") : L("保存")
         go.target = self; go.action = #selector(goTapped); go.keyEquivalent = "\r"
         let buttons = NSStackView()
         buttons.setViews([what], in: .leading)
@@ -236,7 +277,7 @@ final class HubSheet: NSWindowController {
             label = NSTextField(labelWithString: name)
             super.init(frame: .zero)
             let mark = HostMarkView()
-            mark.mark = given ?? AppContext.shared.hostMark(name)
+            mark.mark = given ?? AppContext.shared.sign(name)
             for a in [mark.widthAnchor, mark.heightAnchor] { a.constraint(equalToConstant: 12).isActive = true }
             tick.setAccessibilityLabel(name)
             label.lineBreakMode = .byTruncatingMiddle
@@ -307,9 +348,9 @@ final class HubSheet: NSWindowController {
                     (go.isEnabled, cancel.isEnabled) = (true, true)
                     return
                 }
-                Hub.shared.set(hub.value)
+                Hub.shared.add(hub.value)
             }
-            for r in others { HubLogins.shared.drop(r.name) }
+            for r in others { HubLogins.shared.drop(r.name, on: hub.value) }
             var allWell = true
             for r in wanted {
                 r.set(L("正在加…"), enabled: false)
@@ -319,7 +360,7 @@ final class HubSheet: NSWindowController {
                 case .failed(let why): allWell = false; r.set(why, enabled: false, bad: true)
                 }
             }
-            await ServerPrograms.shared.page(on: hub)
+            if Hub.shared.isPage(hub) { await ServerPrograms.shared.page(on: hub) }
             isDone = true
             if allWell { return close(nil) }
             (problem.stringValue, problem.isHidden) = (L("红字的机器照旧由这台 Mac 直接连。"), false)

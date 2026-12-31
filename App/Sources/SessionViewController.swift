@@ -340,6 +340,18 @@ final class SessionViewController: NSViewController {
     private(set) var keeper: SSHTarget?
     /// The machine that this tab's ssh connects to.
     var carrier: SSHTarget? { keeper ?? target }
+    /// Its own machine's service is asked to keep what was started last.
+    private var isKeptThere = false
+    /// The machine whose service has its terminal (§23.14), by its key: its own, another that
+    /// the user chose for it, or this Mac.
+    var keptBy: String {
+        guard let target, !target.isContainer else { return Machines.mac }
+        if let keeper { return keeper.value }
+        return isOnServer || isKeptThere || target.page != nil ? target.value : Machines.mac
+    }
+    /// That machine is away (§23.14 热插拔), since then: the tab is grey until it is back. One
+    /// that this Mac keeps is an ordinary tab that has lost its connection.
+    var away: Date? { ended == .connectionLost && keptBy != Machines.mac ? HubWatch.shared.away(carrier) : nil }
     /// The session has come from there since this tab's terminal was started.
     private var isShownByKeeper = false
     /// The user wants this tab without the machine that has the service.
@@ -781,7 +793,8 @@ final class SessionViewController: NSViewController {
         // Without ssh there is only its service: that has every tab, tmux too (§23.13).
         if target.page != nil { settings.remoteCommand = remoteCommandOverride == nil && startDirectory != nil ? nil : settings.remoteCommand.map(TmuxLaunch.plain) }
         settings.remoteCommand = claimTmux(settings.remoteCommand)
-        let kept = target.page != nil || Hub.shared.isOn(target) && !editingReadOnly && TerminalLaunch.canBeKept(target, settings)
+        let kept = target.page != nil || Hub.shared.isJoined(target) && !editingReadOnly && TerminalLaunch.canBeKept(target, settings)
+        isKeptThere = kept
         isShownByKeeper = false
         countKeeper(keeper)
         launchCommand = settings.remoteCommand
@@ -1083,7 +1096,8 @@ final class SessionViewController: NSViewController {
             return
         }
         dim.layer?.backgroundColor = (ownPalette ?? Palette.current).terminalBackground.withAlphaComponent(0.35).cgColor
-        dim.isHidden = !dimmed
+        splitDimmed = dimmed
+        dim.isHidden = !(dimmed || away != nil)
         followMark.isHidden = mark == .hidden
         let p = Palette.current
         let followed = mark == .followed
@@ -1633,8 +1647,8 @@ final class SessionViewController: NSViewController {
             }
             switch end {
             case .clean: showBar(message: L("会话已结束"))
-            case .connectionLost where !isShownByKeeper && keeper != nil: showBar(message: L("连不上后台 \(keeper!.value)"), direct: !isOnServer)
-            case .connectionLost: showBar(message: L("连接已断开"))
+            case .connectionLost where !isShownByKeeper && keeper != nil: showBar(message: L("连不上后台 \(keeper!.value)"), direct: !isOnServer, lost: true)
+            case .connectionLost: showBar(message: L("连接已断开"), lost: true)
             case .remoteFailure where isTaken: showBar(message: L("这个终端已在别处接着用"))
             case .remoteFailure where isUnpaired: showBar(message: L("\(carrier!.value) 不再认识这台 Mac，要重新配对"), again: L("重新配对…"))
             case .remoteFailure(let s): showBar(message: tmuxFailure.map { L("tmux：\($0)") } ?? L("远端命令已退出（状态 \(s)）"))
@@ -1642,7 +1656,9 @@ final class SessionViewController: NSViewController {
             }
             if buried { tmuxSession?.gatewayExited(end) }
             // A drop after the Mac slept or the network changed reconnects by itself (§5.3).
-            if end == .connectionLost, everConnected || carrier?.page != nil, keeper == nil || isShownByKeeper || isOnServer { AutoReconnect.shared.connectionDropped(self) }
+            // One that a service keeps (§23.14) is attached again when that is back, also where it
+            // was not there when carTerm started.
+            if end == .connectionLost, everConnected || carrier?.page != nil || isOnServer, keeper == nil || isShownByKeeper || isOnServer { AutoReconnect.shared.connectionDropped(self) }
             onChange?()
         case .bell:
             Bell.ring()
@@ -2381,9 +2397,28 @@ final class SessionViewController: NSViewController {
         }
     }
 
-    private func showBar(message: String, direct: Bool = false, again: String = L("重新连接 ⏎")) {
+    /// What the bar said when the connection was lost, while it says that the machine which
+    /// keeps the tab is away.
+    private var lostMessage: String?
+    /// Another pane has the focus.
+    private var splitDimmed = false
+    /// The machine whose service keeps the tab is away, or no longer (§23.14): the bar says
+    /// which, and since when.
+    func awayChanged() {
+        // What it shows is from before, as with a pane that is not the one in use.
+        dim.isHidden = !(splitDimmed || away != nil)
+        guard ended == .connectionLost, !bar.isHidden, let lostMessage, let carrier else { return }
+        let said = away.map { since in
+            let at = HubPopover.time(since)
+            return keeper == nil ? L("\(carrier.value) 不在线（\(at) 起）。它回来后自动接上。") : L("\(carrier.value) 不在线（\(at) 起），这个标签页由它保管。它回来后自动接上。")
+        } ?? lostMessage
+        if bar.message != said { bar.message = said }
+    }
+
+    private func showBar(message: String, direct: Bool = false, again: String = L("重新连接 ⏎"), lost: Bool = false) {
         hideKeyHint()
         hideTransferHint()
+        lostMessage = lost ? message : nil
         bar.message = message
         bar.reconnectButton.title = again
         bar.directButton.isHidden = !direct
@@ -2391,6 +2426,7 @@ final class SessionViewController: NSViewController {
         let keyboard = takesKeyboard
         bar.isHidden = false
         if keyboard { view.window?.makeFirstResponder(bar.reconnectButton) }
+        if lost { awayChanged() }
     }
 }
 

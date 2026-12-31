@@ -3,9 +3,9 @@ import SessionCore
 import SSHControl
 import TerminalEngine
 
-/// The machines that the one with the service has, as this Mac has them (technical-design.md
-/// §23.12), and which of them it gets to with a key of its own, as the user has ticked them
-/// (§23.11). This Mac's keys and passwords stay here.
+/// The machines that one with a service has, as this Mac has them (technical-design.md §23.12),
+/// and which of them it gets to with a key of its own, as the user has ticked them (§23.11):
+/// for each of the services that this Mac uses (§23.14). This Mac's keys and passwords stay here.
 @MainActor
 final class HubLogins {
     static let shared = HubLogins()
@@ -14,25 +14,39 @@ final class HubLogins {
         /// Its key has opened it. Else the key is still to be put there.
         var ready = false
     }
-    private var its: [String: Its] = Hub.defaults.data(forKey: "serviceMachines").flatMap { try? JSONDecoder().decode([String: Its].self, from: $0) } ?? [:] {
+    /// By the one with the service, then by the machine.
+    private var its: [String: [String: Its]] = HubLogins.kept() {
         didSet {
             guard its != oldValue else { return }
-            Hub.defaults.set(try? JSONEncoder().encode(its), forKey: "serviceMachines")
+            Hub.defaults.set(try? JSONEncoder().encode(its), forKey: "serviceLogins")
             NotificationCenter.default.post(name: Hub.didChange, object: nil)
         }
     }
+    private static func kept() -> [String: [String: Its]] {
+        if let all = Hub.defaults.data(forKey: "serviceLogins").flatMap({ try? JSONDecoder().decode([String: [String: Its]].self, from: $0) }) { return all }
+        // As it was with one service at most.
+        guard let hub = Hub.defaults.string(forKey: "serviceOn"), let old = Hub.defaults.data(forKey: "serviceMachines").flatMap({ try? JSONDecoder().decode([String: Its].self, from: $0) }) else { return [:] }
+        return [hub: old]
+    }
     private var context: AppContext { .shared }
 
-    func isWanted(_ name: String) -> Bool { its[name] != nil }
-    func isReady(_ name: String) -> Bool { its[name]?.ready == true }
-    func forget() { (its, ways, key, told) = ([:], [], nil, []) }
+    func isWanted(_ name: String, on hub: String) -> Bool { its[hub]?[name] != nil }
+    func isReady(_ name: String, on hub: String) -> Bool { its[hub]?[name]?.ready == true }
+    /// This Mac does without that one.
+    func forget(_ hub: String) { (its[hub], seen[hub]) = (nil, nil) }
     func renamed(_ old: String, _ new: String) {
         if let i = its.removeValue(forKey: old) { its[new] = i }
+        for hub in its.keys { if let i = its[hub]?.removeValue(forKey: old) { its[hub]?[new] = i } }
+        if let s = seen.removeValue(forKey: old) { seen[new] = s }
         if let a = agreed.removeValue(forKey: old) { agreed[new] = a }
     }
     /// A machine that is not ticked any more: tabs go there from this Mac again. Its line in
     /// `authorized_keys` stays; the key is only on the machine with the service.
-    func drop(_ name: String) { its[name] = nil }
+    func drop(_ name: String, on hub: String) {
+        its[hub]?[name] = nil
+        if Hub.shared.chosen(for: name) == hub { Hub.shared.keep(name, by: nil) }
+    }
+    private func set(_ name: String, on hub: String, ready: Bool) { its[hub, default: [:]][name] = Its(ready: ready) }
 
     // MARK: The machines here and there
 
@@ -70,10 +84,14 @@ final class HubLogins {
         return r.status == 0 ? SSHEffectiveConfig(sshGOutput: r.stdout) : nil
     }
 
-    private var ways: [SSHHandover] = []
-    private var key: KeyLogin.PublicKey?
-    /// The keys of machines that it has been told, since carTerm runs.
-    private var told: Set<String> = []
+    /// What is known of one of them since carTerm runs.
+    private struct Seen {
+        var ways: [SSHHandover] = []
+        var key: KeyLogin.PublicKey?
+        /// The keys of machines that it has been told.
+        var told: Set<String> = []
+    }
+    private var seen: [String: Seen] = [:]
     private var atWork: Task<(key: KeyLogin.PublicKey?, why: String?), Never>?
     private(set) var last = Date.distantPast
 
@@ -98,16 +116,16 @@ final class HubLogins {
 
     private func bring(_ hub: SSHTarget) async -> (key: KeyLogin.PublicKey?, why: String?) {
         let none = L("没有连着这台服务器。")
-        // Of its own: the service may go to another machine meanwhile, and these are forgotten.
         let ways = await handovers(to: hub)
-        self.ways = ways
+        seen[hub.value, default: Seen()].ways = ways
         let known = await known(hub, ways)
         var (its, why) = await kept(hub, as: Hub.me), keeps: Bool?, isUnanswered = false
         // Somebody else may be faster.
         for _ in 0..<4 {
             guard let there = its, let k = KeyLogin.PublicKey(path: "", text: there.key) else { return (nil, why ?? none) }
             guard isListed(hub) else { return (nil, none) }
-            key = k
+            seen[hub.value, default: Seen()].key = k
+            let told = seen[hub.value]?.told ?? []
             var new = ServerService.New()
             if !known.isSubset(of: told) { new.known = known.subtracting(told).sorted() }
             let old = agreed[hub.value]
@@ -129,14 +147,14 @@ final class HubLogins {
                 (new.seen["hosts"], new.seen["settings"]) = (there.hosts.mark, there.settings.mark)
                 let said = await ServerPrograms.shared.run(ServerService.putSettings(as: Hub.me), on: hub, saying: (try? JSONEncoder().encode(new)) ?? Data())
                 guard said.status == 0, let now = ServerService.Kept(said.stdout) else { return (nil, ServerPrograms.last(said.stderr) ?? none) }
-                told.formUnion(new.known)
+                seen[hub.value]?.told.formUnion(new.known)
                 guard now.refused.isEmpty else { its = now; continue }
             }
             if let r, isListed(hub) { take(r, hub) }
-            if Hub.shared.isOn(hub) { Hub.shared.heard(there) }
+            if Hub.shared.isJoined(hub) { Hub.shared.heard(there, from: hub.value) }
             return (k, nil)
         }
-        return (key, nil)
+        return (seen[hub.value]?.key, nil)
     }
 
     /// Neither gone nor called something else since: what they agreed on goes by its name.
@@ -231,11 +249,11 @@ final class HubLogins {
     /// asking, and sees whether it opens it from there.
     func add(_ name: String, from hub: SSHTarget) async -> Outcome {
         guard let t = context.target(for: name) else { return .failed(L("没有这台机器")) }
-        var key = ways.isEmpty ? nil : self.key, why: String?
+        var key = seen[hub.value].flatMap { $0.ways.isEmpty ? nil : $0.key }, why: String?
         if key == nil { (key, why) = await tell(hub) }
         guard let key else { return .failed(why ?? L("没有连着这台服务器。")) }
-        guard let way = ways.first(where: { $0.name == name }) else { return .failed(L("只有这台 Mac 够得着")) }
-        if its[name] == nil { its[name] = Its() }
+        guard let way = seen[hub.value]?.ways.first(where: { $0.name == name }) else { return .failed(L("只有这台 Mac 够得着")) }
+        if its[hub.value]?[name] == nil { set(name, on: hub.value, ready: false) }
         // It may have its own way in.
         var no = await tries(name, hub)
         if no != nil {
@@ -253,12 +271,15 @@ final class HubLogins {
             }
             no = await tries(name, hub)
         }
+        // It is no longer one of them, or the machine is no longer ticked: nothing to note.
+        guard its[hub.value]?[name] != nil else { return no.map(Outcome.failed) ?? .ready }
         if let no {
-            its[name]?.ready = false
+            set(name, on: hub.value, ready: false)
             appLog.info("\(hub.value, privacy: .public) does not get to \(name, privacy: .public): \(no, privacy: .public)")
             return .failed(no)
         }
-        its[name]?.ready = true
+        set(name, on: hub.value, ready: true)
+        Hub.shared.keepIfFree(name, by: hub.value)
         return .ready
     }
 
@@ -272,7 +293,7 @@ final class HubLogins {
     func look(_ hub: SSHTarget) async {
         guard let all = agreed[hub.value]?.machines.hosts.keys else { return }
         let names = context.hostAliases().filter { n in
-            its[n] == nil && all.contains(name(of: n, on: hub)) && n != hub.value && context.target(for: n).map { !AgentService.shared.isProduction($0) } == true
+            its[hub.value]?[n] == nil && all.contains(name(of: n, on: hub)) && n != hub.value && context.target(for: n).map { !AgentService.shared.isProduction($0) } == true
         }
         // One connection does not take many at a time.
         await withTaskGroup(of: String?.self) { g in
@@ -280,7 +301,10 @@ final class HubLogins {
             func next() { if let n = left.popFirst() { g.addTask { await self.tries(n, hub) == nil ? n : nil } } }
             for _ in 0..<4 { next() }
             for await n in g {
-                if let n, Hub.shared.isOn(hub) { its[n] = Its(ready: true) }
+                if let n, Hub.shared.isJoined(hub) {
+                    set(n, on: hub.value, ready: true)
+                    Hub.shared.keepIfFree(n, by: hub.value)
+                }
                 next()
             }
         }
@@ -288,12 +312,14 @@ final class HubLogins {
 
     /// Those that were not connected when they were ticked, now that `t` is.
     func connected(_ t: SSHTarget) {
-        guard let hub = Hub.shared.target, its[t.value]?.ready == false, context.registry.isReady(hub) else { return }
-        Task { _ = await add(t.value, from: hub) }
+        for (name, all) in its where all[t.value]?.ready == false {
+            guard let hub = Hub.shared.target(name), Hub.shared.isJoined(hub), context.registry.isReady(hub) else { continue }
+            Task { _ = await add(t.value, from: hub) }
+        }
     }
-    /// The one with the service is connected: the others follow.
+    /// One with a service is connected: the others follow.
     func hubConnected(_ hub: SSHTarget) async {
         await tell(hub)
-        for (name, i) in its where !i.ready { if let t = context.target(for: name), context.registry.isReady(t) { _ = await add(name, from: hub) } }
+        for (name, i) in its[hub.value] ?? [:] where !i.ready { if let t = context.target(for: name), context.registry.isReady(t) { _ = await add(name, from: hub) } }
     }
 }

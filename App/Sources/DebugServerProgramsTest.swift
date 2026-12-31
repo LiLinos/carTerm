@@ -38,9 +38,12 @@ extension DebugDesignTests {
         }
 
         if UserDefaults.standard.string(forKey: "selfTestPhase") == "leave" {
-            Hub.shared.set(t.value)
-            // Nothing is there yet: the usual shell, and the program is put there.
+            // Nothing is there yet: the usual shell. The program is put there when the user says
+            // so (§23.12), as the sheet does it.
             let plain = await open()
+            Hub.shared.set(t.value)
+            let why = await servers.setUp(t, in: w)
+            if let why, !why.isEmpty { log("not put there: \(why)") }
             await until("put there", 30) { servers.found[t]?.build.isEmpty == false }
             log("first tab kept: \(plain?.isOnServer == true); \(servers.found[t]?.version ?? "") \(servers.found[t]?.machine ?? "") ends all: \(servers.found[t]?.endsAll == true)")
             let counting = await open()

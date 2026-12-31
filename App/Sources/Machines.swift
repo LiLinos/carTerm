@@ -27,11 +27,17 @@ enum Machines {
     private static func left(on key: String) -> [(keeper: SSHTarget, its: ServerService.Terminal)] { target(key).map(ServerPrograms.shared.left(on:)) ?? [] }
     /// Tabs on it, wherever they are shown, and what goes on there without one.
     static func count(on key: String) -> Int { sessions(on: key).count { $0.isRunning } + left(on: key).count }
-    /// Of those the ones that the service has.
-    static func kept(_ key: String) -> Int {
-        guard Hub.shared.host != nil else { return sessions(on: key).count { $0.isRunning && !$0.isOnServer } }
-        return sessions(on: key).count { $0.isRunning && $0.isOnServer && Hub.shared.isOn($0.carrier) } + left(on: key).count { Hub.shared.isOn($0.keeper) }
+    /// What the service of the machine `hub` keeps (§23.14), by the machines it is on: tabs
+    /// wherever they are shown, and what goes on without one.
+    static func kept(by hub: String) -> [(key: String, count: Int)] {
+        keys.compactMap { k in
+            // One whose keeper is away is still that one's.
+            let n = sessions(on: k).count { ($0.isRunning || $0.away != nil) && $0.keptBy == hub } + left(on: k).count { $0.keeper.value == hub }
+            return n > 0 ? (k, n) : nil
+        }
     }
+    /// All that keep tabs: this Mac, and the machines whose services it uses.
+    static var services: [String] { [mac] + Hub.shared.machines }
 
     /// A session that no window in front shows.
     struct Running {
@@ -72,7 +78,7 @@ enum Machines {
     /// Its mark and its name. Drawn as text: popped-up menus on this macOS draw no item images
     /// (checked with symbols and drawn swatches alike).
     static func title(_ key: String) -> NSAttributedString {
-        let font = NSFont.menuFont(ofSize: 0), m = AppContext.shared.hostMark(key)
+        let font = NSFont.menuFont(ofSize: 0), m = AppContext.shared.sign(key)
         let t = NSMutableAttributedString(string: m.glyph + "  ", attributes: [.font: font, .foregroundColor: m.color])
         t.append(.init(string: name(key), attributes: [.font: font]))
         return t
@@ -105,9 +111,9 @@ enum Machines {
             }
             m.addItem(i)
         }
-        if tab != nil {
+        if let tab {
             let head = NSMenuItem()
-            head.view = MachineHead(key)
+            head.view = MachineHead(key, keptBy: tab.keptBy)
             m.addItem(head)
             m.addItem(.separator())
         }
@@ -139,17 +145,27 @@ enum Machines {
     }
 }
 
-/// The first row of a tab's machine menu: whose it is.
+/// The first row of a tab's machine menu: whose it is, and where that is another machine, whose
+/// service keeps the tab.
 @MainActor
 private final class MachineHead: NSView {
-    init(_ key: String) {
+    init(_ key: String, keptBy keeper: String) {
         super.init(frame: NSRect(x: 0, y: 0, width: 230, height: 26))
         autoresizingMask = .width
         let mark = HostMarkView(), name = NSTextField(labelWithString: Machines.name(key))
-        mark.mark = AppContext.shared.hostMark(key)
+        mark.mark = AppContext.shared.sign(key)
         name.font = .menuFont(ofSize: 0)
         name.lineBreakMode = .byTruncatingTail
-        let row = NSStackView(views: [mark, name, NSView()] + (Hub.shared.key == key ? [HubChip(L("后台在这里"))] : []))
+        var right: [NSView] = []
+        if keeper != key, !Hub.shared.isAlone {
+            let m = AppContext.shared.hostMark(keeper)
+            let by = NSMutableAttributedString(string: m.glyph + " ", attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: m.color])
+            by.append(.init(string: L("由 \(Machines.name(keeper)) 保管"), attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.secondaryLabelColor]))
+            right = [NSTextField(labelWithAttributedString: by)]
+        } else if Hub.shared.isService(key) {
+            right = [HubChip(Hub.shared.isAlone ? L("后台在这里") : L("后台"))]
+        }
+        let row = NSStackView(views: [mark, name, NSView()] + right)
         row.spacing = 7
         row.frame = bounds.insetBy(dx: 14, dy: 0)
         row.autoresizingMask = [.width, .height]

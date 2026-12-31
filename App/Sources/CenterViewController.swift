@@ -54,6 +54,7 @@ final class CenterViewController: NSViewController {
     private var transferObserver: NSObjectProtocol?
     private var hostObserver: NSObjectProtocol?
     private var backgroundObserver: NSObjectProtocol?
+    private var keeperObservers: [NSObjectProtocol] = []
     /// Dock height when the current divider drag began (restored if the drag collapses it).
     private var heightAtDragStart: CGFloat?
 
@@ -178,6 +179,9 @@ final class CenterViewController: NSViewController {
         backgroundObserver = NotificationCenter.default.addObserver(
             forName: BackgroundCommands.didChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
+        keeperObservers = [Hub.didChange, HubWatch.didChange].map { n in
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.keepersChanged() } }
+        }
         status.background.target = self
         status.background.action = #selector(showBackgroundHistory(_:))
         status.waiting.target = self
@@ -1216,16 +1220,20 @@ final class CenterViewController: NSViewController {
             tree.root.layoutSubtreeIfNeeded()
         }
         status.setEnlarged(hiding: hiddenByEnlarging)
-        let split = isSplit
+        let split = isSplit, alone = Hub.shared.isAlone
         for g in groups {
             g.bar.update(items: g.sessions.map { s in
                 let busy = s.target.map { BackgroundCommands.shared.isRunning(host: $0.value) } == true
-                return .init(id: s.id, title: s.tabTitle, subtitle: about(s), connected: s.isLive,
-                             mark: AppContext.shared.hostMark(Machines.key(s.target)), color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
+                // Whose service keeps it, where there are several (§23.14).
+                let key = Machines.key(s.target), sign = TabSign(machine: key, keeper: s.keptBy, name: Machines.name(key), alone: alone), title = sign.title(s.tabTitle)
+                return .init(id: s.id, title: title.rest, subtitle: about(s), connected: s.isLive,
+                             mark: AppContext.shared.hostMark(sign.mark), machine: title.machine, away: s.away != nil,
+                             color: AppContext.shared.hostColor(s.target)?.nsColor, attention: s.needsAttention,
                              progress: s.progress ?? (busy ? .indeterminate : nil), status: s.programStatus)
             }, selected: g.activeID)
             for s in g.sessions { s.setSplitState(dimmed: split && g.id != focusedGroupID, mark: .hidden) }
         }
+        status.updateAway(Set(sessions.compactMap { $0.away == nil ? nil : $0.carrier?.value }).sorted())
         nameWorkspace()
         applyTitleInset()
         dock.sender.setSeveralWorkspaces(workspaces.count > 1)
@@ -1252,14 +1260,21 @@ final class CenterViewController: NSViewController {
         if let s = waitingTab { (NSApp.delegate as? AppDelegate)?.show(s) }
     }
 
-    /// A tab's tooltip, under its name: where it is, over which address, and whether it is
-    /// connected.
+    /// A tab's tooltip, under its name: where it is, over which address, whether it is
+    /// connected, and whose service keeps it where that is another machine's (§23.14).
     private func about(_ s: SessionViewController) -> String {
         // A tmux window's tab has no connection of its own: its host is described by the tab
         // that runs tmux.
         let parts = s.isLocal ? [s.localDirectory.map(SessionViewController.shortPath) ?? s.stateText]
             : [s.tabTitle == s.displayName ? nil : s.displayName, s.summary ?? s.tmuxWindow?.controller.gateway.summary, s.stateText]
-        return (parts + [s.tmuxLabel]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        let keeper = Hub.shared.isAlone || s.keptBy == Machines.key(s.target) ? nil : L("由 \(Machines.name(s.keptBy)) 保管")
+        return (parts + [s.tmuxLabel, keeper]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+
+    /// Who keeps the tabs, or whether one of those is there, has changed (§23.14).
+    private func keepersChanged() {
+        for s in sessions { s.awayChanged() }
+        refresh()
     }
 
     /// Transfer activity of the active host.
@@ -1419,6 +1434,8 @@ final class StatusBarView: SolidView {
     let background = NSButton(title: "", target: nil, action: nil)
     /// A tab that waits for the user out of sight, and for what (§14.8); a click goes there.
     let waiting = NSButton(title: "", target: nil, action: nil)
+    /// Machines whose services keep tabs here and that are away (§23.14).
+    private let gone = NSTextField(labelWithString: "")
     private var waitingLong = NSAttributedString(), waitingShort = NSAttributedString()
     /// Lit while one split area is shown alone; a click brings the others back.
     private let enlarged = PanelHeader.iconButton("rectangle.inset.filled", "", target: nil, action: #selector(MainWindowController.toggleEnlarged(_:)),
@@ -1431,7 +1448,7 @@ final class StatusBarView: SolidView {
             MainActor.assumeIsolated { self?.showLine() }
         }
         color = { $0.chrome }
-        for l in [left, right] {
+        for l in [left, right, gone] {
             l.font = Fonts.status
             l.lineBreakMode = .byTruncatingTail
         }
@@ -1445,7 +1462,7 @@ final class StatusBarView: SolidView {
         }
         background.lineBreakMode = .byTruncatingMiddle
         waiting.lineBreakMode = .byTruncatingTail
-        let row = NSStackView(views: [left, waiting, background, right, forwards, load, enlarged])
+        let row = NSStackView(views: [left, waiting, gone, background, right, forwards, load, enlarged])
         row.spacing = Self.gap
         row.detachesHiddenViews = true
         for v in row.views { v.isHidden = true }
@@ -1476,7 +1493,7 @@ final class StatusBarView: SolidView {
         let who = ceil(waitingLong.size().width) + 4 + ends <= tight ? waitingLong : waitingShort
         if waiting.attributedTitle != who { waiting.attributedTitle = who }
         let parts: [(view: NSView, says: Bool, room: CGFloat)] = [
-            (enlarged, hiddenAreas > 0, .infinity), (waiting, waitingLong.length > 0, tight), (left, !left.stringValue.isEmpty, tight), (right, !right.stringValue.isEmpty, tight),
+            (enlarged, hiddenAreas > 0, .infinity), (waiting, waitingLong.length > 0, tight), (gone, !gone.stringValue.isEmpty, tight), (left, !left.stringValue.isEmpty, tight), (right, !right.stringValue.isEmpty, tight),
             (background, !background.title.isEmpty, tight), (forwards, !forwards.stringValue.isEmpty, room), (load, !load.stringValue.isEmpty, room),
         ]
         var used: CGFloat = 0
@@ -1528,6 +1545,15 @@ final class StatusBarView: SolidView {
     func updateRight(_ text: String) {
         guard right.stringValue != text else { return }
         right.stringValue = text
+        onContentChange?()
+    }
+
+    /// "desk-pc 不在线"; none hides it.
+    func updateAway(_ names: [String]) {
+        let text = names.isEmpty ? "" : L("\(names.joined(separator: L("、"))) 不在线")
+        guard gone.stringValue != text else { return }
+        gone.stringValue = text
+        gone.toolTip = names.isEmpty ? nil : L("它保管的标签页变灰，它回来后自动接上")
         onContentChange?()
     }
 
@@ -1606,7 +1632,7 @@ final class StatusBarView: SolidView {
     var forwardsTextForTests: String { forwards.stringValue }
     /// What there was room for.
     var shownForTests: String {
-        (waiting.isHidden ? "" : waiting.attributedTitle.string + " | ") + [left, right, forwards, load].filter { !$0.isHidden }.map(\.stringValue).joined(separator: " | ") + (background.isHidden ? "" : " | " + background.title) + (enlarged.isHidden ? "" : " | ▣")
+        (waiting.isHidden ? "" : waiting.attributedTitle.string + " | ") + [gone, left, right, forwards, load].filter { !$0.isHidden }.map(\.stringValue).joined(separator: " | ") + (background.isHidden ? "" : " | " + background.title) + (enlarged.isHidden ? "" : " | ▣")
     }
     #endif
 
@@ -1624,6 +1650,7 @@ final class StatusBarView: SolidView {
         let p = Palette.current
         showLine()
         right.textColor = p.secondaryText
+        gone.textColor = p.secondaryText
         forwards.textColor = p.secondaryText
         enlarged.contentTintColor = p.accent
         showWaiting()

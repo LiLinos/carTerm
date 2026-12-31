@@ -2,8 +2,9 @@ import AppKit
 import SessionCore
 import SSHControl
 
-/// The one machine that has the service and with it the sessions (technical-design.md §23.11):
-/// this Mac, or a server that the user chose.
+/// The machines whose services this Mac uses besides its own (technical-design.md §23.14 第 1
+/// 步): each keeps what is opened on itself, and the tabs of the machines that the user gives
+/// it. Before, there was one at most, and it had everything (§23.11).
 @MainActor
 final class Hub {
     static let shared = Hub()
@@ -16,54 +17,116 @@ final class Hub {
         return DemoMode.defaults ?? .standard
     }()
 
-    /// Its name in the list; nil: this Mac. Of this Mac and in no settings file: a file could
-    /// otherwise put a program on a server.
-    private(set) var host: String? = defaults.string(forKey: "serviceOn") {
+    /// By their names in the list. Of this Mac and in no settings file: a file could otherwise
+    /// put a program on a server.
+    private(set) var all: Hubs = Hub.kept() {
         didSet {
-            Self.defaults.set(host, forKey: "serviceOn")
+            guard all != oldValue else { return }
+            Self.defaults.set(try? JSONEncoder().encode(all), forKey: "linkedServices")
             NotificationCenter.default.post(name: Self.didChange, object: nil)
         }
     }
+    private static func kept() -> Hubs {
+        if let h = defaults.data(forKey: "linkedServices").flatMap({ try? JSONDecoder().decode(Hubs.self, from: $0) }) { return h }
+        // As one of them left it; those keys stay as they are, for an older carTerm.
+        let wanted = defaults.data(forKey: "serviceMachines").flatMap { try? JSONDecoder().decode([String: [String: Bool]].self, from: $0) } ?? [:]
+        return Hubs(host: defaults.string(forKey: "serviceOn"), isOurs: defaults.object(forKey: "serviceIsOurs") as? Bool ?? true,
+                    before: defaults.stringArray(forKey: "serviceBefore") ?? [], wanted: wanted.keys.sorted())
+    }
+
+    /// Those that this Mac has joined: their machines and this Mac's are one list (§23.12), and
+    /// they can keep the tabs of others.
+    var names: [String] { all.names }
+    /// The one that gives out the page for devices (§23.11); nil: this Mac.
+    var page: String? { all.page }
+    var pageTarget: SSHTarget? { page.flatMap { AppContext.shared.target(for: $0) } }
+    func isPage(_ t: SSHTarget?) -> Bool { page != nil && t?.value == page }
+    /// Those that this Mac has left, and that still have what was opened then: until that is over.
+    var before: [String] { all.before }
     /// This Mac has put it there, and no other Mac uses it: then it can be taken away from here.
     /// As the service said last; before 0.17 only a Mac could put it anywhere.
-    private(set) var isOurs = defaults.object(forKey: "serviceIsOurs") as? Bool ?? true { didSet { Self.defaults.set(isOurs, forKey: "serviceIsOurs") } }
+    func isOurs(_ name: String) -> Bool { all.isOurs(name) }
     /// Other Macs that use it.
-    private(set) var others = 0
-    func heard(_ k: ServerService.Kept) { (isOurs, others) = (k.isOnly(Self.me), k.others(than: Self.me)) }
+    private(set) var others: [String: Int] = [:]
+    func heard(_ k: ServerService.Kept, from name: String) {
+        all.heard(name, isOurs: k.isOnly(Self.me))
+        others[name] = k.others(than: Self.me)
+    }
     /// This Mac, as a service on another machine knows it.
     static var me: ServerService.Mac { .init(id: WebAccess.shared.macID, name: DemoMode.localName) }
 
-    /// Those that had it before, and still have what was opened then: until that is over.
-    private(set) var before: [String] = defaults.stringArray(forKey: "serviceBefore") ?? [] { didSet { Self.defaults.set(before, forKey: "serviceBefore") } }
     /// The machine goes by another name here.
     func renamed(_ old: String, _ new: String) {
         guard old != new else { return }
         HubLogins.shared.renamed(old, new)
+        HubWatch.shared.renamed(old, new)
         ServerPrograms.shared.renamed(old, new)
-        before = before.map { $0 == old ? new : $0 }
-        if host == old { WebAccess.shared.hubRenamed(new); host = new }
+        if page == old { WebAccess.shared.hubRenamed(new) }
+        if let n = others.removeValue(forKey: old) { others[new] = n }
+        all.rename(old, new)
     }
-    /// From now on: what is there already stays where it is.
-    func set(_ name: String?) {
-        guard host != name else { return }
-        before = (before + [host].compactMap(\.self)).filter { $0 != name }
-        let old = target
-        HubLogins.shared.forget()
+
+    /// One more. What is open already stays where it is.
+    func add(_ name: String) {
+        guard !all.has(name) else { return }
+        let page = all.page
         // One that is reached by its page was installed there.
-        (host, isOurs, others) = (name, name.flatMap(AppContext.shared.target)?.page == nil, 0)
-        WebAccess.shared.hubChanged()
+        all.add(name, isOurs: AppContext.shared.target(for: name)?.page == nil)
+        if all.page != page { WebAccess.shared.hubChanged() }
+    }
+    /// This Mac does without it from now on: what it has stays there until it is closed.
+    func remove(_ name: String) {
+        guard all.has(name) else { return }
+        let old = AppContext.shared.target(for: name), page = all.page
+        HubLogins.shared.forget(name)
+        HubWatch.shared.forget(name)
+        others[name] = nil
+        all.remove(name, leaves: true)
+        if all.page != page { WebAccess.shared.hubChanged() }
         if let old, AppContext.shared.registry.isReady(old) { Task { await ServerPrograms.shared.leave(old) } }
     }
+    /// The machine is out of the list: as when this Mac does without it, and nobody keeps its
+    /// tabs.
+    func gone(_ name: String) {
+        remove(name)
+        all.keep(name, by: nil)
+        HubWatch.shared.forget(name)
+    }
     /// Nothing of it is left on that one.
-    func cleared(_ name: String) { before.removeAll { $0 == name }; HubLogins.shared.cleared(name) }
+    func cleared(_ name: String) { all.cleared(name); HubLogins.shared.cleared(name) }
+    #if DEBUG
+    /// As when there was one at most: `name` alone, or none.
+    func set(_ name: String?) {
+        for n in names where n != name { remove(n) }
+        if let name { add(name) }
+    }
+    #endif
 
-    /// In the list: this Mac has one only if this carTerm was built with it.
-    var key: String? { host ?? (KeptPrograms.shared.canStay ? Machines.mac : nil) }
-    var target: SSHTarget? { host.flatMap { AppContext.shared.target(for: $0) } }
-    func isOn(_ t: SSHTarget?) -> Bool { host != nil && t?.value == host }
-    /// Who keeps what is opened on `t`, if it is another machine than that itself: the one with
-    /// the service, once it gets there with a key of its own.
-    func keeper(for t: SSHTarget) -> SSHTarget? { host != nil && t.page == nil && !isOn(t) && HubLogins.shared.isReady(t.value) ? target : nil }
+    /// All that keep their own tabs, in the order of the list: those that this Mac has joined,
+    /// and those that are reached by their page (§23.13), which have nothing but their service.
+    var machines: [String] { AppContext.shared.hostAliases().filter { n in all.has(n) || AppContext.shared.target(for: n)?.page != nil } }
+    /// This Mac uses no service but its own: nothing looks or works otherwise than with one (§23.1).
+    var isAlone: Bool { all.names.isEmpty && machines.isEmpty }
+    func isJoined(_ t: SSHTarget?) -> Bool { t.map { all.has($0.value) } ?? false }
+    /// Its service has what is opened on it.
+    func has(_ t: SSHTarget?) -> Bool { t.map { $0.page != nil || all.has($0.value) } ?? false }
+    /// By its key in the list: it keeps tabs, this Mac among them.
+    func keeps(_ key: String) -> Bool { key == Machines.mac || has(Machines.target(key)) }
+    /// "后台" is written on it: of this Mac only where this carTerm was built with a service.
+    func isService(_ key: String) -> Bool { key == Machines.mac ? KeptPrograms.shared.canStay : has(Machines.target(key)) }
+    func target(_ name: String) -> SSHTarget? { AppContext.shared.target(for: name) }
+
+    /// Who keeps what is opened on `t`, if it is another machine than that itself: the one that
+    /// the user has chosen for it, once it gets there with a key of its own.
+    func keeper(for t: SSHTarget) -> SSHTarget? {
+        guard t.page == nil, !t.isContainer, let k = all.keeper(of: t.value), HubLogins.shared.isReady(t.value, on: k) else { return nil }
+        return target(k)
+    }
+    /// As the user wants it, whether it gets there yet or not.
+    func chosen(for machine: String) -> String? { all.keeper(of: machine) }
+    func keep(_ machine: String, by name: String?) { all.keep(machine, by: name) }
+    /// It can log in there now: its tabs are that one's, unless they are another's.
+    func keepIfFree(_ machine: String, by name: String) { if all.keepers[machine] == nil { all.keep(machine, by: name) } }
 
     /// Connected to `t`, or so now without asking anybody.
     static func reach(_ t: SSHTarget) async -> Bool {
@@ -82,27 +145,22 @@ final class Hub {
             observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { ServerPrograms.shared.tellHub() } })
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { ServerPrograms.shared.lookAgain() } })
-        look()
-    }
-    /// How things stand on it is known, also with no tab there.
-    func look() {
-        guard let t = target else { return }
-        Task { if await Self.reach(t) { ServerPrograms.shared.connected(t) } }
+        HubWatch.shared.start()
     }
 
-    /// Since when it runs; nil: it does not, or nobody knows.
-    var since: Date? {
-        guard let host else {
+    /// Since when it runs; nil: it does not, or nobody knows. `name` nil: this Mac's.
+    func since(_ name: String?) -> Date? {
+        guard let name else {
             return (try? FileManager.default.attributesOfItem(atPath: KeptPrograms.servicePath))?[.creationDate] as? Date
         }
-        return AppContext.shared.target(for: host).flatMap { ServerPrograms.shared.found[$0]?.since }
+        return target(name).flatMap { ServerPrograms.shared.found[$0]?.since }
     }
 }
 
-/// "后台", on the machine that has it. `onClick` nil: only to be read.
+/// "后台", on a machine whose service keeps tabs. `onClick` nil: only to be read.
 @MainActor
 final class HubChip: NSControl {
-    var onClick: (() -> Void)? { didSet { toolTip = onClick == nil ? nil : L("看它保管着什么，换到别的机器") } }
+    var onClick: (() -> Void)? { didSet { toolTip = onClick == nil ? nil : L("看它保管着什么，添加别的后台") } }
     private let text: String
     private var isHovered = false { didSet { needsDisplay = true } }
 
@@ -139,52 +197,76 @@ final class HubChip: NSControl {
     override func accessibilityPerformPress() -> Bool { onClick?(); return onClick != nil }
 }
 
-/// What a click on the chip shows: what it has, and how to have it elsewhere.
+/// What a click on the chip, or on the mark of one of them in the list, shows: how it is, what
+/// it keeps, and how to use one more or one less (§23.14).
 @MainActor
 final class HubPopover: NSViewController {
     private static var shown: NSPopover?
 
-    static func show(from v: NSView) {
+    /// `key`: this Mac, or a machine whose service keeps tabs.
+    static func show(_ key: String, from v: NSView) {
         shown?.close()
         let p = NSPopover()
         p.behavior = .transient
-        p.contentViewController = HubPopover()
+        p.contentViewController = HubPopover(key)
         shown = p
         p.show(relativeTo: v.bounds, of: v, preferredEdge: .minX)
-        if let t = Hub.shared.target { Task { if await Hub.reach(t) { await ServerPrograms.shared.refresh(t) } } }
+        if let t = Machines.target(key) { Task { if await Hub.reach(t) { await ServerPrograms.shared.refresh(t) } } }
+        HubWatch.shared.measure()
     }
 
-    private let status = NSTextField(labelWithString: "")
+    private let key: String
+    private var target: SSHTarget? { Machines.target(key) }
+    init(_ key: String) {
+        self.key = key
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    private let status = NSTextField(labelWithString: ""), keeps = NSTextField(labelWithString: "")
     /// While the one there is older than this carTerm, or does not know this Mac any more.
     private let old = NSTextField(labelWithString: ""), newer = NSButton(title: L("再试…"), target: nil, action: nil)
     private lazy var older = NSStackView(views: [old, newer])
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
     override func loadView() {
-        let hub = Hub.shared
-        let title = NSTextField(labelWithString: hub.host.map { L("后台在 \($0)") } ?? L("后台在这台 Mac"))
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
-        let what = NSTextField(labelWithString: L("会话都由它保管，它关机就全部断开。"))
+        let hub = Hub.shared, isJoined = hub.isJoined(target)
+        let mark = HostMarkView(), name = NSTextField(labelWithString: Machines.name(key))
+        mark.mark = AppContext.shared.hostMark(key)
+        for a in [mark.widthAnchor, mark.heightAnchor] { a.constraint(equalToConstant: 12).isActive = true }
+        name.font = .systemFont(ofSize: 13, weight: .semibold)
+        let title = NSStackView(views: [mark, name, HubChip()])
+        title.spacing = 7
+        // With this Mac alone: what the word means.
+        let what = NSTextField(labelWithString: L("标签页都由它保管，它关机就全部断开。"))
         what.font = Fonts.ui
-        status.font = Fonts.ui
-        let move = NSButton(title: L("换到别的机器…"), target: self, action: #selector(choose(_:)))
-        let stop = NSButton(title: hub.isOurs ? L("停止…") : L("这台 Mac 不再用它…"), target: self, action: #selector(stop(_:)))
-        // This Mac's ends with carTerm: ⌘Q asks.
-        stop.isHidden = hub.host == nil
+        what.isHidden = !hub.isAlone
+        for l in [status, keeps] { l.font = Fonts.ui }
+        keeps.textColor = .secondaryLabelColor
+        var buttons: [NSButton] = []
+        if key == Machines.mac {
+            let add = NSButton(title: L("添加后台…"), target: self, action: #selector(choose(_:)))
+            add.toolTip = L("让一台常开的机器保管标签页，Mac 关机也不断")
+            buttons = [add]
+        } else if isJoined {
+            buttons = [NSButton(title: hub.isOurs(key) ? L("停止…") : L("这台 Mac 不再用它…"), target: self, action: #selector(stop(_:)))]
+        } else {
+            buttons = [NSButton(title: L("接上去…"), target: self, action: #selector(join(_:)))]
+        }
         let logins = NSButton(title: L("能登录的机器…"), target: self, action: #selector(logins(_:)))
         logins.isBordered = false
         logins.contentTintColor = .linkColor
-        logins.isHidden = hub.host == nil
+        logins.isHidden = !isJoined
         old.font = Fonts.ui
         newer.target = self
         newer.action = #selector(update(_:))
         newer.isBordered = false
         newer.contentTintColor = .linkColor
-        let s = NSStackView(views: [title, what, status, older, logins, NSStackView(views: [move, stop])])
+        let s = NSStackView(views: [title, what, status, keeps, older, logins, NSStackView(views: buttons)])
         s.orientation = .vertical
         s.alignment = .leading
         s.spacing = 7
-        s.setCustomSpacing(12, after: hub.host == nil ? status : logins)
+        s.setCustomSpacing(12, after: isJoined ? logins : keeps)
         s.translatesAutoresizingMaskIntoConstraints = false
         // As the outermost view the stack is as wide as its buttons, and longer lines stick out.
         view = NSView()
@@ -194,26 +276,45 @@ final class HubPopover: NSViewController {
             s.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), view.trailingAnchor.constraint(equalTo: s.trailingAnchor, constant: 16),
         ] + s.arrangedSubviews.map { $0.trailingAnchor.constraint(lessThanOrEqualTo: s.trailingAnchor) })
         update()
-        observer = NotificationCenter.default.addObserver(forName: ServerPrograms.didChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
+        for n in [ServerPrograms.didChange, HubWatch.didChange, Hub.didChange] {
+            observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.update() } })
+        }
+    }
+
+    /// "在线 · 3 ms · 开了 12 天", and "保管 3 个标签页：1 个自己的，2 个连着 gpu-01".
+    static func said(_ key: String) -> (status: String, isThere: Bool, keeps: String) {
+        let hub = Hub.shared, t = Machines.target(key), away = HubWatch.shared.away(key)
+        let there = t.map { AppContext.shared.registry.connection(for: $0).state == .ready } ?? true
+        let how = t == nil ? L("运行中") : away.map { L("不在线（\(Self.time($0)) 起）") } ?? (there ? L("在线") : L("现在没有连着它"))
+        let others = hub.others[key] ?? 0
+        let status = [how, there ? HubWatch.shared.delay[key].map { HubWatch.text($0) } : nil, others > 0 ? L("另有 \(others) 台 Mac 在用") : nil,
+                      away == nil ? hub.since(t == nil ? nil : key).map { L("开了 \(Machines.age($0))") } : nil].compactMap(\.self).joined(separator: " · ")
+        let all = Machines.kept(by: key), n = all.reduce(0) { $0 + $1.count }
+        let parts = all.map { $0.key == key ? L("\($0.count) 个自己的") : L("\($0.count) 个连着 \(Machines.name($0.key))") }
+        let keeps = n == 0 ? L("没有保管标签页") : all.count == 1 && all[0].key == key ? L("保管 \(n) 个标签页") : L("保管 \(n) 个标签页：\(parts.joined(separator: L("，")))")
+        return (status, there && away == nil, keeps)
+    }
+    static func time(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = Calendar.current.isDateInToday(d) ? "HH:mm" : "M-d HH:mm"
+        return f.string(from: d)
     }
 
     private func update() {
-        let hub = Hub.shared, p = Palette.current
-        let there = hub.target.map { AppContext.shared.registry.connection(for: $0).state == .ready } ?? true
-        let n = HubMove.kept
-        let said = [busy.isEmpty ? there ? L("运行中") : L("现在没有连着它") : busy, busy.isEmpty ? L("\(n) 个会话") : nil, busy.isEmpty && hub.others > 0 ? L("另有 \(hub.others) 台 Mac 在用") : nil, busy.isEmpty ? hub.since.map { L("开了 \(Machines.age($0))") } : nil].compactMap(\.self).joined(separator: " · ")
-        let t = NSMutableAttributedString(string: "●  ", attributes: [.foregroundColor: there ? p.good : p.warn, .font: NSFont.systemFont(ofSize: 9), .baselineOffset: 1])
-        t.append(.init(string: said, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: Fonts.ui]))
+        let p = Palette.current, said = Self.said(key)
+        let t = NSMutableAttributedString(string: "●  ", attributes: [.foregroundColor: said.isThere ? p.good : p.warn, .font: NSFont.systemFont(ofSize: 9), .baselineOffset: 1])
+        t.append(.init(string: busy.isEmpty ? said.status : busy, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: Fonts.ui]))
         status.attributedStringValue = t
+        keeps.stringValue = said.keeps
         let servers = ServerPrograms.shared
-        older.isHidden = !isUnpaired && (!(hub.target.map(servers.isToDownload) ?? false) || !servers.isComing && servers.missed == nil)
+        older.isHidden = !isUnpaired && (!(target.map { Hub.shared.isJoined($0) && servers.isToDownload(for: $0) } ?? false) || !servers.isComing && servers.missed == nil)
         old.stringValue = isUnpaired ? L("它不再认识这台 Mac") : servers.isComing ? L("正在下载新版，现在的照常用") : L("还是旧版，新版没有下载下来")
         old.textColor = servers.isComing ? .secondaryLabelColor : p.warn
         old.toolTip = servers.missed
         newer.title = isUnpaired ? L("重新配对…") : L("再试…")
         newer.isHidden = servers.isComing
     }
-    private var isUnpaired: Bool { Hub.shared.target.map { $0.page != nil && AppContext.shared.registry.connection(for: $0).isUnpaired } ?? false }
+    private var isUnpaired: Bool { target.map { $0.page != nil && AppContext.shared.registry.connection(for: $0).isUnpaired } ?? false }
 
     /// What is being done just now.
     private var busy = "" { didSet { update() } }
@@ -228,15 +329,20 @@ final class HubPopover: NSViewController {
         }.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 4), in: b)
     }
     @objc private func update(_ b: NSButton) {
-        guard let w = host_, let t = Hub.shared.target else { return }
+        guard let w = host_, let t = target else { return }
         let again = isUnpaired
         Self.shown?.close()
         if again { return PageJoin.again(t, in: w) }
         Task { if await Hub.reach(t) { await ServerPrograms.shared.update(t, in: w) } }
     }
-    @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.stop(in: w) } }
+    @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.stop(key, in: w) } }
+    @objc private func join(_ b: NSButton) {
+        guard let w = host_, let t = target else { return }
+        Self.shown?.close()
+        Task { await HubMove.begin(t, in: w) }
+    }
     @objc private func logins(_ b: NSButton) {
-        guard let w = host_, let t = Hub.shared.target else { return }
+        guard let w = host_, let t = target else { return }
         Self.shown?.close()
         Task { await HubSheet.show(t, isMove: false, in: w) }
     }

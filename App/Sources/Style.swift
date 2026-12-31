@@ -305,6 +305,8 @@ final class FlatRowView: NSTableRowView {
     /// Space above the row's content that starts a new group: a faint line in its middle,
     /// outside the selection and hover highlight.
     var groupGap: CGFloat = 0 { didSet { if oldValue != groupGap { needsDisplay = true } } }
+    /// Not where the group's name is written there.
+    var gapLine = true { didSet { if oldValue != gapLine { needsDisplay = true } } }
     private var tracking: NSTrackingArea?
 
     /// The part of the row that belongs to its content (below the gap).
@@ -324,7 +326,7 @@ final class FlatRowView: NSTableRowView {
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
-        if groupGap > 0 {
+        if groupGap > 0, gapLine {
             let p = Palette.current
             p.separator.setFill()
             let y = isFlipped ? floor(groupGap / 2) : bounds.maxY - floor(groupGap / 2) - 1

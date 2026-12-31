@@ -238,7 +238,7 @@ final class PageJoin: NSWindowController, NSTextFieldDelegate {
     /// It knows this Mac again: tabs that waited for that go on.
     private static func back(_ t: SSHTarget) {
         for s in (NSApp.delegate as? AppDelegate)?.everySession ?? [] where s.isUnpaired && s.carrier == t { s.reconnect() }
-        if Hub.shared.isOn(t) { Hub.shared.look() }
+        if Hub.shared.isJoined(t) { HubWatch.shared.look() }
     }
 
     #if DEBUG
@@ -285,7 +285,7 @@ extension AppContext {
     /// it again.
     func remove(_ name: String) {
         let t = target(for: name)
-        if Hub.shared.host == name { Hub.shared.set(nil) }
+        Hub.shared.gone(name)
         if let t, let p = t.page {
             registry.connection(for: t).stopPolling()
             ServerPrograms.shared.forget(t)

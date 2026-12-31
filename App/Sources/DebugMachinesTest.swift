@@ -75,7 +75,7 @@ extension DebugDesignTests {
 
         let holder = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
         holder.isReleasedWhenClosed = false
-        holder.contentViewController = HubPopover()
+        holder.contentViewController = HubPopover(Hub.shared.names.first ?? Machines.mac)
         holder.orderBack(nil)
         await picture(holder, "hub")
         holder.close()

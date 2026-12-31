@@ -9,6 +9,9 @@ struct HostMark: Equatable {
     enum Shape: CaseIterable { case circle, square, diamond, triangle }
     var shape: Shape
     var color: NSColor
+    /// A small dot: a machine without a service, where the shapes stand for those that have
+    /// one (§23.14).
+    var isPlain = false
 
     @MainActor
     init(_ name: String, tag: HostColor?, palette p: Palette) {
@@ -23,11 +26,21 @@ struct HostMark: Equatable {
 
     static func colors(_ p: Palette) -> [NSColor] { [p.ansi[6], p.ansi[4], p.ansi[2], p.secondaryText.blended(withFraction: 0.5, of: p.text) ?? p.text] }
 
+    /// Its colour if the user gave it one, else grey.
+    @MainActor
+    static func plain(tag: HostColor?, palette p: Palette) -> HostMark {
+        var m = HostMark("", tag: tag, palette: p)
+        (m.shape, m.isPlain) = (.circle, true)
+        if tag == nil { m.color = p.secondaryText }
+        return m
+    }
+
     /// In a line of text.
-    var glyph: String { switch shape { case .circle: "●"; case .square: "■"; case .diamond: "◆"; case .triangle: "▲" } }
+    var glyph: String { if isPlain { "•" } else { switch shape { case .circle: "●"; case .square: "■"; case .diamond: "◆"; case .triangle: "▲" } } }
 
     /// Each about as heavy as the others in the same square.
     func path(in r: NSRect) -> NSBezierPath {
+        if isPlain { return NSBezierPath(ovalIn: r.insetBy(dx: r.width * 0.22, dy: r.height * 0.22)) }
         switch shape {
         case .circle: return NSBezierPath(ovalIn: r)
         case .square: return NSBezierPath(roundedRect: r.insetBy(dx: r.width * 0.06, dy: r.height * 0.06), xRadius: 1, yRadius: 1)
@@ -52,13 +65,15 @@ struct HostMark: Equatable {
     }
 }
 
-/// The mark on a tab. Hollow and in the colour of a warning: not connected.
+/// The mark on a tab. Hollow and in the colour of a warning: not connected. Hollow and grey:
+/// the machine whose service keeps it is away (§23.14).
 /// `isButton`: a click there opens its machine's menu (`TabView`).
 @MainActor
 final class HostMarkView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
     var mark: HostMark? { didSet { if mark != oldValue { needsDisplay = true } } }
     var isHollow = false { didSet { if isHollow != oldValue { needsDisplay = true } } }
+    var isAway = false { didSet { if isAway != oldValue { needsDisplay = true } } }
     var isButton = false { didSet { if isButton != oldValue { toolTip = isButton ? L("这台机器：新标签页、文件、设置") : nil; updateTrackingAreas() } } }
     private var isHovered = false { didSet { needsDisplay = true } }
 
@@ -77,8 +92,8 @@ final class HostMarkView: NSView {
             NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
         }
         let path = mark.path(in: NSRect(x: bounds.midX - 4, y: bounds.midY - 4, width: 8, height: 8))
-        if isHollow {
-            Palette.current.warn.setStroke()
+        if isHollow || isAway {
+            (isAway ? Palette.current.secondaryText : Palette.current.warn).setStroke()
             path.lineWidth = 1.2
             path.stroke()
         } else {
