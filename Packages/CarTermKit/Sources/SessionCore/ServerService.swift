@@ -28,7 +28,8 @@ public enum ServerService {
     /// `bin` comes first: a stand-in for `crontab`.
     nonisolated(unsafe) public static var homeForTests: String?
     private static func sh(_ script: String) -> String {
-        SSHCommandLine.shCommand((homeForTests.map { "export HOME=\(SSHCommandLine.shellQuote($0)); PATH=\"$HOME/bin:$PATH\"; " } ?? "") + script)
+        // A test's second machine on the same server says by its environment that it has a home of its own.
+        SSHCommandLine.shCommand((homeForTests.map { "[ -n \"$CARTERM_TEST_OWN_HOME\" ] || export HOME=\(SSHCommandLine.shellQuote($0)); PATH=\"$HOME/bin:$PATH\"; " } ?? "") + script)
     }
 
     static let program = #""$HOME/.carterm/bin/carterm-service""#

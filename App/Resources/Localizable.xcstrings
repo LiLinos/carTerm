@@ -289,6 +289,38 @@
         }
       }
     },
+    "%@ 不在线（%@ 起），这个标签页由它保管。程序开在 %@ 的 tmux 里，还在运行。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is offline (since %2$@), and it keeps this tab. The program is in tmux on %3$@ and still running."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 不在线（%2$@ 起），这个标签页由它保管。程序开在 %3$@ 的 tmux 里，还在运行。"
+          }
+        }
+      }
+    },
+    "%@ 不在线（%@ 起），这个标签页由它保管。程序由 %@ 自己拿着，还在运行。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is offline (since %2$@), and it keeps this tab. %3$@ holds the program itself, and it is still running."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 不在线（%2$@ 起），这个标签页由它保管。程序由 %3$@ 自己拿着，还在运行。"
+          }
+        }
+      }
+    },
     "%@ 中已有同名项目：%@" : {
       "localizations" : {
         "en" : {
@@ -8269,6 +8301,22 @@
         }
       }
     },
+    "它被拿走过，现在是单机。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was taken out and is on its own now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它被拿走过，现在是单机。"
+          }
+        }
+      }
+    },
     "安装" : {
       "localizations" : {
         "en" : {
@@ -15257,6 +15305,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "由 %@ 接手"
+          }
+        }
+      }
+    },
+    "由这台 Mac 接手" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take Over on This Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由这台 Mac 接手"
           }
         }
       }

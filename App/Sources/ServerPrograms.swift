@@ -147,7 +147,9 @@ final class ServerPrograms {
         guard let f = found[t], Hub.shared.before.contains(t.value) else { return }
         let runs = f.terminals.filter { !$0.ended }.map { $0.id.lowercased() }
         switch left {
-        case .gone: Hub.shared.cleared(t.value)
+        case .gone:
+            Hub.shared.cleared(t.value)
+            await Linked.shared.gone(t.value)
         case .kept: break
         case .shared: if here.isDisjoint(with: runs) { Hub.shared.cleared(t.value) }
         // One of 0.16 does not know the word.

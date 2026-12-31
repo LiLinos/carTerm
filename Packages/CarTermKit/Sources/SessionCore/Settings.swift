@@ -555,7 +555,13 @@ public struct TerminalLaunch: Equatable, Sendable {
         // Without ssh the service is all that there is (§23.13).
         let by = hub ?? target
         if by.page != nil || sessionMarker != nil && (hub != nil || again || kept && Self.canBeKept(target, settings)) {
-            let its = ServerService.shell(id: sessionMarker ?? UUID().uuidString.lowercased(), again: again, in: folder, to: hub.map { _ in there ?? target.value }, command: command)
+            let id = sessionMarker ?? UUID().uuidString.lowercased()
+            // The target's own program holds its terminals (§23.14 "断线后程序继续运行"): the one
+            // that keeps the tab comes to the terminal through it, and finds the same one again.
+            if hub != nil, target.page == nil, settings.keepsPrograms, Self.canBeKept(target, settings) {
+                command = ServerService.shell(id: id, again: again, command: command).line
+            }
+            let its = ServerService.shell(id: id, again: again, in: folder, to: hub.map { _ in there ?? target.value }, command: command)
             command = by.page?.at(its.words).commandLine ?? its.line
         }
         var options = SSHCommandLine.TerminalOptions(remoteLang: lang, remoteCommand: command, sessionMarker: sessionMarker)

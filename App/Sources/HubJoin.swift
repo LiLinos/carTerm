@@ -113,7 +113,7 @@ final class HubJoin: NSWindowController {
             await HubLogins.shared.tell(hub)
             await HubLogins.shared.look(hub)
             await ServerPrograms.shared.page(on: hub)
-            await Linked.shared.link(hub)
+            await Linked.shared.link(hub, again: true)
         }
     }
 

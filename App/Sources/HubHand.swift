@@ -221,7 +221,7 @@ final class HubHandSheet: NSWindowController {
     #if DEBUG
     /// What it would do, for a test: the groups by their titles, and who is offered.
     var stateForTests: String {
-        "own \(own.map(\.title)) goOn \(goOn.map(\.title)) -> \(to(goOnTo) ?? "stay") again \(again.map(\.title)) -> \(to(againTo) ?? "stay") devices \(devices.map(\.name)) notes [\(goOnNote.stringValue)] [\(againNote.stringValue)]"
+        "own \(own.map(\.title)) goOn \(goOn.map(\.title)) -> \(to(goOnTo).map(Machines.name) ?? "stay") again \(again.map(\.title)) -> \(to(againTo).map(Machines.name) ?? "stay") devices \(devices.map(\.name)) notes [\(goOnNote.stringValue)] [\(againNote.stringValue)]"
     }
     static var currentForTests: HubHandSheet? { current }
     func chooseForTests(again k: String?) { againTo.selectItem(at: k.flatMap { k in againTo.itemArray.firstIndex { $0.representedObject as? String == k } } ?? againTo.numberOfItems - 1); chosen() }

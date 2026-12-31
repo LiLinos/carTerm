@@ -1351,6 +1351,7 @@ final class SessionViewController: NSViewController {
     var tmuxDividerViewsForTests: [TmuxDividerView] { tmuxArea.dividersForTests }
     var barMessageForTests: String? { bar.isHidden ? nil : bar.message }
     func connectDirectlyForTests() { if !bar.directButton.isHidden { bar.directButton.performClick(nil) } }
+    var directTitleForTests: String? { bar.isHidden || bar.directButton.isHidden ? nil : bar.directButton.title }
     var keyHintShownForTests: Bool { !keyHint.isHidden }
     var terminalHeightForTests: CGFloat { surface?.view.frame.height ?? 0 }
     var surfaceForTests: TerminalSurface? { (tmuxActive ?? self).surface }
@@ -2449,7 +2450,13 @@ final class SessionViewController: NSViewController {
         guard ended == .connectionLost, !bar.isHidden, let lostMessage, let carrier else { return }
         let said = away.map { since in
             let at = HubPopover.time(since)
-            return keeper == nil ? L("\(carrier.value) 不在线（\(at) 起）。它回来后自动接上。") : L("\(carrier.value) 不在线（\(at) 起），这个标签页由它保管。它回来后自动接上。")
+            guard keeper != nil, let machine = target?.value else { return L("\(carrier.value) 不在线（\(at) 起）。它回来后自动接上。") }
+            // Where its program is meanwhile, when that is not on the machine that is away (图 2).
+            switch hangs {
+            case .tmux: return L("\(carrier.value) 不在线（\(at) 起），这个标签页由它保管。程序开在 \(machine) 的 tmux 里，还在运行。")
+            case .kept: return L("\(carrier.value) 不在线（\(at) 起），这个标签页由它保管。程序由 \(machine) 自己拿着，还在运行。")
+            default: return L("\(carrier.value) 不在线（\(at) 起），这个标签页由它保管。它回来后自动接上。")
+            }
         } ?? lostMessage
         if bar.message != said { bar.message = said }
         // Another one can have it meanwhile, where its program is on a third machine.
@@ -2457,7 +2464,7 @@ final class SessionViewController: NSViewController {
         guard to != taker else { return }
         taker = to
         if let to {
-            bar.directButton.title = L("由 \(Machines.name(to)) 接手")
+            bar.directButton.title = to == Machines.mac ? L("由这台 Mac 接手") : L("由 \(Machines.name(to)) 接手")
             bar.directButton.toolTip = hangs == .ssh ? L("在它上面重新登录。正在运行的程序不会跟过去。") : L("程序接着跑，改由它保管这个标签页。")
             bar.directButton.isHidden = false
         } else {
@@ -2476,25 +2483,28 @@ final class SessionViewController: NSViewController {
     private var resumeDirectory: String?
 
     /// Another service keeps this tab from now on, under the same id: it is shown from there.
-    /// What ran here for it ends, unless the machine itself holds it.
-    func handed(to k: SSHTarget, times: Int) {
+    /// What ran here for it ends, unless the machine itself holds it. `opened`: that service
+    /// has the terminal already; else it is opened through it now, where the shell was.
+    func handed(to k: SSHTarget, times: Int, opened: Bool = true, in folder: String? = nil) {
         guard !isClosed, !isTmux, let target, k != target else { return }
         handovers = max(handovers, times)
         (isDirect, isTaken, isHandedAway) = (false, false, false)
         (isOnServer, keeper) = (true, k)
+        if !opened { resumeDirectory = folder ?? pwd }
         appLog.info("tab \(self.id.uuidString, privacy: .public): \(k.value, privacy: .public) keeps it now (\(self.handovers))")
-        reconnect()
+        // One that has not been started yet begins so.
+        if connection != nil { reconnect() }
         onChange?()
     }
     /// This Mac keeps it from now on, as a tab that it has opened itself.
-    func takeOver(times: Int) {
+    func takeOver(times: Int, in folder: String? = nil) {
         guard !isClosed, !isTmux, let target else { return }
         let s = AppContext.shared.settings.hostSettings(for: target.value)
         handovers = max(handovers, times)
         (isDirect, isTaken, isHandedAway) = (true, false, false)
         // What the machine itself holds is found there under this tab's id; else a new login.
         (isOnServer, keeper) = (s.keepsPrograms, nil)
-        if !s.keepsPrograms { resumeDirectory = pwd }
+        if !s.keepsPrograms { resumeDirectory = folder ?? pwd }
         appLog.info("tab \(self.id.uuidString, privacy: .public): this Mac keeps it now (\(self.handovers))")
         // One that has not been started yet begins so.
         if connection != nil { reconnect() }

@@ -54,6 +54,8 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
         public var entry: Entry?
         /// Where it is: a folder, or what the machine says.
         public var place: String?
+        /// The folder its shell is in, for a new login by the one that takes it over.
+        public var cwd: String?
         public init(id: String, title: String, host: String? = nil, hangs: Hangs? = nil, times: Int? = nil, entry: Entry? = nil) {
             (self.id, self.title, self.host, self.hangs, self.times, self.entry) = (id, title, host, hangs, times, entry)
         }
@@ -164,8 +166,11 @@ public enum LinkedAsk {
         let list = (try? JSONEncoder().encode(tabs)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? []
         return data(["t": "keeps", "tabs": list])
     }
-    /// Lets a service or a device in; the answer has all records.
-    public static func admit(key: String, service: Bool, id: String, name: String) -> Data { data(["t": "admit", "key": key, "service": service, "id": id, "name": name]) }
+    /// Lets a service or a device in; the answer has all records. `again`: the user says so; one
+    /// that was taken away does not come back by itself (it answers "taken out").
+    public static func admit(key: String, service: Bool, id: String, name: String, again: Bool = false) -> Data {
+        data(["t": "admit", "key": key, "service": service, "id": id, "name": name, "again": again])
+    }
     /// How two services become one network, by what each says of itself (`link.rs` `join`):
     /// one that has others already lets in one that has none; where both have others, the user
     /// takes one of them out first.

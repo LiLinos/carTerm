@@ -128,14 +128,16 @@ enum Machines {
         }
         // Another service, or this Mac, keeps the tab from then on (§23.14 换手).
         if let tab {
-            let takers = Linked.shared.takers(for: tab)
+            let takers = Linked.shared.takers(for: tab), now = tab.keptBy
             if !takers.isEmpty {
                 m.addItem(.separator())
                 m.addItem(.sectionHeader(title: L("交给")))
-                for k in takers {
-                    let i = BlockMenuItem(title: name(k)) { [weak w, weak tab] in if let tab { Linked.shared.hand(tab, to: k, in: w?.window) } }
+                // All of them in their order, the one that has it ticked.
+                for k in services where k == now || takers.contains(k) {
+                    let i = BlockMenuItem(title: name(k)) { [weak w, weak tab] in if let tab, k != now { Linked.shared.hand(tab, to: k, in: w?.window) } }
                     i.attributedTitle = title(k)
-                    i.toolTip = tab.hangs == .ssh ? L("在它上面重新登录。正在运行的程序不会跟过去。") : L("程序接着跑，改由它保管这个标签页。")
+                    i.state = k == now ? .on : .off
+                    if k != now { i.toolTip = tab.hangs == .ssh ? L("在它上面重新登录。正在运行的程序不会跟过去。") : L("程序接着跑，改由它保管这个标签页。") }
                     m.addItem(i)
                 }
             }

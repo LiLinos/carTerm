@@ -352,7 +352,7 @@ final class HubSheet: NSWindowController {
                 }
             }
             await ServerPrograms.shared.page(on: hub)
-            await Linked.shared.link(hub)
+            await Linked.shared.link(hub, again: true)
             isDone = true
             if allWell { return close(nil) }
             (problem.stringValue, problem.isHidden) = (L("红字的机器照旧由这台 Mac 直接连。"), false)

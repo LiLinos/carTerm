@@ -92,7 +92,22 @@ final class Linked {
         return await Task.detached { service.asks(question) }.value
     }
 
+    #if DEBUG
+    func forgetOutForTests(_ key: String) { out.remove(key) }
+    private var isGiven = false
+    /// As if this Mac's service had said so, for pictures of what goes with a network; nil:
+    /// what it really says again.
+    func setForTests(_ said: Data?, ids: [String: String] = [:]) {
+        isGiven = said != nil
+        self.ids = ids
+        net = said.flatMap(LinkedNet.init)
+    }
+    #endif
+
     private func heard(_ d: Data, _ n: Int) {
+        #if DEBUG
+        if isGiven { return }
+        #endif
         guard n == opens || isOpening, let new = LinkedNet(d) else { return }
         net = new
         follow()
@@ -170,7 +185,9 @@ final class Linked {
     /// The service on `t`, which this Mac uses, and this Mac's own are one network from now on:
     /// the one that has others already lets the other one in (`LinkedAsk.way`). Asked whenever
     /// it is connected; nothing happens where they are one already.
-    func link(_ t: SSHTarget) async {
+    /// `again`: the user wants it in, also when it was taken out before.
+    func link(_ t: SSHTarget, again: Bool = false) async {
+        if again { out.remove(t.value) }
         guard Hub.shared.has(t), !out.contains(t.value), KeptPrograms.shared.service != nil else { return }
         start()
         let name = t.value
@@ -181,24 +198,47 @@ final class Linked {
             return
         }
         ids[name] = id
-        guard let mine = await asked(LinkedAsk.members(watch: false)).flatMap(LinkedNet.init), let myKey = mine.key, let myID = mine.id else { return }
+        // Told who it is with the same question: it may have been started a moment ago.
+        guard let mine = await asked(me).flatMap(LinkedNet.init), let myKey = mine.key, let myID = mine.id else {
+            appLog.error("link \(name, privacy: .public): this Mac's service does not say who it is")
+            // Once more in a moment; after that when the machine is connected the next time.
+            if retried.insert(name).inserted {
+                try? await Task.sleep(for: .seconds(3))
+                await link(t, again: again)
+            }
+            return
+        }
+        retried.remove(name)
         switch LinkedAsk.way(mine: mine, theirs: theirs) {
         case .same: trouble[name] = nil
         case .linked: trouble[name] = L("它已经和别的后台连在一起。先在那边把它拿出来，再加到这里。")
         case .admitHere:
-            let answer = await asked(LinkedAsk.admit(key: key, service: true, id: id, name: name))
-            guard let records = answer.flatMap(LinkedNet.records) else { return failed(name, LinkedAsk.failure(answer)) }
+            // The one on that machine was set up anew: its key of before is nobody's any more.
+            let stale = mine.services.filter { $0.key != key && $0.id.caseInsensitiveCompare(id) == .orderedSame }
+            for old in stale { _ = await asked(LinkedAsk.expel(key: old.key, keep: mine.devices(by: old.id).map(\.key))) }
+            let answer = await asked(LinkedAsk.admit(key: key, service: true, id: id, name: name, again: again || !stale.isEmpty))
+            guard let records = answer.flatMap(LinkedNet.records) else {
+                appLog.error("link \(name, privacy: .public): not let in here, \(LinkedAsk.failure(answer) ?? "no records", privacy: .public)")
+                return failed(name, LinkedAsk.failure(answer))
+            }
             let r = await ServerPrograms.shared.run(ServerService.linkJoin, on: t, saying: records)
             if r.status == 0 { trouble[name] = nil } else { failed(name, ServerPrograms.last(r.stderr)) }
         case .admitThere:
-            let r = await ServerPrograms.shared.run(ServerService.linkAdmit, on: t, saying: LinkedAsk.admit(key: myKey, service: true, id: myID, name: DemoMode.localName))
+            let r = await ServerPrograms.shared.run(ServerService.linkAdmit, on: t, saying: LinkedAsk.admit(key: myKey, service: true, id: myID, name: DemoMode.localName, again: again))
             guard r.status == 0, let records = LinkedNet.records(in: Self.lastLine(r.stdout)) else { return failed(name, ServerPrograms.last(r.stderr)) }
             let why = LinkedAsk.failure(await asked(LinkedAsk.join(records: records)))
             if let why { failed(name, why) } else { trouble[name] = nil }
         }
         appLog.info("link \(name, privacy: .public): \(self.trouble[name] ?? "one network", privacy: .public)")
     }
+    private var retried: Set<String> = []
     private func failed(_ name: String, _ why: String?) {
+        // Taken out on another machine: it stays out until the user lets it in here.
+        if why?.hasSuffix("taken out") == true {
+            out.insert(name)
+            trouble[name] = L("它被拿走过，现在是单机。")
+            return
+        }
         trouble[name] = why == "linked" ? L("它已经和别的后台连在一起。先在那边把它拿出来，再加到这里。") : L("没有和这台 Mac 的后台连成一片：\(why ?? L("没有回答"))")
     }
     private static func lastLine(_ s: String) -> Data { Data((s.split(separator: "\n").last ?? "").utf8) }
@@ -214,7 +254,15 @@ final class Linked {
     /// The user wants it in again.
     func letIn(_ key: String) async {
         out.remove(key)
-        if let t = Machines.target(key) { await link(t) }
+        trouble[key] = nil
+        if let t = Machines.target(key) { await link(t, again: true) }
+    }
+    /// All that was on that machine has been taken away, its key with it: it is no member any
+    /// more. What it has let in stays.
+    func gone(_ key: String) async {
+        guard let id = ids[key], let m = net?.service(id) else { return }
+        _ = await asked(LinkedAsk.expel(key: m.key, keep: devices(by: key).map(\.key)))
+        (ids[key], trouble[key]) = (nil, nil)
     }
     /// A device is not to get in anywhere any more.
     func remove(device id: UUID) {
@@ -263,22 +311,23 @@ final class Linked {
     private var moving: Set<UUID> = []
 
     /// Who could have a tab instead of the one that keeps it: this Mac, and the services that
-    /// are there and get to its machine with a key of their own.
+    /// are there. One that has no key for the tab's machine yet asks for the password in the tab.
     func takers(for s: SessionViewController) -> [String] {
-        guard s.canBeHanded, let machine = s.target?.value else { return [] }
+        guard s.canBeHanded else { return [] }
         let now = s.keptBy
         return Machines.services.filter { k in
             guard k != now else { return false }
             if k == Machines.mac { return true }
-            guard let t = Machines.target(k), HubWatch.shared.away(t) == nil else { return false }
-            return HubLogins.shared.isReady(machine, on: k)
+            guard let t = Machines.target(k) else { return false }
+            return HubWatch.shared.away(t) == nil
         }
     }
-    /// The one that the bar of a tab offers while its keeper is away: another service first,
-    /// which is there when this Mac is not.
+    /// The one that the bar of a tab offers while its keeper is away: another service that gets
+    /// to the tab's machine by itself, which is there when this Mac is not; else this Mac.
     func taker(for s: SessionViewController) -> String? {
+        guard let machine = s.target?.value else { return nil }
         let all = takers(for: s)
-        return all.first { $0 != Machines.mac } ?? all.first
+        return all.first { $0 != Machines.mac && HubLogins.shared.isReady(machine, on: $0) } ?? (all.contains(Machines.mac) ? Machines.mac : all.first)
     }
 
     /// The tab goes to another keeper: `key`, a service's machine or this Mac. A new login is
@@ -297,15 +346,22 @@ final class Linked {
         let times = net?.times(after: tab, mine: s.handovers) ?? s.handovers + 1
         moving.insert(s.id)
         defer { moving.remove(s.id) }
+        // A new login begins where the shell is now: asked while the one before still answers,
+        // since nothing here may be following the folder (the files panel is hidden).
+        var folder: String?
+        if s.hangs == .ssh { folder = await s.directoryNow() ?? s.currentDirectory }
+        guard !s.isClosed else { return nil }
         if key == Machines.mac {
-            s.takeOver(times: times)
+            s.takeOver(times: times, in: folder)
         } else {
             guard let to = Machines.target(key), Hub.shared.has(to) else { return L("它上面没有后台。") }
             guard await Hub.reach(to) else { return L("现在连不上它。") }
-            let its = LinkedNet.Tab(id: tab, title: s.plainTitle, host: HubLogins.shared.name(of: machine.value, on: to), hangs: s.hangs, times: s.handovers, entry: entry(machine.value))
-            if let why = await take(its, from: from, at: to, machine) { return why }
+            var its = LinkedNet.Tab(id: tab, title: s.plainTitle, host: HubLogins.shared.name(of: machine.value, on: to), hangs: s.hangs, times: s.handovers, entry: entry(machine.value))
+            its.cwd = folder
+            let (why, opened) = await take(its, from: from, at: to, machine)
+            if let why { return why }
             guard !s.isClosed else { return nil }
-            s.handed(to: to, times: times)
+            s.handed(to: to, times: times, opened: opened, in: folder)
         }
         letGo(s.id, by: from, now: key)
         return nil
@@ -324,18 +380,27 @@ final class Linked {
             var its = k
             its.host = HubLogins.shared.name(of: name, on: to)
             if its.entry == nil { its.entry = entry(name) }
-            if let why = await take(its, from: hub, at: to, machine) { return why }
+            let (why, opened) = await take(its, from: hub, at: to, machine)
+            if let why { return why }
+            // It has no list of tabs of its own: shown here, and it holds the terminal.
+            if !opened {
+                guard let w = (NSApp.delegate as? AppDelegate)?.windowToOpenIn() else { return L("没有回答") }
+                w.take(machine, id: id, times: net?.times(after: i.id, mine: k.times ?? 0) ?? (k.times ?? 0) + 1, keeper: to)
+            }
         }
         letGo(id, by: hub, now: key)
         return nil
     }
-    /// The service on `to` opens the tab under its id (`carterm-service link take`).
-    private func take(_ its: LinkedNet.Tab, from: String, at to: SSHTarget, _ machine: SSHTarget) async -> String? {
+    /// The service on `to` opens the tab under its id (`carterm-service link take`). `why`:
+    /// why not, in words. `opened` false without a reason: it gives out no page and so has no
+    /// list of tabs; carTerm opens the terminal through it, as it does with a new tab.
+    private func take(_ its: LinkedNet.Tab, from: String, at to: SSHTarget, _ machine: SSHTarget) async -> (why: String?, opened: Bool) {
         let words = L("以上是 \(Machines.name(from)) 保管时的画面，以下由 \(Machines.name(to.value)) 重新登录。")
         let r = await ServerPrograms.shared.run(ServerService.linkTake, on: to, saying: LinkedAsk.take(its, from: id(of: from) ?? "", text: words))
-        guard r.status != 0 else { return nil }
+        guard r.status != 0 else { return (nil, true) }
         let why = ServerPrograms.last(r.stderr) ?? ""
-        return why.hasSuffix("host") ? L("它登录不了 \(machine.value)。") : why.hasSuffix("here") ? L("这个标签页只能留在保管它的那台机器上。") : why.isEmpty ? L("没有回答") : why
+        if why.hasSuffix("no list") { return (nil, false) }
+        return (why.hasSuffix("host") ? L("它登录不了 \(machine.value)。") : why.hasSuffix("here") ? L("这个标签页只能留在保管它的那台机器上。") : why.isEmpty ? L("没有回答") : why, false)
     }
     /// Whoever had it lets go when it hears of the new one; one that this Mac reaches is told
     /// now, and one that is away when it is back.

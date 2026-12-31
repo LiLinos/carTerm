@@ -254,7 +254,8 @@ final class HubPopover: NSViewController {
             hand.toolTip = L("关机以前，把它保管的标签页交给别的后台")
             let take = NSButton(title: L("拿走…"), target: self, action: #selector(stop(_:)))
             take.toolTip = L("它变回单机，不再和别的后台连在一起")
-            buttons = [hand, take]
+            // Taken out on another machine, and still used by this Mac.
+            buttons = Linked.shared.isOut(key) ? [NSButton(title: L("加回来"), target: self, action: #selector(letIn(_:))), take] : [hand, take]
         } else if target?.page != nil, Linked.shared.isOut(key) {
             buttons = [NSButton(title: L("加回来"), target: self, action: #selector(letIn(_:)))]
         } else if target?.page == nil {

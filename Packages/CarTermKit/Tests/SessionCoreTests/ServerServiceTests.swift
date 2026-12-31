@@ -119,5 +119,14 @@ import TestSupport
         #expect(both[0].contains("Port=2222 -- web true") && both[0].contains("ConnectTimeout=5") && !both[0].contains("carterm-service"))
         #expect(both[1].contains("-- nas ") && both[1].contains("carterm-service") && !both[1].contains("Port=2222"))
         #expect(runs(true)[0].contains("-- nas "))
+        // The machine's own program holds its terminals: the keeper comes to the terminal
+        // through it, under the same id, and without it logs in as ever.
+        var held = HostSettings()
+        held.keepsPrograms = true
+        let through = TerminalLaunch(target: t, controlPath: "/tmp/x", settings: held, sessionMarker: "m-1", again: true, by: hub, there: "web", loggedIn: true).command
+        #expect(through.contains("-- nas ") && through.contains("shell m-1 again to web run "))
+        #expect(through.components(separatedBy: "shell m-1 again").count == 3 && through.contains("exec \"${SHELL:-/bin/sh}\" -l"))
+        let plain = TerminalLaunch(target: t, controlPath: "/tmp/x", settings: HostSettings(), sessionMarker: "m-1", again: true, by: hub, there: "web", loggedIn: true).command
+        #expect(plain.components(separatedBy: "shell m-1 again").count == 2 && !plain.contains(" run "))
     }
 }

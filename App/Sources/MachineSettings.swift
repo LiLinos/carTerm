@@ -682,6 +682,9 @@ extension MachineSettings {
     }
 
     func showForTests(_ p: Page) { show(p) }
+    /// "断线后程序继续运行": whether the machine can have it, and whether it is on.
+    var holdsForTests: String { canHold ? holds.state == .on ? "on" : "off" : "not offered" }
+    func setHoldsForTests(_ on: Bool) { holds.state = on ? .on : .off }
     func pressOKForTests() { okTapped() }
     func cancelForTests() { cancelTapped() }
 

@@ -121,9 +121,16 @@ import Testing
         #expect(first["hangs"] as? String == "tmux" && first["times"] as? Int == 1 && (first["entry"] as? [String: Any])?["tmuxSession"] as? String == "work")
         // What is not known is not said: the service has its own word for that.
         #expect(first["place"] == nil && (first["entry"] as? [String: Any])?["port"] == nil)
-        let take = try object(LinkedAsk.take(tab, from: "11111111-1111-4111-8111-111111111111", text: "from the Mac"))
+        // The folder of its shell goes along, for the new login of whoever takes it.
+        var there = tab
+        there.cwd = "/srv/shop/api"
+        let take = try object(LinkedAsk.take(there, from: "11111111-1111-4111-8111-111111111111", text: "from the Mac"))
         #expect(take["tab"] as? String == tab.id && take["from"] as? String == "11111111-1111-4111-8111-111111111111" && (take["its"] as? [String: Any])?["host"] as? String == "build-box")
+        #expect((take["its"] as? [String: Any])?["cwd"] as? String == "/srv/shop/api")
         #expect(take["t"] == nil)
+        let asks = try object(LinkedAsk.admit(key: "k2", service: true, id: "B", name: "nas"))
+        let anew = try object(LinkedAsk.admit(key: "k2", service: true, id: "B", name: "nas", again: true))
+        #expect(asks["again"] as? Bool == false && anew["again"] as? Bool == true)
         let admitted = Data(#"{"t":"members","standing":"member","services":[],"devices":[],"records":[{"what":"found","by":"k","sig":"s"},{"what":"add","key":"k2","by":"k","sig":"s2"}]}"#.utf8)
         let records = try #require(LinkedNet.records(in: admitted))
         #expect((try JSONSerialization.jsonObject(with: records) as? [[String: Any]])?.count == 2)

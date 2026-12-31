@@ -376,6 +376,12 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     var cellsForTests: [String] {
         (0..<shown.count).map { r in (head(r).map { "[\($0.name) \($0.count)] " } ?? "") + ((table.view(atColumn: 0, row: r, makeIfNecessary: true) as? HostCell)?.saidForTests ?? "?") }
     }
+    /// What a click on the row of the devices offers.
+    func devicesMenuForTests() -> [String] {
+        let m = NSMenu()
+        fillDevices(m)
+        return m.items.map { $0.title + ($0.subtitle.map { " (\($0))" } ?? "") }
+    }
     /// The row menu as it would show for the selected row: title and visibility of each item.
     func rowMenuForTests() -> [(title: String, hidden: Bool, enabled: Bool)] {
         guard let m = table.menu else { return [] }
