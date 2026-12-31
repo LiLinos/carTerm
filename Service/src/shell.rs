@@ -23,6 +23,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use std::{env, fs, thread};
 
 pub fn run(args: &[&str]) -> ! {
+    crate::setup::nobody_reads("carterm-service");
     let r = does(args);
     session::over();
     exit(r.unwrap_or_else(|e| {

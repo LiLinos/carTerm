@@ -2,6 +2,11 @@
 
 每个版本的变化；还没发布的改动先记在“未发布”一节，发版时改成版本号。发版时，GitHub Release 页面上的“更新内容”就取自这里对应版本的一节（`Scripts/dist/release-notes.sh`）。
 
+## 未发布
+
+### 修复
+- 退出 carTerm 时正好在向用网址接上的电脑问事情，不再留下一份 `carterm-service` 的崩溃报告。
+
 ## 0.19.0（2026-12-31）
 
 Windows 上不再需要 WSL2：直接装在 Windows 上，标签页里就是 PowerShell。Mac 也能接上它，不用 ssh。

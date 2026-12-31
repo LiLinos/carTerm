@@ -30,16 +30,20 @@ macro_rules! say {
     ($zh:literal, $en:literal $(, $a:expr)*) => { if zh() { format!($zh $(, $a)*) } else { format!($en $(, $a)*) } };
 }
 
-pub fn run(args: &[&str]) -> ! {
-    // `carterm | head`: whoever read has gone, and that is no fault.
-    std::panic::set_hook(Box::new(|p| {
+/// `carterm | head`, a carTerm that has quit: whoever read has gone, and that is no fault.
+pub fn nobody_reads(name: &'static str) {
+    std::panic::set_hook(Box::new(move |p| {
         let s = p.to_string();
         // Windows says it in its user's language.
         if ["Broken pipe", "os error 109", "os error 232"].iter().any(|w| s.contains(w)) {
             exit(0);
         }
-        eprintln!("carterm: {s}");
+        eprintln!("{name}: {s}");
     }));
+}
+
+pub fn run(args: &[&str]) -> ! {
+    nobody_reads("carterm");
     let r = match args {
         [] => status(),
         ["pair"] => pair(true),

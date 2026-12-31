@@ -137,6 +137,14 @@ fn line(from: &mut impl BufRead) -> String {
     s.trim_end().into()
 }
 
+/// carTerm has asked something and quit: no crash, and no report of one.
+#[test]
+fn whoever_asked_has_gone() {
+    let (gone, out) = std::io::pipe().unwrap();
+    drop(gone);
+    assert_eq!(Command::new(PROGRAM).arg("probe").env("HOME", "/nowhere").stdout(out).status().unwrap().code(), Some(0));
+}
+
 #[test]
 fn all_of_it() {
     // Whoever waits for something that does not come does not wait for ever.

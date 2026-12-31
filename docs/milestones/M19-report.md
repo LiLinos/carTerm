@@ -48,6 +48,7 @@ Windows 是作者的一台 Windows 11，用专给 ssh 用的那个账户。Mac �
 | 经 https | 用自己签的证书搭的替身，整套走过一遍；真的证书和名字只对着这台 Mac 自己的网页核对过 |
 | 从 0.18.2 更新过来 | Mac 和 Linux 上正在跑的程序都没有断，输出一行不缺 |
 | GitHub 编译的 Windows 版 | 装 2.3 秒；标签页、断开后接回、网页都对，连一台 Linux 的三个标签页共用一条 ssh 连接。查出一处并修好：在那台电脑上手工往 `hosts.json` 里加的机器，没有网页开着时从 Mac 上打不开 |
+| 正式发布的 0.19.0 | 作者的 Mac 在应用内更新，5 个标签页里的程序都没有断，0.7 秒恢复；Linux 上 `carterm update` 从 0.18.2 更新 1.1 秒，会话没断；Windows 用手册里的那条命令装 3.4 秒，Mac 接上去、网页、经它连 Linux 都对。各个包的校验和与签名都对 |
 
 `make test`（763 项）、`Service/build.sh test`（Mac 上 88 项，Windows 上 86 项）、`make l10n-check`、`make release` 都通过。Mac 上的 app 大了 0.3 MB。
 
