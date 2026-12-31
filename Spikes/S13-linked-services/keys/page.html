@@ -1,0 +1,36 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><title>S13 keys</title>
+<pre id=o>…</pre>
+<script type=module>
+import { pair, sign, signer, line, forget } from './sshsig.js'
+const q = new URLSearchParams(location.search), run = q.get('run') || 'run', n = +(q.get('n') || 200)
+const say = (o) => fetch('/say', { method: 'POST', body: JSON.stringify({ run, ...o }) })
+const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0))
+const out = {}
+try {
+  out.agent = navigator.userAgent; out.secure = isSecureContext; out.standalone = navigator.standalone ?? matchMedia('(display-mode: standalone)').matches
+  out.persisted = await navigator.storage?.persisted?.()
+  if (q.has('forget')) await forget()
+  let t = performance.now()
+  const p = await pair()
+  out.made = p.made; out.pairMs = Math.round(performance.now() - t); out.key = line(p.blob)
+  out.extractable = p.privateKey.extractable; out.type = p.privateKey.type; out.usages = p.privateKey.usages
+  out.exported = []
+  for (const f of ['pkcs8', 'jwk', 'raw']) try { await crypto.subtle.exportKey(f, p.privateKey); out.exported.push(f) } catch (e) { }
+  // The service's challenges, each signed by it; and our answers, signed here.
+  const { service, asks } = await (await fetch(`/asks?n=${n}&run=${run}`)).json()
+  let good = 0; t = performance.now()
+  for (const a of asks) if (await signer(a.sig, 'carterm-link', un64(a.ask)) === service) good++
+  out.serviceGood = `${good}/${asks.length}`; out.verifyMs = +((performance.now() - t) / asks.length).toFixed(2)
+  // What must fail: another message, another namespace, another key expected.
+  const a = asks[0], other = un64(a.ask); other[0] ^= 1
+  out.refused = [await signer(a.sig, 'carterm-link', other), await signer(a.sig, 'carterm-list', un64(a.ask)), await signer(a.sig.replace(/A/, 'B'), 'carterm-link', un64(a.ask))].map(x => x === null || x !== service)
+  t = performance.now()
+  const answers = []
+  for (const a of asks) answers.push(await sign(p, 'carterm-link', un64(a.ask)))
+  out.signMs = +((performance.now() - t) / asks.length).toFixed(2); out.sigBytes = answers[0].length
+  const r = await (await fetch('/answers', { method: 'POST', body: JSON.stringify({ run, key: out.key, answers }) })).json()
+  Object.assign(out, r)
+} catch (e) { out.error = String(e), out.stack = e.stack }
+o.textContent = JSON.stringify(out, null, 1)
+await say(out)
+</script>

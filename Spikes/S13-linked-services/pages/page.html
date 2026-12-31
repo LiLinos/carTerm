@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>S13 pages</title>
+<pre id="out"></pre>
+<script>
+// S13, item 5: one page, connected to several services at once. Each connection looks after itself:
+// its own time limit for getting through, its own "nothing heard for too long", its own pauses
+// between tries. The page makes the services go away one after another (through the switch) and
+// writes down when it noticed, when it was back, and whether the others stuttered meanwhile.
+const q = new URLSearchParams(location.search)
+const backs = q.get('b').split(','), switches = (q.get('c') || '').split(',')
+const own = q.get('own') !== '0', run = q.get('run') || 'run'
+const LIMIT = 4000, QUIET = 2500, FIRST = 500, MOST = 10000
+const t0 = performance.now(), now = () => Math.round(performance.now() - t0), w0 = Date.now()
+const log = [], out = document.getElementById('out')
+const say = (k, what, more) => { log.push({ at: now(), wall: Date.now() - w0, k, what, ...more }); out.textContent += `${now()} ${k} ${what} ${more ? JSON.stringify(more) : ''}\n` }
+
+class Link {
+  constructor(k, url) { Object.assign(this, { k, url, state: 'away', heard: 0, last: 0, gap: 0, pause: FIRST, n: 0, pongs: new Map() }); this.go() }
+  go() {
+    clearTimeout(this.again)
+    const ws = this.ws = new WebSocket(this.url + '/line'); this.state = 'trying'; const began = now()
+    if (own) this.limit = setTimeout(() => { if (this.ws === ws && this.state === 'trying') { say(this.k, 'no way through in time'); this.lost(ws) } }, LIMIT)
+    ws.onopen = () => { if (this.ws !== ws) return; clearTimeout(this.limit); this.state = 'there'; this.pause = FIRST; this.last = now(); say(this.k, 'there', { ms: now() - began }) }
+    ws.onmessage = e => {
+      if (this.ws !== ws) return
+      const t = now(), m = JSON.parse(e.data)
+      if (m.ping !== undefined) { const sent = this.pongs.get(m.ping); if (sent !== undefined) { this.back = t - sent; this.pongs.delete(m.ping) } return }
+      if (this.last && this.state === 'there') this.gap = Math.max(this.gap, t - this.last)
+      this.last = t; this.heard++
+    }
+    ws.onclose = e => { if (this.ws === ws) { say(this.k, 'closed by itself', { code: e.code }); this.lost(ws) } }
+  }
+  lost(ws) {
+    clearTimeout(this.limit); this.ws = null; this.state = 'away'
+    try { ws.onclose = ws.onmessage = ws.onopen = null; ws.close() } catch {}
+    say(this.k, 'away', { next: this.pause })
+    this.again = setTimeout(() => this.go(), this.pause); this.pause = Math.min(MOST, Math.round(this.pause * 1.7))
+  }
+  /** The network changed or the page is looked at again: no waiting for the pause to run out. */
+  now() { if (this.state === 'away') { this.pause = FIRST; this.go() } }
+  look() {
+    if (own && this.state === 'there' && now() - this.last > QUIET) { say(this.k, 'nothing heard for too long', { ms: now() - this.last }); this.lost(this.ws) }
+    if (this.state === 'there') { const n = ++this.n; this.pongs.set(n, now()); try { this.ws.send(JSON.stringify({ ping: n })) } catch {} }
+  }
+}
+const links = backs.map((u, k) => new Link(k, u))
+setInterval(() => links.forEach(l => l.look()), 500)
+addEventListener('online', () => { say('-', 'online'); links.forEach(l => l.now()) })
+document.addEventListener('visibilitychange', () => { say('-', document.visibilityState); if (document.visibilityState === 'visible') links.forEach(l => l.now()) })
+
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const turn = (k, mode) => fetch(`${switches[k]}/ctl?b=${q.get('n' + k) || k}&mode=${mode}`).then(() => say(k, 'switched: ' + mode))
+const first = (k, what, since) => log.find(e => e.k === k && e.what === what && e.at >= since)
+async function fault(k, mode, lasts) {
+  links.forEach(l => { l.gap = 0 })
+  // From the moment the switch is asked: what it does may be seen here before its answer is.
+  const began = now(); await turn(k, mode)
+  // Cut off, it is there again at once; the others stay away until they are switched on.
+  let mended = began
+  if (mode !== 'cut') { await wait(lasts); mended = now(); await turn(k, 'on') }
+  for (let i = 0; i < 150 && !first(k, 'there', mended); i++) await wait(100)
+  if (mode === 'cut') await wait(1000)
+  const others = links.filter(l => l.k !== k).map(l => ({ k: l.k, state: l.state, gap: l.gap, back: l.back }))
+  const away = first(k, 'away', began), there = first(k, 'there', mended), tries = log.filter(e => e.k === k && e.what === 'away' && e.at >= began).length
+  return { k, mode, noticed: away ? away.at - began : null, back: there ? there.at - mended : null, tries, others }
+}
+async function plan() {
+  for (let i = 0; i < 100 && !links.every(l => l.state === 'there'); i++) await wait(100)
+  const r = { run, own, agent: navigator.userAgent, first: links.map(l => (first(l.k, 'there', 0) || {}).ms), faults: [] }
+  await wait(1500)
+  r.quiet = links.map(l => ({ k: l.k, gap: l.gap, back: l.back }))
+  const todo = (q.get('plan') || '1:refuse,2:stall,0:cut,2:refuse').split(',').map(x => x.split(':'))
+  for (const [k, mode] of todo) { r.faults.push(await fault(+k, mode, +(q.get('lasts') || 7000))); await wait(1500) }
+  r.log = log
+  await fetch('/say', { method: 'POST', body: JSON.stringify(r) })
+  out.textContent += 'done\n'
+}
+/** What the browser does by itself with a service that never answers: how long until it gives up. */
+async function raw() {
+  const cap = +(q.get('cap') || 60) * 1000
+  const r = { run, raw: await Promise.all(q.get('raw').split(',').map(url => new Promise(done => {
+    const began = now(), ws = new WebSocket(url + '/line')
+    const end = how => { done({ url, how, ms: now() - began }); try { ws.onclose = null; ws.close() } catch {} }
+    ws.onopen = () => end('open'); ws.onclose = e => end('gave up, code ' + e.code); setTimeout(() => end('still trying'), cap)
+  }))), agent: navigator.userAgent }
+  await fetch('/say', { method: 'POST', body: JSON.stringify(r) })
+  out.textContent += 'done\n'
+}
+// Left alone for a while (the phone's page goes to the back and comes again): what happened to each.
+if (q.get('watch')) {
+  setInterval(() => { const t = now(); if (t - (plan.seen || t) > 1500) say('-', 'the page stood still', { ms: t - plan.seen }); plan.seen = t }, 250)
+  setTimeout(() => fetch('/say', { method: 'POST', body: JSON.stringify({ run, own, agent: navigator.userAgent, watch: links.map(l => ({ k: l.k, state: l.state, heard: l.heard })), log }) }), +q.get('watch') * 1000)
+}
+if (q.get('raw')) raw()
+else if (q.get('plan') !== 'none') plan()
+</script>
