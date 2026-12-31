@@ -39,7 +39,9 @@ final class SessionViewController: NSViewController {
                     appLog.info("upload into terminal \(t.value, privacy: .public): the session ended meanwhile; paths not typed")
                     return
                 }
-                s.typeText(DroppedPaths.text(for: paths))
+                // The Linux in a tab of Windows has its drives there.
+                let inWSL = inFront?.command?.lowercased().hasPrefix("wsl") == true
+                s.typeText(DroppedPaths.text(for: inWSL ? paths.map(TerminalLink.inWSL) : paths))
             } catch {
                 appLog.info("upload into terminal \(t.value, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 let a = NSAlert()
@@ -171,12 +173,16 @@ final class SessionViewController: NSViewController {
     var pendingSampleDir: String?
     var onServerSample: ((SSHTarget, DirectoryProbe.Sample) -> Void)?
     static let returnPressed = Notification.Name("CarTermReturnPressed")
+    /// The folder and the program in front on a machine without ssh, which says so by itself
+    /// whenever that changes (§23.13): nobody asks it.
+    private var inFront: DirectoryProbe.Result?
+    private var saysWhatIsInFront: Bool { target?.page != nil }
     #if DEBUG
     static var remoteProbesForTests = 0
     #endif
 
     /// Whether a probe of this tab goes to the server (and can carry the load query).
-    var probesRemotely: Bool { !isLocal && editingFile == nil && !isTmux && isConnected == true && target != nil }
+    var probesRemotely: Bool { !isLocal && editingFile == nil && !isTmux && isConnected == true && target != nil && !saysWhatIsInFront }
 
     /// Due this tick (`tick` counts seconds)? Every second while something happened in the
     /// last 10 s — unless the shell reports its directory itself (OSC 7) — else every third.
@@ -305,9 +311,9 @@ final class SessionViewController: NSViewController {
         self.tmuxPaneOf = tmuxPane
         self.target = target
         self.route = target.map(RouteChoice.init)
-        // Remote "here": a command that cds first; a local one starts the process there.
+        // Remote "here": a command that cds first; a local one, and one without ssh, starts there.
         self.remoteCommandOverride = remoteCommand
-            ?? target.flatMap { t in startDirectory.map { ShellStart.command(in: $0, container: t.isContainer) } }
+            ?? target.flatMap { t in t.page != nil ? nil : startDirectory.map { ShellStart.command(in: $0, container: t.isContainer) } }
         self.fixedTitle = title
         self.editingFile = editing
         self.editingReadOnly = readOnly
@@ -340,6 +346,8 @@ final class SessionViewController: NSViewController {
     private var isDirect = false
     /// Another carTerm has it now: closing this tab does not end it, reconnecting takes it back.
     private var isTaken = false
+    /// The machine without ssh that has it does not know this Mac (any more).
+    private(set) var isUnpaired = false
 
     // MARK: Over to the next run (technical-design.md §20)
 
@@ -413,7 +421,7 @@ final class SessionViewController: NSViewController {
     func takeName(_ name: String?) { givenName = name }
 
     var tabTitle: String {
-        givenName ?? fixedTitle ?? terminalTitle.flatMap { $0.isEmpty || (isLocal && localName != nil && ShellTitle.isOnlyPlace($0)) ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? localName ?? displayName
+        givenName ?? fixedTitle ?? terminalTitle.map(ShellTitle.inConsole).flatMap { $0.isEmpty || (isLocal && localName != nil && ShellTitle.isOnlyPlace($0)) ? nil : $0 } ?? tmuxWindowName.flatMap { $0.isEmpty ? nil : $0 } ?? localName ?? displayName
     }
 
     /// Its name where it stands alone: without the spinner a program draws in it, and without
@@ -581,7 +589,10 @@ final class SessionViewController: NSViewController {
             followMark.widthAnchor.constraint(equalToConstant: 20),
             followMark.heightAnchor.constraint(equalToConstant: 18),
         ])
-        bar.onReconnect = { [weak self] in self?.reconnect() }
+        bar.onReconnect = { [weak self] in
+            guard let self else { return }
+            if isUnpaired, let t = carrier, let w = view.window { PageJoin.again(t, in: w) } else { reconnect() }
+        }
         bar.onDirect = { [weak self] in self?.isDirect = true; self?.reconnect() }
         bar.onClose = { [weak self] in self?.onCloseTab?() }
         if tmuxWindow != nil {
@@ -649,8 +660,8 @@ final class SessionViewController: NSViewController {
         if let kept {
             // Connected as before: no address to choose, no container to look at.
             _ = newStart()
-            summary = target.isContainer ? AppContext.shared.container(named: target.value)?.summary ?? L("容器") : nil
-            if !target.isContainer { showSummary(of: target) }
+            summary = target.isContainer ? AppContext.shared.container(named: target.value)?.summary ?? L("容器") : target.page?.short
+            if target.isSSH { showSummary(of: target) }
             adoptTerminal(kept.tab, kept.held)
             return
         }
@@ -676,6 +687,7 @@ final class SessionViewController: NSViewController {
     }
 
     private func showSummary(of target: SSHTarget) {
+        if let p = target.page { summary = p.short; onChange?(); return }
         Task { [weak self] in
             let s = await AppContext.shared.registry.effectiveConfig(for: target)?.summary
             self?.summary = s
@@ -715,7 +727,7 @@ final class SessionViewController: NSViewController {
         }
     }
     private func chooseOwnRoute(then go: @escaping () -> Void) {
-        guard let target, let route, !target.isContainer else { go(); return }
+        guard let target, let route, target.isSSH else { go(); return }
         let alternates = HostAddress.parseList(AppContext.shared.settings.hostSettings(for: target.value).alternates.joined(separator: " ")).addresses
         guard !alternates.isEmpty, connection?.state != .ready else { go(); return }
         Task {
@@ -758,16 +770,18 @@ final class SessionViewController: NSViewController {
         if logins == nil, !target.isContainer, !AppContext.shared.passwords.names().isEmpty {
             let n = starts
             Task { [weak self] in
-                var found = await AppContext.shared.keptLogins(for: target)
-                if let k = self?.keeper { found += await AppContext.shared.keptLogins(for: k) }
+                var found: [Askpass.Login] = []
+                for t in [target, self?.keeper].compactMap(\.self) where t.isSSH { found += await AppContext.shared.keptLogins(for: t) }
                 if let self, self.isCurrent(n) { self.startTerminal(found) }
             }
             return
         }
         var settings = AppContext.shared.settings.hostSettings(for: target.value)
         if let remoteCommandOverride { settings.remoteCommand = remoteCommandOverride } else { settings.remoteCommand = settings.launchCommand }
+        // Without ssh there is only its service: that has every tab, tmux too (§23.13).
+        if target.page != nil { settings.remoteCommand = remoteCommandOverride == nil && startDirectory != nil ? nil : settings.remoteCommand.map(TmuxLaunch.plain) }
         settings.remoteCommand = claimTmux(settings.remoteCommand)
-        let kept = Hub.shared.isOn(target) && !editingReadOnly && TerminalLaunch.canBeKept(target, settings)
+        let kept = target.page != nil || Hub.shared.isOn(target) && !editingReadOnly && TerminalLaunch.canBeKept(target, settings)
         isShownByKeeper = false
         countKeeper(keeper)
         launchCommand = settings.remoteCommand
@@ -777,7 +791,7 @@ final class SessionViewController: NSViewController {
         let statusFile = TerminalLaunch.newExitStatusFile()
         exitStatusFile = statusFile
         var launch = TerminalLaunch(target: target, controlPath: AppContext.shared.controlPath,
-                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker, kept: kept, again: isOnServer, by: keeper, there: keeper.map { HubLogins.shared.name(of: target.value, on: $0) }, loggedIn: connection.state == .ready)
+                                    settings: settings, exitStatusFile: statusFile, sessionMarker: sessionMarker, kept: kept, again: isOnServer, by: keeper, there: keeper.map { HubLogins.shared.name(of: target.value, on: $0) }, loggedIn: connection.state == .ready, folder: startDirectory)
         launch.environment.merge(Askpass.environment(for: logins ?? [], answered: TerminalLaunch.answeredFile(beside: statusFile), store: AppContext.shared.passwords,
                                                      program: Bundle.main.executablePath ?? CommandLine.arguments[0])) { $1 }
         appLog.info("connect \(target.value, privacy: .public): \(launch.command, privacy: .public)")
@@ -897,7 +911,8 @@ final class SessionViewController: NSViewController {
         isClosed = true
         styleObservers.forEach(NotificationCenter.default.removeObserver)
         styleObservers = []
-        if isOnServer, byUser || !ServerPrograms.shared.isQuitting, let carrier { ServerPrograms.shared.end(id, on: carrier.value) }
+        // One that only shows a file does not come back with the others.
+        if isOnServer, byUser || editingReadOnly || !ServerPrograms.shared.isQuitting, let carrier { ServerPrograms.shared.end(id, on: carrier.value) }
         countKeeper(nil)
         for c in tmuxPanes.values {
             c.closeSession()
@@ -1026,6 +1041,7 @@ final class SessionViewController: NSViewController {
             s.close()
         }
         surface = nil
+        inFront = nil
         exitStatusFile.map(TerminalLaunch.removeFiles(of:))
         exitStatusFile = nil
         statusBoard = ProgramStatusBoard()
@@ -1221,6 +1237,7 @@ final class SessionViewController: NSViewController {
     /// one only finds out which terminal is this tab's (§7.7), and it is run again.
     private func remoteProbe(_ target: SSHTarget, sampleDir: String? = nil,
                              runner: any SSHRunner = ProcessSSHRunner()) async -> DirectoryProbe.Answer {
+        if saysWhatIsInFront { return DirectoryProbe.Answer(inFront) }
         func run() async -> DirectoryProbe.Answer {
             await DirectoryProbe.probe(target: target, controlPath: AppContext.shared.controlPath, marker: sessionMarker,
                                        tty: remoteTTY, sampleDir: sampleDir, runner: runner)
@@ -1400,7 +1417,7 @@ final class SessionViewController: NSViewController {
         if isTmux { if lastAwaySample == nil { lastAwaySample = now }; return }
         if let last = lastAwaySample {
             let interval: TimeInterval
-            if isLocal { interval = 2 }
+            if isLocal || saysWhatIsInFront { interval = 2 }
             else if !sendsMarks, watch.isBusy {
                 interval = now.timeIntervalSince(watch.current?.since ?? now) < 300 ? 5 : 15
             } else { return }
@@ -1579,8 +1596,9 @@ final class SessionViewController: NSViewController {
             // A local shell has no wrapper: its end is always "clean".
             let status = isLocal ? 0 : exitStatusFile.flatMap(TerminalLaunch.consumeExitStatus(at:))
             let end = SessionEnd(status: status)
+            isUnpaired = status == ServicePage.unpairedStatus && carrier?.page != nil
             // Anything but a lost connection: it has ended, or another carTerm has it.
-            if isOnServer, end != .connectionLost, end != .unknown {
+            if isOnServer, end != .connectionLost, end != .unknown, !isUnpaired {
                 isOnServer = false
                 isTaken = status == ServerService.takenStatus
             }
@@ -1601,12 +1619,13 @@ final class SessionViewController: NSViewController {
             case .connectionLost where !isShownByKeeper && keeper != nil: showBar(message: L("连不上后台 \(keeper!.value)"), direct: !isOnServer)
             case .connectionLost: showBar(message: L("连接已断开"))
             case .remoteFailure where isTaken: showBar(message: L("这个终端已在别处接着用"))
+            case .remoteFailure where isUnpaired: showBar(message: L("\(carrier!.value) 不再认识这台 Mac，要重新配对"), again: L("重新配对…"))
             case .remoteFailure(let s): showBar(message: tmuxFailure.map { L("tmux：\($0)") } ?? L("远端命令已退出（状态 \(s)）"))
             case .unknown: showBar(message: L("会话已结束（状态未知）"))
             }
             if buried { tmuxSession?.gatewayExited(end) }
             // A drop after the Mac slept or the network changed reconnects by itself (§5.3).
-            if end == .connectionLost, everConnected, keeper == nil || isShownByKeeper || isOnServer { AutoReconnect.shared.connectionDropped(self) }
+            if end == .connectionLost, everConnected || carrier?.page != nil, keeper == nil || isShownByKeeper || isOnServer { AutoReconnect.shared.connectionDropped(self) }
             onChange?()
         case .bell:
             Bell.ring()
@@ -1670,6 +1689,9 @@ final class SessionViewController: NSViewController {
             // Nobody knows when its rows were written.
             if what == .back { stamps.carry(nil) }
             KeptPrograms.shared.changed()
+        case .inFront(let said):
+            inFront = DirectoryProbe.parse(said)
+            (view.window?.windowController as? MainWindowController)?.inFrontChanged(in: self)
         case .output:
             lastOutput = Date()
             refreshGutter()
@@ -2256,7 +2278,7 @@ final class SessionViewController: NSViewController {
     /// It was let in by a password, and a key of this Mac's could do that from now on; for a page,
     /// which asks by itself.
     var mayUseKey: Bool {
-        guard let t = target, !t.isContainer, isConnected == true, recentOutput.askedForPassword else { return false }
+        guard let t = target, t.isSSH, isConnected == true, recentOutput.askedForPassword else { return false }
         return KeyLoginFlow.mayOffer(t)
     }
 
@@ -2340,10 +2362,11 @@ final class SessionViewController: NSViewController {
         }
     }
 
-    private func showBar(message: String, direct: Bool = false) {
+    private func showBar(message: String, direct: Bool = false, again: String = L("重新连接 ⏎")) {
         hideKeyHint()
         hideTransferHint()
         bar.message = message
+        bar.reconnectButton.title = again
         bar.directButton.isHidden = !direct
         // The bar takes the keyboard from its own dead terminal, not from another pane.
         let keyboard = takesKeyboard

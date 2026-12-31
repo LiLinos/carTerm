@@ -56,7 +56,7 @@ enum WebSettings {
     private static func machine(_ name: String) async -> [String: JSONValue] {
         let k = known(name) ?? ("", .own), entry = SettingsValues(context.settings).machine(k.key, home: home)
         var a: [String: JSONValue] = ["kind": .string("\(k.kind)"), "entry": (try? JSON.object(entry).decode(JSONValue.self)) ?? [:], "themes": shown,
-                                      "others": .array(context.hostAliases().filter { $0 != name && !Machines.isContainer($0) }.map { .string($0) })]
+                                      "others": .array(context.hostAliases().filter { $0 != name && context.target(for: $0)?.isSSH == true }.map { .string($0) })]
         if k.kind == .file, let t = context.target(for: name) {
             var s = DemoMode.summary(name)
             if s == nil { s = await context.registry.effectiveConfig(for: t)?.summary }
@@ -88,6 +88,7 @@ enum WebSettings {
                 // What else goes by its name goes along.
                 store.saveHost(h, replacing: was)
                 try? context.passwords.rename(was, to: name)
+                Hub.shared.renamed(was, name)
             }
             context.adopt(new)
             if new.hostSettings[key]?.themeID != old.hostSettings[was ?? key]?.themeID { NotificationCenter.default.post(name: AppContext.profilesDidChange, object: nil) }
@@ -99,8 +100,7 @@ enum WebSettings {
     private static func drop(_ name: String) -> String? {
         guard let k = known(name), k.kind == .own else { return nil }
         if isLocked(name) { return L("红色的机器要在 Mac 上改。") }
-        context.settings.removeHost(named: name)
-        context.passwords.remove(name)
+        context.remove(name)
         WebAccess.shared.machinesChanged(name)
         return nil
     }

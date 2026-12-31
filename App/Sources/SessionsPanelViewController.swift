@@ -138,8 +138,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let registry = AppContext.shared.registry!
         for alias in allHosts where summaries[alias] == nil && !alias.hasPrefix(ContainerRef.namePrefix) {
             guard let t = AppContext.shared.target(for: alias) else { continue }
-            summaries[alias] = ""
+            summaries[alias] = t.page?.short ?? ""
             if let s = DemoMode.summary(alias) { summaries[alias] = s; continue }
+            guard t.isSSH else { continue }
             Task { [weak self] in
                 let s = await registry.effectiveConfig(for: t)?.summary ?? ""
                 self?.summaries[alias] = s
@@ -387,13 +388,14 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         guard let window = view.window else { return }
         let alert = NSAlert()
         alert.messageText = L("删除连接“\(a)”？")
-        alert.informativeText = L("它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。")
+        let isPage = Machines.target(a)?.page != nil
+        alert.informativeText = [isPage ? L("它的设置、端口转发和收藏一起删除。开着的标签页会断开，那边的程序照常运行。") : L("它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。"),
+                                 Hub.shared.host == a ? L("后台回到这台 Mac。") : nil].compactMap(\.self).joined(separator: "\n")
         alert.addButton(withTitle: L("删除")).hasDestructiveAction = true
         alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { resp in
             guard resp == .alertFirstButtonReturn else { return }
-            AppContext.shared.settings.removeHost(named: a)
-            AppContext.shared.passwords.remove(a)
+            AppContext.shared.remove(a)
         }
     }
     /// The header's gear: the machine selected in the list, else that of the tab in front.

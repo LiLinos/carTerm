@@ -1576,8 +1576,8 @@ final class StatusBarView: SolidView {
     }
 
     #if DEBUG
-    var loadTextForTests: String { load.stringValue }
     var leftTextForTests: String { left.stringValue }
+    var loadTextForTests: String { load.stringValue }
     var waitingTextForTests: String { waitingLong.string }
     var backgroundTextForTests: String { background.attributedTitle.string }
     var forwardsTextForTests: String { forwards.stringValue }

@@ -81,7 +81,8 @@ final class WebAccess {
         .init(page: Bundle.main.resourcePath ?? "", lang: Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en",
               devices: isElsewhere ? there!.devices : devices, tailscale: tailscale, awake: staysAwake, hub: isElsewhere ? there!.url : nil)
     }
-    private var tailscale: String? {
+    /// Its command.
+    var tailscale: String? {
         #if DEBUG
         // A stand-in: tests leave the author's Tailscale alone.
         if let p = UserDefaults.standard.string(forKey: "selfTestTailscale") { return FileManager.default.isExecutableFile(atPath: p) ? p : nil }
@@ -259,6 +260,8 @@ final class WebAccess {
     func hasPage(on t: SSHTarget) -> Bool { there?.host == t.value }
     private var isElsewhere: Bool { there != nil && there?.host == Hub.shared.host }
 
+    /// The machine that has the service goes by another name here.
+    func hubRenamed(_ new: String) { there?.host = new }
     /// Another machine has the service, or this Mac again.
     func hubChanged() {
         (way, code) = (nil, nil)
@@ -501,7 +504,7 @@ final class WebAccess {
             let colors = theme.flatMap { x in style.palette.map { WebColors.Terminal($0, x) } }
             let l = TerminalLaunch(target: t, controlPath: ctx.controlPath, settings: s, exitStatusFile: status, sessionMarker: WebAway.sample)
             let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
-            let see = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command, terminal: true)
+            let see = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command, terminal: WebAway.sample)
             let files = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: ctx.registry.sftp(for: t).route == .direct)
             let lead = SSHCommandLine.lead(t, controlPath: ctx.controlPath, WebAway.command, WebAway.way).map { [$0.executable] + $0.arguments } ?? []
             return .init(web: h, colors: colors, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, lead: lead, launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status),

@@ -81,7 +81,7 @@ extension DebugDesignTests {
         // Another one takes it: this one says so, and closing it ends nothing.
         let id = counting.id.uuidString.lowercased()
         let other = Process()
-        let x = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: ServerService.shell(id: id, again: true))
+        let x = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: ServerService.shell(id: id, again: true).line)
         other.executableURL = URL(fileURLWithPath: x.executable)
         other.arguments = ["-tt"] + x.arguments.filter { $0 != "-T" }
         other.standardOutput = FileHandle.nullDevice; other.standardError = FileHandle.nullDevice

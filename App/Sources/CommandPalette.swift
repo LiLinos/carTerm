@@ -147,7 +147,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         // Hosts and containers.
         for alias in ctx.hostAliases() {
             guard let t = ctx.target(for: alias) else { continue }
-            let detail = t.isContainer ? L("容器") : (ctx.savedHost(named: alias)?.hostName ?? "")
+            let detail = t.isContainer ? L("容器") : t.page?.short ?? ctx.savedHost(named: alias)?.hostName ?? ""
             out.append(Item(kind: .host, title: alias, label: L("连接"), detail: detail, id: "host:\(alias)",
                             key: PaletteKey(alias)) { [weak wc] in wc?.connect(to: t) })
         }

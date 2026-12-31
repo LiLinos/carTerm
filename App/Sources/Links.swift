@@ -214,7 +214,7 @@ struct ClickedPath {
 
     /// What to say is not there: a word like any other was not meant as a path.
     static func missing(_ links: [TerminalLink]) -> String? {
-        candidates(links).first { $0.path.contains("/") || $0.line != nil || $0.path.range(of: #"\w\.[A-Za-z]\w{0,7}$"#, options: .regularExpression) != nil }?.path
+        candidates(links).first { $0.path.contains("/") || $0.path.contains("\\") || $0.line != nil || $0.path.range(of: #"\w\.[A-Za-z]\w{0,7}$"#, options: .regularExpression) != nil }?.path
     }
 
     /// Where relative paths in a terminal of this Mac start: in tmux, at the pane clicked.

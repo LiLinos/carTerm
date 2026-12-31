@@ -698,7 +698,7 @@ final class RemoteFilesViewController: NSViewController {
         guard let c = backend else { return [] }
         // Before listing: a change during the listing then shows up as a newer mtime.
         if let m = try? await c.stat(dir).mtime { dirMtimes[dir] = m }
-        let entries = try await c.entries(dir).filter { showHidden || !$0.filename.hasPrefix(".") }
+        let entries = try await c.entries(dir).filter { showHidden || !$0.filename.hasPrefix(".") && !$0.attributes.isMarkedHidden }
         let nodes = entries.map { RemoteNode(path: RemotePath.join(dir, $0.filename), name: $0.filename, attrs: $0.attributes, parent: parent) }
         // Resolve symlinks so links to directories can be opened (few per listing).
         for n in nodes where n.attrs.isSymlink { n.linkTarget = try? await c.stat(n.path) }
@@ -1151,7 +1151,7 @@ final class RemoteFilesViewController: NSViewController {
     /// What was typed or pasted (quotes, escapes, a file URL or an scp address are taken off),
     /// with `~` from this host's home and relative paths from the current directory.
     private func enterPath(_ text: String) {
-        let typed = PathInput.clean(text)
+        let typed = PathInput.clean(text, windows: TerminalLink.isWindows(backend?.home))
         guard !typed.isEmpty else { endPathEditing(restore: true); return }
         let p = TerminalLink.resolve(typed, base: currentDir, home: backend?.home) ?? typed
         endPathEditing(restore: false)
@@ -1903,12 +1903,12 @@ final class RemoteFilesViewController: NSViewController {
     }
 
 
-    @objc private func copyPath() { copyLines(selectedNodes.map(\.path)) }
+    @objc private func copyPath() { copyLines(selectedNodes.map { DroppedPaths.native($0.path) }) }
     @objc private func copyName() { copyLines(selectedNodes.map(\.name)) }
 
     /// `alias:path` for scp (SSH hosts only); quoted when the path needs it.
     @objc private func copyScpAddress() {
-        guard let host = service?.target, !host.isContainer else { return }
+        guard let host = service?.target, host.isSSH else { return }
         copyLines(selectedNodes.map { host.value + ":" + SSHCommandLine.shellQuoteIfNeeded($0.path) })
     }
 
@@ -2259,16 +2259,12 @@ final class RemoteFilesViewController: NSViewController {
     }
 
     @objc private func cdHere() {
-        guard let dir = targetDirectory, let why = typeInTerminal?("cd " + Self.shellQuote(dir)) else { return }
+        guard let dir = targetDirectory, let why = typeInTerminal?(DroppedPaths.cd(dir)) else { return }
         guard let window = view.window else { NSSound.beep(); return }
         let a = NSAlert()
         a.messageText = L("没有在终端中执行 cd")
         a.informativeText = why
         a.beginSheetModal(for: window)
-    }
-
-    static func shellQuote(_ s: String) -> String {
-        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     private func makeMenu() -> NSMenu {
@@ -2384,7 +2380,7 @@ extension RemoteFilesViewController: NSOutlineViewDataSource, NSOutlineViewDeleg
             let kind = FileKind.classify(name: n.name, isDirectory: n.attrs.isDirectory, isSymlink: n.attrs.isSymlink,
                                          linkResolved: n.linkTarget != nil, permissions: n.attrs.permissions)
             var color = p.inPanel(kind.ansiIndex.map { p.ansi[$0] } ?? p.text)
-            if FileKind.isHidden(n.name) { color = color.withAlphaComponent(0.6) }
+            if FileKind.isHidden(n.name) || n.attrs.isMarkedHidden { color = color.withAlphaComponent(0.6) }
             cell.textField?.textColor = color
             cell.toolTip = "\(n.path)\n\(n.attrs.permissionString)\(n.attrs.isSymlink ? L("（符号链接）") : "")"
             // What git says of it (§19.3a): its name in that colour, a letter after it (a dot
@@ -2571,7 +2567,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
         if sel.contains(where: { !$0.isDirectory }) {
             add(L("用编辑器打开（新标签页）"), #selector(editSelected))
             // An SSH host's files only: in a container the user is usually root already.
-            if !isLocal, service?.target.isContainer == false { add(L("用 sudo 编辑（新标签页）"), #selector(editSelectedWithSudo)) }
+            if !isLocal, service?.target.isSSH == true { add(L("用 sudo 编辑（新标签页）"), #selector(editSelectedWithSudo)) }
             add(isLocal ? L("用本机默认应用打开") : L("下载并用本机默认应用打开"), #selector(openSelectedInDefaultApp))
             add(L("用其他应用打开…"), #selector(openSelectedWithOtherApp))
             if !isLocal { add(L("用本机应用编辑（保存后上传）"), #selector(editSelectedLocally)) }
@@ -2595,7 +2591,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
         add(L("新建文件…"), #selector(newFile))
         add(L("新建文件夹…"), #selector(newFolder))
         if sel.count == 1 { add(L("重命名（F2）"), #selector(renameSelected)) }
-        if !sel.isEmpty { add(L("权限…"), #selector(editPermissions)) }
+        if !sel.isEmpty, !TerminalLink.isWindows(backend?.home) { add(L("权限…"), #selector(editPermissions)) }
         if !sel.isEmpty {
             menu.addItem(.separator())
             add(L("计算大小"), #selector(computeSize))
@@ -2610,7 +2606,7 @@ extension RemoteFilesViewController: NSMenuDelegate {
         if !sel.isEmpty {
             add(L("拷贝路径"), #selector(copyPath))
             add(L("拷贝名称"), #selector(copyName))
-            if !isLocal, service?.target.isContainer == false { add(L("拷贝为 scp 地址（主机:路径）"), #selector(copyScpAddress)) }
+            if !isLocal, service?.target.isSSH == true { add(L("拷贝为 scp 地址（主机:路径）"), #selector(copyScpAddress)) }
         }
         add(L("在终端中 cd 到此处"), #selector(cdHere))
         add(L("在此处打开新终端"), #selector(openTerminalHere))

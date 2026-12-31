@@ -118,8 +118,8 @@ final class GitWatcher {
         guard gen == generation else { return }
         if r.status == Git.notFound { withoutGit.insert(backend.hostLabel); clear(.noGit); return }
         let lines = String(decoding: r.out, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard r.status == 0, lines.count >= 2, lines[0].hasPrefix("/") else { clear(.notARepository); return }
-        let found = Repo(root: lines[0], gitDir: lines[1], dir: dir, prefix: lines.count > 2 ? lines[2] : "")
+        guard r.status == 0, lines.count >= 2, case let root = Git.place(lines[0]), root.hasPrefix("/") else { clear(.notARepository); return }
+        let found = Repo(root: root, gitDir: Git.place(lines[1]), dir: dir, prefix: lines.count > 2 ? lines[2] : "")
         let same = found.root == repo?.root && found.gitDir == repo?.gitDir
         repo = found
         if same, state == .ready || state == .slow { onChange?(); return }

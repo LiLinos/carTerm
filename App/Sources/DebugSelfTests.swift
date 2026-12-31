@@ -1946,7 +1946,7 @@ extension MainWindowController {
         // 5. A's terminal changes directory while B is shown: back on A, the panel follows.
         centerForTests.select(b.id)
         try? await Task.sleep(for: .seconds(2))
-        _ = a.typeInTerminal("cd " + RemoteFilesViewController.shellQuote(inner), pressReturn: true, focus: false)
+        _ = a.typeInTerminal("cd " + SSHCommandLine.shellQuote(inner), pressReturn: true, focus: false)
         try? await Task.sleep(for: .seconds(1.5))
         centerForTests.select(a.id)
         try? await Task.sleep(for: .seconds(3.5))
@@ -3334,7 +3334,7 @@ extension MainWindowController {
         let out = root + "/a.json"
         let r1 = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#
         let r2 = #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"where_am_i","arguments":{}}}"#
-        _ = a.typeInTerminal("cd \(RemoteFilesViewController.shellQuote(root)) && { printf '%s\\n' '\(r1)' '\(r2)'; sleep 2; } | \(RemoteFilesViewController.shellQuote(exe)) --mcp > a.json",
+        _ = a.typeInTerminal("cd \(SSHCommandLine.shellQuote(root)) && { printf '%s\\n' '\(r1)' '\(r2)'; sleep 2; } | \(SSHCommandLine.shellQuote(exe)) --mcp > a.json",
                              pressReturn: true, focus: false)
         for _ in 0..<40 { if FileManager.default.fileExists(atPath: out), ((try? String(contentsOfFile: out, encoding: .utf8)) ?? "").contains("\"id\":2") { break }; try? await Task.sleep(for: .milliseconds(250)) }
         let text = (try? String(contentsOfFile: out, encoding: .utf8)) ?? ""

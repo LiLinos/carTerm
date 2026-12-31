@@ -387,6 +387,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         else if probeTicks % 3 == 0 { s.probeActivity() }
     }
 
+    /// A machine that says so by itself has something else in front (§23.13): at once then.
+    func inFrontChanged(in s: SessionViewController) {
+        guard probesWanted, s === center.followed else { return }
+        if !files.view.isHidden && files.followTerminal { s.probeDirectory() } else { s.probeActivity() }
+    }
+
     /// The app in front with this window shown: probing is worth its cost.
     private var probesWanted: Bool {
         var active = NSApp.isActive
@@ -425,18 +431,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard foreground, !loadInFlight else {
             return
         }
-        let dir = s.pwd.map(SSHCommandLine.shellQuote) ?? "\"$HOME\""
         // The tab's directory probe runs anyway: the load query rides along (§5.8).
         if s === center.followed, s.probesRemotely {
             s.onServerSample = { [weak self] t, sample in self?.received(sample.status, sample.output, for: t) }
-            s.pendingSampleDir = dir
+            s.pendingSampleDir = s.pwd.map(SSHCommandLine.shellQuote) ?? "\"$HOME\""
             return
         }
         loadInFlight = true
         #if DEBUG
         loadQueriesForTests += 1
         #endif
-        let args = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: ServerSample.command(dir: dir))
+        let args = ServerSample.invocation(on: t, controlPath: AppContext.shared.controlPath, dir: s.pwd, system: AppContext.shared.registry.connection(for: t).system)
         Task { [weak self] in
             let r = await ProcessSSHRunner().run(args)
             guard let self else { return }
@@ -779,7 +784,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 if r.status == 0, r.stdout.hasPrefix("/") { home = r.stdout }
             }
             guard let home else { return .success([]) }
-            for name in [".bash_history", ".zsh_history"] {
+            let windows = TerminalLink.isWindows(home) ? ["AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt"] : []
+            for name in windows + [".bash_history", ".zsh_history"] {
                 if let data = try await c.readFile(RemotePath.join(home, name), maxBytes: 16 << 20) {
                     return .success(ShellHistory.parse(String(decoding: data, as: UTF8.self)))
                 }
@@ -1302,7 +1308,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc func previousFailure(_ sender: Any?) { center.active?.previousFailure(sender) }
 
     @objc func serverIntegration(_ sender: Any?) {
-        guard let window, let t = center.active?.target else { NSSound.beep(); return }
+        guard let window, let t = center.active?.target, t.page == nil else { NSSound.beep(); return }
         ServerIntegrationWindow.present(for: t, in: window)
     }
     /// 会话 ▸ 以后免密登录… (§5.4), also the button of the hint under a tab.
@@ -1312,7 +1318,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func keyLogin(for s: SessionViewController) {
-        guard let window, let t = s.target, !t.isContainer else { NSSound.beep(); return }
+        guard let window, let t = s.target, t.isSSH else { NSSound.beep(); return }
         s.hideKeyHint()
         Task {
             await KeyLoginFlow.run(for: t, in: window) { [weak self] in
@@ -1356,10 +1362,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(quickPick(_:)), #selector(copyLastOutput(_:)), #selector(handToAgent(_:)): return center.active != nil
-        case #selector(reconnect(_:)), #selector(serverIntegration(_:)),
+        case #selector(reconnect(_:)),
              #selector(previousCommand(_:)), #selector(nextCommand(_:)), #selector(previousFailure(_:)):
             return center.active != nil
-        case #selector(keyLogin(_:)): return center.active?.target.map { !$0.isContainer } ?? false
+        // The service of a machine without ssh does what that would do.
+        case #selector(serverIntegration(_:)): return center.active.map { $0.target?.page == nil } ?? false
+        case #selector(keyLogin(_:)): return center.active?.target?.isSSH ?? false
         case #selector(uploadThroughTerminal(_:)), #selector(downloadThroughTerminal(_:)):
             return center.active.map { ($0.tmuxActive ?? $0).canTransferThroughTerminal } ?? false
         case #selector(tmuxDetach(_:)), #selector(tmuxKillWindow(_:)), #selector(tmuxKillPane(_:)): return center.active?.tmuxWindow != nil

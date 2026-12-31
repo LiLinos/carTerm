@@ -40,6 +40,8 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
     private let key: String?
     /// One made in carTerm.
     private let editing: SavedHost?
+    /// It has no ssh (§23.13): only what it is called and how it looks can be changed here.
+    private var isPage: Bool { editing?.page != nil }
     /// Its line in the ssh config.
     private let config: (path: String, line: Int)?
     private var done: Done = { _ in }
@@ -250,6 +252,12 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         self.grid = grid
         // The row, not the button: the grid shows what is in its visible rows.
         grid.cell(for: save)?.row?.isHidden = key != nil
+        if isPage {
+            for v in [alternates, user, password, identityRow, jumpRow, proxyKind] as [NSView] { grid.cell(for: v)?.row?.isHidden = true }
+            // This Mac was paired with that address: another one is joined anew.
+            for v in hostRow.arrangedSubviews.dropFirst() { v.isHidden = true }
+            (host.isEditable, host.isSelectable, host.isBezeled, host.drawsBackground) = (false, true, false, false)
+        }
         // Under its own name in the ssh config, or not in the list at all.
         if key != nil, editing == nil {
             for v in [name, proxyKind] as [NSView] { grid.cell(for: v)?.row?.isHidden = true }
@@ -349,7 +357,9 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         lang.toolTip = L("服务器自己设了语言时以它为准")
         fields([command, tmux, lang])
         let g = form([[label(L("命令")), command], [label("tmux"), tmux], [label(L("语言")), lang]])
-        g.cell(for: lang)?.row?.isHidden = key == Machines.mac
+        g.cell(for: lang)?.row?.isHidden = key == Machines.mac || isPage
+        // Its service has every tab itself, and no tmux of its own.
+        g.cell(for: tmux)?.row?.isHidden = isPage
         return g
     }
 
@@ -387,7 +397,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: L("选择…"), action: nil, keyEquivalent: "")
         let ctx = AppContext.shared
-        let saved = ctx.settings.savedHosts.map(\.name).filter { $0 != editing?.name }
+        let saved = ctx.settings.savedHosts.filter { $0.name != editing?.name && $0.page == nil }.map(\.name)
         let config = ctx.configAliases()
         func section(_ title: String, _ names: [String]) {
             guard !names.isEmpty else { return }
@@ -510,7 +520,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         }
         return SavedHost(name: name.stringValue, hostName: host.stringValue, user: user.stringValue, port: portValue,
                          identityFile: identity.stringValue, proxyJump: jump.stringValue,
-                         proxy: selectedProxyKind.map { SSHProxy($0, proxyValue.stringValue) }).normalized
+                         proxy: selectedProxyKind.map { SSHProxy($0, proxyValue.stringValue) }, service: editing?.service).normalized
     }
 
     private func updateNamePlaceholder() {
@@ -523,7 +533,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
     private func splitHostFieldIfPasted(force: Bool) {
         let text = host.stringValue
         defer { lastHostLength = host.stringValue.count }
-        guard force || text.count - lastHostLength > 1 else { return }
+        guard !isPage, force || text.count - lastHostLength > 1 else { return }
         guard let p = QuickConnect.parse(text), p.hostName != text.trimmingCharacters(in: .whitespaces) else { return }
         host.stringValue = p.hostName
         if let u = p.user { user.stringValue = u }
@@ -591,6 +601,11 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         splitHostFieldIfPasted(force: true)
         guard let h = current() else { return SavedHost.Problem.badPort.description }
         let ctx = AppContext.shared
+        // The address of a page: digits come next, in a sheet of their own.
+        if key == nil, h.page != nil, PageJoin.isPossible, let w = window?.sheetParent {
+            close { PageJoin.show(in: w, address: h.hostName) }
+            return nil
+        }
         do { try h.validate(savedHosts: ctx.settings.savedHosts.filter { $0.name != editing?.name }) } catch { return error.description }
         if selectedProxyKind != nil, h.proxy == nil {
             return selectedProxyKind == .command ? SavedHost.Problem.badProxyCommand.description : SavedHost.Problem.badProxy.description
@@ -601,6 +616,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         do { try password.save(as: h.name) } catch { return error.description }
         if let editing {
             ctx.settings.saveHost(h, replacing: editing.name)
+            Hub.shared.renamed(editing.name, h.name)
         } else if save.state == .on {
             ctx.settings.saveHost(h)
         } else {

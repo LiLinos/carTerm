@@ -13,11 +13,13 @@ final class HubJoin: NSWindowController {
     private let cancel = NSButton(title: L("取消"), target: nil, action: nil), go = NSButton(title: L("接上去"), target: nil, action: nil)
     private let spinner = NSProgressIndicator()
 
-    static func show(_ hub: SSHTarget, in w: NSWindow) async {
+    /// `givenUp`: they do not want it after all.
+    static func show(_ hub: SSHTarget, in w: NSWindow, givenUp: () -> Void = {}) async {
         let s = HubJoin(hub, await HubLogins.shared.meeting(hub))
         current = s
         await w.beginSheet(s.window!)
         current = nil
+        if !Hub.shared.isOn(hub) { givenUp() }
     }
 
     private init(_ hub: SSHTarget, _ its: HubLogins.Meeting) {

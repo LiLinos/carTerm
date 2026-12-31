@@ -82,7 +82,8 @@ final class AutoReconnect {
         let k = ObjectIdentifier(s)
         let e = dropped[k] ?? Entry(tab: WeakTab(s))
         dropped[k] = e
-        let d = policy.onDrop(now: Date(), lastEvent: lastEvent, networkUp: networkUp, attempts: e.attempts)
+        // One without ssh says by itself when it is there again (§23.13): the tab waits for that.
+        let d = t.page != nil ? .reconnect(after: 0) : policy.onDrop(now: Date(), lastEvent: lastEvent, networkUp: networkUp, attempts: e.attempts)
         appLog.info("auto reconnect: \(t.value, privacy: .public) “\(s.tabTitle, privacy: .public)” dropped after \(e.attempts) tries: \(String(describing: d), privacy: .public)")
         switch d {
         case .reconnect(let after):
@@ -147,7 +148,8 @@ final class AutoReconnect {
         // Somebody is logging in to this host already (the user pressed the bar's button in
         // one tab): the others wait for that, like for a first tab of our own choosing.
         let conn = AppContext.shared.registry.connection(for: target)
-        let lead = conn.state == .authenticating ? nil : Self.lead(of: group)
+        conn.keepWatching()
+        let lead = conn.state == .authenticating || target.page != nil ? nil : Self.lead(of: group)
         let id = conn.observe { state in
             guard state == .ready else { return }
             MainActor.assumeIsolated { AutoReconnect.shared.hostConnected(target) }

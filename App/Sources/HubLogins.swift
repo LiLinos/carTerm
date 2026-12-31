@@ -26,6 +26,10 @@ final class HubLogins {
     func isWanted(_ name: String) -> Bool { its[name] != nil }
     func isReady(_ name: String) -> Bool { its[name]?.ready == true }
     func forget() { (its, ways, key, told) = ([:], [], nil, []) }
+    func renamed(_ old: String, _ new: String) {
+        if let i = its.removeValue(forKey: old) { its[new] = i }
+        if let a = agreed.removeValue(forKey: old) { agreed[new] = a }
+    }
     /// A machine that is not ticked any more: tabs go there from this Mac again. Its line in
     /// `authorized_keys` stays; the key is only on the machine with the service.
     func drop(_ name: String) { its[name] = nil }
@@ -51,7 +55,7 @@ final class HubLogins {
         let its = await context.registry.effectiveConfig(for: hub)
         var all: [SSHHandover] = []
         for name in context.hostAliases() where name != hub.value {
-            guard let t = context.target(for: name), !t.isContainer, let h = await SSHHandover.make(t, hub: its, config: Self.config) else { continue }
+            guard let t = context.target(for: name), t.isSSH, let h = await SSHHandover.make(t, hub: its, config: Self.config) else { continue }
             all.append(h)
         }
         return all
@@ -94,12 +98,15 @@ final class HubLogins {
 
     private func bring(_ hub: SSHTarget) async -> (key: KeyLogin.PublicKey?, why: String?) {
         let none = L("没有连着这台服务器。")
-        ways = await handovers(to: hub)
-        let known = await known(hub)
+        // Of its own: the service may go to another machine meanwhile, and these are forgotten.
+        let ways = await handovers(to: hub)
+        self.ways = ways
+        let known = await known(hub, ways)
         var (its, why) = await kept(hub, as: Hub.me), keeps: Bool?, isUnanswered = false
         // Somebody else may be faster.
         for _ in 0..<4 {
             guard let there = its, let k = KeyLogin.PublicKey(path: "", text: there.key) else { return (nil, why ?? none) }
+            guard isListed(hub) else { return (nil, none) }
             key = k
             var new = ServerService.New()
             if !known.isSubset(of: told) { new.known = known.subtracting(told).sorted() }
@@ -125,12 +132,15 @@ final class HubLogins {
                 told.formUnion(new.known)
                 guard now.refused.isEmpty else { its = now; continue }
             }
-            if let r { take(r, hub) }
+            if let r, isListed(hub) { take(r, hub) }
             if Hub.shared.isOn(hub) { Hub.shared.heard(there) }
             return (k, nil)
         }
         return (key, nil)
     }
+
+    /// Neither gone nor called something else since: what they agreed on goes by its name.
+    private func isListed(_ hub: SSHTarget) -> Bool { context.target(for: hub.value) != nil }
 
     private func joined(_ hub: SSHTarget, _ there: ServerService.Kept, _ ways: [SSHHandover], _ old: SharedMachines.Agreed?, keeps: Bool = false) throws -> SharedMachines.Result {
         guard case .object(let hosts) = there.hosts.text.isEmpty ? .object(.init()) : try JSONText(there.hosts.text).value else { throw CocoaError(.fileReadCorruptFile) }
@@ -202,8 +212,10 @@ final class HubLogins {
     }
 
     /// The keys of machines that this Mac knows, by the names that it looks them up by.
-    private func known(_ hub: SSHTarget) async -> Set<String> {
-        let files = await context.registry.effectiveConfig(for: hub)?.knownHostsFiles.filter(FileManager.default.fileExists(atPath:)) ?? []
+    private func known(_ hub: SSHTarget, _ ways: [SSHHandover]) async -> Set<String> {
+        // Without ssh there is no entry for that one: as for any.
+        let its = hub.isSSH ? await context.registry.effectiveConfig(for: hub) : await Self.config(["localhost"])
+        let files = its?.knownHostsFiles.filter(FileManager.default.fileExists(atPath:)) ?? []
         var out: Set<String> = []
         for (name, there) in ways.reduce(into: [:], { $0.merge($1.keyNames) { a, _ in a } }) {
             for f in files { out.formUnion(SSHHandover.known(await ProcessSSHRunner().run(Invocation("/usr/bin/ssh-keygen", ["-F", name, "-f", f])).stdout, name, as: there)) }

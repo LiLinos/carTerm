@@ -93,8 +93,12 @@ final class RemoteBackend: FileBackend {
 
     func runScript(_ script: String, arguments: [String]) async -> SSHRunResult {
         let line = (["sh", "-c", script, "sh"] + arguments).map(SSHCommandLine.shellQuote).joined(separator: " ")
-        return await ProcessSSHRunner().run(SSHCommandLine.exec(target, controlPath: controlPath, command: line))
+        var r = await ProcessSSHRunner().run(SSHCommandLine.exec(target, controlPath: controlPath, command: line))
+        if lacksShell(r) { r.stderr = L("这要用到 Git for Windows 带的命令，先在那台电脑上装好它") }
+        return r
     }
+    /// A Windows machine has no such shell of its own (§23.13).
+    private func lacksShell(_ r: SSHRunResult) -> Bool { target.page != nil && r.status == 127 && r.stderr.contains("Git for Windows is not installed") }
 
     func move(_ from: String, _ to: String) async throws {
         do {
@@ -103,6 +107,7 @@ final class RemoteBackend: FileBackend {
             appLog.info("SFTP rename failed (\(String(describing: error), privacy: .public)); trying mv on the server")
             let r = await ProcessSSHRunner().run(SSHCommandLine.exec(
                 target, controlPath: controlPath, command: RemoteEditor.moveCommand(from: from, to: to)))
+            if lacksShell(r) { throw error }
             guard r.status == 0 else {
                 let why = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
                 throw SFTPError.status(code: SFTPStatusCode.failure.rawValue, message: why.isEmpty ? L("mv 失败（\(r.status)）") : why)

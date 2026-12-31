@@ -161,7 +161,7 @@ extension DebugDesignTests {
         if let s { center.closeTab(s.id, quietly: true) }
         await until("nothing of this Mac's is there", 20) { Hub.shared.before.isEmpty }
         await servers.refresh(there)
-        log("its own go on: \(servers.found[there]?.terminals.count { !$0.ended } ?? -1), build \(servers.found[there]?.build ?? "-"); page \(await on(ServerService.page).prefix(60))")
+        log("its own go on: \(servers.found[there]?.terminals.count { !$0.ended } ?? -1), build \(servers.found[there]?.build ?? "-"); page \(await on(ServerService.page.line).prefix(60))")
         await join("again")
         log("taken away there: \(await on("\(home)/.carterm/bin/carterm-service remove; ls -a \(home)/.carterm 2>&1"))")
         servers.connected(there)

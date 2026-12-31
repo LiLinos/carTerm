@@ -344,6 +344,7 @@ final class AgentService {
             let connected = registry.isReady(t) ? await registry.connection(for: t).verify() : false
             var line = "\(alias)\t\(connected ? "connected" : "not connected")"
             if connected, let s = await registry.effectiveConfig(for: t)?.summary { line += "\t\(s)" }
+            if let p = t.page { line += "\t\(p.short) (no ssh: use run_command and the file tools\(registry.connection(for: t).system == "windows" ? "; Windows, where commands run in Git's bash" : ""))" }
             if isProduction(t) { line += "\tproduction (writes need the user's approval)" }
             lines.append(line)
         }

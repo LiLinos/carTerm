@@ -35,13 +35,22 @@ final class Hub {
 
     /// Those that had it before, and still have what was opened then: until that is over.
     private(set) var before: [String] = defaults.stringArray(forKey: "serviceBefore") ?? [] { didSet { Self.defaults.set(before, forKey: "serviceBefore") } }
+    /// The machine goes by another name here.
+    func renamed(_ old: String, _ new: String) {
+        guard old != new else { return }
+        HubLogins.shared.renamed(old, new)
+        ServerPrograms.shared.renamed(old, new)
+        before = before.map { $0 == old ? new : $0 }
+        if host == old { WebAccess.shared.hubRenamed(new); host = new }
+    }
     /// From now on: what is there already stays where it is.
     func set(_ name: String?) {
         guard host != name else { return }
         before = (before + [host].compactMap(\.self)).filter { $0 != name }
         let old = target
         HubLogins.shared.forget()
-        (host, isOurs, others) = (name, true, 0)
+        // One that is reached by its page was installed there.
+        (host, isOurs, others) = (name, name.flatMap(AppContext.shared.target)?.page == nil, 0)
         WebAccess.shared.hubChanged()
         if let old, AppContext.shared.registry.isReady(old) { Task { await ServerPrograms.shared.leave(old) } }
     }
@@ -54,12 +63,13 @@ final class Hub {
     func isOn(_ t: SSHTarget?) -> Bool { host != nil && t?.value == host }
     /// Who keeps what is opened on `t`, if it is another machine than that itself: the one with
     /// the service, once it gets there with a key of its own.
-    func keeper(for t: SSHTarget) -> SSHTarget? { host != nil && !isOn(t) && HubLogins.shared.isReady(t.value) ? target : nil }
+    func keeper(for t: SSHTarget) -> SSHTarget? { host != nil && t.page == nil && !isOn(t) && HubLogins.shared.isReady(t.value) ? target : nil }
 
     /// Connected to `t`, or so now without asking anybody.
     static func reach(_ t: SSHTarget) async -> Bool {
         let c = AppContext.shared.registry.connection(for: t)
         if await c.checkOnce() { return true }
+        guard t.isSSH else { return false }
         let alternates = HostAddress.parseList(AppContext.shared.settings.hostSettings(for: t.value).alternates.joined(separator: " ")).addresses
         if !alternates.isEmpty { _ = await RouteChoice(target: t).choose(alternates) { await AppContext.shared.registry.effectiveConfig(for: t) } }
         _ = await ProcessSSHRunner().run(SSHCommandLine.quietLogin(t, controlPath: AppContext.shared.controlPath))
@@ -145,7 +155,7 @@ final class HubPopover: NSViewController {
     }
 
     private let status = NSTextField(labelWithString: "")
-    /// While the one there is older than this carTerm.
+    /// While the one there is older than this carTerm, or does not know this Mac any more.
     private let old = NSTextField(labelWithString: ""), newer = NSButton(title: L("再试…"), target: nil, action: nil)
     private lazy var older = NSStackView(views: [old, newer])
     private var observer: NSObjectProtocol?
@@ -196,12 +206,14 @@ final class HubPopover: NSViewController {
         t.append(.init(string: said, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: Fonts.ui]))
         status.attributedStringValue = t
         let servers = ServerPrograms.shared
-        older.isHidden = !(hub.target.map(servers.isToDownload) ?? false) || !servers.isComing && servers.missed == nil
-        old.stringValue = servers.isComing ? L("正在下载新版，现在的照常用") : L("还是旧版，新版没有下载下来")
+        older.isHidden = !isUnpaired && (!(hub.target.map(servers.isToDownload) ?? false) || !servers.isComing && servers.missed == nil)
+        old.stringValue = isUnpaired ? L("它不再认识这台 Mac") : servers.isComing ? L("正在下载新版，现在的照常用") : L("还是旧版，新版没有下载下来")
         old.textColor = servers.isComing ? .secondaryLabelColor : p.warn
         old.toolTip = servers.missed
+        newer.title = isUnpaired ? L("重新配对…") : L("再试…")
         newer.isHidden = servers.isComing
     }
+    private var isUnpaired: Bool { Hub.shared.target.map { $0.page != nil && AppContext.shared.registry.connection(for: $0).isUnpaired } ?? false }
 
     /// What is being done just now.
     private var busy = "" { didSet { update() } }
@@ -217,7 +229,9 @@ final class HubPopover: NSViewController {
     }
     @objc private func update(_ b: NSButton) {
         guard let w = host_, let t = Hub.shared.target else { return }
+        let again = isUnpaired
         Self.shown?.close()
+        if again { return PageJoin.again(t, in: w) }
         Task { if await Hub.reach(t) { await ServerPrograms.shared.update(t, in: w) } }
     }
     @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.stop(in: w) } }

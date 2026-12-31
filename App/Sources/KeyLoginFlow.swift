@@ -10,7 +10,7 @@ enum KeyLoginFlow {
     private static var hintedThisRun: Set<String> = []
 
     static func shouldHint(_ t: SSHTarget) -> Bool {
-        !t.isContainer && !hintedThisRun.contains(t.value)
+        t.isSSH && !hintedThisRun.contains(t.value)
             && !(UserDefaults.standard.stringArray(forKey: offKey) ?? []).contains(t.value)
     }
     private static var done: Set<String> = []

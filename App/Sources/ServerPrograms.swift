@@ -5,7 +5,8 @@ import SSHControl
 import WebRemote
 
 /// Programs that servers keep when the connection drops (technical-design.md §23.7): putting
-/// `carterm-service` on a server, ending what was closed here, and what still runs there.
+/// `carterm-service` on a server, ending what was closed here, and what still runs there. One
+/// that is reached by the address of its page (§23.13) was installed there: nothing is put on it.
 @MainActor
 final class ServerPrograms {
     static let shared = ServerPrograms()
@@ -53,15 +54,19 @@ final class ServerPrograms {
     var isComing: Bool { coming != nil }
     private var context: AppContext { .shared }
 
-    func run(_ command: String, on t: SSHTarget, input: URL? = nil) async -> SSHRunResult {
-        await ProcessSSHRunner(input: input).run(SSHCommandLine.exec(t, controlPath: context.controlPath, command: command))
+    func run(_ said: ServerService.Said, on t: SSHTarget) async -> SSHRunResult {
+        await ProcessSSHRunner().run(said.invocation(on: t, controlPath: context.controlPath))
     }
     /// With something on its input.
-    func run(_ command: String, on t: SSHTarget, saying d: Data) async -> SSHRunResult {
+    func run(_ said: ServerService.Said, on t: SSHTarget, saying d: Data) async -> SSHRunResult {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         guard FileManager.default.createFile(atPath: file.path, contents: d, attributes: [.posixPermissions: 0o600]) else { return .init(status: -1, stderr: String(cString: strerror(errno))) }
-        return await run(command, on: t, input: file)
+        return await ProcessSSHRunner(input: file).run(said.invocation(on: t, controlPath: context.controlPath))
+    }
+    /// Something else over ssh.
+    func run(_ command: String, on t: SSHTarget, input: URL? = nil) async -> SSHRunResult {
+        await ProcessSSHRunner(input: input).run(SSHCommandLine.exec(t, controlPath: context.controlPath, command: command))
     }
 
     // MARK: Setting up
@@ -71,6 +76,11 @@ final class ServerPrograms {
         guard !t.isContainer else { return }
         HubLogins.shared.connected(t)
         let isHub = Hub.shared.isOn(t)
+        if t.page != nil {
+            // It has every tab there itself, and says when some come or go.
+            context.registry.connection(for: t).onTerminals = { [weak self] in self?.heard($0, from: t) }
+            if found[t] == nil, !isHub { Task { await refresh(t) } }
+        }
         guard isHub || Hub.shared.before.contains(t.value) || !toEnd(t.value).isEmpty else { return }
         Task {
             await endThose(on: t)
@@ -81,7 +91,7 @@ final class ServerPrograms {
                 if isNew { say(L("\(t.value)：断线后程序不会继续运行。\(why)"), 10) }
             }
             guard let f = found[t] else { return }
-            guard !f.build.isEmpty else {
+            guard !f.build.isEmpty || t.page != nil else {
                 // Taken away there: it is not for this Mac to put it back.
                 Hub.shared.set(nil)
                 return say(L("\(t.value) 上的后台已经删掉，以后的会话由这台 Mac 保管"), 10)
@@ -149,8 +159,8 @@ final class ServerPrograms {
             return
         }
         guard let files = await Self.pageFiles.value else { return }
-        // An older service keeps the page that goes with it.
-        if let f = found[t], f.page != files.version, f.page.isEmpty || file(for: t) == nil {
+        // An older service keeps the page that goes with it, an installed one always.
+        if t.page == nil, let f = found[t], f.page != files.version, f.page.isEmpty || file(for: t) == nil {
             let r = await run(ServerService.putPage(version: files.version), on: t, input: files.packed)
             appLog.info("page on \(t.value, privacy: .public): files put there, status \(r.status)")
             guard r.status == 0 else { return }
@@ -164,9 +174,9 @@ final class ServerPrograms {
         if Hub.shared.isOn(t), let w { WebAccess.shared.heard(w) }
     }
     /// Digits, a device, or only how it stands: the page answers in one way.
-    func page(_ command: String) async {
+    func page(_ said: ServerService.Said) async {
         guard let t = Hub.shared.target, context.registry.isReady(t) else { return }
-        let r = await run(command, on: t)
+        let r = await run(said, on: t)
         if r.status == 0, Hub.shared.isOn(t), let w = WebWay(Data((r.stdout.split(separator: "\n").last ?? "").utf8)) { WebAccess.shared.heard(w) }
     }
 
@@ -220,15 +230,16 @@ final class ServerPrograms {
 
     /// Why it cannot have the service; nil: it can.
     func canTake(_ t: SSHTarget) async -> String? {
-        guard let files = Self.files else { return L("这个 carTerm 没有带上给服务器用的程序。") }
+        guard Self.files != nil || t.page != nil else { return L("这个 carTerm 没有带上给服务器用的程序。") }
         let r = await run(ServerService.probe, on: t)
         guard r.status == 0, let f = ServerService.parse(r.stdout) else { return Self.last(r.stderr) ?? L("没有连着这台服务器。") }
-        if case .unsupported(let why) = ServerService.plan(f, build: files.build, version: Self.version) { return why }
+        if case .unsupported(let why) = ServerService.plan(f, build: Self.files?.build ?? "", version: Self.version) { return why }
         take(f, of: t)
         return f.endsAll && !f.hasOwn ? L("这台服务器会在你退出登录时结束你的所有程序（systemd 的 KillUserProcesses），断线后程序仍会被它结束。") : nil
     }
 
     private func check(_ t: SSHTarget, _ w: NSWindow?) async -> String? {
+        if t.page != nil { return await canTake(t) }
         guard let files = Self.files else { return L("这个 carTerm 没有带上给服务器用的程序。") }
         let r = await run(ServerService.probe, on: t)
         guard r.status == 0, let f = ServerService.parse(r.stdout) else { return Self.last(r.stderr) ?? L("没有连着这台服务器。") }
@@ -290,6 +301,14 @@ final class ServerPrograms {
     func refresh(_ t: SSHTarget) async {
         if let f = ServerService.parse(await run(ServerService.probe, on: t).stdout) { take(f, of: t) }
     }
+    /// The same, as it says by itself: a list as `probe` has it.
+    private func heard(_ list: String, from t: SSHTarget) {
+        guard var f = found[t], let now = ServerService.parse("system \(f.system)\nterminals \(list)")?.terminals else { return }
+        f.terminals = now
+        take(f, of: t)
+    }
+    /// It is no longer in the list.
+    func forget(_ t: SSHTarget) { if found.removeValue(forKey: t) != nil { NotificationCenter.default.post(name: Self.didChange, object: nil) } }
 
     /// All that is there of it goes, and what it keeps ends; nil: done.
     func remove(from t: SSHTarget) async -> String? {
@@ -303,15 +322,24 @@ final class ServerPrograms {
     // MARK: Closed here
 
     private static let key = "serverProgramsToEnd.v1"
-    private func toEnd(_ host: String) -> [String] { (UserDefaults.standard.dictionary(forKey: Self.key) as? [String: [String]])?[host] ?? [] }
+    private func toEnd(_ host: String) -> [String] { (Hub.defaults.dictionary(forKey: Self.key) as? [String: [String]])?[host] ?? [] }
     private func setToEnd(_ ids: [String], _ host: String) {
-        var all = UserDefaults.standard.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]
+        var all = Hub.defaults.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]
         all[host] = ids.isEmpty ? nil : ids
-        if all.isEmpty { UserDefaults.standard.removeObject(forKey: Self.key) } else { UserDefaults.standard.set(all, forKey: Self.key) }
+        if all.isEmpty { Hub.defaults.removeObject(forKey: Self.key) } else { Hub.defaults.set(all, forKey: Self.key) }
+    }
+    /// By what a machine was called before: an open tab knows it by the name it had then.
+    private var names: [String: String] = [:]
+    func renamed(_ old: String, _ new: String) {
+        names = names.mapValues { $0 == old ? new : $0 }
+        (names[old], names[new]) = (new, nil)
+        let ids = toEnd(old)
+        if !ids.isEmpty { setToEnd([], old); setToEnd(toEnd(new) + ids, new) }
     }
 
     /// Its tab has been closed: at once, or when the host is connected again.
     func end(_ id: UUID, on host: String) {
+        let host = names[host] ?? host
         setToEnd(toEnd(host) + [id.uuidString.lowercased()], host)
         if let t = context.target(for: host) { Task { await endThose(on: t) } }
     }

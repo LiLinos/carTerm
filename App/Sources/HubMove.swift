@@ -19,6 +19,10 @@ enum HubMove {
             i.state = k == now ? .on : .off
             m.addItem(i)
         }
+        if PageJoin.isPossible {
+            m.addItem(.separator())
+            m.addItem(BlockMenuItem(title: L("用网址接上别的电脑…")) { say(""); PageJoin.show(in: w) })
+        }
         return m
     }
 
@@ -26,7 +30,10 @@ enum HubMove {
     static func begin(_ t: SSHTarget, in w: NSWindow) async {
         let host = t.value
         func no(_ why: String) { tell(L("后台不能放到 \(host)"), why, in: w) }
-        guard await Hub.reach(t) else { return no(L("没有连着它。先开一个它的标签页登录，再来换。")) }
+        guard await Hub.reach(t) else {
+            if AppContext.shared.registry.connection(for: t).isUnpaired { return PageJoin.again(t, in: w) }
+            return no(t.page == nil ? L("没有连着它。先开一个它的标签页登录，再来换。") : L("连不上它。它开着吗？两边的 Tailscale 都连着吗？"))
+        }
         switch await ServerPrograms.shared.canTake(t) {
         case let why?: no(why)
         // It has one: this Mac joins those that use it.
@@ -107,8 +114,8 @@ final class HubSheet: NSWindowController {
         self.ways = Set(ways.map(\.name))
         super.init(window: NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width + 40, height: 300), styleMask: [.titled], backing: .buffered, defer: false))
         let ctx = AppContext.shared, logins = HubLogins.shared
-        rows = ctx.hostAliases().filter { $0 != hub.value && !Machines.isContainer($0) }.compactMap { name in
-            guard let t = ctx.target(for: name) else { return nil }
+        rows = ctx.hostAliases().filter { $0 != hub.value }.compactMap { name in
+            guard let t = ctx.target(for: name), t.isSSH else { return nil }
             let r = Row(name)
             guard let way = ways.first(where: { $0.name == name }) else {
                 r.set(on: false, L("只有这台 Mac 够得着"), enabled: false)
