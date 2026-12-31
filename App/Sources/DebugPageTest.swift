@@ -45,7 +45,7 @@ extension DebugDesignTests {
         if let s = w.attachedSheet { await picture(s, "page-join") }
         PageJoin.currentForTests?.typeForTests("https://127.0.0.1:1", "111111")
         PageJoin.currentForTests?.goForTests()
-        await until("not there") { !sheet().contains("- |") && sheet().contains("Tailscale 都") }
+        await until("not there") { !sheet().contains("- |") && sheet().contains(L("连不上它。它开着吗？两边的 Tailscale 都连着吗？")) }
         log("says \(sheet())")
         PageJoin.currentForTests?.typeForTests(address, "111111")
         PageJoin.currentForTests?.goForTests()

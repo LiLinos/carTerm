@@ -18,7 +18,7 @@ public enum ShellTitle {
     /// What a console of Windows calls itself is the path of its shell, and then what runs in it
     /// (`Administrator: C:\Windows\system32\cmd.exe - ping`): only that. Another title as it is.
     public static func inConsole(_ title: String) -> String {
-        guard let shell = title.range(of: #"^(.*[ ：])?[A-Za-z]:\\.*?\.exe(?=$|\s)"#, options: [.regularExpression, .caseInsensitive]) else { return title }
+        guard let shell = title.range(of: #"^(.*[ ：])?[A-Za-z]:\\.*?\.exe(?=$|\s)"#, options: [.regularExpression, .caseInsensitive]) else { return title }   // l10n: ignore
         let rest = title[shell.upperBound...].trimmingCharacters(in: .whitespaces)
         return rest.isEmpty ? "" : rest.hasPrefix("- ") ? String(rest.dropFirst(2)) : title
     }

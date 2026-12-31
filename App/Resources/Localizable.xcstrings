@@ -225,6 +225,22 @@
         }
       }
     },
+    "%@ 不再认识这台 Mac，要重新配对" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 不再认识这台 Mac，要重新配对"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no longer knows this Mac: pair again"
+          }
+        }
+      }
+    },
     "%@ 中已有同名项目：%@" : {
       "localizations" : {
         "en" : {
@@ -4053,6 +4069,22 @@
         }
       }
     },
+    "先在那台电脑上装好 carTerm，不用开 ssh。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先在那台电脑上装好 carTerm，不用开 ssh。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install carTerm on that computer first. No ssh needed."
+          }
+        }
+      }
+    },
     "先攒着 ⇧↩" : {
       "localizations" : {
         "en" : {
@@ -6029,6 +6061,22 @@
         }
       }
     },
+    "后台回到这台 Mac。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台回到这台 Mac。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The service comes back to this Mac."
+          }
+        }
+      }
+    },
     "后台在 %@" : {
       "localizations" : {
         "en" : {
@@ -6477,6 +6525,22 @@
         }
       }
     },
+    "和 %@ 重新配对" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "和 %@ 重新配对"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair with %@ Again"
+          }
+        }
+      }
+    },
     "响铃" : {
       "localizations" : {
         "en" : {
@@ -6649,6 +6713,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 %1$@ 及其子文件夹中搜索名称包含“%2$@”的项目"
+          }
+        }
+      }
+    },
+    "在 Tailscale 里找到的" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Tailscale 里找到的"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found in your Tailscale network"
+          }
+        }
+      }
+    },
+    "在 Tailscale 里没有找到，填网址也一样。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Tailscale 里没有找到，填网址也一样。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None found in your Tailscale network. The address works just as well."
           }
         }
       }
@@ -6927,6 +7023,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在这里的末尾新建标签页（与当前标签同一台机器）；右键选择机器"
+          }
+        }
+      }
+    },
+    "在那台电脑的 carTerm 里：设置 ▸ 配对新设备" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在那台电脑的 carTerm 里：设置 ▸ 配对新设备"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In carTerm there: Settings ▸ Pair a new device"
           }
         }
       }
@@ -7283,6 +7395,38 @@
         }
       }
     },
+    "它不再认识这台 Mac" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它不再认识这台 Mac"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It no longer knows this Mac"
+          }
+        }
+      }
+    },
+    "它不再认识这台 Mac。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它不再认识这台 Mac。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It no longer knows this Mac."
+          }
+        }
+      }
+    },
     "它会替你登录下面的机器，别选多人共用的" : {
       "localizations" : {
         "en" : {
@@ -7435,6 +7579,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。"
+          }
+        }
+      }
+    },
+    "它的设置、端口转发和收藏一起删除。开着的标签页会断开，那边的程序照常运行。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它的设置、端口转发和收藏一起删除。开着的标签页会断开，那边的程序照常运行。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its settings, port forwards and favorites go too. Open tabs are disconnected; the programs there go on."
           }
         }
       }
@@ -10139,6 +10299,38 @@
         }
       }
     },
+    "数字" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数字"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digits"
+          }
+        }
+      }
+    },
+    "数字不对。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数字不对。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wrong digits."
+          }
+        }
+      }
+    },
     "文件" : {
       "localizations" : {
         "en" : {
@@ -12675,6 +12867,22 @@
         }
       }
     },
+    "正在 Tailscale 里找…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在 Tailscale 里找…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking in your Tailscale network…"
+          }
+        }
+      }
+    },
     "正在下载新版，现在的照常用" : {
       "localizations" : {
         "en" : {
@@ -13471,6 +13679,22 @@
         }
       }
     },
+    "没有配上。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有配上。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing failed."
+          }
+        }
+      }
+    },
     "没能上传到 %@" : {
       "localizations" : {
         "en" : {
@@ -14159,6 +14383,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用编辑器打开（新标签页）"
+          }
+        }
+      }
+    },
+    "用网址接上别的电脑" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用网址接上别的电脑"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a Computer by Address"
+          }
+        }
+      }
+    },
+    "用网址接上别的电脑…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用网址接上别的电脑…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a Computer by Address…"
           }
         }
       }
@@ -15599,6 +15855,22 @@
         }
       }
     },
+    "继续" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
+          }
+        }
+      }
+    },
     "绿" : {
       "localizations" : {
         "en" : {
@@ -15723,6 +15995,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缩放"
+          }
+        }
+      }
+    },
+    "网址" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网址"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Address"
           }
         }
       }
@@ -17447,6 +17735,22 @@
         }
       }
     },
+    "这要用到 Git for Windows 带的命令，先在那台电脑上装好它" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这要用到 Git for Windows 带的命令，先在那台电脑上装好它"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This needs commands that come with Git for Windows: install it on that computer first"
+          }
+        }
+      }
+    },
     "这里不是 git 仓库" : {
       "localizations" : {
         "en" : {
@@ -17575,6 +17879,22 @@
         }
       }
     },
+    "连不上" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连不上"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot connect"
+          }
+        }
+      }
+    },
     "连不上后台 %@" : {
       "localizations" : {
         "en" : {
@@ -17587,6 +17907,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连不上后台 %@"
+          }
+        }
+      }
+    },
+    "连不上它。它开着吗？两边的 Tailscale 都连着吗？" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连不上它。它开着吗？两边的 Tailscale 都连着吗？"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It cannot be reached. Is it on? Is Tailscale connected on both sides?"
           }
         }
       }
@@ -18151,18 +18487,50 @@
         }
       }
     },
-    "那台是 Windows 的 WSL2 时，Windows 的开始菜单和启动应用里各放一个 carTerm。" : {
+    "那个网址不是 carTerm 的。" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "那台是 Windows 的 WSL2 时，Windows 的开始菜单和启动应用里各放一个 carTerm。"
+            "value" : "那个网址不是 carTerm 的。"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "That address is not carTerm’s."
+          }
+        }
+      }
+    },
+    "那台是 Mac，用网址只能接上 Windows 和 Linux。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那台是 Mac，用网址只能接上 Windows 和 Linux。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That is a Mac. Only Windows and Linux can be added by address."
+          }
+        }
+      }
+    },
+    "那台是 Windows 的 WSL2 时，Windows 的开始菜单和启动应用里各放一个 carTerm。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "Where it is the WSL2 of a Windows computer, carTerm is put into Windows’ Start menu and startup apps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那台是 Windows 的 WSL2 时，Windows 的开始菜单和启动应用里各放一个 carTerm。"
           }
         }
       }
@@ -18195,6 +18563,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "那边没有 Tailscale，先装好并登录"
+          }
+        }
+      }
+    },
+    "那边没有在等：点一下“配对新设备”，用它显示的数字。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边没有在等：点一下“配对新设备”，用它显示的数字。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is waiting there: click “Pair a new device” and use the digits it shows."
           }
         }
       }
@@ -18247,6 +18631,22 @@
         }
       }
     },
+    "那边的 carTerm 太旧，先在那台电脑上更新。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那边的 carTerm 太旧，先在那台电脑上更新。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "carTerm there is too old: update it on that computer first."
+          }
+        }
+      }
+    },
     "都在 ~/.carterm/ 里，不需要管理员权限，“停止…”时一起删掉：" : {
       "localizations" : {
         "en" : {
@@ -18275,6 +18675,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "都改回去"
+          }
+        }
+      }
+    },
+    "配对" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair"
           }
         }
       }
@@ -18687,6 +19103,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新连接 ⏎"
+          }
+        }
+      }
+    },
+    "重新配对…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新配对…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair Again…"
           }
         }
       }

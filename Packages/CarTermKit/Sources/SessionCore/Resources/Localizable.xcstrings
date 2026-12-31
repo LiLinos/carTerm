@@ -1229,6 +1229,22 @@
         }
       }
     },
+    "已断开" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已断开"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnected"
+          }
+        }
+      }
+    },
     "已让运行中的 tmux 重新加载 ~/.tmux.conf" : {
       "localizations" : {
         "en" : {
@@ -2057,6 +2073,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台服务器的处理器是 %@，目前只支持 x86-64 和 ARM64。"
+          }
+        }
+      }
+    },
+    "这台机器不走 ssh，只能把它的端口转到本机" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台机器不走 ssh，只能把它的端口转到本机"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This machine is not reached over ssh: only its ports can be forwarded to this Mac"
           }
         }
       }

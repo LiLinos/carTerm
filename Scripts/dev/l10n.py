@@ -29,7 +29,7 @@ MODULES = {
     **{m: (f"{PKG}/{m}/Resources/Localizable.xcstrings", f"{PKG}/{m}", f"CarTermKit.build/Debug/{m}-t.build")
        for m in ("SSHControl", "SFTPKit", "SessionCore", "TerminalEngine")},
 }
-SKIP_FILES = {"DebugSelfTests.swift"}
+SKIP_FILES = {"DebugSelfTests.swift", "DebugPageTest.swift"}
 CJK = re.compile("[　-〿一-鿿＀-￯]")
 
 
