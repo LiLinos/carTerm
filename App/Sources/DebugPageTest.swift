@@ -376,6 +376,28 @@ extension DebugDesignTests {
         await pause(1)
         log("listed \(files.displayNamesForTests)")
         await picture(files.view.window!, "use-files")
+        // By commands there: what a folder has, archives of it, a search.
+        files.selectForTests(dir + "/b (2)")
+        files.computeSizeForTests()
+        for _ in 0..<50 where files.computedSizeForTests(dir + "/b (2)") == nil { await pause(0.1) }
+        log("size \(files.computedSizeForTests(dir + "/b (2)").map { "\($0 >> 20) MB" } ?? "-")")
+        for (name, folder) in [("包 1.tar.gz", "包 1"), ("包 2.zip", "包 2")] {
+            _ = await be.runScript(#"mkdir -p "$1/@at" && printf at > "$1/@at/-x""#, arguments: [dir])
+            files.refreshForTests()
+            await pause(0.6)
+            await files.compressForTests([dir + "/b (2)", dir + "/@at"], as: name)
+            files.refreshForTests()
+            await pause(0.6)
+            files.selectForTests(dir + "/" + name)
+            files.extractForTests()
+            var text: String?
+            for _ in 0..<50 where text == nil { await pause(0.1); text = (try? await be.readPrefix(dir + "/\(folder)/b (2)/sub/更深/x'y.txt", length: 9)).map { String(decoding: $0, as: UTF8.self) } }
+            log("\(name): \((try? await be.stat(dir + "/" + name))?.size ?? 0) bytes, back \(text ?? "-") \(await be.runScript(#"cmp "$1/数据 1.bin" "$2/b (2)/数据 1.bin" && cat "$2/@at/-x" && echo " same""#, arguments: [dir + "/b (2)", dir + "/\(folder)"]).stdout.prefix(7))")
+            if let s = files.view.window?.attachedSheet { await picture(s, "use-archive"); files.view.window?.endSheet(s) }
+        }
+        await files.search("x'y", in: dir)
+        log("found \(files.displayNamesForTests)")
+        files.navigate(to: dir)
         await done("deleted") { try await be.delete(dir + "/b (2)") }
         files.goUpForTests()
         await pause(0.7)

@@ -40,18 +40,21 @@ public enum FileArchive {
         return String(name.dropLast(e.count + 1))
     }
 
-    /// Args: directory, archive name, then the names (relative to the directory) to pack.
-    /// Exit 3: the archive exists; 4: unknown format; 127: zip missing. It prints no message
-    /// of its own for these: `failureMessage` says them in the app's language (§9.8).
+    /// Args: directory, archive name, then the names (relative to the directory) to pack: `-a` would
+    /// be an option, `@a` an archive for the tars of macOS and Windows. The one of Windows makes
+    /// zips, Git for Windows has nothing for them. Exit 3: the archive exists; 4: unknown format;
+    /// 127: zip missing. It prints no message of its own for these: `failureMessage` says them in
+    /// the app's language (§9.8).
     public static let compressScript = """
         dir=$1; out=$2; shift 2
         cd -- "$dir" || exit 1
         if [ -e "$out" ] || [ -L "$out" ]; then exit 3; fi
+        for a in "$@"; do case $a in [-@]*) a=./$a ;; esac; set -- "$@" "$a"; shift; done
         case $out in
           *.zip|*.ZIP)
-            command -v zip >/dev/null 2>&1 || exit 127
-            for a in "$@"; do set -- "$@" "./$a"; shift; done
-            zip -qr "$out" "$@" ;;
+            if [ -x "$SYSTEMROOT/System32/tar.exe" ]; then "$SYSTEMROOT/System32/tar.exe" --format zip --options zip:hdrcharset=UTF-8 -cf "$out" "$@"
+            elif command -v zip >/dev/null 2>&1; then zip -qr "$out" "$@"
+            else exit 127; fi ;;
           *.tar.gz|*.tgz|*.TAR.GZ|*.TGZ) tar -czf "$out" -- "$@" ;;
           *.tar.xz|*.txz|*.TAR.XZ|*.TXZ) tar -cJf "$out" -- "$@" ;;
           *.tar.bz2|*.tbz2|*.TAR.BZ2|*.TBZ2) tar -cjf "$out" -- "$@" ;;
@@ -60,15 +63,17 @@ public enum FileArchive {
         esac
         """
 
-    /// Args: archive path, destination folder (must not exist; created here).
-    /// Exit 127: unzip missing (the folder is removed again).
+    /// Args: archive path, destination folder (must not exist; created here). To GNU tar `C:/a.tar`
+    /// is a file on the host C. Exit 127: unzip missing (the folder is removed again).
     public static let extractScript = """
         arc=$1; dest=$2
         mkdir -- "$dest" || exit 1
         case $arc in
           *.zip|*.ZIP)
-            command -v unzip >/dev/null 2>&1 || { rmdir -- "$dest"; exit 127; }
-            unzip -q "$arc" -d "$dest" ;;
+            if [ -x "$SYSTEMROOT/System32/tar.exe" ]; then "$SYSTEMROOT/System32/tar.exe" -xf "$arc" -C "$dest"
+            elif command -v unzip >/dev/null 2>&1; then unzip -q "$arc" -d "$dest"
+            else rmdir -- "$dest"; exit 127; fi ;;
+          [A-Za-z]:*) tar --force-local -xf "$arc" -C "$dest" ;;
           *) tar -xf "$arc" -C "$dest" ;;
         esac
         """
@@ -93,7 +98,7 @@ public enum FileArchive {
         for line in out.split(separator: "\n") {
             let parts = line.split(separator: "\t", maxSplits: 1)
             guard parts.count == 2, let kb = UInt64(parts[0].trimmingCharacters(in: .whitespaces)) else { continue }
-            r[String(parts[1])] = kb * 1024
+            r[FileSearch.path(parts[1])] = kb * 1024
         }
         return r
     }

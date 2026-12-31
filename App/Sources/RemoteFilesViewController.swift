@@ -2216,7 +2216,7 @@ final class RemoteFilesViewController: NSViewController {
             showMessage(L("只能压缩同一个文件夹里的项目"), L("请在同一层里选择要压缩的文件。")); return
         }
         let base = nodes.count == 1 ? first.name : (dir as NSString).lastPathComponent
-        let ext = isLocal ? "zip" : "tar.gz"
+        let ext = isLocal || TerminalLink.isWindows(backend?.home) ? "zip" : "tar.gz"
         prompt(title: L("压缩"), message: L("按扩展名选择格式：.zip、.tar.gz、.tar.xz、.tar.bz2、.tar"), value: "\(base.isEmpty ? "archive" : base).\(ext)") { [weak self] name in
             guard let self else { return }
             guard RemotePath.isSafeComponent(name), FileArchive.format(of: name) != nil else {

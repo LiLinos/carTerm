@@ -33,6 +33,7 @@ import Testing
         defer { try? fm.removeItem(atPath: root) }
         for d in ["/a/b", "/.hidden", "/it's"] { try fm.createDirectory(atPath: root + d, withIntermediateDirectories: true) }
         for f in ["/a/b/Notes.MD", "/a/readme.md", "/.hidden/x.md", "/it's/y z.md", "/a/other.txt"] { fm.createFile(atPath: root + f, contents: Data()) }
+        #expect(FileSearch.parse("C:/Users/me/a b\n/srv/c/d\nno path\n").paths == ["/C:/Users/me/a b", "/srv/c/d"])
         let shown = FileSearch.parse(try run(FileSearch.script, [root, FileSearch.pattern("*.md"), "0"])).paths
         #expect(Set(shown.map { String($0.dropFirst(root.count)) }) == ["/a/b/Notes.MD", "/a/readme.md", "/it's/y z.md"])
         let all = FileSearch.parse(try run(FileSearch.script, [root, FileSearch.pattern("md"), "1"])).paths

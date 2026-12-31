@@ -24,9 +24,11 @@ public enum FileSearch {
 
     /// Paths from the script's output, and whether there were more than `limit`.
     public static func parse(_ out: String) -> (paths: [String], more: Bool) {
-        let all = out.split(separator: "\n").map(String.init).filter { $0.hasPrefix("/") }
+        let all = out.split(separator: "\n").map(path).filter { $0.hasPrefix("/") }
         return (Array(all.prefix(limit)), all.count > limit)
     }
+    /// One that a command there has written: `C:/a` on Windows, called `/C:/a` here (§23.13).
+    static func path(_ said: Substring) -> String { said.hasPrefix("/") ? String(said) : TerminalLink.ofWindows(String(said)) }
 
     /// Args: pairs of source and destination. Copies each with `cp -Rp`; stops at the first
     /// failure.

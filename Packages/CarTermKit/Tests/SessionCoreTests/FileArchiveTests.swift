@@ -16,6 +16,7 @@ import Testing
     }
 
     @Test func parsesDiskUsage() {
+        #expect(FileArchive.parseDiskUsage("3\tC:/Users/me/a b\n") == ["/C:/Users/me/a b": 3072])
         let r = FileArchive.parseDiskUsage("12\t/srv/a b\n4\t/srv/c\nbad line\n")
         #expect(r == ["/srv/a b": 12 * 1024, "/srv/c": 4096])
     }
@@ -41,7 +42,9 @@ import Testing
         try fm.createDirectory(atPath: root + "/it's dir/sub", withIntermediateDirectories: true)
         try Data("one".utf8).write(to: URL(fileURLWithPath: root + "/it's dir/sub/a b.txt"))
         try Data("two".utf8).write(to: URL(fileURLWithPath: root + "/top.txt"))
-        let (c, ce) = try sh(FileArchive.compressScript, [root, name, "it's dir", "top.txt"])
+        try fm.createDirectory(atPath: root + "/@types", withIntermediateDirectories: true)
+        for f in ["/@types/a.d.ts", "/-dash"] { try Data("odd".utf8).write(to: URL(fileURLWithPath: root + f)) }
+        let (c, ce) = try sh(FileArchive.compressScript, [root, name, "it's dir", "top.txt", "@types", "-dash"])
         #expect(c == 0, "\(ce)")
         let (again, _) = try sh(FileArchive.compressScript, [root, name, "top.txt"])
         #expect(again == 3)                                   // never overwritten
@@ -53,6 +56,7 @@ import Testing
         #expect(x == 0, "\(xe)")
         #expect((try? String(contentsOfFile: dest + "/it's dir/sub/a b.txt", encoding: .utf8)) == "one")
         #expect((try? String(contentsOfFile: dest + "/top.txt", encoding: .utf8)) == "two")
+        #expect(["/@types/a.d.ts", "/-dash"].allSatisfy { (try? String(contentsOfFile: dest + $0, encoding: .utf8)) == "odd" })
         let (exists, _) = try sh(FileArchive.extractScript, [root + "/" + name, dest])
         #expect(exists != 0)                                  // the folder must be new
     }
