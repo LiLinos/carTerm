@@ -10,7 +10,7 @@
 
 **Linux**（x86-64、ARM，不需要 Mac）：`curl -fsSL https://github.com/{{REPO}}/releases/latest/download/install.sh | sh`，装好后用浏览器打开。
 
-**Windows**（10、11，借 WSL2 运行）：在 PowerShell 里 `irm https://github.com/{{REPO}}/releases/latest/download/install.ps1 | iex`。
+**Windows**（10、11，不需要管理员权限）：在 PowerShell 里 `irm https://github.com/{{REPO}}/releases/latest/download/install.ps1 | iex`，装好后窗口自己打开。
 
 校验：`shasum -a 256 -c carTerm-{{VERSION}}.dmg.sha256`
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | 日期 | 2026-12-31 |
-| 状态 | 已实现，在本机的 `windows` 分支上，没有推送，没有发布 |
+| 状态 | 已实现，随 0.19.0 发布，待作者验收 |
 | 技术方案 | §23.13 第 3 步、§23.14；实验见 [S12 报告](../spikes/S12-report.md) |
 
 ## 做了什么
@@ -58,7 +58,6 @@ Windows 是作者的一台 Windows 11，用专给 ssh 用的那个账户。Mac �
 - 真实的服务器；Windows 自带的 ssh-agent 和 1Password 本身（用替身试过）。
 - Windows 10、ARM64 的 Windows。
 - 应用商店和 winget 装的 PowerShell 7（同一个版本放在 `PATH` 里试过）。
-- 在 GitHub 上打包 Windows 的程序。同样的脚本在本机跑过。
 - 用鼠标把文件拖进那台机器的文件面板。
 
 ## 做不到的
@@ -69,8 +68,6 @@ Windows 是作者的一台 Windows 11，用专给 ssh 用的那个账户。Mac �
 - OpenSSH 是我们带的，它有安全修复时，carTerm 要跟着发版。
 
 ## 验收清单
-
-安装命令从 GitHub 下载，所以要先发布。
 
 Windows，在平时用的账户里：
 
