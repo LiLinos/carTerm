@@ -1,4 +1,5 @@
-// carTerm on a phone (technical-design.md §21): the Mac's tabs, and what one of them shows.
+// carTerm on a phone (technical-design.md §21): the tabs of the services of one network (§23.14),
+// and what one of them shows.
 import { Screen } from './screen.js';
 import { Typing } from './typing.js';
 import { Viewer, from as picturesFrom } from './pictures.js';
@@ -11,13 +12,17 @@ import { Git } from './git.js';
 import { Ports } from './ports.js';
 import { isNear, place } from './links.js';
 import { Sheet } from './sheet.js';
+import { Link } from './link.js';
+import { pair as keyPair } from './keys.js';
 
 const words = {
   zh: {
     colon: '：',
     waiting: '在等你', others: '其他标签页', all: '标签页', here: '设备上开的', macs: 'Mac 上的', readOnly: '只能看', ms: n => `${n} ms`,
     reconnecting: '正在重新连接…', noTabs: m => `${m} 上没有打开的标签页`,
-    hub: '后台', off: '没开', lost: '连不上', cannot: m => `连不上 ${m}`, hubOff: '后台在它上面。如果它关机了，会话已经断开，开机后要重新打开。', itsOff: '它可能关机了，或者在睡眠。', last: t => `上次连上：${t}`, tailscale: '这边的 Tailscale 也要开着', instead: m => `去看 ${m}`, toHub: m => `回到 ${m}`, stranger: m => `${m} 还不认识这台设备，过一会儿再试`,
+    hub: '后台', lost: '连不上', cannot: m => `连不上 ${m}`, hubOff: '后台在它上面。如果它关机了，会话已经断开，开机后要重新打开。', last: t => `上次连上：${t}`, tailscale: '这边的 Tailscale 也要开着',
+    services: n => `${n} 个后台`, offline: '不在线', awayOne: m => `${m} 不在线`, awayMany: n => `${n} 个后台不在线`, awaySince: (m, t) => `${m} 不在线 · ${t} 起 · 回来后自动接上`, cannotAny: '连不上后台', noTabsAll: '没有打开的标签页',
+    take: '接手', reopen: '重新打开', handOver: '交给', takenBy: m => `刚由 ${m} 接手`, cannotTake: m => `${m} 接不了这个标签页`, reopenTitle: (t, m) => `在 ${m} 上重新打开“${t}”？`, reopenText: '正在运行的程序不会跟过去。', relogin: (from, to) => `以上是 ${from} 保管时的画面，以下由 ${to} 重新登录。`,
     moved: '后台换了机器', movedText: '以后用新地址打开。在那里再配对一次，主屏幕上的图标也要重新添加。', goThere: '打开新地址',
     pick: '从左边选一个标签页', gone: '这个标签页已经关闭', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过',
     loadingPicture: '正在取图片…', noPicture: '这张图片显示不了',
@@ -77,7 +82,9 @@ const words = {
     colon: ': ',
     waiting: 'Waiting for you', others: 'Other tabs', all: 'Tabs', here: 'Opened on a device', macs: 'On the Mac', readOnly: 'view only', ms: n => `${n} ms`,
     reconnecting: 'Reconnecting…', noTabs: m => `No tabs are open on ${m}`,
-    hub: 'Service', off: 'Off', lost: 'Unreachable', cannot: m => `${m} cannot be reached`, hubOff: 'The service runs on it. If it was shut down, the sessions have ended and must be opened again once it is on.', itsOff: 'It may be off or asleep.', last: t => `Last reached: ${t}`, tailscale: 'Tailscale must be on here as well', instead: m => `Go to ${m}`, toHub: m => `Back to ${m}`, stranger: m => `${m} does not know this device yet; try again in a while`,
+    hub: 'Service', lost: 'Unreachable', cannot: m => `${m} cannot be reached`, hubOff: 'The service runs on it. If it was shut down, the sessions have ended and must be opened again once it is on.', last: t => `Last reached: ${t}`, tailscale: 'Tailscale must be on here as well',
+    services: n => `${n} services`, offline: 'Offline', awayOne: m => `${m} is offline`, awayMany: n => `${n} services are offline`, awaySince: (m, t) => `${m} is offline · since ${t} · comes back by itself`, cannotAny: 'No service can be reached', noTabsAll: 'No tabs are open',
+    take: 'Take over', reopen: 'Open again', handOver: 'Hand over to', takenBy: m => `Just taken over by ${m}`, cannotTake: m => `${m} cannot take this tab`, reopenTitle: (t, m) => `Open “${t}” again on ${m}?`, reopenText: 'A program that is running there does not come along.', relogin: (from, to) => `Above: as ${from} had it. Below: a new login by ${to}.`,
     moved: 'The service has moved', movedText: 'From now on, open it at its new address. Pair again there, and add the icon to the Home Screen again.', goThere: 'Open the new address',
     pick: 'Choose a tab on the left', gone: 'This tab has been closed', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
@@ -158,31 +165,61 @@ const kept = {
 
 speak('');
 
-// Where this page looks (§23.11): the machine with the service, which it is from (null), or one
-// that has terminals of its own as well, the user's Mac: { id, name, url, shape, color }. The
-// service says which there are.
-let machines = kept.get('machines', []), there = null;
-// What this device is known by there: made here, and the service only ever sees what it hashes to.
-const mine = (() => {
-  let k = kept.get('own', '');
-  if (!k) kept.set('own', k = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/[+/=]/g, c => ({ '+': '-', '/': '_' })[c] ?? ''));
-  return k;
-})();
-// And at `localhost`, where a cookie would go to other users' pages too: what it was given (§23.12).
+// At `localhost`, where a cookie would go to other users' pages too: what it was given (§23.12).
 let key = kept.get('key', '');
 const atHome = /^(localhost|127\.[\d.]+|\[::1\])$/.test(location.hostname);
-const base = () => there?.url ?? location.origin, keyFor = m => (m ? mine : key), withKey = m => (keyFor(m) ? { headers: { Authorization: 'Bearer ' + keyFor(m) } } : {});
-// Known of each machine by itself.
-const own = k => (there ? `${k}@${there.id}` : k);
-const comesFrom = () => { const m = there; picturesFrom(keyFor(m) && (name => fetch(`${m?.url ?? ''}/api/picture/${name}`, withKey(m)))); };
-comesFrom();
+// What the services of the network know this device by (§23.14): a key that stays in this
+// browser, and a name of its own making. Where a browser keeps no key, the page has the service
+// that it is from, as before.
+let itsKey = null;
+const myKey = () => (itsKey ??= keyPair().catch(() => null));
+const device = (() => {
+  let d = kept.get('id', '');
+  if (!/^[0-9a-f-]{36}$/i.test(d)) kept.set('id', d = crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16)));
+  return d;
+})();
 
 if (computer) Screen.high = 1.32;
+// pane: the terminal that is typed in; on a phone and a tablet the only one.
+let pane = null;
+
+// MARK: The services (§23.14)
+
+// home: the one that this page is from. links: the others of its network, by their ids. The page
+// has a line of its own to each, and each says which tabs it keeps. With one service alone
+// everything is as it was before there were several.
+const links = new Map();
+const home = new Link({ heard, bytes, hello, changed, lost: lostLine, stranger: (l, s) => refused(s), secret: () => key, own: myKey, records: () => network?.mine ?? [] });
+// What that one says of the network; kept for a page that comes up while it is away.
+let network = kept.get('members', null);
+Object.assign(home, { mac: kept.get('mac', ''), mark: kept.get('mark', null), id: network?.id ?? '' });
+const all = () => [home, ...links.values()], several = () => links.size > 0;
+const called = l => l.mac || l.name || 'carTerm';
+// How a service is drawn: as the list of members has it, "shape colour colour-by-day".
+const drawn = s => { const [shape, color, light] = (s ?? '').split(' '); return shape ? { shape, color, ...(light && { light }) } : null; };
+const markOf = l => l.mark ?? drawn(network?.services?.find(s => s.id === l.id)?.mark) ?? {};
+// What is known of the network: by the service that this page is from, or by another while that is away.
+const net = () => (home.online && home.net) || all().find(l => l.online && l.net)?.net || home.net || network;
+// A service is away: it has not answered for a while, does not let this device in, or was not
+// there for the others either.
+const isAway = l => !l.online && (l.lost || !!l.why || (!l.told && net()?.known?.[l.id]?.here === false));
+// born: tabs just opened, of which no list has told yet.
+const born = new Map();
+const serviceOf = t => (t.of ? links.get(t.of) ?? null : home);
+const linkOf = id => { const t = id ? state.tabs.find(t => t.id === id) : null; return t ? serviceOf(t) : born.get(id) ?? null; };
+// main: where a new tab goes: the service that this page is from, while it is there.
+// cur: the one that is looked at, with the tab in front; what is beside the terminals goes by it.
+const main = () => (home.online ? home : all().find(l => l.online) ?? home);
+const cur = () => linkOf(pane?.id) ?? linkOf(state.last) ?? main();
+
 const state = {
-  // mac: the name of the machine it looks at, and its sign; server: all of its tabs are alike.
-  tabs: [], hosts: [], mac: kept.get('mac', ''), mark: kept.get('mark', null), server: false, latency: null, online: false,
-  // It has not answered for a while.
-  lost: false,
+  // All the tabs there are, each with the service that keeps it (`of`: its id, '' for the one
+  // that this page is from).
+  tabs: [],
+  // Of the service that is looked at: its machines, the name and the sign of its own, whether
+  // all of its tabs are alike (a server), and whether it answers.
+  get hosts() { return cur().hosts; }, get mac() { return cur().mac; }, get mark() { return cur().mark; }, get server() { return cur().server; },
+  get online() { return cur().online; }, get lost() { return cur().lost; }, get latency() { return cur().latency; },
   // Lines longer than this screen: folded, or all as on the Mac, in small letters (§21.4).
   view: kept.get('view', 'fold'), size: kept.get('size', computer ? 13 : phone ? 12 : short < 800 ? 16 : 15),  // A point is smaller on an iPad mini.
   // The times and the numbers beside the lines, on a computer (§22.10).
@@ -190,7 +227,7 @@ const state = {
   // The list on a tablet: beside the terminal, as it was left; upright, and on a computer, over it, only to choose.
   beside: kept.get('list', true), over: false,
   // The tabs in this device's own order, by their ids (§21.9); the one whose menu is open.
-  order: kept.get(own('order'), []), held: null,
+  order: kept.get('order', []), held: null,
   // Of single tabs: what was chosen for a full-screen program; the size of text it was given by
   // two fingers.
   views: new Map(), zooms: new Map(),
@@ -199,25 +236,29 @@ const state = {
 };
 if (computer) state.over = state.side !== 'tabs' && kept.get('docked', false);
 
-// peer: what the Mac knows this page by, also after its line was cut: it goes on from the `got`th
-// message then (§23.8). life: another one, and nothing of the one before counts.
-let peer = '', got = 0, life = 0;
 // renewing: the service is becoming a new version, and this page with it. itsLang: what the service speaks.
 // renewed: it has, and what was open is opened again.
 let renewing = false, itsLang = '', renewed = (() => { try { const r = sessionStorage.getItem('renewed'); sessionStorage.removeItem('renewed'); return !!r; } catch { return false; } })();
-let ws = null, last = null, silent = 0, tries = 0, retry = 0, pinger = 0, order = Promise.resolve(), away = 0, keyboard = null;
-const say = m => { if (ws?.readyState !== 1) return false; if (m.t === 'new') m.light = day.matches; ws.send(JSON.stringify(m)); return true; };
+let away = 0, keyboard = null;
+// What is said to a service. About a terminal: to the one that its tab is with. About a tab: to
+// the one that keeps it. A new tab is opened by `main`; one that goes with what is looked at (a
+// machine of its list, a repository), by that one.
+function say(m, to) {
+  if (m.t === 'new') m.light = day.matches;
+  const p = to || m.stream == null ? null : panes().find(p => p.stream === m.stream);
+  if (p && m.t === 'open') { p.at = linkOf(m.tab); p.left = null; }
+  const l = to ?? (m.stream != null ? p?.at : m.tab || m.like ? linkOf(m.tab ?? m.like) : m.t === 'new' && !m.git && !m.host ? main() : cur());
+  return !!l && l.say(m);
+}
 
 // MARK: The terminals
 
-// pane: the one that is typed in; on a phone and a tablet the only one.
-let pane = null;
 const page = {
-  computer, phone, kept, state, layout: { get: () => kept.get(own('desk'), {}), set: v => kept.set(own('desk'), v) }, say, room, show, words: () => W, lit: c => lit(c), tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
+  computer, phone, kept, state, layout: { get: () => kept.get('desk', {}), set: v => kept.set('desk', v) }, say, room, show, coming: () => coming(), words: () => W, lit: c => lit(c), tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
   drawn: p => { if (p === pane) keyboard.place(); },
   // What only the window of a computer needs.
   front: p => { pane = p; keyboard?.to(p.screen); }, take: () => keyboard.take(), list: showList, listed: () => state.over,
-  docked: () => state.over && state.side !== 'tabs', forget: id => { docs.get(id)?.end(); docs.delete(id); },
+  docked: () => state.over && state.side !== 'tabs', forget: id => { docs.get(id)?.end(); docs.delete(id); filed.set(id, null); },
   sign, end: t => signs(t), menu: tabMenu, close, reconnect: t => say({ t: 'reconnect', tab: t.id }),
   add: (like, r) => say({ t: 'new', like, ...(r ?? room(pane)) }),
   icons: {
@@ -236,7 +277,7 @@ const panes = () => desk?.panes ?? [pane], tab = () => pane.tab;
 const typing = new Typing({
   // For the tab on the screen; the view goes to where it is typed.
   say: m => { pane.screen.follow(); return say({ stream: pane.stream, ...m }); },
-  words: () => W, wide, lost: cut, moved: () => pane.screen.later(), risen: () => keyboard.gone(),
+  words: () => W, wide, lost: () => pane.at?.cut(), moved: () => pane.screen.later(), risen: () => keyboard.gone(),
 });
 keyboard = new Keyboard({
   screen: pane.screen, kept: kept, key: k => typing.say({ t: 'key', key: k }), text: t => typing.direct(t),
@@ -244,145 +285,79 @@ keyboard = new Keyboard({
 });
 // Safari enlarges the whole page otherwise, whatever the style sheet says.
 document.addEventListener('gesturestart', e => e.preventDefault());
-setInterval(() => { if (state.online && !document.hidden) for (const p of panes()) if (p.id) { p.talk.look(); p.lay(); } }, 500);
+setInterval(() => { if (!document.hidden) for (const p of panes()) if (p.id && p.at?.online) { p.talk.look(); p.lay(); } }, 500);
 
 // MARK: The connection
 
-function connect() {
-  clearTimeout(retry);
-  if (document.hidden || (ws && ws.readyState < 2)) return;
-  // A computer that is off refuses nothing, it only never answers.
-  silent ||= setTimeout(() => { state.lost = true; show(); for (const d of opened()) d.draw(); }, 8000);
-  // A page can say nothing else to a server when it opens a line.
-  const s = ws = new WebSocket(base().replace(/^http/, 'ws') + '/ws' + (peer && `?peer=${peer}&got=${got}`), keyFor(there) ? ['carterm', keyFor(there)] : []);
-  last = s;
-  s.binaryType = 'arraybuffer';
-  // A phone that has just woken may wait long for an old network.
-  const patience = setTimeout(() => s.readyState === 0 && s.close(), 6000);
-  s.onopen = () => {
-    clearTimeout(patience); answered();
-    tries = 0; state.online = true; state.lost = false; lastHeard = performance.now();
-    ping(); clearInterval(pinger); pinger = setInterval(ping, 5000);
-    show();
-  };
-  s.onmessage = m => {
-    if (s !== ws) return;
-    lastHeard = performance.now();
-    const said = typeof m.data === 'string' && JSON.parse(m.data), mine = life;
-    if (said.t === 'hello') return hello(said);
-    got++;
-    if (said) return heard(said, mine);
-    const b = new Uint8Array(m.data);
-    order = order.then(() => { if (mine === life) return of(b[1])?.bytes(b, () => mine === life); }).catch(e => console.error(e));
-  };
-  s.onclose = async () => {
-    clearTimeout(patience);
-    if (s !== ws) return;
-    ws = null; state.online = false; state.latency = null; clearInterval(pinger);
-    lose();
-    if (document.hidden) return;
-    // Not let in any more? Refused and unreachable look the same from here.
-    const known = await session();
-    if (s !== last) return;
-    if (known && !known.paired) return refused(known);
-    clearTimeout(retry);
-    retry = setTimeout(connect, Math.min(8000, 300 * 2 ** tries++));
-    show();
-  };
+// The terminal that a stream of a service is for.
+const of = (stream, l) => panes().find(p => p.stream === stream && p.at === l);
+function bytes(l, b, there) { return of(b[1], l)?.bytes(b, there); }
+// It answers again, or is away for longer.
+function changed(l) {
+  merge(); settle(); show();
+  for (const d of opened()) if (d.link === l) d.draw();
 }
-
-function answered() { clearTimeout(silent); silent = 0; }
 
 function renew() { try { sessionStorage.setItem('renewed', '1'); } catch { /* it only is not shown again */ } location.reload(); }
-// The first thing said on a line: the Mac goes on where this page was, or does not know it any more.
-function hello(m) {
-  peer = m.peer;
-  if (renewing) return renew();
+// The first thing said on a line: the service goes on where this page was, or does not know it any more.
+function hello(l, m) {
+  l.peer = m.peer;
+  if (renewing && l.home) return renew();
+  const its = panes().filter(p => p.at === l);
   if (!m.resumed) {
-    got = 0; life++;
-    typing.cut();
-    for (const p of panes()) p.again();
-    askAgain();
-    return;
+    l.got = 0; l.life++;
+    if (pane.at === l) typing.cut();
+    for (const p of its) p.again();
+    return askAgain(l);
   }
   // What was said just before the line was cut may not have arrived.
-  for (const p of panes()) p.resume(m.opens);
-  for (const n of m.opens) if (!of(n)) say({ t: 'close', stream: n });
-  settled = number;
-  askAgain();
+  for (const p of its) p.resume(m.opens);
+  for (const n of m.opens) if (!of(n, l)) l.say({ t: 'close', stream: n });
+  l.settled = l.number;
+  askAgain(l);
 }
-// What the Mac is asked about files (§22.11). Not answered when the line is cut, it is asked again:
-// each may be asked twice.
-const questions = new Map();
-let questioned = 0;
-// once: it changes something, and is not asked twice; whether it was done, who asked has to see.
-function question(m, patience = 40000, once = false) {
-  return new Promise(done => {
-    const n = ++questioned, q = { m: { ...m, n }, once, wait: 0, end: r => { clearTimeout(q.wait); questions.delete(n); done(r); } };
-    q.wait = setTimeout(() => q.end({ why: state.online ? 'none' : 'away' }), patience);
-    questions.set(n, q);
-    if (!say(q.m) && once) q.end({ why: 'away' });
-  });
-}
-function askAgain() {
-  // What was answered meanwhile comes now.
-  for (const q of questions.values()) if (q.once) { clearTimeout(q.wait); q.wait = setTimeout(() => q.end({ why: 'none' }), 3000); } else say(q.m);
-  for (const d of opened()) { d.flush(true); d.draw(); }
+// What a service is asked (§22.11): about a tab, the one that keeps it; else the one that is looked at.
+const question = (m, patience, once) => ((m.tab && linkOf(m.tab)) || cur()).question(m, patience, once);
+function askAgain(l) {
+  l.askAgain();
+  for (const d of opened()) if (d.link === l) { d.flush(true); d.draw(); }
   files.look();
 }
 // Typed, and nobody has said that it arrived: known when the line is there again, or it takes too long.
-let losing = 0, settled = 0;
-function lose() { clearTimeout(losing); losing = setTimeout(() => { if (!state.online) typing.cut(); }, 3000); }
+let losing = 0;
+function lostLine(l) { if (pane?.at !== l) return; clearTimeout(losing); losing = setTimeout(() => { if (!l.online) typing.cut(); }, 3000); }
 
-// A browser waits long for the other end to agree that the line is closed.
-function cut() { const s = ws; s?.close(); s?.onclose?.(); }
-
-let sent = 0, number = 0, lastHeard = 0;
-function ping() {
-  // Nothing heard since the last but one: this connection is dead, whatever the browser thinks.
-  if (sent && performance.now() - lastHeard > 11000) return cut();
-  sent = performance.now(); say({ t: 'ping', n: ++number, got });
-}
-
-async function session() {
-  try {
-    const a = await fetch(base() + '/api/session', { ...withKey(there), cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
-    return a.ok ? await a.json() : null;
-  } catch { return null; }
-}
-
-// The terminal that a stream is for.
-const of = stream => panes().find(p => p.stream === stream);
-function heard(m, mine) {
+function heard(l, m, life) {
   // In their order with the bytes.
-  const then = act => { order = order.then(() => { const p = mine === life && of(m.stream); if (p) act(p); }); };
+  const then = act => { l.order = l.order.then(() => { const p = life === l.life && of(m.stream, l); if (p) act(p); }); };
   switch (m.t) {
     case 'tabs':
       // A service by itself says it in no language.
-      for (const t of m.tabs) for (const k of ['words', 'broken']) if (t[k]) t[k] = W.said[t[k]] ?? t[k];
-      Object.assign(state, { tabs: m.tabs, hosts: m.hosts, mac: m.mac, mark: m.mark, server: !!m.server });
-      if (!there) { kept.set('mac', m.mac); kept.set('mark', m.mark); if (!m.server && machines.length) heardOf([]); }
-      state.looks = m.colors;
+      for (const t of m.tabs) { born.delete(t.id); for (const k of ['words', 'broken']) if (t[k]) t[k] = W.said[t[k]] ?? t[k]; }
+      Object.assign(l, { tabs: m.tabs, hosts: m.hosts ?? [], mac: m.mac, mark: l.home ? m.mark : m.mark ?? l.mark, server: !!m.server, looks: m.colors, told: true });
+      if (l.home) { kept.set('mac', m.mac); kept.set('mark', m.mark); }
+      state.looks = home.looks ?? l.looks;
+      merge();
       paintAll();
       $('app').hidden = false; $('pair').hidden = true;
-      desk?.sync();
+      if (!first) { first = performance.now(); setTimeout(() => { settle(); show(); }, 3100); }
+      settle();
       show();
       for (const p of panes()) p.lay();
-      if (isNew) { isNew = false; begin(); }
-      if (renewed) { renewed = false; setup.settings(); }
-      if (state.held && ![...state.tabs, ...state.hosts].some(t => (t.id ?? t.name) === state.held) && state.held !== state.mac) showMenu(false);
+      if (renewed && l.home) { renewed = false; setup.settings(); }
+      if (state.held && ![...state.tabs, ...home.hosts].some(t => (t.id ?? t.name) === state.held) && state.held !== home.mac) showMenu(false);
       break;
-    case 'machines': if (!there) heardOf(m.list); break;
+    case 'members': { l.net = m; m.at = Date.now(); const out = l.home ? joined(m) : []; merge(); out.forEach(left); settle(); show(); break; }
     case 'screen': then(p => { p.picture = m; }); break;
     case 'commands': then(p => p.commands(m)); break;
-    case 'gone': if (desk) desk.gone(m.stream); else if (m.stream === pane.stream) leave(pane.id === shut ? undefined : W.gone); break;
-    case 'opened': if (asked && performance.now() - asked.at < 20000) { asked.act(m.tab); if (!desk) { passed(m.tab); passing = { id: m.tab, ends: asked.ends }; } asked = null; } if (desk) { tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
-    case 'doors': ports.told(m); break;
-    case 'git': case 'ports': case 'port': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': questions.get(m.n)?.end(m); break;
-    case 'past': for (const p of panes()) p.talk.heard(m); break;
+    case 'gone': gone(l, m.stream); break;
+    case 'opened': born.set(m.tab, l); if (asked && performance.now() - asked.at < 20000) { asked.act(m.tab); if (!desk) { passed(m.tab); passing = { id: m.tab, ends: asked.ends }; } asked = null; } if (desk) { tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
+    case 'doors': l.doors = m; if (l === cur()) ports.told(m); break;
+    case 'git': case 'ports': case 'port': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': case 'take': l.answer(m); break;
+    case 'past': for (const p of panes()) if (p.at === l) p.talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;
     // After all that this page had missed.
-    case 'pong': if (settled && m.n >= settled) { settled = 0; typing.cut(); } if (m.n === number) { kept.set(own('seen'), Math.round(Date.now() / 1000)); state.latency = Math.round(performance.now() - sent); showLatency(); } break;
+    case 'pong': if (l.settled && m.n >= l.settled) { l.settled = 0; if (pane.at === l) typing.cut(); } if (m.n === l.number) { kept.set(l.home ? 'seen' : 'seen@' + l.id, Math.round(Date.now() / 1000)); l.latency = Math.round(performance.now() - l.sent); showLatency(); } break;
   }
 }
 
@@ -396,8 +371,85 @@ function passed(id) {
   passing = null;
 }
 
-// Just opened, or turned to another machine.
-let isNew = true;
+// MARK: The network (§23.14)
+
+// The service that this page is from says who is in the network: the page has a line to each of
+// the others. old: as it was kept, before that one has said anything; then nothing is connected
+// yet. What it gives back are the lines to those that are no members any more.
+function joined(m, old) {
+  if (!old) {
+    Object.assign(home, { id: m.id ?? '', key: m.key ?? '' });
+    network = m.standing === 'member' && m.id ? { id: m.id, services: m.services ?? [], mine: m.mine ?? [] } : null;
+    kept.set('members', network);
+    upgrade(m);
+  }
+  const want = new Map((network?.services ?? []).filter(s => s.id !== network.id).map(s => [s.id, s])), out = [];
+  for (const [id, l] of links) if (!want.has(id)) { links.delete(id); l.end(); out.push(l); }
+  for (const [id, s] of want) {
+    const had = links.get(id), its = { id, name: s.name, url: s.url ?? '', key: s.key, system: s.system ?? '' };
+    const l = had ?? new Link(home.on, its), moved = !!had && (had.url !== its.url || had.key !== its.key);
+    Object.assign(l, its);
+    if (!l.told || !l.mark) l.mark = drawn(s.mark) ?? l.mark;
+    links.set(id, l);
+    if (moved) l.pass = l.why = '';
+    // One without an address is reached by nobody but those that it goes to itself.
+    if (!l.url) l.why = 'nowhere'; else if (old) continue; else if (moved && l.ws) l.cut(); else if (!l.ws) { l.tries = 0; l.connect(); }
+  }
+  picturesFrom(several() || key ? picture : null);
+  return out;
+}
+// A device that was paired before there were keys shows its own now, and is a member from then on.
+let upgraded = false;
+async function upgrade(m) {
+  const mine = await myKey();
+  if (!mine || upgraded || (m.devices ?? []).some(d => d.key === mine.line)) return;
+  upgraded = true;
+  fetch('/api/pair', { method: 'POST', ...home.auth, body: JSON.stringify({ key: mine.line }), cache: 'no-store' }).catch(() => { /* the next time */ });
+}
+// A picture that a terminal shows (§21.10): from the service that is looked at, or whichever has it.
+async function picture(name) {
+  const first = cur();
+  let a = null;
+  for (const l of [first, ...all().filter(l => l !== first && l.online)]) {
+    try { a = await fetch(`${l.base}/api/picture/${name}`, l.auth); if (a.ok) return a; } catch { /* the next one */ }
+  }
+  return a ?? Response.error();
+}
+
+// All the tabs: each from the service that keeps it. One that two of them say they keep is with
+// the one that took it over last, as they settle it among themselves. Those of a service that is
+// away stay, grey: as it last told of them here, or as another one knows them.
+function merge() {
+  const best = new Map(), known = net()?.known ?? {};
+  for (const l of all()) {
+    const gone = several() && isAway(l), rank = l.online ? 2 : gone ? 0 : 1;
+    for (const t of l.told ? l.tabs : known[l.id]?.tabs ?? []) {
+      const had = best.get(t.id), c = { rank, from: l.id, tab: { ...t, of: l.home ? '' : l.id, ...(gone && { away: true }) } };
+      if (!had || (rank - had.rank || (t.times ?? 0) - (had.tab.times ?? 0) || (c.from > had.from ? 1 : -1)) > 0) best.set(t.id, c);
+    }
+  }
+  state.tabs = [...best.values()].map(c => c.tab);
+  repoint();
+}
+// What shows a tab goes on with the service that keeps it now.
+function repoint() {
+  for (const p of panes()) {
+    const to = p.id && linkOf(p.id);
+    if (!to || to === p.at || (p.at === null && to === p.left)) continue;
+    if (p.at?.online && p.stream !== null) p.at.say({ t: 'close', stream: p.stream });
+    p.again();
+  }
+}
+// The window of a computer is as it was left, with the tabs that are still there: known once
+// every service has said which it keeps, or is away; not later than a few seconds after the first.
+let isNew = true, first = 0;
+const coming = () => isNew && (!first || performance.now() - first < 3000) && all().some(l => !l.told && !isAway(l) && (l.home || !!l.url));
+function settle() {
+  desk?.sync();
+  if (!isNew || !first || coming()) return;
+  isNew = false;
+  begin();
+}
 // On a computer there is a terminal to type in, as in any other: not a page that says how to get one.
 function begin() {
   if (!desk || desk.areas.some(a => a.tabs.length)) return;
@@ -405,49 +457,59 @@ function begin() {
   say({ t: 'new', ...room() });
 }
 
-// MARK: Machines (§23.11)
-
-function heardOf(list) {
-  if (JSON.stringify(machines = list) !== JSON.stringify(kept.get('machines', []))) { kept.set('machines', list); show(); }
-  around();
+// A tab is gone from a service. Where there are several it may have gone to another one, which
+// says so a moment later: what shows the tab then goes on there.
+const moving = new Set();
+function gone(l, stream) {
+  const p = of(stream, l), id = p?.id;
+  if (!p) return;
+  const ends = () => { if (desk) desk.gone(stream); else if (stream === pane.stream) leave(id === shut ? undefined : W.gone); };
+  if (!several() || id === shut) return ends();
+  p.at = null; p.left = l;
+  repoint();
+  setTimeout(() => { if (p.stream === stream) ends(); }, moving.has(id) ? 10000 : 1500);
 }
-// Whether they are on, only they can say.
-const isOn = new Map();
-function around() {
-  if (document.hidden || there) return;
-  for (const m of machines) fetch(m.url + '/api/session', { ...withKey(m), cache: 'no-store', signal: AbortSignal.timeout?.(5000) }).then(a => a.ok, () => false).then(on => { if (isOn.get(m.id) !== on) { isOn.set(m.id, on); show(); } });
-}
-setInterval(around, 15000);
-// This page is not let in.
-function refused(s) {
-  if (!there) return s.moved ? hasMoved(s.moved) : askToPair();
-  toast(W.stranger(there.name), 4000);
-  turn(null);
+// A service is no member any more: what showed its tabs shows nothing.
+function left(o) {
+  for (const p of panes()) if (p.at === o) { const s = p.stream; p.at = null; if (desk) desk.gone(s); else if (p === pane) leave(W.gone); }
 }
 
-// The page goes to another one, null: back to that with the service. What it had of this one stays there.
-function turn(to) {
-  if (to?.id === there?.id) return;
-  for (const d of opened()) d.flush();
-  say({ t: 'bye' });
-  part(); clearTimeout(retry); clearTimeout(losing); typing.cut();
-  last = null; peer = ''; got = 0; life++; sent = settled = tries = 0;
-  for (const q of [...questions.values()]) q.end({ why: 'none' });
-  while (stack.length) stack.pop().end();
-  for (const d of docs.values()) d.end();
-  docs.clear();
-  if (!desk && pane.id) leave();
-  there = to;
-  comesFrom();
-  Object.assign(state, { tabs: [], hosts: [], mac: to?.name ?? kept.get('mac', ''), mark: to ?? kept.get('mark', null), server: false, lost: false, last: null, order: kept.get(own('order'), []) });
-  state.views.clear(); state.zooms.clear();
-  shown = ''; isNew = true;
-  if (desk) desk.load();
-  files.clear(); git.clear(); ports.clear();
-  $('pair').hidden = true; $('app').hidden = false;
-  show(); start();
+// A tab goes to another service: that one opens it under its id, and the one that had it lets
+// go when it hears of that. Its program goes on if it is held by the machine itself (tmux, or
+// the small program there); else there is a new login, and the user is asked first.
+const taken = new Map();
+async function take(t, to) {
+  const from = serviceOf(t) ?? home, k = (net()?.known?.[from.id]?.tabs ?? []).find(x => x.id === t.id) ?? {};
+  if (!to?.online || taken.get(t.id)?.asks) return;
+  if ((t.hangs ?? k.hangs) === 'ssh' && await ask({ title: W.reopenTitle(t.title, called(to)), text: W.reopenText, ok: W.reopen }) === null) return;
+  taken.set(t.id, { asks: true }); moving.add(t.id);
+  show();
+  const its = { title: t.title, host: t.host ?? k.host, hangs: t.hangs ?? k.hangs, times: Math.max(t.times ?? 0, k.times ?? 0), entry: k.entry, named: !!t.named };
+  const r = await to.question({ t: 'take', tab: t.id, from: from.id, its, ...room(), light: day.matches, text: W.relogin(called(from), called(to)) }, 40000, true);
+  setTimeout(() => moving.delete(t.id), 10000);
+  if (r.why) { taken.delete(t.id); toast(r.why === 'none' ? W.why.none() : r.why === 'away' ? W.cannot(called(to)) : W.cannotTake(called(to)), 3500); return show(); }
+  // For a while the list says who has it now.
+  taken.set(t.id, { by: to });
+  setTimeout(() => { if (taken.get(t.id)?.by === to) taken.delete(t.id); show(); }, 30000);
+  show();
 }
-$('machine').onclick = () => { showMenu(false); turn(null); };
+// Those that could have it instead.
+const takers = t => (['tmux', 'kept', 'ssh'].includes(t.hangs) && !t.readOnly ? all().filter(l => l.online && l !== serviceOf(t)) : []);
+
+// This page is not let in where it is from.
+function refused(s) { return s.moved ? hasMoved(s.moved) : askToPair(); }
+
+// Each service by itself: whether it is there, and how far away.
+$('machine').onclick = () => {
+  if (!several()) return;
+  showMenu(false);
+  dropMenu(all().map(l => {
+    const off = isAway(l), r = el('div', 'service' + (off ? ' off' : '')), mark = el('span', 'sign');
+    mark.append(sign({ ...markOf(l), hollow: off }));
+    r.append(mark, el('span', '', called(l)), el('em', '', l.online ? (l.latency != null ? W.ms(l.latency) : '') : off ? W.offline : W.reconnecting));
+    return r;
+  }), $('machine'), undefined, true);
+};
 
 // What this screen has room for, with the keyboard down and nothing written: a tab opened on a
 // device is as large as that (§22.5).
@@ -521,7 +583,7 @@ function showList(on) {
   $('app').classList.toggle('away', away);
   $('side').ariaExpanded = !away;
   files.look();
-  $('side').classList.toggle('waits', state.tabs.some(t => t.state === 'blocked' && t.id !== pane.id));
+  $('side').classList.toggle('waits', state.tabs.some(t => t.state === 'blocked' && !t.away && t.id !== pane.id));
 }
 $('side').onclick = () => showList($('app').classList.contains('away'));
 $('shade').onclick = () => showList(false);
@@ -537,25 +599,21 @@ $('view').addEventListener('touchstart', e => { const t = e.touches[0]; edge = e
 $('view').addEventListener('touchcancel', () => { edge = null; });
 $('view').addEventListener('touchend', e => { const t = e.changedTouches[0], from = edge; edge = null; if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) wide.matches ? showList(true) : goBack(); });
 
-function part() {
-  clearInterval(pinger); answered();
-  const s = ws; ws = null; state.online = false; s?.close();
-  lose();
-}
 // Closed or loaded again: this page does not come back.
-addEventListener('pagehide', e => { for (const d of opened()) d.flush(); if (!e.persisted) { say({ t: 'bye' }); peer = ''; } });
+addEventListener('pagehide', e => { for (const d of opened()) d.flush(); if (!e.persisted) for (const l of all()) { l.say({ t: 'bye' }); l.peer = ''; } });
 document.addEventListener('visibilitychange', () => {
+  const part = () => { for (const l of all()) l.part(); };
   clearTimeout(away);
   // iOS cuts the line soon after anyway. A window that is covered goes on for a while; for the
   // whole night it would keep the Mac awake.
   if (document.hidden) for (const d of opened()) d.flush();
   if (document.hidden) { if (computer || ports.waits) away = setTimeout(part, computer ? 300000 : 30000); else part(); return; }
-  tries = 0;
-  show(); connect();
+  show();
+  for (const l of all()) { l.tries = 0; l.connect(); }
   // Out of date, as far as anybody knows.
-  setTimeout(() => { if (!state.online) for (const p of panes()) p.stage.classList.toggle('old', !!p.id); }, 400);
+  setTimeout(() => { for (const p of panes()) if (p.at && !p.at.online) p.stage.classList.toggle('old', !!p.id); }, 400);
 });
-addEventListener('online', () => { tries = 0; connect(); });
+addEventListener('online', () => { for (const l of all()) { l.tries = 0; l.connect(); } });
 
 // MARK: What is shown
 
@@ -583,67 +641,90 @@ function paintPage(c) {
 
 function show() {
   // On a computer a tab keeps its place in the list, and says there that it waits.
-  const tabs = sorted(), waiting = tabs.filter(t => !desk && t.state === 'blocked'), others = tabs.filter(t => !waiting.includes(t)), here = others.filter(t => t.loose && !state.server), macs = others.filter(t => !here.includes(t));
+  const tabs = sorted(), there = tabs.filter(t => !t.away), waiting = there.filter(t => !desk && t.state === 'blocked'), others = there.filter(t => !waiting.includes(t)), here = others.filter(t => t.loose && !serviceOf(t)?.server), macs = others.filter(t => !here.includes(t));
   showMachine(); showLatency();
   const parts = [];
-  const group = (title, l) => { if (l.length) { const g = el('div', l.length > 1 ? 'group' : 'group one'); g.append(el('h3', '', title), ...l.map((t, i) => row(t, i === l.length - 1))); parts.push(g); } };
-  group(W.waiting, waiting);
-  group(W.here, here);
-  group(here.length ? W.macs : waiting.length ? W.others : W.all, macs);
-  if (!state.tabs.length && state.mac) parts.push(el('h3', '', W.noTabs(state.mac)));
-  // Those with terminals of their own, this one, and the others. Seen from there it has none.
-  const l = there || !state.mac ? [] : [...machines, state.mark && { ...state.mark, name: state.mac, hub: true }, ...state.hosts].filter(Boolean);
-  if (!there && state.mac) parts.push(el('h3', '', W.hosts), ...l.map(h => host(h)), adding());
-  const sign = JSON.stringify([tabs, l, l.map(h => isOn.get(h.id)), pane.id, state.held, W === words.zh]);
+  const group = (title, l, kind = '') => { const g = el('div', (l.length > 1 ? 'group' : 'group one') + kind); g.append(title, ...l.map((t, i) => row(t, i === l.length - 1))); parts.push(g); };
+  const named = (title, l) => { if (l.length) group(el('h3', '', title), l); };
+  named(W.waiting, waiting);
+  named(W.here, here);
+  named(here.length ? W.macs : waiting.length ? W.others : W.all, macs);
+  if (!state.tabs.length && home.mac) parts.push(el('h3', '', several() ? W.noTabsAll : W.noTabs(home.mac)));
+  // Those of a service that is away, under its name: until it is back, or another one has them.
+  const off = several() ? all().filter(isAway) : [];
+  for (const l of off) {
+    // In a narrow list it breaks between its parts, not inside one; the dot between two of them is
+    // drawn (app.css), so that a line does not begin with one.
+    const h = el('h3', 'off'), mark = el('span', 'sign'), says = el('span', 'says'), parts = el('span', 'parts');
+    mark.append(sign({ ...markOf(l), hollow: true }));
+    parts.append(...awayWords(l).split(' · ').map(s => el('span', '', s)));
+    says.append(parts); h.append(mark, says);
+    group(h, tabs.filter(t => t.away && serviceOf(t) === l), ' away');
+  }
+  // The machines: the services, each with terminals of its own, and those that the one this page is from logs in to.
+  const l = !home.mac ? [] : [...(several() ? all().map(s => ({ ...markOf(s), name: called(s), hub: true, of: s.home ? '' : s.id })) : [home.mark && { ...home.mark, name: home.mac, hub: true }]), ...home.hosts].filter(Boolean);
+  if (home.mac) parts.push(el('h3', '', W.hosts), ...l.map(h => host(h)), adding());
+  const sign2 = JSON.stringify([tabs, l, all().map(s => [s.online, isAway(s), s.why, s.since]), [...taken].map(([id, t]) => [id, !!t.asks]), pane.id, state.held, W === words.zh]);
   // Not under a finger: the row that is held or pulled would be gone.
-  if (sign !== shown && !press) { shown = sign; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
-  const t = tab(), f = front();
+  if (sign2 !== shown && !press) { shown = sign2; const y = $('tabs').scrollTop; $('tabs').replaceChildren(...parts); $('tabs').scrollTop = y; }
+  const t = tab(), f = front(), c = cur();
   if (t) { $('title').textContent = t.title; if (!t.once) state.last = t.id; }
   $('app').classList.toggle('filed', !!stack.length);
+  // What is open to other devices is said by each service of itself.
+  if (c !== looked) { looked = c; ports.clear(); if (c.doors) ports.told(c.doors); }
   showList();
-  typing.look(t, state.online);
+  typing.look(t, !!t && !!serviceOf(t)?.online);
   offer(t);
+  // Nothing is to be had of a tab while its service is away.
+  for (const p of panes()) if (p.id && !p.grid) { const s = linkOf(p.id); if (s && isAway(s)) p.none.textContent = W.awayOne(called(s)); }
   if (desk) { document.title = (f ?? t)?.title ?? 'carTerm'; return; }
   $('bar').style.visibility = pane.id ? '' : 'hidden';
   if (!pane.id && !pane.none.textContent) pane.none.textContent = W.pick;
 }
-let shown = '';
+let shown = '', looked = null;
+// Since when a service is away, as far as anybody knows: when its line here was cut, or when the others last heard it.
+function awayWords(l) {
+  const n = net(), k = n?.known?.[l.id], at = l.told || !k?.ago ? l.since : (n.at ?? Date.now()) - k.ago * 1000, d = new Date(at);
+  if (l.why && l.why !== 'away') return W.cannot(called(l));
+  if (!at) return W.awayOne(called(l));
+  return W.awaySince(called(l), d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(W.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : when(Math.round(at / 1000), W));
+}
 
-// Which one this is, whether the service is on it, and what there is to say when it does not answer.
+// Which service this is, or which there are; and what there is to say when none of them answers.
 function showMachine() {
-  const { mac, mark } = state, lost = state.lost && !(desk && state.tabs.length), s = mark && sign(mark);
-  if (s && lost) Object.assign(s.style, { fill: 'none', stroke: 'var(--warn)', strokeWidth: 1.3 });
-  $('machine').disabled = !there; $('machine').ariaLabel = there ? W.toHub(kept.get('mac', '')) : '';
-  $('mark').replaceChildren(...(s ? [s] : [])); $('mac').textContent = mac || 'carTerm';
-  $('gear').hidden = !!there || !mac;
-  $('hub').textContent = W.hub; $('hub').hidden = !!there || state.lost || !mac;
+  const { mac } = home, many = several(), off = all().filter(isAway), lost = (many ? off.length > links.size : home.lost) && !(desk && state.tabs.length);
+  const marks = many ? all().map(l => sign({ ...markOf(l), hollow: off.includes(l) })) : home.mark ? [sign(home.mark)] : [];
+  if (!many && marks[0] && lost) Object.assign(marks[0].style, { fill: 'none', stroke: 'var(--warn)', strokeWidth: 1.3 });
+  $('machine').disabled = !many;
+  $('mark').replaceChildren(...marks);
+  $('mac').textContent = !many ? mac || 'carTerm' : off.length === 1 ? W.awayOne(called(off[0])) : off.length ? W.awayMany(off.length) : W.services(links.size + 1);
+  $('machine').classList.toggle('many', many);
+  $('gear').hidden = !mac;
+  $('hub').textContent = W.hub; $('hub').hidden = many || home.lost || !mac;
   $('app').classList.toggle('lost', lost); $('lost').hidden = !lost;
   if (!lost) return;
-  const seen = kept.get(own('seen'), 0), [h, text, again, last, hint, instead] = $('lost').children;
-  h.textContent = W.cannot(mac || 'carTerm'); text.textContent = there ? W.itsOff : W.hubOff; again.textContent = W.retry;
+  const seen = kept.get('seen', 0), [h, text, again, last, hint, instead] = $('lost').children;
+  h.textContent = many ? W.cannotAny : W.cannot(mac || 'carTerm'); text.textContent = many ? '' : W.hubOff; again.textContent = W.retry;
   last.textContent = seen ? W.last(when(seen, W)) : ''; hint.textContent = W.tailscale;
-  // Its own page is not needed for that: this one is still here.
-  const m = !there && machines.find(m => isOn.get(m.id));
-  instead.hidden = !m;
-  if (m) { instead.textContent = W.instead(m.name); instead.onclick = () => turn(m); }
+  instead.hidden = true;
 }
 $('lost').children[2].onclick = e => {
   const b = e.currentTarget;
   b.disabled = true; setTimeout(() => { b.disabled = false; }, 1200);
-  tries = 4; clearTimeout(retry); around();
-  state.tabs.length ? connect() : start();
+  for (const l of all()) { l.tries = 4; clearTimeout(l.retry); if (!l.home) l.connect(); }
+  home.told ? home.connect() : start();
 };
 
 function showLatency() {
-  const now = state.latency != null ? ' · ' + W.ms(state.latency) : '';
-  $('count').replaceChildren(state.lost ? warning(W.lost) : state.online || !state.mac ? now.slice(3) : warning(W.reconnecting));
+  const c = cur(), many = several(), now = c.latency != null ? ' · ' + W.ms(c.latency) : '';
+  $('count').replaceChildren(many ? '' : c.lost ? warning(W.lost) : c.online || !c.mac ? now.slice(3) : warning(W.reconnecting));
   if (desk) {
     const said = front()?.status;
-    return desk.status.replaceChildren(!state.online ? warning(state.lost ? W.lost : W.reconnecting) : said ? el('span', 'now', said + (said === W.unsaved ? ` · ${apple ? '⌘' : 'Ctrl+'}S` : '')) : (machines.length ? state.mac : '') + (machines.length ? now : now.slice(3)));
+    return desk.status.replaceChildren(!c.online ? warning(many && isAway(c) ? W.awayOne(called(c)) : c.lost ? W.lost : W.reconnecting) : said ? el('span', 'now', said + (said === W.unsaved ? ` · ${apple ? '⌘' : 'Ctrl+'}S` : '')) : many ? called(c) + now : now.slice(3));
   }
   const t = tab();
   if (!t) return;
-  $('place').replaceChildren(...(state.online ? [t.broken ? warning(t.broken) : t.place, (t.readOnly ? ' · ' + W.readOnly : '') + now] : [warning(W.reconnecting)]));
+  $('place').replaceChildren(...(c.online ? [t.broken ? warning(t.broken) : t.place, (t.readOnly ? ' · ' + W.readOnly : '') + now] : [warning(t.away ? W.awayOne(called(c)) : W.reconnecting)]));
 }
 const warning = s => el('b', '', s);
 
@@ -653,9 +734,12 @@ const shapes = {
 };
 function sign(t) {
   if (t.file) return shapesOf.file();
-  if (!t.shape) { const s = svg('0 0 15 12', '', ['rect', { x: 2.4, y: 1, width: 10.2, height: 7.4, rx: 1.2 }], ['path', { d: 'M.6 10.6h13.8' }]); s.style.width = '15px'; s.style.strokeWidth = 1.2; return s; }
-  const s = svg('0 0 12 12', '', shapes[t.shape]);
-  s.style.width = '12px'; s.style.fill = day.matches && t.light || t.color; s.style.stroke = 'none';
+  // A tab, where there are several services: by the one that keeps it (§23.14), hollow while that is away.
+  const k = t.id && several() ? { ...markOf(serviceOf(t) ?? home), hollow: !!t.away } : t;
+  if (!k.shape) { const s = svg('0 0 15 12', '', ['rect', { x: 2.4, y: 1, width: 10.2, height: 7.4, rx: 1.2 }], ['path', { d: 'M.6 10.6h13.8' }]); s.style.width = '15px'; s.style.strokeWidth = 1.2; if (k.hollow) s.style.opacity = .5; return s; }
+  const s = svg('0 0 12 12', '', shapes[k.shape] ?? shapes.circle), c = day.matches && k.light || k.color;
+  s.style.width = '12px';
+  Object.assign(s.style, k.hollow ? { fill: 'none', stroke: c, strokeWidth: 1.3 } : { fill: c, stroke: 'none' });
   return s;
 }
 
@@ -669,22 +753,31 @@ function signs(t) {
 }
 
 function row(t, last) {
-  const b = el('div', 'tab' + (last ? ' last' : '') + (t.id === pane.id ? ' current' : '') + (t.id === state.held ? ' held' : '')), go = el('button', 'go'), grip = el('span', 'grip');
-  b.dataset.id = t.id;
+  const b = el('div', 'tab' + (last ? ' last' : '') + (t.id === pane.id ? ' current' : '') + (t.id === state.held ? ' held' : '')), go = el(t.away ? 'div' : 'button', 'go'), grip = el('span', 'grip');
   grip.append(svg('0 0 16 12', '', ['path', { d: 'M1 1.5h14M1 6h14M1 10.5h14' }]));
   const mark = el('span', 'sign'); mark.append(sign(t));
-  const what = el('div', 'what'), sub = el('div', 'sub'), side = el('div', 'side');
-  if (t.state === 'blocked') sub.append(warning(t.words + (t.detail ? W.colon : '')), t.detail ?? '');
+  const what = el('div', 'what'), sub = el('div', 'sub'), side = el('div', 'side'), by = taken.get(t.id)?.by, inside = el('div', 'in');
+  if (t.away) sub.textContent = t.place ?? t.host ?? '';
+  else if (by && by === serviceOf(t)) sub.textContent = W.takenBy(called(by));
+  else if (t.state === 'blocked') sub.append(warning(t.words + (t.detail ? W.colon : '')), t.detail ?? '');
   else sub.textContent = t.broken ? `${t.place} · ${t.broken}` : t.words && t.state !== 'working' ? `${t.place} · ${t.words}` : t.place;
   what.append(el('div', 'name', t.title), sub);
+  inside.append(what, side);
+  go.append(mark, inside);
+  b.append(grip, go);
+  if (t.away) {
+    // It is with a service that is away: another one can have it, if its machine is another one still.
+    const to = main(), act = el('button', 'act', t.hangs === 'ssh' ? W.reopen : W.take);
+    act.disabled = !!taken.get(t.id)?.asks; act.onclick = () => take(t, to);
+    if (to.online && takers(t).includes(to)) inside.append(act);
+    return b;
+  }
+  b.dataset.id = t.id;
   if (desk && t.state === 'blocked') side.append(t.words ?? '');
   if (t.progress >= 0) side.append(t.progress + '%');
   if (t.readOnly) side.append(W.readOnly);
   side.append(...signs(t));
   if (desk) b.title = [t.title, t.place, t.broken ?? t.words].filter(Boolean).join('\n');
-  const inside = el('div', 'in'); inside.append(what, side);
-  go.append(mark, inside);
-  b.append(grip, go);
   b.onclick = e => { if (!grip.contains(e.target)) choose(t.id); };
   return b;
 }
@@ -757,7 +850,7 @@ function pull(e, r) {
         const ids = all.map(o => o.dataset.id), order = sorted().map(t => t.id), places = ids.map(id => order.indexOf(id)).filter(i => i >= 0).sort((a, b) => a - b);
         ids.splice(to, 0, ...ids.splice(from, 1));
         ids.filter(id => order.includes(id)).forEach((id, i) => { order[places[i]] = id; });
-        state.order = order; kept.set(own('order'), order);
+        state.order = order; kept.set('order', order);
       }
       press = null; shown = ''; list.classList.remove('pulling');
       show();
@@ -774,18 +867,19 @@ function adding() {
   b.onclick = () => setup.machine('');
   return b;
 }
-// A tap opens a tab there; one with terminals of its own is looked at itself.
+// A tap opens a tab there: on a service, a terminal of its own.
 function host(h) {
-  const off = h.url && isOn.get(h.id) === false;
+  const s = h.of ? links.get(h.of) : home, off = !!h.hub && several() && !s?.online;
   const b = el('button', 'tab host' + (off ? ' off' : '') + (h.name === state.held ? ' held' : '')), mark = el('span', 'sign'), inside = el('div', 'in');
-  mark.append(sign(h));
-  inside.append(el('div', 'name', h.name), el('div', 'side', off ? W.off : h.hub ? W.hub : h.readOnly ? W.readOnly : ''));
+  mark.append(sign(off ? { ...h, hollow: true } : h));
+  inside.append(el('div', 'name', h.name), el('div', 'side', off ? W.offline : h.hub ? W.hub : h.readOnly ? W.readOnly : ''));
   b.append(mark, inside);
   // What it is can still be looked at: held, or with the right button.
   b.disabled = off; b.ariaDisabled = off || !!h.readOnly;
-  if (!h.url) b.dataset.host = h.name;
+  // Of the others, the page that each has of its own.
+  if (s === home) b.dataset.host = h.name;
   if (desk && h.detail) b.title = h.detail;
-  b.onclick = () => { if (!h.readOnly) h.url ? turn(h) : say({ t: 'new', ...(h.hub ? {} : { host: h.name }), ...room() }); };
+  b.onclick = () => { if (!h.readOnly) say({ t: 'new', ...(h.hub ? {} : { host: h.name }), ...room() }, s); };
   return b;
 }
 $('gear').onclick = () => setup.settings();
@@ -806,6 +900,9 @@ function deeds(t) {
   l.push(item(W.copy, () => say({ t: 'new', like: t.id, ...room() })));
   if (t.over) l.push(item(W.again, () => say({ t: 'reconnect', tab: t.id })));
   if (t.tmux) l.push(item(W.keys.detach, () => say({ t: 'detach', tab: t.id })));
+  // To another service of the network (§23.14).
+  const to = takers(t);
+  if (to.length) l.push(el('h3', '', W.handOver), ...to.map(s => item(called(s), () => take(t, s))));
   const shut = item(W.close, () => close(t));
   shut.classList.add('bad');
   return [l, [shut]];
@@ -818,7 +915,7 @@ function options(r) {
   if (h) {
     showMenu(false);
     state.held = h; r.classList.add('held');
-    return dropMenu([...(r.ariaDisabled === 'true' ? [] : [item(h === state.mac ? W.add : W.sheet.connect, () => r.click())]), item(W.sheet.settingsOf, () => setup.machine(h))], r, r.querySelector('.in').getBoundingClientRect().left - 14, true);
+    return dropMenu([...(r.ariaDisabled === 'true' ? [] : [item(h === home.mac ? W.add : W.sheet.connect, () => r.click())]), item(W.sheet.settingsOf, () => setup.machine(h))], r, r.querySelector('.in').getBoundingClientRect().left - 14, true);
   }
   const t = state.tabs.find(t => t.id === r.dataset.id);
   if (!t) return;
@@ -971,8 +1068,9 @@ const viewer = new Viewer($('picture'));
 const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const front = () => (desk ? desk.now?.file : stack.at(-1)) ?? null, opened = () => (desk ? [...docs.values()] : stack);
 // Of a red host: it is connected on the Mac only.
-const closed = host => !!state.hosts.find(h => h.name === host)?.readOnly;
-const trouble = (why, host) => (W.why[why === 'connect' && closed(host) ? (state.server ? 'shut' : 'closed') : why] ?? (() => why))(host, state.mac);
+const closedAt = (l, host) => !!l.hosts.find(h => h.name === host)?.readOnly;
+const troubleAt = (l, why, host) => (W.why[why === 'connect' && closedAt(l, host) ? (l.server ? 'shut' : 'closed') : why] ?? (() => why))(host, l.mac);
+const closed = host => closedAt(cur(), host), trouble = (why, host) => troubleAt(cur(), why, host);
 Object.assign(page, {
   ask: question, wide, trouble, closed, item, sizes, ahead: front, choose: pick,
   last: () => state.tabs.find(t => t.id === state.last) ?? null,
@@ -992,9 +1090,21 @@ const git = new Git({
   // On a phone and a tablet it also goes when another is shown.
   opens: (host, git, seen) => { asked = { at: performance.now(), ends: seen ? null : git.args.slice(0, 2), act: id => seen?.(id) }; say({ t: 'new', host: host ?? undefined, git, ...room() }); },
 }, $('git'));
-const ports = new Ports({ ...page, toast, sure: ask, near: () => atHome && !there, has: () => !key && !there && !navigator.standalone }, $('ports'));
+const ports = new Ports({ ...page, toast, sure: ask, near: () => atHome && cur() === home, has: () => !key && cur() === home && !navigator.standalone }, $('ports'));
 const files = git.files = ports.files = new Files({ ...page, menu: dropMenu, moved: () => { git.look(); ports.look(); } }, $('files')), ofDocs = { ...page, menu: dropMenu, list: page.folder };
-function docOf(p, reply) { const d = new Doc(ofDocs, p, reply); if (desk) docs.set(d.id, d); return d; }
+// Which service an open file of a computer's window is from, by its id: the window comes back as it was left.
+const filed = { of: id => links.get(kept.get('filed', {})[id]) ?? null, set: (id, l) => { const m = kept.get('filed', {}); if (l && !l.home) m[id] = l.id; else delete m[id]; kept.set('filed', m); } };
+// A file is of the service that was looked at when it was opened, and stays with it.
+function docOf(p, reply, l = filed.of(idOf(p.host, p.path)) ?? cur()) {
+  const view = Object.create(state, Object.fromEntries(['hosts', 'mac', 'mark', 'server', 'online', 'lost', 'latency'].map(k => [k, { get: () => l[k] }])));
+  const d = new Doc({
+    ...ofDocs, state: view, ask: (m, patience, once) => l.question(m, patience, once), say: m => l.say(m), trouble: (why, host) => troubleAt(l, why, host), closed: host => closedAt(l, host),
+    connect: host => { if (host) say({ t: 'new', host, ...room() }, l); },
+  }, p, reply);
+  d.link = l;
+  if (desk) { docs.set(d.id, d); filed.set(d.id, l); }
+  return d;
+}
 
 // over: the file with a link to this one; it is there again afterwards.
 function openFile(p, over, reply) {
@@ -1002,14 +1112,14 @@ function openFile(p, over, reply) {
   const id = idOf(p.host, p.path);
   if (desk) {
     const had = docs.get(id);
-    if (!had) docOf(p, reply);
+    if (!had) docOf(p, reply, cur());
     desk.file(id);
     had?.go(p.line);
     return front()?.focus();
   }
   if (stack.at(-1)?.id === id) return stack.at(-1).go(p.line);
   if (!over) while (stack.length) stack.pop().end();
-  const d = docOf(p, reply);
+  const d = docOf(p, reply, cur());
   stack.push(d); $('view').append(d.el); d.shown();
   if (!wide.matches) history.pushState({ ...history.state, files: stack.length }, '');
   if (upright.matches) state.over = false;
@@ -1043,17 +1153,17 @@ async function follow(a, at, shown) {
 // MARK: Settings (§23.12)
 
 const setup = new Sheet({
-  ask: question, wide, toast, words: () => W, zh: () => W === words.zh, sure: async q => await ask(q) !== null,
-  signOf: name => { const h = name === state.mac ? state.mark : state.hosts.find(h => h.name === name); return h ? sign(h) : null; },
-  server: () => state.server, name: () => state.mac, open: page.connect, when: at => when(at, W),
+  ask: (m, patience, once) => home.question(m, patience, once), wide, toast, words: () => W, zh: () => W === words.zh, sure: async q => await ask(q) !== null,
+  signOf: name => { const h = name === home.mac ? home.mark : home.hosts.find(h => h.name === name); return h ? sign(h) : null; },
+  server: () => home.server, name: () => home.mac, open: host => { if (host) say({ t: 'new', host, ...room() }, home); }, when: at => when(at, W),
   four: () => { const t = lit(state.looks).terminal; return [t.background, t.text, t.ansi[2], t.ansi[4]]; },
   lang: () => kept.get('lang', ''), speak: l => { kept.set('lang', l); speak(itsLang); label(); shown = ''; show(); },
-  updating: on => { renewing = on; }, renewed: renew, stopped: name => { part(); clearTimeout(retry); ended(W.sheet.stopped, W.sheet.stoppedText(name)); },
+  updating: on => { renewing = on; }, renewed: renew, stopped: name => { for (const l of all()) l.end(); ended(W.sheet.stopped, W.sheet.stoppedText(name)); },
 }, $('setup'));
 $('setup').classList.toggle('small', computer);
 // A password was asked for at its login: once, whether that is to go on.
 function offer(t) {
-  const box = $('offer'), h = !there && t && !t.over && t.key, no = kept.get('passwords', []);
+  const box = $('offer'), h = t && !t.over && !t.away && t.key, no = kept.get('passwords', []);
   box.hidden = !h || no.includes(h);
   if (box.hidden) return;
   if (desk && box.parentNode !== pane.stage) pane.stage.append(box);
@@ -1103,13 +1213,13 @@ function askToPair() {
   $('home').textContent = installed ? '' : computer ? W.install : W.home;
 }
 function offline() {
-  state.lost = true;
+  home.lost = true;
   $('app').hidden = false; $('pair').hidden = true;
   show();
 }
 // There is nothing more to see here.
 function ended(title, text) {
-  clearTimeout(retry);
+  clearTimeout(starting);
   askToPair(); $('pair').querySelector('form').hidden = true;
   $('pair').querySelector('h1').textContent = title; $('how').textContent = text; $('home').textContent = '';
 }
@@ -1130,10 +1240,11 @@ async function pair() {
   if (code.length !== 6 || pairing) return;
   pairing = true;
   try {
-    const its = await crypto.subtle?.digest('SHA-256', new TextEncoder().encode(mine));
-    const a = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ code, name: deviceName(), own: its && btoa(String.fromCharCode(...new Uint8Array(its))) }) });
+    // With its key it is a member of the network that this service is in (§23.14).
+    const mine = await myKey();
+    const a = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ code, name: deviceName(), id: device, key: mine?.line }) });
     const said = await a.json().catch(() => ({}));
-    if (a.ok) { if (said.key) { kept.set('key', key = said.key); comesFrom(); } $('code').blur(); $('pair').hidden = true; connect(); return; }
+    if (a.ok) { if (said.key) { kept.set('key', key = said.key); picturesFrom(picture); } $('code').blur(); $('pair').hidden = true; for (const l of all()) l.connect(); return; }
     $('wrong').textContent = said.error === 'wrong' ? W.wrong : from ? W.noneThere : W.none;
   } catch { $('wrong').textContent = W.failed; } finally { pairing = false; $('code').value = ''; }
 }
@@ -1155,23 +1266,32 @@ function label() {
   $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; $('which').children[3].textContent = W.ports.title; git.draw(); ports.draw();
 }
 
+let starting = 0, labelled = false;
 async function start() {
-  const at = there, s = await session();
-  if (at !== there) return;
-  if (!s) { offline(); clearTimeout(retry); retry = setTimeout(start, 3000); return; }
-  state.lost = false;
-  speak(itsLang = s.lang);
-  if (!there) from = s.server ?? '';
-  label(); setSide(state.side);
+  const s = await home.session();
+  clearTimeout(starting);
+  if (!s) {
+    // It is away. The others of its network are there all the same.
+    if (!labelled) { labelled = true; speak(itsLang = kept.get('speaks', '')); label(); setSide(state.side); }
+    offline(); starting = setTimeout(start, 3000);
+    for (const l of links.values()) l.connect();
+    return;
+  }
+  home.lost = false;
+  speak(itsLang = s.lang); kept.set('speaks', s.lang);
+  from = s.server ?? '';
+  labelled = true; label(); setSide(state.side);
   // The width of a cell is that of the font.
   await Promise.all([document.fonts.load('12px Term'), document.fonts.load('700 12px Term')]).catch(() => {});
   // Scanned, or opened from the terminal that shows them: with the digits (§23.12).
   const digits = /^#(\d{6})$/.exec(location.hash)?.[1];
   if (digits) history.replaceState(null, '', '/');
-  if (!s.paired) { refused(s); if (digits && !there) { $('code').value = digits; pair(); } return; }
+  if (!s.paired) { refused(s); if (digits) { $('code').value = digits; pair(); } return; }
   $('pair').hidden = true;
-  connect();
+  for (const l of all()) l.connect();
 }
-addEventListener('pageshow', e => { if (e.persisted) connect(); });
+addEventListener('pageshow', e => { if (e.persisted) for (const l of all()) l.connect(); });
+// As the network was when this page was last here.
+if (network) joined(null, true); else picturesFrom(key ? picture : null);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();

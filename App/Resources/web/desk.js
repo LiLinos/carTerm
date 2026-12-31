@@ -123,9 +123,11 @@ export class Desk {
   // Tabs are what they are on the Mac; those gone there are gone here. Of one on the screen the Mac
   // says so itself, or which other one has taken its place.
   sync() {
+    // Not all of the services have said yet which tabs they keep (§23.14).
+    const coming = this.page.coming();
     for (const a of this.areas) {
-      for (const id of [...a.tabs]) if (!this.page.tab(id) && (id !== a.on || a.pane.stream === null)) this.remove(a, id);
-      if (a.on && (a.file?.id ?? a.pane.id) !== a.on) this.turn(a, a.on);
+      for (const id of [...a.tabs]) if (!coming && !this.page.tab(id) && (id !== a.on || a.pane.stream === null)) this.remove(a, id);
+      if (a.on && (a.file?.id ?? a.pane.id) !== a.on) { if (!coming || this.page.tab(a.on)) this.turn(a, a.on); }
       else if (!a.on) a.pane.none.textContent = this.page.words().start;
     }
   }
@@ -169,7 +171,7 @@ export class Desk {
   gone(stream) { const a = this.areas.find(a => a.pane.stream === stream); if (a?.on) { this.remove(a, a.on); this.page.show(); } }
 
   // The Mac's own tabs go on there; one of this page's is closed.
-  drop(id) { const t = this.page.tab(id), a = this.of(id); if (t?.file) t.close().then(ok => { if (ok && this.of(id)) { this.remove(this.of(id), id); this.page.show(); } }); else if (t?.loose && !t.readOnly) this.page.close(t); else if (a) { this.remove(a, id); this.page.show(); } }
+  drop(id) { const t = this.page.tab(id), a = this.of(id); if (t?.file) t.close().then(ok => { if (ok && this.of(id)) { this.remove(this.of(id), id); this.page.show(); } }); else if (t?.loose && !t.readOnly && !t.away) this.page.close(t); else if (a) { this.remove(a, id); this.page.show(); } }
   remove(a, id) {
     const i = a.tabs.indexOf(id);
     a.tabs.splice(i, 1);
@@ -294,12 +296,12 @@ export class Desk {
   }
   leaf(a, t) {
     const W = this.page.words(), shut = el('button', 'x', this.page.icons.shut()), end = el('span', 'end', ...this.page.end(t)), sign = el('span', 'sign', this.page.sign(t));
-    const e = el('div', 'leaf' + (end.childNodes.length ? ' busy' : ''), sign, el('span', 'name', t.title));
+    const e = el('div', 'leaf' + (end.childNodes.length ? ' busy' : '') + (t.away ? ' away' : ''), sign, el('span', 'name', t.title));
     if (t.readOnly || !t.loose) e.append(el('span', 'where', t.readOnly ? W.readOnly : 'Mac'));
     e.append(end, shut);
     e.dataset.id = t.id;
     e.title = [t.title, t.place, t.broken ?? t.words].filter(Boolean).join('\n');
-    shut.title = shut.ariaLabel = t.file ? W.closeIt : t.loose ? W.close : W.takeOut;
+    shut.title = shut.ariaLabel = t.file ? W.closeIt : t.loose && !t.away ? W.close : W.takeOut;
     shut.onclick = () => this.drop(t.id);
     e.addEventListener('pointerdown', p => { if (p.button || shut.contains(p.target)) return; p.preventDefault(); this.choose(t.id); this.hand(); this.pull(p, a, t.id); });
     e.addEventListener('contextmenu', m => { m.preventDefault(); this.page.menu(t, m.clientX, m.clientY); });
