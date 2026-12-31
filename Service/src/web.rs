@@ -441,6 +441,27 @@ impl Web {
         }
     }
 
+    /// Others are members now (`link.rs`): whoever was taken away does not come in any more,
+    /// and the pages hear who there is.
+    pub fn members_changed(&self) {
+        let gone = crate::link::link().removed();
+        let its: Vec<String> = self.state.lock().unwrap().devices.ids().into_iter().filter(|d| gone.contains(d)).collect();
+        its.iter().for_each(|d| self.part_with(d));
+        self.all_peers().iter().for_each(|p| p.send(self.members(p)));
+    }
+    /// This service is in no network any more: nobody comes in by having been a member of it.
+    pub fn left_network(&self) {
+        let its = self.state.lock().unwrap().devices.forget_passes();
+        its.iter().for_each(|d| self.part_with(d));
+        self.all_peers().iter().for_each(|p| p.send(self.members(p)));
+    }
+    /// Who is in the network, for a page: it connects to the other services by itself.
+    fn members(&self, p: &Peer) -> Message {
+        let mut m = crate::link::link().told(false);
+        (m["mine"], m["known"]) = (json!(crate::link::link().adds_of(&p.device)), crate::mesh::known());
+        Message::text(m.to_string())
+    }
+
     pub fn part_with(&self, device: &str) {
         self.state.lock().unwrap().devices.remove(device);
         self.keep_devices();
@@ -457,7 +478,7 @@ impl Web {
         self.state.lock().unwrap().devices.with(Some(secret)).map(|d| d.id.clone())
     }
     pub fn knows(&self, device: &str) -> bool {
-        self.state.lock().unwrap().devices.list.iter().any(|d| d.id == device)
+        self.state.lock().unwrap().devices.knows(device)
     }
     #[cfg(test)]
     pub fn pair_for_tests(&self) -> (String, String) {
@@ -467,6 +488,11 @@ impl Web {
     }
     pub fn tailscale(&self) -> Option<String> {
         self.state.lock().unwrap().on.as_ref().and_then(|c| c.tailscale.clone())
+    }
+    /// None: the page is off.
+    pub fn port(&self) -> Option<u16> {
+        let s = self.state.lock().unwrap();
+        s.on.as_ref().map(|_| s.port).filter(|p| *p != 0)
     }
     /// Where devices have this page.
     pub fn url(&self) -> Option<String> {
@@ -554,12 +580,14 @@ impl Web {
             s.tailscale = Some(Tailscale::start(c.tailscale, port, Outside::page(), move |way| {
                 self.state.lock().unwrap().way = way.clone();
                 self.tell(&Event::Tailscale { state: way });
+                crate::link::link().says();
             }));
         }
         drop(s);
         left.iter().for_each(|p| self.leave(p));
         self.changed.notify_all();
         self.tell(&Event::Ready { port });
+        crate::link::link().says();
     }
 
     /// For good.
@@ -666,7 +694,7 @@ impl Web {
         let Ok(copy) = s.try_clone() else { return };
         let n = {
             let mut all = self.state.lock().unwrap();
-            if all.on.is_none() || !all.devices.list.iter().any(|d| d.id == device) {
+            if all.on.is_none() || !all.devices.knows(device) {
                 return;
             }
             all.devices.seen(device);
@@ -676,7 +704,7 @@ impl Web {
             n
         };
         self.connections.fetch_sub(1, SeqCst);
-        afar::comes(s, rest);
+        afar::comes(s, rest, device);
         self.connections.fetch_add(1, SeqCst);
         self.state.lock().unwrap().lines.remove(&n);
     }
@@ -696,13 +724,29 @@ impl Web {
     fn answer(&self, r: &Request) -> Result<Response, (Response, Device)> {
         let hub = self.state.lock().unwrap().on.as_ref().and_then(|c| c.hub.clone());
         let server = hub.is_some();
-        let a = self.reply(r, hub);
+        let other = self.other(r);
+        let a = self.reply(r, hub, other.is_some());
         // It is another machine's page that asks. Whatever other page does has no secret: a
         // browser never sends that by itself, as it does with a cookie.
         let open = |a: Response| a.with("Access-Control-Allow-Origin", "*").with("Access-Control-Allow-Headers", "Authorization").with("Access-Control-Max-Age", "86400");
-        if server { a.map(open) } else { a }
+        match other {
+            Some(o) if !server => a.map(|a| a.with("Access-Control-Allow-Origin", o).with("Vary", "Origin").with("Access-Control-Allow-Headers", "Authorization, Content-Type").with("Access-Control-Max-Age", "86400")),
+            _ if server => a.map(open),
+            _ => a,
+        }
     }
-    fn reply(&self, r: &Request, hub: Option<String>) -> Result<Response, (Response, Device)> {
+    /// The page that asks is that of another service of our network (§23.14), or one that the
+    /// device has from a program on itself: its address. It gets what its pass is good for.
+    fn other(&self, r: &Request) -> Option<String> {
+        let o = r.header("origin").to_lowercase();
+        let (host, local) = self.origin(r)?;
+        if o.is_empty() || o == format!("{}://{host}", if local { "http" } else { "https" }) || crate::link::link().standing() != crate::link::Standing::Member {
+            return None;
+        }
+        let near = ["http://127.0.0.1:", "http://localhost:"].iter().any(|h| o.strip_prefix(h).is_some_and(|p| p.parse::<u16>().is_ok()));
+        (near || crate::link::link().members().iter().any(|m| m.service && !m.url.is_empty() && m.url.eq_ignore_ascii_case(&o))).then_some(o)
+    }
+    fn reply(&self, r: &Request, hub: Option<String>, other: bool) -> Result<Response, (Response, Device)> {
         let server = hub.is_some();
         let Some((host, local)) = self.origin(r) else { return Ok(Response::status(403)) };
         // What changes or tells something is only for the page itself.
@@ -712,12 +756,12 @@ impl Web {
         let said = r.header("authorization").strip_prefix("Bearer ").or_else(|| r.header("sec-websocket-protocol").split(',').map(str::trim).find(|w| !["", ITS].contains(w)));
         // Browsers give a cookie of this address to every other port of it, whoever has that:
         // here the page keeps its secret itself. (Those of before have one.)
-        let secret = if server || local && said.is_some() { said } else { r.cookie(ITS) };
+        let secret = if server || (local || other) && said.is_some() { said } else { r.cookie(ITS) };
         let device = || self.state.lock().unwrap().devices.with(secret).cloned();
         const PICTURES: &str = "/api/picture/";
         Ok(match (r.method.as_str(), r.path.as_str()) {
             ("GET", "/ws") => {
-                let (true, Some(d)) = (own, device()) else { return Ok(Response::status(if own { 401 } else { 403 })) };
+                let (true, Some(d)) = (own || other, device()) else { return Ok(Response::status(if own || other { 401 } else { 403 })) };
                 let key = r.header("sec-websocket-key");
                 let sound = key.len() == 24 && key.ends_with("==") && key[..22].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/');
                 if r.header("upgrade").to_lowercase() != "websocket" || r.header("sec-websocket-version") != "13" || !sound {
@@ -755,9 +799,47 @@ impl Web {
                 if let Some(h) = hub {
                     a["moved"] = h.into();
                 }
+                // In a network: which one this is, for whoever is to show that it belongs.
+                let link = crate::link::link();
+                if link.standing() == crate::link::Standing::Member {
+                    (a["key"], a["id"]) = (link.key().ok().into(), link.who().map(|w| w.0).into());
+                }
                 Response::json(200, a)
             }
-            ("OPTIONS", _) if server => Response::status(204),
+            ("OPTIONS", _) if server || other => Response::status(204),
+            // A member shows who it is (`link.rs`): first each asks the other, …
+            ("POST", "/api/greet") if !server => {
+                let asked: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+                match asked["key"].as_str().zip(asked["nonce"].as_str()).map(|(k, n)| crate::link::link().greet(k, n)) {
+                    Some(Ok(v)) => Response::json(200, v),
+                    _ => Response::status(403),
+                }
+            }
+            // … then it answers, and has a pass that is good here.
+            ("POST", "/api/pass") if !server => {
+                let asked: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+                let link = crate::link::link();
+                // What lets it in may not have come here yet: it brings that along.
+                link.take(serde_json::from_value(asked["records"].clone()).unwrap_or_default());
+                let said = |w: &str| asked[w].as_str().unwrap_or_default();
+                match link.passes(said("key"), said("nonce"), said("sig")) {
+                    Err(why) => Response::json(403, json!({ "error": why, "records": link.removals_of(said("key")) })),
+                    Ok(m) => {
+                        let pass = self.state.lock().unwrap().devices.let_in(&m.id, &m.name);
+                        log(&format!("web: {} has shown its key", m.name), false);
+                        let a = Response::json(200, json!({ "pass": pass, "id": m.id }));
+                        // Its own page keeps nothing itself (pictures and doors go by the cookie).
+                        if own && !local { a.with("Set-Cookie", format!("carterm={pass}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict; Secure")) } else { a }
+                    }
+                }
+            }
+            // One that was paired before there were keys brings its own now.
+            ("POST", "/api/pair") if !server && own && r.body.len() > 2 && serde_json::from_slice::<serde_json::Value>(&r.body).is_ok_and(|v| v["code"].is_null()) => {
+                let asked: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+                let Some(d) = device() else { return Ok(Response::status(401)) };
+                let member = asked["key"].as_str().is_some_and(|k| crate::link::link().admit(k, false, &d.id, &d.name).is_ok());
+                Response::json(200, json!({ "paired": true, "member": member, "id": d.id }))
+            }
             ("POST", "/api/pair") if !server => {
                 let asked: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
                 let (true, Some(code)) = (own, asked["code"].as_str()) else { return Ok(Response::status(403)) };
@@ -773,11 +855,14 @@ impl Web {
                     Ok((secret, d)) => {
                         log(&format!("web: paired {}", d.name), false);
                         self.keep_devices();
+                        // With a key of its own it is a member of the network (§23.14): the
+                        // other services know it by that.
+                        let member = asked["key"].as_str().is_some_and(|k| crate::link::link().admit(k, false, &d.id, &d.name).inspect_err(|e| log(&format!("web: no member: {e}"), true)).is_ok());
                         if local {
-                            return Ok(Response::json(200, json!({ "paired": true, "key": secret })));
+                            return Ok(Response::json(200, json!({ "paired": true, "key": secret, "member": member, "id": d.id })));
                         }
                         // Longer than browsers keep any cookie: 400 days is their limit.
-                        Response::json(200, json!({ "paired": true })).with("Set-Cookie", format!("carterm={secret}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict; Secure"))
+                        Response::json(200, json!({ "paired": true, "member": member, "id": d.id })).with("Set-Cookie", format!("carterm={secret}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict; Secure"))
                     }
                 }
             }
@@ -851,6 +936,7 @@ impl Web {
         peer.comes(self.origin(r).is_some_and(|o| o.1));
         let turn = peer.connect(&s, known.then_some(got));
         peer.send(self.doors.list(peer.is_near()));
+        peer.send(self.members(&peer));
         log(&format!("web: {} {}, {}", peer.name, if known { "is back" } else { "connected" }, if packs { "compressed" } else { "not compressed" }), false);
         self.keep_devices();
         self.tell(&Event::Peer { peer: peer.id, device: &peer.device, here: true });

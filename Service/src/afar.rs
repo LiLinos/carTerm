@@ -23,7 +23,8 @@ fn pass(mut from: impl Read, mut to: impl Write) {
 }
 
 /// From the page's port to the service itself; `rest`: what came with the request already.
-pub fn comes(s: TcpStream, rest: Vec<u8>) {
+/// `who`: the id of whoever it is, which the service is told first.
+pub fn comes(s: TcpStream, rest: Vec<u8>, who: &str) {
     let ends = || -> io::Result<_> {
         s.set_read_timeout(None)?;
         let own = UnixStream::connect(PLACE.get().ok_or(io::ErrorKind::NotFound)?)?;
@@ -34,7 +35,9 @@ pub fn comes(s: TcpStream, rest: Vec<u8>) {
         pass(&from, &to);
         let _ = to.shutdown(Shutdown::Both);
     });
-    if (&own).write_all(&rest).is_ok() {
+    let said = serde_json::json!({ "t": "from", "id": who }).to_string();
+    let first = [&(said.len() as u32 + 1).to_be_bytes()[..], &[0], said.as_bytes()].concat();
+    if (&own).write_all(&first).is_ok() && (&own).write_all(&rest).is_ok() {
         pass(&s, &own);
     }
     own.over();

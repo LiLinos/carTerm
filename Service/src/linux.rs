@@ -9,9 +9,20 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// Only a Mac uses the service of another machine so (`at.rs`).
-pub fn secure(_: &str, _: &str, _: i32) -> io::Result<OwnedFd> {
-    Err(io::ErrorKind::Unsupported.into())
+/// To that name's program over TLS, for a line to another service (§23.14): the system's own
+/// `openssl` as a pipe, which checks the certificate and the name. We bring no TLS along (§2).
+pub fn secure(host: &str, port: &str, _: i32) -> io::Result<OwnedFd> {
+    let sound = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b));
+    if !sound(host) || !sound(port) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let (ours, its) = UnixStream::pair()?;
+    let mut c = std::process::Command::new("openssl");
+    c.args(["s_client", "-quiet", "-no_ign_eof", "-verify_return_error", "-verify_hostname", host, "-servername", host, "-connect", &format!("{host}:{port}")]);
+    c.stdin(its.try_clone()?).stdout(its).stderr(std::process::Stdio::null());
+    let mut child = crate::pty::alone(|| c.spawn()).map_err(|_| io::Error::new(io::ErrorKind::Unsupported, "there is no openssl here to connect with"))?;
+    std::thread::spawn(move || _ = child.wait());
+    Ok(ours.into())
 }
 
 /// To where whoever started us has sent it.

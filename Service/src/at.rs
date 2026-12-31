@@ -53,7 +53,7 @@ pub fn status(e: &io::Error) -> i32 {
 // To the page's port.
 
 /// A name is asked for by TLS, the system's own; without that only this machine's own is asked.
-fn port(a: &str, within: u64) -> io::Result<(UnixStream, &str)> {
+pub fn port(a: &str, within: u64) -> io::Result<(UnixStream, &str)> {
     if let Some(h) = a.strip_prefix("https://") {
         let (host, port) = h.split_once(':').unwrap_or((h, "443"));
         return Ok((os::secure(host, port, within as i32)?.into(), h));
@@ -64,7 +64,7 @@ fn port(a: &str, within: u64) -> io::Result<(UnixStream, &str)> {
     Ok((OwnedFd::from(t).into(), h))
 }
 /// What it answers, up to the empty line.
-fn head(s: &mut UnixStream, within: u64) -> io::Result<String> {
+pub fn head(s: &mut UnixStream, within: u64) -> io::Result<String> {
     let (mut b, mut one) = (vec![], [0]);
     s.set_read_timeout(Some(Duration::from_secs(within)))?;
     while !b.ends_with(b"\r\n\r\n") {
@@ -76,11 +76,11 @@ fn head(s: &mut UnixStream, within: u64) -> io::Result<String> {
     s.set_read_timeout(None)?;
     Ok(String::from_utf8_lossy(&b).into_owned())
 }
-fn is(head: &str, status: &str) -> bool {
+pub fn is(head: &str, status: &str) -> bool {
     head.split(' ').nth(1) == Some(status)
 }
 /// One question; its answer's head, and what it is.
-fn asks(a: &str, what: &str, key: Option<&str>, more: Option<Value>, within: u64) -> io::Result<(String, String)> {
+pub fn asks(a: &str, what: &str, key: Option<&str>, more: Option<Value>, within: u64) -> io::Result<(String, String)> {
     let (mut s, host) = port(a, within)?;
     let mut q = format!("{what} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
     if let Some(k) = key {

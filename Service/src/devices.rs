@@ -26,6 +26,9 @@ const TRIES: u32 = 5;
 #[derive(Default)]
 pub struct Devices {
     pub list: Vec<Device>,
+    /// Members of the network that have shown who they are (`link.rs`): good until this
+    /// service ends, when they show it again.
+    passes: Vec<Device>,
     /// What is shown on the Mac, until when, and how many more wrong ones are allowed.
     code: Option<(String, Instant, u32)>,
 }
@@ -84,7 +87,21 @@ impl Devices {
     }
     pub fn with(&self, secret: Option<&str>) -> Option<&Device> {
         let h = hash(secret.filter(|s| !s.is_empty())?);
-        self.list.iter().find(|d| same(&d.hash, &h))
+        self.list.iter().chain(&self.passes).find(|d| same(&d.hash, &h))
+    }
+    /// A pass for a member, for the one time it is said. Each of its pages has one.
+    pub fn let_in(&mut self, id: &str, name: &str) -> String {
+        const EACH: usize = 8;
+        let (secret, at) = (sys::hex(&sys::random::<32>()), now());
+        if self.passes.iter().filter(|d| d.id == id).count() >= EACH {
+            let first = self.passes.iter().position(|d| d.id == id).expect("counted");
+            self.passes.remove(first);
+        }
+        self.passes.push(Device { id: id.into(), name: name.into(), hash: hash(&secret), paired: at, seen: at, own: None });
+        secret
+    }
+    pub fn knows(&self, id: &str) -> bool {
+        self.list.iter().chain(&self.passes).any(|d| d.id == id)
     }
     pub fn seen(&mut self, id: &str) {
         if let Some(d) = self.list.iter_mut().find(|d| d.id == id) {
@@ -93,6 +110,16 @@ impl Devices {
     }
     pub fn remove(&mut self, id: &str) {
         self.list.retain(|d| d.id != id);
+        self.passes.retain(|d| d.id != id);
+    }
+    /// No pass counts any more; whose they were, if they are not of the list as well.
+    pub fn forget_passes(&mut self) -> Vec<String> {
+        let had: Vec<String> = self.passes.drain(..).map(|d| d.id).collect();
+        had.into_iter().filter(|i| !self.list.iter().any(|d| d.id == *i)).collect()
+    }
+    /// Those with a pass or of the list, by their ids.
+    pub fn ids(&self) -> Vec<String> {
+        self.list.iter().chain(&self.passes).map(|d| d.id.clone()).collect()
     }
 }
 

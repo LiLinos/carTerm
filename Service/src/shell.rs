@@ -15,7 +15,7 @@ use crate::tailscale::home;
 use crate::wire::{self, BUILD, Frame, Incoming};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::io;
+use std::io::{self, Read};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio, exit};
@@ -68,6 +68,14 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         ["page", "code", digits @ ..] => page("pagecode", json!({ "digits": digits.first() })),
         ["page", "without", mac] => page("pageleave", json!({ "mac": mac })),
         ["page", "drop", device] => page("pagedrop", json!({ "device": device })),
+        // The network of services (§23.14): who is in it and which one this is; and, with the
+        // records of a service that has let this one in on the input, from now on as it has it.
+        ["link"] => linked("members", json!({})),
+        ["link", "join"] => {
+            let mut said = String::new();
+            io::stdin().lock().read_to_string(&mut said)?;
+            linked("join", json!({ "records": serde_json::from_str::<Value>(&said).map_err(io::Error::other)? }))
+        }
         ["again"] => again().map(|()| 0),
         // Windows runs these, where this is its Linux (§23.13).
         ["hold"] => wsl::hold().map(|()| 0),
@@ -89,6 +97,19 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         ["load", folder] => { print!("{}", os::load(&os::own(folder))); Ok(0) }
         ["files"] => crate::sftpd::serve(io::stdin().lock(), os::out()?).map(|()| 0),
         _ => Err(io::Error::other("unknown words")),
+    }
+}
+/// One word about the network, to a service that is started for it if there is none.
+fn linked(what: &str, v: Value) -> io::Result<i32> {
+    let (line, mut from, _) = service(true)?;
+    ask(&line, what, v)?;
+    match next(&mut from) {
+        Some((v, ..)) if v["t"] == "failed" => Err(io::Error::other(v["why"].as_str().unwrap_or("?").to_string())),
+        Some((v, ..)) => {
+            println!("{v}");
+            Ok(0)
+        }
+        None => Err(gone()),
     }
 }
 /// How things stand here, for a Mac that does not come by ssh (`ServerService.probe`).
@@ -309,7 +330,7 @@ pub fn remove() {
     boot::off();
     wsl::off();
     let (dir, all) = (folder(), os::ours());
-    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "macs.json", "agent", "id"] {
+    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "macs.json", "agent", "id", "service.link", "service.link.pub", "service.members", "service.members.new"] {
         let _ = fs::remove_file(dir.join(f));
     }
     for f in ["carterm-service", "version", "new"] {

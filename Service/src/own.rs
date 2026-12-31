@@ -186,6 +186,10 @@ fn text_of(file: &str) -> Option<String> {
 /// Which service this is, whatever its address, its name and its version come to be (§23.14).
 /// None: a Mac's own, which carTerm knows by its own.
 pub fn id() -> Option<String> {
+    crate::web::web().is_a_server().then(id_here)
+}
+/// The one in this service's folder, made when it is first asked for.
+pub fn id_here() -> String {
     static ID: OnceLock<String> = OnceLock::new();
     let its = || {
         let file = folder().join("id");
@@ -195,7 +199,7 @@ pub fn id() -> Option<String> {
             new
         })
     };
-    crate::web::web().is_a_server().then(|| ID.get_or_init(its).clone())
+    ID.get_or_init(its).clone()
 }
 /// Which version of a file that is; nobody writes over another one than they have seen.
 pub fn mark(text: &str) -> String {

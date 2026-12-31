@@ -18,9 +18,12 @@ mod here;
 mod http;
 mod input;
 mod jsonc;
+mod link;
 mod links;
+mod list;
 mod macs;
 mod marks;
+mod mesh;
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(windows, path = "windows/os.rs")]
@@ -227,6 +230,7 @@ fn main() {
         keys::listen();
     }
     if let Some(p) = PLACE.get() {
+        link::link().begin(p.clone());
         web::web().begin(p.with_extension("json"));
     }
     log(&format!("build {} runs, {} terminals", wire::BUILD, all.all().len()), false);
@@ -302,6 +306,8 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
     let s = &line.socket;
     let _ = wire::tell(s, &Tell::Hello { version: wire::VERSION, build: wire::BUILD, id: own::id(), system: std::env::consts::OS }, None);
     let mut mine: Option<Arc<Term>> = None;
+    // Who is on this line, if it comes from another machine.
+    let mut from_id: Option<String> = None;
     // Connections that whoever has asked uses for as long as this lasts.
     #[cfg(windows)]
     let mut leads = vec![];
@@ -438,6 +444,29 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 web::web().without(&mac);
                 let _ = wire::tell(s, &Tell::Done, None);
             }
+            (Ask::Me { id, name, mark }, None) => {
+                link::link().me(&id, &name, &mark);
+                let _ = line.json(&link::link().told(false));
+            }
+            (Ask::Members, None) => {
+                let mut m = link::link().told(false);
+                m["known"] = mesh::known();
+                let _ = line.json(&m);
+            }
+            (Ask::Admit { key, service, id, name }, None) => match link::link().admit(&key, service, &id, &name) {
+                Ok(()) => _ = line.json(&link::link().told(true)),
+                Err(e) => failed(e.to_string()),
+            },
+            (Ask::Join { records }, None) => match link::link().join(records) {
+                Ok(()) => _ = line.json(&link::link().told(false)),
+                Err(why) => failed(why.into()),
+            },
+            (Ask::Expel { key, keep }, None) => match link::link().remove(&key, keep) {
+                Ok(()) => _ = line.json(&link::link().told(false)),
+                Err(e) => failed(e.to_string()),
+            },
+            (Ask::Meet { records, tabs }, None) => mesh::met(&line, from_id.as_deref(), records, tabs),
+            (Ask::From { id }, None) => from_id = Some(id),
             #[cfg(windows)]
             (Ask::Question { login, text }, None) => _ = wire::tell(s, &Tell::Answer { text: ssh::asked(&login, &text) }, None),
             #[cfg(windows)]

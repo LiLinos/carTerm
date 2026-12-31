@@ -149,6 +149,43 @@ pub enum Ask {
     /// That Mac does not use this service any more.
     PageLeave { mac: String },
 
+    // The network of services (§23.14, `link.rs`). Answered with `members`, or `failed`.
+    /// Which one this service is: a Mac's is told by carTerm. `mark`: its shape and colours.
+    Me {
+        id: String,
+        name: String,
+        #[serde(default)]
+        mark: String,
+    },
+    /// Who is in, and this service's own key.
+    Members,
+    /// Lets that one in. The answer has all records, for a service that begins with them.
+    Admit {
+        key: String,
+        #[serde(default)]
+        service: bool,
+        id: String,
+        name: String,
+    },
+    /// Another service has let this one in: its records, which count here from now on.
+    Join { records: Vec<crate::link::Entry> },
+    /// Takes that member away, for good. `keep`: of those it has let in, the ones that stay.
+    Expel {
+        key: String,
+        #[serde(default)]
+        keep: Vec<String>,
+    },
+    /// What another member knows; the answer is what this one knows. More may follow.
+    Meet {
+        #[serde(default)]
+        records: Vec<crate::link::Entry>,
+        /// The tabs that it keeps, and where their programs hang (`mesh.rs`).
+        #[serde(default)]
+        tabs: Option<serde_json::Value>,
+    },
+    /// From another machine: who is on this line, as the page's port has made sure (`afar.rs`).
+    From { id: String },
+
     /// ssh wants to know something for that login; and a program of ours wants a machine's
     /// connection.
     #[cfg(windows)]
