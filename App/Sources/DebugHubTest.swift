@@ -39,7 +39,22 @@ extension DebugDesignTests {
         await pause(1.5)
         if let s = w.attachedSheet { drawn(s, "sheet-going") }
         var last: [String] = []
-        await until("done", 40) { if let r = HubSheet.currentForTests?.rowsForTests { last = r }; return HubSheet.currentForTests == nil || HubSheet.currentForTests?.problemForTests != nil }
+        func isDone() -> Bool {
+            if let r = HubSheet.currentForTests?.rowsForTests { last = r }
+            return HubSheet.currentForTests == nil || HubSheet.currentForTests?.problemForTests != nil
+        }
+        await until("done", 40) { isDone() || w.attachedSheet?.attachedSheet != nil }
+        // The list of machines that was there says something else of a machine here: asked on
+        // the sheet itself, where it can be answered.
+        if let on = w.attachedSheet, let q = on.attachedSheet {
+            func words(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(words) }
+            await pause(0.8)
+            log("asked on the sheet: \(q.contentView.map(words)?.filter { !$0.isEmpty } ?? [])")
+            // Drawn by a window of its own, in front of the others.
+            if let top = NSApp.orderedWindows.first { await picture(top, "hub-asked") }
+            on.endSheet(q, returnCode: .alertSecondButtonReturn)
+            await until("done after the answer", 40) { isDone() }
+        }
         log("then \(last) \(HubSheet.currentForTests?.problemForTests ?? "")")
         if let s = w.attachedSheet { drawn(s, "sheet-after"); w.endSheet(s) }
         _ = await sheet.value

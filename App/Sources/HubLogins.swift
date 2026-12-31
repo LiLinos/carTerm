@@ -226,7 +226,9 @@ final class HubLogins {
         a.informativeText = all.map { x in x.runs.map { L("\(x.name)：连上后运行 \($0)") } ?? L("\(x.name)：不再是红色主机") }.joined(separator: "\n")
         a.addButton(withTitle: L("也改"))
         a.addButton(withTitle: L("都改回去"))
-        return await a.beginSheetModal(for: w) == .alertFirstButtonReturn
+        // On the sheet that asks for it (添加后台…): behind that one it would wait for ever,
+        // and so would the sheet.
+        return await a.beginSheetModal(for: w.attachedSheet ?? w) == .alertFirstButtonReturn
     }
 
     /// The keys of machines that this Mac knows, by the names that it looks them up by.
