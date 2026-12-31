@@ -166,4 +166,233 @@ extension DebugDesignTests {
         log("removed: \(ctx.settings.savedHosts.map(\.name)); it knows this Mac \(await sh("\(program) at \(address) who"))")
     }
 }
+
+/// `-selfTest byAddressUse` with the same, and `-selfTestPageFolder <a folder there that is the
+/// test's>`: what a tab, the files, Git, the ports and agents do on such a machine. With
+/// `-selfTestPhase leave` a tab is left there; `back` finds it again.
+extension DebugDesignTests {
+    static func byAddressUse(_ c: MainWindowController) async {
+        func given(_ k: String) -> String? { UserDefaults.standard.string(forKey: k) }
+        guard let address = given("selfTestPage"), let program = given("selfTestPageProgram"), let coder = given("selfTestPageCode"), let dir = given("selfTestPageFolder") else { return log("not all given") }
+        ServicePage.program = program
+        let center = c.centerForTests, w = place(c, NSSize(width: 1180, height: 700)), ctx = AppContext.shared, files = c.filesForTests, only = given("selfTestOnly")
+        func until(_ what: String, _ seconds: Double = 15, _ f: () -> Bool) async {
+            let from = Date()
+            while !f(), Date().timeIntervalSince(from) < seconds { await pause(0.05) }
+            log("\(what): \(f()), after \(String(format: "%.2f", Date().timeIntervalSince(from))) s")
+        }
+        func sh(_ line: String) async -> String { await TimedProcess.run("/bin/sh", ["-c", line], timeout: 60).stdout.trimmingCharacters(in: .whitespacesAndNewlines) }
+        func flat(_ s: String) -> String { s.trimmingCharacters(in: .newlines).replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "⏎") }
+        func text(_ s: SessionViewController?) -> String { s?.surfaceForTests?.text(history: true) ?? "" }
+        func does(_ part: String) -> Bool { only.map { $0.contains(part) } ?? true }
+        Hub.shared.set(nil)
+        c.setZoom(nil)
+        AppContext.shared.settings.saveHost(SavedHost(name: "pc", hostName: address, service: "x"))
+        let digits = String(await sh(coder).filter(\.isNumber).suffix(6))
+        log("paired: \(await sh("\(program) at \(address) pair \(digits) Test \(WebAccess.shared.macID); echo $?"))")
+        guard let t = ctx.target(for: "pc") else { return log("no machine") }
+        center.openTab(t)
+        let s = center.active
+        if files.view.isHidden { c.toggleFilesPanel(nil) }
+        await until("a prompt") { text(s).contains("PS ") || text(s).contains("$ ") }
+        let windows = text(s).contains("PS ")
+        await until("files") { files.backendForTests?.home != nil && files.displayNamesForTests.count > 1 }
+        guard let be = files.backendForTests as? RemoteBackend, let home = be.home else { return log("no files") }
+        if let x = w.attachedSheet { log("over it: \(views(NSTextField.self, in: x.contentView).map(\.stringValue)) \(views(NSButton.self, in: x.contentView).map(\.title))") }
+        log("home \(home): \(files.displayNamesForTests.prefix(12)); title “\(s?.tabTitle ?? "")”, plain “\(s?.plainTitle ?? "")”")
+
+        // An alert waits for somebody: read, and away.
+        func over() { for x in w.sheets { log("over the window: \(views(NSTextField.self, in: x.contentView).map(\.stringValue).filter { !$0.isEmpty })"); w.endSheet(x) } }
+        if does("files") { await fileWork(dir, be, files, windows); over() }
+        if does("editor") {
+            // Our editor tab, by Git's shell on Windows; and one that only shows.
+            _ = await be.runScript(#"mkdir -p "$1" && printf 'line one\nline two\nline three\n' > "$1/notes 中.txt""#, arguments: [dir])
+            files.setFollowForTests(false); files.navigate(to: dir); await pause(0.5)
+            c.editForTests(dir + "/notes 中.txt", sudo: false)
+            let e = center.active
+            await until("the editor") { text(e).contains("line two") }
+            log("editor: \(flat(String(text(e).prefix(160)))); title “\(e?.tabTitle ?? "")”")
+            await picture(w, "use-editor")
+            if let e { center.closeTab(e.id, quietly: true) }
+            await pause(1)
+            log("closed: it has \(await sh("\(program) at \(address) list | tr ',' '\\n' | grep -c '\"id\"'")) left")
+        }
+        if does("links"), let v = s?.surfaceForTests {
+            _ = await be.runScript(#"mkdir -p "$1/src" && printf 'print(1)\n' > "$1/src/main.py" && printf 'x\n' > "$1/a b.txt""#, arguments: [dir])
+            center.select(s!.id)
+            files.setFollowForTests(true)
+            _ = s?.typeInTerminal(DroppedPaths.cd(dir), focus: false)
+            await until("files follow") { files.currentDirForTests == dir }
+            let native = DroppedPaths.native(dir)
+            // Each on a line of its own: where a wrapped one is on the screen the test cannot tell.
+            _ = s?.typeInTerminal(windows ? "cls; echo '.\\src\\main.py' 'at src\\main.py(3,1)' 'a b.txt' '\(native)\\src' 'C:\\Windows\\System32\\drivers\\etc\\hosts' 'C:\\Windows\\Fonts'; dir -Name" : "clear; printf '%s\\n' ./src/main.py 'at src/main.py:3:1' 'a b.txt' '\(dir)/src'; ls", focus: false)
+            await until("listed") { text(s).components(separatedBy: "a b.txt").count > 2 }
+            log("typed: \(flat(text(s)).prefix(900))")
+            await pause(0.8)
+            for x in windows ? [".\\src\\main.py", "src\\main.py(3,1)", "a b.txt", "C:\\Windows\\System32\\drivers\\etc\\hosts", "C:\\Windows\\Fonts"] : ["./src/main.py", "src/main.py:3:1", "a b.txt"] {
+                FileOpener.openedForTests = []
+                await mouse(v, x, 3, flags: .command)
+                await pause(1.2)
+                log("⌘ \(x): \(FileOpener.openedForTests), files at \(files.currentDirForTests ?? "-"), tab “\(center.active?.tabTitle ?? "-")” \(center.active === s ? "" : flat(String(text(center.active).prefix(60))))")
+                if center.active !== s, let x = center.active { center.closeTab(x.id, quietly: true); center.select(s!.id) }
+            }
+            await picture(w, "use-links")
+        }
+        if does("upload"), let v = s?.surfaceForTests {
+            let one = FileManager.default.temporaryDirectory.appendingPathComponent("截图 1.png")
+            try? Data(repeating: 7, count: 300_000).write(to: one)
+            center.select(s!.id)
+            _ = v
+            let paths = try? await TerminalUploads.upload(.files([one]), to: t)
+            log("into the terminal: \(paths ?? ["-"]) typed as \(DroppedPaths.text(for: paths ?? []))")
+            _ = s?.typeInTerminal(windows ? "(Get-Item \(DroppedPaths.text(for: paths ?? []))).Length" : "wc -c \(DroppedPaths.text(for: paths ?? []))", focus: false)
+            await until("it is there") { text(s).contains("300000") }
+        }
+        if does("git") {
+            _ = await be.runScript(#"mkdir -p "$1/repo/src" && cd "$1/repo" && git init -q -b main . && git config user.name T && git config user.email t@example.com && printf 'a\n' > a.txt && printf 'x = 1\n' > src/x.py && git add . && git commit -qm 'First: 开始' && printf 'b\n' >> a.txt && printf n > new.txt"#, arguments: [dir])
+            files.setFollowForTests(false); files.navigate(to: dir + "/repo")
+            await until("Git") { files.git.state == .ready && files.git.status != nil }
+            let pane = files.gitPaneForTests
+            files.toggleGit(nil)
+            await until("its history") { !files.git.commits.isEmpty }
+            await pause(0.5)
+            log("git: \(files.git.status?.branch ?? "-"), changes \(pane.changeTextsForTests), commits \(files.git.commits.map(\.subject))")
+            pane.quietForTests = true
+            pane.typeCommitForTests("Second")
+            await picture(w, "use-git")
+            files.toggleGit(nil)
+        }
+        if does("ports") {
+            let f = ctx.registry.forwards(for: t), port = Int(address.split(separator: ":").last ?? "") ?? 0
+            let l = await f.listeners()
+            log("listening there: \((try? l.get())?.prefix(8).map { "\($0.address):\($0.port) \($0.process ?? "-")" } ?? ["\(l)"])")
+            _ = port
+            log("forwarded: \(await f.add(.local(41739, Int(given("selfTestPagePort") ?? "7788") ?? 7788)) ?? "yes"); through it \(await sh("curl -s -m 5 http://127.0.0.1:41739/api/session"))")
+            if let r = f.running.first { await f.stop(r) }
+        }
+        if does("history") {
+            // The trial's home there is not the one whose history PowerShell writes.
+            if windows, home.contains("carterm-s12") {
+                _ = await be.runScript(#"d="$1/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine"; mkdir -p "$d" && printf 'Get-ChildItem C:\\Windows\r\ngit status\r\necho 你好\r\n' > "$d/ConsoleHost_history.txt""#, arguments: [home])
+            }
+            c.centerForTests.showDock(.history)
+            await pause(2)
+            await picture(w, "use-history")
+        }
+        if does("agents") { await agents(at: "pc", dir, windows) }
+        if does("asks"), !windows, let cut = given("selfTestPageCut") {
+            // What a program asks while the connection is broken has one answer, and what was on
+            // the screen is there once.
+            _ = s?.typeInTerminal(#"clear; echo before; sleep 0.8; stty raw -echo; printf '\033[c'; a=$(dd bs=1 count=5 2>/dev/null); stty sane; echo "got $a" | cat -v; read x; echo "then <$x>" | cat -v"#, focus: false)
+            await until("it runs") { text(s).contains("before") }
+            await pause(0.2)
+            log("cut: \(await sh(cut))")
+            await until("asked and answered") { text(s).contains("got ") }
+            await pause(1)
+            _ = s?.typeInTerminal("", focus: false)
+            await until("its end") { text(s).contains("then <") }
+            log("screen: \(flat(text(s)))")
+        }
+        if does("tabs") {
+            // One that does something, as a program sees it.
+            _ = s?.typeInTerminal(windows ? "ping -n 30 127.0.0.1" : "sleep 30", focus: false)
+            await pause(2)
+            log("in front: \(await s?.foregroundProgram().map { "\($0.name) prompt \($0.atPrompt)" } ?? "-"); title “\(s?.tabTitle ?? "")”")
+        }
+        if given("selfTestPhase") == "leave" { return log("left: \(await sh("\(program) at \(address) list"))") }
+        for x in center.sessions where x.target != nil { center.closeTab(x.id, quietly: true) }
+        await pause(1.5)
+        // On Windows a folder that a shell stands in cannot go.
+        _ = await be.runScript(#"rm -rf -- "$1""#, arguments: [dir])
+        log("closed: it has \(await sh("\(program) at \(address) list"))")
+        ctx.remove("pc")
+        await pause(1)
+    }
+
+    private static func fileWork(_ dir: String, _ be: RemoteBackend, _ files: RemoteFilesViewController, _ windows: Bool) async {
+        func done(_ what: String, _ f: () async throws -> Void) async { do { try await f(); log("\(what): ok") } catch { log("\(what): \(error)") } }
+        let fm = FileManager.default, mine = fm.temporaryDirectory.appendingPathComponent("from mac \(getpid())"), back = fm.temporaryDirectory.appendingPathComponent("back \(getpid())")
+        try? fm.createDirectory(at: mine.appendingPathComponent("sub/更深"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: back, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: mine); try? fm.removeItem(at: back) }
+        let big = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 3) })
+        try? big.write(to: mine.appendingPathComponent("数据 1.bin"))
+        try? Data("deep".utf8).write(to: mine.appendingPathComponent("sub/更深/x'y.txt"))
+        await done("a folder") { try await be.mkdir(dir) }
+        files.setFollowForTests(false)
+        files.navigate(to: dir)
+        for _ in 0..<50 where files.currentDirForTests != dir { await pause(0.1) }
+        log("path \(files.crumbTitlesForTests)")
+        files.upload([mine], to: dir)
+        let there = dir + "/" + mine.lastPathComponent
+        var sent = false
+        for _ in 0..<200 where !sent {
+            await pause(0.1)
+            let small = try? await be.stat(there + "/sub/更深/x'y.txt"), whole = try? await be.stat(there + "/数据 1.bin")
+            sent = small != nil && whole?.size == 3_000_000
+        }
+        for _ in 0..<30 where files.displayNamesForTests.count < 2 { await pause(0.1) }
+        log("sent \(sent); listed \(files.displayNamesForTests)")
+        let job = be.service.queue.download(there, toDirectory: back)
+        await job.wait()
+        log("fetched \((try? Data(contentsOf: back.appendingPathComponent(mine.lastPathComponent + "/数据 1.bin"))) == big), \((try? String(contentsOf: back.appendingPathComponent(mine.lastPathComponent + "/sub/更深/x'y.txt"), encoding: .utf8)) ?? "-")")
+        await done("renamed") { try await be.rename(there, dir + "/b (2)") }
+        log("copied there: \(await be.copyItems([(dir + "/b (2)", dir + "/copy")]) ?? "ok")")
+        await done("moved") { try await be.move(dir + "/copy", dir + "/b (2)/copy") }
+        await done("a new file") { try await be.createFile(dir + "/new.txt") }
+        await done("not twice") { try await be.createFile(dir + "/new.txt") }
+        if windows { _ = await be.runScript(#"printf h > "$1/secret.txt"; cmd //c attrib +h "$(cygpath -w "$1/secret.txt")""#, arguments: [dir]) }
+        files.refreshForTests()
+        await pause(1)
+        log("listed \(files.displayNamesForTests)")
+        await picture(files.view.window!, "use-files")
+        await done("deleted") { try await be.delete(dir + "/b (2)") }
+        files.goUpForTests()
+        await pause(0.7)
+        log("up: \(files.currentDirForTests ?? "-") \(files.crumbTitlesForTests)")
+        files.navigate(to: "/")
+        await pause(0.7)
+        log("top: \(files.displayNamesForTests.prefix(8))")
+        files.navigate(to: windows ? "/C:" : "/usr")
+        await pause(0.7)
+        log("\(files.currentDirForTests ?? "-"): \(files.displayNamesForTests.prefix(6))")
+        files.navigate(to: dir + "/gone")
+        await pause(0.7)
+        log("one that is not there: “\(files.statusTextForTests)”")
+        files.navigate(to: dir)
+        await pause(0.4)
+    }
+
+    private static func agents(at host: String, _ dir: String, _ windows: Bool) async {
+        AgentPreview.staysBackForTests = true
+        var p = AppContext.shared.settings.preferences
+        p.agentEnabled = true
+        AppContext.shared.updatePreferences(p)
+        AgentService.shared.start()
+        guard let a = Program("claude-code") else { return log("no agent socket of this app") }
+        defer { a.end(); unlink(AgentWire.sshConfigPath) }
+        func call(_ tool: String, _ args: [String: JSONValue]) async -> String {
+            await a.call(tool, args).trimmingCharacters(in: .newlines).replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "⏎")
+        }
+        let h: JSONValue = .string(host), f = dir + "/agent 中.txt"
+        log("hosts: \(await call("list_hosts", [:]))")
+        log("run: \(await call("run_command", ["host": h, "command": "echo $BASH_VERSION; pwd; uname -s; ls | head -3"]))")
+        log("in a folder: \(await call("run_command", ["host": h, "command": .string("mkdir -p '\(dir)' && cd '\(dir)' && pwd")])) \(await call("run_command", ["host": h, "command": "pwd; echo 你好 | cat", "cwd": .string(dir)]))")
+        log("not there: \(await call("run_command", ["host": h, "command": "echo never", "cwd": .string(dir + "/gone")]))")
+        log("write: \(await call("write_file", ["host": h, "path": .string(f), "content": "one\ntwo 二\nthree\n"]))")
+        log("edit: \(await call("edit_file", ["host": h, "path": .string(f), "old_string": "two 二", "new_string": "TWO"]))")
+        log("read: \(await call("read_file", ["host": h, "path": .string(f)]))")
+        let long: JSONValue = windows ? "ping -n 61 127.0.0.1" : "sleep 61"
+        log("timed out: \(await call("run_command", ["host": h, "command": long, "timeout_seconds": 2]))")
+        await pause(1)
+        log("still runs: \(await call("run_command", ["host": h, "command": .string(windows ? "ps -W | grep -ci ping" : "pgrep -fl 'sleep [6]1' | cut -c1-200")]))")
+        log("job: \(await call("run_command", ["host": h, "command": .string("for i in 1 2 3; do echo step $i; sleep 1; done; echo done"), "job": "try-1", "timeout_seconds": 1]))")
+        log("job again: \(await call("run_command", ["host": h, "job": "try-1", "timeout_seconds": 20]))")
+        _ = await call("run_command", ["host": h, "command": "rm -rf ~/.cache/carterm/jobs/try-1; rmdir ~/.cache/carterm/jobs ~/.cache/carterm ~/.cache"])
+        log("open_terminal: \(await call("open_terminal", ["host": h, "directory": .string(dir)]))")
+        await pause(1.5)
+        log("show: \(await call("show_in_files", ["host": h, "path": .string(f)]))")
+        log("tabs: \(await call("list_tabs", [:]))")
+    }
+}
 #endif
