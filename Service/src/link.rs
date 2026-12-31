@@ -465,7 +465,8 @@ impl Link {
     pub fn was_taken_out(&self, id: &str, key: &str) -> bool {
         self.removed().contains(id) && !self.members().iter().any(|m| m.key == key)
     }
-    /// Those that `key` has let in, for the sheet of taking it away.
+    /// Those that `key` has let in (whoever asks reads it off the members' `by`).
+    #[cfg(test)]
     pub fn let_in_by(&self, key: &str) -> Vec<Member> {
         let s = self.state.lock().unwrap();
         let ids = BTreeMap::new();
@@ -605,11 +606,13 @@ impl Link {
         s.entries.values().filter(|e| e.what == "remove" && e.key == key).cloned().collect()
     }
     /// Whether `sig` is what the service with `key` answers to our `nonce`, as `greet` gives it.
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn greeted(&self, key: &str, nonce: &str, sig: &str) -> bool {
         let (Ok(place), Ok(mine)) = (self.place(), self.key()) else { return false };
         checks(&place, key, &format!("{SPACE} greet\n{nonce}\n{mine}\n{key}\n"), sig)
     }
     /// Our answer to what another service asked.
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn answer(&self, key: &str, nonce: &str) -> io::Result<String> {
         let mine = self.key()?;
         self.sign(&format!("{SPACE} pass\n{nonce}\n{key}\n{mine}\n"))

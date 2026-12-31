@@ -26,8 +26,12 @@ struct Other {
     theirs: Vec<Weak<Line>>,
     ours: Option<Arc<Line>>,
     /// Somebody is connecting to it; not again before then, waiting so many seconds after that.
+    /// (On Windows nobody does: there it waits for the others to come, §23.14.)
+    #[cfg_attr(windows, allow(dead_code))]
     connecting: bool,
+    #[cfg_attr(windows, allow(dead_code))]
     next: Option<Instant>,
+    #[cfg_attr(windows, allow(dead_code))]
     wait: u64,
 }
 
@@ -217,6 +221,7 @@ fn keep() {
         let now = says();
         let news = now != said || at.elapsed() > OFTEN;
         let members = link().members();
+        #[cfg(unix)]
         let mine = link().who().map(|w| w.0).unwrap_or_default();
         let mut all = m.others.lock().unwrap();
         // Whoever is no member any more has no line: it hears why, and that is the last.
