@@ -6,7 +6,7 @@
 //! `settings`: which there are (§23.12), `leave <id>`: a Mac goes. `page …`: the page for the
 //! user's devices; `again`: when the computer has started.
 //! `at <address> …`: all that at another machine's service, without ssh (`at.rs`); for that are
-//! `probe`, `files` and `exec <command>`, which ssh has by itself.
+//! `probe` and `files`.
 use crate::os::{self, OwnedFd, UnixStream};
 #[cfg(unix)]
 use crate::at;
@@ -76,19 +76,14 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         #[cfg(unix)]
         ["find", names @ ..] => Ok(at::find(names)),
         ["probe"] => probe().map(|()| 0),
+        // Every other system is asked by a script (`RemoteListeners`, `ServerSample`).
+        #[cfg(windows)]
+        ["listeners"] => { print!("{}", os::listeners().unwrap_or_default()); Ok(0) }
+        #[cfg(windows)]
+        ["load", folder] => { print!("{}", os::load(&os::own(folder))); Ok(0) }
         ["files"] => crate::sftpd::serve(io::stdin().lock(), os::out()?).map(|()| 0),
-        ["exec", command] => exec(command),
         _ => Err(io::Error::other("unknown words")),
     }
-}
-/// As sshd has it done, for a Mac that does not come by ssh.
-fn exec(command: &str) -> io::Result<i32> {
-    let Some((argv, more)) = os::line(command, env::var("SHELL").ok().as_deref()) else {
-        eprintln!("Git for Windows is not installed");
-        return Ok(127);
-    };
-    let mut c = std::process::Command::new(&argv[0]);
-    Ok(os::quietly(&mut c).args(&argv[1..]).envs(more).current_dir(home()).status()?.code().unwrap_or(255))
 }
 /// How things stand here, for a Mac that does not come by ssh (`ServerService.probe`).
 fn probe() -> io::Result<()> {
@@ -108,8 +103,8 @@ pub fn folder() -> PathBuf {
     os::ours().join(if host.trim_matches('.').is_empty() { "server".into() } else { host })
 }
 
-/// The service of this user; `starts`: started if there is none.
-pub fn service(starts: bool) -> io::Result<(UnixStream, Incoming, String)> {
+/// The service of this user, and how it greets; `starts`: started if there is none.
+pub fn service(starts: bool) -> io::Result<(UnixStream, Incoming, Value)> {
     let here = || {
         let dir = folder();
         let socket = dir.join("service");
@@ -125,12 +120,9 @@ pub fn service(starts: bool) -> io::Result<(UnixStream, Incoming, String)> {
     let line = here()?;
     line.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut from = Incoming::new(line.try_clone()?);
-    let build = match next(&mut from) {
-        Some((v, ..)) if v["t"] == "hello" => v["build"].as_str().unwrap_or("").to_string(),
-        _ => return Err(gone()),
-    };
+    let hello = next(&mut from).map(|n| n.0).filter(|v| v["t"] == "hello").ok_or_else(gone)?;
     line.set_read_timeout(None)?;
-    Ok((line, from, build))
+    Ok((line, from, hello))
 }
 pub fn gone() -> io::Error {
     io::Error::new(io::ErrorKind::NotConnected, "the service does not answer")
@@ -156,8 +148,8 @@ pub fn about(what: &str, v: Value) -> io::Result<Option<Value>> {
 pub fn update(program: &Path) -> io::Result<()> {
     // Where there is one, it is the user's systemd that has it from now on.
     boot::by_systemd();
-    let Ok((line, mut from, build)) = service(false) else { return Ok(()) };
-    if build == BUILD {
+    let Ok((line, mut from, hello)) = service(false) else { return Ok(()) };
+    if hello["build"] == BUILD {
         return Ok(());
     }
     ask(&line, "update", json!({ "path": program.to_string_lossy(), "far": true }))?;
@@ -166,8 +158,8 @@ pub fn update(program: &Path) -> io::Result<()> {
         return Err(io::Error::other(v["why"].to_string()));
     }
     // Where the socket cannot be handed over, nobody listens for a moment.
-    let now = (0..60).find_map(|_| service(false).map_err(|_| thread::sleep(Duration::from_millis(50))).ok()).map(|s| s.2);
-    if now.as_deref() == Some(BUILD) { Ok(()) } else { Err(io::Error::other(format!("still {}", now.unwrap_or_default()))) }
+    let now = (0..60).find_map(|_| service(false).map_err(|_| thread::sleep(Duration::from_millis(50))).ok()).map_or(Value::Null, |s| s.2["build"].clone());
+    if now == BUILD { Ok(()) } else { Err(io::Error::other(format!("still {now}"))) }
 }
 /// They are told to end, and have ended: whoever asks next what goes on is not told of them.
 fn close(ids: &[&str]) -> io::Result<()> {

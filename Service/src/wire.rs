@@ -188,9 +188,10 @@ pub enum Tell<'a> {
     Hello {
         version: u32,
         build: &'a str,
-        /// Which service it is (`own::id`).
+        /// Which service it is (`own::id`), and what it runs on: `linux`, `macos`, `windows`.
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        system: &'a str,
     },
     /// With the terminal's descriptor.
     Opened { pid: i32 },

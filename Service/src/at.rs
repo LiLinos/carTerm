@@ -218,7 +218,7 @@ fn relayed(words: &[&str]) -> io::Result<i32> {
     }
 }
 
-/// `on`, `terminals <list>`, `off <why>` or `unpaired`, each on a line, whenever it is so.
+/// `on <system>`, `terminals <list>`, `off <why>` or `unpaired`, each on a line, whenever it is so.
 fn watch() -> io::Result<i32> {
     /// Somebody wants to know now; what the line says, by its number.
     enum Heard {
@@ -234,8 +234,9 @@ fn watch() -> io::Result<i32> {
     let (mut n, mut wait) = (0, 2);
     loop {
         n += 1;
-        let line = service(false).and_then(|(line, mut from, _)| {
+        let line = service(false).and_then(|(line, mut from, hello)| {
             ask(&line, "watch", json!({}))?;
+            println!("on {}", hello["system"].as_str().unwrap_or("linux"));
             let tell = tell.clone();
             thread::spawn(move || {
                 while let Some(f) = from.frame() {
@@ -249,7 +250,6 @@ fn watch() -> io::Result<i32> {
         });
         match line {
             Ok(line) => {
-                println!("on");
                 wait = 2;
                 // It answers within some seconds, or is not there any more.
                 let mut within = Duration::from_secs(8);

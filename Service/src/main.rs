@@ -299,7 +299,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
     let mut from = Incoming::new(copy);
     let line = Line::new(socket);
     let s = &line.socket;
-    let _ = wire::tell(s, &Tell::Hello { version: wire::VERSION, build: wire::BUILD, id: own::id() }, None);
+    let _ = wire::tell(s, &Tell::Hello { version: wire::VERSION, build: wire::BUILD, id: own::id(), system: std::env::consts::OS }, None);
     let mut mine: Option<Arc<Term>> = None;
     // Connections that whoever has asked uses for as long as this lasts.
     #[cfg(windows)]

@@ -133,7 +133,7 @@ fn all_of_it() {
 
     // The line that says what there is; and a terminal.
     let (mut watch, mut says) = t.starts(&["watch"]);
-    assert_eq!([line(&mut says), line(&mut says)], ["on", "terminals []"]);
+    assert_eq!([line(&mut says), line(&mut says)], ["on macos", "terminals []"]);
     let id = "11111111-1111-4111-8111-111111111111";
     let its = format!("{home}/my proj");
     let (mut shell, mut out) = t.starts(&["shell", id, "in", &its, "run", "echo $LC_CARTERM_SESSION; exec cat"]);

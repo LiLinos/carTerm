@@ -131,6 +131,9 @@ unsafe extern "system" {
     pub fn LoadLibraryW(name: *const u16) -> Handle;
     pub fn GetProcAddress(m: Handle, name: *const u8) -> *mut c_void;
     pub fn GetLogicalDrives() -> u32;
+    pub fn GetDiskFreeSpaceExW(dir: *const u16, own: *mut u64, all: *mut u64, free: *mut u64) -> i32;
+    pub fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+    pub fn GlobalMemoryStatusEx(to: *mut [u64; 8]) -> i32;
     pub fn SetHandleInformation(h: Handle, mask: u32, flags: u32) -> i32;
     pub fn ReplaceFileW(old: *const u16, new: *const u16, copy: *const u16, flags: u32, a: *mut c_void, b: *mut c_void) -> i32;
     pub fn AttachConsole(pid: u32) -> i32;
@@ -197,6 +200,8 @@ unsafe extern "system" {
     pub fn GetExtendedTcpTable(to: *mut u8, n: *mut u32, sorted: i32, family: u32, what: u32, zero: u32) -> u32;
     pub fn NotifyAddrChange(h: *mut Handle, o: *mut Overlapped) -> u32;
     pub fn CancelIPChangeNotify(o: *mut Overlapped) -> i32;
+    pub fn GetBestInterface(to: u32, i: *mut u32) -> u32;
+    pub fn GetIfEntry2(to: *mut [u64; 169]) -> u32;
 }
 #[link(name = "userenv")]
 unsafe extern "system" {

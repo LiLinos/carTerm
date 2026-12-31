@@ -2,6 +2,7 @@
 //! ssh (technical-design.md §23.13): what anybody on this machine may say to it (`wire.rs`), our
 //! commands, and the programs that listen here. `at.rs` is the Mac's side.
 use crate::os::UnixStream;
+use crate::tailscale::home;
 use crate::term::{Line, Service};
 use crate::wire::{Frame, Incoming, Tell};
 use crate::{PLACE, doors, os, pty, web};
@@ -10,7 +11,7 @@ use std::net::{Shutdown, TcpStream};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
-use std::{env, thread};
+use std::{env, iter, thread};
 
 fn pass(mut from: impl Read, mut to: impl Write) {
     let mut b = vec![0; 64 << 10];
@@ -39,17 +40,29 @@ pub fn comes(s: TcpStream, rest: Vec<u8>) {
     own.over();
 }
 
-/// Runs one of our own commands for whoever is on the line: what follows are bytes for its input,
-/// none are the end of that.
+/// Runs one of our own commands for whoever is on the line, or with `exec` a line for the shell, as
+/// sshd has it done: what follows are bytes for its input, none are the end of that.
 pub fn here(words: &[String], line: &Arc<Line>, from: &mut Incoming) -> io::Result<()> {
-    let mut c = Command::new(env::current_exe()?);
-    os::quietly(&mut c).args(words).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let kit = web::web().away.kit();
+    let by_shell = words.len() == 2 && words[0] == "exec";
+    let what = if by_shell {
+        os::line(&words[1], kit.as_ref().and_then(|k| k.env.get("SHELL")).map(String::as_str))
+    } else {
+        Some((iter::once(env::current_exe()?.to_string_lossy().into_owned()).chain(words.iter().cloned()).collect(), None))
+    };
+    let Some((argv, more)) = what else {
+        line.json(&Tell::Failed { why: "Git for Windows is not installed\n".into() });
+        line.json(&Tell::Exit { status: 127, ms: 0 });
+        return Ok(());
+    };
+    let mut c = Command::new(&argv[0]);
+    os::quietly(&mut c).args(&argv[1..]).current_dir(home()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // As if they had logged in: the service itself was given next to nothing. On Windows it has
     // all that it needs, and only what the user runs is to find theirs.
-    if let Some(k) = web::web().away.kit().filter(|_| cfg!(unix) || words.first().is_some_and(|w| w == "exec")) {
+    if let Some(k) = kit.filter(|_| cfg!(unix) || by_shell) {
         c.env_clear().envs(k.env);
     }
-    let mut child = pty::alone(|| c.spawn())?;
+    let mut child = pty::alone(|| c.envs(more).spawn())?;
     let (mut input, out, err) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let l = line.clone();
     thread::spawn(move || {

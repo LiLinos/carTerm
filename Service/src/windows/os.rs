@@ -841,6 +841,32 @@ pub fn listeners() -> Option<String> {
     Some(out)
 }
 
+/// How busy this machine is, and how full the disk that `dir` is on, as a script tells it on
+/// Linux (`ServerSample`). There is no such average here as others have.
+pub fn load(dir: &Path) -> String {
+    let (mut idle, mut kernel, mut user, mut mine, mut all, mut free, mut card) = (0, 0, 0, 0, 0, 0, 0);
+    // One says how long it is, the other which card is meant.
+    let (mut memory, mut net) = ([64, 0, 0, 0, 0, 0, 0, 0], [0u64; 169]);
+    // SAFETY: room for what each says.
+    unsafe {
+        GetSystemTimes(&mut idle, &mut kernel, &mut user);
+        GlobalMemoryStatusEx(&mut memory);
+        GetDiskFreeSpaceExW(wide(dir).as_ptr(), &mut mine, &mut all, &mut free);
+        // The card by which the rest of the world is reached.
+        GetBestInterface(0x0808_0808, &mut card);
+        net[1] = card.into();
+        GetIfEntry2(&mut net);
+    }
+    // Its name begins at the 28th byte.
+    let name: Vec<u16> = net[3..68].iter().flat_map(|w| (0..4).map(move |i| (w >> (16 * i)) as u16)).skip(2).collect();
+    let used = all - free;
+    format!(
+        "@mem\nMemTotal: {} kB\nMemAvailable: {} kB\n@cpu\ncpu {user} 0 {} {idle} 0\n@if\n{} {} {}\n@df\n- {} {} {} {}% {}\n",
+        memory[1] >> 10, memory[2] >> 10, kernel - idle, narrow(&name), net[151], net[160],
+        all >> 10, used >> 10, mine >> 10, (used * 100).div_ceil((used + mine).max(1)), dir.components().next().map_or("-".into(), |c| c.as_os_str().to_string_lossy())
+    )
+}
+
 /// What a program finds in its environment that is started now, whatever has changed since we
 /// were.
 pub fn login() -> BTreeMap<String, String> {
@@ -994,6 +1020,15 @@ mod tests {
         ] {
             assert_eq!(theirs(said), meant);
         }
+    }
+    #[test]
+    fn how_busy() {
+        let s = load(&std::env::temp_dir());
+        let of = |k: &str| s.lines().skip_while(|l| *l != k).nth(1).unwrap().split(' ').map(String::from).collect::<Vec<_>>();
+        let n = |s: &String| s.trim_end_matches('%').parse::<u64>().unwrap();
+        assert!(n(&of("@mem")[1]) > 1 << 20 && of("@cpu")[1..].iter().map(n).sum::<u64>() > 0, "{s}");
+        assert!((1..=100).contains(&n(&of("@df")[4])) && of("@df")[5].ends_with(':'), "{s}");
+        assert!(of("@if").len() >= 3 && of("@if").iter().rev().take(2).all(|x| n(x) > 0), "{s}");
     }
     #[test]
     fn a_proxy() {
