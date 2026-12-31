@@ -280,8 +280,35 @@ impl Core {
             }
             assert_eq!(ghostty_formatter_format_alloc(f, null(), &mut p, &mut n), 0);
             ghostty_formatter_free(f);
-            taken(p, n)
+            let mut out = taken(p, n);
+            if !self.other_screen() {
+                self.from_below(&mut out);
+            }
+            out
         }
+    }
+    /// The cursor's row counted from the last one, in which the content ends. The window that is
+    /// given this may be higher or lower by now, and by the number of the row the next lines
+    /// would go over those that are there. (A full-screen program draws again.)
+    fn from_below(&self, out: &mut Vec<u8>) {
+        let (x, y, mut up) = (self.get::<u16>(3), self.get::<u16>(4), self.lines() - 1 - self.get::<u16>(4));
+        // At a full line with a wide character at its end it is said one to the left.
+        let said = [x + 1, x].into_iter().find_map(|x| {
+            let s = format!("\x1b[{};{x}H", y + 1);
+            Some((out.windows(s.len()).rposition(|w| w == s.as_bytes())?, s.len(), x))
+        });
+        let Some((at, n, x)) = said else { return };
+        let row = out[..at].iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1);
+        // Rows that scroll alone have been said in between, which moves the cursor.
+        let ends = |s: &[u8]| s.strip_prefix(b"[").and_then(|s| s.iter().find(|c| (b'@'..=b'~').contains(c)).copied());
+        if out[row..at].split(|c| *c == 0x1b).skip(1).any(|s| matches!(ends(s), Some(b'r' | b's'))) {
+            return;
+        }
+        // With no history the empty rows below are nothing: a lower window need not scroll.
+        let empty = if self.rows() == self.lines() as i64 { out[..row].rchunks(2).take_while(|c| *c == b"\r\n").count().min(up as usize) } else { 0 };
+        up -= empty as u16;
+        out.splice(at..at + n, (if up > 0 { format!("\x1b[{up}A") } else { String::new() } + &format!("\x1b[{x}G")).into_bytes());
+        out.drain(row - 2 * empty..row);
     }
     pub fn title(&self) -> &[u8] {
         self.said(12)
@@ -315,8 +342,9 @@ impl Core {
         let (x, y) = (self.get::<u16>(3), self.get::<u16>(4));
         let first = (0..=y).rev().find(|r| self.prompt_in(*r) == 1);
         let (true, Some(first)) = (self.get::<bool>(39), first) else { return String::new() };
-        let marks: String = (first..=y).map(|r| format!("\x1b[{};1H\x1b]133;{}\x07", r + 1, if r == first { "A" } else { "P;k=s" })).collect();
-        format!("{marks}\x1b[{};{}H\x1b]133;B\x07", y + 1, x + 1)
+        // From the row the cursor is in, as above.
+        let begin = if y > first { format!("\x1b[{}F", y - first) } else { "\r".into() };
+        format!("{begin}\x1b]133;A\x07{}\x1b[{}G\x1b]133;B\x07", "\x1b[E\x1b]133;P;k=s\x07".repeat((y - first) as usize), x + 1)
     }
     /// What is set, asked as a program would ask, between two sequences only.
     fn setting(&mut self, what: &str) -> Vec<u8> {
@@ -464,11 +492,50 @@ mod tests {
         }
     }
 
+    /// The window may have changed its size on the way: no line is lost, none is there twice.
+    #[test]
+    fn a_picture_for_a_terminal_of_another_height() {
+        let lines = |c: &Core| {
+            let b = String::from_utf8_lossy(&c.format(None)).into_owned();
+            let mut out = vec![String::new()];
+            let mut it = b.chars();
+            while let Some(c) = it.next() {
+                match c {
+                    // Of the sequences only their ends matter: there are none but CSI and OSC 133.
+                    '\x1b' if it.next() == Some('[') => _ = it.find(|c| ('@'..='~').contains(c)),
+                    '\n' => out.push(String::new()),
+                    '\r' | '\x07' => {}
+                    c => out.last_mut().unwrap().push(c),
+                }
+            }
+            out.retain(|l| !l.is_empty());
+            out
+        };
+        for (before, clears) in [(3, false), (300, false), (300, true)] {
+            for rows in [18, 24, 31, 60] {
+                let (mut one, mut other) = (Core::new(SIZE), Core::new(Size { rows, ..SIZE }));
+                (0..before).for_each(|i| one.write(format!("n{i}.\r\n").as_bytes()));
+                if clears {
+                    one.write(b"\x1b[2J\x1b[H");
+                }
+                one.write(b"\x1b]133;A\x07~/src on main\r\n\x1b]133;P;k=s\x07$ \x1b]133;B\x07ls");
+                other.write(&one.picture());
+                for c in [&mut one, &mut other] {
+                    c.write(b" -l\x1b]133;C\x07\r\n");
+                    (0..9).for_each(|i| c.write(format!("then {i}\r\n").as_bytes()));
+                }
+                let (got, want) = (lines(&other), lines(&one));
+                // A lower one has empty rows between a cleared screen and what comes next.
+                if clears && rows < SIZE.rows { assert_eq!(got.concat(), want.concat()) } else { assert_eq!(got, want, "{before} lines, cleared {clears}, {rows} rows") }
+            }
+        }
+    }
+
     #[test]
     fn marks_the_prompt() {
         let mut c = Core::new(SIZE);
         c.write(b"\x1b]133;A\x07one\r\n\x1b]133;P;k=s\x07two $ \x1b]133;B\x07ls");
-        assert_eq!(c.prompt(), "\x1b[1;1H\x1b]133;A\x07\x1b[2;1H\x1b]133;P;k=s\x07\x1b[2;9H\x1b]133;B\x07");
+        assert_eq!(c.prompt(), "\x1b[1F\x1b]133;A\x07\x1b[E\x1b]133;P;k=s\x07\x1b[9G\x1b]133;B\x07");
         c.write(b"\x1b]133;C\x07\r\nfile\r\n");
         assert_eq!(c.prompt(), "");
     }

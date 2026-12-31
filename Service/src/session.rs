@@ -227,8 +227,9 @@ pub fn show(id: &str, again: bool, cwd: Option<&str>, host: Option<&str>, comman
     loop {
         // Whoever comes by ssh looks for itself.
         let mut v = json!({ "id": id, "want": "picture", "far": true, "since": at, "tells": far });
-        if let Some(z) = size() {
-            v["size"] = z;
+        let told = size();
+        if let Some(z) = &told {
+            v["size"] = z.clone();
         }
         ask(&line, "attach", v)?;
         let (mut said, mut master, _) = next(&mut from).ok_or_else(gone)?;
@@ -275,6 +276,10 @@ pub fn show(id: &str, again: bool, cwd: Option<&str>, host: Option<&str>, comman
         }
         mode(true);
         *NOW.lock().unwrap() = Some(line.try_clone()?);
+        // Changed while nobody could be told.
+        if at.is_some() && let Some(z) = size() && told.as_ref() != Some(&z) {
+            ask(&line, "size", z)?;
+        }
         if at.is_none() {
             thread::spawn(move || {
                 let mut n = 0;
