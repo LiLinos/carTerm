@@ -184,6 +184,61 @@ fn http(url: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &st
     let status = head.split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
     (status, head, serde_json::from_slice(&all[cut + 4..]).unwrap_or(Value::Null))
 }
+/// A page's line to a service, with its pass: what the service says on it.
+struct Heard {
+    line: std::net::TcpStream,
+    kept: Vec<u8>,
+}
+impl Heard {
+    fn new(url: &str, origin: &str, pass: &str) -> Heard {
+        let host = url.strip_prefix("http://").unwrap();
+        let mut line = std::net::TcpStream::connect(host).unwrap();
+        line.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        write!(line, "GET /ws HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: carterm, {pass}\r\n\r\n").unwrap();
+        let (mut h, began) = (Heard { line, kept: vec![] }, Instant::now());
+        let cut = loop {
+            if let Some(i) = h.kept.windows(4).position(|w| w == b"\r\n\r\n") {
+                break i;
+            }
+            assert!(began.elapsed() < Duration::from_secs(10), "no line for the page");
+            h.more();
+        };
+        assert!(h.kept.starts_with(b"HTTP/1.1 101"), "{}", String::from_utf8_lossy(&h.kept[..cut]));
+        h.kept.drain(..cut + 4);
+        h
+    }
+    fn more(&mut self) {
+        let mut one = [0; 4096];
+        if let Ok(n) = self.line.read(&mut one) {
+            self.kept.extend_from_slice(&one[..n]);
+        }
+    }
+    /// How long until it says something for which that holds. A service masks nothing: a frame
+    /// is its kind, its length, and what it carries.
+    fn comes(&mut self, what: &str, is: impl Fn(&Value) -> bool) -> f64 {
+        let began = Instant::now();
+        loop {
+            let k = &self.kept;
+            let whole = match k.get(1).map(|n| (n & 127) as usize) {
+                Some(126) if k.len() >= 4 => Some((4, u16::from_be_bytes([k[2], k[3]]) as usize)),
+                Some(127) if k.len() >= 10 => Some((10, u64::from_be_bytes(k[2..10].try_into().unwrap()) as usize)),
+                Some(n) if n < 126 => Some((2, n)),
+                _ => None,
+            };
+            if let Some((head, long)) = whole.filter(|(head, long)| k.len() >= head + long) {
+                let said: Value = if k[0] & 15 == 1 { serde_json::from_slice(&k[head..head + long]).unwrap_or(Value::Null) } else { Value::Null };
+                self.kept.drain(..head + long);
+                if is(&said) {
+                    return began.elapsed().as_secs_f64();
+                }
+                continue;
+            }
+            assert!(began.elapsed() < Duration::from_secs(15), "the page does not hear: {what}");
+            self.more();
+        }
+    }
+}
+
 /// A device's key, as its browser has one: what `ssh-keygen` makes and signs with.
 struct Key {
     file: PathBuf,
@@ -209,7 +264,7 @@ impl Key {
 /// service, whose answers that page may read; taken away, it has none any more.
 #[test]
 fn a_device_with_its_key() {
-    let (a, b) = (One::new("e"), One::new("f"));
+    let (mut a, b) = (One::new("e"), One::new("f"));
     let (ma, mb) = (a.members(), b.members());
     let (ida, idb) = (ma["id"].as_str().unwrap().to_string(), mb["id"].as_str().unwrap().to_string());
     let said = a.ask(json!({ "t": "admit", "key": mb["key"], "service": true, "id": idb, "name": "f" }));
@@ -253,6 +308,17 @@ fn a_device_with_its_key() {
     // A line for what its tabs show, by the pass in the only place a page can put it.
     let line = |pass: &str| http(&at_b, "GET", "/ws", &[("Origin", &at_a), ("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Version", "13"), ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="), ("Sec-WebSocket-Protocol", &format!("carterm, {pass}"))], "").0;
     assert_eq!((line(passed["pass"].as_str().unwrap()), line("0123456789abcdef0123456789abcdef")), (101, 401));
+    // On such a line the page hears at once when another service goes away, and when it is back:
+    // it need not wait for its own next try to go there again.
+    let mut page = Heard::new(&at_b, &at_a, passed["pass"].as_str().unwrap());
+    let its = ida.as_str();
+    let other = |here: bool| move |m: &Value| m["t"] == "members" && m["known"][its]["here"] == here;
+    page.comes("who is there", other(true));
+    a.ends();
+    let away = page.comes("that the other one is away", other(false));
+    a.starts();
+    let back = page.comes("that the other one is back", other(true));
+    eprintln!("a page hears that another service is away after {away:.1} s, that it is back after {back:.1} s");
     // Whoever is no member is told so, and is none with a key of its own.
     let (status, _, why) = http(&at_b, "POST", "/api/greet", &own, &json!({ "key": stranger.line, "nonce": nonce }).to_string());
     assert!(status == 403 || why["nonce"].as_str().is_some_and(|n| pass_of(&at_b, &own, &stranger, n, its_key) == 403), "{status} {why}");

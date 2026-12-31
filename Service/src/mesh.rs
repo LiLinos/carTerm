@@ -34,6 +34,12 @@ struct Other {
     #[cfg_attr(windows, allow(dead_code))]
     wait: u64,
 }
+impl Other {
+    /// It has a line with us and was heard of lately.
+    fn here(&self) -> bool {
+        self.heard.is_some_and(|h| h.elapsed() < SILENCE) && (self.ours.is_some() || self.theirs.iter().any(|l| l.strong_count() > 0))
+    }
+}
 
 #[derive(Default)]
 struct Mesh {
@@ -46,6 +52,8 @@ struct Mesh {
     keeps: Mutex<Value>,
     /// carTerm's lines that hear of every change, and what they were told last.
     watch: Mutex<(Vec<Weak<Line>>, Value)>,
+    /// Which of the others were here when the pages last heard of it.
+    here: Mutex<Vec<String>>,
 }
 
 fn mesh() -> &'static Mesh {
@@ -102,6 +110,11 @@ pub fn told() -> Value {
     m
 }
 fn tell() {
+    // The pages go to one that is back at once, without waiting for their own next try.
+    let here: Vec<String> = mesh().others.lock().unwrap().iter().filter(|(_, o)| o.here()).map(|(id, _)| id.clone()).collect();
+    if std::mem::replace(&mut *mesh().here.lock().unwrap(), here.clone()) != here {
+        crate::web::web().others_changed();
+    }
     let mut w = mesh().watch.lock().unwrap();
     w.0.retain(|l| l.strong_count() > 0);
     if w.0.is_empty() {
@@ -171,7 +184,7 @@ pub fn give(from: &str, tab: &str) -> Option<Given> {
 /// What the others keep, as far as it is known here: for a page that has not seen them itself.
 pub fn known() -> Value {
     let o = mesh().others.lock().unwrap();
-    o.iter().filter(|(_, o)| o.heard.is_some()).map(|(id, o)| (id.clone(), json!({ "tabs": o.tabs, "ago": o.heard.map_or(0, |h| h.elapsed().as_secs()), "here": o.heard.is_some_and(|h| h.elapsed() < SILENCE) && (o.ours.is_some() || o.theirs.iter().any(|l| l.strong_count() > 0)) }))).collect::<serde_json::Map<_, _>>().into()
+    o.iter().filter(|(_, o)| o.heard.is_some()).map(|(id, o)| (id.clone(), json!({ "tabs": o.tabs, "ago": o.heard.map_or(0, |h| h.elapsed().as_secs()), "here": o.here() }))).collect::<serde_json::Map<_, _>>().into()
 }
 
 /// Another member says what it knows, on its line to here; it is told what is known here.

@@ -454,6 +454,10 @@ impl Web {
         let gone = crate::link::link().removed();
         let its: Vec<String> = self.state.lock().unwrap().devices.ids().into_iter().filter(|d| gone.contains(d)).collect();
         its.iter().for_each(|d| self.part_with(d));
+        self.others_changed();
+    }
+    /// Another service is there again, or away (`mesh.rs`): the pages hear of it.
+    pub fn others_changed(&self) {
         self.all_peers().iter().for_each(|p| p.send(self.members(p)));
     }
     /// This service is in no network any more: nobody comes in by having been a member of it.

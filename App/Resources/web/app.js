@@ -869,7 +869,8 @@ function adding() {
 }
 // A tap opens a tab there: on a service, a terminal of its own.
 function host(h) {
-  const s = h.of ? links.get(h.of) : home, off = !!h.hub && several() && !s?.online;
+  // Away as its tabs are (`isAway`): one that has not answered yet in the first moment is not.
+  const s = h.of ? links.get(h.of) : home, off = !!h.hub && several() && (!s || isAway(s));
   const b = el('button', 'tab host' + (off ? ' off' : '') + (h.name === state.held ? ' held' : '')), mark = el('span', 'sign'), inside = el('div', 'in');
   mark.append(sign(off ? { ...h, hollow: true } : h));
   inside.append(el('div', 'name', h.name), el('div', 'side', off ? W.offline : h.hub ? W.hub : h.readOnly ? W.readOnly : ''));
