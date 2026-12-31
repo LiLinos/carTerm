@@ -26,6 +26,8 @@ Your sessions are kept by carTerm's service. The machine it runs on is marked **
 
 If they should not end with the Mac, move the service to a Linux server that is always on: click **Service** and choose **Move to Another Machine…**. If you have [installed it there yourself](#on-linux-without-a-mac), this joins it instead: you see which machines each side would gain, and **Join** makes one list of them that can be changed on either side. Several Macs can use the same service.
 
+**A computer without an ssh server**, such as one with Windows: [install carTerm on it](#on-windows) first. Then click **Service** on the Mac and choose **Move to Another Machine… → Add a Computer by Address…**. If both are connected to Tailscale, that computer shows up there by itself; otherwise enter its address. The six digits come from carTerm on that computer: **Settings → Pair a new device**. From then on it is in the list of machines too, and stays usable there when the service comes back to this Mac. What needs ssh is not available on such a machine: editing with sudo, rsync, logging in with a key. On Windows, the Git view, archives, searching for files and commands run by agents need [Git for Windows](https://git-scm.com/downloads/win).
+
 - From then on that server keeps every new session, whichever machine it is on: a dropped network, a closed lid or a Mac that is off changes nothing. When you open carTerm again, the tabs are back with their screen, their scrollback and everything printed in the meantime. Closing a tab or typing `exit` ends its programs as usual.
 - Sessions that are open when you move it stay where they are until you close them. Terminals on this Mac itself are always kept by this Mac and end when it shuts down.
 - **It logs in to your other machines for you**, with a new key made on that server. For each machine you tick, carTerm adds the public key to `~/.ssh/authorized_keys` there. Your private keys and the passwords in your keychain are not copied. Whoever can get into the machine with the service can get into these machines too, so never pick a shared one. Machines you don't tick are connected to and kept by this Mac as before. To change them later, click **Service** and choose **Machines It Can Log In To…**. Machines behind an HTTP or SOCKS proxy or a proxy command can only be reached by this Mac and cannot be ticked.
@@ -34,7 +36,7 @@ If they should not end with the Mac, move the service to a Linux server that is 
 - When the machine with the service cannot be reached, the bottom of the tab says so, and **Connect Directly** connects from this Mac for now.
 - A terminal is shown in one place at a time. If you open it on another Mac, this one says that it is used elsewhere; Reconnect takes it back.
 - What is still running without a tab to show it is under **Still Running** in the menu of that machine.
-- After the server with the service restarts, the service starts by itself; the programs that were running do not come back. It has to be Linux on x86-64 or ARM. Containers and tabs of the tmux integration are still connected to by this Mac.
+- After the server with the service restarts, the service starts by itself; the programs that were running do not come back. A machine that gets it by ssh has to be Linux on x86-64 or ARM. Containers and tabs of the tmux integration are still connected to by this Mac.
 
 ## Terminal
 
@@ -268,6 +270,7 @@ It needs no administrator rights and downloads about 12 MB. When it is done, the
 - It runs in the background once you have logged in to Windows, so that phones can connect at any time. To stop that, turn it off in **Task Manager → Startup apps**; phones can then connect only after you have opened carTerm once.
 - Phones and other computers come in through Tailscale, installed on Windows. While the computer sleeps, it cannot be reached; logging out or restarting Windows ends the programs that are running.
 - The Git view needs [Git for Windows](https://git-scm.com/downloads/win).
+- If you have a Mac too, it can [join this computer](#the-service-who-keeps-your-sessions) without an ssh server on Windows.
 - The rest is as [on Linux](#on-linux-without-a-mac); use the `carterm` command in a new PowerShell window. To take carTerm away, run `carterm remove` or uninstall it in **Settings → Apps → Installed apps**; the machines and settings in `.config\carterm` of your user folder stay.
 
 **If it is in WSL2** (installed by 0.18), it goes on working, and the command above updates that one. To change to the one described here, run `carterm remove` in WSL first, then the command above.

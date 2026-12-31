@@ -97,7 +97,7 @@ One entry for each host. With `hostName` it is a connection made in carTerm; wit
 
 | 名字 Name | 说明 Meaning |
 |---|---|
-| `hostName` `user` `port` `identityFile` `proxyJump` | 同 ssh 配置 · as in ssh's config |
+| `hostName` `user` `port` `identityFile` `proxyJump` | 同 ssh 配置；用网址接上的电脑，`hostName` 是那个网址，另有它的编号 `service` · as in ssh's config; for a computer added by its address, `hostName` is that address and `service` its id |
 | `proxy` | `{ "kind": "socks5", "value": "127.0.0.1:7890" }`；`kind`：`http`、`socks5`、`socks4`、`command` |
 | `color` | `red`（生产机，程序操作前先问 · production: programs must ask first）、`orange`、`yellow`、`green`、`blue`、`purple` |
 | `theme` `font` | 这台机器自己的配色、字体，写法同 settings.json · colours and font of its own, as in settings.json |
