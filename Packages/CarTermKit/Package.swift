@@ -42,11 +42,12 @@ let package = Package(
         .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
         // Development tool: the app's transfer path from the command line (M2 acceptance).
         .executableTarget(name: "carterm-transfer", dependencies: ["SessionCore", "SFTPKit", "SSHControl"]),
-        .testTarget(name: "TerminalEngineTests", dependencies: ["TerminalEngine", "CarTermPTY"]),
-        .testTarget(name: "SSHControlTests", dependencies: ["SSHControl"]),
-        .testTarget(name: "SFTPKitTests", dependencies: ["SFTPKit"]),
-        .testTarget(name: "SessionCoreTests", dependencies: ["SessionCore", "SFTPKit"]),
+        .target(name: "TestSupport", path: "Tests/TestSupport"),
+        .testTarget(name: "TerminalEngineTests", dependencies: ["TerminalEngine", "CarTermPTY", "TestSupport"]),
+        .testTarget(name: "SSHControlTests", dependencies: ["SSHControl", "TestSupport"]),
+        .testTarget(name: "SFTPKitTests", dependencies: ["SFTPKit", "TestSupport"]),
+        .testTarget(name: "SessionCoreTests", dependencies: ["SessionCore", "SFTPKit", "TestSupport"]),
         // Against the service itself (`make service`).
-        .testTarget(name: "WebRemoteTests", dependencies: ["WebRemote", "TerminalEngine", "SFTPKit"]),
+        .testTarget(name: "WebRemoteTests", dependencies: ["WebRemote", "TerminalEngine", "SFTPKit", "TestSupport"]),
     ]
 )

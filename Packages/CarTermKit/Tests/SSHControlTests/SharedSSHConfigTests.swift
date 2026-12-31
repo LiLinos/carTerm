@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SSHControl
 
 /// The config file that lends carTerm's connections to other programs (§14.9), read back by
@@ -23,7 +24,7 @@ import Testing
     }
 
     @Test func hostsAreLentTheirConnection() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm shared \(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("carterm shared \(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let user = dir.appendingPathComponent("user"), shared = dir.appendingPathComponent("shared")

@@ -2,13 +2,14 @@ import Foundation
 import SFTPKit
 import SSHControl
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @Suite(.serialized) struct IntegrationInstallerTests {
     let home: URL
 
     init() throws {
-        home = FileManager.default.temporaryDirectory.appendingPathComponent("home-\(UUID().uuidString)")
+        home = testFolder.appendingPathComponent("home-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     }
 

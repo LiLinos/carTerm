@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SFTPKit
 
 /// Interrupted transfers go on where they stopped (technical-design.md §6.3 断点续传), against
@@ -10,7 +11,7 @@ import Testing
     let size = 12 << 20
 
     init() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("resume-\(UUID().uuidString)", isDirectory: true)
+        dir = testFolder.appendingPathComponent("resume-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 

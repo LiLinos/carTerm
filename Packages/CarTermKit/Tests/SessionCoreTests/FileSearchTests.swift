@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @Suite struct FileSearchTests {
@@ -29,7 +30,7 @@ import Testing
 
     @Test func searchesWithThisMacsFind() throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("carterm-find-\(UUID().uuidString)").path
+        let root = testFolder.appendingPathComponent("carterm-find-\(UUID().uuidString)").path
         defer { try? fm.removeItem(atPath: root) }
         for d in ["/a/b", "/.hidden", "/it's"] { try fm.createDirectory(atPath: root + d, withIntermediateDirectories: true) }
         for f in ["/a/b/Notes.MD", "/a/readme.md", "/.hidden/x.md", "/it's/y z.md", "/a/other.txt"] { fm.createFile(atPath: root + f, contents: Data()) }
@@ -43,7 +44,7 @@ import Testing
 
     @Test func copiesPairs() throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("carterm-cp-\(UUID().uuidString)").path
+        let root = testFolder.appendingPathComponent("carterm-cp-\(UUID().uuidString)").path
         defer { try? fm.removeItem(atPath: root) }
         try fm.createDirectory(atPath: root + "/d/sub", withIntermediateDirectories: true)
         fm.createFile(atPath: root + "/d/sub/f", contents: Data("x".utf8))

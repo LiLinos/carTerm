@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 import SFTPKit
 @testable import SessionCore
 
@@ -22,7 +23,7 @@ import SFTPKit
     }
 
     func tempDir() throws -> String {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent("cfs-\(UUID().uuidString)").path
+        let d = testFolder.appendingPathComponent("cfs-\(UUID().uuidString)").path
         try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
         return d
     }

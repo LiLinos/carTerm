@@ -1,6 +1,7 @@
 import Foundation
 import SSHControl
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @Suite struct SettingsTextTests {
@@ -193,7 +194,7 @@ import Testing
     // MARK: Following
 
     final class Folder {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-settings-\(UUID().uuidString)")
+        let url = testFolder.appendingPathComponent("carterm-settings-\(UUID().uuidString)")
         deinit { try? FileManager.default.removeItem(at: url) }
         subscript(f: String) -> String {
             get { (try? String(contentsOf: url.appendingPathComponent(f), encoding: .utf8)) ?? "" }

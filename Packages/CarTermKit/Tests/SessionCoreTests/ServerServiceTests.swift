@@ -1,6 +1,7 @@
 import Foundation
 import SSHControl
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// Programs that servers keep (technical-design.md §23.7).
@@ -20,7 +21,7 @@ import Testing
         return (p.terminationStatus, String(decoding: d, as: UTF8.self))
     }
     private func home(_ program: String?) throws -> String {
-        let h = NSTemporaryDirectory() + "carterm-there-\(UUID().uuidString)"
+        let h = testFolder.path + "/carterm-there-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: h + "/.carterm/bin", withIntermediateDirectories: true)
         try "".write(toFile: h + "/.hushlogin", atomically: true, encoding: .utf8)
         if let program {

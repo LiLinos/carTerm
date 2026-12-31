@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// Runs the editor command the way sshd would (`$SHELL -c COMMAND`), with fake editors
@@ -14,7 +15,7 @@ import Testing
     }
 
     func makeEnv() throws -> Env {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-editor-\(UUID().uuidString)")
+        let root = testFolder.appendingPathComponent("carterm-editor-\(UUID().uuidString)")
         let e = Env(root: root)
         for d in [e.home, e.bin, e.out, e.tmp] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
         // Like a real user: the login shell's own startup files put the editors on PATH

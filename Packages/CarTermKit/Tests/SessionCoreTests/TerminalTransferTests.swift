@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// Files through the terminal without anything installed (technical-design.md §6.6).
@@ -182,7 +183,7 @@ struct TerminalTransferE2ETests {
     }
 
     func randomFile(_ n: Int) throws -> URL {
-        let u = FileManager.default.temporaryDirectory.appendingPathComponent("tt-\(UUID().uuidString.prefix(8)).bin")
+        let u = testFolder.appendingPathComponent("tt-\(UUID().uuidString.prefix(8)).bin")
         var g = SystemRandomNumberGenerator()
         try Data((0..<n).map { _ in UInt8.random(in: 0...255, using: &g) }).write(to: u)
         return u
@@ -205,7 +206,7 @@ struct TerminalTransferE2ETests {
         #expect(t.done.wait(timeout: .now() + 20) == .success)
         #expect(t.lock.withLock { t.notes.contains(.exists) }, "\(t.lock.withLock { t.notes }) \(String(decoding: t.lock.withLock { t.shown }.suffix(600), as: UTF8.self).debugDescription)")
 
-        let into = FileManager.default.temporaryDirectory.appendingPathComponent("tt-in-\(UUID().uuidString.prefix(8))")
+        let into = testFolder.appendingPathComponent("tt-in-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
         let down = ShellDownload(path: src.lastPathComponent, send: { [t] in t.type($0) },
                                  place: { into.appendingPathComponent($0) }, note: { [t] in t.note($0) })

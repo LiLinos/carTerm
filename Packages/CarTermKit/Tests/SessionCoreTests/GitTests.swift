@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// The git pane's parsing and lane layout (technical-design.md §19), against what a real git
@@ -11,7 +12,7 @@ import Testing
         let home: URL
 
         init() throws {
-            let base = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-git-\(UUID().uuidString)")
+            let base = testFolder.appendingPathComponent("carterm-git-\(UUID().uuidString)")
             root = base.appendingPathComponent("repo with space")
             home = base.appendingPathComponent("home")
             for d in [root, home] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }

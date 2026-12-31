@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 import SFTPKit
 import SSHControl
 @testable import SessionCore
@@ -8,7 +9,7 @@ import SSHControl
     let root: String
 
     init() throws {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent("mount-\(UUID().uuidString)").path
+        let d = testFolder.appendingPathComponent("mount-\(UUID().uuidString)").path
         try FileManager.default.createDirectory(atPath: d + "/src", withIntermediateDirectories: true)
         root = (d as NSString).resolvingSymlinksInPath
         FileManager.default.createFile(atPath: root + "/a.txt", contents: Data("hello".utf8))

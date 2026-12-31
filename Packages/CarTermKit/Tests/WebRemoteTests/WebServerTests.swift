@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import TerminalEngine
 import Testing
+import TestSupport
 @testable import WebRemote
 
 private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path + "/../../../../build/service/carterm-service"
@@ -13,7 +14,7 @@ private let program = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
     private var _events: [String] = [], _peers: [WebRelay.Peer] = [], _port: UInt16 = 0, _devices: [WebDevice] = []
     private var _streams: [UInt8: WebStream] = [:], _addresses: [WebAddress] = []
     private var line: ServiceWebLine?, relay: WebRelay!
-    private let page = NSTemporaryDirectory() + "page\(UInt32.random(in: 0 ... .max))"
+    private let page = testFolder.path + "/page\(UInt32.random(in: 0 ... .max))"
 
     init() async throws {
         try FileManager.default.createDirectory(atPath: page + "/web/lib", withIntermediateDirectories: true)

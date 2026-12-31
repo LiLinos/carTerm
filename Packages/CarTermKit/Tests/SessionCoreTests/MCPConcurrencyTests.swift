@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// `--mcp` answers calls side by side and stops one the program cancels (§14.5a), against a
@@ -25,7 +26,7 @@ import Testing
     func call(_ id: Int, seconds: Int) -> String { call(id, "sleep \(seconds)") }
 
     @Test func callsRunSideBySideAndACancelledOneStops() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctmcp-\(UUID().uuidString.prefix(8))")
+        let dir = testFolder.appendingPathComponent("ctmcp-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let log = Log()
@@ -71,7 +72,7 @@ import Testing
     /// Signs of life for a call that asks for them, none after its answer (§14.5b); and carTerm
     /// gone in the middle of a call is said, not left hanging.
     @Test func aLongCallReportsProgress() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctmcp-\(UUID().uuidString.prefix(8))")
+        let dir = testFolder.appendingPathComponent("ctmcp-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let programs = Log()
@@ -109,7 +110,7 @@ import Testing
 
     /// carTerm gone in the middle of a call: said at once, whatever the call would have waited.
     @Test func carTermQuittingUnderACallIsSaid() async throws {
-        let path = NSTemporaryDirectory() + "ctq-\(UUID().uuidString.prefix(6)).sock"
+        let path = testFolder.path + "/ctq-\(UUID().uuidString.prefix(6)).sock"
         defer { unlink(path) }
         let s = socket(AF_UNIX, SOCK_STREAM, 0)
         var a = try AgentSocket.address(path)
@@ -127,7 +128,7 @@ import Testing
 
     /// A job goes on without carTerm: the call waits for it to be back and asks again (§14.9).
     @Test func aJobsCallOutlivesARestart() async throws {
-        let path = NSTemporaryDirectory() + "ctj-\(UUID().uuidString.prefix(6)).sock"
+        let path = testFolder.path + "/ctj-\(UUID().uuidString.prefix(6)).sock"
         let env = [AgentWire.socketVariable: path, AgentWire.tokenVariable: "t"]
         final class Asked: @unchecked Sendable { private let l = NSLock(); private var a: [String] = []; func add(_ s: String) { l.withLock { a.append(s) } }; var all: [String] { l.withLock { a } } }
         let asked = Asked()

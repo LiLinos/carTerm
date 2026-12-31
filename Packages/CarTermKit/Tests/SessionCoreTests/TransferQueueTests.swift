@@ -1,13 +1,14 @@
 import Foundation
 import SFTPKit
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @MainActor @Suite(.serialized) struct TransferQueueTests {
     let dir: URL
 
     init() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("tq-\(UUID().uuidString)")
+        dir = testFolder.appendingPathComponent("tq-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 

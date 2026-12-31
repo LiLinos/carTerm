@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SSHControl
 
 /// §5.4 以后免密登录.
@@ -60,7 +61,7 @@ import Testing
 
     @Test func installsOnceWithSafeModes() throws {
         let fm = FileManager.default
-        let home = fm.temporaryDirectory.appendingPathComponent("keylogin-\(UUID().uuidString)")
+        let home = testFolder.appendingPathComponent("keylogin-\(UUID().uuidString)")
         try fm.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: home) }
         let key = try #require(KeyLogin.PublicKey(path: "/k.pub", text: "ssh-ed25519 \(blob) it's \"me\" \\ $HOME `x`"))

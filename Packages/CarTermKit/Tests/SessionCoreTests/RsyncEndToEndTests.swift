@@ -1,6 +1,7 @@
 import Foundation
 import SFTPKit
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// rsync transfers through the queue over real ssh (technical-design.md §6.3 rsync). Needs
@@ -12,7 +13,7 @@ struct RsyncEndToEndTests {
     let dir: URL
 
     init() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("rsync-e2e-\(UUID().uuidString)")
+        dir = testFolder.appendingPathComponent("rsync-e2e-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 

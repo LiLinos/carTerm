@@ -2,6 +2,7 @@ import Foundation
 import SFTPKit
 import SSHControl
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// rsync against a real server's rsync (technical-design.md §6.3 rsync): openrsync on this
@@ -18,7 +19,7 @@ struct RsyncRemoteTests {
     let remoteBase = "/tmp/carterm-rsync-test-\(UUID().uuidString.prefix(8).lowercased())"
 
     init() throws {
-        local = FileManager.default.temporaryDirectory.appendingPathComponent("rsync-remote-\(UUID().uuidString)")
+        local = testFolder.appendingPathComponent("rsync-remote-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
     }
 

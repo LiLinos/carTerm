@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SSHControl
 @testable import SessionCore
 
@@ -8,7 +9,7 @@ import Testing
 @Suite struct AgentJobsTests {
     /// A home of its own; `setsid`: whether the machine has it.
     private func home(setsid: Bool) throws -> URL {
-        let h = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-jobs-\(UUID().uuidString)")
+        let h = testFolder.appendingPathComponent("carterm-jobs-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: h.appendingPathComponent("bin"), withIntermediateDirectories: true)
         // The login shell's profile sets the PATH anew.
         try "export PATH=\"$HOME/bin:/usr/bin:/bin\"\n".write(to: h.appendingPathComponent(".bash_profile"), atomically: true, encoding: .utf8)

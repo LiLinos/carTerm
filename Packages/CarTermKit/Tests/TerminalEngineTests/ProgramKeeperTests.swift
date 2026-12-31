@@ -2,6 +2,7 @@ import CarTermPTY
 import Darwin
 import Foundation
 import Testing
+import TestSupport
 @testable import TerminalEngine
 
 /// Programs that outlive carTerm (technical-design.md §20): the keeper, here on a thread, and
@@ -36,7 +37,7 @@ import Testing
             return (0, 0)
         }
     }
-    func newPath() -> String { NSTemporaryDirectory() + "k\(UInt32.random(in: 0 ... .max))" }
+    func newPath() -> String { testFolder.path + "/k\(UInt32.random(in: 0 ... .max))" }
 
     /// The keeper may not have seen yet that the first carTerm is gone.
     func taken(_ path: String) async -> (held: [LeftProgram], isOver: () -> Void)? {

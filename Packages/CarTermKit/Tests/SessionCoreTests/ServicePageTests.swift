@@ -1,6 +1,7 @@
 import Foundation
 import SSHControl
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// Machines without ssh, by the address of their page (technical-design.md §23.13).
@@ -8,7 +9,7 @@ import Testing
     /// Stands in for `carterm-service at <address> …`. How the machine stands is what the file of
     /// its port says: `on linux`, `off why`, `unpaired`.
     static let there: String = {
-        let d = NSTemporaryDirectory() + "carterm-page-\(UUID().uuidString)"
+        let d = testFolder.path + "/carterm-page-\(UUID().uuidString)"
         try! FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
         try! #"""
         #!/bin/sh

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 import SFTPKit
 @testable import SSHControl
 @testable import SessionCore
@@ -165,7 +166,7 @@ import SFTPKit
     struct Bench {
         let dir: URL
         init() throws {
-            dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-sudoedit-\(UUID().uuidString)")
+            dir = testFolder.appendingPathComponent("carterm-sudoedit-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: dir.appendingPathComponent("bin"), withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: dir.appendingPathComponent("tmp"), withIntermediateDirectories: true)
             // sudoedit: SUDO_EDITOR split at spaces, the copy's path appended.

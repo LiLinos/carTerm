@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import WebRemote
 
 /// What tmux keeps of a pane (technical-design.md §21.13), asked of a real one of its own socket.
@@ -7,7 +8,7 @@ import Testing
     static let tmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux"].first { FileManager.default.isExecutableFile(atPath: $0) }
 
     @Test(.enabled(if: tmux != nil)) func rowsOfARealPane() throws {
-        let socket = "carterm-test", folder = FileManager.default.temporaryDirectory.appendingPathComponent("ct-" + UUID().uuidString.prefix(8))
+        let socket = "carterm-test", folder = testFolder.appendingPathComponent("ct-" + UUID().uuidString.prefix(8))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         @discardableResult func run(_ exe: String, _ args: [String]) throws -> (status: Int32, out: String) {

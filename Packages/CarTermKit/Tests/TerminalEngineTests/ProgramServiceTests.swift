@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Testing
+import TestSupport
 @testable import TerminalEngine
 
 private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path + "/../../../../build/service/carterm-service"
@@ -21,7 +22,7 @@ private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathCom
 
     /// One carTerm after the other, with the same service.
     final class Runs {
-        let path = NSTemporaryDirectory() + "s\(UInt32.random(in: 0 ... .max))"
+        let path = testFolder.path + "/s\(UInt32.random(in: 0 ... .max))"
         private(set) var service: ProgramService
         private(set) var stop = HostPTY.Stop()
         init() throws { service = try #require(ProgramService(program: serviceProgram, path: path)); service.isOn = true }

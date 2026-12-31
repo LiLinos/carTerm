@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Testing
+import TestSupport
 @testable import SSHControl
 @testable import SessionCore
 
@@ -143,7 +144,7 @@ import Testing
     }
 
     @Test func aLoginShellsProfileApplies() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-login-\(UUID().uuidString)")
+        let home = testFolder.appendingPathComponent("carterm-login-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home.appendingPathComponent("my dir"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
         // What a login shell reads (bash reads ~/.bash_profile first when there is one).
@@ -161,7 +162,7 @@ import Testing
 
     /// Nothing runs in the home directory in place of the one asked for (§14.9).
     @Test func aMissingDirectoryStopsTheWholeCommand() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-cwd-\(UUID().uuidString)")
+        let home = testFolder.appendingPathComponent("carterm-cwd-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home.appendingPathComponent("work"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
         for bad in ["echo ran; echo ran", "echo ran\necho ran", "echo ran || echo ran", "sleep 0 &\necho ran"] {
@@ -172,7 +173,7 @@ import Testing
     }
 
     @Test func closingItsInputStopsTheCommand() async throws {
-        let home = FileManager.default.temporaryDirectory
+        let home = testFolder
         // A long command, its input closed after a moment: stopped then, not at its end.
         let started = Date()
         let r = await TimedProcess.run("/bin/sh", ["-c", AgentFiles.remoteCommand("sleep 20; echo late", cwd: nil)], timeout: 1,

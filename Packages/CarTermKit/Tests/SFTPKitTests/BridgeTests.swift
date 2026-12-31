@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SFTPKit
 
 /// A backend on this Mac's file system for testing the bridge with the real client:
@@ -64,7 +65,7 @@ struct LocalBridgeFS: SFTPBridgeFileSystem {
     let dir: URL
 
     init() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-\(UUID().uuidString)", isDirectory: true)
+        dir = testFolder.appendingPathComponent("bridge-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 

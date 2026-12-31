@@ -1,10 +1,11 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import WebRemote
 
 /// Claude Code's own record of a session (technical-design.md §21.13), as version 2.1.358 writes it.
 @Suite struct ConversationTests {
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("conversation-" + UUID().uuidString)
+    private let folder = testFolder.appendingPathComponent("conversation-" + UUID().uuidString)
     private let id = "0f0e0d0c-1111-4222-8333-444455556666"
 
     private func line(_ type: String, _ more: [String: Any]) -> String {

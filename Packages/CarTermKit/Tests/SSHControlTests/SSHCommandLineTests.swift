@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SSHControl
 
 @Suite struct SSHTargetTests {
@@ -66,7 +67,7 @@ import Testing
     /// The user's config sets a RemoteCommand (log in straight into tmux, say): ssh refuses
     /// any command or subsystem next to it, unless the command line says none (§5.1).
     @Test func aRemoteCommandInTheConfigDoesNotStopBackgroundCommands() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-rc-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("carterm-rc-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let cfg = dir.appendingPathComponent("config")
@@ -103,7 +104,7 @@ import Testing
     /// A jump host is part of `%C`; background commands' ProxyCommand guard makes ssh drop
     /// it, so they would look for another socket than the master's (§5.1 跳板机与 `%C`).
     @Test func backgroundCommandsFindTheMasterOfAHostBehindAJump() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-pj-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("carterm-pj-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let cfg = dir.appendingPathComponent("config")

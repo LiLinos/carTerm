@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @Suite struct MCPServerTests {
@@ -134,7 +135,7 @@ import Testing
     }
 
     @Test func roundTripWithTokenCheck() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cta-\(UUID().uuidString.prefix(8))")
+        let dir = testFolder.appendingPathComponent("cta-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let path = dir.appendingPathComponent("a.sock").path
@@ -206,7 +207,7 @@ import Testing
 
     /// The tab variable travels with the request to the app.
     @Test func tabTravelsToTheApp() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cta-w\(UUID().uuidString.prefix(6))")
+        let dir = testFolder.appendingPathComponent("cta-w\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let path = dir.appendingPathComponent("a.sock").path

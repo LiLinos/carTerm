@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SFTPKit
 
 @Suite struct RemotePathTests {
@@ -33,7 +34,7 @@ import Testing
     let dir: URL
 
     init() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("tree-\(UUID().uuidString)")
+        dir = testFolder.appendingPathComponent("tree-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
@@ -81,7 +82,7 @@ import Testing
 
 @Suite(.serialized) struct FileIOTests {
     @Test func readWriteAtomicKeepsMode() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fio-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("fio-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let path = dir.appendingPathComponent(".bashrc").path
         let c = try await SFTPClient.connect(ProcessTransport.localServer())

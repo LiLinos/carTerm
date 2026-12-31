@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// Our ZMODEM against lrzsz's rz and sz (technical-design.md §6.6), over pipes into a
@@ -61,7 +62,7 @@ struct ZmodemLrzszTests {
     }
 
     func files(_ sizes: [Int]) throws -> [URL] {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zl-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("zl-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return try sizes.enumerated().map { i, n in
             let u = dir.appendingPathComponent("up \(i).bin")
@@ -102,7 +103,7 @@ struct ZmodemLrzszTests {
     }
 
     @Test func szWithoutItsFilesEndsAtOnce() throws {
-        let into = FileManager.default.temporaryDirectory.appendingPathComponent("zd-\(UUID().uuidString)")
+        let into = testFolder.appendingPathComponent("zd-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
         let began = Date()
         let r = try start("cd /tmp && exec sz no-such-file other-missing") { r in
@@ -133,7 +134,7 @@ struct ZmodemLrzszTests {
     @Test func szSendsUsFiles() throws {
         _ = try docker(["exec", container, "sh", "-c",
                         "rm -rf /tmp/zs && mkdir -p /tmp/zs && cd /tmp/zs && head -c 0 /dev/urandom > empty && head -c 3000000 /dev/urandom > 'big one.bin' && printf 'hi\\n' > small.txt"])
-        let into = FileManager.default.temporaryDirectory.appendingPathComponent("zd-\(UUID().uuidString)")
+        let into = testFolder.appendingPathComponent("zd-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
         let r = try start("cd /tmp/zs && exec sz empty 'big one.bin' small.txt") { r in
             ZmodemDownload(send: { [r] d in r.input.fileHandleForWriting.write(d) }, place: { into.appendingPathComponent($0) }, note: { [r] n in

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SFTPKit
 
 /// Integration tests against the system's /usr/libexec/sftp-server (§3.2).
@@ -7,7 +8,7 @@ import Testing
     let dir: URL
 
     init() throws {
-        dir = FileManager.default.temporaryDirectory
+        dir = testFolder
             .appendingPathComponent("s2sftp-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
@@ -111,7 +112,7 @@ import Testing
 /// Replacing a file the directory does not let us replace (technical-design.md §14.5a).
 @Suite struct WriteInPlaceTests {
     @Test func aWritableFileInAReadOnlyDirectoryIsWrittenInPlace() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctwip-\(UUID().uuidString.prefix(8))")
+        let dir = testFolder.appendingPathComponent("ctwip-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("conf.txt")
         try "old\n".write(to: file, atomically: true, encoding: .utf8)
@@ -142,7 +143,7 @@ import Testing
 /// The file there is never gone before the new one is in its place (technical-design.md §14.5b).
 @Suite struct ReplaceTests {
     func folder() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctrep-\(UUID().uuidString.prefix(8))")
+        let dir = testFolder.appendingPathComponent("ctrep-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

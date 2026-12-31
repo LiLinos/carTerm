@@ -1,6 +1,7 @@
 import Foundation
 @testable import SessionCore
 import Testing
+import TestSupport
 
 /// Downloading the program for a server (technical-design.md §23.7), against answers made here.
 @Suite(.serialized) struct ServerFilesTests {
@@ -23,11 +24,11 @@ import Testing
         }
     }
     private let session: URLSession = { let c = URLSessionConfiguration.ephemeral; c.protocolClasses = [Page.self]; return URLSession(configuration: c) }()
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ct-files-\(UUID().uuidString)")
+    private let folder = testFolder.appendingPathComponent("ct-files-\(UUID().uuidString)")
 
     /// A program, packed, and the file as the list has it.
     private func made() throws -> (program: URL, packed: Data, file: ServerFiles.File) {
-        let at = FileManager.default.temporaryDirectory.appendingPathComponent("ct-program-\(UUID().uuidString)")
+        let at = testFolder.appendingPathComponent("ct-program-\(UUID().uuidString)")
         try Data((0..<9000).map { UInt8($0 % 251) }).write(to: at)
         let p = Process(), out = Pipe()
         (p.executableURL, p.arguments, p.standardOutput) = (URL(fileURLWithPath: "/usr/bin/gzip"), ["-9nc", at.path], out)

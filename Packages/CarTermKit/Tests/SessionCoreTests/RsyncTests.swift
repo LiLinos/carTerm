@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @Suite struct RsyncTests {
@@ -15,7 +16,7 @@ import Testing
     /// The wrapper drops rsync's host and hands every other word, quoted, to "ssh" — here
     /// `sh -c`, so the words run as a command and come back one per line.
     @Test func theRemoteShellKeepsWordsWhole() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rsh-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("rsh-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let script = dir.appendingPathComponent("rsh")

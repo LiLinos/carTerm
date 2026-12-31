@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SSHControl
 
 @Suite struct AskpassTests {
@@ -42,7 +43,7 @@ import Testing
     /// With a keychain file of its own: saved, read back as typed, replaced, renamed, removed.
     /// The user's keychains are not touched.
     @Test func keptAndRead() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-kc-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("carterm-kc-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("test.keychain-db").path
         func security(_ a: String...) throws { let p = try Process.run(URL(fileURLWithPath: "/usr/bin/security"), arguments: a); p.waitUntilExit() }

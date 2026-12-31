@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @Suite(.serialized) struct FileArchiveTests {
@@ -37,7 +38,7 @@ import Testing
     @Test(arguments: ["pack.tar.gz", "pack.zip", "pack.tar", "pack.tar.bz2"])
     func compressThenExtract(name: String) throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("carterm-archive-\(UUID().uuidString)").path
+        let root = testFolder.appendingPathComponent("carterm-archive-\(UUID().uuidString)").path
         defer { try? fm.removeItem(atPath: root) }
         try fm.createDirectory(atPath: root + "/it's dir/sub", withIntermediateDirectories: true)
         try Data("one".utf8).write(to: URL(fileURLWithPath: root + "/it's dir/sub/a b.txt"))
@@ -63,7 +64,7 @@ import Testing
 
     @Test func diskUsageScriptRuns() throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("carterm-du-\(UUID().uuidString)").path
+        let root = testFolder.appendingPathComponent("carterm-du-\(UUID().uuidString)").path
         defer { try? fm.removeItem(atPath: root) }
         try fm.createDirectory(atPath: root + "/d", withIntermediateDirectories: true)
         try Data(repeating: 1, count: 300_000).write(to: URL(fileURLWithPath: root + "/d/f"))

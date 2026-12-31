@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// ZMODEM in the terminal (technical-design.md §6.6).
@@ -96,7 +97,7 @@ import Testing
     }
 
     private func roundTrip(sizes: [Int], spoil: [Int] = [], existing: Set<String> = []) throws -> (Wire, [URL], URL) {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zm-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("zm-\(UUID().uuidString)")
         let into = dir.appendingPathComponent("in")
         try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
         var files: [URL] = []

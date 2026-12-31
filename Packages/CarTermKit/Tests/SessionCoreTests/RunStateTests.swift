@@ -1,11 +1,12 @@
 import Foundation
 import SSHControl
 import Testing
+import TestSupport
 @testable import SessionCore
 
 /// What one run of carTerm leaves for the next (technical-design.md §20.2).
 @Suite struct RunStateTests {
-    let base = NSTemporaryDirectory() + "run-tests-\(UUID().uuidString.prefix(8))"
+    let base = testFolder.path + "/run-tests-\(UUID().uuidString.prefix(8))"
 
     func state(_ id: UUID, host: String?) -> RunState {
         var t = SavedTab(host: host, directory: "/srv")

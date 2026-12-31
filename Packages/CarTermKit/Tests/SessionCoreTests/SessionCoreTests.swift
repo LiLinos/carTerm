@@ -1,6 +1,7 @@
 import Foundation
 import SSHControl
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @Suite struct SettingsStoreTests {
@@ -132,7 +133,7 @@ import Testing
     /// status) to check quoting end to end.
     @Test(arguments: [(Int32(0), SessionEnd.clean), (255, .connectionLost), (3, .remoteFailure(3))])
     func wrapperRecordsStatus(status: Int32, end: SessionEnd) throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ct \(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("ct \(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("exit's").path
         let script = "sh -c 'exit \(status)'; echo $? > \(SSHCommandLine.shellQuote(file))"
@@ -169,7 +170,7 @@ import Testing
     /// argument, for paths with spaces, quotes and $.
     @Test(arguments: ["/tmp/a b.txt", "/tmp/it's $HOME `x`.txt", "/tmp/中文.md"])
     func passesPathVerbatim(path: String) throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ed-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("ed-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let editor = dir.appendingPathComponent("fake editor").path
         try "#!/bin/sh\nprintf %s \"$1\"\n".write(toFile: editor, atomically: true, encoding: .utf8)
@@ -248,7 +249,7 @@ import Testing
     }
 
     @Test func moveCommandHandlesAwkwardNames() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mv-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("mv-\(UUID().uuidString)")
         let a = dir.appendingPathComponent("it's a $file"), b = dir.appendingPathComponent("中文 dest")
         try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
         try Data("x".utf8).write(to: a)
@@ -260,7 +261,7 @@ import Testing
 
     @Test func localEditorCommandWorksUnderExecL() throws {
         // libghostty runs `bash -c "exec -l <command>"`; emulate that with a fake editor.
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("le-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("le-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let editor = dir.appendingPathComponent("ed").path
         try "#!/bin/sh\nprintf %s \"$1\"\n".write(toFile: editor, atomically: true, encoding: .utf8)

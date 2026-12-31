@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 import SSHControl
 
@@ -7,7 +8,7 @@ import SSHControl
 /// records where it started.
 @Suite struct ShellStartTests {
     func run(_ command: String, shellScript: String) throws -> (pwd: String, err: String) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("carterm-shellstart-\(UUID().uuidString)")
+        let root = testFolder.appendingPathComponent("carterm-shellstart-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let fake = root.appendingPathComponent("fake-shell")
@@ -27,7 +28,7 @@ import SSHControl
     }
 
     @Test func startsTheLoginShellInTheDirectory() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("it's a dir \(UUID().uuidString.prefix(6))")
+        let dir = testFolder.appendingPathComponent("it's a dir \(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let r = try run(ShellStart.command(in: dir.path, container: false), shellScript: "pwd -P > \"$OUT\"; echo \"$1\" >> \"$OUT\"")

@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Testing
+import TestSupport
 import SFTPKit
 @testable import WebRemote
 
@@ -9,7 +10,7 @@ import SFTPKit
 @Suite struct WebFilesTests {
     let dir: String
     init() throws {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent("webfiles-\(UUID().uuidString)")
+        let d = testFolder.appendingPathComponent("webfiles-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         dir = String(cString: realpath(d.path, nil)!)
     }

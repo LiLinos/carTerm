@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SessionCore
 
 @Suite struct ServerIntegrationBlockTests {
@@ -57,7 +58,7 @@ import Testing
     }
 
     func tempDir() throws -> URL {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent("si-\(UUID().uuidString)")
+        let d = testFolder.appendingPathComponent("si-\(UUID().uuidString)")
         let sub = d.appendingPathComponent("a b/中文 %")
         try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
         return d
@@ -89,7 +90,7 @@ import Testing
 /// own: the script for servers, and the one local tabs get.
 @Suite struct ClickedCommandLineTests {
     @Test(arguments: [true, false]) func movesByCharacters(server: Bool) throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("click-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("click-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("integration"), out = dir.appendingPathComponent("out")
