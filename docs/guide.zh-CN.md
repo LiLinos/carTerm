@@ -255,19 +255,22 @@ curl -fsSL https://github.com/LiLinos/carTerm/releases/latest/download/install.s
 
 ## 装在 Windows 上
 
-Windows 10、11 上借 WSL2（Windows 自带的 Linux 环境）运行。在 PowerShell 里：
+64 位的 Windows 10（1809 起）和 Windows 11。在 PowerShell 里：
 
 ```powershell
 irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex
 ```
 
-不需要管理员权限。还没有 WSL2 的，它会说明先做什么（用管理员身份运行一次 `wsl --install`，再重启）。装好后窗口自己打开，已经配对好；以后从开始菜单打开 **carTerm**。窗口用的是 Chrome，没有 Chrome 时在默认浏览器里打开。想让标签页和窗口按钮排在同一行，在 Chrome 里打开 `http://localhost:7788`，点地址栏右边的“安装”，以后从装好的那个打开。
+不需要管理员权限，下载约 12 MB。装好后窗口自己打开，已经配对好；以后从开始菜单打开 **carTerm**。窗口用的是 Chrome，没有 Chrome 时在默认浏览器里打开。想让标签页和窗口按钮排在同一行，在 Chrome 里打开 `http://localhost:7788`，点地址栏右边的“安装”，以后从装好的那个打开。
 
-- 标签页里是 WSL 的 shell，`explorer.exe .`、`code .` 这些照样能用；也能连别的机器。
+- 标签页里是 PowerShell。想换成别的，在机器列表里右键这台电脑，选 **设置… → 启动**，“命令”里写 `cmd`、`wsl`，或者 `& "C:\Program Files\Git\bin\bash.exe" -l -i`（Git Bash）。
+- `.ssh\config` 里的主机直接就在列表里。一台机器登录一次，标签页、文件和端口共用这条连接；ssh-agent 和 1Password 里的密钥也能用。
 - 登录 Windows 后它自己在后台运行，手机随时能连。不想这样，在 **任务管理器 → 启动应用** 里关掉；那以后打开过一次 carTerm 才能连。
-- 手机和别的电脑经 Tailscale，装在 Windows 上就行，WSL 里不用再装。电脑睡眠时连不上。
-- WSL2 平时会占 1 到 2 GB 内存。注销、重启 Windows 或运行 `wsl --shutdown`，正在跑的程序会结束。
-- 其余和[装在 Linux 上](#装在-linux-上)一样，`carterm` 命令在 WSL 里用。`carterm remove` 把 Windows 里的也一起拿掉。
+- 手机和别的电脑经 Tailscale，装在 Windows 上就行。电脑睡眠时连不上；注销或重启 Windows，正在跑的程序会结束。
+- 看 Git 要先装 [Git for Windows](https://git-scm.com/downloads/win)。
+- 其余和[装在 Linux 上](#装在-linux-上)一样，`carterm` 命令在新开的 PowerShell 窗口里用。不要了就运行 `carterm remove`，或者在 **设置 → 应用 → 安装的应用** 里卸载；用户文件夹的 `.config\carterm` 里，机器列表和设置留着。
+
+**以前装在 WSL2 里的**（0.18 各版）照常能用，上面的命令更新的也还是那一份。想换成这一种，先在 WSL 里运行 `carterm remove`，再运行上面的命令。
 
 ## 服务器集成（可选）
 

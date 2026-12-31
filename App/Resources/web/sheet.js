@@ -161,7 +161,7 @@ export class Sheet {
     const jump = () => field('proxyJump', S.through, { hint: S.direct, end: m.others.length && !m.locked ? this.act(S.pick, () => this.choose(S.through, [['', S.direct], ...m.others.map(o => [o, o])], is.proxyJump, v => { is.proxyJump = f.proxyJump.value = v; })) : null });
     const start = () => {
       const both = () => { f.remoteCommand.disabled = !!m.locked || !!is.tmuxSession.trim(); };
-      const rows = [field('remoteCommand', S.command, { hint: S.shell }), field('tmuxSession', 'tmux', { hint: S.noTmux, also: both })];
+      const rows = [field('remoteCommand', S.command, { hint: m.shell || S.shell }), ...(m.shell ? [] : [field('tmuxSession', 'tmux', { hint: S.noTmux, also: both })])];
       both();
       return rows;
     };

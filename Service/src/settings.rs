@@ -74,7 +74,9 @@ fn machine(name: &str) -> Value {
     let its = o.machines.iter().find(|m| m.name == name);
     let kind = if name == o.name { "here" } else if its.is_some_and(|m| m.host.is_none()) { "file" } else { "own" };
     let others: Vec<_> = o.machines.iter().map(|m| &m.name).filter(|n| *n != name).collect();
-    json!({ "kind": kind, "entry": entry, "detail": its.map(|m| &m.detail), "others": others, "themes": own::themes() })
+    // With Windows here: no login shell, and no tmux.
+    let shell = (cfg!(windows) && kind == "here").then_some("PowerShell");
+    json!({ "kind": kind, "entry": entry, "detail": its.map(|m| &m.detail), "others": others, "shell": shell, "themes": own::themes() })
 }
 
 fn set(web: &'static Web, a: &Asked) -> Result<Value, Wrong> {

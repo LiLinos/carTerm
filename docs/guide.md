@@ -255,19 +255,22 @@ It needs no administrator rights, downloads about 5 MB and runs on x86-64 and AR
 
 ## On Windows
 
-On Windows 10 and 11 carTerm runs in WSL2, the Linux environment that comes with Windows. In PowerShell:
+For 64-bit Windows 10 (1809 or later) and Windows 11. In PowerShell:
 
 ```powershell
 irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | iex
 ```
 
-It needs no administrator rights. If there is no WSL2 yet, it says what to do first (run `wsl --install` once as administrator, then restart). When it is done, the window opens and is paired already; from then on, open **carTerm** from the Start menu. The window is Chrome's; without Chrome it opens in your default browser. For tabs that share one row with the window's buttons, open `http://localhost:7788` in Chrome, click “Install” at the right of the address bar, and open that one from now on.
+It needs no administrator rights and downloads about 12 MB. When it is done, the window opens and is paired already; from then on, open **carTerm** from the Start menu. The window is Chrome's; without Chrome it opens in your default browser. For tabs that share one row with the window's buttons, open `http://localhost:7788` in Chrome, click “Install” at the right of the address bar, and open that one from now on.
 
-- Tabs have the shell of WSL, where `explorer.exe .` and `code .` work as usual; other machines can be reached too.
+- Tabs have PowerShell. For another shell, right-click this computer in the list of machines, choose **Settings… → Startup**, and write `cmd`, `wsl` or `& "C:\Program Files\Git\bin\bash.exe" -l -i` (Git Bash) as the command.
+- The hosts of your `.ssh\config` are in the list already. You log in to a machine once; its tabs, files and ports share that connection. Keys in ssh-agent and 1Password work too.
 - It runs in the background once you have logged in to Windows, so that phones can connect at any time. To stop that, turn it off in **Task Manager → Startup apps**; phones can then connect only after you have opened carTerm once.
-- Phones and other computers come in through Tailscale, which only has to be installed on Windows, not in WSL. While the computer sleeps, it cannot be reached.
-- WSL2 usually takes 1 to 2 GB of memory. Logging out, restarting Windows and `wsl --shutdown` end the programs that are running.
-- The rest is as [on Linux](#on-linux-without-a-mac); the `carterm` command is used in WSL. `carterm remove` also takes away what is in Windows.
+- Phones and other computers come in through Tailscale, installed on Windows. While the computer sleeps, it cannot be reached; logging out or restarting Windows ends the programs that are running.
+- The Git view needs [Git for Windows](https://git-scm.com/downloads/win).
+- The rest is as [on Linux](#on-linux-without-a-mac); use the `carterm` command in a new PowerShell window. To take carTerm away, run `carterm remove` or uninstall it in **Settings → Apps → Installed apps**; the machines and settings in `.config\carterm` of your user folder stay.
+
+**If it is in WSL2** (installed by 0.18), it goes on working, and the command above updates that one. To change to the one described here, run `carterm remove` in WSL first, then the command above.
 
 ## Server integration (optional)
 
