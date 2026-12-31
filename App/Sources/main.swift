@@ -35,6 +35,13 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
-    app.setActivationPolicy(.regular)
+    #if DEBUG
+    // A test has no icon in the Dock. macOS 27 would keep it there, as running in the background,
+    // for as long as anything goes on in the terminal that it was started from.
+    let shows = !UserDefaults.standard.bool(forKey: "selfTestNoActivate")
+    #else
+    let shows = true
+    #endif
+    app.setActivationPolicy(shows ? .regular : .accessory)
     app.run()
 }
