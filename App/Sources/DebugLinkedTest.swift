@@ -188,6 +188,14 @@ extension DebugDesignTests {
         log("kept by \(keeper(plain)); tabs: \(tabs())")
         HubMove.keep("inner", by: "there", in: w)
         log("chosen again without a question: \(hub.chosen(for: "inner") ?? "-"), sheet \(w.attachedSheet != nil)")
+        // One that it cannot get in to yet: asked first, then its key is put there.
+        HubLogins.shared.drop("inner", on: "there")
+        log("its login given up: gets in \(HubLogins.shared.isReady("inner", on: "there")), kept by \(hub.chosen(for: "inner") ?? "whoever opens it")")
+        HubMove.keep("inner", by: "there", in: w)
+        await until("asked") { w.attachedSheet != nil }
+        if let s = w.attachedSheet { drawn(s, "live-ask"); w.endSheet(s, returnCode: .alertFirstButtonReturn) }
+        await until("it gets in there again", 20) { HubLogins.shared.isReady("inner", on: "there") }
+        log("kept by \(hub.chosen(for: "inner") ?? "-"), sheet \(w.attachedSheet != nil)")
 
         // This Mac does without it: what it has stays until it is closed, then all is taken away there.
         for s in [own, other, plain, first].compactMap(\.self) { center.closeTab(s.id, quietly: true) }
