@@ -973,6 +973,8 @@ impl Away {
     /// A terminal that a Mac wants from afar; the list finds it by itself. `command`: in place of
     /// the shell; `cwd`: where it begins, if there is such a folder.
     pub fn starts(&self, id: &str, host: Option<&str>, command: Option<&str>, cwd: Option<String>, size: Size) -> bool {
+        // The list may have been changed by hand since a device last looked.
+        self.read(false);
         let kit = self.kit.lock().unwrap();
         let Some(k) = kit.as_ref() else { return false };
         let cwd = cwd.filter(|d| host.is_none() && os::own(d).is_dir());

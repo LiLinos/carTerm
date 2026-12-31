@@ -46,6 +46,8 @@ Windows 是作者的一台 Windows 11，用专给 ssh 用的那个账户。Mac �
 | Git、端口转发、agent 运行命令和断线不丢的长任务 | 都对 |
 | 没装 Git for Windows | 写明要先装它；双击文本文件改用 Mac 上的程序打开，保存后传回去。装好以后不用重启就能用 |
 | 经 https | 用自己签的证书搭的替身，整套走过一遍；真的证书和名字只对着这台 Mac 自己的网页核对过 |
+| 从 0.18.2 更新过来 | Mac 和 Linux 上正在跑的程序都没有断，输出一行不缺 |
+| GitHub 编译的 Windows 版 | 装 2.3 秒；标签页、断开后接回、网页都对，连一台 Linux 的三个标签页共用一条 ssh 连接。查出一处并修好：在那台电脑上手工往 `hosts.json` 里加的机器，没有网页开着时从 Mac 上打不开 |
 
 `make test`（763 项）、`Service/build.sh test`（Mac 上 88 项，Windows 上 86 项）、`make l10n-check`、`make release` 都通过。Mac 上的 app 大了 0.3 MB。
 

@@ -222,6 +222,16 @@ fn all_of_it() {
     assert_eq!(shell.wait().unwrap().code(), Some(0));
     while line(&mut says) != "terminals []" {}
 
+    // A machine that was written into its list by hand, while no device looks at its page.
+    fs::create_dir_all(t.home.join(".config/carterm")).unwrap();
+    fs::write(t.home.join(".config/carterm/hosts.json"), r#"{ "late": { "hostName": "127.0.0.1", "port": 1 } }"#).unwrap();
+    let (mut shell, mut out) = t.starts(&["shell", "33333333-3333-4333-8333-333333333333", "to", "late"]);
+    let typed = shell.stdin.take();
+    until(&mut out, "port 1: Connection refused");
+    until(&mut out, "\n");
+    assert_eq!(shell.wait().unwrap().code(), Some(255));
+    drop(typed);
+
     // Programs that listen there.
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
