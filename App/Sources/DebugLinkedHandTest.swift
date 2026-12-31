@@ -3,6 +3,7 @@ import AppKit
 import SessionCore
 import SSHControl
 import TerminalEngine
+import WebRemote
 
 extension DebugDesignTests {
     /// `-selfTest linkedHand` (technical-design.md §23.14 第 2 步): the group of devices, the
@@ -63,8 +64,31 @@ extension DebugDesignTests {
             holder.contentViewController = p
             holder.orderBack(nil)
             await pause(0.2)
-            log("popover of \(Machines.name(key)): \(buttons(p.view).filter { !$0.isEmpty })")
+            log("popover of \(Machines.name(key)): \(buttons(p.view).filter { !$0.isEmpty }), \(Int(p.view.fittingSize.width)) wide")
             await picture(holder, name)
+            holder.close()
+        }
+        // Its page cannot be given out there while web access is on: the popover says why, and
+        // what helps.
+        func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { $0.isHidden || $0.stringValue.isEmpty ? [] : [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
+        let refused = #"{"state":"failed","why":"Access denied: serve config denied\n\nUse 'sudo tailscale serve --bg 41731'.\nTo not require root, use 'sudo tailscale set --operator=$USER' once."}"#
+        if let t = Machines.target("nas"), let way = WebWay(Data(refused.utf8)) {
+            DemoMode.defaults?.set(true, forKey: "webAccess")
+            WebAccess.shared.heard(way, from: t)
+            // As wide as the popover makes itself for its longest line.
+            let p = HubPopover("nas")
+            let holder = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
+            holder.isReleasedWhenClosed = false
+            holder.contentViewController = p
+            holder.setContentSize(p.view.fittingSize)
+            holder.orderBack(nil)
+            await pause(0.2)
+            log("popover of nas, its page refused: \(texts(p.view).filter { $0.contains("Tailscale") }) \(buttons(p.view).filter { !$0.isEmpty }.prefix(1)), \(Int(p.view.fittingSize.width)) wide")
+            await picture(holder, "hand-popover-page")
+            WebAccess.shared.heard(nil, from: t)
+            DemoMode.defaults?.set(false, forKey: "webAccess")
+            await pause(0.2)
+            log("and without that: \(buttons(p.view).filter { !$0.isEmpty })")
             holder.close()
         }
 

@@ -209,7 +209,14 @@ final class HubPopover: NSViewController {
         p.contentViewController = HubPopover(key)
         shown = p
         p.show(relativeTo: v.bounds, of: v, preferredEdge: .minX)
-        if let t = Machines.target(key) { Task { if await Hub.reach(t) { await ServerPrograms.shared.refresh(t) } } }
+        if let t = Machines.target(key) {
+            Task {
+                guard await Hub.reach(t) else { return }
+                await ServerPrograms.shared.refresh(t)
+                // How its page stands now, which it says only when asked.
+                if WebAccess.shared.isOn, Hub.shared.isJoined(t) { await ServerPrograms.shared.page(on: t) }
+            }
+        }
         HubWatch.shared.measure()
     }
 
@@ -224,10 +231,17 @@ final class HubPopover: NSViewController {
     private let status = NSTextField(labelWithString: ""), keeps = NSTextField(labelWithString: "")
     /// Why it is not in one network with this Mac's service (§23.14), while that is so.
     private let linked = NSTextField(wrappingLabelWithString: "")
+    /// Why devices do not see what it keeps, while web access is on and its page cannot be given
+    /// out there, and what helps: a line to copy, or a page of Tailscale's (§23.14).
+    private let page = NSTextField(wrappingLabelWithString: ""), pageHelp = NSButton(title: "", target: nil, action: nil)
+    private var noPage: ServerPrograms.NoPage? { WebAccess.shared.isOn ? WebAccess.shared.ways[key].flatMap { $0.address.isTrouble ? ServerPrograms.trouble($0) : nil } : nil }
     /// While the one there is older than this carTerm, or does not know this Mac any more.
     private let old = NSTextField(labelWithString: ""), newer = NSButton(title: L("再试…"), target: nil, action: nil)
     private lazy var older = NSStackView(views: [old, newer])
     private var observers: [NSObjectProtocol] = []
+    /// Each line may be as wide as it is, while it is shown: one that is hidden would still
+    /// make the popover as wide as itself.
+    private var fits: [(view: NSView, limit: NSLayoutConstraint)] = []
 
     override func loadView() {
         let hub = Hub.shared, isJoined = hub.isJoined(target)
@@ -266,6 +280,16 @@ final class HubPopover: NSViewController {
         linked.lineBreakMode = .byWordWrapping
         linked.maximumNumberOfLines = 3
         linked.preferredMaxLayoutWidth = 300
+        page.font = Fonts.ui
+        page.textColor = Palette.current.warn
+        page.lineBreakMode = .byWordWrapping
+        page.maximumNumberOfLines = 4
+        page.preferredMaxLayoutWidth = 300
+        page.isSelectable = true
+        pageHelp.target = self
+        pageHelp.action = #selector(helpPage(_:))
+        pageHelp.isBordered = false
+        pageHelp.contentTintColor = .linkColor
         let logins = NSButton(title: L("能登录的机器…"), target: self, action: #selector(logins(_:)))
         logins.isBordered = false
         logins.contentTintColor = .linkColor
@@ -275,7 +299,7 @@ final class HubPopover: NSViewController {
         newer.action = #selector(update(_:))
         newer.isBordered = false
         newer.contentTintColor = .linkColor
-        let s = NSStackView(views: [title, what, status, keeps, linked, older, logins, NSStackView(views: buttons)])
+        let s = NSStackView(views: [title, what, status, keeps, linked, page, pageHelp, older, logins, NSStackView(views: buttons)])
         s.orientation = .vertical
         s.alignment = .leading
         s.spacing = 7
@@ -287,9 +311,10 @@ final class HubPopover: NSViewController {
         NSLayoutConstraint.activate([
             s.topAnchor.constraint(equalTo: view.topAnchor, constant: 14), view.bottomAnchor.constraint(equalTo: s.bottomAnchor, constant: 14),
             s.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), view.trailingAnchor.constraint(equalTo: s.trailingAnchor, constant: 16),
-        ] + s.arrangedSubviews.map { $0.trailingAnchor.constraint(lessThanOrEqualTo: s.trailingAnchor) })
+        ])
+        fits = s.arrangedSubviews.map { ($0, $0.trailingAnchor.constraint(lessThanOrEqualTo: s.trailingAnchor)) }
         update()
-        for n in [ServerPrograms.didChange, HubWatch.didChange, Hub.didChange, Linked.didChange] {
+        for n in [ServerPrograms.didChange, HubWatch.didChange, Hub.didChange, Linked.didChange, WebAccess.didChange] {
             observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.update() } })
         }
     }
@@ -321,6 +346,12 @@ final class HubPopover: NSViewController {
         keeps.stringValue = said.keeps
         linked.stringValue = Linked.shared.trouble[key] ?? ""
         linked.isHidden = linked.stringValue.isEmpty
+        let no = noPage
+        page.stringValue = no.map { L("手机和网页上看不到它保管的标签页：\($0.why)") + ($0.line.map { "\n" + $0 } ?? "") } ?? ""
+        page.isHidden = no == nil
+        pageHelp.title = no?.line != nil ? L("拷贝这一行") : no?.go ?? ""
+        pageHelp.isHidden = no?.line == nil && no?.url == nil
+        defer { for f in fits { f.limit.isActive = !f.view.isHidden } }
         let servers = ServerPrograms.shared
         older.isHidden = !isUnpaired && (!(target.map { Hub.shared.isJoined($0) && servers.isToDownload(for: $0) } ?? false) || !servers.isComing && servers.missed == nil)
         old.stringValue = isUnpaired ? L("它不再认识这台 Mac") : servers.isComing ? L("正在下载新版，现在的照常用") : L("还是旧版，新版没有下载下来")
@@ -352,6 +383,13 @@ final class HubPopover: NSViewController {
     }
     @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.take(key, in: w) } }
     @objc private func hand(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.hand(key, in: w) } }
+    @objc private func helpPage(_ b: NSButton) {
+        guard let no = noPage else { return }
+        if let l = no.line {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(l, forType: .string)
+        } else if let u = no.url { NSWorkspace.shared.open(u) }
+    }
     @objc private func letIn(_ b: NSButton) {
         Self.shown?.close()
         Task { await Linked.shared.letIn(key) }

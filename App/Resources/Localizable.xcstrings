@@ -1795,34 +1795,34 @@
         }
       }
     },
-    "· 后台程序，约 6 MB" : {
+    "· 后台程序，约 8 MB" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "· the service, about 6 MB"
+            "value" : "· the service, about 8 MB"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "· 后台程序，约 6 MB"
+            "value" : "· 后台程序，约 8 MB"
           }
         }
       }
     },
-    "· 后台程序，约 6 MB，先从 GitHub 下载" : {
+    "· 后台程序，约 8 MB，先从 GitHub 下载" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "· the service, about 6 MB, downloaded from GitHub first"
+            "value" : "· the service, about 8 MB, downloaded from GitHub first"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "· 后台程序，约 6 MB，先从 GitHub 下载"
+            "value" : "· 后台程序，约 8 MB，先从 GitHub 下载"
           }
         }
       }
@@ -9833,6 +9833,22 @@
         }
       }
     },
+    "手机和网页上看不到它保管的标签页：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The tabs it keeps do not show on the phone or in browsers: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机和网页上看不到它保管的标签页：%@"
+          }
+        }
+      }
+    },
     "手机网页：" : {
       "localizations" : {
         "en" : {
@@ -10389,6 +10405,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷贝路径"
+          }
+        }
+      }
+    },
+    "拷贝这一行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy This Line"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝这一行"
           }
         }
       }
@@ -13237,18 +13269,18 @@
         }
       }
     },
-    "机器列表和网页的配色在 ~/.config/carterm/ 里，停止后留着。" : {
+    "机器列表和网页的配色在 ~/.config/carterm/ 里，拿走以后留着。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The list of machines and the page's colors are in ~/.config/carterm/ and stay there after Stop…."
+            "value" : "The list of machines and the page's colors are in ~/.config/carterm/ and stay there after Take Out…."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "机器列表和网页的配色在 ~/.config/carterm/ 里，停止后留着。"
+            "value" : "机器列表和网页的配色在 ~/.config/carterm/ 里，拿走以后留着。"
           }
         }
       }
@@ -19793,18 +19825,18 @@
         }
       }
     },
-    "都在 ~/.carterm/ 里，不需要管理员权限，“停止…”时一起删掉：" : {
+    "都在 ~/.carterm/ 里，不需要管理员权限，“拿走…”以后一起删掉：" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All of it in ~/.carterm/, without administrator rights, and deleted again by Stop…:"
+            "value" : "All of it in ~/.carterm/, without administrator rights, and deleted again after Take Out…:"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "都在 ~/.carterm/ 里，不需要管理员权限，“停止…”时一起删掉："
+            "value" : "都在 ~/.carterm/ 里，不需要管理员权限，“拿走…”以后一起删掉："
           }
         }
       }
