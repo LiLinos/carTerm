@@ -11,7 +11,9 @@ public enum HostFacts {
     if [ "$(uname -s)" = Darwin ]; then
       echo "os=macOS $(sw_vers -productVersion)"; echo "cpus=$(sysctl -n hw.ncpu)"; echo "mem=$(($(sysctl -n hw.memsize) / 1024))"
     else
-      o=$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME"); echo "os=${o:-$(uname -sr)}"
+      o=$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")
+      case "$(uname -s)" in MINGW*|MSYS*) o=$(uname -s); o="Windows (build ${o##*-}), commands run in Git's bash" ;; esac
+      echo "os=${o:-$(uname -sr)}"
       grep -qi microsoft /proc/version 2>/dev/null && echo wsl=1
       echo "cpus=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)"
       awk '/^MemTotal:/ {print "mem=" $2} /^MemAvailable:/ {print "memfree=" $2}' /proc/meminfo

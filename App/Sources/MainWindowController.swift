@@ -787,7 +787,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             let windows = TerminalLink.isWindows(home) ? ["AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt"] : []
             for name in windows + [".bash_history", ".zsh_history"] {
                 if let data = try await c.readFile(RemotePath.join(home, name), maxBytes: 16 << 20) {
-                    return .success(ShellHistory.parse(String(decoding: data, as: UTF8.self)))
+                    let s = String(decoding: data, as: UTF8.self)
+                    return .success(windows.contains(name) ? ShellHistory.parsePowerShell(s) : ShellHistory.parse(s))
                 }
             }
             return .success([])

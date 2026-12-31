@@ -30,8 +30,9 @@ public enum AgentJobs {
             s += "c=\(SSHCommandLine.shellQuote(AgentFiles.inDirectory(command.trimmingCharacters(in: .whitespacesAndNewlines), cwd: cwd))); r=\(SSHCommandLine.shellQuote(runner)); "
                 // Those that ended more than 30 days ago make room.
                 + #"mkdir -p "$b" || exit; find "$b" -mindepth 2 -maxdepth 2 -name status -mtime +30 2>/dev/null | while read -r f; do rm -rf "${f%/status}"; done; "#
-                // Only one can make the folder: only one starts it.
-                + #"new=0; if mkdir -m 700 "$j" 2>/dev/null; then new=1; date +%s > "$j/started"; printf '%s\n' "$c" > "$j/command"; "#
+                // Only one can make the folder: only one starts it. Not `mkdir -m`: with Git for
+                // Windows that makes the folder and says that it failed.
+                + #"new=0; if (umask 077; mkdir "$j") 2>/dev/null; then new=1; date +%s > "$j/started"; printf '%s\n' "$c" > "$j/command"; "#
                 // A session of its own, or (macOS) a process group and a parent that is gone: what
                 // stops the wait does not reach it, and what stops the job reaches all of it. Not
                 // nohup: macOS's own gives up in a session that came over ssh.

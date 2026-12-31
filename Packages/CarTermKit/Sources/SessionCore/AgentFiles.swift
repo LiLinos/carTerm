@@ -93,9 +93,10 @@ public enum AgentFiles {
         return head + "\n… [\(d.count - limit) bytes omitted] …\n" + tail
     }
 
-    /// `~/x` → home + `/x`; relative paths are taken from home too.
+    /// `~/x` → home + `/x`; relative paths are taken from home too. On Windows as its programs
+    /// and Git's bash write them.
     public static func absolute(_ path: String, home: String?) -> String {
-        let h = home ?? "/"
+        let h = home ?? "/", path = TerminalLink.isWindows(home) ? TerminalLink.ofWindows(path) : path
         if path == "~" { return h }
         if path.hasPrefix("~/") { return (h as NSString).appendingPathComponent(String(path.dropFirst(2))) }
         if path.hasPrefix("/") { return path }

@@ -64,7 +64,7 @@ public struct CommandWatch: Sendable {
 
     public static func isShell(_ command: String) -> Bool {
         let n = WorkActivity.normalize(command)
-        return WorkActivity.shells.contains(n) || ["tcsh", "csh", "nu", "xonsh", "login", "tmux"].contains(n)
+        return WorkActivity.shells.contains(n) || ["tcsh", "csh", "nu", "xonsh", "pwsh", "powershell", "cmd", "login", "tmux"].contains(n)
     }
 
     /// The notification's text: what ended, how, and after how long.

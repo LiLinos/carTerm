@@ -117,6 +117,11 @@ import Testing
         #expect(AgentFiles.absolute("p/x", home: "/home/u") == "/home/u/p/x")
         #expect(AgentFiles.absolute("/etc/x", home: "/home/u") == "/etc/x")
         #expect(AgentFiles.absolute("~", home: "/home/u") == "/home/u")
+        // On Windows: as its programs write them, Git's bash, and carTerm.
+        for p in ["C:\\Users\\me\\a b.txt", "C:/Users/me/a b.txt", "/c/Users/me/a b.txt", "/C:/Users/me/a b.txt", "~/a b.txt", "a b.txt"] {
+            #expect(AgentFiles.absolute(p, home: "/C:/Users/me") == "/C:/Users/me/a b.txt")
+        }
+        #expect(AgentFiles.absolute("/c/x", home: "/home/u") == "/c/x")
     }
 }
 

@@ -142,6 +142,8 @@ import Testing
             + "conda is /home/ada/miniconda3/bin/conda. nvidia-smi is /usr/lib/wsl/lib/nvidia-smi.)", "\(l ?? "nil")")
         #expect(HostFacts.line(host: "box", "os=Debian\nmem=65771520\nmemlimit=4294967296")?.contains("4.0 GB memory (a container's limit)") == true)
         #expect(HostFacts.line(host: "x", "sh: syntax error") == nil)
+        #expect(HostFacts.line(host: "pc", "os=Windows (build 26300), commands run in Git's bash\narch=x86_64\nhome=/c/Users/me\nhas=git")?
+            .hasPrefix("(Your first command on pc. The machine: Windows (build 26300), commands run in Git's bash, x86_64.") == true)
     }
 
     @Test func theScriptRunsHere() async throws {

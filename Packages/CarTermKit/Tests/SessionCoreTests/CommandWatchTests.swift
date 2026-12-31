@@ -6,6 +6,12 @@ import Testing
 @Suite struct CommandWatchTests {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// A shell of Windows with what starts it is one that waits, not a program that runs.
+    @Test func shellsOfWindows() {
+        for c in ["powershell", "pwsh", "cmd", "bash"] { #expect(CommandWatch.isShell(WorkActivity.effective(command: c, args: ["C:\\Windows\\\(c).exe", "-NoLogo", "-NoExit"]))) }
+        #expect(!CommandWatch.isShell(WorkActivity.effective(command: "ping", args: ["ping", "-t", "127.0.0.1"])))
+    }
+
     @Test func probesSeeARunEnd() {
         var w = CommandWatch()
         #expect(w.sample(command: "-bash", pid: 10, now: t0) == nil)

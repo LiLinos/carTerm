@@ -235,6 +235,23 @@ public enum ShellHistory {
             let t = line.trimmingCharacters(in: .whitespaces)
             if !t.isEmpty { commands.append(t) }
         }
+        return newest(commands, limit)
+    }
+
+    /// What PowerShell keeps (§23.13): lines of Windows; those of one command end with a
+    /// backtick, all but the last.
+    public static func parsePowerShell(_ text: String, limit: Int = 2000) -> [String] {
+        var commands: [String] = [], before = ""
+        for l in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
+            if l.hasSuffix("`") { before += l.dropLast() + "\n"; continue }
+            let c = (before + l).trimmingCharacters(in: .whitespaces)
+            before = ""
+            if !c.isEmpty { commands.append(c) }
+        }
+        return newest(commands, limit)
+    }
+
+    private static func newest(_ commands: [String], _ limit: Int) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
         for c in commands.reversed() where !seen.contains(c) {

@@ -158,4 +158,9 @@ import Testing
         let h = (0..<50).map { "cmd\($0)" }.joined(separator: "\n")
         #expect(ShellHistory.parse(h, limit: 3) == ["cmd49", "cmd48", "cmd47"])
     }
+
+    @Test func powerShell() {
+        let h = "Get-ChildItem C:\\Windows\r\nif ($x) {`\r\n  git status`\r\n}\r\n#123\r\necho 你好\r\nGet-ChildItem C:\\Windows\r\n"  // l10n: ignore
+        #expect(ShellHistory.parsePowerShell(h) == ["Get-ChildItem C:\\Windows", "echo 你好", "#123", "if ($x) {\n  git status\n}"])  // l10n: ignore
+    }
 }
