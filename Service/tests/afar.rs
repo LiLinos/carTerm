@@ -2,22 +2,56 @@
 //! are the program itself, in a home folder of the test's, with a keychain of the test's.
 #![cfg(target_os = "macos")]
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_carterm-service");
 const MAC: &str = "3F2504E0-4F89-41D3-9A0C-0305E82C3301";
 
+/// What is between the two, and breaks.
+#[derive(Clone, Default)]
+struct Way(Arc<Mutex<(Option<Instant>, Vec<TcpStream>)>>);
+impl Way {
+    /// The port of this end.
+    fn to(&self, there: String) -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (port, way) = (l.local_addr().unwrap().port(), self.clone());
+        thread::spawn(move || for a in l.incoming().flatten() {
+            let mut now = way.0.lock().unwrap();
+            if now.0.is_some_and(|t| t.elapsed() < Duration::from_millis(700)) {
+                continue;
+            }
+            let b = TcpStream::connect(&there).unwrap();
+            for (mut from, mut to) in [(a.try_clone().unwrap(), b.try_clone().unwrap()), (b.try_clone().unwrap(), a.try_clone().unwrap())] {
+                thread::spawn(move || {
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = to.shutdown(Shutdown::Write);
+                });
+            }
+            now.1.extend([a, b]);
+        });
+        port
+    }
+    /// For a moment nobody comes through either.
+    fn breaks(&self) {
+        let mut now = self.0.lock().unwrap();
+        now.0 = Some(Instant::now());
+        now.1.drain(..).for_each(|s| _ = s.shutdown(Shutdown::Both));
+    }
+}
+
 struct There {
     /// No longer than a socket's name may be.
     home: PathBuf,
     service: Child,
+    way: Way,
     address: String,
 }
 impl Drop for There {
@@ -57,7 +91,9 @@ impl There {
             said = String::from_utf8(b).unwrap();
         }
         let port: String = said.split("\"port\":").nth(1).unwrap().chars().take_while(char::is_ascii_digit).collect();
-        let t = There { home, service, address: format!("http://127.0.0.1:{port}") };
+        let way = Way::default();
+        let address = format!("http://127.0.0.1:{}", way.to(format!("127.0.0.1:{port}")));
+        let t = There { home, service, way, address };
         let keys = t.keys();
         assert!(Command::new("/usr/bin/security").args(["create-keychain", "-p", "x", &keys]).status().unwrap().success());
         t
@@ -93,7 +129,7 @@ fn until(from: &mut impl Read, end: &str) -> String {
         assert!(from.read(&mut b).unwrap() == 1, "{}", String::from_utf8_lossy(&said));
         said.push(b[0]);
     }
-    String::from_utf8(said).unwrap()
+    String::from_utf8_lossy(&said).into_owned()
 }
 fn line(from: &mut impl BufRead) -> String {
     let mut s = String::new();
@@ -149,7 +185,15 @@ fn all_of_it() {
     assert!(line(&mut says).contains(r#""shown":false"#));
     let (mut shell, mut out) = t.starts(&["shell", id, "again"]);
     assert!(!until(&mut out, "\u{7}").contains("none"));
-    shell.stdin.take().unwrap().write_all(b"\x04").unwrap();
+    // The connection breaks: the same goes on, with what was typed meanwhile.
+    assert!(line(&mut says).contains(r#""shown":true"#));
+    t.way.breaks();
+    assert!(line(&mut says).starts_with("off "));
+    let mut typed = shell.stdin.take().unwrap();
+    typed.write_all(b"meanwhile\n").unwrap();
+    until(&mut out, "meanwhile\r\n");
+    assert_eq!(line(&mut says), "on macos");
+    typed.write_all(b"\x04").unwrap();
     assert_eq!(shell.wait().unwrap().code(), Some(0));
     while line(&mut says) != "terminals []" {}
 

@@ -80,10 +80,6 @@ pub fn ours() -> PathBuf {
 pub fn place(_: &[u8]) -> Option<String> {
     None
 }
-/// Whether a title is none that anybody has given.
-pub fn is_no_title(_: &str) -> bool {
-    false
-}
 /// Names with a dot are all there are.
 pub fn is_hidden(_: &std::fs::DirEntry) -> bool {
     false

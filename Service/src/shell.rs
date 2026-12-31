@@ -26,12 +26,15 @@ pub fn run(args: &[&str]) -> ! {
     let r = does(args);
     session::over();
     exit(r.unwrap_or_else(|e| {
-        eprintln!("carterm-service: {e}");
         #[cfg(unix)]
-        if at::address().is_some() {
-            return at::status(&e);
+        let status = at::address().map_or(1, |_| at::status(&e));
+        #[cfg(windows)]
+        let status = 1;
+        // In a tab carTerm says that itself, and what helps.
+        if status != 254 || !args.contains(&"shell") {
+            eprintln!("carterm-service: {e}");
         }
-        1
+        status
     }))
 }
 pub fn does(args: &[&str]) -> io::Result<i32> {

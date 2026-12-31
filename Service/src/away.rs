@@ -230,7 +230,7 @@ fn typable(s: &str) -> String {
 /// A title as programs write it, for a tab: without the spinner before it, and without the user
 /// and the computer (`AgentTabs.name` in the app).
 fn plain(title: &str) -> String {
-    let t: String = title.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !matches!(*c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfe00..=0xfe0f)).collect();
+    let t: String = in_console(title).chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !matches!(*c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfe00..=0xfe0f)).collect();
     let t = t.trim_start_matches(|c: char| !(c.is_alphanumeric() || "~/([<$#.".contains(c)));
     let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || "_.-".contains(c));
     let t = match t.split_once(':') {
@@ -243,6 +243,17 @@ fn plain(title: &str) -> String {
         true if t.contains('/') && !t.contains(' ') => format!("…{}", t.chars().skip(n - 59).collect::<String>()),
         true => format!("{}…", t.chars().take(59).collect::<String>()),
         _ => t.into(),
+    }
+}
+/// What a console of Windows calls itself is the path of its shell, and then what runs in it
+/// (`Administrator: C:\Windows\system32\cmd.exe - ping`): only that (`ShellTitle` in the app).
+fn in_console(t: &str) -> &str {
+    let is_drive = |at: usize| t[..at].ends_with(|c: char| c.is_ascii_alphabetic()) && (at == 1 || t[..at - 1].ends_with([' ', '：']));
+    let end = t.find(":\\").filter(|at| is_drive(*at)).and_then(|at| Some(at + t[at..].to_ascii_lowercase().find(".exe")? + 4));
+    match end.map(|e| t[e..].trim_start()) {
+        Some("") => "",
+        Some(rest) => rest.strip_prefix("- ").unwrap_or(t),
+        None => t,
     }
 }
 /// The title says only that this user is on this Mac, in some folder.
@@ -1069,7 +1080,7 @@ impl Kit {
             }
         }
         if !t.named {
-            let said = if is_local && (is_only_place(&title) || os::is_no_title(&title)) { String::new() } else { plain(&title) };
+            let said = if is_local && is_only_place(&title) { String::new() } else { plain(&title) };
             let name = match () {
                 _ if !said.is_empty() => said,
                 _ if !is_local => t.host.clone().unwrap_or_default(),
@@ -1148,6 +1159,8 @@ mod tests {
     #[test]
     fn names() {
         for (t, is) in [
+            (r"Administrator: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe", ""), (r"管理员：C:\Windows\system32\cmd.exe - ping -t ::1", "ping -t ::1"), (r"D:\my tools\pwsh.EXE", ""),
+            ("vim a.exe", "vim a.exe"), (r"C:\work\notes.txt", r"C:\work\notes.txt"), (r"C:\a.exe is new", r"C:\a.exe is new"),
             ("✳ Fix the build", "Fix the build"), ("⠐ 正在写文档", "正在写文档"), ("ml@gpu-box: ~/train", "~/train"), ("~/src", "~/src"), ("", ""), ("a\tb", "a b"),
             ("/very/long/path/that/goes/on/and/on/and/on/and/on/and/on/and/on/to/the/end.txt", "…/path/that/goes/on/and/on/and/on/and/on/and/on/and/on/to/the/end.txt"),
         ] {

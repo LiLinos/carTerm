@@ -437,10 +437,6 @@ pub fn place(told: &[u8]) -> Option<String> {
     let t = String::from_utf8_lossy(told.strip_prefix(b"file:///")?).into_owned();
     Some(format!("/{}", t.trim_end_matches('/').replace("%25", "%")))
 }
-/// A console is called as the program that it began with, until somebody gives it another title.
-pub fn is_no_title(t: &str) -> bool {
-    t.contains(":\\") && t.to_lowercase().ends_with(".exe")
-}
 /// One of ssh's programs: those that come along.
 pub fn ssh(name: &str, words: &[&str]) -> Command {
     crate::ssh::command(name, words)
@@ -1001,7 +997,6 @@ mod tests {
         }
         assert_eq!(said(Path::new(r"\\?\C:\Users\me")), "/C:/Users/me");
         assert_eq!([&b"file:///C:/a 100%25/"[..], b"file:///D:/", b""].map(place), [Some("/C:/a 100%".into()), Some("/D:".into()), None]);
-        assert!(is_no_title(r"Administrator: C:\WINDOWS\x\powershell.exe") && !is_no_title("vim a.exe"));
     }
     #[test]
     fn command_lines() {

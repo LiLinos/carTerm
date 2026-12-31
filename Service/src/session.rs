@@ -332,7 +332,9 @@ pub fn show(id: &str, again: bool, cwd: Option<&str>, host: Option<&str>, comman
                 out.flush()?;
             }
         }
-        // It goes on as another version, or we took nothing for too long.
+        // It goes on as another version, or we took nothing for too long. What is typed now is for
+        // the next line: this one still takes it, and nobody reads it.
+        *NOW.lock().unwrap() = None;
         at = Some(shown);
         let mut new = service(false);
         // From afar nobody is there for a moment then, and a network may have changed.
