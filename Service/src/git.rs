@@ -52,7 +52,7 @@ pub fn command(argv: &[String]) -> String {
 
 /// Read back the same by every login shell: inside single quotes fish still takes `\\` and `\'`
 /// for others, so these stand outside (`SSHCommandLine.portableQuote`).
-fn quoted(s: &str) -> String {
+pub fn quoted(s: &str) -> String {
     if s.is_empty() {
         return "''".into();
     }

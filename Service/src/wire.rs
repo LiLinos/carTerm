@@ -157,8 +157,34 @@ pub enum Ask {
         #[serde(default)]
         mark: String,
     },
-    /// Who is in, and this service's own key.
-    Members,
+    /// Who is in, and this service's own key. `watch`: again on this line whenever something
+    /// of it is another, with what the others keep and what they have taken over (`mesh.rs`).
+    Members {
+        #[serde(default)]
+        watch: bool,
+    },
+    /// On a Mac: the tabs that carTerm keeps, for the others of the network.
+    Keeps { tabs: serde_json::Value },
+    /// Another service takes that tab over: what is known of it only here, and a message of
+    /// bytes with its picture if `length` is not 0.
+    Give { id: String },
+    /// This service takes a tab over from `from`, which keeps it or kept it (`Away::take_over`),
+    /// as a page asks it to with `take`.
+    Adopt {
+        tab: String,
+        #[serde(default)]
+        from: String,
+        #[serde(default)]
+        its: serde_json::Map<String, serde_json::Value>,
+        #[serde(default)]
+        cols: Option<i64>,
+        #[serde(default)]
+        rows: Option<i64>,
+        #[serde(default)]
+        light: bool,
+        #[serde(default)]
+        text: String,
+    },
     /// Lets that one in. The answer has all records, for a service that begins with them.
     Admit {
         key: String,

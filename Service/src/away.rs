@@ -89,6 +89,10 @@ pub struct Tab {
     pub tty: Option<String>,
     /// How large the device wants it; only of those that go by one.
     pub grid: Option<(u16, u16)>,
+    /// How often it has gone from one service of the network to another (§23.14): of two that
+    /// have the same tab, the one with the smaller number lets go.
+    #[serde(default)]
+    pub times: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -117,6 +121,9 @@ pub struct Host {
     /// Runs `COMMAND` there in a terminal.
     #[serde(default)]
     pub see: Option<Launch>,
+    /// How another service of the network gets there, as hosts.json has it (§23.14).
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub way: Map<String, Value>,
 }
 
 /// `SAMPLE` stands for the tab's id in all of it.
@@ -193,6 +200,9 @@ struct Asked {
     asks: git::Asked,
     tag: Option<String>,
     git: Option<git::Asked>,
+    /// In `take`: the service that keeps the tab, and what the page knows of it.
+    from: Option<String>,
+    its: Option<Map<String, Value>>,
 }
 
 static LOOKS: AtomicU32 = AtomicU32::new(1 << 31);
@@ -610,6 +620,13 @@ impl Away {
                 return true;
             }
             "reconnect" => return a.tab.is_some_and(|t| self.again(&t).is_some()),
+            "take" => {
+                let (Some(n), p) = (a.n, p.clone()) else { return false };
+                thread::spawn(move || {
+                    let why = self.take_over(a.tab, a.from.as_deref().unwrap_or(""), a.its.unwrap_or_default(), a.cols.zip(a.rows), a.light, a.text.as_deref().unwrap_or("")).err();
+                    p.send(json(json!({ "t": "take", "n": n, "why": why })));
+                });
+            }
             "detach" => {
                 let Some(tab) = a.tab.and_then(|t| self.tab(&t)) else { return false };
                 self.leaves(tab, text);
@@ -966,7 +983,7 @@ impl Away {
             web.insert("once".into(), true.into());
             web.insert("title".into(), typable(&g.title).chars().take(80).collect::<String>().into());
         }
-        k.tabs.push(Tab { id: id.clone(), web, host, named: once, colors, status, new: true, again: false, renamed: once, tty: None, grid: Some(grid) });
+        k.tabs.push(Tab { id: id.clone(), web, host, named: once, colors, status, new: true, again: false, renamed: once, tty: None, grid: Some(grid), times: 0 });
         Some(id)
     }
 
@@ -994,6 +1011,117 @@ impl Away {
         l.argv = argv;
         l.env.extend(more);
         begins(&k)
+    }
+
+    // From one service of the network to another (§23.14).
+
+    /// The tabs that this service keeps, for the others: what does not change by itself, what
+    /// their programs hang on, and the way to their machines.
+    pub fn kept(&self) -> Value {
+        let mut kit = self.kit.lock().unwrap();
+        let Some(k) = kit.as_mut() else { return json!([]) };
+        k.find_all();
+        k.tabs.iter().filter(|t| !t.once()).filter_map(|t| {
+            let w = k.now(t)?;
+            let mut o: Map<String, Value> = ["id", "title", "place", "host", "shape", "color", "light", "hangs", "times", "entry"].iter().filter_map(|n| Some((n.to_string(), w.get(*n)?.clone()))).collect();
+            if let Some(h) = k.hosts.iter().find(|h| Some(&h.name) == t.host.as_ref()).filter(|h| !h.way.is_empty()) {
+                o.insert("entry".into(), h.way.clone().into());
+            }
+            Some(Value::Object(o))
+        }).collect()
+    }
+
+    /// Another service has it from now on: what is here of it ends, and nobody is asked.
+    pub fn let_go(&self, id: &str) -> bool {
+        let term = {
+            let mut kit = self.kit.lock().unwrap();
+            let Some(k) = kit.as_mut() else { return false };
+            let Some(i) = k.tabs.iter().position(|t| t.id == id) else { return false };
+            let t = k.tabs.remove(i);
+            // carTerm, when it is back, closes its own.
+            if !t.new && k.server.is_none() {
+                k.shut.push(t.id.clone());
+            }
+            t.term()
+        };
+        if let Some(t) = term && !t.close() {
+            all().forget(&t);
+        }
+        true
+    }
+
+    /// For a service that takes a tab over from here: where its shell is, how large it is, and
+    /// its picture.
+    pub fn given(&self, id: &str) -> Option<(Value, Vec<u8>)> {
+        let t = self.tab(id)?;
+        let x = t.term()?;
+        let cwd = t.host.as_ref().and_then(|_| self.front_there(&t)).map(|(d, _)| d).filter(|d| d.starts_with('/'));
+        let mut n = x.now.lock().unwrap();
+        Some((json!({ "t": "gave", "cwd": cwd, "times": t.times, "cols": n.size.cols, "rows": n.size.rows }), n.whole()))
+    }
+
+    /// A tab that another service of the network keeps, or kept until it was gone, is this one's
+    /// from now on: opened under its id, on the machine that its program is on. Its program goes
+    /// on where it hangs on something there (`hangs`); else there is a new login, below what the
+    /// tab showed. The other service lets go when it hears of it. Why not: `here`: it is on that
+    /// service's own machine; `host`: there is no way from here to its machine; `none`.
+    /// `its`: what whoever asks knows of the tab, as the service that keeps it told it. `room`:
+    /// how large the screen is that asks. `line`: said below what the tab showed.
+    pub fn take_over(&'static self, tab: Option<String>, from: &str, its: Map<String, Value>, room: Option<(i64, i64)>, light: bool, line: &str) -> Result<(), &'static str> {
+        self.taken(tab, from, its, room, light, line)?;
+        crate::web::web().tabs_changed();
+        crate::mesh::changed();
+        Ok(())
+    }
+    fn taken(&self, tab: Option<String>, from: &str, its: Map<String, Value>, room: Option<(i64, i64)>, light: bool, line: &str) -> Result<(), &'static str> {
+        let id = tab.filter(|t| t.len() == 36 && t.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).ok_or("none")?;
+        let text = |k: &str| its.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let host = text("host").filter(|h| own::is_name(h)).ok_or("here")?.to_string();
+        // Asked twice, when the answer to the first was lost.
+        if self.tab(&id).is_some() {
+            return Ok(());
+        }
+        // What the one that keeps it says, if it is there to be asked.
+        let given = crate::mesh::give(from, &id);
+        let times = [its.get("times").and_then(Value::as_u64), given.as_ref().map(|g| g.times), crate::mesh::times_of(from, &id)].into_iter().flatten().max().unwrap_or(0) + 1;
+        // A machine that is not in the list here comes into it, as the other one has it.
+        let is_server = self.kit.lock().unwrap().as_ref().ok_or("none")?.server.is_some();
+        if is_server && own::one(&host).is_none() {
+            let way = its.get("entry").and_then(Value::as_object).filter(|e| e.contains_key("hostName")).cloned().ok_or("host")?;
+            own::keep(None, &host, way).map_err(|_| "host")?;
+        }
+        self.read(is_server);
+        let mut kit = self.kit.lock().unwrap();
+        let k = kit.as_mut().ok_or("none")?;
+        let on = k.hosts.iter().position(|h| h.name == host && h.launch.is_some()).ok_or("host")?;
+        let grid = { let (c, r) = room.or(given.as_ref().map(|g| g.grid)).unwrap_or((100, 30)); (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16) };
+        let size = Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 };
+        // A new login begins where the shell was, if that is known and nothing else is run.
+        let mut with = k.clone();
+        let hangs = with.hosts[on].web.get("hangs").and_then(Value::as_str).unwrap_or("ssh").to_string();
+        let argv = &mut with.hosts[on].launch.as_mut().expect("looked for").argv;
+        if let Some(d) = given.as_ref().and_then(|g| g.cwd.as_ref()).filter(|_| hangs == "ssh" && argv.last() == Some(&host) && argv.iter().rev().nth(1).is_some_and(|w| w == "to")) {
+            let there = format!(r#"cd {} 2>/dev/null; [ -e "$HOME/.hushlogin" ] || cat /run/motd.dynamic /etc/motd 2>/dev/null; exec "${{SHELL:-/bin/sh}}" -l"#, format!("'{}'", d.replace('\'', r"'\''")));
+            argv.extend(["run".to_string(), format!("exec /bin/sh -c {}", git::quoted(&there))]);
+        }
+        let (t, status) = with.made(&id, Some(&host), None, size, light, None).ok_or("host")?;
+        // What it showed, and a line of the page's below it.
+        if let Some(p) = given.as_ref().map(|g| &g.picture).filter(|p| hangs == "ssh" && !p.is_empty()) {
+            let mut n = t.now.lock().unwrap();
+            n.core.write(p);
+            let line: String = typable(line).replace(['\n', '\t'], " ").chars().take(120).collect();
+            n.core.write(format!("\x1b[0m\r\n\x1b[2m{line}\x1b[0m\r\n").as_bytes());
+            n.core.answers();
+        }
+        t.begin(all());
+        let (mut web, colors) = k.told(&id, Some(&host));
+        web.insert("loose".into(), true.into());
+        let named = text("title").filter(|_| its.get("named").is_some_and(|n| n == true));
+        if let Some(n) = named {
+            web.insert("title".into(), typable(n).chars().take(80).collect::<String>().into());
+        }
+        k.tabs.push(Tab { id, web, host: Some(host), named: named.is_some(), colors, status, new: true, again: false, renamed: named.is_some(), tty: None, grid: Some(grid), times });
+        Ok(())
     }
 
     /// Its connection is lost: another one, in the same tab.
@@ -1067,7 +1195,7 @@ impl Kit {
         new.sort_by_key(|t| t.started);
         for t in new {
             let (web, colors) = self.told(&t.id, t.host.as_deref());
-            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, colors, status: None, new: false, again: false, renamed: false, tty: None, grid: None });
+            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, colors, status: None, new: false, again: false, renamed: false, tty: None, grid: None, times: 0 });
         }
     }
     fn can_go_on(&self, t: &Tab) -> bool {
@@ -1173,6 +1301,17 @@ impl Kit {
                 w.extend(s.clone());
             }
             w.insert("loose".into(), t.is_loose().into());
+        }
+        // carTerm says it of its own tabs; of the others, their machine does.
+        if !w.contains_key("hangs") {
+            let hangs = if is_local { Some("here") } else { self.hosts.iter().find(|h| Some(&h.name) == t.host.as_ref()).map_or(Some("ssh"), |h| h.web.get("hangs").and_then(Value::as_str)) };
+            w.insert("hangs".into(), hangs.unwrap_or("ssh").into());
+        }
+        if t.times > 0 {
+            w.insert("times".into(), t.times.into());
+        }
+        if t.named {
+            w.insert("named".into(), true.into());
         }
         if self.is_read_only(t, front.as_ref()) {
             w.insert("readOnly".into(), true.into());

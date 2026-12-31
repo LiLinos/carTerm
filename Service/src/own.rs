@@ -88,6 +88,9 @@ pub struct Machine {
     pub lang: Option<String>,
     /// Only a command of the user's own ssh gets there.
     by_command: bool,
+    /// A small program of ours there has the terminals of its tabs, which go on when the
+    /// connection to it is cut, or the service that keeps them is gone (§23.14).
+    pub keeps: bool,
     /// As it is shown: `user@address:port`.
     pub detail: String,
 }
@@ -171,6 +174,7 @@ pub fn machine(name: &str, v: &Value) -> Result<Machine, [&'static str; 2]> {
         None => text("remoteCommand").map(|c| if c.contains("tmux") { c.replace(" -CC", "") } else { c }),
     };
     m.lang = match v["remoteLang"].as_str() { Some("") => None, Some(l) if alnum(l, "._-@") => Some(l.into()), _ => Some("C.UTF-8".into()) };
+    m.keeps = v["keepsPrograms"] == true;
     m.detail = m.says().unwrap_or_default();
     Ok(m)
 }
@@ -318,7 +322,15 @@ pub fn edit(file: &str, change: impl FnOnce(&mut Map<String, Value>) -> Result<(
 }
 
 /// What a page may set of a machine. The rest is of the Mac that made it, and stays.
-const SET: [&str; 10] = ["hostName", "user", "port", "proxyJump", "alternates", "color", "theme", "tmuxSession", "remoteCommand", "remoteLang"];
+const SET: [&str; 11] = ["hostName", "user", "port", "proxyJump", "alternates", "color", "theme", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms"];
+/// Of those, what it takes to get there and to go on with what runs there: for another service
+/// of the network that takes a tab over (§23.14).
+const WAY: [&str; 9] = ["hostName", "user", "port", "proxyJump", "alternates", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms"];
+/// … of one entry of hosts.json; nothing for a machine that only the user's own ssh config here
+/// knows.
+fn way(entry: Option<&Value>) -> Map<String, Value> {
+    entry.and_then(Value::as_object).into_iter().flatten().filter(|(k, _)| WAY.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
 
 /// A machine as hosts.json has it.
 pub fn entry(name: &str) -> Map<String, Value> {
@@ -351,7 +363,7 @@ fn change(all: &mut Map<String, Value>, was: Option<&str>, name: &str, set: Map<
     let wrong = |w: [&str; 2]| Err(w.map(String::from));
     let mut m = was.and_then(|w| all.remove(w)).and_then(|v| v.as_object().cloned()).unwrap_or_default();
     for (k, v) in set.into_iter().filter(|(k, _)| SET.contains(&k.as_str()) && !(is_alias && SET[..4].contains(&k.as_str()))) {
-        if v.is_null() || v == "" && k != "remoteLang" || v.as_array().is_some_and(Vec::is_empty) { m.remove(&k); } else { m.insert(k, v); }
+        if v.is_null() || v == false || v == "" && k != "remoteLang" || v.as_array().is_some_and(Vec::is_empty) { m.remove(&k); } else { m.insert(k, v); }
     }
     if !is_here && !is_alias && !m.contains_key("hostName") {
         return wrong(["还没有写地址", "it has no address yet"]);
@@ -588,6 +600,29 @@ impl Machine {
     pub fn label(&self) -> String {
         label(&self.name)
     }
+    /// What the program of a tab there hangs on, when the service that keeps the tab is gone:
+    /// our small program there, tmux there, or the ssh connection, which ends it (§23.14).
+    pub fn hangs(&self) -> &'static str {
+        match &self.command {
+            _ if self.keeps => "kept",
+            Some(c) if c.contains("tmux") => "tmux",
+            _ => "ssh",
+        }
+    }
+    /// What ssh runs there for a tab: nothing of its own, the user's command, or our program
+    /// there with the terminal of the tab; where that is missing, as if it were not asked for.
+    fn runs(&self) -> Option<String> {
+        if !self.keeps {
+            return self.command.clone();
+        }
+        let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+        let (run, plain) = match &self.command {
+            Some(c) => (format!(" run {}", q(c)), format!(r#"exec "${{SHELL:-/bin/sh}}" -c {}"#, q(c))),
+            None => (String::new(), r#"[ -e "$HOME/.hushlogin" ] || cat /run/motd.dynamic /etc/motd 2>/dev/null; exec "${SHELL:-/bin/sh}" -l"#.into()),
+        };
+        // Whatever the login shell there is, it is `sh` that reads this.
+        Some(format!("exec /bin/sh -c {}", crate::git::quoted(&format!(r#"P="$HOME/.carterm/bin/carterm-service"; if "$P" --build >/dev/null 2>&1; then exec "$P" shell {}{run}; fi; {plain}"#, crate::away::SAMPLE))))
+    }
     /// Where ssh is to go when it has several addresses: the first that answers, the one that did
     /// last before the others. None: as its entry says.
     pub fn at(&self, dir: &Path) -> Option<Vec<String>> {
@@ -648,18 +683,20 @@ impl Own {
         (k.look, k.light) = looks(&self.theme);
         k.words = BTreeMap::from([("here".into(), self.name.clone())]);
         k.rules = Some(b.rules.clone());
+        let entries = text_of("hosts.json").and_then(|t| jsonc::read(&t).ok()).unwrap_or_default();
         k.hosts = self.machines.iter().map(|m| {
             let to = |more: &[&str]| [program.as_str(), "to", &m.name].iter().chain(more).map(|s| s.to_string()).collect::<Vec<_>>();
             let mut web = self.sign(&m.name, m.color.as_ref());
-            web.extend([("name".into(), m.name.clone().into()), ("detail".into(), m.detail.clone().into())]);
+            web.extend([("name".into(), m.name.clone().into()), ("detail".into(), m.detail.clone().into()), ("hangs".into(), m.hangs().into())]);
             let theme = m.theme.as_ref().filter(|t| b.is_theme(t));
             let (look, light) = theme.map(|t| looks(t)).map_or((None, None), |(d, l)| (Some(d), l));
-            let run = to(&m.command.as_ref().map_or(vec![], |c| vec!["run", c]));
+            let runs = m.runs();
+            let run = to(&runs.as_ref().map_or(vec![], |c| vec!["run", c]));
             let launch = |argv| (!web.contains_key("readOnly")).then(|| Launch { argv, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: os::said(Path::new(&home())), status: None });
             Host {
                 name: m.name.clone(), look, light, colors: theme.map(|t| colours(t, |t| &t.colors["terminal"])), reach: to(&["exec", crate::away::COMMAND]), sftp: to(&["files"]), lead: to(&[crate::away::COMMAND, crate::doors::WAY]), own: vec![],
                 launch: launch(run), see: launch(to(&["run", crate::away::COMMAND])),
-                web,
+                web, way: way(entries.get(&m.name)),
             }
         }).collect();
         let own = self.me.command.as_ref();

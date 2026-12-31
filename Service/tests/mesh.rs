@@ -122,3 +122,38 @@ fn two_services_of_one_network() {
     comes("that it was taken away", || b.members()["standing"] != "member");
     assert_eq!(a.members()["services"].as_array().map(Vec::len), Some(1));
 }
+
+/// One of them keeps a tab on another machine; the other takes it over, and the first lets go.
+#[test]
+fn a_tab_goes_from_one_to_the_other() {
+    let (a, b) = (One::new("c"), One::new("d"));
+    let (ma, mb) = (a.members(), b.members());
+    let (ida, idb) = (ma["id"].as_str().unwrap().to_string(), mb["id"].as_str().unwrap().to_string());
+    let said = a.ask(json!({ "t": "admit", "key": mb["key"], "service": true, "id": idb, "name": "d" }));
+    assert_eq!(b.ask(json!({ "t": "join", "records": said["records"] }))["standing"], "member");
+    // A machine that only the first one has in its list, and where nobody answers.
+    fs::create_dir_all(a.home.join(".config/carterm")).unwrap();
+    fs::write(a.home.join(".config/carterm/hosts.json"), r#"{ "box": { "hostName": "127.0.0.1", "port": 9, "user": "me", "tmuxSession": "work" } }"#).unwrap();
+    let tab = "3f2504e0-4f89-41d3-9a0c-0305e82c3302";
+    assert_eq!(a.ask(json!({ "t": "new", "id": tab, "host": "box", "cols": 80, "rows": 24, "width": 800, "height": 480 }))["t"], "done");
+    let of = |m: &Value, id: &str| m["known"][id]["tabs"].as_array().into_iter().flatten().find(|t| t["id"] == tab).cloned();
+    // The other one hears of it: where it is, what its program hangs on, and the way there.
+    let mut its = Value::Null;
+    comes("the tab", || { its = of(&b.members(), &ida).unwrap_or_default(); !its.is_null() });
+    assert_eq!((its["host"].as_str(), its["hangs"].as_str(), its["entry"]["hostName"].as_str(), its["times"].as_u64()), (Some("box"), Some("tmux"), Some("127.0.0.1"), None), "{its}");
+    // It takes the tab: the machine comes into its list, and the first one lets go.
+    assert_eq!(b.ask(json!({ "t": "adopt", "tab": tab, "from": ida, "its": its, "text": "from c" }))["t"], "done");
+    let took = comes("that it has it", || of(&a.members(), &idb).is_some_and(|t| t["times"] == 1 && t["hangs"] == "tmux"));
+    comes("that the first lets go", || of(&b.members(), &ida).is_none());
+    eprintln!("handed over after {took:.1} s");
+    let theirs = fs::read_to_string(b.home.join(".config/carterm/hosts.json")).unwrap();
+    assert!(theirs.contains("\"box\"") && theirs.contains("\"work\""), "{theirs}");
+    // Asked again, it is the same tab. One of the service's own machine stays where it is.
+    assert_eq!(b.ask(json!({ "t": "adopt", "tab": tab, "from": ida, "its": its }))["t"], "done");
+    assert_eq!(b.ask(json!({ "t": "adopt", "tab": "3f2504e0-4f89-41d3-9a0c-0305e82c3303", "from": ida, "its": { "title": "sh" } }))["why"], "here");
+    // Back again: it counts on.
+    let mut its = of(&a.members(), &idb).unwrap();
+    its["entry"] = Value::Null;
+    assert_eq!(a.ask(json!({ "t": "adopt", "tab": tab, "from": idb, "its": its }))["t"], "done");
+    comes("that it is back", || of(&b.members(), &ida).is_some_and(|t| t["times"] == 2) && of(&a.members(), &idb).is_none());
+}

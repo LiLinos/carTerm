@@ -326,8 +326,14 @@ impl Web {
     fn all_peers(&self) -> Vec<Arc<Peer>> {
         self.state.lock().unwrap().peers.values().cloned().collect()
     }
-    fn is_alone(&self) -> bool {
+    /// No carTerm answers the pages: this service does.
+    pub fn is_alone(&self) -> bool {
         self.state.lock().unwrap().app.is_none() && self.stays()
+    }
+    /// There are other tabs than before, by what this service did itself.
+    pub fn tabs_changed(&'static self) {
+        self.away.tell(&self.all_peers(), None);
+        self.write_down();
     }
 
     /// Before anybody connects. `file`: where a service before this one, or this one, wrote how

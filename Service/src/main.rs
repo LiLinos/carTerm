@@ -448,11 +448,27 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 link::link().me(&id, &name, &mark);
                 let _ = line.json(&link::link().told(false));
             }
-            (Ask::Members, None) => {
-                let mut m = link::link().told(false);
-                m["known"] = mesh::known();
-                let _ = line.json(&m);
+            (Ask::Members { watch: true }, None) => mesh::watch(&line),
+            (Ask::Members { .. }, None) => _ = line.json(&mesh::told()),
+            (Ask::Keeps { tabs }, None) => {
+                mesh::keeps(tabs);
+                let _ = line.json(&Tell::Done);
             }
+            (Ask::Adopt { tab, from, its, cols, rows, light, text }, None) => match web::web().away.take_over(Some(tab), &from, its, cols.zip(rows), light, &text) {
+                Ok(()) => _ = line.json(&Tell::Done),
+                Err(why) => _ = line.json(&Tell::Failed { why: why.into() }),
+            },
+            // Only for a service of the network.
+            (Ask::Give { id }, None) => match from_id.as_ref().filter(|f| link::link().members().iter().any(|m| m.service && m.id == **f)).and_then(|_| web::web().away.given(&id)) {
+                Some((mut said, picture)) => {
+                    said["length"] = picture.len().into();
+                    let _ = line.json(&said);
+                    if !picture.is_empty() {
+                        line.bytes(&picture);
+                    }
+                }
+                None => _ = line.json(&Tell::Failed { why: "no such tab".into() }),
+            },
             (Ask::Admit { key, service, id, name }, None) => match link::link().admit(&key, service, &id, &name) {
                 Ok(()) => _ = line.json(&link::link().told(true)),
                 Err(e) => failed(e.to_string()),

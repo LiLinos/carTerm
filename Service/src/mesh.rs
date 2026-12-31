@@ -38,6 +38,10 @@ struct Mesh {
     woken: Mutex<bool>,
     wake: Condvar,
     runs: AtomicBool,
+    /// On a Mac: the tabs that carTerm says it keeps. Its service knows only their programs.
+    keeps: Mutex<Value>,
+    /// carTerm's lines that hear of every change, and what they were told last.
+    watch: Mutex<(Vec<Weak<Line>>, Value)>,
 }
 
 fn mesh() -> &'static Mesh {
@@ -45,7 +49,8 @@ fn mesh() -> &'static Mesh {
     MESH.get_or_init(Mesh::default)
 }
 
-/// The list of members, or what one of them says of itself, is another now.
+/// The list of members, or what one of them says of itself, or what this one keeps, is another
+/// now.
 pub fn changed() {
     let m = mesh();
     *m.woken.lock().unwrap() = true;
@@ -53,15 +58,110 @@ pub fn changed() {
     if link().standing() == Standing::Member && !m.runs.swap(true, SeqCst) {
         thread::spawn(keep);
     }
+    tell();
 }
 
-/// The tabs that this service keeps, for the others.
+/// The tabs that this service keeps, for the others: each with what its program hangs on
+/// (`hangs`), how often it has gone from one service to another (`times`), and the way to its
+/// machine (`entry`).
 fn tabs() -> Value {
-    let all = crate::ALL.get().map(|a| a.all()).unwrap_or_default();
-    all.iter().filter(|t| { let n = t.now.lock().unwrap(); n.ended.is_none() && !n.closed }).map(|t| json!(t.listed())).collect()
+    let web = crate::web::web();
+    if web.is_a_server() || web.is_alone() {
+        return web.away.kept();
+    }
+    // Those of them whose programs are still there.
+    let all = crate::ALL.get();
+    let runs = |id: &str| all.and_then(|a| a.term(id)).is_some_and(|t| t.now.lock().unwrap().ended.is_none());
+    mesh().keeps.lock().unwrap().as_array().into_iter().flatten().filter(|t| t["id"].as_str().is_some_and(|i| runs(i) || runs(&i.to_lowercase()))).cloned().collect()
 }
 fn says() -> Value {
     json!({ "records": link().all(), "tabs": tabs(), "id": link().who().map(|w| w.0) })
+}
+
+/// carTerm says what this Mac keeps.
+pub fn keeps(tabs: Value) {
+    *mesh().keeps.lock().unwrap() = tabs;
+    changed();
+}
+/// carTerm hears of the network on this line, now and whenever something is another.
+pub fn watch(line: &Arc<Line>) {
+    let mut w = mesh().watch.lock().unwrap();
+    w.0.retain(|l| l.strong_count() > 0);
+    w.0.push(Arc::downgrade(line));
+    line.json(&told());
+}
+/// Who is in the network, what the others keep, and which of this one's tabs another one has
+/// taken over (`handed`: carTerm lets go of those).
+pub fn told() -> Value {
+    let mut m = link().told(false);
+    (m["known"], m["handed"]) = (known(), handed().into_iter().map(|(tab, to)| json!({ "tab": tab, "to": to })).collect());
+    m
+}
+fn tell() {
+    let mut w = mesh().watch.lock().unwrap();
+    w.0.retain(|l| l.strong_count() > 0);
+    if w.0.is_empty() {
+        return;
+    }
+    let mut now = told();
+    // How long ago is another number every second.
+    now["known"].as_object_mut().into_iter().flatten().for_each(|(_, o)| o["ago"] = Value::Null);
+    if now != w.1 {
+        w.1 = now;
+        let m = told();
+        w.0.iter().filter_map(Weak::upgrade).for_each(|l| _ = l.json(&m));
+    }
+}
+
+/// How often that tab has changed hands, by the word of the service that keeps it.
+pub fn times_of(service: &str, tab: &str) -> Option<u64> {
+    let o = mesh().others.lock().unwrap();
+    o.get(service)?.tabs.as_array()?.iter().find(|t| t["id"] == tab).map(|t| t["times"].as_u64().unwrap_or(0))
+}
+/// The tabs of this service that another one has as well, and has more right to: it has taken
+/// them over. Of two that took the same one at the same time, that with the larger id has it.
+fn handed() -> Vec<(String, String)> {
+    let (ours, mine) = (tabs(), link().who().map(|w| w.0).unwrap_or_default());
+    let o = mesh().others.lock().unwrap();
+    ours.as_array().into_iter().flatten().filter_map(|t| {
+        let (id, times) = (t["id"].as_str()?, t["times"].as_u64().unwrap_or(0));
+        let to = o.iter().find(|(other, o)| o.tabs.as_array().into_iter().flatten().any(|x| x["id"] == id && { let n = x["times"].as_u64().unwrap_or(0); n > 0 && (n > times || n == times && **other > mine) }))?;
+        Some((id.to_string(), to.0.clone()))
+    }).collect()
+}
+/// What another service has taken over is let go of here. With carTerm there, it does that.
+fn let_go() {
+    let web = crate::web::web();
+    if !(web.is_a_server() || web.is_alone()) {
+        return;
+    }
+    let gone: Vec<_> = handed().into_iter().filter(|(tab, to)| {
+        crate::log(&format!("mesh: {to} has taken tab {tab} over"), false);
+        web.away.let_go(tab)
+    }).collect();
+    if !gone.is_empty() {
+        web.tabs_changed();
+    }
+}
+
+/// What a service that keeps a tab says of it, to one that takes it over.
+pub struct Given {
+    pub times: u64,
+    /// Where its shell is.
+    pub cwd: Option<String>,
+    pub grid: (i64, i64),
+    pub picture: Vec<u8>,
+}
+/// Asks it, if there is a way to it from here.
+pub fn give(from: &str, tab: &str) -> Option<Given> {
+    #[cfg(unix)]
+    return dial::give(link().members().iter().find(|m| m.service && m.id == from && !m.url.is_empty())?, tab);
+    // Nobody connects from Windows yet: it takes what the page knows.
+    #[cfg(windows)]
+    {
+        let _ = (from, tab);
+        None
+    }
 }
 
 /// What the others keep, as far as it is known here: for a page that has not seen them itself.
@@ -87,6 +187,9 @@ pub fn met(line: &Arc<Line>, from: Option<&str>, records: Vec<Entry>, tabs: Opti
         if !o.theirs.iter().any(|l| l.upgrade().is_some_and(|l| Arc::ptr_eq(&l, line))) {
             o.theirs.push(Arc::downgrade(line));
         }
+        drop(all);
+        let_go();
+        tell();
     }
     let mut a = says();
     a["t"] = "met".into();
@@ -188,6 +291,9 @@ fn keep() {
                 }
             });
         }
+        drop(all);
+        // One that was not heard of for long is away, for carTerm too.
+        tell();
     }
 }
 
@@ -245,6 +351,36 @@ mod dial {
         PASSES.lock().unwrap().insert(to.id.clone(), new.clone());
         connect(&new)?.ok_or_else(|| refused("its pass does not count"))
     }
+    /// On a line of its own: the answer, and the picture behind it.
+    pub fn give(from: &Member, tab: &str) -> Option<Given> {
+        let l = line(from).ok()?;
+        let _ = l.socket.set_read_timeout(Some(Duration::from_secs(20)));
+        l.json(&json!({ "t": "give", "id": tab }));
+        let mut heard = Incoming::new(l.socket.try_clone().ok()?);
+        let mut g: Option<(Given, usize)> = None;
+        let found = loop {
+            match (heard.frame(), g.take()) {
+                (Some(Frame::Json(j)), None) => {
+                    let v: Value = serde_json::from_slice(&j).unwrap_or_default();
+                    match v["t"].as_str() {
+                        Some("gave") => {
+                            let given = Given { times: v["times"].as_u64().unwrap_or(0), cwd: v["cwd"].as_str().map(String::from), grid: (v["cols"].as_i64().unwrap_or(100), v["rows"].as_i64().unwrap_or(30)), picture: vec![] };
+                            match v["length"].as_u64().unwrap_or(0) as usize {
+                                0 => break Some(given),
+                                n => g = Some((given, n)),
+                            }
+                        }
+                        Some("hello") => {}
+                        _ => break None,
+                    }
+                }
+                (Some(Frame::Bytes(b)), Some((given, n))) if b.len() == n => break Some(Given { picture: b, ..given }),
+                _ => break None,
+            }
+        };
+        let _ = l.socket.shutdown(std::net::Shutdown::Both);
+        found
+    }
     /// Until it ends.
     pub fn hears(id: &str, line: &Arc<Line>) {
         let Ok(copy) = line.socket.try_clone() else { return };
@@ -265,6 +401,9 @@ mod dial {
             if !v["tabs"].is_null() {
                 o.tabs = v["tabs"].clone();
             }
+            drop(all);
+            let_go();
+            tell();
         }
         let _ = line.socket.shutdown(std::net::Shutdown::Both);
         if let Some(o) = mesh().others.lock().unwrap().get_mut(id) {
