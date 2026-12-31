@@ -293,6 +293,7 @@ final class CenterViewController: NSViewController {
     /// Puts `w` among the workspaces, not yet in front.
     private func put(_ w: Workspace, at place: Int) {
         workspaces.insert(w, at: min(max(place, 0), workspaces.count))
+        settle(w)
         let root = w.tree.root
         guard root.superview !== container else { return }
         root.isHidden = w !== workspace
@@ -304,6 +305,22 @@ final class CenterViewController: NSViewController {
             root.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
+    }
+
+    /// `w` is new here or was given another name: no two have the same number, and the one
+    /// called default comes first.
+    private func settle(_ w: Workspace) {
+        if w.name == Workspace.standardName { w.name = nil; w.number = 1 }
+        if let x = workspaces.first(where: { $0 !== w && $0.number == w.number }) { (x.name == nil ? w : x).number = nextWorkspaceNumber }
+        if let i = workspaces.firstIndex(where: \.isStandard), i > 0 { workspaces.insert(workspaces.remove(at: i), at: 0) }
+    }
+
+    /// For the tabs that programs open (§14); made again when it was closed or renamed.
+    private func standardWorkspace() -> Workspace {
+        if let w = workspaces.first(where: \.isStandard) { return w }
+        let w = Workspace(makeGroup(), number: 1)
+        put(w, at: 0)
+        return w
     }
 
     /// Brings `w` to the front, with the keyboard (unless `focus` is off) where it was in it.
@@ -325,8 +342,8 @@ final class CenterViewController: NSViewController {
         go(to: workspaces[(i + n + workspaces.count) % workspaces.count])
     }
 
-    /// The number a workspace without a name would get.
-    var nextWorkspaceNumber: Int { (1...).first { n in !workspaces.contains { $0.number == n } } ?? 1 }
+    /// The number a new workspace gets; 1 is the one called default.
+    var nextWorkspaceNumber: Int { (2...).first { n in !workspaces.contains { $0.number == n } } ?? 2 }
 
     /// After the one in front, and in front; with a local terminal as in a new window.
     func addWorkspace(_ name: String?) {
@@ -338,6 +355,7 @@ final class CenterViewController: NSViewController {
 
     func rename(_ w: Workspace, _ name: String?) {
         w.name = name
+        settle(w)
         refresh()
     }
 
@@ -398,12 +416,13 @@ final class CenterViewController: NSViewController {
         openTab(target, in: g, atEnd: true)
     }
 
-    /// A new tab in `group` (default: the focused one), after its selected tab or, with
-    /// `atEnd`, after its last.
+    /// A new tab in `group` (default: the focused one; `byProgram`: that of the workspace for
+    /// what programs open), after its selected tab or, with `atEnd`, after its last.
     @discardableResult
     func openTab(_ target: SSHTarget?, remoteCommand: String? = nil, title: String? = nil,
                  editing: String? = nil, readOnly: Bool = false, startDirectory: String? = nil,
-                 in group: TabGroup? = nil, after: UUID? = nil, atEnd: Bool = false, select selecting: Bool = true, onServer: UUID? = nil, keeper: SSHTarget? = nil) -> SessionViewController {
+                 in group: TabGroup? = nil, after: UUID? = nil, atEnd: Bool = false, select selecting: Bool = true, byProgram: Bool = false,
+                 onServer: UUID? = nil, keeper: SSHTarget? = nil) -> SessionViewController {
         // A host that connects through tmux and is attached already: a new window of that
         // session, not a second client showing the same windows (§15).
         if remoteCommand == nil, editing == nil, startDirectory == nil, onServer == nil, let c = tmuxSession(for: target),
@@ -413,7 +432,7 @@ final class CenterViewController: NSViewController {
         }
         let s = makeSession(target, remoteCommand: remoteCommand, title: title, editing: editing, readOnly: readOnly,
                             startDirectory: startDirectory, onServer: onServer, keeper: keeper)
-        let g = group ?? focusedGroup ?? groups[0]
+        let g = group ?? (byProgram ? standardWorkspace() : workspace).focusedGroup ?? groups[0]
         let i = atEnd ? nil : g.sessions.firstIndex { $0.id == after ?? g.activeID }.map { $0 + 1 }
         g.insert(s, at: i)
         if selecting { select(s.id) } else { refresh() }
@@ -456,9 +475,14 @@ final class CenterViewController: NSViewController {
     func restore(_ saved: SavedWindow) -> Bool {
         guard sessions.isEmpty, let s = saved.keeping(Self.resolves) else { return false }
         let old = workspaces
-        for (i, space) in s.spaces.enumerated() { put(open(space, number: space.number ?? i + 1), at: old.count + i) }
-        for w in old { workspaces.removeAll { $0 === w }; w.tree.root.removeFromSuperview() }
-        go(to: workspaces[s.front])
+        workspaces = []
+        let opened = s.spaces.enumerated().map { i, space in
+            let w = open(space, number: space.number ?? i + 1)
+            put(w, at: i)
+            return w
+        }
+        for w in old { w.tree.root.removeFromSuperview() }
+        go(to: opened[s.front])
         onLayoutChanged?()
         return !sessions.isEmpty
     }
@@ -1049,8 +1073,7 @@ final class CenterViewController: NSViewController {
             }
             let known = saved.flatMap { SavedWindow(frame: nil, spaces: [$0], front: 0)?.keeping(CenterViewController.resolves) }
             guard let s = known?.spaces.first else { return false }
-            let free = s.number.map { n in !c.workspaces.contains { $0.number == n } } ?? false
-            let w = c.open(s, number: free ? s.number! : c.nextWorkspaceNumber)
+            let w = c.open(s, number: s.number ?? c.nextWorkspaceNumber)
             c.put(w, at: center === c ? place : c.workspaces.count)
             c.go(to: w)
             return true

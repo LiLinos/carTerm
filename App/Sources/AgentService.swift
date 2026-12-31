@@ -231,7 +231,7 @@ final class AgentService {
                 tab = dropped
             } else {
                 guard let w = front else { throw ToolError("carTerm has no window open") }
-                tab = w.connectInBackground(to: t)
+                tab = w.connectInBackground(to: t, byProgram: true)
             }
         }
         /// What ssh said there, for the agent to pass on ("Operation timed out", a refused key).

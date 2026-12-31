@@ -27,6 +27,7 @@ enum DebugDesignTests {
         "closing": closing,
         "strip": strip,
         "workspaces": workspaces,
+        "workspacesDefault": workspacesDefault,
         "workspacesTmux": workspacesTmux,
         "workspacesLook": workspacesLook,
         "lines": lines,

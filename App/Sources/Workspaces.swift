@@ -7,7 +7,7 @@ import SessionCore
 final class Workspace {
     /// What the user called it; without a name it goes by its number.
     var name: String?
-    let number: Int
+    var number: Int
     let tree: GroupTree
     var focusedGroupID: UUID
     /// Gateway tabs of tmux sessions (§15): alive, off the tab strip while the session's
@@ -22,7 +22,10 @@ final class Workspace {
     }
 
     var title: String { name ?? Self.defaultName(number) }
-    static func defaultName(_ n: Int) -> String { L("工作区 \(n)") }
+    static func defaultName(_ n: Int) -> String { n == 1 ? standardName : L("工作区 \(n)") }
+    static let standardName = "default"
+    /// The one every window starts with, where programs open their tabs (§14).
+    var isStandard: Bool { name == nil && number == 1 }
 
     var groups: [TabGroup] { tree.ordered }
     var focusedGroup: TabGroup? { groups.first { $0.id == focusedGroupID } ?? groups.first }

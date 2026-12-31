@@ -3,8 +3,9 @@ import AppKit
 import SessionCore
 import TerminalEngine
 
-/// Several workspaces in a window (technical-design.md §13 工作区): `-selfTest workspaces`, and
-/// `-selfTest workspacesTmux -selfTestTmuxSocket <name>` with a tmux server of the test's own.
+/// Several workspaces in a window (technical-design.md §13 工作区): `-selfTest workspaces`,
+/// `-selfTest workspacesTmux -selfTestTmuxSocket <name>` with a tmux server of the test's own, and
+/// `-selfTest workspacesDefault -selfTestAgentSSHFile <config with agents-server>`.
 extension DebugDesignTests {
     /// Pictures: the name with a dot in a split window, its menu (up for a moment), the sheet
     /// that asks for a name. `-selfTestRepo <dir>`: where the tabs are.
@@ -115,6 +116,83 @@ extension DebugDesignTests {
         center.active?.tmuxActive?.surfaceForTests?.typeText("exit", pressReturn: true); await pause(1.2)
         log("its last shell left, in front: \(shape())")
         _ = await tmux("kill-server")
+    }
+
+    /// The one called default, and that what programs open goes there (§14).
+    static func workspacesDefault(_ c: MainWindowController) async {
+        _ = place(c, NSSize(width: 1000, height: 560))
+        guard let app = NSApp.delegate as? AppDelegate else { return }
+        let center = c.centerForTests
+        CenterViewController.secondsToUndo = 0.5
+        var prefs = AppContext.shared.settings.preferences
+        prefs.agentEnabled = true
+        AppContext.shared.updatePreferences(prefs)
+        AgentService.shared.start()
+        guard let agent = Program("claude-code") else { log("no agent socket of this app"); return }
+        defer { agent.end() }
+        if center.sessions.isEmpty { center.openTab(nil) }
+        await pause(0.8)
+        /// Workspaces with their tabs, the one in front in brackets; then the name in the corner.
+        func shape(_ c: CenterViewController? = nil) -> String {
+            let c = c ?? center
+            return c.workspaces.map { x in let s = "\(x.title) #\(x.number) \(x.sessions.map { $0.target?.value ?? $0.tabTitle })"; return x === c.workspace ? "[\(s)]" : s }.joined(separator: ", ")
+                + " “\(c.groups.compactMap { $0.bar.workspace?.shownForTests }.joined())”"
+        }
+        func ask(_ tool: String, _ args: [String: JSONValue]) async -> String {
+            let r = await agent.call(tool, args)
+            await pause(0.4)
+            return r.trimmingCharacters(in: .newlines).replacingOccurrences(of: "\n", with: "⏎")
+        }
+
+        log("a window: \(shape())")
+        log("a program's, the only workspace: \(await ask("open_terminal", ["host": "local", "title": "log 1"])) \(shape())")
+        // As it was on the author's Mac: the project first, and one that was called default by hand.
+        let project = center.workspace!
+        center.rename(project, "carTerm")
+        center.addWorkspace("default")
+        if center.workspace.sessions.isEmpty { center.openTab(nil) }
+        await pause(0.6)
+        log("the first renamed, a new one called default: \(shape())")
+        center.go(to: project)
+        let server = "agents-server"
+        log("connected for a command, out of sight: \((await ask("run_command", ["host": .string(server), "command": "echo reached"])).contains("reached")) \(shape())")
+        log("shown: \(await ask("open_terminal", ["host": "local", "title": "log 2"])) \(shape())")
+        app.showPreviousTab(nil)
+        log("⇧⌘U: \(shape())")
+        log("a file: \(await ask("open_file", ["host": "local", "path": "/etc/hosts"])) \(shape())")
+
+        // It goes with its last tab, and comes again.
+        c.closeWorkspace(nil)
+        await pause(0.8)
+        log("closed: \(shape())")
+        log("another: \(await ask("open_terminal", ["host": "local", "title": "log 3"])) \(shape())")
+        center.go(to: project)
+        c.reopenClosedTab(nil)
+        await pause(1)
+        log("the closed one opened again as well: \(shape())")
+        center.rename(center.workspaces[0], "agents")
+        log("renamed, then one for the folder of a file: \(shape())")
+        for s in center.sessions where s.target != nil { center.closeTab(s.id, quietly: true) }
+        log("\(await ask("show_in_files", ["host": .string(server), "path": "~"])) \(shape())")
+        center.addWorkspace(nil)
+        log("a new one without a name: \(shape())")
+        center.rename(center.workspace, "default")
+        log("called default as well: \(shape())")
+
+        // As an earlier carTerm saved it.
+        func space(_ name: String?, _ number: Int?) -> SavedSpace {
+            SavedSpace(groups: [SavedGroup(tabs: [SavedTab(host: nil, directory: "/tmp")], active: 0)], layout: .group(0), focused: 0, name: name, number: number)
+        }
+        for spaces in [[space("carTerm", 1), space("default", 2)], [space(nil, 1), space(nil, 2)], [space(nil, 2), space("carTerm", 3)], [space(nil, nil)]] {
+            let w = app.makeWindow()
+            _ = place(w, NSSize(width: 600, height: 300))
+            _ = w.restore(SavedWindow(frame: nil, spaces: spaces, front: 0)!)
+            await pause(0.4)
+            log("saved as \(spaces.map { "\($0.name ?? "-") #\($0.number ?? 0)" }): \(shape(w.centerForTests)); saved now \((w.savedWindow?.spaces ?? []).map { "\($0.name ?? "-") #\($0.number ?? 0)" })")
+            for s in w.sessionControllers { w.centerForTests.closeTab(s.id, quietly: true) }
+            w.window?.close()
+        }
+        log("done")
     }
 
     static func workspaces(_ c: MainWindowController) async {

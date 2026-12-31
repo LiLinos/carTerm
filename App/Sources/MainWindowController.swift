@@ -499,7 +499,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// A tab for `target` that does not take the place of the one the user is looking at (an
     /// agent's connection, §14; asked for on a phone, §21.9). nil: this Mac.
-    func connectInBackground(to target: SSHTarget?) -> SessionViewController { center.openTab(target, select: false) }
+    func connectInBackground(to target: SSHTarget?, byProgram: Bool = false) -> SessionViewController { center.openTab(target, select: false, byProgram: byProgram) }
 
     /// One that was opened on another device (§22.5).
     func takeIn(_ s: SessionViewController, select: Bool) { center.takeIn(s, select: select) }
@@ -735,7 +735,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// A tab on `target` (nil: this Mac) optionally running `command`, brought to the front.
     func openTab(_ target: SSHTarget?, command: String?, title: String?, editing: String? = nil, readOnly: Bool = false) {
-        center.openTab(target, remoteCommand: command, title: title, editing: editing, readOnly: readOnly)
+        center.openTab(target, remoteCommand: command, title: title, editing: editing, readOnly: readOnly, byProgram: true)
         window?.makeKeyAndOrderFront(nil)
         if let editing, files.followTerminal { Task { await files.reveal(editing, isDirectory: false) } }
     }
@@ -765,7 +765,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let s = center.sessions.first(where: { $0.target == target }) {
             center.select(s.id)
         } else {
-            center.openTab(target)
+            center.openTab(target, byProgram: true)
         }
         // Asked for by a program: whoever is typing goes on typing.
         showFiles(takingKeyboard: false)
