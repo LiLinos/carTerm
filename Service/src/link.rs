@@ -460,6 +460,11 @@ impl Link {
         let now: BTreeSet<String> = m.members.iter().map(|k| Self::member(&s, k, &ids).id).collect();
         m.removed.iter().chain(&m.void).map(|k| Self::member(&s, k, &ids).id).filter(|i| !i.is_empty() && !now.contains(i)).collect()
     }
+    /// The service with that id was taken away and is not in now: with the key it has since,
+    /// it comes back only when the user says so.
+    pub fn was_taken_out(&self, id: &str, key: &str) -> bool {
+        self.removed().contains(id) && !self.members().iter().any(|m| m.key == key)
+    }
     /// Those that `key` has let in, for the sheet of taking it away.
     pub fn let_in_by(&self, key: &str) -> Vec<Member> {
         let s = self.state.lock().unwrap();
@@ -687,10 +692,17 @@ mod tests {
         // And who carTerm said it is: it may be started without carTerm the next time.
         assert_eq!((again.who(), again.state.lock().unwrap().mark.clone()), (a.who(), "circle #5b8def".to_string()));
         // Taken away, it is by itself, with another key; it is still the same machine.
+        let idb = b.who().unwrap().0;
+        assert!(!a.was_taken_out(&idb, &kb));
         a.remove(&kb, vec![]).unwrap();
         b.take(a.all());
         assert!(b.standing() == Standing::Alone && b.key().unwrap() != kb);
         assert!(db.join("service.me").is_file());
+        // It does not come back by itself; once the user has let it in again, it is one of them.
+        let new = b.key().unwrap();
+        assert!(a.was_taken_out(&idb, &new) && !a.was_taken_out(&sys::uuid(), &new));
+        a.admit(&new, true, &idb, "nas").unwrap();
+        assert!(!a.was_taken_out(&idb, &new) && names(&a) == ["mac", "nas"]);
         let _ = [da, db].map(std::fs::remove_dir_all);
     }
 

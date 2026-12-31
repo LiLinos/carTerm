@@ -186,12 +186,16 @@ pub enum Ask {
         text: String,
     },
     /// Lets that one in. The answer has all records, for a service that begins with them.
+    /// `again`: the user says so. A service that was taken away does not come back because
+    /// somebody connects to it.
     Admit {
         key: String,
         #[serde(default)]
         service: bool,
         id: String,
         name: String,
+        #[serde(default)]
+        again: bool,
     },
     /// Another service has let this one in: its records, which count here from now on.
     Join { records: Vec<crate::link::Entry> },

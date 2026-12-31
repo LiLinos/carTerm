@@ -1096,8 +1096,10 @@ impl Away {
         // What the one that keeps it says, if it is there to be asked.
         let given = crate::mesh::give(from, &id);
         let times = [its.get("times").and_then(Value::as_u64), given.as_ref().map(|g| g.times), crate::mesh::times_of(from, &id)].into_iter().flatten().max().unwrap_or(0) + 1;
-        // A machine that is not in the list here comes into it, as the other one has it.
-        let is_server = self.kit.lock().unwrap().as_ref().ok_or("none")?.server.is_some();
+        // A machine that is not in the list here comes into it, as the other one has it. A
+        // service that gives out no page has no list of tabs: whoever asked opens it through
+        // it as before (`shell <id> to <machine>`), and it holds the terminal.
+        let is_server = self.kit.lock().unwrap().as_ref().ok_or("no list")?.server.is_some();
         if is_server && own::one(&host).is_none() {
             let way = its.get("entry").and_then(Value::as_object).filter(|e| e.contains_key("hostName")).cloned().ok_or("host")?;
             own::keep(None, &host, way).map_err(|_| "host")?;
@@ -1112,7 +1114,9 @@ impl Away {
         let mut with = k.clone();
         let hangs = with.hosts[on].web.get("hangs").and_then(Value::as_str).unwrap_or("ssh").to_string();
         let argv = &mut with.hosts[on].launch.as_mut().expect("looked for").argv;
-        if let Some(d) = given.as_ref().and_then(|g| g.cwd.as_ref()).filter(|_| hangs == "ssh" && argv.last() == Some(&host) && argv.iter().rev().nth(1).is_some_and(|w| w == "to")) {
+        // As the one that keeps it says; else as whoever asks knows it (carTerm, of a tab of its own).
+        let cwd = given.as_ref().and_then(|g| g.cwd.clone()).or_else(|| text("cwd").filter(|d| d.starts_with('/') && d.len() <= 4096).map(String::from));
+        if let Some(d) = cwd.as_ref().filter(|_| hangs == "ssh" && argv.last() == Some(&host) && argv.iter().rev().nth(1).is_some_and(|w| w == "to")) {
             let there = format!(r#"cd {} 2>/dev/null; [ -e "$HOME/.hushlogin" ] || cat /run/motd.dynamic /etc/motd 2>/dev/null; exec "${{SHELL:-/bin/sh}}" -l"#, format!("'{}'", d.replace('\'', r"'\''")));
             argv.extend(["run".to_string(), format!("exec /bin/sh -c {}", git::quoted(&there))]);
         }

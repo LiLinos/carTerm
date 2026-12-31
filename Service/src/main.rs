@@ -469,7 +469,8 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 }
                 None => _ = line.json(&Tell::Failed { why: "no such tab".into() }),
             },
-            (Ask::Admit { key, service, id, name }, None) => match link::link().admit(&key, service, &id, &name) {
+            (Ask::Admit { key, service, id, again, .. }, None) if service && !again && link::link().was_taken_out(&id, &key) => failed("taken out".into()),
+            (Ask::Admit { key, service, id, name, .. }, None) => match link::link().admit(&key, service, &id, &name) {
                 Ok(()) => _ = line.json(&link::link().told(true)),
                 Err(e) => failed(e.to_string()),
             },
