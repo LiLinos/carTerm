@@ -3,16 +3,18 @@
 //! to it what it would say to one of its own machine (`wire.rs`), or has it run the words there.
 //! For these it has no words of its own: `who` is there; `pair <digits> <name> [<id>]`; `forget`,
 //! which it does on both sides; `watch`: whether it can be reached, and its terminals, until the
-//! input ends (a line on that: look at once); `forward <port>:<to>:<port>`, as `ssh -L`, as long.
+//! input ends (a line on that: look at once); `forward <port or socket>:<to>:<port>`, as `ssh -L`,
+//! as long;
+//! `passed <what a device asked about a terminal there>`, for its answer.
 //! `find <name>…`: which of those machines have a page. `afar.rs` is the other side.
-use crate::os::{self, OwnedFd, UnixStream};
+use crate::os::{self, End, OwnedFd, UnixListener, UnixStream};
 use crate::shell::{ask, gone, next, service};
 use crate::wire::{self, Frame};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::process::{Command, Stdio};
-use std::sync::{OnceLock, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Duration;
 use std::{env, thread};
 
@@ -28,6 +30,7 @@ pub fn run(address: &str, words: &[&str]) -> io::Result<i32> {
         ["forget"] => forget(a),
         ["watch"] => watch(),
         ["forward", way] => forward(way),
+        ["passed", said] => passed(said),
         // This one shows the terminal itself.
         ["shell", ..] => crate::shell::does(words),
         _ => relayed(words),
@@ -191,6 +194,13 @@ mod key {
 
 // What goes on over it.
 
+fn passed(said: &str) -> io::Result<i32> {
+    let (line, mut from, _) = service(false)?;
+    ask(&line, "passed", json!({ "said": said }))?;
+    let (v, ..) = next(&mut from).ok_or_else(gone)?;
+    print!("{}", v["said"].as_str().unwrap_or(""));
+    Ok((v["t"] == "failed") as i32)
+}
 /// The words are run there, with this one's input and output.
 fn relayed(words: &[&str]) -> io::Result<i32> {
     let (line, mut from, _) = service(false)?;
@@ -278,47 +288,66 @@ fn watch() -> io::Result<i32> {
     }
 }
 
-/// `<port>:<to>:<port>`: whoever connects here is there.
+/// `<port>:<to>:<port>`: whoever connects here is there. A path in place of the port: a socket that
+/// no other user gets to, for the service here (`doors.rs`), as long as that machine is in reach.
 fn forward(way: &str) -> io::Result<i32> {
-    let (port, to) = way.split_once(':').ok_or(ErrorKind::InvalidInput)?;
-    let port: u16 = port.parse().map_err(|_| ErrorKind::InvalidInput)?;
-    // Taken, say: no matter of the connection.
-    let l = TcpListener::bind(("127.0.0.1", port)).map_err(|e| io::Error::other(e.to_string()))?;
-    println!("on {}", l.local_addr()?.port());
-    thread::spawn(|| {
-        let _ = io::stdin().lock().read_to_end(&mut vec![]);
-        std::process::exit(0);
-    });
-    for s in l.incoming().flatten() {
+    let (own, to) = way.split_once(':').ok_or(ErrorKind::InvalidInput)?;
+    let goes = |s: End, stays: bool| {
         let to = to.to_string();
         thread::spawn(move || {
-            let _ = s.set_nodelay(true);
-            if through(&s, &to).is_err() {
-                let _ = s.shutdown(Shutdown::Both);
+            let s = Arc::new(s);
+            if let Err(e) = through(&s, &to) {
+                s.over();
+                if !stays && status(&e) >= 254 {
+                    std::process::exit(status(&e));
+                }
             }
         });
+    };
+    let begins = |at: String| {
+        println!("on {at}");
+        thread::spawn(|| {
+            let _ = io::stdin().lock().read_to_end(&mut vec![]);
+            std::process::exit(0);
+        });
+    };
+    if own.starts_with('/') {
+        drop(service(false)?);
+        let l = UnixListener::bind(own)?;
+        begins(own.into());
+        l.incoming().flatten().for_each(|s| goes(s.into(), false));
+        return Ok(0);
+    }
+    let port: u16 = own.parse().map_err(|_| ErrorKind::InvalidInput)?;
+    // Taken, say: no matter of the connection.
+    let l = TcpListener::bind(("127.0.0.1", port)).map_err(|e| io::Error::other(e.to_string()))?;
+    begins(l.local_addr()?.port().to_string());
+    for s in l.incoming().flatten() {
+        let _ = s.set_nodelay(true);
+        goes(s.into(), true);
     }
     Ok(0)
 }
-fn through(s: &TcpStream, to: &str) -> io::Result<()> {
+/// Nobody answers there: no matter of the connection either.
+fn through(s: &Arc<End>, to: &str) -> io::Result<()> {
     let (line, mut from, _) = service(false)?;
     ask(&line, "reach", json!({ "at": to }))?;
-    match next(&mut from) {
-        Some((v, ..)) if v["t"] == "done" => {}
-        _ => return Err(gone()),
+    match next(&mut from).ok_or_else(gone)? {
+        (v, ..) if v["t"] == "done" => {}
+        (v, ..) => return Err(io::Error::other(v["why"].to_string())),
     }
-    let own = s.try_clone()?;
+    let own = s.clone();
     let back = thread::spawn(move || {
         while let Some(Frame::Bytes(b)) = from.frame() {
-            if b.is_empty() || (&own).write_all(&b).is_err() {
+            if b.is_empty() || (&*own).write_all(&b).is_err() {
                 break;
             }
         }
-        let _ = own.shutdown(Shutdown::Write);
+        own.said();
     });
     let mut b = vec![0; 64 << 10];
     loop {
-        let n = { s }.read(&mut b).unwrap_or(0);
+        let n = (&**s).read(&mut b).unwrap_or(0);
         if wire::send(&line, 1, &b[..n], None).is_err() || n == 0 {
             break;
         }

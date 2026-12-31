@@ -1,6 +1,7 @@
 //! This process goes on as another version of itself (technical-design.md §23.6): the same
 //! number, the same children and descriptors; what it knows goes along in memory without a name.
 use crate::core::Core;
+use crate::marks::Marks;
 use crate::os::memory;
 use crate::pty::Pty;
 use crate::status::Board;
@@ -32,6 +33,8 @@ struct Saved {
     board: Board,
     #[serde(default)]
     answered: u64,
+    #[serde(default)]
+    marks: Option<Marks>,
     /// Lengths of what follows, one terminal after the other.
     kept: usize,
     picture: usize,
@@ -77,6 +80,7 @@ pub fn become_version(path: &str, all: &Service) -> io::Error {
             look: now.core.looks().clone(),
             board: now.core.news().board.clone(),
             answered: now.answered,
+            marks: now.marks.clone(),
             kept: now.kept.len(),
             picture: picture.len(),
         });
@@ -132,6 +136,7 @@ pub fn restore(fd: RawFd, size: usize, all: &Arc<Service>) {
         now.kept.extend(&rest[..s.kept]);
         rest = &rest[s.kept + s.picture..];
         (now.end, now.answered, now.away, now.ended, now.closed) = (s.end, s.answered, s.away, s.ended, s.closed);
+        now.marks = s.marks;
         keep_open(s.master, false);
         // SAFETY: open since before.
         let pty = Pty { master: unsafe { OwnedFd::from_raw_fd(s.master) }, pid: s.pid, child: s.child };

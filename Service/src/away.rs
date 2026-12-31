@@ -109,6 +109,9 @@ pub struct Host {
     /// Tells ssh to lead to a program there, over the same (`doors.rs`). Empty: it cannot.
     #[serde(default)]
     pub lead: Vec<String>,
+    /// Speaks with the service of a machine without ssh (`at.rs`). Empty: there is none to ask.
+    #[serde(default)]
+    pub own: Vec<String>,
     /// None: only to be looked at.
     pub launch: Option<Launch>,
     /// Runs `COMMAND` there in a terminal.
@@ -604,23 +607,19 @@ impl Away {
             }
             "reconnect" => return a.tab.is_some_and(|t| self.again(&t).is_some()),
             "detach" => {
-                let Some((tab, t)) = a.tab.as_ref().and_then(|t| self.tab(t)).and_then(|t| Some((t.clone(), t.term()?))) else { return false };
-                if tab.host.is_some() {
-                    thread::spawn(move || {
-                        self.there(&tab, &own::built().leave);
-                        let mut n = t.now.lock().unwrap();
-                        (n.there, n.looked) = (None, None);
-                    });
-                } else if let Some(x) = t.front().and_then(|f| Tmux::find(f.pid)) {
-                    thread::spawn(move || x.detach());
-                }
+                let Some(tab) = a.tab.and_then(|t| self.tab(&t)) else { return false };
+                self.leaves(tab, text);
             }
             "past" => {
                 let (p, text) = (p.clone(), text.to_string());
                 let Some(tab) = a.tab.and_then(|t| self.tab(&t)) else { return false };
                 thread::spawn(move || {
+                    let b = match self.passes(&tab, &text) {
+                        Some((s, b)) => (s == 0).then_some(b),
+                        None => self.ask(Some(&tab), None, &text),
+                    };
                     // No answer from a host: the page asks again.
-                    if let Some(b) = self.ask(Some(&tab), None, &text).filter(|b| !b.is_empty()) {
+                    if let Some(b) = b.filter(|b| !b.is_empty()) {
                         p.send(Message::text(b));
                     }
                 });
@@ -631,8 +630,14 @@ impl Away {
                 let p = p.clone();
                 thread::spawn(move || {
                     let argv = if is_git { a.asks.argv() } else { ["/bin/sh", "-c", &own::built().ports].map(String::from).into() };
-                    let mut said = match os::listeners().filter(|_| !is_git && a.host.is_none()) {
-                        Some(l) => told(0, l.as_bytes()),
+                    let listeners = match &a.host {
+                        _ if is_git => None,
+                        None => os::listeners().map(|l| (0, l.into_bytes())),
+                        Some(h) => self.service_on(h).and_then(|mut c| procs::ended(c.arg("listeners"), a.asks.patience())),
+                    };
+                    let mut said = match listeners {
+                        Some((255, _)) => json!({ "why": "connect" }),
+                        Some((s, l)) => told(s, &l),
                         None => self.run(a.host, argv, changes, a.asks.patience()),
                     };
                     if a.tag.is_some() && said["tag"].as_str() == a.tag.as_deref() {
@@ -700,6 +705,49 @@ impl Away {
         }
     }
 
+    /// Its tmux session is left; `said`: how a device asked for that.
+    fn leaves(&'static self, tab: Tab, said: &str) {
+        let (Some(t), said) = (tab.term(), said.to_string()) else { return };
+        thread::spawn(move || {
+            if tab.host.is_none() {
+                return t.front().and_then(|f| Tmux::find(f.pid)).map_or((), |x| _ = x.detach());
+            }
+            if self.passes(&tab, &said).is_none() {
+                self.there(&tab, &own::built().leave);
+            }
+            let mut n = t.now.lock().unwrap();
+            (n.there, n.looked) = (None, None);
+        });
+    }
+
+    /// What a device has asked about a tab on a machine without ssh is for the service there, which
+    /// has the terminal itself: how that ended, and its answer. None: it is on no such machine.
+    fn passes(&self, t: &Tab, said: &str) -> Option<(i32, Vec<u8>)> {
+        procs::ended(self.service_on(t.host.as_ref()?)?.args(["passed", said]), PATIENCE)
+    }
+    /// What speaks with that service.
+    fn service_on(&self, host: &str) -> Option<Command> {
+        let own = self.kit.lock().unwrap().as_ref()?.hosts.iter().find(|h| h.name == host)?.own.clone();
+        let mut c = Command::new(own.first()?);
+        c.args(&own[1..]);
+        Some(c)
+    }
+    /// … and here is that service.
+    pub fn passed(&'static self, said: &str) -> Option<String> {
+        let a: Value = serde_json::from_str(said).ok()?;
+        // No page may have asked for the list yet.
+        self.kit.lock().unwrap().as_mut()?.find_all();
+        let tab = self.tab(a["tab"].as_str()?)?;
+        match a["t"].as_str()? {
+            "past" => String::from_utf8(self.ask(Some(&tab), None, said)?).ok(),
+            "detach" => {
+                self.leaves(tab, said);
+                None
+            }
+            _ => None,
+        }
+    }
+
     /// What carTerm's own program says to a page: it has the ways to find what was said before,
     /// what a path means, and to files (`PageHelper` in the app). `host`: whose files; None: this
     /// Mac's.
@@ -721,6 +769,7 @@ impl Away {
             }
             if let Some(t) = tab && t.host.is_some() {
                 (q["reach"], q["marker"]) = (on(&t.host).map(|h| h.reach.clone()).into(), t.id.to_lowercase().into());
+                q["front"] = t.term().and_then(|x| x.now.lock().unwrap().marks.as_ref().map(|m| m.front.clone())).into();
             }
             k.env.clone()
         };
@@ -790,6 +839,16 @@ impl Away {
         })
     }
 
+    /// The folder of a tab on another machine and what is in front there: by the word of the
+    /// service there, or by a look.
+    fn front_there(&self, t: &Tab) -> Option<(String, Process)> {
+        let told = t.term()?.now.lock().unwrap().marks.as_ref().map(|m| m.front.clone());
+        procs::there(&match told {
+            Some(f) => f.into_bytes(),
+            None => self.there(t, &own::built().probe)?.1,
+        })
+    }
+
     /// Tabs on other machines that a device looks at and that have a full-screen program: what is
     /// in front there, asked now and then.
     fn look_there(&'static self) {
@@ -807,7 +866,7 @@ impl Away {
             n.looked = Some(Instant::now() + PATIENCE * 3);
             drop(n);
             thread::spawn(move || {
-                let front = self.there(&t, &own::built().probe).and_then(|(_, b)| procs::there(&b)).map(|(_, p)| p);
+                let front = self.front_there(&t).map(|(_, p)| p);
                 let mut n = x.now.lock().unwrap();
                 n.there = front.map(|p| (p.pid == 0 && !p.name.is_empty(), p.writes_text()));
                 n.looked = Some(Instant::now());
@@ -867,7 +926,7 @@ impl Away {
         } else {
             files.home = os::said(&std::fs::canonicalize(home()).ok()?);
         }
-        let there = far.map(|t| move || procs::there(&self.there(t, &own::built().probe)?.1).map(|(d, _)| d));
+        let there = far.map(|t| move || self.front_there(t).map(|(d, _)| d));
         let (v, picture) = here::answer(said, front.as_ref(), there.as_ref().map(|f| f as &dyn Fn() -> Option<String>), &files, &too_large)?;
         let mut b = v.to_string().into_bytes();
         if let Some(p) = picture {

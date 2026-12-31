@@ -130,8 +130,12 @@ impl Packer {
 pub fn packed(b: &[u8]) -> Vec<u8> {
     Zip::new(true).run(b, FINISH, usize::MAX).expect("anything can be packed")
 }
-/// Of a message that was packed by itself.
+/// What `packed` has made.
 pub fn unpacked(b: &[u8], limit: usize) -> Option<Vec<u8>> {
+    Zip::new(false).run(b, SYNC, limit)
+}
+/// A message that was packed by itself.
+pub fn unpacked_message(b: &[u8], limit: usize) -> Option<Vec<u8>> {
     Zip::new(false).run(&[b, &[0, 0, 0xff, 0xff]].concat(), SYNC, limit)
 }
 
@@ -152,16 +156,16 @@ mod tests {
     #[test]
     fn packs() {
         let hello = [0xf2, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00];
-        assert_eq!(unpacked(&hello, 5), Some(b"Hello".to_vec()));
-        assert_eq!(unpacked(&hello, 4), None);
+        assert_eq!(unpacked_message(&hello, 5), Some(b"Hello".to_vec()));
+        assert_eq!(unpacked_message(&hello, 4), None);
         let mut p = Packer::new();
         assert_eq!(p.pack(b"Hello"), hello);
         assert_eq!(p.pack(b"Hello"), [0xf2, 0x00, 0x11, 0x00, 0x00]);
         // Longer than a piece, exactly a piece, and what does not get smaller.
         for d in [vec![65; 100_000], vec![0; 16 << 10], random::<70_000>().to_vec()] {
-            assert_eq!(unpacked(&Packer::new().pack(&d), 1 << 20), Some(d));
+            assert_eq!(unpacked_message(&Packer::new().pack(&d), 1 << 20), Some(d));
         }
-        assert_eq!(unpacked(&[0xff, 0xff, 0xff], 100), None);
+        assert_eq!(unpacked_message(&[0xff, 0xff, 0xff], 100), None);
         assert!(packed(&[7; 5000]).len() < 50);
     }
 }

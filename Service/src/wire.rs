@@ -106,6 +106,8 @@ pub enum Ask {
     /// … one of our commands, on this line; a program that listens at `at`, on this line.
     Run { words: Vec<String> },
     Reach { at: String },
+    /// … what a device has asked the Mac about a terminal here (`Away::passed`).
+    Passed { said: String },
     /// `Listed`, now and whenever it is another list. More may be asked meanwhile.
     Watch,
     /// The terminals that nobody looks at.
@@ -212,6 +214,8 @@ pub enum Tell<'a> {
         /// row, counted from the end, how many, seconds since 1970].
         added: i64,
         times: Vec<[i64; 3]>,
+        /// What is in front on the machine without ssh that it shows (`Marks`).
+        front: Option<String>,
     },
     Left {
         ids: Vec<String>,
@@ -233,6 +237,7 @@ pub enum Tell<'a> {
         port: u16,
     },
     Failed { why: String },
+    Passed { said: Option<String> },
     #[cfg(windows)]
     Answer { text: Option<String> },
     #[cfg(windows)]

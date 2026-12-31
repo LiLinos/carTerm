@@ -173,17 +173,22 @@ fn all_of_it() {
     let id = "11111111-1111-4111-8111-111111111111";
     let its = format!("{home}/my proj");
     let (mut shell, mut out) = t.starts(&["shell", id, "in", &its, "run", "echo $LC_CARTERM_SESSION; exec cat"]);
-    let first = until(&mut out, "\u{7}");
-    assert_eq!(first, "\x1b]6973;carterm-again=new\x07");
+    // For this Mac's service, that it looks out for the others.
+    let first = "\x1b]6973;carterm-front=\x07";
+    assert_eq!([until(&mut out, "\u{7}"), until(&mut out, "\u{7}")], [first, "\x1b]6973;carterm-again=new\x07"]);
     assert!(until(&mut out, "\r\n").contains(id));
     let front = until(&mut out, "\u{7}");
     assert!(front.contains(&format!("\x1b]6973;carterm-front={its}\tcat\t")), "{front:?}");
     let there = line(&mut says);
     assert!(there.contains(id) && there.contains(r#""shown":true"#), "{there}");
+    // What a device asks that Mac about it.
+    let past = |id: &str| t.asked(&["passed", &format!(r#"{{"t":"past","n":7,"tab":"{id}"}}"#)], "");
+    assert_eq!([past(id), past(MAC)], [(0, r#"{"n":7,"t":"past"}"#.into(), String::new()), (0, String::new(), String::new())]);
     // It stays when we go, and we come back to it.
     shell.kill().unwrap();
     assert!(line(&mut says).contains(r#""shown":false"#));
     let (mut shell, mut out) = t.starts(&["shell", id, "again"]);
+    assert_eq!(until(&mut out, "\u{7}"), first);
     assert!(!until(&mut out, "\u{7}").contains("none"));
     // The connection breaks: the same goes on, with what was typed meanwhile.
     assert!(line(&mut says).contains(r#""shown":true"#));
@@ -236,9 +241,21 @@ fn all_of_it() {
     assert!(back == "AB".repeat(200_000));
     drop(way.stdin.take());
     assert_eq!(way.wait().unwrap().code(), Some(0));
+    // The same from a socket, for this Mac's service.
+    let door = t.home.join("door").to_string_lossy().into_owned();
+    let (mut way, mut says_way) = t.starts(&["forward", &format!("{door}:localhost:{port}")]);
+    assert_eq!(line(&mut says_way), format!("on {door}"));
+    let ask = || {
+        let (mut s, mut b) = (UnixStream::connect(&door).unwrap(), String::new());
+        let _ = (s.write_all(b"abc"), s.shutdown(std::net::Shutdown::Write), s.read_to_string(&mut b));
+        b
+    };
+    assert_eq!(ask(), "ABC");
+    assert!(t.asked(&["listeners"], "").1.contains(&port.to_string()));
 
     // No longer: the line is cut, and nothing is left on either side.
     assert_eq!(t.asked(&["forget"], "").0, 0);
+    assert_eq!((ask(), way.wait().unwrap().code()), (String::new(), Some(254)));
     assert!(line(&mut says).starts_with("off ") && line(&mut says) == "unpaired");
     drop(watch.stdin.take());
     assert_eq!(watch.wait().unwrap().code(), Some(0));

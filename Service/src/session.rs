@@ -222,6 +222,9 @@ pub fn show(id: &str, again: bool, cwd: Option<&str>, host: Option<&str>, comman
         }
     };
     let mut out = io::stdout().lock();
+    if far {
+        write!(out, "{}", crate::marks::FIRST)?;
+    }
     // Its output has been shown up to here.
     let mut at = None;
     loop {

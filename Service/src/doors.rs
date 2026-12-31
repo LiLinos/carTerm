@@ -16,7 +16,7 @@ use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
@@ -34,7 +34,8 @@ const TICKETS: &str = "/.carterm";
 /// The page's own cookie, and the one of all doors: the program never sees them, nor makes any.
 const ITS: &str = "carterm";
 const COOKIE: &str = "carterm-door";
-/// In `reach`: from where to where; `COMMAND` stands there for what is to be done with it.
+/// In `reach`: from where to where; `COMMAND` stands there for what is to be done with it. Without
+/// that it is a program which leads there itself until its input ends (`at.rs`).
 pub const WAY: &str = "CARTERM-WAY";
 
 /// What it takes to have a door again (`service.json`).
@@ -274,6 +275,8 @@ pub struct Door {
     more: Condvar,
     /// How often ssh was told, and when it could not.
     told: Mutex<(u32, Option<Instant>)>,
+    /// The input of a program that leads there itself.
+    held: Mutex<Option<ChildStdin>>,
 }
 #[derive(Default)]
 struct Now {
@@ -303,7 +306,7 @@ impl Door {
         let key = if p.key.len() == 64 && p.key.is_ascii() { p.key } else { sys::hex(&sys::random::<32>()) };
         let d = Arc::new(Door {
             host: p.host, at: p.at, port, socket: dir.join(format!("door-{}", sys::hex(&sys::random::<4>()))), key,
-            now: Mutex::new(Now { reach: p.reach, outside: p.outside, ..Now::default() }), more: Condvar::new(), told: Mutex::default(),
+            now: Mutex::new(Now { reach: p.reach, outside: p.outside, ..Now::default() }), more: Condvar::new(), told: Mutex::default(), held: Mutex::default(),
         });
         for l in all {
             let me = d.clone();
@@ -370,11 +373,29 @@ impl Door {
     /// ssh is told; whether it did it.
     fn tell(&self, what: &str) -> bool {
         let way = format!("{}:{}", self.socket.display(), self.at);
-        let argv: Vec<String> = self.now.lock().unwrap().reach.iter().map(|w| w.replace(COMMAND, what).replace(WAY, &way)).collect();
+        let reach = self.now.lock().unwrap().reach.clone();
+        let argv: Vec<String> = reach.iter().map(|w| w.replace(COMMAND, what).replace(WAY, &way)).collect();
         let Some((program, args)) = argv.split_first() else { return false };
         // A file that was left in its place would be in its way.
         let _ = fs::remove_file(&self.socket);
-        matches!(procs::ended(Command::new(program).args(args), Duration::from_secs(25)), Some((0, _)))
+        let mut c = Command::new(program);
+        c.args(args);
+        if reach.iter().any(|w| w.contains(COMMAND)) {
+            return matches!(procs::ended(&mut c, Duration::from_secs(25)), Some((0, _)));
+        }
+        // The one before ends.
+        let mut held = self.held.lock().unwrap();
+        *held = None;
+        if what != "forward" {
+            return true;
+        }
+        c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let Ok(mut c) = pty::alone(|| c.spawn()) else { return false };
+        let (input, out) = (c.stdin.take(), c.stdout.take());
+        thread::spawn(move || c.wait());
+        // It says so once it does.
+        *held = input.filter(|_| out.is_some_and(|mut o| o.read(&mut [0]).is_ok_and(|n| n > 0)));
+        held.is_some()
     }
     /// Its connection may have gone since: once more then, for all who wait.
     fn program(&self) -> Option<End> {
@@ -1025,6 +1046,38 @@ mod tests {
         assert_eq!(get(), "there");
         d.end();
         assert!((0..100).any(|_| told().ends_with("cancel localhost:5173\n") || { thread::sleep(Duration::from_millis(20)); false }));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// … or over a program that goes on as long as it is wanted.
+    #[cfg(unix)]
+    #[test]
+    fn on_a_machine_without_ssh() {
+        let dir = folder();
+        let (l, log) = (os::UnixListener::bind(dir.join("there")).unwrap(), dir.join("log"));
+        thread::spawn(move || l.incoming().flatten().for_each(|mut s| {
+            if Head::read(&s, vec![], "").is_ok() {
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\n\r\nthere");
+            }
+        }));
+        let its = format!("cd {}; [ ! -e off ] || exit 255; echo on >> log; ln -s \"$PWD/there\" \"${{1%%:*}}\"; echo on; cat; echo over >> log", dir.display());
+        let reach: Vec<String> = ["/bin/sh", "-c", &its, "at", WAY].map(String::from).into();
+        let d = Door::new(Plan { host: Some("desk".into()), reach, ..plan("localhost:5173".into()) }, false, &dir).unwrap();
+        let its = format!("Cookie: carterm={}\r\n", device().0);
+        let get = || ask(d.port, "/", &its).1;
+        let told = |want: &str| (0..100).any(|_| fs::read_to_string(&log).unwrap_or_default() == want || { thread::sleep(Duration::from_millis(20)); false });
+        assert!([get(), get()] == ["there", "there"] && told("on\n"));
+        // It has gone: another one.
+        fs::remove_file(&d.socket).unwrap();
+        assert!(get() == "there" && told("on\nover\non\n") || told("on\non\nover\n"));
+        fs::remove_file(&d.socket).unwrap();
+        fs::write(dir.join("off"), "").unwrap();
+        assert!(get().contains("desk is not connected"));
+        fs::remove_file(dir.join("off")).unwrap();
+        thread::sleep(Duration::from_millis(2100));
+        assert_eq!(get(), "there");
+        d.end();
+        assert!((0..100).any(|_| fs::read_to_string(&log).unwrap().matches("over").count() == 3 || { thread::sleep(Duration::from_millis(20)); false }));
         fs::remove_dir_all(dir).unwrap();
     }
 

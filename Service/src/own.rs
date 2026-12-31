@@ -653,7 +653,7 @@ impl Own {
             let run = to(&m.command.as_ref().map_or(vec![], |c| vec!["run", c]));
             let launch = |argv| (!web.contains_key("readOnly")).then(|| Launch { argv, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: os::said(Path::new(&home())), status: None });
             Host {
-                name: m.name.clone(), look, light, colors: theme.map(|t| colours(t, |t| &t.colors["terminal"])), reach: to(&["exec", crate::away::COMMAND]), sftp: to(&["files"]), lead: to(&[crate::away::COMMAND, crate::doors::WAY]),
+                name: m.name.clone(), look, light, colors: theme.map(|t| colours(t, |t| &t.colors["terminal"])), reach: to(&["exec", crate::away::COMMAND]), sftp: to(&["files"]), lead: to(&[crate::away::COMMAND, crate::doors::WAY]), own: vec![],
                 launch: launch(run), see: launch(to(&["run", crate::away::COMMAND])),
                 web,
             }

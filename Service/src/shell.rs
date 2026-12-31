@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use std::io;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::exit;
+use std::process::{Command, Stdio, exit};
 use std::time::{Duration, UNIX_EPOCH};
 use std::{env, fs, thread};
 
@@ -79,9 +79,11 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         #[cfg(unix)]
         ["find", names @ ..] => Ok(at::find(names)),
         ["probe"] => probe().map(|()| 0),
-        // Every other system is asked by a script (`RemoteListeners`, `ServerSample`).
-        #[cfg(windows)]
-        ["listeners"] => { print!("{}", os::listeners().unwrap_or_default()); Ok(0) }
+        ["listeners"] => match os::listeners() {
+            Some(l) => { print!("{l}"); Ok(0) }
+            None => Ok(Command::new("/bin/sh").args(["-c", &own::built().ports]).stdin(Stdio::null()).status()?.code().unwrap_or(1)),
+        },
+        // Every other system is asked by a script (`ServerSample`).
         #[cfg(windows)]
         ["load", folder] => { print!("{}", os::load(&os::own(folder))); Ok(0) }
         ["files"] => crate::sftpd::serve(io::stdin().lock(), os::out()?).map(|()| 0),

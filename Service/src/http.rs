@@ -304,7 +304,7 @@ impl Messages {
             }
             let (opcode, packed, mut d) = whole;
             if packed {
-                d = sys::unpacked(&d, LONGEST).ok_or(Bad::Malformed)?;
+                d = sys::unpacked_message(&d, LONGEST).ok_or(Bad::Malformed)?;
             }
             return if opcode == 1 { String::from_utf8(d).map(|s| Some(Said::Text(s))).map_err(|_| Bad::Malformed) } else { Ok(Some(Said::Other)) };
         }

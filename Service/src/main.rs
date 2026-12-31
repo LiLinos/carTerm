@@ -20,6 +20,7 @@ mod input;
 mod jsonc;
 mod links;
 mod macs;
+mod marks;
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(windows, path = "windows/os.rs")]
@@ -370,6 +371,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 }
                 break;
             }
+            (Ask::Passed { said }, None) => _ = line.json(&Tell::Passed { said: web::web().away.passed(&said) }),
             (Ask::Watch, None) => afar::watches(&line, all),
             (Ask::List, None) => _ = line.json(&all.listed()),
             #[cfg(unix)]

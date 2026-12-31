@@ -3,6 +3,7 @@
 //! program or carTerm is waited for, but a line's.
 use crate::colour::{self, Tint};
 use crate::core::Core;
+use crate::marks::{self, Marks};
 use crate::os::{self, UnixStream};
 use crate::peer::Peer;
 use crate::pictures::Filter;
@@ -118,6 +119,8 @@ pub struct Now {
     /// `TerminalMark` in the app), and the name.
     pub hears: bool,
     pub tty: Option<String>,
+    /// Its program is our own, which shows a terminal of a machine without ssh.
+    pub marks: Option<Marks>,
     /// On a server: ssh has asked for a password in it.
     pub asked: bool,
     /// On another machine, with a full-screen program: what is in front there, tmux or a program
@@ -146,12 +149,17 @@ fn nanoseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, asked: false, there: None, looked: None }
+        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, marks: None, asked: false, there: None, looked: None }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
+        if self.end == 0 && b.starts_with(marks::FIRST.as_bytes()) {
+            self.marks = Some(Marks::default());
+        }
         self.end += b.len() as u64;
         self.kept.extend(b);
+        let plain = self.marks.as_mut().map(|m| m.out_of(b, self.end));
+        let b = plain.as_deref().unwrap_or(b);
         if self.hears && let Some(n) = marked(b) {
             (self.hears, self.tty) = (false, Some(n));
         }
@@ -268,10 +276,11 @@ impl Now {
     /// What a carTerm that comes now is given first.
     fn past(&mut self, want: What, since: Option<u64>) -> (What, Vec<u8>) {
         let from = self.end - self.kept.len() as u64;
+        let anew = self.marks.as_ref().map_or(0, |m| m.anew).max(from);
         match (&self.away, want) {
-            _ if since.is_some_and(|s| s >= from.max(self.answered) && s <= self.end) => (What::Rest, self.kept.iter().skip((since.unwrap() - from) as usize).copied().collect()),
+            _ if since.is_some_and(|s| s >= anew.max(self.answered) && s <= self.end) => (What::Rest, self.kept.iter().skip((since.unwrap() - from) as usize).copied().collect()),
             (_, What::Nothing) => (What::Nothing, vec![]),
-            (Some(a), What::Rest) if a.seen >= from && a.seen <= self.end => (What::Rest, self.kept.iter().skip((a.seen - from) as usize).copied().collect()),
+            (Some(a), What::Rest) if a.seen >= anew && a.seen <= self.end => (What::Rest, self.kept.iter().skip((a.seen - from) as usize).copied().collect()),
             _ => (What::Picture, self.whole()),
         }
     }
@@ -375,7 +384,8 @@ impl Term {
         let written = now.written();
         let (what, past) = now.past(want, since);
         let (added, times) = if what == What::Rest { written.unwrap_or((-1, vec![])) } else { (-1, vec![]) };
-        let t = Tell::Attached { pid: self.pty.pid, size: now.size, what, length: past.len(), end: now.end, added, times };
+        let front = now.marks.as_ref().map(|m| m.front.clone());
+        let t = Tell::Attached { pid: self.pty.pid, size: now.size, what, length: past.len(), end: now.end, added, times, front };
         let ended = now.ended;
         now.away = None;
         now.from = now.end;
