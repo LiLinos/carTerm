@@ -732,7 +732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func saveWorkspace() {
         #if DEBUG
         // Other self-tests leave the saved windows alone; the restore test saves only in its first run.
-        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "onServer"].contains($0) }) ?? false { return }
+        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "onServer", "byAddressUse"].contains($0) }) ?? false { return }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "check" { return }
         #endif
         let store = AppContext.shared.settings
@@ -763,7 +763,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// for one host, so only what still runs comes back.
     private func restoreWorkspace(connecting: Bool) -> Bool {
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "keep", "onServer"].contains($0) }) ?? false, !UserDefaults.standard.bool(forKey: "selfTestKeeper") { return false }
+        if UserDefaults.standard.string(forKey: "selfTest").map({ !["restore", "panelState", "keep", "onServer", "byAddressUse"].contains($0) }) ?? false, !UserDefaults.standard.bool(forKey: "selfTestKeeper") { return false }
         if UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "save" { return false }
         #endif
         let store = AppContext.shared.settings

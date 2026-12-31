@@ -185,6 +185,28 @@ extension DebugDesignTests {
         func flat(_ s: String) -> String { s.trimmingCharacters(in: .newlines).replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "⏎") }
         func text(_ s: SessionViewController?) -> String { s?.surfaceForTests?.text(history: true) ?? "" }
         func does(_ part: String) -> Bool { only.map { $0.contains(part) } ?? true }
+        func finish(_ be: RemoteBackend?) async {
+            for x in center.sessions where x.target != nil { center.closeTab(x.id, quietly: true) }
+            await pause(1.5)
+            // On Windows a folder that a shell stands in cannot go.
+            _ = await be?.runScript(#"rm -rf -- "$1""#, arguments: [dir])
+            log("closed: it has \(await sh("\(program) at \(address) list"))")
+            ctx.remove("pc")
+            await pause(1)
+        }
+        if given("selfTestPhase") == "back" {
+            // The launch before this one has opened them.
+            await until("tabs", 20) { center.sessions.count { $0.isLive == true && $0.isRunning } == 3 }
+            await pause(2)
+            log("tabs \(center.sessions.map { "“\($0.tabTitle)”\($0.isOnServer ? " kept" : "") \($0.currentDirectory ?? "-")\($0.barMessageForTests.map { " bar “\($0)”" } ?? "")" })")
+            let counting = center.sessions.first { text($0).contains("n5.") }
+            log("counted \(counted(text(counting)))")
+            await pause(1)
+            log("a second later \(counted(text(counting)))")
+            for x in center.sessions { center.select(x.id); await pause(0.6); await picture(w, "back-\(center.sessions.firstIndex { $0 === x } ?? 9)") }
+            for x in center.sessions where x !== counting { log("shows \(flat(String(text(x).suffix(260))))") }
+            return await finish(files.backendForTests as? RemoteBackend)
+        }
         Hub.shared.set(nil)
         c.setZoom(nil)
         AppContext.shared.settings.saveHost(SavedHost(name: "pc", hostName: address, service: "x"))
@@ -299,14 +321,22 @@ extension DebugDesignTests {
             await pause(2)
             log("in front: \(await s?.foregroundProgram().map { "\($0.name) prompt \($0.atPrompt)" } ?? "-"); title “\(s?.tabTitle ?? "")”")
         }
-        if given("selfTestPhase") == "leave" { return log("left: \(await sh("\(program) at \(address) list"))") }
-        for x in center.sessions where x.target != nil { center.closeTab(x.id, quietly: true) }
-        await pause(1.5)
-        // On Windows a folder that a shell stands in cannot go.
-        _ = await be.runScript(#"rm -rf -- "$1""#, arguments: [dir])
-        log("closed: it has \(await sh("\(program) at \(address) list"))")
-        ctx.remove("pc")
-        await pause(1)
+        if given("selfTestPhase") == "leave" {
+            _ = await be.runScript(#"mkdir -p "$1" && printf 'line one\n' > "$1/notes 中.txt""#, arguments: [dir])
+            _ = s?.typeInTerminal(windows ? #"0..3000 | % { "n$_."; Start-Sleep -Milliseconds 20 }"# : #"i=0; while :; do echo "n$i."; i=$((i+1)); sleep 0.02; done"#, focus: false)
+            await until("it counts") { text(s).contains("n5.") }
+            center.openTab(t)
+            let idle = center.active
+            await until("a prompt") { text(idle).contains("PS ") || text(idle).contains("$ ") }
+            _ = idle?.typeInTerminal(DroppedPaths.cd(dir), focus: false)
+            c.editForTests(dir + "/notes 中.txt", sudo: false)
+            await until("the editor") { text(center.active).contains("line one") }
+            await pause(1)
+            log("quitting at \(counted(text(s))); there \(await sh("\(program) at \(address) list | tr ',' '\\n' | grep -c '\"id\"'"))")
+            NSApp.terminate(nil)
+            return await pause(8)
+        }
+        await finish(be)
     }
 
     private static func fileWork(_ dir: String, _ be: RemoteBackend, _ files: RemoteFilesViewController, _ windows: Bool) async {

@@ -1550,6 +1550,13 @@ final class SessionViewController: NSViewController {
 
     // MARK: Terminal events
 
+    private func isNow(in p: String) {
+        guard p != pwd else { return }
+        pwd = p
+        onPwdChanged?(p)
+        nameTick()
+    }
+
     private func handle(_ event: TerminalEvent) {
         switch event {
         case .titleChanged(let t):
@@ -1560,10 +1567,7 @@ final class SessionViewController: NSViewController {
             // tmux sends an empty path for a new pane before its shell reports (S3).
             guard !p.isEmpty else { return }
             lastOSC7 = .now
-            guard p != pwd else { return }
-            pwd = p
-            onPwdChanged?(p)
-            nameTick()
+            isNow(in: p)
         case .commandFinished(let code, let seconds):
             lastCommand = (code, seconds)
             refreshGutter()
@@ -1691,6 +1695,8 @@ final class SessionViewController: NSViewController {
             KeptPrograms.shared.changed()
         case .inFront(let said):
             inFront = DirectoryProbe.parse(said)
+            // Also of a tab that nobody looks at.
+            if editingFile == nil, let p = inFront?.path { isNow(in: p) }
             (view.window?.windowController as? MainWindowController)?.inFrontChanged(in: self)
         case .output:
             lastOutput = Date()

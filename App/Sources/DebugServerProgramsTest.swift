@@ -9,6 +9,13 @@ import TerminalEngine
 /// nowhere near its user's own home. `-selfTestPhase leave` puts the program there, loses the
 /// connection and quits as a user does; `back` finds the tabs, closes them and takes all away.
 extension DebugDesignTests {
+    /// The numbers that a counting program has printed: which are missing, which are twice.
+    static func counted(_ text: String) -> String {
+        let n = text.split(whereSeparator: \.isNewline).compactMap { $0.hasPrefix("n") && $0.hasSuffix(".") ? Int($0.dropFirst().dropLast()) : nil }
+        guard let a = n.first, let b = n.last else { return "none" }
+        let gaps = zip(n, n.dropFirst()).filter { $1 != $0 + 1 }.map { "\($0)→\($1)" }
+        return "\(a)…\(b), gaps \(gaps.count)\(gaps.isEmpty ? "" : " \(gaps.prefix(5))")"
+    }
     static func onServer(_ c: MainWindowController) async {
         let center = c.centerForTests, w = place(c, NSSize(width: 1100, height: 640)), servers = ServerPrograms.shared
         guard let home = UserDefaults.standard.string(forKey: "selfTestServerHome"), let t = AppContext.shared.target(for: "there") else { return log("no server given") }
@@ -24,12 +31,7 @@ extension DebugDesignTests {
             return s
         }
         func text(_ s: SessionViewController?) -> String { s?.surfaceForTests?.text(history: true) ?? "" }
-        /// The numbers that the counting program has printed: which are missing, which are twice.
-        func count(_ s: SessionViewController?) -> String {
-            let n = text(s).split(separator: "\n").compactMap { $0.hasPrefix("n") && $0.hasSuffix(".") ? Int($0.dropFirst().dropLast()) : nil }
-            guard let a = n.first, let b = n.last else { return "none" }
-            return "\(a)…\(b), gaps \(zip(n, n.dropFirst()).count { $1 != $0 + 1 })"
-        }
+        func count(_ s: SessionViewController?) -> String { counted(text(s)) }
         func kept() async -> String {
             await servers.refresh(t)
             return "\((servers.found[t]?.terminals ?? []).map { "\($0.program)\($0.shown ? "" : " unseen")\($0.ended ? " ended" : "")" })"

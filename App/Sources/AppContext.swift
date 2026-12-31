@@ -52,6 +52,10 @@ final class AppContext {
         // Before anything reads a setting: the files are what counts (§16.4).
         SettingsFiles.shared.start()
         ServicePage.program = [KeptPrograms.serviceProgram].first(where: FileManager.default.isExecutableFile)
+        #if DEBUG
+        // One with the test's own keychain, for tabs that come back at once.
+        if let p = UserDefaults.standard.string(forKey: "selfTestPageProgram") { ServicePage.program = p }
+        #endif
         registry = HostRegistry(controlPath: controlPath)
         registry.settingsStore = settings
         registry.separateTransferConnection = settings.preferences.separateTransferConnection

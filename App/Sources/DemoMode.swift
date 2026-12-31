@@ -89,9 +89,9 @@ enum DemoMode {
         guard isOn, let d = UserDefaults(suiteName: "dev.carterm.CarTerm.demo") else { return nil }
         // The restore self-test's second launch reads what its first one saved (§13 恢复窗口和标签).
         let keeps = UserDefaults.standard.string(forKey: "selfTestRestorePhase") == "check" || UserDefaults.standard.string(forKey: "selfTest") == "panelState"
-        let keep = keeps ? d.data(forKey: "workspace.v1") : nil
+        let keep = keeps ? ["workspace.v1", "savedHosts.v1"].map { ($0, d.data(forKey: $0)) } : []
         d.removePersistentDomain(forName: "dev.carterm.CarTerm.demo")
-        if let keep { d.set(keep, forKey: "workspace.v1") }
+        for case (let k, let v?) in keep { d.set(v, forKey: k) }
         let s = SettingsStore(defaults: d)
         var p = AppPreferences()
         p.themeID = "carterm-dark"
