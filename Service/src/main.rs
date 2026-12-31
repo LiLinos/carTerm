@@ -23,6 +23,7 @@ mod macs;
 #[cfg_attr(windows, path = "windows/os.rs")]
 mod os;
 mod own;
+#[cfg_attr(windows, path = "windows/pdf.rs")]
 mod pdf;
 mod peer;
 mod pictures;

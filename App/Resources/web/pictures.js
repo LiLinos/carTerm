@@ -80,7 +80,7 @@ function kind(s, ext, line) {
   const e = ext.toLowerCase();
   if (s.includes('://') || /^[\w.+-]+@[\w-]+\./.test(s)) return 0;
   if (shown.has(e)) return 2;
-  if (s.includes('/')) return (e.length > 1 || known.has(e)) && !/^(?:www\.)?[\w-]+\.(?:com|org|net|io|dev|ai|app|cn|edu|gov)\//i.test(s) ? 2 : 0;
+  if (/\/|^[a-z]:\\|[\p{L}\p{N}_.)-]\\[\p{L}\p{N}_]/iu.test(s)) return (e.length > 1 || known.has(e)) && !/^(?:www\.)?[\w-]+\.(?:com|org|net|io|dev|ai|app|cn|edu|gov)\//i.test(s) ? 2 : 0;
   if (!known.has(e) || /^(?:node|next|vue|nuxt|react|three|express|d3|chart|moment|discord|p5)\.js$/i.test(s)) return 0;
   return line ? 2 : 1;
 }

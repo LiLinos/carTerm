@@ -135,7 +135,7 @@ mod there {
     pub fn connect(a: &str) -> io::Result<UnixStream> {
         let (mut s, host) = port(a)?;
         let key = env::var(KEY).unwrap_or_default();
-        write!(s, "GET /line HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\nConnection: Upgrade\r\nUpgrade: carterm\r\n\r\n")?;
+        s.write_all(format!("GET /line HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\nConnection: Upgrade\r\nUpgrade: carterm\r\n\r\n").as_bytes())?;
         let h = head(&mut s)?;
         if is(&h, "101") { Ok(s) } else { Err(io::Error::other(if is(&h, "401") { "this Mac is not paired".into() } else { format!("no service there: {}", h.lines().next().unwrap_or("")) })) }
     }
@@ -144,7 +144,7 @@ mod there {
         let a = address().unwrap_or_default();
         let (mut s, host) = port(a)?;
         let b = json!({ "code": digits, "name": name }).to_string();
-        write!(s, "POST /api/pair HTTP/1.1\r\nHost: {host}\r\nOrigin: {a}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len())?;
+        s.write_all(format!("POST /api/pair HTTP/1.1\r\nHost: {host}\r\nOrigin: {a}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).as_bytes())?;
         let h = head(&mut s)?;
         let mut b = String::new();
         let _ = s.read_to_string(&mut b);
@@ -178,5 +178,32 @@ mod there {
                 Frame::Bytes(b) | Frame::Web(b) => out.write_all(&b).and_then(|()| out.flush())?,
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn who_is_let_in() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let a = format!("http://{}", l.local_addr().unwrap());
+        // What comes right behind the answer is of the line already.
+        let answers = ["101 Switching Protocols\r\nUpgrade: carterm\r\n\r\nfirst", "401 Unauthorized\r\n\r\n", "404 Not Found\r\n\r\n"];
+        let t = std::thread::spawn(move || answers.map(|s| {
+            let (mut c, _) = l.accept().unwrap();
+            let mut b = [0; 4096];
+            let n = c.read(&mut b).unwrap();
+            c.write_all(format!("HTTP/1.1 {s}").as_bytes()).unwrap();
+            String::from_utf8_lossy(&b[..n]).into_owned()
+        }));
+        let mut said = String::new();
+        super::connect(&a).unwrap().read_to_string(&mut said).unwrap();
+        let why = || super::connect(&a).unwrap_err().to_string();
+        assert_eq!((said.as_str(), why().as_str(), why().as_str()), ("first", "this Mac is not paired", "no service there: HTTP/1.1 404 Not Found"));
+        let asked = &t.join().unwrap()[0];
+        assert!(asked.starts_with("GET /line HTTP/1.1\r\n") && asked.contains("\r\nAuthorization: Bearer ") && asked.ends_with("\r\nUpgrade: carterm\r\n\r\n"), "{asked}");
     }
 }

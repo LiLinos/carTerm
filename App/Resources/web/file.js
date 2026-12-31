@@ -124,7 +124,7 @@ export class Doc {
   // Page by page, as they are come to.
   pdf(r) {
     this.near?.disconnect(); this.near = null;
-    if (r.pages) this.pages = r.pages; else if (r.page === 1) return this.whole(r.name);
+    if (r.pages) this.pages = r.pages; else if (r.page === 1) return this.whole(r.name, r.less);
     const box = el('div', 'pdf');
     const get = async (e, n) => {
       if (e.src || e.asks) return;
@@ -144,7 +144,8 @@ export class Doc {
   }
 
   // The computer cannot draw it: the browser, if it can. On an iPhone or iPad it draws the first page.
-  whole(name) {
+  // `less`: it could, with what draws them installed there.
+  whole(name, less) {
     if (navigator.pdfViewerEnabled && !touched) {
       const f = el('iframe', 'whole');
       f.title = this.title;
@@ -156,7 +157,7 @@ export class Doc {
     i.onload = () => { e.style.aspectRatio = `${i.naturalWidth} / ${i.naturalHeight}`; };
     i.onerror = () => e.remove();
     source(name, s => { i.src = s; });
-    this.body.replaceChildren(el('div', 'pdf', el('p', '', this.W.firstPage(this.page.state.mac)), e));
+    this.body.replaceChildren(el('div', 'pdf', less ? el('p', '', this.W.firstPage(this.page.state.mac)) : '', e));
   }
 
   // Now and then, whether it is another one now.

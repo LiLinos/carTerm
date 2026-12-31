@@ -202,9 +202,20 @@ pub fn readings(rows: &[String], index: usize, column: i64, columns: i64) -> Vec
     out
 }
 
-/// None: where it starts from is not known.
+/// `C:\a`, `\\server\a`, and `/c/a` as Git Bash writes it, the way files of Windows are called here
+/// (`os::own`).
+fn of_windows(p: &str) -> String {
+    let p = p.replace('\\', "/");
+    let drive = |d: &u8, rest: usize| format!("/{}:{}", d.to_ascii_uppercase() as char, &p[rest..]);
+    match p.as_bytes() {
+        [d, b':'] | [d, b':', b'/', ..] | [b'/', d] | [b'/', d, b'/', ..] if d.is_ascii_alphabetic() => drive(d, 2),
+        _ => p,
+    }
+}
+/// None: where it starts from is not known. The user's folder tells whether the machine has Windows.
 pub fn resolve(path: &str, base: Option<&str>, home: &str) -> Option<String> {
-    let whole = match path {
+    let own = matches!(home.as_bytes(), [b'/', d, b':', ..] if d.is_ascii_alphabetic()).then(|| of_windows(path));
+    let whole = match own.as_deref().unwrap_or(path) {
         "~" => home.into(),
         p if p.starts_with("~/") => format!("{home}{}", &p[1..]),
         p if p.starts_with('/') => p.into(),
@@ -248,6 +259,10 @@ mod tests {
         let r = |p, b| resolve(p, b, "/home/me");
         assert_eq!([r("src/../lib/./a.c", Some("/srv/app")), r("~/n", None), r("~", None), r("/etc//hosts", None), r("../../..", Some("/a")), r("x", None)],
             [Some("/srv/app/lib/a.c".into()), Some("/home/me/n".into()), Some("/home/me".into()), Some("/etc/hosts".into()), Some("/".into()), None]);
+        let w = |p| resolve(p, Some("/C:/code"), "/C:/Users/me").unwrap();
+        assert_eq!([r"src\main.rs", r"C:\a\..\b", "c:/x", "/d/x", "/d", r"\\nas\a", r"~\n", "/C:/x", "C:x"].map(w),
+            ["/C:/code/src/main.rs", "/C:/b", "/C:/x", "/D:/x", "/D:", "/nas/a", "/C:/Users/me/n", "/C:/x", "/C:/code/C:x"]);
+        assert_eq!(parse(r"C:\code\a.rs:12:5", ""), Some(Link::Path(vec![r"C:\code\a.rs".into()], Some(12))));
         assert_eq!(parse("file:///tmp/x%20y.txt", ""), Some(Link::Path(vec!["/tmp/x y.txt".into()], None)));
     }
 }

@@ -223,6 +223,7 @@ pub fn environment() -> Map<String, Value> {
     own.chain([("PATH".to_string(), path.join(":").into())]).collect()
 }
 /// The service itself has none.
+#[cfg(unix)]
 pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// A language as this computer has it: ssh brings that of the other end along, and where it is

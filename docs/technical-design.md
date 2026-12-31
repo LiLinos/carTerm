@@ -3297,7 +3297,8 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - **tmux 的 ⏏ 键；vim 这类按行列画的程序不折行**：X 上的标签页开着全屏程序、又有设备在看时，最多每 4 秒用找目录的脚本问一次前面是什么，和 Mac 上相同（§21.4、§21.11）。后台单独在 Mac 上时（§23.8）同样这么问。tmux 用了 `-L`、`-S` 另开套接字的认不出，Mac 上也是。
 - **X 是 Mac 时**：标签页是哪个终端要先问（§7.7），后台照 Mac 的做法认那个记号，目录、对话、tmux 都靠它。
 - **HEIC、AVIF、BMP、TIFF**：原样发给设备。按文件开头认。iPhone 的 Safari 能显示 HEIC；别的浏览器显示不了 HEIC、TIFF，照实说。
-- **PDF**：那台后台机器上有 poppler 的 `pdftoppm`、`pdfinfo` 时，逐页转成图片（`pdf.rs`），网页那边和 Mac 上完全一样；别的机器上的 PDF 先取到后台那台的 `~/.carterm/<主机名>/shown/`，只留最近一份，后台启动时清掉。没有时把原文件给浏览器：电脑上的浏览器用自带的阅读器看全部（页面的 CSP 为此放行 `frame-src blob:`），iPhone、iPad 的 Safari 在网页里只显示第一页 **[实测 2026-12-30，iPhone 模拟器，`iframe` 和 `img` 都是]**，页面写明装上 `poppler-utils` 就能看全部。不带 pdf.js：约 1.5 MB，比整个网页还大一半。
+- **PDF**：那台后台机器上有 poppler 的 `pdftoppm`、`pdfinfo` 时，逐页转成图片（`pdf.rs`），网页那边和 Mac 上完全一样；别的机器上的 PDF 先取到后台那台的 `~/.carterm/<主机名>/shown/`，只留最近一份，后台启动时清掉。没有时把原文件给浏览器：电脑上的浏览器用自带的阅读器看全部（页面的 CSP 为此放行 `frame-src blob:`），iPhone、iPad 的 Safari 在网页里只显示第一页 **[实测 2026-12-30，iPhone 模拟器，`iframe` 和 `img` 都是]**，页面写明装上 `poppler-utils` 就能看全部。后台在 Windows 上时由系统自带的 `Windows.Data.Pdf` 画，不用装东西：经一段 PowerShell 脚本，每页约 0.9 秒 **[实测 2026-12-31]**。不带 pdf.js：约 1.5 MB，比整个网页还大一半。
+- **Windows 上的路径**：网页里一律写成 `/C:/Users/…`（和 Windows 自己的 SFTP 服务一样），点终端里的 `C:\…`、`src\main.rs`、`\\server\…` 和 Git Bash 的 `/c/…` 都认；是不是 Windows 看主目录，所以后台在别的系统上、标签在一台 Windows 上时也一样。
 
 ## 13. 确认记录与未决项
 

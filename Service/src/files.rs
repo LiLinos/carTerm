@@ -416,7 +416,7 @@ impl Files {
                                 let pages = page.as_ref().filter(|_| n == 1).map(|p| p.0.clone());
                                 // The device sees what it can do with the file itself.
                                 picture = page.map(|p| p.1).or_else(|| self.disk.read(&full, 0, f.size as usize).ok());
-                                json!({ "kind": "pdf", "page": n, "pages": pages })
+                                json!({ "kind": "pdf", "page": n, "pages": pages, "less": (!pdf::can()).then_some(true) })
                             }
                             Some(_) => {
                                 picture = self.disk.read(&full, 0, f.size as usize).ok();
