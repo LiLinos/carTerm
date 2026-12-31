@@ -112,13 +112,13 @@ extension DebugDesignTests {
         hosts.forEach { AppContext.shared.remove($0.name) }
         for s in center.sessions { center.closeTab(s.id, quietly: true) }
     }
-    /// `-selfTest linkedHandLive -selfTestKeeper YES -selfTestPhase ssh|tmux|kept|take|wiped
+    /// `-selfTest linkedHandLive -selfTestKeeper YES -selfTestPhase ssh|tmux|kept|take|wiped|adopt
     /// -selfTestAgentSSHFile <config with there and inner> -selfTestServerHome <a folder there>`:
     /// a real Linux server becomes a service in one network with this Mac's own; a tab on
     /// another machine goes to it and back: one on a plain login, one in tmux (also while the
     /// service is away), one that the machine's own program holds; the service is taken out
-    /// with the sheet; and it is deleted on its machine behind carTerm's back. One phase a run,
-    /// each short.
+    /// with the sheet; it is deleted on its machine behind carTerm's back; and this Mac takes
+    /// a tab over as a page asks for it. One phase a run, each short.
     static func linkedHandLive(_ c: MainWindowController) async {
         let center = c.centerForTests, w = place(c, NSSize(width: 1240, height: 640)), ctx = AppContext.shared, hub = Hub.shared, servers = ServerPrograms.shared
         let phase = UserDefaults.standard.string(forKey: "selfTestPhase") ?? "ssh"
@@ -242,6 +242,35 @@ extension DebugDesignTests {
                 await pause(1.5)
                 log("there still has it \(await runs(s.id, on: there))")
             }
+        case "adopt":
+            // As a page asks for it (`WebAccess` passes it on): this Mac takes a tab over
+            // from the service on `there`.
+            let from = Linked.shared.id(of: "there") ?? ""
+            await HubLogins.shared.add("inner", from: there)
+            hub.keep("inner", by: "there")
+            center.openTab(inner)
+            guard let s = center.active else { return }
+            await until("inner through there", 20) { s.stateText == L("已连接") && s.keptBy == "there" && s.isLive == true }
+            await pause(0.8)
+            s.typeInTerminal("cd /tmp && printf '\\033]7;file://localhost%s\\033\\\\' \"$PWD\" && echo here-$((40+2))", focus: false)
+            await until("typed") { text(s).contains("here-42") }
+            // One that carTerm shows goes on in its window.
+            let shown = Linked.shared.adopt(s.id, from: from, .init(title: s.plainTitle, host: HubLogins.shared.name(of: "inner", on: there), hangs: "ssh", times: s.handovers), grid: nil)
+            await until("the one that is shown is this Mac's", 20) { s.keptBy == Machines.mac && s.isLive == true && s.barMessageForTests == nil }
+            await pause(1.0)
+            s.typeInTerminal("pwd; echo back-$((40+4))", focus: false)
+            await until("typed back") { text(s).contains("back-44") }
+            log("asked for one that is shown: \(shown ?? "done"); the new login is in \(text(s).split(separator: "\n").last { $0.hasPrefix("/") } ?? "?"), changed hands \(s.handovers); there still has it \(await runs(s.id, on: there))")
+            // One that carTerm does not show is opened in the window in front, under its id.
+            let id = UUID(), n = center.sessions.count
+            let other = Linked.shared.adopt(id, from: from, .init(title: "nightly", host: HubLogins.shared.name(of: "inner", on: there), hangs: "ssh", times: 3), grid: nil)
+            await until("one that is not shown is opened here", 20) { center.sessions.count == n + 1 && center.sessions.contains { $0.id == id && $0.stateText == L("已连接") } }
+            let new = center.sessions.first { $0.id == id }
+            log("asked for one that is not shown: \(other ?? "done"); kept by \(keeper(new)), changed hands \(new?.handovers ?? -1); tabs: \(tabs())")
+            // What cannot be this Mac's is refused in the page's own words.
+            let unknown = Linked.shared.adopt(UUID(), from: from, .init(title: "x", host: "nowhere-known-here", hangs: "ssh", times: 0), grid: nil)
+            let own = Linked.shared.adopt(UUID(), from: from, .init(title: "x", host: nil, hangs: "here", times: 0), grid: nil)
+            log("a machine unknown here: \(unknown ?? "done"); the service's own terminal: \(own ?? "done"); tabs \(center.sessions.count)")
         case "kept":
             // Its own program holds its terminals: put there by the switch.
             mine.keepsPrograms = true
