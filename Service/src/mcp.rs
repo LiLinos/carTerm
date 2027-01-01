@@ -356,7 +356,7 @@ impl Server {
     }
     fn tabs(&self) -> Text {
         let by = self.by();
-        let (all, away) = cli::all_tabs(&by, false).map_err(why)?;
+        let (all, away, old) = cli::all_tabs(&by, false).map_err(why)?;
         let mut l = vec!["id\tservice\tname\trunning\tdirectory\tlast output\tnotes".to_string()];
         for (service, r) in &all {
             self.called_so(r);
@@ -378,6 +378,9 @@ impl Server {
         }
         if !away.is_empty() {
             l.push(format!("Not reachable now: {}.", away.join(", ")));
+        }
+        if !old.is_empty() {
+            l.push(format!("Not listed, as their carTerm is an older version: {}.", old.join(", ")));
         }
         Ok(l.join("\n"))
     }

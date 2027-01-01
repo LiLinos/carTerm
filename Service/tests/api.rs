@@ -350,7 +350,15 @@ fn red_machines() {
 fn a_window() {
     let o = One::bare("ea");
     let mut window = Desk::new(&o);
-    window.says(json!({ "t": "desk", "said": { "version": "9.9" } }));
+    let old = o.home.join("agent-r1.sock");
+    window.says(json!({ "t": "desk", "said": { "version": "9.9", "before": [old] } }));
+    // A program of before 0.23 still asks where carTerm was then: it is told what to do.
+    comes("the one of before", || old.exists());
+    let mut s = UnixStream::connect(&old).unwrap();
+    s.write_all(b"{\"token\":\"x\",\"tool\":\"list_tabs\",\"args\":{}}\n").unwrap();
+    let mut said = String::new();
+    s.read_to_string(&mut said).unwrap();
+    assert!(said.contains("\"ok\":false") && said.contains("/mcp"), "{said}");
     let c = command(&o, "person", &["tabs", "--json"]).spawn().unwrap();
     let q = window.hears("the question", |v| v["t"] == "call" && v["verb"] == "tabs");
     window.says(json!({ "t": "answer", "n": q["n"], "v": { "v": [{ "id": "3F2504E0-4F89-41D3-9A0C-0305E82C3301", "machine": "pc", "title": "me@pc: ~", "host": "pc", "program": "vim", "command": "vim a", "at_prompt": false }] } }));

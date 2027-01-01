@@ -557,7 +557,7 @@ final class Asks {
         if !q.detail.isEmpty {
             let scroll = NSTextView.scrollableTextView()
             guard let text = scroll.documentView as? NSTextView else { return }
-            text.string = String(q.detail.prefix(4000))
+            text.string = q.detail
             text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
             text.isEditable = false
             text.textContainerInset = NSSize(width: 2, height: 5)
@@ -600,6 +600,7 @@ final class Asks {
 
     #if DEBUG
     var shownForTests: NSWindow? { shown?.alert.window }
+    var wordsForTests: String { shown.map { s in ([s.alert.messageText, s.alert.informativeText] + s.alert.buttons.map { "[\($0.title)]" }).joined(separator: " | ").replacingOccurrences(of: "\n", with: "⏎") } ?? "" }
     #endif
 }
 

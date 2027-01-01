@@ -67,7 +67,7 @@ export class Agents {
     if (!next || this.el.open) return;
     this.now = next;
     const W = this.page.words().agent, { q } = next, form = el('form'), d = this.el;
-    const text = W.asks[q.kind]?.(q.by || W.someone, q) ?? W.asks.run(q.by || W.someone, q), pre = el('pre', '', (q.detail ?? '').slice(0, 4000)), many = el('div', 'many');
+    const text = W.asks[q.kind]?.(q.by || W.someone, q) ?? W.asks.run(q.by || W.someone, q), pre = el('pre', '', q.detail ?? ''), many = el('div', 'many');
     form.append(el('h3', '', q.kind === 'ask' ? q.title : text), el('p', '', [q.kind === 'ask' && q.by, q.from && W.from(q.from), q.red && W.red].filter(Boolean).join('\n')), pre, many);
     const answers = q.kind === 'ask' ? (q.options?.length ? [...q.options.map((o, i) => [o, i]), [W.noAnswer, -1]] : [[W.yes, 0], [W.no, -1]]) : [[W.allow, 0], ...(q.always ? [[W.always, 1]] : []), [W.refuse, -1]];
     for (const [s, n] of answers) {

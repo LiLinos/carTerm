@@ -399,17 +399,18 @@ pub fn span(s: f64) -> String {
 
 // Looking.
 
-/// The tabs of every service that is there, each with the name of its service; and which services
-/// are not. Of a tab that two have, the one of this machine's counts.
-pub fn all_tabs(by: &By, only_here: bool) -> Result<(Vec<(String, Row)>, Vec<String>), No> {
+/// The tabs of every service that is there, each with the name of its service; which services are
+/// not, and which are of a version that cannot say. Of a tab that two have, the one of this
+/// machine's counts.
+pub fn all_tabs(by: &By, only_here: bool) -> Result<(Vec<(String, Row)>, Vec<String>, Vec<String>), No> {
     let mut c = Client::here(by)?;
     let s = c.ask("state", Value::Null)?;
     let me = s["name"].as_str().unwrap_or("").to_string();
     let here = match c.ask("tabs", json!({ "deep": true })) { Ok(v) => v, Err(No("desk", _)) => json!([]), Err(e) => return Err(e) };
     let of = |v: Value, name: &str| -> Vec<(String, Row)> { serde_json::from_value::<Vec<Row>>(v).unwrap_or_default().into_iter().map(|r| (name.to_string(), r)).collect() };
-    let (mut all, mut away) = (of(here, &me), vec![]);
+    let (mut all, mut away, mut old) = (of(here, &me), vec![], vec![]);
     if only_here {
-        return Ok((all, away));
+        return Ok((all, away, old));
     }
     let others: Vec<(String, String, bool)> = s["services"].as_array().into_iter().flatten().map(|o| (o["id"].as_str().unwrap_or("").into(), o["name"].as_str().unwrap_or("").into(), o["here"] == true)).collect();
     thread::scope(|t| {
@@ -421,12 +422,13 @@ pub fn all_tabs(by: &By, only_here: bool) -> Result<(Vec<(String, Row)>, Vec<Str
                         all.push((n, r));
                     }
                 },
+                Ok(Err(No("old", _))) => old.push(name.clone()),
                 _ => away.push(name.clone()),
             }
         }
     });
     away.extend(others.into_iter().filter(|o| !o.2).map(|o| o.1));
-    Ok((all, away))
+    Ok((all, away, old))
 }
 /// What goes on in it, in a word or two.
 fn goes_on(r: &Row) -> String {
@@ -445,7 +447,7 @@ fn goes_on(r: &Row) -> String {
     [word, r.message.clone().unwrap_or_default(), runs].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 fn tabs(by: &By, a: &Args) -> Did {
-    let (all, away) = all_tabs(by, a.has("here"))?;
+    let (all, away, old) = all_tabs(by, a.has("here"))?;
     if a.has("json") {
         let l: Vec<Value> = all.iter().map(|(s, r)| { let mut v = json!(r); v["service"] = s.clone().into(); v }).collect();
         println!("{}", json!(l));
@@ -459,6 +461,9 @@ fn tabs(by: &By, a: &Args) -> Did {
     }
     if !a.has("here") && !away.is_empty() {
         eprintln!("{}", say!("不在线：{}", "Not there now: {}", away.join(&say!("、", ", "))));
+    }
+    if !old.is_empty() {
+        eprintln!("{}", say!("carTerm 版本较旧，要先更新：{}", "To be updated first, their carTerm is older: {}", old.join(&say!("、", ", "))));
     }
     Ok(DONE)
 }

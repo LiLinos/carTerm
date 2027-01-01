@@ -401,7 +401,7 @@ fn does(by: &By, what: &str, a: &Value, stop: &Stop) -> Result<Value, No> {
     };
     match what {
         "tabs" => {
-            let (all, _) = cli::all_tabs(by, a["here"] == true)?;
+            let (all, ..) = cli::all_tabs(by, a["here"] == true)?;
             Ok(all.into_iter().map(|(s, r)| { let mut v = json!(r); v["service"] = s.into(); v }).collect())
         }
         "tab" => match client::tab(by, Some(text("tab"))) {

@@ -129,7 +129,7 @@ extension DebugDesignTests {
                 v.cacheDisplay(in: v.bounds, to: r)
                 try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/ask-\(i).png"))
             }
-            log("\(i): \(Int(w.frame.width)) × \(Int(w.frame.height))")
+            log("\(i): \(Int(w.frame.width)) × \(Int(w.frame.height)) \(Asks.shared.wordsForTests)")
         }
         Asks.shared.show([])
         await pause(0.8)
