@@ -163,6 +163,14 @@ pub fn children(pid: i32) -> Vec<i32> {
     let n = unsafe { proc_listchildpids(pid, c.as_mut_ptr().cast(), size_of::<[i32; 256]>() as c_int) };
     c.into_iter().take(n.clamp(0, 256) as usize).filter(|p| *p > 0).collect()
 }
+/// Who has started it. Also of those of other users, as `login` is.
+pub fn parent(pid: i32) -> Option<i32> {
+    // `struct proc_bsdshortinfo`: its own number, that of its parent, and more.
+    let mut i = [0u32; 16];
+    // SAFETY: as large as is said.
+    let n = unsafe { libc::proc_pidinfo(pid, 13, 0, i.as_mut_ptr().cast(), 64) };
+    (n == 64).then_some(i[1] as i32).filter(|p| *p > 0)
+}
 pub fn directory(pid: i32) -> Option<String> {
     // SAFETY: a zeroed structure that is filled in, as large as is said.
     unsafe {

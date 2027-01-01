@@ -157,6 +157,10 @@ pub fn children(pid: i32) -> Vec<i32> {
     let threads = fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten();
     threads.filter_map(|t| fs::read_to_string(t.path().join("children")).ok()).flat_map(|s| s.split_whitespace().filter_map(|n| n.parse().ok()).collect::<Vec<_>>()).collect()
 }
+/// Who has started it.
+pub fn parent(pid: i32) -> Option<i32> {
+    number(pid, 1).map(|p| p as i32).filter(|p| *p > 0)
+}
 /// One of the numbers in its `stat`, counted from after its name: that, in brackets, may have
 /// anything in it.
 fn number(pid: i32, n: usize) -> Option<u64> {

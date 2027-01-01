@@ -3,8 +3,10 @@
 //! later, and answers programs while nobody looks. The numbers are those of terminal.h.
 use crate::status::{Board, Report};
 use crate::wire::{Look, Size};
+use std::collections::VecDeque;
 use std::ffi::{c_int, c_void};
 use std::ptr::{null, null_mut};
+use std::time::Instant;
 
 pub type Handle = *mut c_void;
 unsafe extern "C" {
@@ -47,6 +49,22 @@ pub struct News {
     pub progress: Option<i8>,
     /// Since somebody looked.
     pub bell: bool,
+    /// How many there were.
+    pub bells: u32,
+    /// What the shell runs, and since when, by its own marks (OSC 133); and what it ran before.
+    pub runs: Option<(String, Instant)>,
+    pub ran: VecDeque<Ran>,
+    runs_ever: u64,
+}
+/// A command that has ended.
+#[derive(Clone)]
+pub struct Ran {
+    /// Each has a larger one than the one before.
+    pub n: u64,
+    /// "": the shell does not say.
+    pub command: String,
+    pub code: Option<i32>,
+    pub seconds: f64,
 }
 
 #[repr(C)]
@@ -108,7 +126,37 @@ struct Status {
     message: Text,
 }
 unsafe extern "C" fn bell(_: Handle, own: *mut c_void) {
-    unsafe { (*own.cast::<Own>()).news.bell = true }
+    let n = unsafe { &mut (*own.cast::<Own>()).news };
+    (n.bell, n.bells) = (true, n.bells.wrapping_add(1));
+}
+unsafe extern "C" fn step(_: Handle, own: *mut c_void, s: *const Step) {
+    let (n, s) = unsafe { (&mut (*own.cast::<Own>()).news, &*s) };
+    match s.kind {
+        // Its output begins; it has ended.
+        3 => {
+            let said = if s.command.0.is_null() { String::new() } else { String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.command.0, s.command.1) }).into_owned() };
+            n.runs = Some((said, Instant::now()));
+        }
+        4 => {
+            let Some((command, since)) = n.runs.take() else { return };
+            n.runs_ever += 1;
+            n.ran.push_back(Ran { n: n.runs_ever, command, code: s.has_code.then_some(s.code), seconds: since.elapsed().as_secs_f64() });
+            if n.ran.len() > 32 {
+                n.ran.pop_front();
+            }
+        }
+        _ => {}
+    }
+}
+/// `GhosttyTerminalSemanticPrompt`.
+#[repr(C)]
+struct Step {
+    kind: c_int,
+    prompt: c_int,
+    has_code: bool,
+    code: i32,
+    command: Text,
+    error: Text,
 }
 unsafe extern "C" fn progress(_: Handle, own: *mut c_void, r: *const Progress) {
     let r = unsafe { &*r };
@@ -155,6 +203,7 @@ impl Core {
             c.set(47, status as *const c_void);
             c.set(3, bell as *const c_void);
             c.set(31, progress as *const c_void);
+            c.set(43, step as *const c_void);
             c.set(28, (&raw const bytes).cast());
             c.set(29, (&raw const LINES).cast());
             c.set(32, (&raw const unfinished).cast());
@@ -310,6 +359,55 @@ impl Core {
         out.splice(at..at + n, (if up > 0 { format!("\x1b[{up}A") } else { String::new() } + &format!("\x1b[{x}G")).into_bytes());
         out.drain(row - 2 * empty..row);
     }
+    /// What it shows as text, the last `lines` rows of it with its history: lines that are folded
+    /// are whole again. `coloured`: with the sequences that colour it.
+    pub fn shown(&self, lines: usize, coloured: bool) -> String {
+        let rows = self.rows() as usize;
+        self.part(rows.saturating_sub(lines.max(1)), rows, coloured)
+    }
+    /// The rows of the screen alone.
+    pub fn screen(&self) -> String {
+        self.shown(self.lines() as usize, false)
+    }
+    /// From one row to before another, counted from the beginning of the history.
+    fn part(&self, from: usize, to: usize, coloured: bool) -> String {
+        if to <= from {
+            return String::new();
+        }
+        static EXTRAS: u32 = 0;
+        // SAFETY: as in `format`.
+        unsafe {
+            let (mut f, emit, yes, mut p, mut n) = (null_mut(), coloured as c_int, 1u8, null_mut(), 0);
+            assert_eq!(ghostty_formatter_terminal_new(null(), &mut f, self.t), 0);
+            for (o, v) in [(1, (&raw const emit).cast::<c_void>()), (2, (&raw const yes).cast()), (3, (&raw const yes).cast()), (5, (&raw const EXTRAS).cast())] {
+                assert_eq!(ghostty_formatter_set(f, o, v), 0, "option {o}");
+            }
+            let place = || Place(null_mut(), 0, 0);
+            let mut part = Part(place(), place(), false);
+            let at = |x, y: usize| Point { tag: 2, _gap: 0, x, y: y as u32, _room: 0 };
+            let is_part = ghostty_terminal_grid_ref(self.t, at(0, from), &mut part.0) == 0 && ghostty_terminal_grid_ref(self.t, at(self.columns().max(1) - 1, to - 1), &mut part.1) == 0;
+            if is_part {
+                assert_eq!(ghostty_formatter_set(f, 4, (&raw const part).cast()), 0);
+            }
+            let ok = ghostty_formatter_format_alloc(f, null(), &mut p, &mut n) == 0;
+            ghostty_formatter_free(f);
+            if ok { String::from_utf8_lossy(&taken(p, n)).replace("\r\n", "\n") } else { String::new() }
+        }
+    }
+    /// What the last command printed that has ended, or the one that runs: between its prompt and
+    /// the next one. None: the shell makes no marks.
+    pub fn last(&self, coloured: bool) -> Option<String> {
+        let rows = self.rows() as usize;
+        let kind = |y: usize| self.mark_of(Point { tag: 2, _gap: 0, x: 0, y: y as u32, _room: 0 });
+        let begins = |before: usize| (0..before).rev().take(20_000).find(|y| kind(*y) == 1);
+        let last = begins(rows)?;
+        // At a prompt: that of the command is the one before.
+        let (from, to) = if self.at_prompt() { (begins(last)?, last) } else { (last, rows) };
+        // The line with the command, and those that it goes on in.
+        let more = (from + 1..to).take_while(|y| kind(*y) == 2).count();
+        let all = self.part(from, to, coloured);
+        Some(all.split('\n').skip(1 + more).collect::<Vec<_>>().join("\n").trim_end().to_string())
+    }
     pub fn title(&self) -> &[u8] {
         self.said(12)
     }
@@ -327,10 +425,13 @@ impl Core {
     }
     /// 1: a prompt begins in this row of the screen; 2: it goes on there.
     fn prompt_in(&self, y: u16) -> c_int {
+        self.mark_of(Point { tag: 0, _gap: 0, x: 0, y: y as u32, _room: 0 })
+    }
+    fn mark_of(&self, at: Point) -> c_int {
         let (mut p, mut row, mut kind) = (Place(null_mut(), 0, 0), 0, 0);
         // SAFETY: nothing is written to the terminal before the row is asked.
         unsafe {
-            if ghostty_terminal_grid_ref(self.t, Point { tag: 0, _gap: 0, x: 0, y: y as u32, _room: 0 }, &mut p) == 0 && ghostty_grid_ref_row(&p, &mut row) == 0 {
+            if ghostty_terminal_grid_ref(self.t, at, &mut p) == 0 && ghostty_grid_ref_row(&p, &mut row) == 0 {
                 ghostty_row_get(row, 6, (&raw mut kind).cast());
             }
         }
@@ -424,6 +525,23 @@ mod tests {
     use super::*;
 
     const SIZE: Size = Size { cols: 80, rows: 24, width: 800, height: 480 };
+
+    /// What the shell runs, by its marks; and what the last command has printed.
+    #[test]
+    fn what_a_shell_runs() {
+        let mut c = Core::new(SIZE);
+        let prompt = "\x1b]133;A\x07$ \x1b]133;B\x07";
+        c.write(format!("{prompt}make\r\n\x1b]133;C;cmdline_url=make%20a\x07one\r\n\x1b[31mtwo\x1b[0m\r\n").as_bytes());
+        assert_eq!((c.news().runs.as_ref().map(|r| r.0.clone()), c.last(false)), (Some("make a".into()), Some("one\ntwo".into())));
+        c.write(format!("\x1b]133;D;3\x07{prompt}").as_bytes());
+        let n = c.news();
+        assert!(n.runs.is_none() && n.ran.len() == 1 && n.ran[0].code == Some(3) && n.ran[0].command == "make a");
+        assert!(c.at_prompt() && c.last(false).as_deref() == Some("one\ntwo") && c.last(true).is_some_and(|l| l.contains("[31m") || l.contains("38;5;1m")));
+        // Return at an empty prompt is no command.
+        c.write(format!("\r\n\x1b]133;D\x07{prompt}\x07").as_bytes());
+        assert_eq!((c.news().ran.len(), c.news().bells), (1, 1));
+        assert!(c.shown(2, false).lines().count() <= 2 && c.shown(1000, false).contains("two"));
+    }
 
     /// All that can be asked of a terminal from outside.
     fn state(c: &mut Core) -> Vec<String> {

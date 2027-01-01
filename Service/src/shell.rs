@@ -47,6 +47,10 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
             let command = match rest { ["run", c] => Some(*c), _ => None };
             session::show(id, again, cwd, host, command)
         }
+        // `carterm`, where this is not called so; and what it runs to get at another service.
+        ["cli", rest @ ..] => Ok(crate::cli::run(rest)),
+        ["via", service, rest @ ..] => crate::client::via(service, rest),
+        ["mcp"] => Ok(crate::mcp::run(crate::client::who())),
         ["to", machine, rest @ ..] => session::to(machine, rest),
         // `as`: the Mac that uses it from now on, by its id and its name.
         ["settings", rest @ ..] => {
@@ -348,6 +352,8 @@ fn again() -> io::Result<()> {
 
 /// All that was put or written here, by name: nothing else in these folders is ours.
 pub fn remove() {
+    #[cfg(unix)]
+    crate::setup::is_called_so(false);
     boot::off();
     wsl::off();
     let (dir, all) = (folder(), os::ours());

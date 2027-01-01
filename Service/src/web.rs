@@ -213,7 +213,24 @@ struct Heard {
     rows: Option<i64>,
 }
 
+/// What a page says about what programs do here (§24.5, §24.7). true: it was that.
+fn program(p: &Peer, t: &str, text: &str) -> bool {
+    let v: Value = match t { "answer" | "work" | "stopwork" => serde_json::from_str(text).unwrap_or_default(), _ => return false };
+    let id = v["id"].as_str().unwrap_or("");
+    match t {
+        "answer" => crate::consent::answer(id, v["n"].as_i64().unwrap_or(-1)),
+        "work" => p.send(Message::text(json!({ "t": "work", "work": crate::works::one(id) }).to_string())),
+        _ => _ = crate::works::stop(id),
+    }
+    true
+}
+
 impl Web {
+    /// To every page that is connected.
+    pub fn says(&self, v: Value) {
+        let s = v.to_string();
+        self.all_peers().iter().for_each(|p| p.send(Message::text(&s[..])));
+    }
     fn tell(&self, e: &Event) {
         let app = self.state.lock().unwrap().app.clone();
         if let Some(a) = app {
@@ -1001,6 +1018,7 @@ impl Web {
         let turn = peer.connect(&s, known.then_some(got));
         peer.send(self.doors.list(peer.is_near()));
         peer.send(self.members(&peer));
+        [crate::consent::page(), crate::works::page(), crate::scripts::page()].iter().for_each(|m| peer.send(Message::text(m.to_string())));
         log(&format!("web: {} {}, {}", peer.name, if known { "is back" } else { "connected" }, if packs { "compressed" } else { "not compressed" }), false);
         self.keep_devices();
         self.tell(&Event::Peer { peer: peer.id, device: &peer.device, here: true });
@@ -1095,7 +1113,7 @@ impl Web {
                     ("close", None, _) => o.clear(),
                     _ => {}
                 });
-                if crate::settings::network(self, p, text) {
+                if crate::settings::network(self, p, text) || program(p, &h.t, text) {
                 } else if h.t == "port" && self.doors.said(p, text, self.is_alone()) {
                 } else if !self.is_alone() {
                     self.tell(&Event::Said { peer: p.id, text });

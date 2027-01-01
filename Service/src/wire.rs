@@ -90,6 +90,23 @@ pub enum Ask {
         size: Size,
         look: Look,
     },
+    /// What a program asks (`api.rs`): `n`, `verb`, `by`, and what goes with the verb.
+    Api(serde_json::Map<String, serde_json::Value>),
+    /// carTerm stays on this line, and answers what only it knows; `said`: of itself.
+    Desk {
+        #[serde(default)]
+        said: serde_json::Value,
+    },
+    /// … to one of those questions.
+    Answer { n: u64, v: serde_json::Value },
+    /// … what its user says to a question of a program, or to stop one of their commands; from
+    /// another service of the network as well.
+    Answered { id: String, n: i64 },
+    StopWork { id: String },
+    /// Whoever is on this line talks to that service of the network from now on. `Backs`: it has
+    /// come here itself for that, since nobody connects from here (`mesh::through`).
+    Through { to: String },
+    Backs { ticket: String },
     /// From another machine (`at.rs`): a terminal here or on `host`, as those that a page opens.
     New {
         id: String,
@@ -212,19 +229,7 @@ pub enum Ask {
         keep: Vec<String>,
     },
     /// What another member knows; the answer is what this one knows. More may follow.
-    Meet {
-        #[serde(default)]
-        records: Vec<crate::link::Entry>,
-        /// The tabs that it keeps, and where their programs hang (`mesh.rs`).
-        #[serde(default)]
-        tabs: Option<serde_json::Value>,
-        /// The machines of the network, as it has them (`machines.rs`).
-        #[serde(default)]
-        machines: Option<serde_json::Value>,
-        /// Which carTerm it is of.
-        #[serde(default)]
-        version: String,
-    },
+    Meet(Box<crate::mesh::Heard>),
     /// On a Mac: carTerm's list of machines, as the others are to have it; the answer says what
     /// it is to be. And what one service has of the network's machines, which carTerm carries
     /// to another that has no line to it (`machines.rs`).

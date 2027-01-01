@@ -270,6 +270,14 @@ impl Deref for UnixStream {
         &self.0
     }
 }
+impl Write for &UnixStream {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        (&self.0).write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 impl UnixListener {
     pub fn bind(path: impl AsRef<Path>) -> io::Result<UnixListener> {
         let s = socket_at(path.as_ref(), bind)?;
@@ -480,6 +488,26 @@ pub fn to_terminal() {
     // SAFETY: plain call. -1: the one that has started us.
     unsafe { AttachConsole(u32::MAX) };
 }
+/// What is stopped here goes at once, with what it has started.
+pub fn heeds(_: impl Fn() + Send + 'static) {}
+/// How wide the terminal is that our output goes to.
+pub fn columns() -> Option<usize> {
+    let mut i = [0; 11];
+    // SAFETY: room for it.
+    (unsafe { GetConsoleScreenBufferInfo(io::stdout().as_raw_handle().cast(), &mut i) } != 0).then(|| (i[7] - i[5] + 1).max(1) as usize)
+}
+/// How many seconds the clock here is ahead of UTC, now.
+pub fn from_utc(_: i64) -> i64 {
+    let mut z = [0; 43];
+    // SAFETY: room for it.
+    let more = match unsafe { GetTimeZoneInformation(&mut z) } { 1 => z[21], 2 => z[42], _ => 0 };
+    -60 * (z[0] + more) as i64
+}
+/// Somebody may be at it.
+pub fn has_terminal() -> bool {
+    use std::io::IsTerminal;
+    io::stdin().is_terminal() || io::stdout().is_terminal() || io::stderr().is_terminal()
+}
 /// Whether Windows speaks Chinese.
 pub fn is_chinese() -> bool {
     // SAFETY: plain call.
@@ -686,6 +714,12 @@ pub fn path(pid: i32) -> Option<String> {
     let (h, mut b, mut n) = (open(pid, 0)?, vec![0u16; 32 << 10], 32 << 10);
     // SAFETY: room for as many as is said.
     (unsafe { QueryFullProcessImageNameW(h.0, 0, b.as_mut_ptr(), &mut n) } != 0).then(|| said(Path::new(&OsString::from_wide(&b[..n as usize]))))
+}
+/// Who has started it, if that is still there.
+pub fn parent(pid: i32) -> Option<i32> {
+    let p = all().into_iter().find(|p| p.0 == pid)?.1;
+    let (its, mine) = (began(p), began(pid));
+    (p > 0 && p != pid && (its == 0 || mine == 0 || its <= mine)).then_some(p)
 }
 /// A number is used again: what was there before its parent is no child.
 pub fn children(pid: i32) -> Vec<i32> {

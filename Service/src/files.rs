@@ -36,10 +36,10 @@ pub struct Look {
     pub hidden: bool,
 }
 impl Look {
-    fn is_dir(&self) -> bool {
+    pub fn is_dir(&self) -> bool {
         self.mode & 0o170_000 == 0o040_000
     }
-    fn is_file(&self) -> bool {
+    pub fn is_file(&self) -> bool {
         self.mode & 0o170_000 == 0o100_000
     }
 }
@@ -65,7 +65,7 @@ impl Disk {
     pub fn look(&self, path: &str) -> io::Result<Look> {
         self.there().map_or_else(|| fs::metadata(own(path)).map(Look::from), |mut s| s.look(path))
     }
-    fn list(&self, path: &str) -> io::Result<Vec<(String, Look)>> {
+    pub fn list(&self, path: &str) -> io::Result<Vec<(String, Look)>> {
         if let Some(mut s) = self.there() {
             return s.list(path);
         }
@@ -76,17 +76,38 @@ impl Disk {
         }
         Ok(fs::read_dir(own(path))?.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), look(&e))).collect())
     }
-    fn read(&self, path: &str, from: u64, count: usize) -> io::Result<Vec<u8>> {
+    pub fn read(&self, path: &str, from: u64, count: usize) -> io::Result<Vec<u8>> {
         self.there().map_or_else(|| read(path, from, count), |mut s| s.read(path, from, count))
     }
     fn may_write(&self, path: &str) -> bool {
         self.there().map_or_else(|| os::may_write(path), |mut s| s.may_write(path))
     }
-    fn real(&self, path: &str) -> io::Result<String> {
+    pub fn real(&self, path: &str) -> io::Result<String> {
         self.there().map_or_else(|| fs::canonicalize(own(path)).map(|p| os::said(&p)), |mut s| s.real(path))
     }
-    fn replace(&self, path: &str, d: &[u8]) -> io::Result<()> {
+    pub fn replace(&self, path: &str, d: &[u8]) -> io::Result<()> {
         self.there().map_or_else(|| replace(path, d), |mut s| s.replace(path, d))
+    }
+    /// As `Sftp::takes`.
+    pub fn takes(&self, path: &str, mode: u32, next: &mut dyn FnMut() -> io::Result<Vec<u8>>) -> io::Result<()> {
+        if let Some(mut s) = self.there() {
+            return s.takes(path, mode, next);
+        }
+        let place = own(path);
+        let new = place.with_file_name(format!(".{}.carterm-tmp", sys::hex(&sys::random::<6>())));
+        let mut all = || {
+            let mut f = OpenOptions::new().write(true).create_new(true).mode(mode).open(&new)?;
+            loop {
+                let d = next()?;
+                if d.is_empty() {
+                    break;
+                }
+                f.write_all(&d)?;
+            }
+            drop(f);
+            fs::rename(&new, &place)
+        };
+        all().inspect_err(|_| _ = fs::remove_file(&new))
     }
 }
 

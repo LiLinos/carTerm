@@ -255,10 +255,53 @@ impl Sftp {
     }
 
     fn fill(&mut self, handle: &[u8], d: &[u8]) -> io::Result<()> {
-        for (i, p) in d.chunks(PIECE).enumerate() {
-            self.ask(6, &[handle, &((i * PIECE) as u64).to_be_bytes(), &bytes(p)])?;
-        }
+        self.write(handle, 0, d)?;
         self.close(handle)
+    }
+    /// Several pieces are on their way at once.
+    fn write(&mut self, handle: &[u8], from: u64, d: &[u8]) -> io::Result<()> {
+        let pieces: Vec<_> = d.chunks(PIECE).enumerate().collect();
+        for some in pieces.chunks(AHEAD) {
+            for (i, p) in some {
+                self.send(6, &[handle, &(from + (i * PIECE) as u64).to_be_bytes(), &bytes(p)])?;
+            }
+            let mut all = Ok(());
+            for _ in some {
+                let r = self.answer()?.1;
+                all = all.and(r.map(|_| ()));
+            }
+            all?;
+        }
+        Ok(())
+    }
+    /// A file of any size, piece by piece; an empty one is the end. In place of one that is there
+    /// only when all of it has come.
+    pub fn takes(&mut self, path: &str, m: u32, next: &mut dyn FnMut() -> io::Result<Vec<u8>>) -> io::Result<()> {
+        let is_there = self.look(path).is_ok();
+        let p = Path::new(path);
+        let to = if is_there { p.with_file_name(format!(".{}.carterm-tmp", sys::hex(&sys::random::<6>()))).to_string_lossy().into_owned() } else { path.into() };
+        let h = self.open(&to, WRITE | CREATE | EXCLUSIVE, Some(m))?;
+        let mut at = 0;
+        let mut all = || loop {
+            let d = next()?;
+            if d.is_empty() {
+                return self.close(&h);
+            }
+            self.write(&h, at, &d)?;
+            at += d.len() as u64;
+        };
+        let mut done = all();
+        if done.is_ok() && is_there {
+            done = if self.replaces {
+                self.ask(200, &[&bytes(b"posix-rename@openssh.com"), &bytes(to.as_bytes()), &bytes(path.as_bytes())]).map(|_| ())
+            } else {
+                self.ask(13, &[&bytes(path.as_bytes())]).and_then(|_| self.ask(18, &[&bytes(to.as_bytes()), &bytes(path.as_bytes())])).map(|_| ())
+            };
+        }
+        if done.is_err() {
+            let _ = self.ask(13, &[&bytes(to.as_bytes())]);
+        }
+        done
     }
     /// Another file in its place, with the owner and the mode of the old one; or into the old one,
     /// where that cannot be.

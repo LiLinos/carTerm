@@ -37,11 +37,19 @@ pub struct Line {
     pub socket: UnixStream,
     /// What goes out goes out whole, and in order.
     out: Mutex<()>,
+    /// Nobody is at the other end any more.
+    over: AtomicBool,
 }
 
 impl Line {
     pub fn new(socket: UnixStream) -> Arc<Line> {
-        Arc::new(Line { socket, out: Mutex::new(()) })
+        Arc::new(Line { socket, out: Mutex::new(()), over: AtomicBool::new(false) })
+    }
+    pub fn is_over(&self) -> bool {
+        self.over.load(SeqCst)
+    }
+    pub fn ends(&self) {
+        self.over.store(true, SeqCst);
     }
     /// It is an ssh session on this server.
     pub fn is_far(&self) {
@@ -127,6 +135,8 @@ pub struct Now {
     /// of running text (§21.4); and when it was asked for.
     pub there: Option<(bool, bool)>,
     pub looked: Option<Instant>,
+    /// It printed something then.
+    pub printed: Option<Instant>,
 }
 
 /// The name in a mark. One cut in two by a read is missed: it is asked for again.
@@ -149,7 +159,7 @@ fn nanoseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, marks: None, asked: false, there: None, looked: None }
+        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, marks: None, asked: false, there: None, looked: None, printed: None }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
@@ -157,6 +167,7 @@ impl Now {
             self.marks = Some(Marks::default());
         }
         self.end += b.len() as u64;
+        self.printed = Some(Instant::now());
         self.kept.extend(b);
         let plain = self.marks.as_mut().map(|m| m.out_of(b, self.end));
         let b = plain.as_deref().unwrap_or(b);
@@ -445,6 +456,25 @@ impl Term {
     pub fn type_in(&self, f: impl FnOnce(&mut Core) -> Vec<u8>) -> bool {
         let b = f(&mut self.now.lock().unwrap().core);
         self.pty.typed(&b)
+    }
+    /// As if its program had printed it, where that is between two things: whoever shows the
+    /// terminal sees it too.
+    pub fn says(&self, b: &[u8]) -> bool {
+        for _ in 0..200 {
+            {
+                let mut now = self.now.lock().unwrap();
+                if now.ended.is_some() {
+                    return false;
+                }
+                if now.core.rests() {
+                    now.printed(b, &self.pty);
+                    // Before what it prints next.
+                    return now.line.as_ref().is_none_or(|l| l.bytes(b));
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        false
     }
     pub fn listed(&self) -> Listed<'_> {
         let front = self.front();

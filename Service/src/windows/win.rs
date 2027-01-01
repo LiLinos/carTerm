@@ -91,6 +91,10 @@ pub const USER: Handle = -0x7fff_ffffisize as Handle;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
+    /// CONSOLE_SCREEN_BUFFER_INFO: the window's left, top, right and bottom are at 5.
+    pub fn GetConsoleScreenBufferInfo(h: Handle, i: *mut [i16; 11]) -> i32;
+    /// TIME_ZONE_INFORMATION: minutes at 0, those more in winter at 21, in summer at 42. 2: summer.
+    pub fn GetTimeZoneInformation(i: *mut [i32; 43]) -> u32;
     pub fn CloseHandle(h: Handle) -> i32;
     pub fn GetLastError() -> u32;
     pub fn GetCurrentProcess() -> Handle;

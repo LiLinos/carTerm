@@ -5,10 +5,14 @@
 //! can, connects; once it stands, both ends speak on it.
 use crate::link::{Entry, Standing, link};
 use crate::term::Line;
+use crate::wire::{Incoming, Tell};
+use crate::{api, consent, scripts};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::io::{self, Read, Write};
+use std::sync::{Arc, Condvar, Mutex, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -24,6 +28,8 @@ struct Other {
     heard: Option<Instant>,
     /// Which carTerm it is of; empty: one of before 0.22 does not say.
     version: String,
+    /// A carTerm is there, which has windows (§24.3).
+    desk: bool,
     /// Its lines to here, and ours to it.
     theirs: Vec<Weak<Line>>,
     ours: Option<Arc<Line>>,
@@ -41,6 +47,24 @@ impl Other {
     fn here(&self) -> bool {
         self.heard.is_some_and(|h| h.elapsed() < SILENCE) && (self.ours.is_some() || self.theirs.iter().any(|l| l.strong_count() > 0))
     }
+}
+
+/// What a member says of itself and of what it knows (`Ask::Meet`).
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Heard {
+    records: Vec<Entry>,
+    /// The tabs that it keeps, and where their programs hang.
+    tabs: Option<Value>,
+    /// The machines of the network, as it has them (`machines.rs`).
+    machines: Option<Value>,
+    /// Which carTerm it is of.
+    version: String,
+    /// Whether that is there, and what programs ask the user there (`consent.rs`).
+    desk: bool,
+    asks: Value,
+    /// The scripts that it has (`scripts.rs`).
+    scripts: Value,
 }
 
 #[derive(Default)]
@@ -91,7 +115,7 @@ fn tabs() -> Value {
     mesh().keeps.lock().unwrap().as_array().into_iter().flatten().filter(|t| t["id"].as_str().is_some_and(|i| runs(i) || runs(&i.to_lowercase()))).cloned().collect()
 }
 fn says() -> Value {
-    let mut a = json!({ "records": link().all(), "tabs": tabs(), "id": link().who().map(|w| w.0), "machines": crate::machines::state() });
+    let mut a = json!({ "records": link().all(), "tabs": tabs(), "id": link().who().map(|w| w.0), "machines": crate::machines::state(), "desk": api::has_desk(), "asks": consent::ours(), "scripts": scripts::mark() });
     let v = version();
     if !v.is_empty() {
         a["version"] = v.into();
@@ -209,6 +233,9 @@ pub fn known() -> Value {
     let o = mesh().others.lock().unwrap();
     let one = |o: &Other| {
         let mut a = json!({ "tabs": o.tabs, "ago": o.heard.map_or(0, |h| h.elapsed().as_secs()), "here": o.here() });
+        if o.desk && o.here() {
+            a["desk"] = true.into();
+        }
         if !o.version.is_empty() {
             a["version"] = o.version.clone().into();
         }
@@ -219,31 +246,126 @@ pub fn known() -> Value {
 
 /// Another member says what it knows, on its line to here; it is told what is known here.
 /// `from`: its id, if the line comes from another machine.
-pub fn met(line: &Arc<Line>, from: Option<&str>, records: Vec<Entry>, tabs: Option<Value>, machines: Option<Value>, version: String) {
-    link().take(records);
-    // Only a service of this network keeps tabs that count.
-    let service = from.filter(|f| link().members().iter().any(|m| m.service && m.id == *f));
-    if service.is_some() && machines.as_ref().is_some_and(crate::machines::take) {
-        crate::machines::heard();
-    }
-    if let Some(id) = service {
-        let mut all = mesh().others.lock().unwrap();
-        let o = all.entry(id.into()).or_default();
-        (o.heard, o.version) = (Some(Instant::now()), version);
-        if let Some(t) = tabs {
-            o.tabs = t;
-        }
+pub fn met(line: &Arc<Line>, from: Option<&str>, h: Heard) {
+    hears(from, h, |o| {
         o.theirs.retain(|l| l.strong_count() > 0);
         if !o.theirs.iter().any(|l| l.upgrade().is_some_and(|l| Arc::ptr_eq(&l, line))) {
             o.theirs.push(Arc::downgrade(line));
         }
-        drop(all);
-        let_go();
-        tell();
-    }
+    });
     let mut a = says();
     a["t"] = "met".into();
     line.json(&a);
+}
+/// On whichever line. Only a service of this network keeps tabs that count, and asks anything.
+fn hears(from: Option<&str>, h: Heard, more: impl FnOnce(&mut Other)) {
+    link().take(h.records);
+    let Some(id) = from.filter(|f| link().members().iter().any(|m| m.service && m.id == *f)) else { return };
+    if h.machines.as_ref().is_some_and(crate::machines::take) {
+        crate::machines::heard();
+    }
+    {
+        let mut all = mesh().others.lock().unwrap();
+        let o = all.entry(id.into()).or_default();
+        (o.heard, o.version, o.desk) = (Some(Instant::now()), h.version, h.desk);
+        if let Some(t) = h.tabs.filter(|t| !t.is_null()) {
+            o.tabs = t;
+        }
+        more(o);
+    }
+    consent::theirs(id, &h.asks);
+    scripts::theirs(id, &h.scripts);
+    let_go();
+    tell();
+}
+
+/// To that one, on a line that there is: what needs no answer.
+pub fn send(to: &str, v: &Value) -> bool {
+    let line = {
+        let all = mesh().others.lock().unwrap();
+        all.get(to).and_then(|o| o.ours.clone().or_else(|| o.theirs.iter().find_map(Weak::upgrade)))
+    };
+    line.is_some_and(|l| l.json(v))
+}
+/// What `send` has sent, on a line that we have made.
+#[cfg(unix)]
+fn told_by(id: &str, v: &Value) {
+    match v["t"].as_str() {
+        Some("answered") => consent::answer(v["id"].as_str().unwrap_or(""), v["n"].as_i64().unwrap_or(-1)),
+        Some("script") => scripts::comes(id, v),
+        // Nobody connects from there, and somebody there wants to talk to this one.
+        Some("wants") => {
+            let (id, ticket) = (id.to_string(), v["ticket"].clone());
+            thread::spawn(move || {
+                let Some(m) = link().members().into_iter().find(|m| m.service && m.id == id) else { return };
+                let Ok(l) = dial::line(&m) else { return };
+                let Ok(copy) = l.socket.try_clone() else { return };
+                // How it greets.
+                if Incoming::new(copy).frame().is_none() || !l.json(&json!({ "t": "backs", "ticket": ticket })) {
+                    return;
+                }
+                if let (Ok(s), Some(all)) = (l.socket.try_clone(), crate::ALL.get()) {
+                    drop(l);
+                    crate::serve(s, all, Some(id));
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+/// Those that came because they were asked to: the line, and until when it is needed.
+type Comes = (Arc<Line>, Incoming, mpsc::Sender<()>);
+static TICKETS: Mutex<BTreeMap<String, mpsc::Sender<Comes>>> = Mutex::new(BTreeMap::new());
+
+/// Whoever is on `line` talks to that service from now on, which greets it first: what they say
+/// goes by as it is (§24.4). Only for programs of this machine.
+pub fn through(to: &str, line: &Arc<Line>, from: &mut Incoming) -> io::Result<()> {
+    let away = || io::Error::new(io::ErrorKind::NotConnected, "away");
+    let m = link().members().into_iter().find(|m| m.service && m.id == to).ok_or_else(away)?;
+    let (far, heard, needed) = comes(&m).ok_or_else(away)?;
+    line.json(&Tell::Done);
+    let l = line.clone();
+    let back = thread::spawn(move || {
+        pass(heard, &l.socket);
+        let _ = l.socket.shutdown(std::net::Shutdown::Both);
+    });
+    pass(from, &far.socket);
+    let _ = far.socket.shutdown(std::net::Shutdown::Both);
+    let _ = back.join();
+    drop(needed);
+    Ok(())
+}
+fn pass(mut from: impl Read, mut to: impl Write) {
+    let mut b = vec![0; 64 << 10];
+    while let Ok(n) = from.read(&mut b) {
+        if n == 0 || to.write_all(&b[..n]).is_err() {
+            break;
+        }
+    }
+}
+fn comes(m: &crate::link::Member) -> Option<(Arc<Line>, Incoming, Option<mpsc::Sender<()>>)> {
+    #[cfg(unix)]
+    if !m.url.is_empty() {
+        let l = dial::line(m).ok()?;
+        let from = Incoming::new(l.socket.try_clone().ok()?);
+        return Some((l, from, None));
+    }
+    let ticket = crate::sys::uuid();
+    let (tell, told) = mpsc::channel();
+    TICKETS.lock().unwrap().insert(ticket.clone(), tell);
+    let came = send(&m.id, &json!({ "t": "wants", "ticket": ticket })).then(|| told.recv_timeout(Duration::from_secs(15)).ok()).flatten();
+    TICKETS.lock().unwrap().remove(&ticket);
+    came.map(|(l, from, needed)| (l, from, Some(needed)))
+}
+/// It has come; until it is not needed any more.
+pub fn backs(ticket: &str, line: &Arc<Line>, from: &mut Incoming) {
+    let Some(to) = TICKETS.lock().unwrap().remove(ticket) else { return };
+    let Ok(copy) = line.socket.try_clone() else { return };
+    let (tell, told) = mpsc::channel();
+    if to.send((line.clone(), std::mem::replace(from, Incoming::new(copy)), tell)).is_ok() {
+        let _ = told.recv();
+    }
 }
 
 /// Looks after the lines for as long as this service is in a network: says what is new on
@@ -283,9 +405,11 @@ fn keep() {
             }
             stays
         });
-        for o in all.values_mut() {
+        let mut silent: Vec<String> = vec![];
+        for (id, o) in all.iter_mut() {
             o.theirs.retain(|l| l.strong_count() > 0);
             if o.heard.is_some_and(|h| h.elapsed() > SILENCE) {
+                silent.push(id.clone());
                 if let Some(l) = o.ours.take() {
                     let _ = l.socket.shutdown(std::net::Shutdown::Both);
                 }
@@ -343,6 +467,7 @@ fn keep() {
             });
         }
         drop(all);
+        silent.iter().for_each(|id| consent::gone(id));
         // One that was not heard of for long is away, for carTerm too.
         tell();
     }
@@ -353,9 +478,8 @@ fn keep() {
 mod dial {
     use super::*;
     use crate::link::Member;
-    use crate::wire::{Frame, Incoming};
+    use crate::wire::Frame;
     use crate::{at, sys};
-    use std::io::{self, Write};
 
     /// Our passes there, by its id: until it forgets them.
     static PASSES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
@@ -443,21 +567,13 @@ mod dial {
             let Frame::Json(j) = f else { continue };
             let v: Value = serde_json::from_slice(&j).unwrap_or_default();
             if v["t"] != "met" {
+                told_by(id, &v);
                 continue;
             }
-            link().take(serde_json::from_value(v["records"].clone()).unwrap_or_default());
-            if link().members().iter().any(|m| m.service && m.id == id) && crate::machines::take(&v["machines"]) {
-                crate::machines::heard();
+            if !mesh().others.lock().unwrap().contains_key(id) {
+                break;
             }
-            let mut all = mesh().others.lock().unwrap();
-            let Some(o) = all.get_mut(id) else { break };
-            (o.heard, o.version) = (Some(Instant::now()), v["version"].as_str().unwrap_or_default().into());
-            if !v["tabs"].is_null() {
-                o.tabs = v["tabs"].clone();
-            }
-            drop(all);
-            let_go();
-            tell();
+            super::hears(Some(id), serde_json::from_value(v).unwrap_or_default(), |_| {});
         }
         let _ = line.socket.shutdown(std::net::Shutdown::Both);
         if let Some(o) = mesh().others.lock().unwrap().get_mut(id) {

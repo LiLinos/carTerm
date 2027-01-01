@@ -122,6 +122,59 @@ pub fn called(program: &Path, name: &str) -> Command {
 pub fn helper(name: &str) -> Command {
     Command::new(name)
 }
+/// Says so to `f` when somebody wants us to stop, instead of that being the end at once.
+pub fn heeds(f: impl Fn() + Send + 'static) {
+    static TOLD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+    extern "C" fn note(n: std::ffi::c_int) {
+        // SAFETY: one byte, and nothing that a signal handler may not do.
+        unsafe { libc::write(TOLD.load(std::sync::atomic::Ordering::SeqCst), [n as u8].as_ptr().cast(), 1) };
+    }
+    // SAFETY: the lists are filled in here. Those that we start have the usual answers again.
+    let told = unsafe {
+        let mut ends = [-1; 2];
+        libc::pipe(ends.as_mut_ptr());
+        ends.iter().for_each(|e| _ = libc::fcntl(*e, libc::F_SETFD, libc::FD_CLOEXEC));
+        TOLD.store(ends[1], std::sync::atomic::Ordering::SeqCst);
+        let mut a: libc::sigaction = std::mem::zeroed();
+        a.sa_sigaction = note as extern "C" fn(std::ffi::c_int) as usize;
+        a.sa_flags = libc::SA_RESTART;
+        for n in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            libc::sigaction(n, &a, std::ptr::null_mut());
+        }
+        ends[0]
+    };
+    std::thread::spawn(move || {
+        let (mut n, mut times) = (0u8, 0);
+        // SAFETY: room for one byte.
+        while unsafe { libc::read(told, (&raw mut n).cast(), 1) } == 1 {
+            f();
+            times += 1;
+            // Whoever presses it again does not want to wait.
+            if times > 1 {
+                std::process::exit(130);
+            }
+        }
+    });
+}
+/// How wide the terminal is that our output goes to.
+pub fn columns() -> Option<usize> {
+    // SAFETY: room for one, filled in when it answers 0.
+    let mut w: libc::winsize = unsafe { std::mem::zeroed() };
+    (unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut w) } == 0 && w.ws_col > 0).then_some(w.ws_col as usize)
+}
+/// How many seconds the clock here is ahead of UTC at that time.
+pub fn from_utc(t: i64) -> i64 {
+    // SAFETY: filled in by the call.
+    unsafe {
+        let mut m: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&(t as _), &mut m);
+        m.tm_gmtoff as i64
+    }
+}
+/// Somebody may be at it.
+pub fn has_terminal() -> bool {
+    File::open("/dev/tty").is_ok()
+}
 /// The variables say it.
 pub fn is_chinese() -> bool {
     false

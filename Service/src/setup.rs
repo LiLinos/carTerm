@@ -6,7 +6,7 @@ use crate::os::{self, DirBuilderExt, helper};
 use crate::shell;
 #[cfg(unix)]
 use crate::tailscale::home;
-use crate::{own, qr, sys, wsl};
+use crate::{cli, own, qr, sys, wsl};
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
 #[cfg(unix)]
@@ -22,13 +22,22 @@ const FROM: &str = "https://github.com/LiLinos/carTerm/releases/latest/download"
 const SIGNER: &str = "carterm ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINlyu7JEMBDbO16m3qrk6ajdiwqrheXb1oqUufFl5Yk5";
 const LIST: &str = "carterm-linux.txt";
 
-fn zh() -> bool {
+static ENGLISH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// For a program that reads it.
+pub fn in_english() {
+    ENGLISH.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+pub fn zh() -> bool {
+    if ENGLISH.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
     let of = |k| env::var(k).ok().filter(|v| !v.is_empty());
     of("LC_ALL").or(of("LC_MESSAGES")).or(of("LANG")).map_or_else(os::is_chinese, |l| l.starts_with("zh"))
 }
 macro_rules! say {
-    ($zh:literal, $en:literal $(, $a:expr)*) => { if zh() { format!($zh $(, $a)*) } else { format!($en $(, $a)*) } };
+    ($zh:literal, $en:literal $(, $a:expr)*) => { if $crate::setup::zh() { format!($zh $(, $a)*) } else { format!($en $(, $a)*) } };
 }
+pub(crate) use say;
 
 /// `carterm | head`, a carTerm that has quit: whoever read has gone, and that is no fault.
 pub fn nobody_reads(name: &'static str) {
@@ -55,8 +64,10 @@ pub fn run(args: &[&str]) -> ! {
         ["install"] => install(),
         ["version" | "--version" | "-v"] => Ok(println!("{}", version())),
         _ => {
-            help();
-            exit(if matches!(args, ["help" | "--help" | "-h"]) { 0 } else { 2 })
+            if matches!(args, ["help" | "--help" | "-h"]) {
+                help();
+            }
+            exit(cli::run(args))
         }
     };
     exit(match r {
@@ -289,10 +300,6 @@ pub fn take_away() {
     shell::remove();
     #[cfg(windows)]
     os::later();
-    #[cfg(unix)]
-    if fs::read_link(link()).is_ok_and(|t| t == os::ours().join("bin/carterm-service")) {
-        let _ = fs::remove_file(link());
-    }
 }
 
 // Versions.
@@ -300,6 +307,20 @@ pub fn take_away() {
 #[cfg(unix)]
 fn link() -> std::path::PathBuf {
     Path::new(&home()).join(".local/bin/carterm")
+}
+/// `carterm` for the terminals of a server, also where a Mac has put this (§24.8). On a Mac it is
+/// in the app, and in the path of its tabs.
+#[cfg(unix)]
+pub fn is_called_so(yes: bool) {
+    let its = os::ours().join("bin/carterm-service");
+    if !yes && fs::read_link(link()).is_ok_and(|t| t == its) {
+        let _ = fs::remove_file(link());
+    }
+    // Somebody else's of that name stays.
+    if yes && !cfg!(target_os = "macos") && its.exists() && fs::symlink_metadata(link()).is_err() {
+        let _ = link().parent().map(fs::create_dir_all);
+        let _ = symlink(its, link());
+    }
 }
 
 /// Puts what stands beside this program where it belongs, in place of what is there; what runs

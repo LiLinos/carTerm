@@ -349,6 +349,14 @@ impl Process {
     pub fn is_pi(&self) -> bool {
         self.args.first().is_some_and(|a| normal(a) == "pi") || self.args.iter().any(|a| a.replace('\\', "/").contains("/pi-coding-agent/"))
     }
+    /// What its user calls it.
+    pub fn called(&self) -> String {
+        if self.is_pi() {
+            return "pi".into();
+        }
+        let n = self.effective();
+        if is_agent_name(&n) { n } else { self.args.iter().map(|a| normal(a)).find(|a| is_agent_name(a)).unwrap_or(n) }
+    }
     /// A full-screen program of running text: its lines may be folded (§21.4).
     pub fn writes_text(&self) -> bool {
         self.is_agent() || is_in(" ssh mosh mosh-client less more most man git bat delta journalctl systemctl ", &self.effective())

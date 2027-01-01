@@ -13,7 +13,7 @@ use crate::tailscale::home;
 use crate::term::{self, Now, Service, Term, Watch};
 use crate::wire::{Look, Size};
 use crate::files::{Disk, Files};
-use crate::{core::Core, git, here, log, os, own, pictures, said, sftp::Sftp, sys};
+use crate::{api, core::Core, git, here, log, os, own, pictures, said, sftp::Sftp, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -229,13 +229,13 @@ pub fn json(v: Value) -> Message {
 }
 
 /// What may be typed: without the control characters that would do something in a terminal.
-fn typable(s: &str) -> String {
+pub fn typable(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n").chars().filter(|c| ['\n', '\t'].contains(c) || !c.is_control()).collect()
 }
 
 /// A title as programs write it, for a tab: without the spinner before it, and without the user
 /// and the computer (`AgentTabs.name` in the app).
-fn plain(title: &str) -> String {
+pub fn plain(title: &str) -> String {
     let t: String = in_console(title).chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !matches!(*c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfe00..=0xfe0f)).collect();
     let t = t.trim_start_matches(|c: char| !(c.is_alphanumeric() || "~/([<$#.".contains(c)));
     let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || "_.-".contains(c));
@@ -283,7 +283,7 @@ impl Tab {
     fn once(&self) -> bool {
         self.web.get("once").is_some_and(|x| x == true)
     }
-    fn term(&self) -> Option<Arc<Term>> {
+    pub fn term(&self) -> Option<Arc<Term>> {
         all().term(&self.id)
     }
     /// It goes by the device that looks at it: opened on one, and in no ssh session.
@@ -377,6 +377,18 @@ impl Away {
     }
     pub fn kit(&self) -> Option<Kit> {
         self.kit.lock().unwrap().clone()
+    }
+    /// A server that gives out no page has what one that does has, for a program that asks
+    /// (`api.rs`). On a Mac only carTerm knows that.
+    pub fn is_here(&self) {
+        if cfg!(target_os = "macos") || self.kit.lock().unwrap().is_some() {
+            return;
+        }
+        let shell = Launch { argv: vec![], env: BTreeMap::new(), cwd: home(), status: None };
+        let mut k = Kit { mac: String::new(), mark: None, tabs: vec![], hosts: vec![], shell, env: own::environment().into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect(), colors: Value::Null, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines: vec![] };
+        own::load().fill(&mut k);
+        self.kit.lock().unwrap().get_or_insert(k);
+        self.read(true);
     }
 
     pub fn changes(&self) -> Changes {
@@ -584,45 +596,8 @@ impl Away {
                 p.send(json(json!({ "t": "opened", "tab": id })));
                 return true;
             }
-            "rename" => {
-                let mut kit = self.kit.lock().unwrap();
-                let t = kit.as_mut().and_then(|k| k.tabs.iter_mut().find(|t| Some(&t.id) == a.tab.as_ref()));
-                let Some(t) = t else { return false };
-                let name: String = typable(a.name.as_deref().unwrap_or("")).replace(['\n', '\t'], " ").trim().chars().take(80).collect();
-                (t.named, t.renamed) = (!name.is_empty(), true);
-                t.web.insert("title".into(), name.into());
-                return true;
-            }
-            "shut" => {
-                let mut kit = self.kit.lock().unwrap();
-                let Some(k) = kit.as_mut() else { return false };
-                let Some(i) = k.tabs.iter().position(|t| Some(&t.id) == a.tab.as_ref()) else { return false };
-                let term = k.tabs[i].term();
-                if k.is_read_only(&k.tabs[i], term.as_ref().and_then(|t| t.front()).as_ref()) {
-                    return false;
-                }
-                let t = k.tabs.remove(i);
-                // Where its machine's own program holds the terminal (§23.14), that is told as
-                // well: the program there would go on for nobody.
-                let held = t.host.as_ref().and_then(|h| k.hosts.iter().find(|x| x.name == *h)).filter(|h| h.web.get("hangs").is_some_and(|v| v == "kept")).map(|h| (h.reach.clone(), t.id.to_lowercase()));
-                if !t.new && k.server.is_none() {
-                    k.shut.push(t.id);
-                }
-                drop(kit);
-                if let Some(t) = term && !t.close() {
-                    all().forget(&t);
-                }
-                if let Some((reach, id)) = held {
-                    thread::spawn(move || {
-                        let own = format!(r#""$HOME/.carterm/bin/carterm-service" end {id}"#);
-                        let words: Vec<_> = reach.iter().map(|w| w.replace(COMMAND, &own)).collect();
-                        if let Some(p) = words.first() {
-                            let _ = procs::ended(Command::new(p).args(&words[1..]), PATIENCE);
-                        }
-                    });
-                }
-                return true;
-            }
+            "rename" => return a.tab.is_some_and(|t| self.names(&t, a.name.as_deref().unwrap_or(""))),
+            "shut" => return a.tab.is_some_and(|t| self.shuts(&t, false)),
             "reconnect" => return a.tab.is_some_and(|t| self.again(&t).is_some()),
             "take" => {
                 let (Some(n), p) = (a.n, p.clone()) else { return false };
@@ -696,6 +671,85 @@ impl Away {
             _ => {}
         }
         false
+    }
+
+    /// "": it is called by its program again.
+    pub fn names(&self, tab: &str, name: &str) -> bool {
+        let mut kit = self.kit.lock().unwrap();
+        let Some(t) = kit.as_mut().and_then(|k| k.tabs.iter_mut().find(|t| t.id.eq_ignore_ascii_case(tab))) else { return false };
+        let name: String = typable(name).replace(['\n', '\t'], " ").trim().chars().take(80).collect();
+        (t.named, t.renamed) = (!name.is_empty(), true);
+        t.web.insert("title".into(), name.into());
+        true
+    }
+    /// `anyway`: also one that is not to be typed in.
+    pub fn shuts(&self, tab: &str, anyway: bool) -> bool {
+        let mut kit = self.kit.lock().unwrap();
+        let Some(k) = kit.as_mut() else { return false };
+        let Some(i) = k.tabs.iter().position(|t| t.id.eq_ignore_ascii_case(tab)) else { return false };
+        let term = k.tabs[i].term();
+        if !anyway && k.is_read_only(&k.tabs[i], term.as_ref().and_then(|t| t.front()).as_ref()) {
+            return false;
+        }
+        let t = k.tabs.remove(i);
+        // Where its machine's own program holds the terminal (§23.14), that is told as
+        // well: the program there would go on for nobody.
+        let held = t.host.as_ref().and_then(|h| k.hosts.iter().find(|x| x.name == *h)).filter(|h| h.web.get("hangs").is_some_and(|v| v == "kept")).map(|h| (h.reach.clone(), t.id.to_lowercase()));
+        if !t.new && k.server.is_none() {
+            k.shut.push(t.id);
+        }
+        drop(kit);
+        if let Some(t) = term && !t.close() {
+            all().forget(&t);
+        }
+        if let Some((reach, id)) = held {
+            thread::spawn(move || {
+                let own = format!(r#""$HOME/.carterm/bin/carterm-service" end {id}"#);
+                let words: Vec<_> = reach.iter().map(|w| w.replace(COMMAND, &own)).collect();
+                if let Some(p) = words.first() {
+                    let _ = procs::ended(Command::new(p).args(&words[1..]), PATIENCE);
+                }
+            });
+        }
+        true
+    }
+
+    /// The tabs and the machines as they are now, for a program (`api.rs`).
+    pub fn now(&self) -> Option<Kit> {
+        self.read(false);
+        let mut kit = self.kit.lock().unwrap();
+        let k = kit.as_mut()?;
+        k.find_all();
+        Some(k.clone())
+    }
+    /// A tab that a program opens (§24.3). `command`: in place of the shell, for `/bin/sh` of its
+    /// machine; on Windows for the shell that Git brings along. None of its own folder: as a page
+    /// opens one. Why not: `host`, `kept` (a red one), `start`.
+    pub fn opens(&self, host: Option<&str>, command: Option<&str>, cwd: Option<&str>, name: &str) -> Result<String, &'static str> {
+        self.read(false);
+        let mut kit = self.kit.lock().unwrap();
+        let k = kit.as_mut().ok_or("desk")?;
+        let mut with = k.clone();
+        let l = match host {
+            None => &mut with.shell,
+            Some(n) => with.hosts.iter_mut().find(|h| h.name == n).ok_or("host")?.launch.as_mut().ok_or("kept")?,
+        };
+        if let Some(c) = command {
+            let (argv, more) = if cfg!(unix) && host.is_none() { os::line(c, k.env.get("SHELL").map(String::as_str)) } else { (crate::session::argv(host, Some(c)), None) };
+            l.argv = argv;
+            l.env.extend(more);
+        }
+        let (id, grid) = (sys::uuid(), (100, 30));
+        let cwd = cwd.filter(|_| host.is_none()).map(String::from);
+        let (t, status) = with.made(&id, host, cwd, Size { cols: grid.0, rows: grid.1, width: 1600, height: 1020 }, own::built().look(None, false), None).ok_or("start")?;
+        t.begin(all());
+        let mut web = k.told(&id, host);
+        web.insert("loose".into(), true.into());
+        if !name.is_empty() {
+            web.insert("title".into(), name.into());
+        }
+        k.tabs.push(Tab { id: id.clone(), web, host: host.map(String::from), named: !name.is_empty(), status, new: true, again: false, renamed: !name.is_empty(), tty: None, grid: Some(grid), times: 0 });
+        Ok(id)
     }
 
     /// How ssh is told to lead to a program there; nothing, when that is this machine.
@@ -866,7 +920,7 @@ impl Away {
 
     /// The folder of a tab on another machine and what is in front there: by the word of the
     /// service there, or by a look.
-    fn front_there(&self, t: &Tab) -> Option<(String, Process)> {
+    pub fn front_there(&self, t: &Tab) -> Option<(String, Process)> {
         let told = t.term()?.now.lock().unwrap().marks.as_ref().map(|m| m.front.clone());
         procs::there(&match told {
             Some(f) => f.into_bytes(),
@@ -1193,7 +1247,7 @@ impl Kit {
     }
     /// What cannot be known here is not to be typed in: a host tagged red, or an ssh of one's own
     /// to somewhere else than a host that is none.
-    fn is_read_only(&self, t: &Tab, front: Option<&Process>) -> bool {
+    pub fn is_read_only(&self, t: &Tab, front: Option<&Process>) -> bool {
         if t.web.get("readOnly").is_some_and(|v| v == true) && t.host.is_some() {
             return true;
         }
@@ -1249,6 +1303,7 @@ impl Kit {
             let _ = std::path::Path::new(s).parent().map(std::fs::create_dir_all);
             let _ = std::fs::remove_file(s);
         }
+        api::environment(id, &mut env);
         let pty = match Pty::start(l.argv.iter().map(own).collect(), cwd.unwrap_or(l.cwd.clone()), env, size) {
             Ok(p) => p,
             Err(e) => {
@@ -1264,7 +1319,7 @@ impl Kit {
     }
 
     /// A tab as it stands; None: it is over.
-    fn now(&self, t: &Tab) -> Option<Map<String, Value>> {
+    pub fn now(&self, t: &Tab) -> Option<Map<String, Value>> {
         let x = t.term()?;
         let front = x.front();
         let is_local = t.host.is_none();

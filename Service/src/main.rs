@@ -2,16 +2,21 @@
 //! they go on without it. carTerm starts it with a listening Unix socket as descriptor 3.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 mod afar;
+mod api;
 #[cfg(unix)]
 mod at;
 mod away;
 #[cfg_attr(windows, path = "windows/boot.rs")]
 mod boot;
+mod cli;
+mod client;
 mod colour;
+mod consent;
 mod core;
 mod devices;
 mod doors;
 mod downlink;
+mod events;
 mod files;
 mod git;
 mod here;
@@ -23,6 +28,7 @@ mod links;
 mod list;
 mod machines;
 mod macs;
+mod mcp;
 mod marks;
 mod mesh;
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
@@ -40,9 +46,11 @@ mod procs;
 #[cfg_attr(windows, path = "windows/console.rs")]
 mod pty;
 mod qr;
+mod remote;
 #[cfg_attr(windows, path = "windows/resume.rs")]
 mod resume;
 mod said;
+mod scripts;
 #[cfg_attr(windows, path = "windows/session.rs")]
 mod session;
 mod settings;
@@ -58,6 +66,7 @@ mod term;
 mod unix;
 mod web;
 mod wire;
+mod works;
 #[cfg_attr(windows, path = "windows/desktop.rs")]
 mod wsl;
 #[cfg(windows)]
@@ -234,6 +243,8 @@ fn main() {
         link::link().begin(p.clone());
         web::web().begin(p.with_extension("json"));
     }
+    #[cfg(unix)]
+    setup::is_called_so(true);
     log(&format!("build {} runs, {} terminals", wire::BUILD, all.all().len()), false);
     // carTerm connects right after it started us; if it does not, it is gone.
     thread::spawn(|| {
@@ -245,7 +256,7 @@ fn main() {
             Ok(s) if is_ours(&s) => {
                 LINES.fetch_add(1, SeqCst);
                 thread::spawn(move || {
-                    serve(s, all);
+                    serve(s, all, None);
                     LINES.fetch_sub(1, SeqCst);
                     done();
                 });
@@ -300,15 +311,16 @@ fn end() -> ! {
 }
 
 /// One connection, until it goes.
-fn serve(socket: UnixStream, all: &'static Arc<Service>) {
+/// `from_id`: who is on it, if it comes from another machine.
+fn serve(socket: UnixStream, all: &'static Arc<Service>, mut from_id: Option<String>) {
     let Ok(copy) = socket.try_clone() else { return };
     let mut from = Incoming::new(copy);
     let line = Line::new(socket);
     let s = &line.socket;
     let _ = wire::tell(s, &Tell::Hello { version: wire::VERSION, build: wire::BUILD, id: own::id(), system: std::env::consts::OS }, None);
     let mut mine: Option<Arc<Term>> = None;
-    // Who is on this line, if it comes from another machine.
-    let mut from_id: Option<String> = None;
+    // It only asks what programs ask.
+    let mut is_api = false;
     // Connections that whoever has asked uses for as long as this lasts.
     #[cfg(windows)]
     let mut leads = vec![];
@@ -332,7 +344,31 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             }
         };
         match (ask, &mine) {
-            (Ask::Open { id, argv, env, cwd, size, far, host }, None) => match Pty::start(argv, cwd, env, size) {
+            (Ask::Api(a), None) => {
+                if !std::mem::replace(&mut is_api, true) {
+                    api::LINES.fetch_add(1, SeqCst);
+                }
+                api::asked(&line, a);
+            }
+            // carTerm on this Mac; what it was asked; what its user has said.
+            (Ask::Desk { said }, None) if from_id.is_none() => api::desk(&line, said),
+            (Ask::Answer { n, v }, None) => api::answered(n, v),
+            (Ask::Answered { id, n }, None) => consent::answer(&id, n),
+            (Ask::StopWork { id }, None) => _ = works::stop(&id),
+            // To another service of the network, which whoever is on this line talks to from now on.
+            (Ask::Through { to }, None) if from_id.is_none() => {
+                if let Err(e) = mesh::through(&to, &line, &mut from) {
+                    failed(e.to_string());
+                    continue;
+                }
+                break;
+            }
+            // One that cannot be reached from here has come by itself, for that.
+            (Ask::Backs { ticket }, None) => {
+                mesh::backs(&ticket, &line, &mut from);
+                break;
+            }
+            (Ask::Open { id, argv, mut env, cwd, size, far, host }, None) => match { api::environment(&id, &mut env); Pty::start(argv, cwd, env, size) } {
                 Ok(pty) => {
                     let t = Term::new(id, host, pty, term::milliseconds(), Now::new(Core::new(size), size));
                     all.add(&t);
@@ -412,7 +448,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             }
             (Ask::Update { path, far }, None) => {
                 // Not under the hands of another carTerm.
-                if !far && LINES.load(SeqCst) > 1 {
+                if !far && LINES.load(SeqCst).saturating_sub(api::LINES.load(SeqCst)) > 1 {
                     failed("in use".into());
                     continue;
                 }
@@ -486,7 +522,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 Ok(()) => _ = line.json(&link::link().told(false)),
                 Err(e) => failed(e.to_string()),
             },
-            (Ask::Meet { records, tabs, machines, version }, None) => mesh::met(&line, from_id.as_deref(), records, tabs, machines, version),
+            (Ask::Meet(h), None) => mesh::met(&line, from_id.as_deref(), *h),
             (Ask::Machines(a), None) => _ = line.json(&machines::asked(a)),
             (Ask::From { id }, None) => from_id = Some(id),
             #[cfg(windows)]
@@ -510,6 +546,10 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
             (Ask::Bound, Some(t)) => t.now.lock().unwrap().bound = true,
             _ => failed("not here".into()),
         }
+    }
+    api::over(&line);
+    if is_api {
+        api::LINES.fetch_sub(1, SeqCst);
     }
     if let Some(t) = mine {
         t.left_by(&line);
