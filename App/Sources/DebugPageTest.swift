@@ -447,7 +447,7 @@ extension DebugDesignTests {
         var p = AppContext.shared.settings.preferences
         p.agentEnabled = true
         AppContext.shared.updatePreferences(p)
-        AgentService.shared.start()
+        await AgentService.shared.readyForTests()
         guard let a = Program("claude-code") else { return log("no agent socket of this app") }
         defer { a.end(); unlink(AgentWire.sshConfigPath) }
         func call(_ tool: String, _ args: [String: JSONValue]) async -> String {

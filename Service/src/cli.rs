@@ -4,7 +4,7 @@
 use crate::api::{By, Machine, No, Row, Said, no};
 use crate::client::{self, Client};
 use crate::files::{Disk, Look};
-use crate::remote::{self, From, Kept, Stop, There, Told};
+use crate::remote::{self, From, Kept, State, Stop, There, Told};
 use crate::setup::say;
 use crate::{os, scripts};
 use serde_json::{Value, json};
@@ -433,6 +433,8 @@ fn goes_on(r: &Row) -> String {
     let word = match r.state.as_deref() {
         Some("lost") => say!("连接断了", "connection lost"),
         Some("ended") => say!("已结束", "ended"),
+        Some("connecting") => say!("正在连接", "connecting"),
+        Some("transfer") => say!("正在传文件", "a file goes through it"),
         Some("waiting") => say!("在等人", "waiting for you"),
         Some("done") => say!("做完了", "done"),
         Some("error") => say!("出错了", "error"),
@@ -489,7 +491,7 @@ pub enum Until {
 /// 0, or 124 when the time is over. A tab on another machine that makes no marks is asked there,
 /// less often the longer it takes.
 pub fn wait(c: &mut Client, tab: &str, until: &Until, within: Option<Duration>, stop: &Stop) -> Did {
-    let (since, mut deep, mut misses) = (Instant::now(), true, 0);
+    let (since, mut deep, mut misses, mut began) = (Instant::now(), true, 0, false);
     let mut asked = Instant::now();
     loop {
         let r: Row = serde_json::from_value(c.ask("tab", json!({ "tab": tab, "deep": deep }))?).unwrap_or_default();
@@ -505,7 +507,10 @@ pub fn wait(c: &mut Client, tab: &str, until: &Until, within: Option<Duration>, 
                         return Err(No("none", say!("看不出这个标签页里在跑什么，改用 --quiet", "it cannot be told what runs in this tab: use --quiet")));
                     }
                 }
-                r.at_prompt == Some(true)
+                began |= r.at_prompt == Some(false);
+                // What has just been typed may not run yet: the prompt is the one of before.
+                let soon = if r.host.is_some() { 1.5 } else { 0.5 };
+                r.at_prompt == Some(true) && (began || r.typed.is_none_or(|t| t >= soon))
             }
             // Counted from when it was asked: what has just been typed is not answered yet.
             Until::Quiet(s) => r.idle.is_none_or(|i| i >= *s) && waited.as_secs_f64() >= s.min(1.0),
@@ -701,23 +706,23 @@ fn command_there(by: &By, mut a: Args) -> Did {
     let work = json!({ "kind": "run", "machine": t.name, "what": command.as_deref().or(job), "cwd": cwd, "job": job });
     let told = Told::begins(Client::here(by).ok(), work, &stop);
     if let Some(j) = job {
+        let asked = Instant::now();
         let r = remote::wait_for(&mut c, &t, j, command.as_deref(), cwd, limit(&a)?.unwrap_or(Duration::from_secs(86_400)), &stop);
         let r = match r { Ok(r) => r, Err(e) => { told.leaves(""); return Err(e) } };
+        told.stands(&r, asked);
+        if !matches!(r.state, State::Running) {
+            print!("{}", r.output);
+        }
         return match &r.state {
-            remote::State::Ended(s) => {
-                told.ends(*s, &r.output);
-                print!("{}", r.output);
-                Ok(*s)
-            }
-            remote::State::Running => {
-                told.leaves(&r.output);
+            State::Ended(s) => Ok(*s),
+            State::Running => {
                 eprintln!("{}", say!("任务 {} 还在运行（{}），输出在 {}/log", "job {} still runs ({}); its output is in {}/log", j, span(r.seconds as f64), r.folder));
                 Ok(OVER)
             }
-            remote::State::Stopped => { told.ends(143, &r.output); print!("{}", r.output); Err(No("none", say!("任务被停止了", "the job was stopped"))) }
-            remote::State::Gone => { told.ends(-1, &r.output); print!("{}", r.output); Err(No("none", say!("任务没有留下退出码就结束了：被强行结束，或者机器重启过", "the job ended without an exit code: it was killed, or the machine restarted"))) }
-            remote::State::Other(c) => { told.drops(); Err(No("none", say!("那里已经有一个叫 {} 的任务，命令不同：{}", "there is a job {} already, with another command: {}", j, c))) }
-            remote::State::None => { told.drops(); Err(No("script", say!("没有这个任务：{}", "no such job: {}", j))) }
+            State::Stopped => Err(No("none", say!("任务被停止了", "the job was stopped"))),
+            State::Gone => Err(No("none", say!("任务没有留下退出码就结束了：被强行结束，或者机器重启过", "the job ended without an exit code: it was killed, or the machine restarted"))),
+            State::Other(c) => Err(No("none", say!("那里已经有一个叫 {} 的任务，命令不同：{}", "there is a job {} already, with another command: {}", j, c))),
+            State::None => Err(No("script", say!("没有这个任务：{}", "no such job: {}", j))),
         };
     }
     let kept = Arc::new(Mutex::new(Kept::default()));
@@ -790,7 +795,7 @@ pub struct Files {
 }
 pub fn files(by: &By, host: &str) -> Result<Files, No> {
     // For those of this machine nobody needs to be there.
-    let t = if host.is_empty() { There::here() } else { There::find(&mut Client::here(by)?, host)? };
+    let t = if host.is_empty() { There::here() } else { There::find_for(&mut Client::here(by)?, host, true)? };
     let (disk, home) = t.disk()?;
     Ok(Files { name: t.name.clone(), disk, home, is_here: t.is_here })
 }
@@ -882,7 +887,9 @@ pub fn tells(by: &By, kind: &str, f: &Files, path: &str, detail: &str) {
 fn put(by: &By, to: &str, d: &[u8], force: bool) -> Did {
     let (f, path) = at(by, to)?;
     may_write(by, &f, &path, force, &remote::capped(d, 2000))?;
+    let one = client::alone(by, &f.name, &path);
     f.disk.replace(&path, d).map_err(|e| No("none", format!("{path}: {e}")))?;
+    one.wrote();
     tells(by, "write", &f, &path, &bytes(d.len() as u64));
     Ok(DONE)
 }
@@ -899,6 +906,7 @@ fn cp(by: &By, mut a: Args) -> Did {
         its = format!("{}/{name}", its.trim_end_matches('/'));
     }
     may_write(by, &t, &its, a.has("force"), &format!("{}:{path}\n{}", if f.is_here { say!("本机", "this machine") } else { f.name.clone() }, bytes(l.size)))?;
+    let one = client::alone(by, &t.name, &its);
     let (mut n, shows) = (0u64, io::stderr().is_terminal() && l.size > 8 << 20);
     let mut next = || {
         let b = f.disk.read(&path, n, PIECE)?;
@@ -909,6 +917,7 @@ fn cp(by: &By, mut a: Args) -> Did {
         Ok(b)
     };
     t.disk.takes(&its, l.mode & 0o777, &mut next).map_err(|e| No("none", format!("{its}: {e}")))?;
+    one.wrote();
     if shows {
         eprintln!();
     }
@@ -925,8 +934,10 @@ fn edit(by: &By, mut a: Args) -> Did {
     if !f.is_here {
         allow(by, &f.name, "edit", &path, &detail, None)?;
     }
+    let one = client::alone(by, &f.name, &path);
     let (s, n) = change(&f)?;
     f.disk.replace(&path, s.as_bytes()).map_err(|e| No("none", format!("{path}: {e}")))?;
+    one.wrote();
     tells(by, "edit", &f, &path, &detail);
     println!("{}", say!("替换了 {} 处", "{} replaced", n));
     Ok(DONE)

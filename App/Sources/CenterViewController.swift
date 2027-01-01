@@ -763,17 +763,36 @@ final class CenterViewController: NSViewController {
               let s = g.sessions.first(where: { $0.id == id }) else { return }
         // In a tmux window's tab the split is tmux's: a new pane inside the tab (§15.10).
         if let t = s.tmuxWindow { t.controller.splitPane(s.tmuxPane, dir); return }
-        let new = makeSession(s.target)
+        put(makeSession(s.target), in: workspace, beside: g, dir, focus: true)
+    }
+
+    /// A new group next to `g`, with that tab.
+    private func put(_ new: SessionViewController, in w: Workspace, beside g: TabGroup, _ dir: SplitDirection, focus: Bool) {
         let ng = makeGroup()
-        tree.insert(ng, beside: g, dir)
+        w.tree.insert(ng, beside: g, dir)
         ng.insert(new)
         ng.activeID = new.id
-        focusedGroupID = ng.id
-        tree.root.layoutSubtreeIfNeeded()
-        showActiveTabs()
+        if focus { w.focusedGroupID = ng.id }
+        w.tree.root.layoutSubtreeIfNeeded()
+        showActiveTabs(focus: focus)
         new.start()
         refresh()
         notifyActiveChanges()
+    }
+
+    func openByProgram(_ target: SSHTarget?, command: String?, folder: String?, name: String?, beside: UUID?, split dir: SplitDirection?, focus: Bool) -> SessionViewController {
+        let s: SessionViewController
+        if let dir, let id = beside ?? active?.id, let w = workspace(containing: id), let g = group(containing: id) {
+            s = makeSession(target, remoteCommand: command, startDirectory: folder)
+            name.map { s.rename($0) }
+            put(s, in: w, beside: g, dir, focus: focus)
+            if focus, w !== workspace { go(to: w) }
+        } else {
+            let g = beside.flatMap { group(containing: $0) }
+            s = openTab(target, remoteCommand: command, startDirectory: folder, in: g, after: beside, select: focus, byProgram: g == nil)
+            if name?.isEmpty == false { s.rename(name) }
+        }
+        return s
     }
 
     func gotoPane(_ t: SplitTarget) {

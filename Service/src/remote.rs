@@ -46,7 +46,11 @@ impl There {
     /// Found, and connected. On a Mac carTerm sees to that; elsewhere it is tried here, and where
     /// this machine cannot log in there, another service of the network may (§24.4).
     pub fn find(c: &mut Client, name: &str) -> Result<There, No> {
-        let w = c.ask("way", json!({ "host": name }))?;
+        There::find_for(c, name, false)
+    }
+    /// `files`: its files are wanted, and there has to be something that gives them.
+    pub fn find_for(c: &mut Client, name: &str, files: bool) -> Result<There, No> {
+        let w = c.ask("way", json!({ "host": name, "files": files }))?;
         let named = |t: There| There { name: w["name"].as_str().unwrap_or(name).into(), ..t };
         if w["here"] == true {
             return Ok(named(There { is_here: true, ..There::default() }));
@@ -317,9 +321,18 @@ impl Told {
         self.says(json!({ "left": true, "output": output }));
         self.goes();
     }
-    /// It was none.
-    pub fn drops(self) {
-        self.says(json!({ "drop": true }));
+    /// How a job stands that was asked for then.
+    pub fn stands(self, r: &Report, asked: Instant) {
+        let n = match &r.state {
+            State::Running => return self.leaves(&r.output),
+            State::Other(_) | State::None => None,
+            State::Ended(n) => Some(*n),
+            State::Stopped => Some(143),
+            State::Gone => Some(-1),
+        };
+        // Nothing was started, or it had ended before: that is no work of this call's.
+        let none = n.is_none() || !r.new && asked.elapsed() < Duration::from_millis(1500);
+        self.says(json!({ "drop": none, "status": n, "output": r.output }));
         self.goes();
     }
     fn goes(self) {
@@ -432,6 +445,13 @@ fn seconds() -> u64 {
 /// Seconds before each try to connect again.
 const RETRIES: [u64; 5] = [5, 15, 60, 120, 300];
 
+/// Who waits no longer leaves it running; the user's word stops it where it runs.
+fn called_off(t: &There, name: &str, stop: &Stop) -> Result<Report, No> {
+    if stop.was_user() && says(t, &stop_job(name), Duration::from_secs(30)).is_some_and(|r| r.0 == 0) && let Some(r) = says(t, &job(name, None, None, 0), Duration::from_secs(30)).and_then(|(_, o)| parse(&o, seconds())) {
+        return Ok(r);
+    }
+    Err(no("cancelled"))
+}
 /// A job started or waited for, also when the connection goes meanwhile: the script that waits for it
 /// starts it only when there is none of that name. Err: what ssh or the shell there says.
 pub fn wait_for(c: &mut Client, t: &There, name: &str, command: Option<&str>, cwd: Option<&str>, within: Duration, stop: &Stop) -> Result<Report, No> {
@@ -450,7 +470,7 @@ pub fn wait_for(c: &mut Client, t: &There, name: &str, command: Option<&str>, cw
             return Ok(r);
         }
         if stop.is() {
-            return Err(no("cancelled"));
+            return called_off(&there, name, stop);
         }
         if !r.timed_out && r.status != 255 {
             return Err(No("none", format!("{err}{out}")));
@@ -468,7 +488,7 @@ pub fn wait_for(c: &mut Client, t: &There, name: &str, command: Option<&str>, cw
             let until = Instant::now() + Duration::from_secs(left.remove(0));
             while Instant::now() < until {
                 if stop.is() {
-                    return Err(no("cancelled"));
+                    return called_off(&there, name, stop);
                 }
                 thread::sleep(Duration::from_millis(100));
             }

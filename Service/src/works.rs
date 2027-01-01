@@ -6,7 +6,6 @@ use crate::{api, procs, sys, web};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::process::Command;
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::Duration;
@@ -48,6 +47,9 @@ pub struct Work {
     pub left: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub output: String,
+    /// It was there before whoever waits for it now.
+    #[serde(skip)]
+    known: bool,
 }
 
 #[derive(Default)]
@@ -57,13 +59,13 @@ struct Works {
 }
 static WORKS: Mutex<Works> = Mutex::new(Works { all: vec![], lines: BTreeMap::new() });
 
-/// Returns its id: that of the same job, if it is known.
+/// Returns its id: that of the same job, if it is known; who only waits for one says its name alone.
 pub fn begins(mut w: Work, line: &Arc<Line>) -> String {
     let mut a = WORKS.lock().unwrap();
-    let at = w.job.as_ref().and_then(|j| a.all.iter().position(|x| x.job.as_ref() == Some(j) && x.machine == w.machine && x.ended.is_none()));
+    let at = w.job.as_ref().and_then(|j| a.all.iter().position(|x| x.job.as_ref() == Some(j) && x.machine == w.machine && x.ended.is_none() && (w.what == *j || w.what == x.what)));
     let id = match at {
         Some(i) => {
-            a.all[i].left = false;
+            (a.all[i].left, a.all[i].known) = (false, true);
             a.all[i].id.clone()
         }
         None => {
@@ -82,11 +84,11 @@ pub fn begins(mut w: Work, line: &Arc<Line>) -> String {
 }
 
 /// What is new of it: `output`, and with `status` its end; `left`: nobody waits for it; `drop`: it
-/// was none.
+/// was none, or, with `status`, had ended before.
 pub fn says(id: &str, v: &Value) {
     let mut a = WORKS.lock().unwrap();
     let Some(i) = a.all.iter().position(|w| w.id == id) else { return };
-    if v["drop"] == true {
+    if v["drop"] == true && !(a.all[i].known && v["status"].is_i64()) {
         a.all.remove(i);
         a.lines.remove(id);
         drop(a);
@@ -140,9 +142,13 @@ pub fn stop(id: &str) -> bool {
     }
     if let Some(job) = w.job.clone().filter(|_| line.is_none()) {
         thread::spawn(move || {
-            let Ok(me) = std::env::current_exe() else { return };
-            let r = procs::ended(Command::new(me).args(["cli", "run", &w.machine, "--job", &job, "--stop"]), Duration::from_secs(60));
-            says(&w.id, &if r.as_ref().is_some_and(|r| r.0 == 0) { json!({ "status": 143, "stopped": true }) } else { json!({ "left": true }) });
+            let r = procs::ended(&mut api::command(&["run", &w.machine, "--job", &job, "--stop"]), Duration::from_secs(60));
+            let ok = r.is_some_and(|r| r.0 == 0);
+            if !ok && let Some(w) = WORKS.lock().unwrap().all.iter_mut().find(|x| x.id == w.id) {
+                // It may be tried again.
+                w.stopped = false;
+            }
+            says(&w.id, &if ok { json!({ "status": 143, "stopped": true }) } else { json!({ "left": true }) });
         });
     }
     told();

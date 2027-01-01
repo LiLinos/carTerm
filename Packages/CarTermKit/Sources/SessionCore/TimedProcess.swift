@@ -26,48 +26,24 @@ public enum TimedProcess {
         private let lock = NSLock()
         private var pid: pid_t = 0
         private var cancelled = false
-        /// The program's input when it is a pipe kept open (`holdInput`).
-        var input: FileHandle?
-        var inputPipe: Pipe?
         /// Records the pid; true when it was cancelled before it got one (stop it now).
         func started(_ p: pid_t) -> Bool { lock.withLock { pid = p; return cancelled } }
-        func finished() { lock.withLock { pid = 0; try? input?.close(); input = nil } }
+        func finished() { lock.withLock { pid = 0 } }
         func cancel() {
-            let p = lock.withLock { () -> pid_t in cancelled = true; return pid }
-            if p > 0 { stop() }
+            lock.withLock { cancelled = true }
+            stop()
         }
-
-        /// With a held input the program is asked to end by closing it (its remote side stops
-        /// the command, §14.5a); SIGTERM follows if it has not after 3 s. Without, SIGTERM.
         func stop() {
-            let (p, held) = lock.withLock { () -> (pid_t, Bool) in
-                let held = input != nil
-                try? input?.close()
-                input = nil
-                return (pid, held)
-            }
-            guard p > 0 else { return }
-            guard held else { kill(p, SIGTERM); return }
-            deadlines.asyncAfter(deadline: .now() + 3) { [weak self] in
-                guard let self, self.lock.withLock({ self.pid == p }) else { return }
-                kill(p, SIGTERM)
-            }
+            let p = lock.withLock { pid }
+            if p > 0 { kill(p, SIGTERM) }
         }
     }
 
     /// Runs the program to its end or `timeout`; cancelling the calling task stops it too
     /// (SIGTERM, as a timeout does).
-    /// `holdInput`: the program's input is a pipe held open until it ends; a cancel or the
-    /// timeout closes it first (see `Running.stop`). Otherwise /dev/null.
     public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                           environment: [String: String]? = nil, currentDirectory: String? = nil,
-                           holdInput: Bool = false) async -> Result {
+                           environment: [String: String]? = nil, currentDirectory: String? = nil) async -> Result {
         let running = Running()
-        if holdInput {
-            let pipe = Pipe()
-            running.input = pipe.fileHandleForWriting
-            running.inputPipe = pipe
-        }
         return await withTaskCancellationHandler {
             await run(executable, arguments, timeout: timeout, environment: environment, currentDirectory: currentDirectory, running: running)
         } onCancel: {
@@ -83,7 +59,7 @@ public enum TimedProcess {
             p.arguments = arguments
             if let environment { p.environment = environment }
             if let currentDirectory { p.currentDirectoryURL = URL(fileURLWithPath: currentDirectory) }
-            p.standardInput = running.inputPipe ?? FileHandle.nullDevice
+            p.standardInput = FileHandle.nullDevice
             let out = Pipe(), err = Pipe()
             p.standardOutput = out
             p.standardError = err
@@ -106,8 +82,6 @@ public enum TimedProcess {
                 return
             }
             let pid = p.processIdentifier
-            // Only the program holds the read end now.
-            try? running.inputPipe?.fileHandleForReading.close()
             if running.started(pid) { running.stop() }
             // Weak: the deadline may be a day off (the local Git panel's commands), and a run
             // that has ended must not stay in memory until then. While it runs, the process's

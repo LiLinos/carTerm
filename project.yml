@@ -126,8 +126,10 @@ targets:
           from="$SRCROOT/build/service/carterm-service" to="$CODESIGNING_FOLDER_PATH/Contents/Helpers/carterm-service"
           if [ -f "$from" ]; then
             cp "$from" "$to.new" && codesign --force --sign - --identifier dev.carterm.service "$to.new" && mv "$to.new" "$to"
+            # `carterm` in the terminals' PATH (§24.3).
+            mkdir -p "${to%/*}/bin" && ln -sfn ../carterm-service "${to%/*}/bin/carterm"
           else
-            rm -f "$to"
+            rm -rf "$to" "${to%/*}/bin"
           fi
       # The ones for servers (§23.7). A carTerm that updates itself has only the list of them and
       # downloads from its release; one built here has no such place and brings them along.

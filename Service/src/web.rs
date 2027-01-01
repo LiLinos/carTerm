@@ -1018,7 +1018,8 @@ impl Web {
         let turn = peer.connect(&s, known.then_some(got));
         peer.send(self.doors.list(peer.is_near()));
         peer.send(self.members(&peer));
-        [crate::consent::page(), crate::works::page(), crate::scripts::page()].iter().for_each(|m| peer.send(Message::text(m.to_string())));
+        // What it had of these went with its line.
+        [crate::consent::page(), crate::works::page(), crate::scripts::page()].iter().filter(|m| m["list"] != serde_json::json!([])).for_each(|m| peer.send(Message::text(m.to_string())));
         log(&format!("web: {} {}, {}", peer.name, if known { "is back" } else { "connected" }, if packs { "compressed" } else { "not compressed" }), false);
         self.keep_devices();
         self.tell(&Event::Peer { peer: peer.id, device: &peer.device, here: true });

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Any JSON value (MCP messages and the agent socket; technical-design.md §14).
+/// Any JSON value (what the service says and hears; technical-design.md §24.2).
 public enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
@@ -40,6 +40,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
 
     public var string: String? { if case .string(let s) = self { return s }; return nil }
     public var bool: Bool? { if case .bool(let b) = self { return b }; return nil }
+    public var list: [JSONValue]? { if case .array(let a) = self { return a }; return nil }
     public var int: Int? {
         if case .number(let n) = self, n == n.rounded(), abs(n) < 9e15 { return Int(n) }
         return nil
@@ -66,19 +67,13 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral, Ex
     public init(dictionaryLiteral v: (String, JSONValue)...) { self = .object(Dictionary(uniqueKeysWithValues: v)) }
 }
 
-/// The socket between `CarTerm --mcp` and the running app: one JSON line each way.
+/// What a program in a terminal of carTerm finds the service by (technical-design.md §24.2).
 public enum AgentWire {
     public static let socketVariable = "CARTERM_AGENT_SOCKET"
+    /// For settings of agents that were written before 0.23: says nothing any more.
     public static let tokenVariable = "CARTERM_AGENT_TOKEN"
-    /// Which carTerm terminal the program runs in: a tab's UUID, or `dock` (§14.2 where_am_i).
+    /// Which terminal it runs in: its id.
     public static let tabVariable = "CARTERM_TAB_ID"
-    /// Added to every call's arguments by `--mcp` (§14.7): the program ("name/version") and the
-    /// terminal it runs in.
-    public static let clientArgument = "_client"
-    public static let ownTabArgument = "_own_tab"
-    /// Which `--mcp` process asks, a random word of its own: what one program has read says
-    /// nothing about another (§14.5b).
-    public static let programArgument = "_program"
     /// The ssh config file that lends carTerm's connections to the programs' own ssh (§14.9).
     /// A Debug build has its own: it runs next to the installed app.
     public static let sshConfigPath: String = {
@@ -89,23 +84,4 @@ public enum AgentWire {
         #endif
         return (NSHomeDirectory() as NSString).appendingPathComponent(".carterm/" + name)
     }()
-    /// The longest a call may ask to wait, in seconds.
-    public static let longestWait = 86_400
-
-    public static func request(token: String, tool: String, args: JSONValue) -> JSONValue {
-        ["token": .string(token), "tool": .string(tool), "args": args]
-    }
-
-    public struct Reply: Equatable, Sendable {
-        public var ok: Bool
-        public var text: String
-        public init(ok: Bool, text: String) { self.ok = ok; self.text = text }
-
-        public var json: JSONValue { ["ok": .bool(ok), "text": .string(text)] }
-        public init?(_ v: JSONValue) {
-            guard let ok = v["ok"]?.bool, let text = v["text"]?.string else { return nil }
-            self.ok = ok; self.text = text
-        }
-        public static func error(_ text: String) -> Reply { Reply(ok: false, text: text) }
-    }
 }

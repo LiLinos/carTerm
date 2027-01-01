@@ -17,8 +17,9 @@ use crate::{ALL, PLACE, away, events, mesh, os, own, setup, web, works};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::process::Command;
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -78,11 +79,15 @@ pub struct Row {
     pub command: Option<String>,
     /// At the prompt of its shell; not known: none.
     pub at_prompt: Option<bool>,
-    /// working, waiting, done, error: as its program says; ended, lost; attention: it has rung.
+    /// working, waiting, done, error: as its program says; ended, lost; attention: it has rung;
+    /// connecting: its ssh logs in, and may ask for a password; transfer: a file goes through it.
     pub state: Option<String>,
     pub message: Option<String>,
     /// Seconds since it printed something.
     pub idle: Option<f64>,
+    /// Seconds since something was typed there by this interface.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed: Option<f64>,
     pub full_screen: bool,
     /// A machine that is tagged red, or an ssh to one: agents and scripts only look.
     pub read_only: bool,
@@ -116,11 +121,12 @@ struct Memory {
     seen: BTreeMap<(String, String), Seen>,
     /// Who has opened a tab may close it.
     opened: BTreeMap<String, String>,
+    typed: BTreeMap<String, Instant>,
     /// Machines, and jobs, that are allowed until the service ends.
     machines: BTreeSet<String>,
     jobs: BTreeSet<String>,
 }
-static MEMORY: Mutex<Memory> = Mutex::new(Memory { seen: BTreeMap::new(), opened: BTreeMap::new(), machines: BTreeSet::new(), jobs: BTreeSet::new() });
+static MEMORY: Mutex<Memory> = Mutex::new(Memory { seen: BTreeMap::new(), opened: BTreeMap::new(), typed: BTreeMap::new(), machines: BTreeSet::new(), jobs: BTreeSet::new() });
 
 // carTerm's line.
 
@@ -135,6 +141,8 @@ static SAID: Mutex<Value> = Mutex::new(Value::Null);
 
 /// carTerm is here; or has something new to say of itself.
 pub fn desk(line: &Arc<Line>, said: Value) {
+    #[cfg(unix)]
+    before(&said);
     *SAID.lock().unwrap() = said;
     let mut d = DESK.lock().unwrap();
     if d.as_ref().is_some_and(|d| Arc::ptr_eq(&d.line, line)) {
@@ -146,6 +154,29 @@ pub fn desk(line: &Arc<Line>, said: Value) {
     line.json(&json!({ "t": "works", "list": works::list() }));
     line.json(&crate::scripts::desk());
     mesh::changed();
+}
+/// Up to 0.22 carTerm had a socket of its own for these programs. Those that were started then
+/// still ask there; they are told what to do, as long as this runs.
+#[cfg(unix)]
+fn before(said: &Value) {
+    use std::io::{BufRead, BufReader, Write};
+    static THERE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    for p in said["before"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if !THERE.lock().unwrap().insert(p.into()) {
+            continue;
+        }
+        let _ = std::fs::remove_file(p);
+        let Ok(l) = os::UnixListener::bind(p) else { continue };
+        thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                thread::spawn(move || {
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                    let _ = BufReader::new(&s).read_line(&mut String::new());
+                    let _ = s.write_all(b"{\"ok\":false,\"text\":\"carTerm was updated, and this MCP server is still the one from before. The user has to connect it again: in Claude Code with /mcp (carterm, Reconnect), elsewhere by starting the agent again.\"}\n");
+                });
+            }
+        });
+    }
 }
 /// That line has ended.
 pub fn over(line: &Arc<Line>) {
@@ -193,8 +224,15 @@ fn call(verb: &str, a: Value, within: Duration) -> Said {
 const SOON: Duration = Duration::from_secs(20);
 /// The reasons there are.
 pub fn known(w: &str) -> &'static str {
-    const ALL: [&str; 30] = ["outside", "kept", "service", "away", "quit", "many", "desk", "tab", "host", "declined", "nobody", "red", "changed", "front", "unread", "ended", "own", "connect", "busy", "secret", "text", "key", "start", "off", "file", "folder", "none", "window", "script", "old"];
+    const ALL: [&str; 31] = ["outside", "files", "kept", "service", "away", "quit", "many", "desk", "tab", "host", "declined", "nobody", "red", "changed", "front", "unread", "ended", "own", "connect", "busy", "secret", "text", "key", "start", "off", "file", "folder", "none", "window", "script", "old"];
     ALL.iter().find(|k| **k == w).copied().unwrap_or("none")
+}
+
+/// `carterm` of this very service, for what it has done by it.
+pub fn command(words: &[&str]) -> Command {
+    let mut c = Command::new(std::env::current_exe().unwrap_or("carterm-service".into()));
+    c.arg("cli").args(words).envs(PLACE.get().map(|p| ("CARTERM_AGENT_SOCKET", p)));
+    c
 }
 
 // The environment of every terminal.
@@ -242,7 +280,7 @@ pub fn does(verb: &str, by: &By, a: &Value, line: &Arc<Line>) -> Said {
     web::web().away.is_here();
     match verb {
         "state" => Ok(state()),
-        "tabs" => Ok(json!(rows(a["deep"] == true)?)),
+        "tabs" => Ok(json!(rows(a["deep"] == true, None)?)),
         "tab" => Ok(json!(row(text(a, "tab"), a["deep"] == true)?)),
         "look" => look(by, a),
         "type" => types(by, a, line),
@@ -269,7 +307,7 @@ pub fn does(verb: &str, by: &By, a: &Value, line: &Arc<Line>) -> Said {
             }
         }
         "hosts" => hosts(),
-        "way" => way(text(a, "host")),
+        "way" => way(text(a, "host"), a["files"] == true),
         "allow" => allow(by, a, line),
         "work" => {
             let mut w: works::Work = serde_json::from_value(a["work"].clone()).unwrap_or_default();
@@ -282,6 +320,7 @@ pub fn does(verb: &str, by: &By, a: &Value, line: &Arc<Line>) -> Said {
         }
         "works" => Ok(works::list()),
         "stop" => Ok(json!(works::stop(text(a, "id")))),
+        "file" => Ok(json!({ "writes": file(a, line) })),
         "show" => call("show", a.clone(), Duration::from_secs(120)),
         "watch" => {
             events::watch(line, a["events"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect());
@@ -316,9 +355,10 @@ fn term(id: &str) -> Option<Arc<Term>> {
     ALL.get().and_then(|a| a.term(id).or_else(|| a.term(&id.to_lowercase())).or_else(|| a.term(&id.to_uppercase())))
 }
 
-fn rows(deep: bool) -> Result<Vec<Row>, No> {
+/// `deep`: machines are asked what runs in front there, `Some` tab's alone.
+fn rows(deep: bool, only: Option<&str>) -> Result<Vec<Row>, No> {
     let mut all: Vec<Row> = if has_desk() {
-        serde_json::from_value(call("tabs", json!({ "deep": deep }), SOON)?).map_err(|e| No("none", e.to_string()))?
+        serde_json::from_value(call("tabs", json!({ "deep": deep, "only": only }), SOON)?).map_err(|e| No("none", e.to_string()))?
     } else {
         let k = web::web().away.now().ok_or(no("desk"))?;
         // Those on other machines are asked there, all at once.
@@ -341,6 +381,7 @@ impl Row {
     /// What its terminal says, wherever the rest is from.
     fn fill(&mut self) {
         self.title = away::plain(&self.title);
+        self.typed = MEMORY.lock().unwrap().typed.get(&self.id.to_lowercase()).map(|t| t.elapsed().as_secs_f64());
         let Some(t) = term(&self.id) else { return };
         let mut n = t.now.lock().unwrap();
         self.full_screen = n.core.other_screen();
@@ -403,13 +444,12 @@ fn row(id: &str, deep: bool) -> Result<Row, No> {
         let k = web::web().away.now().ok_or(no("desk"))?;
         let t = k.tabs.iter().find(|t| t.id.eq_ignore_ascii_case(id)).ok_or(no("tab"))?;
         let it = ours(&k, t, true).ok_or(no("tab"))?;
-        let mut r = rows(false)?.into_iter().find(|r| r.id.eq_ignore_ascii_case(id)).ok_or(no("tab"))?;
+        let mut r = rows(false, None)?.into_iter().find(|r| r.id.eq_ignore_ascii_case(id)).ok_or(no("tab"))?;
         (r.folder, r.program, r.command, r.at_prompt, r.runs_by_shell) = (it.folder, it.program, it.command, it.at_prompt.or(r.at_prompt), it.runs_by_shell);
         r.fill();
         return Ok(r);
     }
-    let all: Vec<Row> = rows(deep)?;
-    all.into_iter().find(|r| r.id.eq_ignore_ascii_case(id)).ok_or(no("tab"))
+    rows(deep, Some(id))?.into_iter().find(|r| r.id.eq_ignore_ascii_case(id)).ok_or(no("tab"))
 }
 
 /// The screen as it stands, for whoever wants to know whether it is still the same.
@@ -470,8 +510,11 @@ fn may_type(by: &By, id: &str) -> Result<Row, No> {
     if by.is_person() {
         return Ok(r);
     }
-    if r.read_only {
-        return Err(no("red"));
+    match r.state.as_deref() {
+        Some("connecting") => return Err(no("secret")),
+        Some("transfer") => return Err(No("none", "a file transfer (rz, sz) is running in this tab".into())),
+        _ if r.read_only => return Err(no("red")),
+        _ => {}
     }
     if term(&r.id).is_some_and(|t| t.pty.line() == crate::pty::Mode::Hidden) && r.host.is_none() {
         return Err(no("secret"));
@@ -526,8 +569,9 @@ fn types(by: &By, a: &Value, line: &Arc<Line>) -> Said {
         asks(Question { kind: "type".into(), what: r.name.clone(), detail: detail.join("\n"), ..of(by) }, line)?;
         r = may_type(by, id)?;
     }
+    let typed = || _ = MEMORY.lock().unwrap().typed.insert(r.id.to_lowercase(), Instant::now());
     let Some(t) = term(&r.id) else {
-        return call("type", json!({ "tab": r.id, "text": s, "keys": names }), SOON);
+        return call("type", json!({ "tab": r.id, "text": s, "keys": names }), SOON).inspect(|_| typed());
     };
     // For a person whole lines too: they go in as a paste.
     let said = away::typable(s);
@@ -537,6 +581,7 @@ fn types(by: &By, a: &Value, line: &Arc<Line>) -> Said {
         thread::sleep(Duration::from_millis(match i { 0 if said.is_empty() => 0, 0 => 200, _ => 40 }));
         t.type_in(|c| c.key(k));
     }
+    typed();
     if ok { Ok(json!({ "tab": r })) } else { Err(no("ended")) }
 }
 
@@ -591,7 +636,11 @@ fn open(by: &By, a: &Value, line: &Arc<Line>) -> Said {
         mesh::changed();
         id
     };
-    MEMORY.lock().unwrap().opened.insert(id.to_lowercase(), by.key.clone());
+    {
+        let mut m = MEMORY.lock().unwrap();
+        m.opened.insert(id.to_lowercase(), by.key.clone());
+        m.typed.insert(id.to_lowercase(), Instant::now());
+    }
     if !waits {
         return Ok(json!({ "id": id }));
     }
@@ -684,6 +733,44 @@ fn notify(by: &By, a: &Value) -> Said {
     Ok(Value::Null)
 }
 
+// Files.
+
+#[derive(Default)]
+struct Files {
+    held: BTreeMap<String, Weak<Line>>,
+    /// Which change of all it was that wrote it last: size and time miss a quick one to the same length.
+    writes: BTreeMap<String, u64>,
+    last: u64,
+}
+static FILES: Mutex<Files> = Mutex::new(Files { held: BTreeMap::new(), writes: BTreeMap::new(), last: 0 });
+static FREE: Condvar = Condvar::new();
+/// Each program reads and writes files itself, but one at a time changes one (§14.5b). `hold`: it
+/// waits until no other does, and has it until it has `wrote`, or its line ends.
+fn file(a: &Value, line: &Arc<Line>) -> u64 {
+    let key = [text(a, "machine"), text(a, "path")].join("\0");
+    let mut f = FILES.lock().unwrap();
+    match text(a, "do") {
+        "hold" => {
+            while !line.is_over() && f.held.get(&key).and_then(Weak::upgrade).is_some_and(|l| !l.is_over() && !Arc::ptr_eq(&l, line)) {
+                f = FREE.wait_timeout(f, Duration::from_millis(50)).unwrap().0;
+            }
+            f.held.insert(key.clone(), Arc::downgrade(line));
+        }
+        "wrote" => {
+            f.last += 1;
+            if f.writes.len() > 5000 {
+                f.writes.clear();
+            }
+            let n = f.last;
+            f.writes.insert(key.clone(), n);
+            f.held.remove(&key);
+            FREE.notify_all();
+        }
+        _ => {}
+    }
+    f.writes.get(&key).copied().unwrap_or(0)
+}
+
 // Machines.
 
 /// As a program gets there.
@@ -738,12 +825,12 @@ fn hosts() -> Said {
     all.iter_mut().for_each(|m| (m.reach, m.sftp) = (vec![], vec![]));
     Ok(json!({ "here": { "name": here(), "id": who.map(|w| w.0), "system": std::env::consts::OS }, "machines": all }))
 }
-/// How to get there. On a Mac carTerm connects first, which may need its user.
-fn way(name: &str) -> Said {
+/// How to get there. On a Mac carTerm connects first, which may need its user. `files`: to these too.
+fn way(name: &str, files: bool) -> Said {
     match place(name)? {
         Place::Here => Ok(json!({ "here": true, "name": here() })),
         Place::Service(id) => Ok(json!({ "through": id, "name": name })),
-        Place::At(m) if has_desk() => call("way", json!({ "host": m.name }), Duration::from_secs(100)),
+        Place::At(m) if has_desk() => call("way", json!({ "host": m.name, "files": files }), Duration::from_secs(120)),
         Place::At(m) => Ok(json!(m)),
     }
 }

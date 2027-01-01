@@ -5,12 +5,14 @@ import SSHControl
 // Started by ssh to ask for a password (technical-design.md §5.4): answer and be gone.
 if let status = Askpass.answerIfAsked() { exit(status) }
 
-// `CarTerm --mcp`: an MCP server on stdio for agents started in carTerm's local tabs
-// (technical-design.md §14.1). No window, no libghostty; it talks to the running app.
+// `CarTerm --mcp`: an MCP server on stdio for agents started in carTerm's tabs, which is the
+// service's (technical-design.md §24.2): this process becomes that one.
 if CommandLine.arguments.dropFirst().contains("--mcp") {
-    let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-    MCPStdio.run(version: v)
-    exit(0)
+    let p = KeptPrograms.serviceProgram
+    var words: [UnsafeMutablePointer<CChar>?] = [strdup(p), strdup("mcp"), nil]
+    execv(p, &words)
+    FileHandle.standardError.write(Data("CarTerm --mcp: \(p): \(String(cString: strerror(errno)))\n".utf8))
+    exit(1)
 }
 
 // Started by macOS at login, for devices that connect while carTerm is closed (§23.8).

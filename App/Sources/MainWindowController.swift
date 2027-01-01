@@ -499,6 +499,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// A tab for `target` that does not take the place of the one the user is looking at (an
     /// agent's connection, §14; asked for on a phone, §21.9). nil: this Mac.
     func connectInBackground(to target: SSHTarget?, byProgram: Bool = false) -> SessionViewController { center.openTab(target, select: false, byProgram: byProgram) }
+    /// For a program (§24.3): beside the tab that it runs in. The user stays where they are, unless `focus`.
+    func openByProgram(_ target: SSHTarget?, command: String?, folder: String?, name: String?, beside: UUID?, split: SplitDirection?, focus: Bool) -> SessionViewController {
+        center.openByProgram(target, command: command, folder: folder, name: name, beside: beside, split: split, focus: focus)
+    }
 
     /// One that was opened on another device (§22.5).
     func takeIn(_ s: SessionViewController, select: Bool) { center.takeIn(s, select: select) }
@@ -760,7 +764,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Shows `path` on `target` in the files panel: brings one of the host's tabs forward
     /// (opening one if needed) and opens the directory there.
-    func reveal(_ target: SSHTarget, path: String, isDirectory: Bool) async {
+    func reveal(_ target: SSHTarget?, path: String, isDirectory: Bool) async {
         if let s = center.sessions.first(where: { $0.target == target }) {
             center.select(s.id)
         } else {

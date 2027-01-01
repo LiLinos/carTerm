@@ -2,9 +2,10 @@ import AppKit
 import SessionCore
 import SSHControl
 
-/// Commands and file changes made through carTerm by programs in its local terminals
-/// (technical-design.md §14.3). Shown as the host's "后台" work, with no separate page. The
-/// list says which tab it comes from and stops what runs (§14.8). Kept in memory only.
+/// Commands and file changes made through carTerm by programs (technical-design.md §14.3),
+/// which the service knows of (§24.8), and some of carTerm's own. Shown as the host's "后台"
+/// work, with no separate page. The list says which tab it comes from and stops what runs
+/// (§14.8). Kept in memory only.
 @MainActor
 final class BackgroundCommands {
     static let shared = BackgroundCommands()
@@ -23,13 +24,13 @@ final class BackgroundCommands {
     }
 
     struct Entry: Identifiable {
-        let id = UUID()
+        var id = UUID()
         let host: String
         let kind: Kind
         /// The command line, or the file path.
         let text: String
         let cwd: String?
-        let started = Date()
+        var started = Date()
         var finished: Date?
         /// nil while running; 0 = success.
         var status: Int32?
@@ -96,41 +97,42 @@ final class BackgroundCommands {
         notify()
     }
 
-    /// Stopping it did not work: it can be tried again.
-    func couldNotStop(_ id: UUID, _ why: String) {
-        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].stopped, !entries[i].cancelled else { return }
-        entries[i].stopped = false
-        entries[i].canStop = true
-        entries[i].detail = why + (entries[i].detail.isEmpty ? "" : "\n\n" + entries[i].detail)
-        notify()
-    }
+    // MARK: What programs do, as the service says
 
-    /// Nobody waits for the job any more; it goes on, and can still be stopped (§14.9).
-    func detach(_ id: UUID, detail: String) {
-        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].running else { return }
-        entries[i].finished = Date()
-        entries[i].detached = true
-        entries[i].detail = String(detail.prefix(16_384))
+    private var works = Set<UUID>()
+
+    /// All that there is of it now.
+    func take(_ all: [ProgramWork]) {
+        let gone = works.subtracting(all.map(\.id))
+        entries.removeAll { gone.contains($0.id) }
+        works = Set(all.map(\.id))
+        for w in all { put(w) }
+        entries.sort { $0.started < $1.started }
         notify()
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { MainActor.assumeIsolated { self.notify() } }
     }
-
-    /// It came to nothing that ran: no row for it.
-    func drop(_ id: UUID) {
-        stops[id] = nil
-        entries.removeAll { $0.id == id }
+    /// What one of them has printed by now.
+    func goesOn(_ w: ProgramWork) {
+        guard works.contains(w.id) else { return }
+        put(w)
         notify()
     }
-
-    /// Waited for again: the same row goes on. False when it is not there any more.
-    func reattach(_ id: UUID) -> Bool {
-        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].detached else { return false }
-        entries[i].finished = nil
-        entries[i].detached = false
-        notify()
-        return true
+    private func put(_ w: ProgramWork) {
+        let i = entries.firstIndex { $0.id == w.id }, was = i.map { entries[$0] }
+        var e = Entry(host: w.machine, kind: w.kind, text: w.what, cwd: w.cwd)
+        (e.id, e.started, e.status, e.detail) = (w.id, w.began, w.status, w.output)
+        let tab = (NSApp.delegate as? AppDelegate)?.everySession.first { $0.id == w.tab }
+        e.by = .init(tab: w.tab.flatMap { tab != nil || was?.by?.tab != nil ? $0 : nil }, name: tab?.plainTitle ?? was?.by?.name ?? w.by)
+        e.detached = w.left && w.ended == nil
+        // Of one that is left: since when, as far as it is known here.
+        e.finished = w.ended ?? (e.detached ? was?.finished ?? Date() : nil)
+        e.stopped = w.stopped
+        e.cancelled = w.stopped && w.ended != nil
+        e.canStop = w.ended == nil && !w.stopped
+        if e.canStop { stops[w.id] = { AgentService.shared.stopWork(w.id) } } else { stops[w.id] = nil }
+        if w.kind != .command, w.status == 0, was?.status == nil { RemoteFileChange.post(host: w.machine, path: w.what) }
+        if let i { entries[i] = e } else { entries.append(e) }
     }
-    func wasStopped(_ id: UUID) -> Bool { entries.first { $0.id == id }?.stopped ?? false }
 
     func isRunning(host: String) -> Bool { entries.contains { $0.host == host && $0.running } }
 

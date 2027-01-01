@@ -54,6 +54,9 @@ pub fn nobody_reads(name: &'static str) {
 pub fn run(args: &[&str]) -> ! {
     nobody_reads("carterm");
     let r = match args {
+        ["version" | "--version" | "-v"] => Ok(println!("{}", version())),
+        // There it comes with carTerm, which sees to all that.
+        _ if cfg!(target_os = "macos") => exit(cli::run(args)),
         [] => status(),
         ["pair"] => pair(true),
         ["update"] => update(false),
@@ -62,7 +65,6 @@ pub fn run(args: &[&str]) -> ! {
         ["remove"] => remove(),
         // The installer: from the folder that all was unpacked in.
         ["install"] => install(),
-        ["version" | "--version" | "-v"] => Ok(println!("{}", version())),
         _ => {
             if matches!(args, ["help" | "--help" | "-h"]) {
                 help();
@@ -100,6 +102,13 @@ fn help() {
     l.iter().for_each(|(c, what)| println!("  {:n$}   {what}", me().to_string() + c));
 }
 pub fn version() -> String {
+    // carTerm's own.
+    #[cfg(target_os = "macos")]
+    if let Some(v) = env::current_exe().and_then(fs::canonicalize).ok().and_then(|p| fs::read_to_string(p.ancestors().nth(2)?.join("Info.plist")).ok()).and_then(|s| {
+        Some(s.split_once("<key>CFBundleShortVersionString</key>")?.1.split_once("<string>")?.1.split_once('<')?.0.to_string())
+    }) {
+        return v;
+    }
     fs::read_to_string(os::ours().join("bin/version")).unwrap_or_default().trim().into()
 }
 /// Where all of it is, for somebody to read.

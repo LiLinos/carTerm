@@ -3,197 +3,282 @@ import SessionCore
 import SFTPKit
 import SSHControl
 import TerminalEngine
+import WebRemote
 
-/// Lets programs started in carTerm's local terminals (e.g. Claude Code via `CarTerm --mcp`)
-/// work on remote hosts through carTerm's connections and show results in carTerm
-/// (technical-design.md §14). Their work appears as ordinary background activity.
+/// carTerm's side of what programs can ask for (technical-design.md §24.2): `carterm`, its MCP
+/// server and scripts ask the service, and the service asks here, on a line that stays, what only
+/// carTerm knows or can do: which tabs there are, opening, closing and choosing them, connecting.
+/// The rules are the service's. It says on the same line what the user is to be asked (§24.5) and
+/// which commands run (§24.8).
 @MainActor
 final class AgentService {
     static let shared = AgentService()
 
-    /// The first is this run's; others were earlier runs', whose programs know no other (§20).
-    private var servers: [AgentSocketServer] = []
-    private(set) var identities: [RunState.Agent] = []
-    private static func random(_ words: Int) -> String {
-        (0..<words).map { _ in String(format: "%08x", UInt32.random(in: .min ... .max)) }.joined()
-    }
-    /// What one program (one `CarTerm --mcp`) has seen: it says nothing about another's view
-    /// (technical-design.md §14.5b).
-    private final class Program {
-        /// (host, real path) → the file as it last read or wrote it.
-        var files: [String: Seen] = [:]
-        /// What each tab was called to it: what it may call the tab when it asks to type there
-        /// (§14.7).
-        var tabNames: [UUID: [String]] = [:]
-        /// What was in front in a tab when it last read it.
-        var tabReads: [UUID: Situation] = [:]
-        /// Hosts it ran commands on: when it began, and the line about the machine (§14.9).
-        var met: [String: Facts] = [:]
-        var used = Date()
-    }
-    /// `writes`: how often a file was written through here; its size and time (in seconds) miss
-    /// a quick change to the same length.
-    private struct Seen: Equatable { var mtime: UInt32?; var size: UInt64?; var writes: Int }
-    private final class Facts { let asked = Date(); var line: String?; var done = false, told = false }
-    private var programs: [String: Program] = [:]
-    private var writes: [String: Int] = [:]
-    /// Files being read, changed and written back: one at a time each.
-    private var writing = Set<String>()
-    /// Hosts approved for this run ("本次运行期间对这台机器都允许").
-    private var approvedHosts = Set<String>()
-    /// Commands approved with their job's name: waiting on asks nothing again (§14.9).
-    private var approvedJobs = Set<String>()
-    /// Jobs being waited for, or left to go on, by host and name.
-    private var jobs: [String: Job] = [:]
-    private final class Job { let entry: UUID; var waiters = 0; init(_ entry: UUID) { self.entry = entry } }
-    private var watching = false
-    /// `waiting`: the screen, when nothing had been printed for a while (a question, a prompt).
-    private struct Situation { var program: String?; var fullScreen: Bool; var pane: Int?; var waiting: String? }
+    private var line: ServiceWebLine?, opens = 0, isOpening = false, isOver = false
+    /// What was said of this carTerm last.
+    private var said: JSONValue?
+    /// Machines that the user has allowed until the service ends ("本次运行期间都允许").
+    private var allowedHosts = Set<String>()
+    /// The sockets of carTerm up to 0.22, which programs that were started in its tabs still ask:
+    /// the service tells them to connect again.
+    private var before: [String] = []
+    private var isWatching = false
 
-    /// Variables for a local terminal; empty when disabled or not running. `tab`: which
-    /// terminal (a tab's UUID, or "dock") for where_am_i (§14.2).
+    /// For a terminal of this Mac, by its id: where the service is, and `carterm` for its shell,
+    /// behind whatever the user has of that name.
     func environment(tab: String) -> [String: String] {
-        guard !servers.isEmpty, let me = identities.first, AppContext.shared.settings.preferences.agentEnabled else { return [:] }
-        return [AgentWire.socketVariable: me.socket, AgentWire.tokenVariable: me.token, AgentWire.tabVariable: tab]
+        guard KeptPrograms.shared.service != nil else { return [:] }
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        return [AgentWire.socketVariable: KeptPrograms.servicePath, AgentWire.tokenVariable: "carterm", AgentWire.tabVariable: tab,
+                "PATH": path + ":" + (KeptPrograms.serviceProgram as NSString).deletingLastPathComponent + "/bin"]
     }
 
-    /// One socket per run (`agent-r<random>.sock`), so two carTerm instances never take each
-    /// other's; or that of the run whose programs were taken over. Those of versions that
-    /// named them by process are removed once that is gone.
+    // MARK: The line
+
     func start() {
-        guard servers.isEmpty, AppContext.shared.settings.preferences.agentEnabled else { return }
-        let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".carterm")
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        chmod(dir, 0o700)
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where name.hasPrefix("agent-") && name.hasSuffix(".sock") {
-            let pid = Int32(name.dropFirst(6).dropLast(5)) ?? 0
-            if pid > 0, kill(pid, 0) != 0 { unlink((dir as NSString).appendingPathComponent(name)) }
-        }
-        if identities.isEmpty { identities = KeptPrograms.shared.left?.agents ?? [] }
-        if identities.isEmpty {
-            let name = "agent-r\(Self.random(1)).sock"
-            var path = (dir as NSString).appendingPathComponent(name)
-            if path.utf8.count > 100 { path = NSTemporaryDirectory() + "carterm-" + name }
-            identities = [.init(socket: path, token: Self.random(4))]
-        }
-        do {
-            for i in identities {
-                let s = AgentSocketServer(path: i.socket, token: i.token) { tool, args in
-                    await AgentService.shared.call(tool, args)
-                }
-                try s.start()
-                servers.append(s)
-                appLog.info("agent socket at \(i.socket, privacy: .public)")
-            }
-            #if DEBUG
-            // Self-tests drive `CarTerm --mcp` from a script instead of a local tab.
-            if let f = UserDefaults.standard.string(forKey: "selfTestAgentEnvFile") {
-                try? JSONSerialization.data(withJSONObject: environment(tab: "selftest")).write(to: URL(fileURLWithPath: f))
-            }
-            #endif
-        } catch {
-            appLog.error("agent socket: \(String(describing: error), privacy: .public)")
-        }
-        if !watching {
-            watching = true
+        if !isWatching {
+            isWatching = true
+            before = (KeptPrograms.shared.left?.agents ?? []).map(\.socket)
             for n in [SettingsStore.hostSettingsDidChange, SettingsStore.savedHostsDidChange] {
                 NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in
                     MainActor.assumeIsolated { AgentService.shared.shareConnections() }
                 }
             }
+            shareConnections()
         }
-        shareConnections()      // without hosts approved only for the last run
+        guard line == nil, !isOpening, !isOver, let service = KeptPrograms.shared.service else { return }
+        isOpening = true
+        opens += 1
+        let n = opens, me = me
+        Task {
+            let l = await Task.detached {
+                service.standingLine(Data((["t": "desk", "said": me] as JSONValue).line.utf8),
+                                     received: { d in
+                                         guard let v = JSONValue.parse(String(decoding: d, as: UTF8.self)) else { return }
+                                         Task { @MainActor in AgentService.shared.heard(v, n) }
+                                     },
+                                     over: { Task { @MainActor in AgentService.shared.lost(n) } })
+            }.value
+            isOpening = false
+            guard n == opens, !isOver, let l else { l?.close(); return again() }
+            line = l
+            said = me
+            settingsChanged()
+        }
     }
 
-    /// Writes the ssh config file that lends carTerm's connections to the programs' own ssh,
-    /// scp and rsync (§14.9), when it would say something new. Not to hosts where commands need
-    /// the user's word first. It stays when carTerm quits: then ssh logs in by itself.
-    func shareConnections() {
-        let path = AgentWire.sshConfigPath, ctx = AppContext.shared
-        guard ctx.settings.preferences.agentEnabled else { unlink(path); return }
-        var user = "~/.ssh/config"
-        #if DEBUG
-        if let f = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") { user = f }
-        #endif
-        let hosts = ctx.hostAliases().compactMap { ctx.target(for: $0) }.map { SharedSSHConfig.Host($0, shared: !asksFirst($0)) }
-        let text = Data(SharedSSHConfig.text(hosts, controlPath: ctx.controlPath, userConfig: user).utf8)
-        guard FileManager.default.contents(atPath: path) != text else { return }
-        let new = path + ".new"
-        guard FileManager.default.createFile(atPath: new, contents: text, attributes: [.posixPermissions: 0o600]), rename(new, path) == 0 else {
-            appLog.error("cannot write \(path, privacy: .public)")
-            return
-        }
+    #if DEBUG
+    /// Programs can ask now.
+    func readyForTests() async {
+        start()
+        for _ in 0..<100 where line == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+    #endif
+
+    private func lost(_ n: Int) {
+        guard n == opens else { return }
+        line?.close()
+        line = nil
+        opens += 1
+        Asks.shared.show([])
+        if !isOver { again() }
+    }
+    /// The service was replaced by a newer one, or is gone: again in a moment.
+    private func again() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { AgentService.shared.start() } }
     }
 
     func stop() {
-        servers.forEach { $0.stop() }
-        servers = []
+        isOver = true
+        line?.close()
+        line = nil
     }
 
-    // MARK: Dispatch
+    private func send(_ v: JSONValue) { line?.send(Data(v.line.utf8)) }
 
-    func call(_ tool: String, _ a: JSONValue) async -> AgentWire.Reply {
-        guard AppContext.shared.settings.preferences.agentEnabled else {
-            return .error("The user has turned this off in carTerm's settings.")
-        }
-        do {
-            switch tool {
-            case "list_hosts": return .init(ok: true, text: await listHosts())
-            case "run_command": return try await runCommand(a)
-            case "read_file": return try await readFile(a)
-            case "edit_file": return try await editFile(a)
-            case "write_file": return try await writeFile(a)
-            case "open_terminal": return try openTerminal(a)
-            case "open_file": return try await openFile(a)
-            case "show_in_files": return try await showInFiles(a)
-            case "list_tabs": return .init(ok: true, text: await listTabs(a))
-            case "read_tab": return try await readTab(a)
-            case "send_to_tab": return try await sendToTab(a)
-            case "where_am_i": return .init(ok: true, text: whereAmI(a["tab"]?.string))
-            case "select_tab": return try selectTab(a)
-            default: return .error("Unknown tool \(tool)")
+    /// What the service goes by.
+    private var me: JSONValue {
+        let p = AppContext.shared.settings.preferences
+        let confirm = ["all": "all", "never": "none"][p.agentConfirm] ?? "production"
+        return ["off": .bool(!p.agentEnabled), "confirm": .string(confirm), "version": .string(Self.version),
+                "before": .array(before.map { .string($0) })]
+    }
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+
+    func settingsChanged() {
+        shareConnections()
+        guard line != nil, me != said else { return }
+        said = me
+        send(["t": "desk", "said": me])
+    }
+
+    private func heard(_ v: JSONValue, _ n: Int) {
+        guard n == opens, !isOver else { return }
+        switch v["t"]?.string {
+        case "call":
+            let number = v["n"] ?? .null, verb = v["verb"]?.string ?? "", a = v["a"] ?? .null
+            Task {
+                var answer: JSONValue
+                do { answer = ["v": try await does(verb, a)] } catch {
+                    let no = error as? No ?? No("none", "\(error)")
+                    answer = ["why": .string(no.why), "more": .string(no.more)]
+                }
+                send(["t": "answer", "n": number, "v": answer])
             }
-        } catch let e as ToolError {
-            return .error(e.message)
-        } catch {
-            return .error(String(describing: error))
+        case "asks": Asks.shared.show((v["list"]?.list ?? []).compactMap(Asks.Question.init))
+        case "works": BackgroundCommands.shared.take((v["list"]?.list ?? []).compactMap(ProgramWork.init))
+        case "work": (v["work"].flatMap(ProgramWork.init)).map(BackgroundCommands.shared.goesOn)
+        case "allowed":
+            v["host"]?.string.map { _ = allowedHosts.insert($0) }
+            shareConnections()
+        default: break
         }
     }
 
-    struct ToolError: Error { let message: String; init(_ m: String) { message = m } }
+    /// `n`: which answer, as it stands; -1: no.
+    func answer(_ id: String, _ n: Int) { send(["t": "answered", "id": .string(id), "n": .number(Double(n))]) }
+    func stopWork(_ id: UUID) { send(["t": "stopwork", "id": .string(id.uuidString)]) }
 
-    private func string(_ a: JSONValue, _ key: String) throws -> String {
-        guard let s = a[key]?.string, !s.isEmpty else { throw ToolError("Missing argument: \(key)") }
+    // MARK: What it is asked
+
+    /// A word that the service knows (`api::known`), and what goes with it.
+    struct No: Error { var why: String, more = ""; init(_ why: String, _ more: String = "") { (self.why, self.more) = (why, more) } }
+
+    private var app: AppDelegate? { NSApp.delegate as? AppDelegate }
+    private var front: MainWindowController? { app?.keyWindowController ?? app?.frontWindowController }
+
+    func does(_ verb: String, _ a: JSONValue) async throws -> JSONValue {
+        switch verb {
+        case "tabs": return .array(await rows(deep: a["deep"]?.bool == true, only: a["only"]?.string?.lowercased()))
+        case "text":
+            let s = try tab(a), lines = a["lines"]?.int ?? 100
+            return ["text": .string(lines > 0 ? s.recentText(lines: lines) : s.liveSurface?.text(history: false) ?? "")]
+        case "type": try await type(a)
+        case "rename": try tab(a).rename(a["name"]?.string.flatMap { $0.isEmpty ? nil : $0 })
+        case "select":
+            let s = try tab(a)
+            guard let w = window(of: s) else { throw No("window") }
+            w.select(s)
+        case "open": return ["id": .string(try open(a).id.uuidString.lowercased())]
+        case "close":
+            let s = try tab(a)
+            if let w = window(of: s) { w.close(s) } else { DeviceTabs.shared.close(s) }
+        case "notify":
+            let s = try? tab(a), title = a["title"]?.string ?? ""
+            NotificationPresenter.shared.post(title: title.isEmpty ? s?.plainTitle ?? "carTerm" : title, body: a["text"]?.string ?? "", session: s?.id)
+            s?.markAttention()
+        case "hosts": return .array(await machines())
+        case "way": return try await way(a)
+        case "show": return try await show(a)
+        default: throw No("old")
+        }
+        return .null
+    }
+
+    private func tab(_ a: JSONValue) throws -> SessionViewController {
+        guard let id = a["tab"]?.string.flatMap(UUID.init(uuidString:)), let s = app?.everySession.first(where: { $0.id == id }) else { throw No("tab") }
+        return s
+    }
+    private func window(of s: SessionViewController) -> MainWindowController? {
+        app?.windowControllers.first { $0.sessionControllers.contains { $0 === s } }
+    }
+
+    // MARK: Tabs
+
+    private func rows(deep: Bool, only: String?) async -> [JSONValue] {
+        guard let app else { return [] }
+        let all = app.windowControllers.enumerated().flatMap { i, w in w.sessionControllers.map { (i + 1, w.activeSession === $0, $0) } }
+            + DeviceTabs.shared.sessions.map { (0, false, $0) }
+        // Side by side: each of a server asks its host.
+        let asked = all.map { r in Task { await row(r.2, window: r.0, active: r.1, deep: deep && (only == nil || only == r.2.id.uuidString.lowercased())) } }
+        var out: [JSONValue] = []
+        for t in asked { out.append(await t.value) }
+        return out
+    }
+
+    /// As `api::Row` has it.
+    private func row(_ s: SessionViewController, window: Int, active: Bool, deep: Bool) async -> JSONValue {
+        let p = deep || s.isLocal || s.isTmux ? await s.foregroundProgram() : nil
+        let folder = s.currentDirectory ?? p?.directory
+        var title = s.tabTitle
+        if title == s.displayName { title = folder.map { s.isLocal ? ($0 as NSString).abbreviatingWithTildeInPath : $0 } ?? title }
+        let t = s.tmuxActive ?? s
+        var r: [String: JSONValue] = [
+            "id": .string(s.id.uuidString.lowercased()), "machine": .string(s.displayName),
+            "title": .string(s.tmuxLabel.map { title.isEmpty ? $0 : "\($0) · \(title)" } ?? title),
+            "full_screen": .bool(s.liveSurface?.isAlternateScreen ?? false), "read_only": .bool(await isReadOnly(s, p)),
+            "active": .bool(active), "elsewhere": .bool(s.isLoose),
+        ]
+        r["host"] = s.target.map { .string($0.value) }
+        r["folder"] = folder.map { .string($0) }
+        if window > 0 { r["window"] = .number(Double(window)) }
+        if let p {
+            r["program"] = .string(WorkActivity.effective(command: p.name, args: p.args))
+            r["command"] = .string(String((p.args.isEmpty ? p.name : p.args.joined(separator: " ")).map { $0.isNewline || $0 == "\t" ? " " : $0 }.prefix(200)))
+            r["at_prompt"] = .bool(p.atPrompt)
+        }
+        if let pane = s.tmuxActive?.tmuxPaneOf?.pane { r["pane"] = .number(Double(pane)) }
+        if s.tmuxPanes.count > 1 { r["panes"] = .number(Double(s.tmuxPanes.count)) }
+        r["idle"] = t.lastOutput.map { .number(Date().timeIntervalSince($0)) }
+        r["state"] = state(s).map { .string($0) }
+        r["message"] = t.programStatus?.message.map { .string($0) }
+        return .object(r)
+    }
+    private func state(_ s: SessionViewController) -> String? {
+        if !s.isRunning { return "ended" }
+        if s.tmuxWindow?.controller.state == .lost { return "lost" }
+        // Where a login may be asking for a password.
+        if !s.isLocal, !s.isTmux, s.isLive != true { return s.isLive == false ? "lost" : "connecting" }
+        if s.liveSurface?.port.isTakenOver == true { return "transfer" }
+        switch (s.tmuxActive ?? s).programStatus?.state {
+        case .blocked?: return "waiting"
+        case .working?: return "working"
+        case .done?: return "done"
+        case .error?: return "error"
+        default: return s.needsAttention ? "attention" : nil
+        }
+    }
+
+    private func type(_ a: JSONValue) async throws {
+        let s = try tab(a)
+        guard s.isRunning, let surface = s.liveSurface else { throw No("ended") }
+        let text = a["text"]?.string ?? ""
+        let keys = try (a["keys"]?.list ?? []).compactMap(\.string).map { n in
+            guard let k = TerminalKey(n) else { throw No("key", n) }
+            return k
+        }
+        if !text.isEmpty { surface.typeText(text) }
+        for (i, k) in keys.enumerated() {
+            // A program that gets the text and Return at once may take both for a paste.
+            try? await Task.sleep(for: .milliseconds(i == 0 ? (text.isEmpty ? 0 : 200) : 40))
+            surface.press(k)
+        }
+    }
+
+    private func open(_ a: JSONValue) throws -> SessionViewController {
+        let host = a["host"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        let t = try host.map { try target($0) }
+        let beside = a["beside"]?.string.flatMap(UUID.init(uuidString:))
+        guard let app else { throw No("desk") }
+        let w = beside.flatMap { b in app.windowControllers.first { $0.sessionControllers.contains { $0.id == b } } } ?? front ?? app.windowToOpenIn()
+        // For `/bin/sh` of that machine; what starts a local one has its own `exec`.
+        let command = a["command"]?.string.map { c in t == nil && c.hasPrefix("exec ") ? String(c.dropFirst(5)) : c }
+        let folder = t == nil ? a["cwd"]?.string.map { ($0 as NSString).expandingTildeInPath } : nil
+        let split: SplitDirection? = ["right": .right, "down": .down, "left": .left, "up": .up][a["split"]?.string ?? ""]
+        let s = w.openByProgram(t, command: command, folder: folder, name: a["name"]?.string, beside: beside, split: split, focus: a["focus"]?.bool == true)
+        if a["focus"]?.bool == true { w.window?.makeKeyAndOrderFront(nil) }
         return s
     }
 
-    /// The program that asks. A `--mcp` from before §14.5b does not say; then it is the one of
-    /// its terminal.
-    private func program(_ a: JSONValue) -> Program {
-        let id = a[AgentWire.programArgument]?.string ?? a[AgentWire.ownTabArgument]?.string ?? ""
-        let p = programs[id] ?? Program()
-        p.used = Date()
-        programs[id] = p
-        // They end without a word: the longest unused makes room.
-        if programs.count > 64, let old = programs.min(by: { $0.value.used < $1.value.used }) { programs[old.key] = nil }
-        return p
-    }
+    // MARK: Machines
 
-    /// A host from ~/.ssh/config or one carTerm already has a tab for; anything else is
-    /// refused, so a typo does not open a failing tab in front of the user.
-    private func target(_ a: JSONValue) throws -> SSHTarget {
-        let alias = try string(a, "host")
-        guard let t = AppContext.shared.target(for: alias) else { throw ToolError("Not a valid host: \(alias)") }
-        let open = (NSApp.delegate as? AppDelegate)?.everySession.contains { $0.target == t } ?? false
-        guard open || AppContext.shared.hostAliases().contains(alias) else {
-            throw ToolError("Unknown host \(alias); use list_hosts to see the hosts carTerm knows.")
-        }
+    /// One of the lists, or one that there is a tab for; anything else is refused, so a typo does
+    /// not open a failing tab in front of the user.
+    private func target(_ name: String) throws -> SSHTarget {
+        let ctx = AppContext.shared
+        guard let t = ctx.target(for: name), ctx.hostAliases().contains(name) || app?.everySession.contains(where: { $0.target == t }) == true else { throw No("host", name) }
         return t
-    }
-
-    private var front: MainWindowController? {
-        let d = NSApp.delegate as? AppDelegate
-        return d?.keyWindowController ?? d?.frontWindowController
     }
 
     func isProduction(_ t: SSHTarget) -> Bool {
@@ -201,588 +286,6 @@ final class AgentService {
         if UserDefaults.standard.string(forKey: "selfTestProductionHost") == t.value { return true }
         #endif
         return AppContext.shared.hostColor(t) == .red
-    }
-
-    // MARK: Connections
-
-    /// Ready connection for `t`; opens a tab for it (the user may have to log in there) and
-    /// waits up to 90 s when there is none.
-    private func ensureConnected(_ t: SSHTarget) async throws {
-        let registry = AppContext.shared.registry!
-        let conn = registry.connection(for: t)
-        // Ready as last seen is not enough once the host's tabs are closed: the master may
-        // have expired since (§5.3).
-        if await conn.verify() { return }
-        // A failure from an earlier attempt is not this one's answer: only after a change.
-        var moved = false
-        let watch = conn.observe { _ in moved = true }
-        moved = false
-        defer { conn.removeObserver(watch) }
-        let delegate = NSApp.delegate as? AppDelegate
-        let tabs = delegate?.everySession.filter { $0.target == t } ?? []
-        // The tab the connection is made in stays in the background, so the user keeps what
-        // they are looking at; it comes forward when it waits for them (§14).
-        var tab = tabs.first { $0.ended == nil }
-        if tab == nil {
-            if let dropped = tabs.first {
-                // Its tabs are there, their connection dropped (sleep, network): reconnect
-                // one rather than add another.
-                dropped.reconnect()
-                tab = dropped
-            } else {
-                guard let w = front else { throw ToolError("carTerm has no window open") }
-                tab = w.connectInBackground(to: t, byProgram: true)
-            }
-        }
-        /// What ssh said there, for the agent to pass on ("Operation timed out", a refused key).
-        func said() -> String {
-            let lines = tab?.lastScreenLines(6) ?? []
-            return lines.isEmpty ? "" : "\nIts tab in carTerm shows:\n" + lines.joined(separator: "\n")
-        }
-        var shown = false
-        for i in 0..<900 {
-            if conn.state == .ready { return }
-            if moved, case .failed(let why) = conn.state {
-                // ssh's last words reach the screen just after it ends; and through a jump host
-                // the tab may go on to the host's next address (§5.12).
-                try await Task.sleep(for: .seconds(1))
-                if case .failed = conn.state { throw ToolError("Connecting to \(t.value) failed: \(why)" + said()) }
-                continue
-            }
-            if !shown, i % 5 == 4, let tab, let last = tab.lastScreenLines(1).last, AgentFiles.waitsForInput(last) {
-                shown = true
-                delegate?.windowControllers.first { $0.sessionControllers.contains { $0 === tab } }?.select(tab)
-            }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        throw ToolError("Not connected to \(t.value) (waited 90 s; the user may need to log in in its tab)" + said())
-    }
-
-    /// The host's SFTP browser once it is ready.
-    private func sftp(_ t: SSHTarget) async throws -> (SFTPClient, String?) {
-        try await ensureConnected(t)
-        let s = AppContext.shared.registry.sftp(for: t)
-        for _ in 0..<150 {
-            if s.state == .ready, let c = try? s.browser() { return (c, s.home) }
-            if case .unavailable(let why) = s.state { throw ToolError("SFTP is unavailable on \(t.value): \(why)") }
-            if s.state == .noServer {
-                throw ToolError("SFTP is unavailable on \(t.value): the server has no sftp-server (the user can install it from carTerm's file panel; run_command still works)")
-            }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        throw ToolError("SFTP did not become ready on \(t.value)")
-    }
-
-    // MARK: Approval (§14.4)
-
-    private func asksFirst(_ t: SSHTarget) -> Bool {
-        let policy = AppContext.shared.settings.preferences.agentConfirm
-        return (policy == "all" || (policy == "production" && isProduction(t))) && !approvedHosts.contains(t.value)
-    }
-
-    private func approve(_ t: SSHTarget, action: String, detail: String) async -> Bool {
-        guard asksFirst(t) else { return true }
-        switch await ask(L("Agent 请求在 \(t.value) 上\(action)"), info: isProduction(t) ? L("这台机器标记为红色（生产机）。") : "",
-                         detail: detail, always: L("本次运行期间对这台机器都允许")) {
-        case .yes: return true
-        case .always:
-            approvedHosts.insert(t.value)
-            shareConnections()
-            return true
-        case .no: return false
-        }
-    }
-
-    private enum Answer { case yes, always, no }
-
-    /// Asks in carTerm's window. `always`: the button that stops asking (nil: none).
-    private func ask(_ message: String, info: String, detail: String, always: String?) async -> Answer {
-        #if DEBUG
-        if let answer = UserDefaults.standard.string(forKey: "selfTestAgentApproval") {
-            appLog.info("agent approval asked: \(message, privacy: .public) -> \(answer, privacy: .public)")
-            return answer == "allow" ? .yes : .no
-        }
-        #endif
-        let a = NSAlert()
-        a.messageText = message
-        a.informativeText = info
-        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 10))
-        text.string = String(detail.prefix(4000))
-        text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        text.isEditable = false
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 140))
-        scroll.documentView = text
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-        text.autoresizingMask = [.width]
-        a.accessoryView = scroll
-        a.addButton(withTitle: L("允许"))
-        if let always { a.addButton(withTitle: always) }
-        a.addButton(withTitle: L("拒绝")).keyEquivalent = "\u{1b}"
-        let resp: NSApplication.ModalResponse
-        if let w = front?.window {
-            w.makeKeyAndOrderFront(nil)
-            resp = await withCheckedContinuation { c in a.beginSheetModal(for: w) { c.resume(returning: $0) } }
-        } else {
-            resp = a.runModal()
-        }
-        switch resp {
-        case .alertFirstButtonReturn: return .yes
-        case .alertSecondButtonReturn where always != nil: return .always
-        default: return .no
-        }
-    }
-
-    // MARK: Tools
-
-    private func listHosts() async -> String {
-        let registry = AppContext.shared.registry!
-        var lines: [String] = []
-        for alias in AppContext.shared.hostAliases() {
-            guard let t = AppContext.shared.target(for: alias) else { continue }
-            // Confirmed for a host whose tabs are closed (§5.3); a local check, milliseconds.
-            let connected = registry.isReady(t) ? await registry.connection(for: t).verify() : false
-            var line = "\(alias)\t\(connected ? "connected" : "not connected")"
-            if connected, let s = await registry.effectiveConfig(for: t)?.summary { line += "\t\(s)" }
-            if let p = t.page { line += "\t\(p.short) (no ssh: use run_command and the file tools\(registry.connection(for: t).system == "windows" ? "; Windows, where commands run in Git's bash" : ""))" }
-            if isProduction(t) { line += "\tproduction (writes need the user's approval)" }
-            lines.append(line)
-        }
-        guard !lines.isEmpty else { return "No hosts in ~/.ssh/config." }
-        shareConnections()
-        return lines.joined(separator: "\n") + "\n\nYour own ssh, scp and rsync go over these connections with -F \(AgentWire.sshConfigPath) "
-            + "(e.g. ssh -F \(AgentWire.sshConfigPath) HOST; not to hosts that need the user's approval). To one that is not connected ssh logs in by itself; if it cannot, run_command has carTerm connect it."
-    }
-
-    // MARK: The machine, once (§14.9)
-
-    /// Asks what machine `t` is, the first time in half a day that `p` runs something there.
-    private func meet(_ t: SSHTarget, _ p: Program) -> Facts? {
-        if let f = p.met[t.value], Date().timeIntervalSince(f.asked) < 43_200 { return f.told ? nil : f }
-        let f = Facts()
-        p.met[t.value] = f
-        let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: AgentFiles.remoteCommand(HostFacts.script, cwd: nil))
-        Task {
-            let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: 15, holdInput: true)
-            f.line = HostFacts.line(host: t.value, r.stdout)
-            f.done = true
-        }
-        return f
-    }
-
-    /// The line to add to an answer; one that takes long goes with a later one.
-    private func told(_ f: Facts?) async -> String {
-        guard let f else { return "" }
-        for _ in 0..<40 where !f.done { try? await Task.sleep(for: .milliseconds(50)) }
-        guard f.done, !f.told else { return "" }
-        f.told = true
-        return f.line.map { "\n" + $0 } ?? ""
-    }
-
-    private func runCommand(_ a: JSONValue) async throws -> AgentWire.Reply {
-        let t = try target(a)
-        let cwd = a["cwd"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-        let timeout = TimeInterval(min(AgentWire.longestWait, max(1, a["timeout_seconds"]?.int ?? 120)))
-        if let job = a["job"]?.string, !job.isEmpty {
-            return try await runJob(job, command: a["command"]?.string.flatMap { $0.isEmpty ? nil : $0 }, cwd: cwd, timeout: timeout, on: t, a)
-        }
-        let command = try string(a, "command")
-        guard await approve(t, action: L("执行命令"), detail: (cwd.map { "cd \($0)\n" } ?? "") + command) else {
-            return .error("The user declined to run this command on \(t.value).")
-        }
-        try await ensureConnected(t)
-        let facts = meet(t, program(a))
-        // A login bash, as in the user's terminal, whatever their login shell (§14.5a).
-        let remote = AgentFiles.remoteCommand(command, cwd: cwd)
-        let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: remote)
-        let started = Date()
-        // The input held open: closing it is what stops the command on the host (§14.5a). A
-        // task of its own: the user can stop it in carTerm (§14.8), and the program is told.
-        let run = Task { await TimedProcess.run(inv.executable, inv.arguments, timeout: timeout, holdInput: true) }
-        let id = BackgroundCommands.shared.begin(host: t.value, kind: .command, text: command, cwd: cwd, by: source(a)) { run.cancel() }
-        let r = await withTaskCancellationHandler { await run.value } onCancel: { run.cancel() }
-        let secs = Date().timeIntervalSince(started)
-        // The program called it off (§14.5a): stopped on the host, and nobody waits for this.
-        if Task.isCancelled {
-            BackgroundCommands.shared.finish(id, status: r.status, cancelled: true, detail: AgentFiles.capped(r.stdout + r.stderr, limit: 16_384))
-            return .error("cancelled")
-        }
-        let stopped = BackgroundCommands.shared.wasStopped(id)
-        var text = stopped ? "The user stopped this command in carTerm after \(String(format: "%.1f", secs)) s. Do not run it again unless they ask for it.\n"
-            : r.timedOut ? "Timed out after \(Int(timeout)) s (stopped).\n" : "exit code: \(r.status) (took \(String(format: "%.1f", secs)) s)\n"
-        if !r.stdout.isEmpty { text += "--- stdout ---\n" + AgentFiles.capped(r.stdout) + (r.stdout.hasSuffix("\n") ? "" : "\n") }
-        if !r.stderr.isEmpty { text += "--- stderr ---\n" + AgentFiles.capped(r.stderr) }
-        // ssh's own 255, or the command's: the connection says which.
-        if r.status == 255, !stopped, !(await AppContext.shared.registry.connection(for: t).checkOnce()) {
-            text += "(The connection to \(t.value) was lost, and the command is stopped with it. The next call connects again.)\n"
-        }
-        BackgroundCommands.shared.finish(id, status: r.timedOut ? -1 : r.status, timedOut: r.timedOut, cancelled: stopped,
-                                         detail: AgentFiles.capped(r.stdout + (r.stderr.isEmpty ? "" : "\n" + r.stderr), limit: 16_384))
-        return .init(ok: !r.timedOut && !stopped, text: text + (await told(facts)))
-    }
-
-    // MARK: Jobs (§14.9)
-
-    /// Seconds before each try to connect again.
-    private static let retries: [Double] = [5, 15, 60, 120, 300]
-
-    /// A command that outlives the connection and carTerm: the script that waits for it starts
-    /// it only when there is none of that name, so after a drop the same script waits on.
-    private func runJob(_ name: String, command: String?, cwd: String?, timeout: TimeInterval, on t: SSHTarget, _ a: JSONValue) async throws -> AgentWire.Reply {
-        guard AgentJobs.isName(name) else { throw ToolError("A job's name is made of letters, digits, . _ - (at most 64, and not . or - first).") }
-        let key = t.value + "\u{0}" + name
-        if let command {
-            let what = [key, cwd ?? "", command].joined(separator: "\u{0}")
-            if !approvedJobs.contains(what) {
-                guard await approve(t, action: L("启动任务“\(name)”（断开连接后继续运行）"), detail: (cwd.map { "cd \($0)\n" } ?? "") + command) else {
-                    return .error("The user declined to run this command on \(t.value).")
-                }
-                approvedJobs.insert(what)
-            }
-        }
-        try await ensureConnected(t)
-        let facts = meet(t, program(a)), list = BackgroundCommands.shared, asked = Date(), end = asked.addingTimeInterval(timeout)
-        // The row it had, while it is waited for elsewhere or was left to go on.
-        let known = jobs[key].flatMap { $0.waiters > 0 || list.reattach($0.entry) ? $0 : nil }
-        let job = known ?? Job(list.begin(host: t.value, kind: .command, text: command ?? name, cwd: cwd, by: source(a)) { [weak self] in self?.stopJob(name, on: t) })
-        jobs[key] = job
-        job.waiters += 1
-        func leave(_ output: String = "") {
-            job.waiters -= 1
-            guard job.waiters == 0 else { return }
-            list.detach(job.entry, detail: L("程序不再等它。任务“\(name)”当时仍在 \(t.value) 上运行，可以在这里停止。") + (output.isEmpty ? "" : "\n\n" + output))
-        }
-        var left = Self.retries, lost = false
-        while true {
-            let began = Date(), wait = max(0, Int(end.timeIntervalSinceNow.rounded()))
-            let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: AgentFiles.remoteCommand(
-                AgentJobs.script(name, command: command, cwd: cwd, wait: wait), cwd: nil))
-            let r = await TimedProcess.run(inv.executable, inv.arguments, timeout: TimeInterval(wait + 60), holdInput: true)
-            if var report = AgentJobs.parse(r.stdout) {
-                report.new = report.new || lost && command != nil
-                // Nothing was started, or it had ended before: that is no work of this call's.
-                let idle = switch report.state { case .running: false; case .other, .none: true; default: known == nil && !report.new && Date().timeIntervalSince(asked) < 1.5 }
-                if report.state == .running || idle && known != nil { leave(report.output) } else {
-                    job.waiters -= 1
-                    if idle, job.waiters == 0 { jobs[key] = nil; list.drop(job.entry) } else { settle(key, job, report) }
-                }
-                if Task.isCancelled { return .error("cancelled") }
-                let ok = switch report.state { case .ended, .running: true; default: false }
-                return .init(ok: ok, text: AgentJobs.text(report, name: name, host: t.value) + (await told(facts)))
-            }
-            if !Task.isCancelled, !r.timedOut, r.status != 255 {
-                job.waiters -= 1
-                if job.waiters == 0 {
-                    jobs[key] = nil
-                    list.finish(job.entry, status: r.status, detail: r.stdout + r.stderr)
-                }
-                throw ToolError("Job \(name) cannot be started or found on \(t.value) (exit code \(r.status)):\n" + AgentFiles.capped(r.stderr + r.stdout, limit: 4096))
-            }
-            // The connection went, the job did not: wait on over a new one.
-            lost = true
-            if Date().timeIntervalSince(began) > 60 { left = Self.retries }
-            var back = false, why = "the connection keeps dropping"
-            while !back, !Task.isCancelled, !left.isEmpty {
-                try? await Task.sleep(for: .seconds(left.removeFirst()))
-                do { try await ensureConnected(t); back = true } catch let e as ToolError { why = e.message } catch {}
-            }
-            guard !Task.isCancelled else { leave(); return .error("cancelled") }
-            guard back else {
-                leave()
-                return .error("The connection to \(t.value) was lost: \(why)\nJob \(name) goes on there without it. The same call again waits on, or returns its result.")
-            }
-        }
-    }
-
-    /// The row says how the job ended.
-    private func settle(_ key: String, _ job: Job, _ r: AgentJobs.Report) {
-        if jobs[key] === job, job.waiters == 0 { jobs[key] = nil }
-        let status: Int32 = switch r.state { case .ended(let s): s; case .stopped: 143; case .none, .running: 0; case .gone, .other: -1 }
-        BackgroundCommands.shared.finish(job.entry, status: status, cancelled: r.state == .stopped,
-                                         detail: r.output.isEmpty ? AgentJobs.text(r, name: key.components(separatedBy: "\u{0}").last ?? "", host: "") : AgentFiles.capped(r.output, limit: 16_384))
-    }
-
-    /// The list's stop button: ends the job itself, on the host.
-    private func stopJob(_ name: String, on t: SSHTarget) {
-        let key = t.value + "\u{0}" + name
-        guard let job = jobs[key] else { return }
-        func run(_ script: String) async -> TimedProcess.Result {
-            let inv = SSHCommandLine.exec(t, controlPath: AppContext.shared.controlPath, command: AgentFiles.remoteCommand(script, cwd: nil))
-            return await TimedProcess.run(inv.executable, inv.arguments, timeout: 20, holdInput: true)
-        }
-        Task {
-            do {
-                try await ensureConnected(t)
-                let r = await run(AgentJobs.stopScript(name))
-                guard r.status == 0 else { throw ToolError(r.stderr.isEmpty ? "ssh: \(r.status)" : r.stderr) }
-            } catch {
-                BackgroundCommands.shared.couldNotStop(job.entry, L("没能停止：\((error as? ToolError)?.message ?? "\(error)")"))
-                return
-            }
-            // Who waits for it learns it from the host; else how it ended is asked here.
-            guard job.waiters == 0, let r = AgentJobs.parse(await run(AgentJobs.script(name, command: nil, cwd: nil, wait: 5)).stdout), job.waiters == 0 else { return }
-            settle(key, job, r)
-        }
-    }
-
-    private func key(_ t: SSHTarget, _ path: String) -> String { t.value + "\u{0}" + path }
-
-    /// Absolute and symlink-resolved; a file that does not exist yet keeps its own name in its
-    /// resolved parent.
-    private func resolve(_ c: SFTPClient, _ path: String, home: String?) async throws -> String {
-        let abs = AgentFiles.absolute(path, home: home)
-        if let r = try? await c.realpath(abs) { return r }
-        let parent = (abs as NSString).deletingLastPathComponent
-        guard let p = try? await c.realpath(parent) else { throw ToolError("No such directory: \(parent)") }
-        return (p as NSString).appendingPathComponent((abs as NSString).lastPathComponent)
-    }
-
-    private func readFile(_ a: JSONValue) async throws -> AgentWire.Reply {
-        let t = try target(a)
-        let (c, home) = try await sftp(t)
-        let path = try await resolve(c, try string(a, "path"), home: home)
-        guard let attrs = try? await c.stat(path) else { throw ToolError("No such file: \(path)") }
-        if attrs.isDirectory { throw ToolError("\(path) is a directory; use run_command with ls") }
-        let now = seen(attrs, key(t, path))      // before reading: a write meanwhile shows
-        guard let data = try await c.readFile(path) else { throw ToolError("No such file: \(path)") }
-        guard let text = AgentFiles.text(data) else { throw ToolError("\(path) is not UTF-8 text (\(data.count) bytes)") }
-        program(a).files[key(t, path)] = now
-        return .init(ok: true, text: AgentFiles.numbered(text, offset: a["offset"]?.int ?? 1, limit: a["limit"]?.int ?? 2000))
-    }
-
-    private func seen(_ attrs: SFTPAttributes?, _ key: String) -> Seen { Seen(mtime: attrs?.mtime, size: attrs?.size, writes: writes[key] ?? 0) }
-
-    /// The file must be one this program read (or wrote) and unchanged since, by anyone.
-    private func checkUnchanged(_ c: SFTPClient, _ p: Program, _ key: String, _ path: String) async throws {
-        guard let k = p.files[key] else { throw ToolError("Read \(path) with read_file first.") }
-        let now = try? await c.stat(path)
-        guard seen(now, key) == k else { throw ToolError("\(path) changed since you read it; read it again before overwriting it.") }
-    }
-
-    /// `body` with nobody else here changing the file meanwhile.
-    private func alone<T>(_ key: String, _ body: () async throws -> T) async throws -> T {
-        while writing.contains(key) { try await Task.sleep(for: .milliseconds(10)) }
-        writing.insert(key)
-        defer { writing.remove(key) }
-        return try await body()
-    }
-
-    /// Writes the file, for `p` to know as it now is when it knew what it replaced.
-    private func write(_ c: SFTPClient, _ t: SSHTarget, _ path: String, _ data: Data, kind: BackgroundCommands.Kind, detail: String, by p: Program, from: BackgroundCommands.Source?,
-                       knew: Bool) async throws {
-        let key = key(t, path), id = BackgroundCommands.shared.begin(host: t.value, kind: kind, text: path, by: from)
-        do { try await c.writeFileAtomically(path, data: data) } catch {
-            BackgroundCommands.shared.finish(id, status: 1, detail: "\(error)")
-            throw ToolError("Cannot write \(path): \(error)")
-        }
-        writes[key, default: 0] += 1
-        if knew { p.files[key] = seen(try? await c.stat(path), key) }
-        BackgroundCommands.shared.finish(id, status: 0, detail: detail)
-        RemoteFileChange.post(host: t.value, path: path)
-    }
-
-    private func editFile(_ a: JSONValue) async throws -> AgentWire.Reply {
-        let t = try target(a)
-        let (c, home) = try await sftp(t)
-        let path = try await resolve(c, try string(a, "path"), home: home)
-        let old = try string(a, "old_string"), new = a["new_string"]?.string ?? "", all = a["replace_all"]?.bool ?? false
-        let p = program(a), key = key(t, path)
-        /// The file with the change made, and whether this program knows the rest of it.
-        func edited() async throws -> (text: String, places: Int, knew: Bool) {
-            let now = try? await c.stat(path)
-            guard let data = try await c.readFile(path) else { throw ToolError("No such file: \(path)") }
-            guard let text = AgentFiles.text(data) else { throw ToolError("\(path) is not UTF-8 text (\(data.count) bytes)") }
-            switch AgentFiles.applyEdit(text, old: old, new: new, replaceAll: all) {
-            case .success(let r): return (r.0, r.1, p.files[key] == seen(now, key))
-            case .failure(let e): throw ToolError(e.description)
-            }
-        }
-        let snippet = AgentFiles.snippet(old: old, new: new)
-        if asksFirst(t) {
-            _ = try await edited()      // nobody is asked about a change that cannot be made
-            guard await approve(t, action: L("修改文件 \(path)"), detail: snippet) else {
-                return .error("The user declined this change to \(path).")
-            }
-        }
-        return try await alone(key) {
-            let e = try await edited()
-            try await write(c, t, path, Data(e.text.utf8), kind: .edit, detail: snippet, by: p, from: source(a), knew: e.knew)
-            return .init(ok: true, text: "Edited \(path) (\(e.places) replacement\(e.places == 1 ? "" : "s")).")
-        }
-    }
-
-    private func writeFile(_ a: JSONValue) async throws -> AgentWire.Reply {
-        let t = try target(a)
-        let (c, home) = try await sftp(t)
-        let path = try await resolve(c, try string(a, "path"), home: home)
-        guard let content = a["content"]?.string else { throw ToolError("Missing argument: content") }
-        let p = program(a), key = key(t, path)
-        /// Whether a file is there, which must then be as this program last saw it.
-        func exists() async throws -> Bool {
-            guard (try? await c.stat(path)) != nil else { return false }
-            try await checkUnchanged(c, p, key, path)
-            return true
-        }
-        if asksFirst(t) {
-            let there = try await exists()
-            guard await approve(t, action: there ? L("覆盖文件 \(path)") : L("新建文件 \(path)"), detail: AgentFiles.capped(content, limit: 2000)) else {
-                return .error("The user declined writing \(path).")
-            }
-        }
-        return try await alone(key) {
-            let there = try await exists(), size = content.utf8.count
-            try await write(c, t, path, Data(content.utf8), kind: .write, detail: "\(size) bytes", by: p, from: source(a), knew: true)
-            return .init(ok: true, text: "\(there ? "Overwrote" : "Created") \(path) (\(size) bytes).")
-        }
-    }
-
-    private func openTerminal(_ a: JSONValue) throws -> AgentWire.Reply {
-        guard let w = front else { throw ToolError("carTerm has no window open") }
-        let host = try string(a, "host")
-        let command = a["command"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-        let title = a["title"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-        if host == "local" {
-            // Then the user's own shell stays, so the output does not vanish with the command.
-            let cmd = command.map { "/bin/sh -c " + SSHCommandLine.shellQuote($0 + #"; exec "${SHELL:-/bin/zsh}" -l"#) }
-            w.openTab(nil, command: cmd, title: title)
-            return .init(ok: true, text: "Opened a local terminal tab\(command.map { " running \($0)" } ?? "").")
-        }
-        let t = try target(a)
-        // Through /bin/sh: the host's login shell may be fish or csh (§5.1).
-        w.openTab(t, command: command.map { SSHCommandLine.shCommand($0 + #"; exec "${SHELL:-/bin/sh}" -l"#) }, title: title)
-        return .init(ok: true, text: "Opened a terminal tab on \(t.value)\(command.map { " running \($0)" } ?? "").")
-    }
-
-    private func openFile(_ a: JSONValue) async throws -> AgentWire.Reply {
-        guard let w = front else { throw ToolError("carTerm has no window open") }
-        let host = try string(a, "host")
-        let readOnly = a["read_only"]?.bool ?? true
-        let raw = try string(a, "path")
-        let title = (readOnly ? "" : "✎ ") + (raw as NSString).lastPathComponent
-        let look = readOnly && FileKind.isForLooking(raw)       // §14.9
-        if host == "local" {
-            let path = AgentFiles.absolute(raw, home: NSHomeDirectory())
-            if look {
-                guard FileManager.default.fileExists(atPath: path) else { throw ToolError("No such file: \(path)") }
-                AgentPreview.shared.show(URL(fileURLWithPath: path), key: "\u{0}" + path)
-                return .init(ok: true, text: "Showing \(path) in Quick Look.")
-            }
-            let cmd = readOnly ? RemoteEditor.localPagerCommand(for: path) : RemoteEditor.localCommand(for: path)
-            w.openTab(nil, command: cmd, title: title, editing: path, readOnly: readOnly)
-            return .init(ok: true, text: "Opened \(path) in a local tab.")
-        }
-        let t = try target(a)
-        let (c, home) = try await sftp(t)
-        let path = try await resolve(c, raw, home: home)
-        if look {
-            guard let attrs = try? await c.stat(path) else { throw ToolError("No such file: \(path)") }
-            let most = AppContext.shared.settings.preferences.previewMaxMB
-            guard (attrs.size ?? 0) <= UInt64(max(1, most)) << 20 else {
-                throw ToolError("Not shown: \(path) has \((attrs.size ?? 0) >> 20) MB, and the user's limit for previews of remote files is \(most) MB (carTerm's settings, Files).")
-            }
-            let dir = FileOpener.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let job = AppContext.shared.registry.sftp(for: t).queue.download(path, toDirectory: dir, as: (path as NSString).lastPathComponent)
-            await job.wait()
-            guard job.state == .done, let url = job.resultURL else { throw ToolError("Could not fetch \(path): \(job.state)") }
-            AgentPreview.shared.show(url, key: key(t, path))
-            return .init(ok: true, text: "Showing \(path) from \(t.value) in Quick Look.")
-        }
-        guard await RemoteBackend(service: AppContext.shared.registry.sftp(for: t), controlPath: AppContext.shared.controlPath).hasShell() else {
-            throw ToolError("Not shown: \(t.value) has no editor for a terminal, that comes with Git for Windows. show_in_files works.")
-        }
-        let cmd = RemoteEditor.command(for: path, conveniences: AppContext.shared.settings.preferences.editorConveniences, readOnly: readOnly)
-        w.openTab(t, command: cmd, title: title, editing: path, readOnly: readOnly)
-        return .init(ok: true, text: "Opened \(path) on \(t.value) in a new tab\(readOnly ? " (read-only)" : "").")
-    }
-
-    private func showInFiles(_ a: JSONValue) async throws -> AgentWire.Reply {
-        guard let w = front else { throw ToolError("carTerm has no window open") }
-        let t = try target(a)
-        let (c, home) = try await sftp(t)
-        let path = try await resolve(c, try string(a, "path"), home: home)
-        let isDir = (try? await c.stat(path))?.isDirectory ?? false
-        await w.reveal(t, path: path, isDirectory: isDir)
-        return .init(ok: true, text: "Showing \(path) in carTerm's file panel.")
-    }
-
-    private func listTabs(_ a: JSONValue) async -> String {
-        let own = a[AgentWire.ownTabArgument]?.string, p = program(a)
-        guard let d = NSApp.delegate as? AppDelegate else { return "" }
-        let rows = d.windowControllers.enumerated().flatMap { wi, w in w.sessionControllers.map { ("\(wi + 1)", w.activeSession === $0, $0) } }
-            + DeviceTabs.shared.sessions.map { ("-", false, $0) }
-        guard !rows.isEmpty else { return "No tabs open." }
-        // Side by side: each remote one asks its host.
-        let asked = rows.map { r in
-            Task {
-                let p = await r.2.foregroundProgram()
-                return (self.running(r.2, p), r.2.currentDirectory ?? p?.directory ?? "", await self.isReadOnly(r.2, p))
-            }
-        }
-        var out = ["id\twindow\tname\trunning\tdirectory\tlast output\tnotes"]
-        for (i, (window, active, s)) in rows.enumerated() {
-            let (running, directory, readOnly) = await asked[i].value
-            var notes: [String] = []
-            if active { notes.append("active") }
-            if s.isLoose { notes.append("opened on another device of the user's, in no window here") }
-            if own?.lowercased() == s.id.uuidString.lowercased() { notes.append("the tab you run in") }
-            if s.needsAttention { notes.append("has a notification the user has not seen") }
-            if readOnly { notes.append("production: read-only for you") }
-            out.append([shortID(s), window, name(s, to: p), running, directory, lastOutput(s), notes.joined(separator: ", ")].joined(separator: "\t"))
-        }
-        return out.joined(separator: "\n")
-    }
-
-    // MARK: Reading and typing in tabs (§14.7)
-
-    /// The terminal the asking program runs in, for the list of background work (§14.8).
-    private func source(_ a: JSONValue) -> BackgroundCommands.Source? {
-        guard let own = a[AgentWire.ownTabArgument]?.string else { return nil }
-        if own == "dock" { return .init(tab: nil, name: L("本机 Shell")) }
-        guard let s = allTabs.first(where: { $0.id.uuidString.lowercased() == own.lowercased() }) else { return nil }
-        return .init(tab: s.id, name: s.plainTitle)
-    }
-
-    private func shortID(_ s: SessionViewController) -> String { String(s.id.uuidString.prefix(8)) }
-
-    private var allTabs: [SessionViewController] {
-        (NSApp.delegate as? AppDelegate)?.everySession ?? []
-    }
-
-    /// What the tab is called to `p`, remembered as one of its names. Tabs that would share one
-    /// are numbered.
-    private func name(_ s: SessionViewController, to p: Program) -> String {
-        func plain(_ s: SessionViewController) -> String {
-            var title = s.tabTitle
-            if title == s.displayName, let p = s.currentDirectory { title = s.isLocal ? (p as NSString).abbreviatingWithTildeInPath : p }
-            return AgentTabs.name(host: s.tmuxLabel.map { "\(s.displayName) \($0)" } ?? s.displayName, title: title)
-        }
-        var n = plain(s)
-        let same = allTabs.filter { plain($0) == n }
-        if same.count > 1, let i = same.firstIndex(where: { $0 === s }) { n += " #\(i + 1)" }
-        if p.tabNames[s.id]?.contains(n) != true { p.tabNames[s.id] = (p.tabNames[s.id] ?? []).suffix(19) + [n] }
-        return n
-    }
-
-    private func silence(_ s: SessionViewController) -> TimeInterval? {
-        (s.tmuxActive ?? s).lastOutput.map { Date().timeIntervalSince($0) }
-    }
-
-    private func lastOutput(_ s: SessionViewController) -> String { silence(s).map { AgentTabs.span($0) + " ago" } ?? "none" }
-
-    private func running(_ s: SessionViewController, _ p: SessionViewController.Program?) -> String {
-        guard s.isRunning else { return "ended" }
-        guard let p else { return s.isLive == true ? "unknown" : "not connected" }
-        if p.atPrompt { return "shell at its prompt (\(p.name))" }
-        let line = String((p.args.isEmpty ? p.name : p.args.joined(separator: " ")).map { $0.isNewline || $0 == "\t" ? " " : $0 })
-        return line.count > 120 ? line.prefix(119) + "…" : line
-    }
-
-    private func tab(_ a: JSONValue) throws -> SessionViewController {
-        let id = try string(a, "id").lowercased()
-        let found = allTabs.filter { id.count >= 4 && $0.id.uuidString.lowercased().hasPrefix(id) }
-        guard found.count == 1, let s = found.first else { throw ToolError("No tab with id \(id); use list_tabs.") }
-        return s
     }
 
     /// The tab of a host the user tagged red (§14.4), or one with `ssh` to such a host in front.
@@ -800,159 +303,299 @@ final class AgentService {
         return false
     }
 
-    private func screen(_ s: SessionViewController) -> String { AgentTabs.tail(s.liveSurface?.text(history: false) ?? "", lines: 1000) }
-
-    private static let waitLimit = Double(AgentWire.longestWait)
-    /// Nothing printed for this long: the tab waits for something.
-    private static let quiet = 3.0
-
-    /// Waits as the call asks (wait_seconds, wait_for); what ended the wait, or nil for none.
-    /// `since`: quiet counts from then at the earliest (just after typing).
-    private func settle(_ s: SessionViewController, _ a: JSONValue, seconds: Int, since: Date = .distantPast) async throws -> String? {
-        let limit = min(Self.waitLimit, Double(max(0, a["wait_seconds"]?.int ?? seconds)))
-        guard limit > 0 else { return nil }
-        let forPrompt = a["wait_for"]?.string == "prompt"
-        let began = Date()
-        var asked = began, misses = 0
-        while true {
-            guard s.isRunning else { return "the session ended" }
-            if forPrompt {
-                // A local tab's is in the process table; a remote one's costs a question, asked
-                // less often the longer it takes.
-                if Date().timeIntervalSince(asked) >= (s.isLocal ? 0.5 : min(15, max(2, Date().timeIntervalSince(began) / 60))) {
-                    let p = await s.foregroundProgram()
-                    asked = Date()
-                    if p?.atPrompt == true { return "the shell prompt is back" }
-                    misses = p == nil ? misses + 1 : 0
-                    if misses == 3 { return "ended: carTerm cannot tell what runs in this tab; use wait_for quiet" }
-                }
-            } else if Date().timeIntervalSince(max(since, (s.tmuxActive ?? s).lastOutput ?? .distantPast)) >= Self.quiet {
-                return "no output for 3 s"
+    /// As `api::Machine` has it.
+    private func machines() async -> [JSONValue] {
+        let ctx = AppContext.shared, registry = ctx.registry!
+        let asked = ctx.hostAliases().compactMap { ctx.target(for: $0) }.map { t in
+            Task { () -> JSONValue in
+                // Confirmed for a host whose tabs are closed (§5.3); a local check, milliseconds.
+                let connected = registry.isReady(t) ? await registry.connection(for: t).verify() : false
+                var m: [String: JSONValue] = ["name": .string(t.value), "red": .bool(isProduction(t)), "connected": .bool(connected)]
+                if let p = t.page { m["detail"] = .string(p.short) } else if connected, let s = await registry.effectiveConfig(for: t)?.summary { m["detail"] = .string(s) }
+                m["service"] = (Linked.shared.id(of: t.value) ?? LinkedMachines.shared.service(on: t.value)).map { .string($0) }
+                return .object(m)
             }
-            if Date().timeIntervalSince(began) >= limit {
-                return "waited \(Int(limit)) s"
+        }
+        var out: [JSONValue] = []
+        for t in asked { out.append(await t.value) }
+        return out
+    }
+
+    /// How a program gets there, once it is connected. `files`: and to its files.
+    private func way(_ a: JSONValue) async throws -> JSONValue {
+        let t = try target(a["host"]?.string ?? ""), ctx = AppContext.shared
+        try await ensureConnected(t)
+        let files = ctx.registry.sftp(for: t)
+        if a["files"]?.bool == true {
+            for _ in 0..<150 where files.state != .ready {
+                if case .unavailable(let why) = files.state { throw No("files", "\(t.value): \(why)") }
+                if files.state == .noServer { throw No("files", "\(t.value): no sftp-server") }
+                try await Task.sleep(for: .milliseconds(100))
             }
-            try await Task.sleep(for: .milliseconds(Date().timeIntervalSince(began) > 60 ? 1000 : 200))
         }
+        let run = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
+        let sftp = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: files.route == .direct)
+        func words(_ i: Invocation) -> JSONValue { .array(([i.executable] + i.arguments).map { .string($0) }) }
+        return ["name": .string(t.value), "red": .bool(isProduction(t)), "connected": true, "reach": words(run), "sftp": words(sftp)]
     }
 
-    /// The tab's state and text, as it is now, which is then what `who` has read.
-    private func report(_ s: SessionViewController, to who: Program, lines: Int, waited: String?) async -> String {
-        let p = await s.foregroundProgram(), readOnly = await isReadOnly(s, p)
-        let text = s.recentText(lines: lines)
-        who.tabReads[s.id] = Situation(program: p?.name, fullScreen: s.liveSurface?.isAlternateScreen ?? false, pane: s.tmuxActive?.tmuxPaneOf?.pane,
-                                       waiting: silence(s) ?? .infinity >= Self.quiet ? screen(s) : nil)
-        var head = ["\(shortID(s))\t\(name(s, to: who))", "running: \(running(s, p))", "last output: \(lastOutput(s))"]
-        if let d = s.currentDirectory ?? p?.directory { head.append("directory: \(d)") }
-        if s.tmuxPanes.count > 1 { head.append("the active one of the tmux window's \(s.tmuxPanes.count) panes") }
-        if readOnly { head.append("production host: read-only for you") }
-        if let waited { head.append("wait: \(waited)") }
-        return head.joined(separator: "\n") + "\n--- what it shows ---\n" + (text.isEmpty ? "(nothing)" : text)
-    }
-
-    private func readTab(_ a: JSONValue) async throws -> AgentWire.Reply {
-        let s = try tab(a)
-        let waited = try await settle(s, a, seconds: 0)
-        return .init(ok: true, text: await report(s, to: program(a), lines: min(2000, max(1, a["lines"]?.int ?? 100)), waited: waited))
-    }
-
-    /// Refuses (by throwing) to type in `s`.
-    private func checkMayType(_ s: SessionViewController, _ a: JSONValue) async throws {
-        if a[AgentWire.ownTabArgument]?.string?.lowercased() == s.id.uuidString.lowercased() { throw ToolError("That is the tab you run in.") }
-        guard s.isRunning, let surface = s.liveSurface, s.tmuxWindow?.controller.state != .lost else {
-            throw ToolError("This tab's session has ended; the user can reconnect it.")
-        }
-        // Not where a login may be asking for a password.
-        if !s.isLocal, !s.isTmux, s.isLive != true { throw ToolError("This tab is not connected yet.") }
-        if surface.port.isTakenOver { throw ToolError("A file transfer is running in this tab.") }
-        let p = await s.foregroundProgram()
-        if await isReadOnly(s, p) { throw ToolError("This tab is on a host the user tagged red (production): you may read it, not type in it.") }
-        guard let was = program(a).tabReads[s.id] else { throw ToolError("Read this tab with read_tab first.") }
-        guard p?.name == was.program, surface.isAlternateScreen == was.fullScreen, s.tmuxActive?.tmuxPaneOf?.pane == was.pane else {
-            throw ToolError("Another program has come to the front in this tab since you read it (\(was.program ?? "unknown") → \(p?.name ?? "unknown")); read it again.")
-        }
-        // It waited for an answer then: what is typed must not answer something else.
-        if let waiting = was.waiting, waiting != screen(s) { throw ToolError("This tab shows something else than when you read it; read it again.") }
-    }
-
-    private func sendToTab(_ a: JSONValue) async throws -> AgentWire.Reply {
-        let s = try tab(a)
-        let called = try string(a, "tab_name")
-        guard program(a).tabNames[s.id]?.contains(called) == true else {
-            throw ToolError("tab_name is not the name of tab \(shortID(s)); give it exactly as list_tabs does.")
-        }
-        let text = a["text"]?.string ?? ""
-        if let why = AgentTabs.problem(text: text) { throw ToolError("Not typed: \(why).") }
-        var names: [String] = []
-        if case .array(let list)? = a["keys"] { names = list.map { $0.string ?? "" } }
-        let keys = try names.map { n in
-            guard let k = TerminalKey(n) else { throw ToolError("Unknown key \"\(n)\".") }
-            return k
-        }
-        guard !text.isEmpty || !keys.isEmpty else { throw ToolError("Nothing to type: give text, keys or both.") }
-        guard keys.count <= 50 else { throw ToolError("At most 50 keys.") }
-        try await checkMayType(s, a)
-        // Claude Code has asked the user already, on every call (§14.7); others are asked about here.
-        if !AgentTabs.asksUser(client: a[AgentWire.clientArgument]?.string) {
-            let detail = ([text] + names.map { "[\($0)]" }).filter { !$0.isEmpty }.joined(separator: "\n")
-            guard await ask(L("Agent 请求在标签页“\(called)”里打字"), info: "", detail: detail, always: nil) == .yes else {
-                return .error("The user declined to type this.")
+    /// Ready connection for `t`; opens a tab for it (the user may have to log in there) and
+    /// waits up to 90 s when there is none.
+    private func ensureConnected(_ t: SSHTarget) async throws {
+        let registry = AppContext.shared.registry!
+        let conn = registry.connection(for: t)
+        // Ready as last seen is not enough once the host's tabs are closed: the master may
+        // have expired since (§5.3).
+        if await conn.verify() { return }
+        // A failure from an earlier attempt is not this one's answer: only after a change.
+        var moved = false
+        let watch = conn.observe { _ in moved = true }
+        moved = false
+        defer { conn.removeObserver(watch) }
+        let tabs = app?.everySession.filter { $0.target == t } ?? []
+        // The tab the connection is made in stays in the background, so the user keeps what
+        // they are looking at; it comes forward when it waits for them (§14).
+        var tab = tabs.first { $0.ended == nil }
+        if tab == nil {
+            if let dropped = tabs.first {
+                // Its tabs are there, their connection dropped (sleep, network): reconnect
+                // one rather than add another.
+                dropped.reconnect()
+                tab = dropped
+            } else {
+                guard let w = front ?? app?.windowToOpenIn() else { throw No("desk") }
+                tab = w.connectInBackground(to: t, byProgram: true)
             }
-            try Task.checkCancellation()
-            try await checkMayType(s, a)
         }
-        guard let surface = s.liveSurface else { throw ToolError("This tab's session has ended.") }
-        appLog.info("typing in a tab for a local program: \(called, privacy: .public)")
-        if !text.isEmpty { surface.typeText(text) }
-        for (i, k) in keys.enumerated() {
-            // A program that gets the text and Return at once may take both for a paste.
-            try? await Task.sleep(for: .milliseconds(i == 0 ? (text.isEmpty ? 0 : 200) : 40))
-            surface.press(k)
+        /// What ssh said there, for the program to pass on ("Operation timed out", a refused key).
+        func said(_ why: String) -> No { No("connect", ([t.value + (why.isEmpty ? "" : ": " + why)] + (tab?.lastScreenLines(6) ?? [])).joined(separator: "\n")) }
+        var shown = false
+        for i in 0..<900 {
+            if conn.state == .ready { return }
+            if moved, case .failed(let why) = conn.state {
+                // ssh's last words reach the screen just after it ends; and through a jump host
+                // the tab may go on to the host's next address (§5.12).
+                try await Task.sleep(for: .seconds(1))
+                if case .failed = conn.state { throw said(why) }
+                continue
+            }
+            if !shown, i % 5 == 4, let tab, let last = tab.lastScreenLines(1).last, AgentTabs.waitsForInput(last) {
+                shown = true
+                window(of: tab)?.select(tab)
+            }
+            try await Task.sleep(for: .milliseconds(100))
         }
-        let waited = try await settle(s, a, seconds: 2, since: Date())
-        return .init(ok: true, text: "Typed.\n" + (await report(s, to: program(a), lines: 60, waited: waited)))
+        throw said("90 s")
     }
 
-    /// The terminal the asking program runs in, by its CARTERM_TAB_ID (§14.2).
-    private func whereAmI(_ tab: String?) -> String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        var lines = ["Inside carTerm \(version) (process \(getpid()), \(Bundle.main.bundlePath))."]
-        guard let d = NSApp.delegate as? AppDelegate else { return lines.joined(separator: "\n") }
-        // The frontmost carTerm window (key/main are nil while carTerm is not the active app).
-        let front = NSApp.orderedWindows.lazy.compactMap { $0.windowController as? MainWindowController }.first
-        func describe(_ s: SessionViewController) -> String {
-            "tab \"\(s.tabTitle)\" (id \(s.id.uuidString.prefix(8)), \(s.isLocal ? "a terminal on this Mac" : "host \(s.displayName)"))"
+    private func asksFirst(_ t: SSHTarget) -> Bool {
+        let p = AppContext.shared.settings.preferences.agentConfirm
+        return (p == "all" || p == "production" && isProduction(t)) && !allowedHosts.contains(t.value)
+    }
+
+    /// Writes the ssh config file that lends carTerm's connections to the programs' own ssh,
+    /// scp and rsync (§14.9), when it would say something new. Not to hosts where commands need
+    /// the user's word first. It stays when carTerm quits: then ssh logs in by itself.
+    func shareConnections() {
+        let path = AgentWire.sshConfigPath, ctx = AppContext.shared
+        guard ctx.settings.preferences.agentEnabled else { unlink(path); return }
+        var user = "~/.ssh/config"
+        #if DEBUG
+        if let f = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") { user = f }
+        #endif
+        let hosts = ctx.hostAliases().compactMap { ctx.target(for: $0) }.map { SharedSSHConfig.Host($0, shared: !asksFirst($0)) }
+        let text = Data(SharedSSHConfig.text(hosts, controlPath: ctx.controlPath, userConfig: user).utf8)
+        guard FileManager.default.contents(atPath: path) != text else { return }
+        let new = path + ".new"
+        try? FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard FileManager.default.createFile(atPath: new, contents: text, attributes: [.posixPermissions: 0o600]), rename(new, path) == 0 else {
+            appLog.error("cannot write \(path, privacy: .public)")
+            return
         }
-        if tab == "dock" {
-            lines.append("You run in the bottom panel's local shell (\(L("本机 Shell"))), a terminal on this Mac.")
-        } else if let tab, let (wi, w, s) = d.windowControllers.enumerated().lazy.compactMap({ wi, w in
-            w.sessionControllers.first { $0.id.uuidString.lowercased() == tab.lowercased() }.map { (wi, w, $0) }
-        }).first {
-            let active = w.activeSession === s
-            lines.append("You run in \(describe(s)), window \(wi + 1)\(active ? ", the window's active tab" : ", not the active tab").")
-            if let p = s.currentDirectory { lines.append("That terminal's current directory: \(p)") }
-        } else if let tab, let s = DeviceTabs.shared.sessions.first(where: { $0.id.uuidString.lowercased() == tab.lowercased() }) {
-            lines.append("You run in \(describe(s)), which the user opened on another device (phone, tablet, a browser); it is in no window on this Mac.")
-            if let p = s.currentDirectory { lines.append("That terminal's current directory: \(p)") }
-        } else if let tab {
-            lines.append("You were started from a carTerm terminal (id \(tab.prefix(8))) that is no longer open; carTerm's tools still work.")
+    }
+
+    // MARK: Showing (§14.9)
+
+    /// A folder, or with `panel` a file as well, in the files panel; a picture or a PDF in Quick
+    /// Look; any other file in a tab, to be read or with `edit` to be changed. Says what it did.
+    private func show(_ a: JSONValue) async throws -> JSONValue {
+        guard let w = front ?? app?.windowToOpenIn() else { throw No("desk") }
+        let raw = a["path"]?.string ?? "", host = a["host"]?.string ?? "", edit = a["edit"]?.bool == true, panel = a["panel"]?.bool == true
+        func title(_ p: String) -> String { (edit ? "✎ " : "") + (p as NSString).lastPathComponent }
+        guard !host.isEmpty else {
+            let path = (raw as NSString).expandingTildeInPath
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) else { throw No("file", raw) }
+            if isFolder.boolValue || panel {
+                await w.reveal(nil, path: path, isDirectory: isFolder.boolValue)
+                return .string("Showing \(path) in carTerm's file panel.")
+            }
+            if !edit, FileKind.isForLooking(path) {
+                AgentPreview.shared.show(URL(fileURLWithPath: path), key: "\u{0}" + path)
+                return .string("Showing \(path) in Quick Look.")
+            }
+            w.openTab(nil, command: edit ? RemoteEditor.localCommand(for: path) : RemoteEditor.localPagerCommand(for: path), title: title(path), editing: path, readOnly: !edit)
+            return .string("Opened \(path) in a local tab.")
+        }
+        let t = try target(host), ctx = AppContext.shared
+        _ = try await way(["host": .string(host), "files": true])
+        let files = ctx.registry.sftp(for: t)
+        guard let c = try? files.browser(), let path = try? await c.realpath(AgentTabs.absolute(raw, home: files.home)), let attrs = try? await c.stat(path) else { throw No("file", raw) }
+        if attrs.isDirectory || panel {
+            await w.reveal(t, path: path, isDirectory: attrs.isDirectory)
+            return .string("Showing \(path) in carTerm's file panel.")
+        }
+        if !edit, FileKind.isForLooking(path) {
+            let most = ctx.settings.preferences.previewMaxMB
+            guard (attrs.size ?? 0) <= UInt64(max(1, most)) << 20 else {
+                throw No("none", "\(path) has \((attrs.size ?? 0) >> 20) MB, and the limit for previews of remote files is \(most) MB (carTerm's settings, Files)")
+            }
+            let dir = FileOpener.openedCache().appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let job = files.queue.download(path, toDirectory: dir, as: (path as NSString).lastPathComponent)
+            await job.wait()
+            guard job.state == .done, let url = job.resultURL else { throw No("files", "\(path): \(job.state)") }
+            AgentPreview.shared.show(url, key: t.value + "\u{0}" + path)
+            return .string("Showing \(path) from \(t.value) in Quick Look.")
+        }
+        guard await RemoteBackend(service: files, controlPath: ctx.controlPath).hasShell() else {
+            throw No("none", "\(t.value) has no editor for a terminal; that comes with Git for Windows")
+        }
+        w.openTab(t, command: RemoteEditor.command(for: path, conveniences: ctx.settings.preferences.editorConveniences, readOnly: !edit), title: title(path), editing: path, readOnly: !edit)
+        return .string("Opened \(path) on \(t.value) in a new tab.")
+    }
+}
+
+/// A command that a program runs, as the service has it (`works::Work`).
+struct ProgramWork {
+    let id: UUID, kind: BackgroundCommands.Kind
+    var machine: String, what: String, cwd: String?, by: String, tab: UUID?
+    var began: Date, ended: Date?, status: Int32?
+    var stopped: Bool, left: Bool, output: String
+
+    init?(_ v: JSONValue) {
+        guard let id = v["id"]?.string.flatMap(UUID.init(uuidString:)) else { return nil }
+        func time(_ k: String) -> Date? { v[k]?.int.map { Date(timeIntervalSince1970: Double($0) / 1000) } }
+        self.id = id
+        kind = switch v["kind"]?.string { case "edit": .edit; case "write": .write; default: .command }
+        (machine, what, cwd) = (v["machine"]?.string ?? "", v["what"]?.string ?? "", v["cwd"]?.string)
+        (by, tab) = (v["by"]?.string ?? "", v["tab"]?.string.flatMap(UUID.init(uuidString:)))
+        (began, ended, status) = (time("began") ?? Date(), time("ended"), v["status"]?.int.map(Int32.init(truncatingIfNeeded:)))
+        (stopped, left, output) = (v["stopped"]?.bool == true, v["left"]?.bool == true, v["output"]?.string ?? "")
+    }
+}
+
+/// What the user is asked before a program does it, or by a program itself (§24.5), in the front
+/// window. It may be answered on another device as well: then it goes.
+@MainActor
+final class Asks {
+    static let shared = Asks()
+
+    struct Question {
+        let id: String, kind: String, by: String, from: String, machine: String, what: String, title: String, detail: String
+        let red: Bool, always: Bool, options: [String]
+
+        init?(_ v: JSONValue) {
+            func of(_ k: String) -> String { v[k]?.string ?? "" }
+            guard !of("id").isEmpty else { return nil }
+            (id, kind, by, from, machine, what, title, detail) = (of("id"), of("kind"), of("by"), of("from"), of("machine"), of("what"), of("title"), of("detail"))
+            (red, always, options) = (v["red"]?.bool == true, v["always"]?.bool == true, (v["options"]?.list ?? []).compactMap(\.string))
+        }
+
+        @MainActor var text: String {
+            let who = by.isEmpty ? L("一个程序") : by
+            return switch kind {
+            case "type": L("\(who) 请求在标签页“\(what)”里输入")
+            case "close": L("\(who) 请求关闭标签页“\(what)”")
+            case "job": L("\(who) 请求在 \(machine) 上启动任务“\(what)”（断开连接后继续运行）")
+            case "write": L("\(who) 请求覆盖 \(machine) 上的文件 \(what)")
+            case "new": L("\(who) 请求在 \(machine) 上新建文件 \(what)")
+            case "edit": L("\(who) 请求修改 \(machine) 上的文件 \(what)")
+            case "ask": title
+            default: L("\(who) 请求在 \(machine) 上执行命令")
+            }
+        }
+        /// From left to right, and the number that says each.
+        @MainActor var answers: [(title: String, n: Int)] {
+            if kind == "ask" { return options.isEmpty ? [(L("是"), 0), (L("否"), -1)] : options.enumerated().map { ($1, $0) } + [(L("不回答"), -1)] }
+            return [(L("允许"), 0)] + (always ? [(L("本次运行期间对这台机器都允许"), 1)] : []) + [(L("拒绝"), -1)]
+        }
+    }
+
+    private var waiting: [Question] = []
+    private var shown: (question: Question, alert: NSAlert, in: NSWindow?)?
+
+    func show(_ list: [Question]) {
+        waiting = list
+        if let s = shown {
+            guard !list.contains(where: { $0.id == s.question.id }) else { return }
+            // Answered elsewhere, or nobody waits for it any more.
+            if let w = s.in { w.endSheet(s.alert.window, returnCode: .abort) } else { NSApp.stopModal(withCode: .abort) }
+            return
+        }
+        next()
+    }
+
+    private func next() {
+        guard shown == nil, let q = waiting.first else { return }
+        #if DEBUG
+        if let answer = UserDefaults.standard.string(forKey: "selfTestAgentApproval") {
+            appLog.info("agent approval asked: \(q.text, privacy: .public) -> \(answer, privacy: .public)")
+            waiting.removeFirst()
+            AgentService.shared.answer(q.id, answer == "allow" ? 0 : -1)
+            return next()
+        }
+        #endif
+        let a = NSAlert(), answers = q.answers
+        a.messageText = q.text
+        a.informativeText = [q.from.isEmpty ? nil : L("来自标签页“\(q.from)”"), q.red ? L("这台机器标记为红色（生产机）。") : nil].compactMap { $0 }.joined(separator: "\n")
+        if !q.detail.isEmpty {
+            let scroll = NSTextView.scrollableTextView()
+            guard let text = scroll.documentView as? NSTextView else { return }
+            text.string = String(q.detail.prefix(4000))
+            text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            text.isEditable = false
+            text.textContainerInset = NSSize(width: 2, height: 5)
+            scroll.borderType = .bezelBorder
+            // As high as its lines are once they are broken: what is asked about begins at the top.
+            scroll.frame = NSRect(x: 0, y: 0, width: 460, height: 40)
+            scroll.layoutSubtreeIfNeeded()
+            if let l = text.layoutManager, let c = text.textContainer {
+                l.ensureLayout(for: c)
+                scroll.frame.size.height = min(200, max(30, l.usedRect(for: c).height + 14))
+            }
+            text.scrollToBeginningOfDocument(nil)
+            a.accessoryView = scroll
+        }
+        for x in answers {
+            let b = a.addButton(withTitle: x.title)
+            if x.n < 0 { b.keyEquivalent = "\u{1b}" } else {
+                // It comes while somebody types: not the Return that was meant for a terminal.
+                b.isEnabled = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { b.isEnabled = true }
+            }
+        }
+        let app = NSApp.delegate as? AppDelegate, w = (app?.keyWindowController ?? app?.frontWindowController)?.window
+        shown = (q, a, w)
+        if !NSApp.isActive { NotificationPresenter.shared.post(title: q.text, body: q.detail) }
+        let said = { (r: NSApplication.ModalResponse) in
+            self.shown = nil
+            self.waiting.removeAll { $0.id == q.id }
+            let i = r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            if answers.indices.contains(i) { AgentService.shared.answer(q.id, answers[i].n) }
+            self.next()
+        }
+        if let w {
+            w.makeKeyAndOrderFront(nil)
+            a.beginSheetModal(for: w, completionHandler: said)
         } else {
-            lines.append("You were started from a carTerm terminal, but it does not say which one (an older carTerm, or the variable was removed).")
+            DispatchQueue.main.async { MainActor.assumeIsolated { said(a.runModal()) } }
         }
-        if let f = front, let s = f.activeSession {
-            let wi = (d.windowControllers.firstIndex { $0 === f } ?? 0) + 1
-            lines.append("The user is looking at \(describe(s)) in window \(wi)\(NSApp.isActive ? "" : " (carTerm is not the frontmost app right now)").")
-        }
-        lines.append("carTerm's tools work from here. Shell commands you run yourself execute on this Mac; for remote hosts use run_command, or your own ssh, scp and rsync over the same connections with -F \(AgentWire.sshConfigPath).")
-        return lines.joined(separator: "\n")
     }
 
-    private func selectTab(_ a: JSONValue) throws -> AgentWire.Reply {
-        let s = try tab(a)
-        guard !s.isLoose else { throw ToolError("The user opened that tab on another device; it is in no window on this Mac.") }
-        (NSApp.delegate as? AppDelegate)?.windowControllers.first { $0.sessionControllers.contains { $0 === s } }?.select(s)
-        return .init(ok: true, text: "Selected \(s.tabTitle).")
-    }
+    #if DEBUG
+    var shownForTests: NSWindow? { shown?.alert.window }
+    #endif
 }
 
 /// A remote file changed through carTerm (agent edits): the files panel refreshes and

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Reading carTerm's tabs and typing into them for a program in a local terminal
-/// (technical-design.md §14.7): the parts that need no window.
+/// carTerm's tabs for a program that asks for them (technical-design.md §14.7, §24.2): the parts
+/// that need no window.
 public enum AgentTabs {
     /// What a tab is called to the program and, when it asks to type there, to the user:
     /// "host · title", without the spinner a program draws in its title and without a shell's
@@ -15,22 +15,6 @@ public enum AgentTabs {
         t = t.trimmingCharacters(in: .whitespaces)
         if t.count > 60 { t = t.contains("/") && !t.contains(" ") ? "…" + t.suffix(59) : t.prefix(59) + "…" }
         return t.isEmpty || t == host ? host : "\(host) · \(t)"
-    }
-
-    /// Why this text cannot be typed (nil: it can). What the user confirms must be what is
-    /// typed: one line, nothing that hides or reorders what is seen.
-    public static func problem(text: String) -> String? {
-        if text.count > 2000 { return "text is longer than 2000 characters" }
-        for u in text.unicodeScalars {
-            switch u.value {
-            case 0x0A, 0x0D, 0x2028, 0x2029, 0x85: return "text must be one line; press Return with keys: [\"enter\"]"
-            case 0..<0x20, 0x7F..<0xA0: return "text has control characters; use keys for special keys"
-            default:
-                if reorders(u) { return "text has characters that change the order it is shown in" }
-                if isInvisible(u) { return "text has invisible characters" }
-            }
-        }
-        return nil
     }
 
     private static func reorders(_ u: Unicode.Scalar) -> Bool {
@@ -69,26 +53,6 @@ public enum AgentTabs {
         return out
     }
 
-    /// "4 s", "12 min", "3 h", "2 d".
-    public static func span(_ seconds: Double) -> String {
-        let s = max(0, Int(seconds))
-        if s < 60 { return "\(s) s" }
-        if s < 3600 { return "\(s / 60) min" }
-        if s < 86400 { return "\(s / 3600) h" }
-        return "\(s / 86400) d"
-    }
-
-    /// A program whose MCP client asks the user before every call of a tool marked
-    /// `anthropic/requiresUserInteraction` (`client`: "name/version" from its initialize).
-    /// Everyone else is asked about in carTerm's window.
-    public static func asksUser(client: String?) -> Bool {
-        guard let client, client.hasPrefix("claude-code/") else { return false }
-        // The oldest version checked to know the mark.
-        let v = client.dropFirst("claude-code/".count).split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 }
-        for (have, need) in zip(v + [0, 0, 0], [2, 1, 339]) where have != need { return have > need }
-        return true
-    }
-
     /// Where `ssh …` goes: the destination of a command line, without `user@` (nil: not ssh).
     public static func sshDestination(_ args: [String]) -> String? {
         guard let first = args.first, (first as NSString).lastPathComponent == "ssh" else { return nil }
@@ -110,5 +74,25 @@ public enum AgentTabs {
         if let at = d.lastIndex(of: "@") { d = d[d.index(after: at)...] }
         if url, let end = d.firstIndex(where: { $0 == ":" || $0 == "/" }) { d = d[..<end] }
         return d.isEmpty ? nil : String(d)
+    }
+
+    /// Whether a terminal's last line is a prompt waiting for the user: a password, a
+    /// passphrase, a one-time code, or ssh asking whether to trust a host key (§14: the tab
+    /// an agent's connection is made in then comes forward).
+    public static func waitsForInput(_ line: String) -> Bool {
+        let l = line.trimmingCharacters(in: .whitespaces).lowercased()
+        guard let end = l.last, ":?)]".contains(end) else { return false }
+        return l.range(of: #"\b(password|passphrase|passcode|verification code|one-time|otp|pin|token|yes/no)\b"#,
+                       options: .regularExpression) != nil
+    }
+
+    /// `~/x` → home + `/x`; relative paths are taken from home too. On Windows as its programs
+    /// and Git's bash write them.
+    public static func absolute(_ path: String, home: String?) -> String {
+        let h = home ?? "/", path = TerminalLink.isWindows(home) ? TerminalLink.ofWindows(path) : path
+        if path == "~" { return h }
+        if path.hasPrefix("~/") { return (h as NSString).appendingPathComponent(String(path.dropFirst(2))) }
+        if path.hasPrefix("/") { return path }
+        return (h as NSString).appendingPathComponent(path)
     }
 }

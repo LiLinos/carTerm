@@ -2,8 +2,8 @@ import AppKit
 import SessionCore
 
 /// "接入 agent…" (technical-design.md §14.6): how to add carTerm to Claude Code, Codex,
-/// Gemini CLI or any MCP client. The only thing it runs is the `claude mcp` CLI, and only
-/// after the user confirms the exact command.
+/// Gemini CLI or any MCP client, and Pi, which reads a page about `carterm` instead (§24.5). It
+/// runs the `claude mcp` CLI, after the user confirms the exact command, and writes that page.
 @MainActor
 final class AgentSetupWindowController: NSWindowController {
     private static var shared: AgentSetupWindowController?
@@ -23,6 +23,10 @@ final class AgentSetupWindowController: NSWindowController {
     private let claudeStatus = NSTextField(wrappingLabelWithString: L("正在检查…"))
     private let addButton = NSButton(title: L("添加到 Claude Code"), target: nil, action: nil)
     private let removeButton = NSButton(title: L("移除"), target: nil, action: nil)
+    private let skillButton = NSButton(title: L("写入"), target: nil, action: nil)
+    private let kinds = NSSegmentedControl()
+    private var sections: [NSStackView] = []
+    private static let skill = NSHomeDirectory() + "/.pi/agent/skills/carterm/SKILL.md"
     private static let width: CGFloat = 600
 
     init() {
@@ -46,34 +50,28 @@ final class AgentSetupWindowController: NSWindowController {
     private func build() {
         addButton.target = self; addButton.action = #selector(addClaude)
         removeButton.target = self; removeButton.action = #selector(removeClaude)
+        skillButton.target = self; skillButton.action = #selector(writeSkill)
         claudeStatus.textColor = .secondaryLabelColor
 
-        let stack = NSStackView(views: [
-            Self.wrapping(L("让本机标签页里的 agent 在服务器上执行命令、读写文件。每种添加一次。")),
-            Self.heading("Claude Code"),
-            Self.code(claudeCommand),
-            NSStackView(views: [copyButton(claudeCommand), addButton, removeButton]),
-            claudeStatus,
-            Self.heading("Codex"),
-            Self.wrapping(L("粘贴到 ~/.codex/config.toml，env_vars 那一行不能省。")),
-            Self.code(AgentRegistration.codexSnippet(executable: executable)),
-            copyButton(AgentRegistration.codexSnippet(executable: executable)),
-            Self.heading(L("Gemini CLI（未实测）")),
-            Self.wrapping(L("合并到 ~/.gemini/settings.json 的最外层")),
-            Self.code(AgentRegistration.geminiSnippet(executable: executable)),
-            copyButton(AgentRegistration.geminiSnippet(executable: executable)),
-            Self.heading(L("其他支持 MCP 的 agent")),
-            Self.wrapping(L("用 stdio 运行，并传入环境变量 \(AgentWire.socketVariable)、\(AgentWire.tokenVariable)：")),
-            Self.code(AgentRegistration.shellLine(executable, ["--mcp"])),
-        ])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        // Breathing room before each heading.
-        for (i, v) in stack.arrangedSubviews.enumerated() where i > 0 && (v as? NSTextField)?.identifier?.rawValue == "heading" {
-            stack.setCustomSpacing(18, after: stack.arrangedSubviews[i - 1])
+        let codex = AgentRegistration.codexSnippet(executable: executable), gemini = AgentRegistration.geminiSnippet(executable: executable)
+        let all: [(String, [NSView])] = [
+            ("Claude Code", [Self.code(claudeCommand), NSStackView(views: [copyButton(claudeCommand), addButton, removeButton]), claudeStatus]),
+            ("Pi", [Self.wrapping(L("把 carterm 命令的用法写成 Pi 的一个 skill：~/.pi/agent/skills/carterm/SKILL.md")),
+                    Self.code("carterm skill --install pi"), NSStackView(views: [copyButton("carterm skill --install pi"), skillButton])]),
+            ("Codex", [Self.wrapping(L("粘贴到 ~/.codex/config.toml，env_vars 那一行不能省。")), Self.code(codex), copyButton(codex)]),
+            (L("Gemini CLI（未实测）"), [Self.wrapping(L("合并到 ~/.gemini/settings.json 的最外层")), Self.code(gemini), copyButton(gemini)]),
+            (L("其他"), [Self.wrapping(L("支持 MCP 的都可以：用 stdio 运行，并传入环境变量 \(AgentWire.socketVariable)、\(AgentWire.tabVariable)")),
+                        Self.code(AgentRegistration.shellLine(executable, ["--mcp"])), copyButton(AgentRegistration.shellLine(executable, ["--mcp"]))]),
+        ]
+        for (title, views) in all {
+            kinds.segmentCount += 1
+            kinds.setLabel(title, forSegment: kinds.segmentCount - 1)
+            sections.append(Self.column(views))
         }
-        stack.translatesAutoresizingMaskIntoConstraints = false
+        kinds.target = self; kinds.action = #selector(pick)
+        kinds.selectedSegment = 0
+        let stack = Self.column([Self.wrapping(L("让本机标签页里的 agent 在服务器上执行命令、读写文件。每种添加一次。")), kinds] + sections)
+        stack.spacing = 14
         let v = NSView()
         v.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -84,14 +82,33 @@ final class AgentSetupWindowController: NSWindowController {
             stack.widthAnchor.constraint(equalToConstant: Self.width),
         ])
         window?.contentView = v
+        pick()
     }
 
-    private static func heading(_ s: String) -> NSTextField {
-        let f = NSTextField(labelWithString: s)
-        f.font = .systemFont(ofSize: 13, weight: .semibold)
-        f.identifier = NSUserInterfaceItemIdentifier("heading")
-        return f
+    private static func column(_ views: [NSView]) -> NSStackView {
+        let s = NSStackView(views: views)
+        s.orientation = .vertical
+        s.alignment = .leading
+        s.spacing = 8
+        s.translatesAutoresizingMaskIntoConstraints = false
+        return s
     }
+
+    /// One at a time; the window is as high as that needs, its top where it was.
+    @objc private func pick() {
+        for (i, s) in sections.enumerated() { s.isHidden = i != kinds.selectedSegment }
+        fit()
+    }
+    private func fit() {
+        guard let w = window, let v = w.contentView else { return }
+        v.layoutSubtreeIfNeeded()
+        let top = w.frame.maxY
+        w.setContentSize(v.fittingSize)
+        w.setFrameOrigin(NSPoint(x: w.frame.minX, y: top - w.frame.height))
+    }
+    #if DEBUG
+    static func pickForTests(_ i: Int) { shared?.kinds.selectedSegment = i; shared?.pick() }
+    #endif
 
     private static func wrapping(_ s: String) -> NSTextField {
         let f = NSTextField(wrappingLabelWithString: s)
@@ -106,16 +123,20 @@ final class AgentSetupWindowController: NSWindowController {
         f.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         f.isSelectable = true
         f.preferredMaxLayoutWidth = width - 20
+        f.translatesAutoresizingMaskIntoConstraints = false
         let box = NSBox()
         box.boxType = .custom
         box.borderWidth = 0
         box.cornerRadius = 6
         box.fillColor = .quaternarySystemFill
-        box.contentViewMargins = NSSize(width: 10, height: 8)
         box.titlePosition = .noTitle
-        box.contentView = f
         box.translatesAutoresizingMaskIntoConstraints = false
-        box.widthAnchor.constraint(equalToConstant: width).isActive = true
+        box.addSubview(f)
+        NSLayoutConstraint.activate([
+            f.topAnchor.constraint(equalTo: box.topAnchor, constant: 8), f.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -8),
+            f.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10), f.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
+            box.widthAnchor.constraint(equalToConstant: width),
+        ])
         return box
     }
 
@@ -137,9 +158,30 @@ final class AgentSetupWindowController: NSWindowController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { b.title = L("拷贝") }
     }
 
+    // MARK: Pi
+
+    private func showSkill() {
+        let now = try? String(contentsOfFile: Self.skill, encoding: .utf8)
+        Task {
+            let r = await TimedProcess.run(KeptPrograms.serviceProgram, ["cli", "skill"], timeout: 5)
+            guard r.status == 0 else { return skillButton.isEnabled = false }
+            skillButton.title = now == nil ? L("写入") : now == r.stdout ? L("已写入") : L("更新")
+            skillButton.isEnabled = now != r.stdout
+        }
+    }
+
+    @objc private func writeSkill() {
+        Task {
+            let r = await TimedProcess.run(KeptPrograms.serviceProgram, ["cli", "skill", "--install", "pi"], timeout: 5)
+            if r.status != 0, let window { NSAlert(error: CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: r.stderr])).beginSheetModal(for: window, completionHandler: nil) }
+            showSkill()
+        }
+    }
+
     // MARK: Claude Code status
 
     func refresh() {
+        showSkill()
         guard !busy else { return }
         busy = true
         claudeStatus.stringValue = L("正在检查 Claude Code…")
@@ -177,7 +219,9 @@ final class AgentSetupWindowController: NSWindowController {
         }
         if let note { s = note + "\n" + s }
         claudeStatus.stringValue = s
+        claudeStatus.preferredMaxLayoutWidth = Self.width
         updateButtons()
+        fit()
     }
 
     private var registeredElsewhere: Bool {
@@ -263,6 +307,7 @@ final class AgentSetupWindowController: NSWindowController {
             .joined(separator: ":")
         env.removeValue(forKey: AgentWire.socketVariable)
         env.removeValue(forKey: AgentWire.tokenVariable)
+        env.removeValue(forKey: AgentWire.tabVariable)
         return env
     }
 

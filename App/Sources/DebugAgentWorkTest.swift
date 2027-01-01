@@ -20,7 +20,7 @@ extension DebugDesignTests {
         var prefs = AppContext.shared.settings.preferences
         prefs.agentEnabled = true
         AppContext.shared.updatePreferences(prefs)
-        AgentService.shared.start()
+        await AgentService.shared.readyForTests()
         guard let a = Program("claude-code"), let b = Program("claude-code") else { log("no agent socket of this app"); return }
         defer { a.end(); b.end(); unlink(AgentWire.sshConfigPath) }
         if UserDefaults.standard.string(forKey: "selfTestPhase") == "host" { await agentWorkOnAServer(center, a, b); return }
@@ -87,12 +87,15 @@ extension DebugDesignTests {
         await pause(0.3)
         log("4 list: \(row()); on the server \(await running())")
         // Left, then stopped with nobody waiting.
-        _ = await a.call("run_command", ["host": host, "command": .string("\(marker)1"), "job": "idle", "timeout_seconds": 1])
+        let idle = await a.call("run_command", ["host": host, "command": .string("\(marker)1"), "job": "idle", "timeout_seconds": 1])
+        log("4 alone: \(flat(idle).prefix(60)); \(BackgroundCommands.shared.entries.last?.text ?? "-")")
+        await pause(0.4)
         views(NSButton.self, in: list.contentView).first { $0.toolTip == L("停止这条命令") && !$0.isHidden }?.performClick(nil)
+        await pause(0.3)
         for _ in 0..<60 where !row().contains(L("已停止 · \("")").prefix(3)) { await pause(0.1) }
         log("4 stopped alone: \(row()); on the server \(await running())")
         list.close()
-        log("4 rows left: \(BackgroundCommands.shared.entries.map { String($0.text.prefix(24)) })")
+        log("4 rows left: \(BackgroundCommands.shared.entries.suffix(8).map { String($0.text.prefix(24)) })")
         log("4 red: \(flat(await a.call("run_command", ["host": "agents-red", "command": "echo x", "job": "red-1"])))")
 
         // 5. Pictures.
@@ -131,7 +134,7 @@ extension DebugDesignTests {
 
     private static func agentWorkOnAServer(_ center: CenterViewController, _ a: Program, _ b: Program) async {
         let d = UserDefaults.standard
-        guard let name = d.string(forKey: "selfTestHost"), let job = d.string(forKey: "selfTestJob"), AgentJobs.isName(job),
+        guard let name = d.string(forKey: "selfTestHost"), let job = d.string(forKey: "selfTestJob"),
               let t = AppContext.shared.target(for: name) else { log("needs -selfTestHost and -selfTestJob"); return }
         let host: JSONValue = .string(name)
         func flat(_ s: String) -> String { s.trimmingCharacters(in: .newlines).replacingOccurrences(of: "\n", with: "⏎") }

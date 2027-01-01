@@ -385,6 +385,118 @@
         }
       }
     },
+    "%@ 请求修改 %@ 上的文件 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求修改 %2$@ 上的文件 %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wants to change a file on %2$@: %3$@"
+          }
+        }
+      }
+    },
+    "%@ 请求关闭标签页“%@”" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求关闭标签页“%2$@”"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wants to close the tab “%2$@”"
+          }
+        }
+      }
+    },
+    "%@ 请求在 %@ 上启动任务“%@”（断开连接后继续运行）" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求在 %2$@ 上启动任务“%3$@”（断开连接后继续运行）"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wants to start the job “%3$@” on %2$@ (it goes on without a connection)"
+          }
+        }
+      }
+    },
+    "%@ 请求在 %@ 上执行命令" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求在 %2$@ 上执行命令"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wants to run a command on %2$@"
+          }
+        }
+      }
+    },
+    "%@ 请求在 %@ 上新建文件 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求在 %2$@ 上新建文件 %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wants to create a file on %2$@: %3$@"
+          }
+        }
+      }
+    },
+    "%@ 请求在标签页“%@”里输入" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求在标签页“%2$@”里输入"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wants to type in the tab “%2$@”"
+          }
+        }
+      }
+    },
+    "%@ 请求覆盖 %@ 上的文件 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求覆盖 %2$@ 上的文件 %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wants to overwrite a file on %2$@: %3$@"
+          }
+        }
+      }
+    },
     "%@ 链接直接打开，不再询问" : {
       "localizations" : {
         "en" : {
@@ -1039,38 +1151,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "443、8443、10443 都已经被别的服务占用"
-          }
-        }
-      }
-    },
-    "Agent 请求在 %@ 上%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An agent asks to %2$@ on %1$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agent 请求在 %1$@ 上%2$@"
-          }
-        }
-      }
-    },
-    "Agent 请求在标签页“%@”里打字" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An agent asks to type in the tab “%@”"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agent 请求在标签页“%@”里打字"
           }
         }
       }
@@ -2003,6 +2083,22 @@
         }
       }
     },
+    "一个程序" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个程序"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A program"
+          }
+        }
+      }
+    },
     "上一个区域" : {
       "localizations" : {
         "en" : {
@@ -2751,6 +2847,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不匹配"
+          }
+        }
+      }
+    },
+    "不回答" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不回答"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Answer"
           }
         }
       }
@@ -4171,22 +4283,6 @@
         }
       }
     },
-    "修改文件 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "edit the file %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "修改文件 %@"
-          }
-        }
-      }
-    },
     "修改时间" : {
       "localizations" : {
         "en" : {
@@ -4819,22 +4915,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "其他"
-          }
-        }
-      }
-    },
-    "其他支持 MCP 的 agent" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Other MCP agents"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他支持 MCP 的 agent"
           }
         }
       }
@@ -6639,6 +6719,22 @@
         }
       }
     },
+    "否" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "否"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        }
+      }
+    },
     "启动" : {
       "localizations" : {
         "en" : {
@@ -6667,22 +6763,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "启动中"
-          }
-        }
-      }
-    },
-    "启动任务“%@”（断开连接后继续运行）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "start the job “%@” (it goes on when disconnected)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启动任务“%@”（断开连接后继续运行）"
           }
         }
       }
@@ -8701,6 +8781,22 @@
         }
       }
     },
+    "已写入" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已写入"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Written"
+          }
+        }
+      }
+    },
     "已写入 ~/.tmux.conf" : {
       "localizations" : {
         "en" : {
@@ -9865,22 +9961,6 @@
         }
       }
     },
-    "执行命令" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "run a command"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "执行命令"
-          }
-        }
-      }
-    },
     "执行失败：%@" : {
       "localizations" : {
         "en" : {
@@ -9973,6 +10053,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把 carTerm 添加到 Claude Code、Codex 等 agent"
+          }
+        }
+      }
+    },
+    "把 carterm 命令的用法写成 Pi 的一个 skill：~/.pi/agent/skills/carterm/SKILL.md" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把 carterm 命令的用法写成 Pi 的一个 skill：~/.pi/agent/skills/carterm/SKILL.md"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writes how the carterm command is used as a skill for Pi: ~/.pi/agent/skills/carterm/SKILL.md"
           }
         }
       }
@@ -10649,6 +10745,22 @@
         }
       }
     },
+    "支持 MCP 的都可以：用 stdio 运行，并传入环境变量 %@、%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支持 MCP 的都可以：用 stdio 运行，并传入环境变量 %1$@、%2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anything that speaks MCP: run it over stdio, and pass on the environment variables %1$@ and %2$@"
+          }
+        }
+      }
+    },
     "收藏" : {
       "localizations" : {
         "en" : {
@@ -11209,22 +11321,6 @@
         }
       }
     },
-    "新建文件 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "create the file %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新建文件 %@"
-          }
-        }
-      }
-    },
     "新建文件…" : {
       "localizations" : {
         "en" : {
@@ -11769,6 +11865,22 @@
         }
       }
     },
+    "是" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "是"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yes"
+          }
+        }
+      }
+    },
     "显示" : {
       "localizations" : {
         "en" : {
@@ -12101,6 +12213,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更多"
+          }
+        }
+      }
+    },
+    "更新" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update"
           }
         }
       }
@@ -12993,6 +13121,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "来自"
+          }
+        }
+      }
+    },
+    "来自标签页“%@”" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自标签页“%@”"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the tab “%@”"
           }
         }
       }
@@ -14317,22 +14461,6 @@
         }
       }
     },
-    "没能停止：%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Could not stop it: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没能停止：%@"
-          }
-        }
-      }
-    },
     "没能启动：%@" : {
       "localizations" : {
         "en" : {
@@ -14889,22 +15017,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用 rsync 只传有变化的部分"
-          }
-        }
-      }
-    },
-    "用 stdio 运行，并传入环境变量 %@、%@：" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Run over stdio, with the environment variables %@ and %@:"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用 stdio 运行，并传入环境变量 %1$@、%2$@："
           }
         }
       }
@@ -15721,22 +15833,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除集成"
-          }
-        }
-      }
-    },
-    "程序不再等它。任务“%@”当时仍在 %@ 上运行，可以在这里停止。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The program no longer waits for it. The job “%1$@” was still running on %2$@ then; it can be stopped here."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "程序不再等它。任务“%1$@”当时仍在 %2$@ 上运行，可以在这里停止。"
           }
         }
       }
@@ -17217,22 +17313,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "覆盖"
-          }
-        }
-      }
-    },
-    "覆盖文件 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "overwrite the file %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "覆盖文件 %@"
           }
         }
       }

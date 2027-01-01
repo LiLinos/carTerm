@@ -16,29 +16,12 @@ import Testing
         #expect(long.hasSuffix("/end") && long.count < 70)
     }
 
-    @Test func onlyPlainLinesAreTyped() {
-        #expect(AgentTabs.problem(text: "") == nil)
-        #expect(AgentTabs.problem(text: "python train.py --名称 '测试' 👩‍💻") == nil)
-        for bad in ["a\nb", "a\rb", "\u{1B}[A", "\u{3}", "x\u{202E}y", "x\u{200B}y", "a\u{85}b", "x\u{7F}", String(repeating: "x", count: 2001)] {
-            #expect(AgentTabs.problem(text: bad) != nil, "\(bad.debugDescription)")
-        }
-    }
-
     @Test func theEndOfTheTextIsKept() {
         #expect(AgentTabs.tail("a  \nb\n\n  \n", lines: 10) == "a\nb")
         #expect(AgentTabs.tail("1\n2\n3\n4\n", lines: 2) == "3\n4")
         #expect(AgentTabs.tail("", lines: 5) == "")
         let cut = AgentTabs.tail((1...2000).map { "第 \($0) 行" }.joined(separator: "\n"), lines: 2000, bytes: 1000)
         #expect(cut.hasPrefix("… [") && cut.hasSuffix("第 2000 行") && !cut.contains("\u{FFFD}") && cut.utf8.count < 1100)
-    }
-
-    @Test func spans() {
-        #expect([-1, 4, 60, 3599, 3600, 86400 * 2].map(AgentTabs.span) == ["0 s", "4 s", "1 min", "59 min", "1 h", "2 d"])
-    }
-
-    @Test func onlyClaudeCodeOfTodayAsksByItself() {
-        for yes in ["claude-code/2.1.339", "claude-code/2.1.341", "claude-code/2.2.0", "claude-code/3.0.1 (x)"] { #expect(AgentTabs.asksUser(client: yes), "\(yes)") }
-        for no in [nil, "", "claude-code/2.1.338", "claude-code/", "claude-code", "codex/9.9.9", "gemini-cli/1.0"] { #expect(!AgentTabs.asksUser(client: no), "\(no ?? "nil")") }
     }
 
     @Test func whereSSHGoes() {
@@ -53,23 +36,35 @@ import Testing
         #expect(AgentTabs.sshDestination([]) == nil)
     }
 
-    /// The user is asked on every call: the mark Claude Code looks for is on that tool alone.
-    @Test func typingIsMarkedForConfirmation() throws {
-        let marked = AgentTools.catalog.filter { $0["_meta"]?["anthropic/requiresUserInteraction"]?.bool == true }
-        #expect(marked.compactMap { $0["name"]?.string } == ["send_to_tab"])
+    @Test func promptsThatWaitForTheUser() {
+        for l in ["africar@192.168.8.234's password: ", "Enter passphrase for key '/Users/me/.ssh/id_ed25519': ",
+                  "Are you sure you want to continue connecting (yes/no/[fingerprint])? ", "(me@host) Verification code:",
+                  "Passcode or option (1-3): ", "Password:"] {
+            #expect(AgentTabs.waitsForInput(l), "\(l)")
+        }
+        for l in ["ssh: connect to host 192.168.8.234 port 2222: Operation timed out", "Last login: Tue Dec  2 18:23:56 2026 from 100.1.2.3",
+                  "africar@LinosPC:~$", "Permission denied (publickey).", "Warning: Permanently added 'x' (ED25519) to the list of known hosts.",
+                  "Shopping list: ping"] {
+            #expect(!AgentTabs.waitsForInput(l), "\(l)")
+        }
     }
 
-    /// carTerm learns who asks from `--mcp`, not from what the model wrote in the call.
-    @Test func theCallCannotSayWhoAsks() {
-        let env = [AgentWire.tabVariable: "T"]
-        let forged: JSONValue = ["id": "x", "_client": "claude-code/9", "_own_tab": "other"]
-        #expect(MCPStdio.stamped(forged, client: "codex/1", environment: env) == ["id": "x", "_client": "codex/1", "_own_tab": "T"])
-        #expect(MCPStdio.stamped(forged, client: nil, environment: [:]) == ["id": "x"])
-        // Nor which of several programs it is (§14.5b).
-        #expect(MCPStdio.stamped(["id": "x", "_program": "other"], client: nil, program: "me", environment: [:]) == ["id": "x", "_program": "me"])
-        let s = MCPServer(version: "1") { _, _ in .init(ok: true, text: "") }
-        #expect(s.client == nil)
-        _ = s.handle(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code","version":"2.1.341"}}}"#)
-        #expect(s.client == "claude-code/2.1.341")
+    @Test func paths() {
+        #expect(AgentTabs.absolute("~/p/x", home: "/home/u") == "/home/u/p/x")
+        #expect(AgentTabs.absolute("p/x", home: "/home/u") == "/home/u/p/x")
+        #expect(AgentTabs.absolute("/etc/x", home: "/home/u") == "/etc/x")
+        #expect(AgentTabs.absolute("~", home: "/home/u") == "/home/u")
+        // On Windows: as its programs write them, Git's bash, and carTerm.
+        for p in ["C:\\Users\\me\\a b.txt", "C:/Users/me/a b.txt", "/c/Users/me/a b.txt", "/C:/Users/me/a b.txt", "~/a b.txt", "a b.txt"] {
+            #expect(AgentTabs.absolute(p, home: "/C:/Users/me") == "/C:/Users/me/a b.txt")
+        }
+        #expect(AgentTabs.absolute("/c/x", home: "/home/u") == "/c/x")
+    }
+
+    @Test func jsonLinesStayOnOneLine() {
+        let v: JSONValue = ["text": "a\nb", "n": 3, "f": .number(1.5)]
+        #expect(!v.line.contains("\n"))
+        #expect(JSONValue.parse(v.line) == v)
+        #expect(v.line.contains("\"n\":3"))
     }
 }

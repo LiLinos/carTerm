@@ -46,13 +46,6 @@ import SSHControl
         #expect(ed.contains("hello from the test server"))
         let edPlain = try ssh("sftptest-demo", RemoteEditor.command(for: "/tmp/hello.txt", conveniences: false), tty: true)
         #expect(edPlain.contains("hello from the test server"), "\(edPlain)")
-        // run_command with backslashes.
-        // As carTerm runs it: the input held open (closing it is the cancel, §14.5a).
-        let r = await TimedProcess.run("/usr/bin/ssh", ["-F", cfg!, "-T", "sftptest-demo", AgentFiles.remoteCommand(#"printf '%s' 'x\\y'"#, cwd: nil)],
-                                       timeout: 20, holdInput: true)
-        let run = r.stdout
-        print("E2E run_command backslashes: \(run.debugDescription)")
-        #expect(run.hasSuffix(#"x\\y"#))
     }
 
     @Test func busyboxProbe() async throws {

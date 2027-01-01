@@ -226,9 +226,9 @@ struct Mcp(Child, std::process::ChildStdin, Receiver<Value>, u64);
 impl Mcp {
     fn new(o: &One, tab: Option<&str>) -> Mcp {
         let mut c = Command::new(PROGRAM);
-        c.arg("mcp").env_clear().env("HOME", &o.home).env("PATH", "/usr/bin:/bin").env("CARTERM_AGENT_SOCKET", o.socket()).env("CARTERM_TEST_WHO", "agent").stdin(Stdio::piped()).stdout(Stdio::piped());
+        c.arg("mcp").env_clear().env("HOME", &o.home).env("PATH", "/usr/bin:/bin").env("CARTERM_TEST_WHO", "agent").stdin(Stdio::piped()).stdout(Stdio::piped());
         if let Some(t) = tab {
-            c.env("CARTERM_TAB_ID", t);
+            c.env("CARTERM_AGENT_SOCKET", o.socket()).env("CARTERM_TAB_ID", t);
         }
         let mut c = c.spawn().unwrap();
         let (to, all) = mpsc::channel();

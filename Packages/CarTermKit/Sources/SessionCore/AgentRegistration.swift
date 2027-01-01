@@ -61,7 +61,7 @@ public enum AgentRegistration {
         [mcp_servers.\(serverName)]
         command = \(tomlString(executable))
         args = ["--mcp"]
-        env_vars = ["\(AgentWire.socketVariable)", "\(AgentWire.tokenVariable)"]
+        env_vars = ["\(AgentWire.socketVariable)", "\(AgentWire.tabVariable)"]
         """
     }
 
@@ -74,7 +74,7 @@ public enum AgentRegistration {
             "args": ["--mcp"],
             "env": {
               "\(AgentWire.socketVariable)": "$\(AgentWire.socketVariable)",
-              "\(AgentWire.tokenVariable)": "$\(AgentWire.tokenVariable)"
+              "\(AgentWire.tabVariable)": "$\(AgentWire.tabVariable)"
             }
           }
         }

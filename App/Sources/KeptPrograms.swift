@@ -37,8 +37,7 @@ final class KeptPrograms {
 
     // MARK: Launch
 
-    /// First thing at launch: the routes of ssh connections and the agent's socket are to be
-    /// those of the run before.
+    /// First thing at launch: the routes of ssh connections are to be those of the run before.
     func begin() {
         #if DEBUG
         // Self-tests end in every way; only the one for this leaves programs behind, and
@@ -237,7 +236,6 @@ final class KeptPrograms {
         var s = RunState(workspace: SavedWorkspace(windows: ((NSApp.delegate as? AppDelegate)?.windowsInOrder ?? []).compactMap { $0.savedRun(times: times) }))
         s.quickTerminal = QuickTerminal.shared.savedProgram(times: times)
         s.deviceTabs = DeviceTabs.shared.saved(times: times)
-        s.agents = AgentService.shared.identities
         // A host edited while it is connected is there twice, with the old parameters and the
         // new: the next run knows it by the new ones.
         func isCurrent(_ t: SSHTarget) -> Bool { ctx.target(for: t.value) == t }

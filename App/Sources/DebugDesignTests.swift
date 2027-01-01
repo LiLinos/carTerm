@@ -22,6 +22,8 @@ enum DebugDesignTests {
         "handoffCard": handoffCard,
         "agents": agents,
         "agentWork": agentWork,
+        "agentSetup": agentSetup,
+        "agentAsks": agentAsks,
         "handoff": handoff,
         "waiting": waiting,
         "closing": closing,

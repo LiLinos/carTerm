@@ -127,7 +127,7 @@ extension DebugDesignTests {
         var prefs = AppContext.shared.settings.preferences
         prefs.agentEnabled = true
         AppContext.shared.updatePreferences(prefs)
-        AgentService.shared.start()
+        await AgentService.shared.readyForTests()
         guard let agent = Program("claude-code") else { log("no agent socket of this app"); return }
         defer { agent.end() }
         if center.sessions.isEmpty { center.openTab(nil) }

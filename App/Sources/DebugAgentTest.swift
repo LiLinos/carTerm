@@ -13,7 +13,7 @@ extension DebugDesignTests {
         var prefs = AppContext.shared.settings.preferences
         prefs.agentEnabled = true
         AppContext.shared.updatePreferences(prefs)
-        AgentService.shared.start()
+        await AgentService.shared.readyForTests()
         guard let a = Program("claude-code"), let b = Program("claude-code") else { log("no agent socket of this app"); return }
         defer { a.end(); b.end() }
 
@@ -64,9 +64,9 @@ extension DebugDesignTests {
         // A tab one has read is not a tab the other may type in.
         let tab = center.openTab(nil)
         await pause(1.2)
-        let id: JSONValue = .string(String(tab.id.uuidString.prefix(8)))
+        let short = String(tab.id.uuidString.lowercased().prefix(8)), id: JSONValue = .string(short)
         func name(_ p: Program) async -> JSONValue {
-            let row = (await p.call("list_tabs", [:])).split(separator: "\n").first { $0.hasPrefix(tab.id.uuidString.prefix(8)) }
+            let row = (await p.call("list_tabs", [:])).split(separator: "\n").first { $0.hasPrefix(short) }
             return .string(row.map { String($0.split(separator: "\t", omittingEmptySubsequences: false)[2]) } ?? "?")
         }
         let nameA = await name(a), nameB = await name(b)
@@ -92,6 +92,48 @@ extension DebugDesignTests {
         await AppContext.shared.registry.connection(for: AppContext.shared.target(for: "agents-server")!).closeMaster()
         log("connection closed under a command: \((await cut).replacingOccurrences(of: "\n", with: " ⏎ "))")
         log("done")
+    }
+
+    /// `-selfTest agentSetup`: the window that tells how agents are connected (§14.6). Nothing is pressed.
+    static func agentSetup(_ c: MainWindowController) async {
+        _ = place(c, NSSize(width: 700, height: 300))
+        AgentSetupWindowController.show()
+        await pause(4)
+        guard let w = NSApp.windows.first(where: { $0.title == L("接入 agent") }) else { log("no window"); return }
+        for i in 0..<5 {
+            AgentSetupWindowController.pickForTests(i)
+            await picture(w, "agent-setup-\(i)")
+            log("\(i): \(Int(w.frame.width)) × \(Int(w.frame.height))")
+        }
+        w.close()
+    }
+
+    /// `-selfTest agentAsks`: what the user is asked (§24.5), one after the other, and gone when
+    /// it is answered elsewhere. No service hears the answers.
+    static func agentAsks(_ c: MainWindowController) async {
+        _ = place(c, NSSize(width: 1000, height: 640))
+        func q(_ id: String, _ v: [String: JSONValue]) -> Asks.Question { .init(.object(v.merging(["id": .string(id)]) { $1 }))! }
+        let all = [
+            q("1", ["kind": "run", "by": "claude", "from": "checkout-service · 修复折扣计算的舍入误差", "machine": "prod-db-02.internal.example.com", "red": true, "always": true,        // l10n: ignore
+                    "detail": "cd /srv/checkout-service\npsql -h 127.0.0.1 -U readonly checkout -c \"select count(*), date_trunc('day', created_at) from orders where currency = 'JPY' group by 2 order by 2 desc limit 30\""]),
+            q("2", ["kind": "edit", "by": "pi", "from": "~/proj/infra", "machine": "web-01", "what": "/etc/nginx/sites-available/checkout.example.com.conf", "detail": "- client_max_body_size 1m;\n+ client_max_body_size 20m;"]),
+            q("3", ["kind": "ask", "title": "新的接口从哪个数据库读？两边的数据差大约五分钟。", "from": "docs-api", "options": ["主库", "只读副本"]]),        // l10n: ignore
+            q("4", ["kind": "ask", "title": "Remove 214 branches that are merged?", "from": "docs-api"]),
+        ]
+        for i in all.indices {
+            Asks.shared.show(Array(all[i...]))
+            await pause(1.4)
+            guard let w = Asks.shared.shownForTests else { log("\(i): nothing shown"); continue }
+            // As it is laid out: a sheet has no picture of its own while another app is in front.
+            if await picture(w, "ask-\(i)") == nil, let v = w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds), let dir = UserDefaults.standard.string(forKey: "selfTestPictures") {
+                v.cacheDisplay(in: v.bounds, to: r)
+                try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/ask-\(i).png"))
+            }
+            log("\(i): \(Int(w.frame.width)) × \(Int(w.frame.height))")
+        }
+        Asks.shared.show([])
+        await pause(0.8)
+        log("all gone: \(Asks.shared.shownForTests == nil)")
     }
 
     /// A program with its own `CarTerm --mcp`, as each Claude Code has.

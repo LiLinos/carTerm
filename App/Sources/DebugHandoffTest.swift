@@ -20,7 +20,7 @@ extension DebugDesignTests {
         var prefs = AppContext.shared.settings.preferences
         prefs.agentEnabled = true
         AppContext.shared.updatePreferences(prefs)
-        AgentService.shared.start()
+        await AgentService.shared.readyForTests()
         c.setZoom(.terminal)
 
         // A stand-in: it takes pastes as one, says what the test tells it to, and shows what it got.

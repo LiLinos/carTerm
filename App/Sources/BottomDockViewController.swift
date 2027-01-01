@@ -328,7 +328,7 @@ final class LocalShellView: SolidView {
 
     private func start() {
         id = UUID()
-        guard let s = TerminalEngine.shared.makeSurface(command: DemoMode.localShellCommand, environment: AgentService.shared.environment(tab: "dock"),
+        guard let s = TerminalEngine.shared.makeSurface(command: DemoMode.localShellCommand, environment: AgentService.shared.environment(tab: id.uuidString.lowercased()),
                                                         workingDirectory: DemoMode.home, id: id) else { return }
         show(s)
     }

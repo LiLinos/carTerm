@@ -122,73 +122,6 @@ import TestSupport
     }
 }
 
-/// run_command's remote command (technical-design.md §14.5a).
-@Suite struct AgentCommandTests {
-    func run(_ remote: String, home: URL, shell: String = "/bin/sh") throws -> String {
-        // As sshd does: the user's login shell gets the command line with -c; its input stays
-        // open (closed once it is done) as carTerm keeps it.
-        let input = Pipe()
-        defer { try? input.fileHandleForWriting.close() }
-        let p = Process()
-        p.standardInput = input
-        p.executableURL = URL(fileURLWithPath: shell)
-        p.arguments = ["-c", remote]
-        p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "SHELL": shell]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        try p.run()
-        let d = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(decoding: d, as: UTF8.self)
-    }
-
-    @Test func aLoginShellsProfileApplies() throws {
-        let home = testFolder.appendingPathComponent("carterm-login-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: home.appendingPathComponent("my dir"), withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: home) }
-        // What a login shell reads (bash reads ~/.bash_profile first when there is one).
-        for f in [".profile", ".bash_profile"] {
-            try "export PATH=\"$PATH:/opt/carterm-marker\"\n".write(to: home.appendingPathComponent(f), atomically: true, encoding: .utf8)
-        }
-        // As carTerm runs it: the input a pipe held open until the command is done.
-        let out = try run(AgentFiles.remoteCommand(#"echo "$PATH"; pwd; echo "it's"; printf '%s\n' "$0""#, cwd: "~/my dir"), home: home)
-        #expect(out.contains("/opt/carterm-marker"))
-        #expect(out.contains("/my dir\n") && out.contains("it's\n") && out.contains("bash"))
-        // An absolute directory, quoted.
-        #expect(AgentFiles.remoteCommand("ls", cwd: "/srv/it's").hasSuffix(" sh " + SSHCommandLine.portableQuote("cd -- " + SSHCommandLine.shellQuote("/srv/it's") + " || exit; ls")))
-        #expect(AgentFiles.remoteCommand("ls", cwd: nil).hasSuffix(" sh 'ls'"))
-    }
-
-    /// Nothing runs in the home directory in place of the one asked for (§14.9).
-    @Test func aMissingDirectoryStopsTheWholeCommand() throws {
-        let home = testFolder.appendingPathComponent("carterm-cwd-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: home.appendingPathComponent("work"), withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: home) }
-        for bad in ["echo ran; echo ran", "echo ran\necho ran", "echo ran || echo ran", "sleep 0 &\necho ran"] {
-            #expect(!(try run(AgentFiles.remoteCommand(bad, cwd: "~/gone"), home: home)).contains("ran"), "\(bad)")
-        }
-        // With the first line in the background, the rest runs there too.
-        #expect(try run(AgentFiles.remoteCommand("sleep 0 &\npwd", cwd: "~/work"), home: home).hasSuffix("/work\n"))
-    }
-
-    @Test func closingItsInputStopsTheCommand() async throws {
-        let home = testFolder
-        // A long command, its input closed after a moment: stopped then, not at its end.
-        let started = Date()
-        let r = await TimedProcess.run("/bin/sh", ["-c", AgentFiles.remoteCommand("sleep 20; echo late", cwd: nil)], timeout: 1,
-                                       environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"], holdInput: true)
-        #expect(Date().timeIntervalSince(started) < 4, "\(Date().timeIntervalSince(started))")
-        #expect(!r.stdout.contains("late"), "\(r.stdout)")
-        #expect(r.timedOut, "status \(r.status) out \(r.stdout) err \(r.stderr)")
-        #expect(!r.stderr.contains("Terminated"), "\(r.stderr)")
-        // A short one keeps its output, error output and status.
-        let ok = await TimedProcess.run("/bin/sh", ["-c", AgentFiles.remoteCommand("echo out; echo err >&2; exit 7", cwd: nil)], timeout: 10,
-                                        environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"], holdInput: true)
-        #expect(ok.status == 7 && ok.stdout == "out\n" && ok.stderr.contains("err") && !ok.timedOut)
-    }
-}
-
 /// Remote commands go through the user's login shell (§5.1): whichever it is, it must read
 /// carTerm's quoting back unchanged. fish is not on this Mac (checked on the test server).
 @Suite struct PortableQuoteTests {
@@ -214,19 +147,6 @@ import TestSupport
             #expect(try echo(sh, "two\nlines\\") == "two\nlines\\", "\(sh)")
         }
         #expect(SSHCommandLine.portableQuote("plain words") == "'plain words'")
-    }
-
-    @Test func promptsThatWaitForTheUser() {
-        for l in ["africar@192.168.8.234's password: ", "Enter passphrase for key '/Users/me/.ssh/id_ed25519': ",
-                  "Are you sure you want to continue connecting (yes/no/[fingerprint])? ", "(me@host) Verification code:",
-                  "Passcode or option (1-3): ", "Password:"] {
-            #expect(AgentFiles.waitsForInput(l), "\(l)")
-        }
-        for l in ["ssh: connect to host 192.168.8.234 port 2222: Operation timed out", "Last login: Tue Dec  2 18:23:56 2026 from 100.1.2.3",
-                  "africar@LinosPC:~$", "Permission denied (publickey).", "Warning: Permanently added 'x' (ED25519) to the list of known hosts.",
-                  "Shopping list: ping"] {
-            #expect(!AgentFiles.waitsForInput(l), "\(l)")
-        }
     }
 
     @Test func theProbeNeedsNoGNUGrep() {

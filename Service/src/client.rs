@@ -61,6 +61,12 @@ fn places() -> Vec<PathBuf> {
     own.into_iter().chain([usual]).collect()
 }
 
+/// It was started in a tab of carTerm. Some agents pass on only what their settings name, which
+/// was the socket alone before 0.23.
+pub fn is_inside(by: &By) -> bool {
+    by.tab.is_some() || env::var_os("CARTERM_AGENT_SOCKET").is_some()
+}
+
 type Lines = Arc<Mutex<Vec<Weak<Line>>>>;
 thread_local! {
     static WATCHED: RefCell<Option<Lines>> = const { RefCell::new(None) };
@@ -73,7 +79,7 @@ pub fn watched(l: &Lines) {
 impl Client {
     pub fn here(by: &By) -> Result<Client, No> {
         // As its tools always were (§14.1).
-        if by.who == "agent" && by.tab.is_none() {
+        if by.who == "agent" && !is_inside(by) {
             return Err(no("outside"));
         }
         let none = |e: io::Error| No("none", e.to_string());
@@ -140,6 +146,28 @@ fn said(v: &Value) -> Said {
         true => Err(no("old")),
         false => Err(No(known(v["why"].as_str().unwrap_or("")), v["more"].as_str().unwrap_or("").into())),
     }
+}
+
+/// The one program that changes a file now, of all that are at this service.
+pub struct Alone(Option<Client>, Value);
+pub fn alone(by: &By, machine: &str, path: &str) -> Alone {
+    let mut a = Alone(Client::here(by).ok(), json!({ "machine": machine, "path": path }));
+    a.says("hold");
+    a
+}
+impl Alone {
+    fn says(&mut self, what: &str) -> u64 {
+        let mut a = self.1.clone();
+        a["do"] = what.into();
+        self.0.as_mut().and_then(|c| c.ask("file", a).ok()).and_then(|v| v["writes"].as_u64()).unwrap_or(0)
+    }
+    pub fn wrote(mut self) {
+        self.says("wrote");
+    }
+}
+/// How often it was written so far, as far as it matters: another number, another file.
+pub fn writes(c: &mut Client, machine: &str, path: &str) -> u64 {
+    c.ask("file", json!({ "machine": machine, "path": path })).ok().and_then(|v| v["writes"].as_u64()).unwrap_or(0)
 }
 
 /// A tab, and a connection to the service that has it.

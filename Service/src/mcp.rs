@@ -25,7 +25,9 @@ const AGAIN: Duration = Duration::from_secs(43_200);
 
 /// Lent to the programs' own ssh, where carTerm keeps one (§14.9).
 fn ssh_config() -> Option<String> {
-    Some(os::ours().join("ssh_config")).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned())
+    // A Debug carTerm has its own.
+    let is_debug = std::env::var("CARTERM_AGENT_SOCKET").is_ok_and(|s| s.ends_with("-debug"));
+    Some(os::ours().join(if is_debug { "ssh_config-dev" } else { "ssh_config" })).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned())
 }
 
 // The tools.
@@ -130,13 +132,13 @@ struct Server {
     /// What each tab was called to this program.
     names: Mutex<BTreeMap<String, Vec<String>>>,
     /// The files that it knows, as they were: size and time.
-    files: Mutex<BTreeMap<(String, String), Option<(u64, i64)>>>,
+    files: Mutex<BTreeMap<(String, String), Seen>>,
     disks: Mutex<BTreeMap<String, Arc<cli::Files>>>,
     met: Mutex<BTreeMap<String, Met>>,
-    /// One change at a time: what was looked at is what is written over.
-    writes: Mutex<()>,
 }
 type Text = Result<String, String>;
+/// A file as a program knows it.
+type Seen = (Option<(u64, i64)>, u64);
 
 fn say(v: &Value) {
     let _ = io::stdout().lock().write_all((v.to_string() + "\n").as_bytes());
@@ -152,9 +154,9 @@ fn error(id: &Value, code: i32, why: &str) -> Value {
 pub fn run(by: By) -> i32 {
     setup::in_english();
     let server = Arc::new(Server {
-        inside: by.tab.is_some(),
+        inside: client::is_inside(&by),
         by: Mutex::new(By { who: "agent".into(), key: client::key("mcp"), ..by }),
-        calls: Mutex::default(), names: Mutex::default(), files: Mutex::default(), disks: Mutex::default(), met: Mutex::default(), writes: Mutex::new(()),
+        calls: Mutex::default(), names: Mutex::default(), files: Mutex::default(), disks: Mutex::default(), met: Mutex::default(),
     });
     for l in io::stdin().lock().lines() {
         let Ok(l) = l else { break };
@@ -257,7 +259,8 @@ impl Server {
             "run_command" => self.command(a, stop),
             "read_file" => {
                 let (f, path) = self.file(a)?;
-                let look = f.disk.look(&path).ok().map(seen);
+                // Before it is read: a change meanwhile shows.
+                let look = self.seen(&f, &path);
                 let t = remote::text(&f.disk, &path).map_err(why)?;
                 self.files.lock().unwrap().insert((f.name.clone(), path), look);
                 Ok(numbered(&t, number("offset").unwrap_or(1).max(1) as usize, number("limit").unwrap_or(2000).max(1) as usize))
@@ -496,16 +499,7 @@ impl Server {
                 });
             }
         };
-        // Nothing was started, or it had ended before: that is no work of this call's.
-        let idle = !r.new && asked.elapsed() < Duration::from_millis(1500);
-        match r.state {
-            State::Running => told.leaves(&r.output),
-            State::Other(_) | State::None => told.drops(),
-            _ if idle => told.drops(),
-            State::Ended(n) => told.ends(n, &r.output),
-            State::Stopped => told.ends(143, &r.output),
-            State::Gone => told.ends(-1, &r.output),
-        }
+        told.stands(&r, asked);
         let text = report(&r, j, host) + &self.told(&t.name);
         if matches!(r.state, State::Ended(_) | State::Running) { Ok(text) } else { Err(text) }
     }
@@ -551,6 +545,11 @@ impl Server {
         let path = remote::whole(&f.disk, need(a, "path")?, &f.home).map_err(why)?;
         Ok((f, path))
     }
+    /// Its size and time, and which change of a program here was the last.
+    fn seen(&self, f: &cli::Files, path: &str) -> Seen {
+        let n = self.client().map_or(0, |mut c| client::writes(&mut c, &f.name, path));
+        (f.disk.look(path).ok().map(|l: Look| (l.size, l.modified)), n)
+    }
     fn write(&self, a: &Value) -> Text {
         let text = a["content"].as_str().ok_or("Missing argument: content")?;
         let (f, path) = self.file(a)?;
@@ -563,7 +562,7 @@ impl Server {
             }
             match self.files.lock().unwrap().get(&key) {
                 None => Err(format!("Read {path} with read_file first.")),
-                Some(k) if *k != Some(seen(l)) => Err(format!("{path} changed since you read it; read it again before overwriting it.")),
+                Some(k) if *k != self.seen(&f, &path) => Err(format!("{path} changed since you read it; read it again before overwriting it.")),
                 Some(_) => Ok(true),
             }
         };
@@ -571,10 +570,12 @@ impl Server {
         if !f.is_here {
             cli::allow(&self.by(), &f.name, if there { "write" } else { "new" }, &path, &remote::capped(text.as_bytes(), 2000), None).map_err(why)?;
         }
-        let _one = self.writes.lock().unwrap();
+        let one = client::alone(&self.by(), &f.name, &path);
         let there = is_there()?;
         f.disk.replace(&path, text.as_bytes()).map_err(|e| format!("Cannot write {path}: {e}"))?;
-        self.files.lock().unwrap().insert(key, f.disk.look(&path).ok().map(seen));
+        one.wrote();
+        let now = self.seen(&f, &path);
+        self.files.lock().unwrap().insert(key, now);
         cli::tells(&self.by(), "write", &f, &path, &format!("{} bytes", text.len()));
         Ok(format!("{} {path} ({} bytes).", if there { "Overwrote" } else { "Created" }, text.len()))
     }
@@ -584,7 +585,7 @@ impl Server {
         let key = (f.name.clone(), path.clone());
         // With the change made, and whether this program knows the rest of it.
         let edited = || -> Result<(String, usize, bool), String> {
-            let now = f.disk.look(&path).ok().map(seen);
+            let now = self.seen(&f, &path);
             let (s, n) = remote::edited(&remote::text(&f.disk, &path).map_err(why)?, old, new, all)?;
             Ok((s, n, self.files.lock().unwrap().get(&key).is_some_and(|k| *k == now)))
         };
@@ -594,11 +595,13 @@ impl Server {
         if !f.is_here {
             cli::allow(&self.by(), &f.name, "edit", &path, &detail, None).map_err(why)?;
         }
-        let _one = self.writes.lock().unwrap();
+        let one = client::alone(&self.by(), &f.name, &path);
         let (s, n, knew) = edited()?;
         f.disk.replace(&path, s.as_bytes()).map_err(|e| format!("Cannot write {path}: {e}"))?;
+        one.wrote();
         if knew {
-            self.files.lock().unwrap().insert(key, f.disk.look(&path).ok().map(seen));
+            let now = self.seen(&f, &path);
+            self.files.lock().unwrap().insert(key, now);
         }
         cli::tells(&self.by(), "edit", &f, &path, &detail);
         Ok(format!("Edited {path} ({n} replacement{}).", if n == 1 { "" } else { "s" }))
@@ -631,9 +634,6 @@ fn need<'a>(a: &'a Value, k: &str) -> Result<&'a str, String> {
 }
 fn given<'a>(a: &'a Value, k: &str) -> Option<&'a str> {
     a[k].as_str().filter(|s| !s.is_empty())
-}
-fn seen(l: Look) -> (u64, i64) {
-    (l.size, l.modified)
 }
 fn short(id: &str) -> String {
     id.chars().take(8).collect::<String>().to_lowercase()

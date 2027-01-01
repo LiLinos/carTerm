@@ -6567,7 +6567,7 @@ extension MainWindowController {
         var prefs = AppContext.shared.settings.preferences
         prefs.agentEnabled = true
         AppContext.shared.updatePreferences(prefs)
-        AgentService.shared.start()
+        await AgentService.shared.readyForTests()
         let c = centerForTests
         let own = c.openTab(nil)
         let vars = AgentService.shared.environment(tab: own.id.uuidString.lowercased())
@@ -6612,10 +6612,10 @@ extension MainWindowController {
         }
         func client(_ name: String) async { _ = await ask("initialize", ["protocolVersion": "2025-06-18", "clientInfo": ["name": .string(name), "version": "2.1.341"]]) }
         func flat(_ s: String, _ n: Int = 400) -> String { String(s.replacingOccurrences(of: "\n", with: " ⏎ ").replacingOccurrences(of: "\t", with: " | ").suffix(n)) }
-        func short(_ t: SessionViewController) -> JSONValue { .string(String(t.id.uuidString.prefix(8))) }
+        func short(_ t: SessionViewController) -> JSONValue { .string(String(t.id.uuidString.lowercased().prefix(8))) }
         /// The name list_tabs gives a tab.
         func named(_ t: SessionViewController) async -> JSONValue {
-            let row = (await call("list_tabs", [:])).split(separator: "\n").first { $0.hasPrefix(t.id.uuidString.prefix(8)) }
+            let row = (await call("list_tabs", [:])).split(separator: "\n").first { $0.hasPrefix(t.id.uuidString.lowercased().prefix(8)) }
             return .string(row.map { String($0.split(separator: "\t", omittingEmptySubsequences: false)[2]) } ?? "?")
         }
         func send(_ t: SessionViewController, _ text: String, _ keys: [String] = ["enter"], _ more: [String: JSONValue] = [:]) async -> String {
@@ -6736,7 +6736,7 @@ extension MainWindowController {
         var prefs = AppContext.shared.settings.preferences
         prefs.agentEnabled = true
         AppContext.shared.updatePreferences(prefs)
-        AgentService.shared.start()
+        await AgentService.shared.readyForTests()
         let own = AgentService.shared.environment(tab: "selftest")
         guard own[AgentWire.socketVariable] != nil else {
             log("no agent socket of this app (\(own)); stopping"); NSApp.terminate(nil); return
@@ -6991,12 +6991,16 @@ extension MainWindowController {
         func ask(_ label: String, host: String = "sftptest-root") async {
             let t0 = Date()
             // At most 15 s here; the call itself may go on waiting (a task group would wait for it).
-            final class Box { var reply: AgentWire.Reply? }
+            final class Box { var reply: String? }
             let box = Box()
-            Task { box.reply = await AgentService.shared.call("run_command", .object(["host": .string(host), "command": .string("echo reached-$((6*7))")])) }
+            Task {
+                do { box.reply = try await AgentService.shared.does("way", ["host": .string(host)])["reach"]?.list?.isEmpty == false ? "connected" : "?" } catch {
+                    let no = error as? AgentService.No
+                    box.reply = "failed: " + (no.map { "\($0.why) \($0.more)" } ?? "\(error)").replacingOccurrences(of: "\n", with: " ⏎ ").prefix(300)
+                }
+            }
             for _ in 0..<150 where box.reply == nil { try? await Task.sleep(for: .milliseconds(100)) }
-            let answer = box.reply
-            let text = answer.map { $0.text.contains("reached-42") ? "reached the host" : "failed: " + $0.text.replacingOccurrences(of: "\n", with: " ⏎ ").prefix(300) } ?? "no answer within 15 s"
+            let text = box.reply ?? "no answer within 15 s"
             guard host == "sftptest-root" else {
                 log(String(format: "%@: %@ after %.1f s; the tab in front: %@", label, text, Date().timeIntervalSince(t0), front()))
                 return

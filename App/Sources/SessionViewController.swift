@@ -2344,7 +2344,7 @@ final class SessionViewController: NSViewController {
     #endif
 
     /// Background tabs get a badge until they are shown.
-    private func markAttention() {
+    func markAttention() {
         guard view.isHidden, !needsAttention else { return }
         needsAttention = true
         onChange?()

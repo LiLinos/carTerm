@@ -61,7 +61,7 @@ import Testing
             [mcp_servers.carterm]
             command = "/Users/a/x \\"y\\"\\\\CarTerm"
             args = ["--mcp"]
-            env_vars = ["CARTERM_AGENT_SOCKET", "CARTERM_AGENT_TOKEN"]
+            env_vars = ["CARTERM_AGENT_SOCKET", "CARTERM_TAB_ID"]
             """)
     }
 
@@ -72,7 +72,7 @@ import Testing
         #expect(entry["command"] as? String == #"/Users/a/My "Apps"/CarTerm"#)
         #expect(entry["args"] as? [String] == ["--mcp"])
         #expect(entry["env"] as? [String: String] == [
-            "CARTERM_AGENT_SOCKET": "$CARTERM_AGENT_SOCKET", "CARTERM_AGENT_TOKEN": "$CARTERM_AGENT_TOKEN",
+            "CARTERM_AGENT_SOCKET": "$CARTERM_AGENT_SOCKET", "CARTERM_TAB_ID": "$CARTERM_TAB_ID",
         ])
     }
 
