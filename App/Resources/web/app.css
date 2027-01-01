@@ -89,7 +89,7 @@ h1, h2 { font-weight: 600; }
 .tab .name { font-size: 16px; line-height: 21px; }
 .tab .sub { font-size: 13px; line-height: 18px; color: var(--dim); }
 .tab .sub b { font-weight: 400; color: var(--warn); }
-.tab.host { min-height: 46px; } .tab.host .name { flex: 0 1 auto; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15.5px; }
+.tab.host { min-height: 46px; } .tab.host .name { flex: 0 1 auto; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15.5px; } .tab.host .name:is(:last-child, :has(+ .side:empty)) { max-width: none; }
 .tab.host .side { flex: 1; min-width: 0; justify-content: flex-end; display: block; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab.host:is([disabled], [aria-disabled=true]) .name, .adding .name { color: var(--dim); } .adding .sign { color: var(--dim); } .adding svg { width: 12px; height: 12px; stroke-width: 1.4; }
 .tab .side { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
