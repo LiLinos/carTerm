@@ -55,6 +55,12 @@ fn is_zero(n: &u64) -> bool {
 }
 
 /// A public key as OpenSSH writes it, without what follows it.
+/// What a service is drawn with (§13 主机记号), as the first word of its mark.
+const SHAPES: [&str; 4] = ["circle", "square", "diamond", "triangle"];
+fn shape_of(mark: &str) -> Option<&'static str> {
+    let w = mark.split(' ').next()?;
+    SHAPES.iter().find(|s| **s == w).copied()
+}
 pub fn is_key(k: &str) -> bool {
     k.strip_prefix(KIND).and_then(|r| r.strip_prefix(' ')).is_some_and(|b| (100..200).contains(&b.len()) && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c)))
 }
@@ -117,6 +123,9 @@ struct State {
     /// A Mac's, as carTerm knows it: id and name; and how it is drawn.
     me: Option<(String, String)>,
     mark: String,
+    /// The shape that this one is drawn with, since it has said one: its own from then on,
+    /// whatever it is called (§23.14).
+    shape: Option<&'static str>,
     key: Option<String>,
     list: List<String>,
     /// Those that were checked, by what they say; the newest of what each service says of itself.
@@ -200,6 +209,7 @@ impl Link {
         for e in saved.said.into_iter().filter(Entry::is_sound) {
             s.said.insert(e.by.clone(), e);
         }
+        s.shape = s.key.as_ref().and_then(|k| s.said.get(k)).and_then(|e| shape_of(&e.mark));
         // What carTerm said last: the Mac's service may be started without it, at login.
         let me: Value = std::fs::read(s.place.as_ref().expect("just set").with_extension("me")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         if let (Some(id), Some(name)) = (me["id"].as_str().filter(|i| is_id(i)), me["name"].as_str()) {
@@ -224,20 +234,56 @@ impl Link {
     }
     /// The others are to know how this one is reached and how it looks, when that is new.
     pub fn says(&self) {
+        self.tell(false);
+    }
+    /// `joining`: it has just come into a network of others.
+    fn tell(&self, joining: bool) {
         if self.standing() != Standing::Member {
             return;
         }
         let web = crate::web::web();
-        let mark = match web.away.kit().filter(|k| k.server.is_some()).and_then(|k| k.server) {
+        let server = web.away.kit().and_then(|k| k.server);
+        let mut mark = match &server {
             Some(m) => ["shape", "color", "light"].iter().filter_map(|w| m.get(*w).and_then(|v| v.as_str())).collect::<Vec<_>>().join(" "),
             None => self.state.lock().unwrap().mark.clone(),
         };
+        // Its colours are as they are now; its shape is its own (§23.14).
+        let mut moved = false;
+        if let Some((by_name, colours)) = mark.split_once(' ').and_then(|(s, c)| Some((shape_of(s)?, c.to_string()))) {
+            let (was, shape) = self.choose(by_name, joining);
+            (mark, moved) = (format!("{shape} {colours}"), was != Some(shape));
+        }
         // For tests, which have no Tailscale: the port itself.
         let near = || std::env::var_os("CARTERM_NEAR").and_then(|_| web.port()).map(|p| format!("http://127.0.0.1:{p}"));
         if let Err(e) = self.say(&web.url().or_else(near).unwrap_or_default(), &mark) {
             crate::log(&format!("link: {e}"), true);
         }
         crate::mesh::changed();
+        // Its own pages draw it so as well.
+        if moved && server.is_some() {
+            web.look_again();
+        }
+    }
+    /// How this one is drawn, once it has said so.
+    pub fn shape(&self) -> Option<&'static str> {
+        self.state.lock().unwrap().shape
+    }
+    /// The shape that this one has from here on, and the one before: its own for good, at first
+    /// that of its name. One that another service of the network has too is left to that one
+    /// while another is free: always by the one that has just joined, later by the one with the
+    /// larger id, so that of two only one moves.
+    fn choose(&self, by_name: &'static str, joining: bool) -> (Option<&'static str>, &'static str) {
+        let me = self.who().map(|w| w.0.to_lowercase()).unwrap_or_default();
+        let mut s = self.state.lock().unwrap();
+        let (was, services) = (s.shape, s.list.services());
+        let others: Vec<(String, &'static str)> = s.said.iter().filter(|(k, _)| Some(*k) != s.key.as_ref() && services.contains(*k)).filter_map(|(_, e)| Some((e.id.to_lowercase(), shape_of(&e.mark)?))).collect();
+        let mut mine = was.unwrap_or(by_name);
+        if others.iter().any(|(id, shape)| *shape == mine && (joining || *id < me)) {
+            let at = SHAPES.iter().position(|c| *c == mine).unwrap_or(0);
+            mine = (1..SHAPES.len()).map(|i| SHAPES[(at + i) % SHAPES.len()]).find(|c| !others.iter().any(|(_, shape)| shape == c)).unwrap_or(mine);
+        }
+        s.shape = Some(mine);
+        (was, mine)
     }
     /// The id and the name of this service.
     pub fn who(&self) -> Option<(String, String)> {
@@ -339,6 +385,8 @@ impl Link {
         }
         if new > 0 {
             self.changed();
+            // Another one may say the shape of this one.
+            self.says();
         }
         new
     }
@@ -558,8 +606,9 @@ impl Link {
             }
         }
         drop(s);
+        // Before the others hear of it: with a shape that none of them has.
+        self.tell(true);
         self.changed();
-        self.says();
         crate::machines::joined();
         Ok(())
     }
@@ -568,7 +617,7 @@ impl Link {
         let Ok(place) = self.place() else { return };
         {
             let mut s = self.state.lock().unwrap();
-            (s.list, s.key) = (List::default(), None);
+            (s.list, s.key, s.shape) = (List::default(), None, None);
             s.entries.clear();
             s.said.clear();
         }
@@ -659,6 +708,48 @@ mod tests {
         (l, dir)
     }
     const PHONE: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEUxh3PYDg0ZP6oIqSbL2B5lUu7c7Ss4VQdmQHGIgBtl5WKPCuJWdUTCTAU9u2ZxcZDErXmmIgxdT0O2LOX6qkU=";
+
+    /// Each service has a shape of its own (§23.14): chosen when it joins, kept whatever it is called.
+    #[test]
+    fn a_shape_of_its_own() {
+        let ((a, _da), (b, db), (c, _dc)) = (one("mac"), one("nas"), one("pc"));
+        let said = |l: &Link, of: &Link| l.member_with(&of.key().unwrap()).unwrap().mark;
+        a.found().unwrap();
+        b.found().unwrap();
+        assert_eq!((said(&a, &a), said(&b, &b)), ("circle #5b8def".to_string(), "circle #5b8def".to_string()));
+        // The one that comes takes a shape that nobody there has; those that were there stay as they are.
+        a.admit(&b.key().unwrap(), true, &b.who().unwrap().0, "nas").unwrap();
+        b.join(a.all()).unwrap();
+        a.take(b.all());
+        assert_eq!((said(&a, &a), said(&a, &b), b.shape()), ("circle #5b8def".to_string(), "square #5b8def".to_string(), Some("square")));
+        // Called otherwise, with other colours, and by its name a triangle: its shape stays.
+        let idb = b.who().unwrap().0;
+        b.me(&idb, "storage", "triangle #ff0000 #00ff00");
+        assert_eq!(said(&b, &b), "square #ff0000 #00ff00");
+        // As it was written down.
+        let again = Link::default();
+        again.begin(db.join("service"));
+        assert_eq!(again.shape(), Some("square"));
+        // The third one finds two taken.
+        a.admit(&c.key().unwrap(), true, &c.who().unwrap().0, "pc").unwrap();
+        a.take(b.all());
+        c.join(a.all()).unwrap();
+        assert_eq!(said(&c, &c), "diamond #5b8def");
+        // Two that say the same shape, as before there was this rule: the one with the larger id
+        // takes another, the other one stays; and so it is whoever hears of it first.
+        let ((d, _dd), (e, _de)) = (one("one"), one("two"));
+        d.found().unwrap();
+        d.admit(&e.key().unwrap(), true, &e.who().unwrap().0, "two").unwrap();
+        e.join(d.all()).unwrap();
+        e.state.lock().unwrap().shape = Some("circle");
+        e.says();
+        let (first, second) = if d.who().unwrap().0.to_lowercase() < e.who().unwrap().0.to_lowercase() { (&d, &e) } else { (&e, &d) };
+        for _ in 0..3 {
+            d.take(e.all());
+            e.take(d.all());
+        }
+        assert_eq!((said(&d, first), said(&e, first), said(&d, second), said(&e, second)), ("circle #5b8def".to_string(), "circle #5b8def".to_string(), "square #5b8def".to_string(), "square #5b8def".to_string()));
+    }
 
     #[test]
     fn a_key_and_what_it_signs() {

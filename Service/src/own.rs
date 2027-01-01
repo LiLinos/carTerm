@@ -702,6 +702,10 @@ impl Own {
         let mut its = self.sign(&self.name, self.me.color.as_ref());
         // Whoever is on the page is on this machine.
         its.remove("readOnly");
+        // In a network its shape is its own, whatever it is called (§23.14).
+        if let Some(s) = crate::link::link().shape() {
+            its.insert("shape".into(), s.into());
+        }
         k.server = Some(its);
         // For the pages of before (0.20.0), which had their colours from here: ours, and in
         // `light` those by day.

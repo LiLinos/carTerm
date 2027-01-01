@@ -859,7 +859,7 @@ struct PagePaint {
         for l in looks {
             l.appearance.performAsCurrentDrawingAppearance {
                 let m = HostMark(key, tag: tag, palette: l.palette)
-                shape = "\(m.shape)"
+                shape = "\(Linked.shared.shape(of: key) ?? m.shape)"
                 all.append(m.color.webHex)
             }
         }

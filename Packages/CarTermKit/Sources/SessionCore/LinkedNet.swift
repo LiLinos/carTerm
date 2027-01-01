@@ -14,6 +14,10 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
         /// Where its page is; none: it gives none out, devices do not reach it.
         public var url: String?
         public var system: String?
+        /// How a service says it is drawn: "shape colour colour-by-day".
+        public var mark: String?
+        /// Its shape is its own, the same on every screen (§23.14); the colours are each screen's.
+        public var shape: String? { mark?.split(separator: " ").first.map(String.init) }
     }
 
     /// Where a tab's program hangs, which says what another keeper gets of it.

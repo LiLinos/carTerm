@@ -24,6 +24,8 @@ import Testing
         #expect(n.others.map(\.name) == ["nas"])
         #expect(n.service("22222222-2222-4222-8222-222222222222")?.url == "https://nas.example.ts.net")
         #expect(n.services[0].url == nil)
+        // Each says how it is drawn: its shape is the same on every screen (§23.14).
+        #expect(n.services.map(\.shape) == ["circle", "square"] && n.devices.allSatisfy { $0.shape == nil })
         #expect(n.devices(by: "22222222-2222-4222-8222-222222222222").map(\.name) == ["iPhone"])
         #expect(n.devices(by: n.id!).isEmpty)
         #expect(n.handed == [.init(tab: "3f2504e0-4f89-41d3-9a0c-0305e82c3309", to: "22222222-2222-4222-8222-222222222222")])

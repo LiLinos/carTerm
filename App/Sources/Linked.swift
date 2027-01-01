@@ -15,7 +15,21 @@ final class Linked {
     private static var defaults: UserDefaults { Hub.defaults }
 
     /// As this Mac's own service said last; nil: it has not been asked, there is nothing to ask for.
-    private(set) var net: LinkedNet? { didSet { if net != oldValue { NotificationCenter.default.post(name: Self.didChange, object: nil) } } }
+    private(set) var net: LinkedNet? {
+        didSet {
+            guard net != oldValue else { return }
+            NotificationCenter.default.post(name: Self.didChange, object: nil)
+            // How the services are drawn is theirs to say: the signs are drawn anew.
+            let shapes = { (n: LinkedNet?) in n?.services.map { [$0.id, $0.shape ?? ""] } ?? [] }
+            if shapes(net) != shapes(oldValue) { NotificationCenter.default.post(name: SettingsStore.hostSettingsDidChange, object: nil) }
+        }
+    }
+    /// The shape that a service of the network says it is drawn with (§23.14): this Mac's own
+    /// (`Machines.mac`), or one that this Mac uses. nil: in no network, or it has said none.
+    func shape(of key: String) -> HostMark.Shape? {
+        guard let net, let id = id(of: key), let s = net.service(id)?.shape else { return nil }
+        return HostMark.Shape.allCases.first { "\($0)" == s }
+    }
     /// The services of the machines here, by the machines' names: as each said when it was asked.
     private var ids: [String: String] = (defaults.dictionary(forKey: "linkedIDs") as? [String: String]) ?? [:] {
         didSet { if ids != oldValue { Self.defaults.set(ids, forKey: "linkedIDs") } }

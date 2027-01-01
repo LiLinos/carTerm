@@ -276,7 +276,12 @@ final class AppContext {
     }
 
     /// The machine's mark on its tabs and in the list (§13 主机记号).
-    func hostMark(_ key: String) -> HostMark { HostMark(key, tag: settings.hostSettings(for: key).color, palette: Palette.current) }
+    func hostMark(_ key: String) -> HostMark {
+        var m = HostMark(key, tag: settings.hostSettings(for: key).color, palette: Palette.current)
+        // A service is drawn as it says itself (§23.14): the same here and on a page.
+        if let s = Linked.shared.shape(of: key) { m.shape = s }
+        return m
+    }
     /// What stands for it in lists and menus: its mark; a dot where this Mac uses the services
     /// of several machines and it has none, for there the shapes say who keeps a tab (§23.14).
     func sign(_ key: String) -> HostMark {
