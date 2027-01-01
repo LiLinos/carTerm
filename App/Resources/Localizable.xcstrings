@@ -13143,16 +13143,16 @@
     },
     "标签页数" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "标签页数"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tabs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页数"
           }
         }
       }
@@ -18509,6 +18509,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台 Mac 不再用它上面的后台。"
+          }
+        }
+      }
+    },
+    "这台 Mac 没有接入那个后台。" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 没有接入那个后台。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac has not joined that service."
           }
         }
       }

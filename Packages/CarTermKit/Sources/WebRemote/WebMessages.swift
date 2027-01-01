@@ -305,9 +305,11 @@ public struct WebHost: Codable, Equatable, Sendable {
     /// whichever opens one), and the one that runs on it.
     public var keeper: String?
     public var serviceId: String?
-    public init(name: String, detail: String, mark: WebMark, readOnly: Bool?, keeper: String? = nil, serviceId: String? = nil) {
+    /// It is in this Mac's own list, and can be deleted from it (§23.15).
+    public var own: Bool?
+    public init(name: String, detail: String, mark: WebMark, readOnly: Bool?, keeper: String? = nil, serviceId: String? = nil, own: Bool? = nil) {
         self.name = name; self.detail = detail; (shape, color, light) = (mark.shape, mark.color, mark.light); self.readOnly = readOnly
-        (self.keeper, self.serviceId) = (keeper, serviceId)
+        (self.keeper, self.serviceId, self.own) = (keeper, serviceId, own)
     }
 }
 

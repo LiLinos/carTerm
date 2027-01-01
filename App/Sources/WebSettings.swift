@@ -91,6 +91,13 @@ enum WebSettings {
                 Hub.shared.renamed(was, name)
             }
             context.adopt(new)
+            // Who keeps its tabs is no setting of the machine here, but of this Mac (§23.11).
+            if let k = set["keeper"] {
+                if case .string(let id) = k {
+                    guard let hub = Linked.shared.key(of: id) else { return L("这台 Mac 没有接入那个后台。") }
+                    Hub.shared.keep(key, by: hub == Machines.mac ? nil : hub)
+                } else { Hub.shared.keep(key, by: nil) }
+            }
             WebAccess.shared.machinesChanged(name, was ?? name)
             return nil
         } catch { return error.why }

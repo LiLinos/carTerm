@@ -329,8 +329,10 @@ impl Away {
             return;
         }
         // The machines of the network and those here, each as the other has it now (§23.14).
+        // What is changed while this looks is looked at the next time.
+        let seen = own::stamp();
         crate::machines::look();
-        *read = own::stamp();
+        *read = seen;
         let o = own::load();
         o.problems.iter().for_each(|p| log(&p[1], true));
         if let Err(e) = own::ssh_folder(&o) {

@@ -373,7 +373,8 @@ final class WebAccess {
     fileprivate let paint = PagePaint()
     private func webHost(_ name: String, _ t: SSHTarget) -> WebHost {
         WebHost(name: name, detail: summaries[name] ?? "", mark: paint.mark(name), readOnly: AgentService.shared.isProduction(t) ? true : nil,
-                keeper: Hub.shared.chosen(for: name).flatMap { Linked.shared.id(of: $0) }, serviceId: Linked.shared.id(of: name) ?? LinkedMachines.shared.service(on: name))
+                keeper: Hub.shared.chosen(for: name).flatMap { Linked.shared.id(of: $0) }, serviceId: Linked.shared.id(of: name) ?? LinkedMachines.shared.service(on: name),
+                own: Machines.isSaved(name) && LinkedMachines.shared.owner(of: name) == nil ? true : nil)
     }
 
     /// Tabs of servers with a full-screen program on: what is in front there, once asked.

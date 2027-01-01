@@ -578,6 +578,18 @@ pub fn written(hosts: &Entry, said: &Said, told: &Told, own_name: &str) -> Optio
     (all != *hosts).then_some(all)
 }
 
+/// `new` was worked out of `had`; what somebody has changed in the file since then stays as they
+/// have it, and counts as their change the next time.
+fn since(now: &Entry, had: &Entry, mut new: Entry) -> Entry {
+    for name in now.keys().chain(had.keys()).filter(|n| now.get(*n) != had.get(*n)) {
+        match now.get(name) {
+            Some(v) => _ = new.insert(name.clone(), v.clone()),
+            None => _ = new.remove(name),
+        }
+    }
+    new
+}
+
 /// Where the files say what this service's list is: its own list and the network's, each as the
 /// other has it now. On a Mac with carTerm that asks (`asked`). true: the items are others
 /// than before.
@@ -622,7 +634,7 @@ pub fn look() -> bool {
         for (was, now) in &told.renamed {
             crate::web::web().away.renamed(was, now);
         }
-        let done = own::edit("hosts.json", |all| { *all = new; Ok(()) }).and_then(|()| match &me {
+        let done = own::edit("hosts.json", |all| { *all = since(all, &hosts, new); Ok(()) }).and_then(|()| match &me {
             Some(name) => own::edit("settings.json", |s| { s.insert("name".into(), name.clone().into()); Ok(()) }),
             None => Ok(()),
         });
@@ -655,6 +667,16 @@ mod tests {
     }
     fn asks(seen: Option<&str>) -> How<'_> {
         How { seen, direct: false, yields: false, can: ANY }
+    }
+    #[test]
+    fn what_is_changed_while_it_is_worked_out_stays() {
+        let of = |v: Value| v.as_object().unwrap().clone();
+        let had = of(json!({ "gone": { "hostName": "a" }, "other": { "hostName": "b" }, "same": { "hostName": "c" } }));
+        // Elsewhere one became green and one came; here one was deleted, one changed, one added.
+        let new = of(json!({ "gone": { "hostName": "a" }, "other": { "hostName": "b" }, "same": { "hostName": "c", "color": "green" }, "came": { "hostName": "d" } }));
+        let now = of(json!({ "other": { "hostName": "b2" }, "same": { "hostName": "c" }, "mine": { "hostName": "e" } }));
+        assert_eq!(since(&now, &had, new.clone()), of(json!({ "other": { "hostName": "b2" }, "same": { "hostName": "c", "color": "green" }, "came": { "hostName": "d" }, "mine": { "hostName": "e" } })));
+        assert_eq!(since(&had, &had, new.clone()), new);
     }
     /// One service: its own list, and what it has of the network.
     struct One {

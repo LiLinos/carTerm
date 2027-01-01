@@ -1,8 +1,10 @@
-// What is set on the page (technical-design.md §23.12): a machine, the page itself, and who may
-// come in. A whole page on a phone, a dialog on what is wider. The service keeps all of it: on a
-// server its own files, on a Mac carTerm's settings; both answer the same questions.
-const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text != null) e.textContent = text; return e; };
-const more = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 8 14'); p.setAttribute('d', 'm1.5 1.5 5 5.5-5 5.5'); s.append(p); return s; };
+// What is set on the page (technical-design.md §23.12): a machine; the page itself, the services
+// and who may come in are in `settings.js`. A whole page on a phone, a dialog on what is wider.
+// The service keeps all of it: on a server its own files, on a Mac carTerm's settings; both
+// answer the same questions.
+export const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text != null) e.textContent = text; return e; };
+export const more = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 8 14'); p.setAttribute('d', 'm1.5 1.5 5 5.5-5 5.5'); s.append(p); return s; };
+const cross = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 10 10'); p.setAttribute('d', 'M1 1l8 8M9 1 1 9'); s.append(p); return s; };
 const COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'], LANG = 'C.UTF-8';
 
 // `user@host:port`, `ssh://…`, or a whole `ssh` command line; null: neither.
@@ -35,23 +37,29 @@ export class Sheet {
     const head = el('header'), foot = el('footer');
     this.left = el('button', 'l'); this.right = el('button', 'go');
     this.title = el('h2'); this.title.id = 'setting'; this.body = el('div', 'body'); this.wrong = el('p', 'wrong'); this.wrong.setAttribute('role', 'alert');
+    this.shut = el('button', 'shut'); this.shut.append(cross()); this.shut.onclick = () => this.close();
     this.bad = el('button', 'bad'); this.no = el('button', '', ''); this.yes = el('button', 'yes');
-    head.append(this.left, this.title, this.right); foot.append(this.bad, this.no, this.yes);
+    head.append(this.left, this.title, this.right, this.shut); foot.append(this.bad, this.no, this.yes);
     dialog.append(head, this.body, this.wrong, foot);
     // Drawn again, or come back to, it stays where it was.
     this.body.addEventListener('scroll', () => { if (this.view) this.view.y = this.body.scrollTop; });
     for (const b of dialog.querySelectorAll('button')) b.type = 'button';
-    dialog.addEventListener('cancel', e => { e.preventDefault(); this.back(); });
+    dialog.addEventListener('cancel', e => { e.preventDefault(); if (this.find?.value && document.activeElement === this.find) { this.find.value = ''; return this.index(); } this.back(); });
     // Return does what the yellow button does, but not while Chinese is being written.
-    dialog.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.matches('input')) { e.preventDefault(); if (!this.view.off) this.view.ok?.act(); } });
+    dialog.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.matches('input') && e.target !== this.find) { e.preventDefault(); if (!this.view.off) this.view.ok?.act(); } });
     // Beside it: closed, where nothing can have been written.
     dialog.addEventListener('mousedown', e => { if (e.target === dialog && page.wide.matches && !this.view.ok) this.close(); });
-    addEventListener('popstate', () => { if (this.view && !page.wide.matches && !history.state?.sheet) this.close(true); });
+    // The key for back of a phone: one page of it at a time.
+    addEventListener('popstate', () => { if (!this.view || page.wide.matches || history.state?.sheet) return; if (!this.deep) return this.close(true); this.back(); history.pushState({ ...history.state, sheet: true }, ''); });
   }
   get view() { return this.stack.at(-1); }
+  // The settings with their pages: first the list of them, which stands beside them where there is room.
+  get paged() { return !!this.stack[0]?.paged; }
+  get deep() { return this.stack.length > (this.paged && this.page.wide.matches ? 2 : 1); }
   get W() { return this.page.words(); }
 
-  // view: { title, sign, body, ok: { text, act }, bad: { text, act }, end: when it is left }
+  // view: { title, sign, body, ok: { text, act }, bad: { text, act }, dirty: whether something was
+  // changed, end: when it is left }
   show(view, instead) {
     if (instead) this.stack.pop()?.end?.();
     this.stack.push(view);
@@ -62,10 +70,12 @@ export class Sheet {
     if (!this.page.wide.matches) history.pushState({ ...history.state, sheet: true }, '');
   }
   draw() {
-    const { title, sign, body, ok, bad, off, y } = this.view, deep = this.stack.length > 1, W = this.W;
-    this.el.classList.toggle('deep', deep);
+    const { title, sign, body, ok, bad, off, y } = this.view, { deep, paged, nav } = this, W = this.W;
+    this.el.classList.toggle('deep', deep); this.el.classList.toggle('paged', paged);
+    if (paged && this.page.wide.matches) { if (nav.parentNode !== this.el) this.el.prepend(nav); } else if (nav?.parentNode === this.el) nav.remove();
+    this.shut.title = this.shut.ariaLabel = W.closeIt;
     this.title.replaceChildren(...(sign ? [sign] : []), title);
-    this.left.textContent = deep ? W.back : ok ? W.cancel : W.closeIt; this.left.onclick = () => this.back();
+    this.left.textContent = deep ? (this.view.root ? '‹ ' + this.stack[0].title : W.back) : ok ? W.cancel : W.closeIt; this.left.onclick = () => this.back();
     for (const [b, a] of [[this.right, ok], [this.yes, ok], [this.bad, bad]]) { b.hidden = !a; b.disabled = !!off; if (a) { b.textContent = a.text; b.onclick = a.act; } }
     this.no.textContent = deep ? W.back : ok ? W.cancel : W.closeIt; this.no.onclick = () => this.back();
     this.body.replaceChildren(...body);
@@ -77,9 +87,16 @@ export class Sheet {
   // Nothing twice while the answer is on its way.
   busy(on) { this.view.off = on; for (const b of [this.right, this.yes, this.bad]) b.disabled = on; }
   back() {
-    if (this.stack.length < 2) return this.close();
+    if (!this.deep) return this.close();
     this.stack.pop().end?.();
     this.draw();
+  }
+  // What it was opened for has been done: back to the page of the settings that it was opened from, or out.
+  done() {
+    const i = this.stack.findLastIndex(v => v.root);
+    if (i < 0) return this.close();
+    while (this.stack.length > i + 1) this.stack.pop().end?.();
+    this.draw(); this.again();
   }
   close(gone) {
     if (!this.view) return;
@@ -92,13 +109,15 @@ export class Sheet {
 
   // MARK: Its parts
 
-  head(s) { return el('h3', '', s); }
+  head(s) { const h = el('h3', '', s); if (s) h.dataset.find = s; return h; }
   note(s, kind) { return el('p', 'note' + (kind ? ' ' + kind : ''), s); }
   row(label, value, end, act) {
     const r = el(act ? 'button' : 'div', 'line'), v = el('div', 'v');
     if (act) { r.type = 'button'; r.onclick = act; }
     if (label) r.append(el('label', '', label));
     v.append(value ?? ''); r.append(v);
+    // What the search of the settings finds it by.
+    r.dataset.find = label || (v.querySelector('.two')?.firstChild ?? v).textContent;
     if (end) { const e = el('div', 'end'); e.append(...[end].flat()); r.append(e); }
     return r;
   }
@@ -134,7 +153,7 @@ export class Sheet {
       const [back, text, green, blue] = (!night && t.light) || t.colors, b = el('button', t.id === on ? 'on' : ''), l = el('code');
       b.type = 'button'; b.style.background = back; b.style.color = text;
       const g = el('b', '', 'lin@gpu'), d = el('b', '', '~'); g.style.color = green; d.style.color = blue;
-      l.append(g, ':', d, '$ ls'); b.append(el('span', '', t.name || W.themes[t.id] || t.id), l);
+      l.append(g, ':', d, '$ ls'); b.append(el('span', '', t.name || W.themes[t.id] || t.id), l); b.dataset.find = b.firstChild.textContent;
       b.onclick = () => { for (const o of box.children) o.classList.toggle('on', o === b); act(t.id); };
       box.append(b);
     }
@@ -185,21 +204,23 @@ export class Sheet {
     const save = async then => {
       const set = change(), to = called.trim() || (name || full({ ...e, ...set }).replace(/[[\]]/g, ''));
       const painted = () => { if (paint !== paints || to !== name && paints) { this.page.paint(null, name); this.page.paint(paint, to); } };
-      if (name && to === name && !Object.keys(set).length) { painted(); return this.close(); }
+      if (name && to === name && !Object.keys(set).length) { painted(); return this.done(); }
       if (was.color === 'red' && set.color !== undefined && kind !== 'here' && !await this.page.sure({ title: S.noRed(name), text: S.noRedText, ok: S.noRedDo })) return;
       this.busy(true); this.says('');
       const r = await this.page.ask({ t: 'keep', name: to, ...(name ? { was: name } : {}), set });
       if (this.view) this.busy(false);
       if (r.why) return this.says(this.why(r.why));
       if (name) painted();
-      this.close(); then?.(to);
+      this.done(); then?.(to);
     };
 
+    // A name of a machine that another name has been given to, or colours, count as well.
+    const dirty = () => !!Object.keys(change()).length || paint !== paints || called !== name;
     if (!name) {
       // The name follows from the address, until there is one.
       const named = () => { f.name.placeholder = full(parse(is.hostName) ?? {}).replace(/[[\]]/g, '') || S.nameHint; };
       const body = [this.head(''), field('hostName', S.address, { hint: 'user@host:port', kind: 'url', also: named }), names(S.name, S.nameHint), ...color(), this.head(S.ifNeeded), field('alternates', S.others, { hint: S.othersHint }), jump(), ...start()];
-      const view = { title: S.addMachine, body, ok: { text: S.connect, act: () => (is.hostName.trim() ? save(n => this.page.open(n)) : (this.says(S.noAddress), f.hostName.focus())) } };
+      const view = { title: S.addMachine, body, dirty, ok: { text: this.paged ? S.add : S.connect, act: () => (is.hostName.trim() ? save(this.paged ? null : n => this.page.open(n)) : (this.says(S.noAddress), f.hostName.focus())) } };
       this.show(view);
       return f.hostName.focus();
     }
@@ -230,102 +251,20 @@ export class Sheet {
       for (const p of pages) { const b = el('button', p === at ? 'on' : '', S.pages[p]); b.type = 'button'; b.onclick = () => { at = p; draw(); }; s.append(b); }
       return s;
     };
-    const drop = async () => {
-      if (!await this.page.sure({ title: S.drop(name), text: S.dropText, ok: S.dropDo, bad: true })) return;
-      this.busy(true);
-      const r = await this.page.ask({ t: 'drop', name });
-      if (this.view) this.busy(false);
-      if (r.why) return this.says(this.why(r.why));
-      this.close();
-    };
-    const view = { title: name, sign: this.page.signOf(name), ok: m.locked ? null : { text: W.save, act: () => save() }, bad: ours && !m.locked && !stays ? { text: S.dropIt, act: drop } : null };
+    const view = { title: name, sign: this.page.signOf(name), ok: m.locked ? null : { text: W.save, act: () => save() }, dirty, bad: ours && !m.locked && !stays ? { text: S.dropIt, act: () => this.drop(name) } : null };
     const draw = () => { view.body = [...(pages.length > 1 ? [seg()] : [this.head('')]), ...parts[at]()]; if (this.view === view) this.draw(); };
     draw();
     this.show(view);
   }
-
-  // MARK: The page itself
-
-  async settings() {
-    const s = await this.page.ask({ t: 'settings' }), view = {};
-    // That of this device alone, whatever the service says.
-    const speech = () => {
-      const S = this.W.sheet, lang = this.page.lang(), langs = [['', S.asDevice], ['zh', '中文'], ['en', 'English']];
-      return this.row(S.language, langs.find(l => l[0] === lang)[1], more(), () => this.choose(S.language, langs, lang, l => { if (l !== lang) { this.page.speak(l); draw(s); } }));
-    };
-    const draw = s => {
-      const S = this.W.sheet;
-      view.title = S.settings;
-      // The colours are this device's own (§23.14), whatever the service says.
-      const themes = this.page.themes(), on = this.page.theme(), named = themes.find(t => t.id === on)?.name || S.themes[on] || '';
-      const look = [this.head(S.look), this.row(S.theme, named, more(), () => this.show({ title: S.theme, body: [this.head(''), this.themes(themes, on, null, t => { this.page.paint(t); draw(s); })] })), speech()];
-      if (s.why) { view.body = [...look, this.note(this.why(s.why))]; return; }
-      const device = d => this.row('', d.name, [d.me ? S.thisOne : d.here ? S.connected : this.page.when(d.seen), this.act(S.part, () => this.part(d, again), true)]);
-      view.body = [
-        ...look,
-        this.head(S.devices), ...s.devices.sort((a, b) => b.me - a.me || b.here - a.here || b.seen - a.seen).map(device), ...(s.macs ?? []).map(m => this.row('', m.name, this.page.when(m.seen))), this.row('', el('span', 'do', S.pairNew), null, () => this.pair(s.devices.length)),
-        this.head(this.W.hub), this.row(S.runsOn, s.name, S.sessions(s.sessions)), this.version(s),
-      ];
-      view.bad = s.server ? { text: S.stopIt, act: () => this.stop(s) } : null;
-      if (this.view === view) this.draw();
-    };
-    const again = async () => { const n = await this.page.ask({ t: 'settings' }); if (!n.why) draw(n); };
-    view.again = again;
-    draw(s);
-    this.show(view);
-  }
-  async part(d, again) {
+  // From its settings, or from the menu of its row.
+  async drop(name) {
     const S = this.W.sheet;
-    if (!await this.page.sure({ title: S.partTitle(d.name), text: d.me ? S.partMe : S.partText, ok: S.part, bad: true })) return;
-    const r = await this.page.ask({ t: 'set', what: 'part', value: d.id });
-    if (d.me) return this.close();
-    if (r.why) this.says(this.why(r.why)); else again();
-  }
-  // Digits for another device, until it has used them.
-  async pair(had) {
-    const S = this.W.sheet, r = await this.page.ask({ t: 'set', what: 'code' });
-    if (r.why || !r.digits) return this.says(this.why(r.why ?? 'none'));
-    const digits = el('output', 'digits', r.digits.slice(0, 3) + ' ' + r.digits.slice(3)), where = r.url ? [this.note(S.openThere), el('p', 'where', r.url), this.note(S.enterThere)] : [this.note(S.noWay)];
-    let timer = 0;
-    const view = { title: S.pairNew.replace('…', ''), body: [...where, digits, this.note(S.fiveMinutes)], end: () => { clearInterval(timer); this.page.ask({ t: 'set', what: 'code', value: 'end' }); } };
-    this.show(view);
-    const began = Date.now();
-    timer = setInterval(async () => {
-      if (Date.now() - began > 300000 && this.view === view) return this.back();
-      const s = await this.page.ask({ t: 'settings' });
-      if (this.view !== view || !(s.devices?.length > had)) return;
-      this.back(); this.view?.again?.();
-    }, 2000);
-  }
-  version(s) {
-    const S = this.W.sheet, row = this.row(S.version, s.version), end = el('div', 'end'), lang = this.page.zh() ? 'zh' : 'en';
-    row.append(end);
-    if (!s.server) return row;
-    const put = (...what) => end.replaceChildren(...what);
-    const fetch = async v => {
-      put(S.updating(v));
-      this.page.updating(true);
-      const r = await this.page.ask({ t: 'set', what: 'update', value: lang }, 600000);
-      // Mostly nobody answers: the page begins anew once the new one is there.
-      if (!r.why) return this.page.renewed();
-      this.page.updating(false); put(this.act(S.update, () => fetch(v))); this.says(this.why(r.why));
-    };
-    const check = async () => {
-      this.says(''); put(S.checking);
-      const r = await this.page.ask({ t: 'set', what: 'check', value: lang }, 60000);
-      if (r.why) { put(this.act(S.check, check)); return this.says(this.why(r.why)); }
-      put(...(r.new ? [S.isNew(r.new), this.act(S.update, () => fetch(r.new))] : [S.newest]));
-    };
-    put(this.act(S.check, check));
-    return row;
-  }
-  async stop(s) {
-    const S = this.W.sheet;
-    if (!await this.page.sure({ title: S.stopTitle(s.name), text: S.stopText(s.sessions), ok: S.stopDo, bad: true })) return;
-    this.busy(true);
-    const r = await this.page.ask({ t: 'set', what: 'stop' });
-    if (this.view) this.busy(false);
+    if (!await this.page.sure({ title: S.drop(name), text: S.dropText, ok: S.dropDo, bad: true })) return;
+    if (this.view) this.busy(true);
+    const r = await this.page.ask({ t: 'drop', name });
+    if (!this.view) { if (r.why) this.page.toast(this.why(r.why), 3000); return; }
+    this.busy(false);
     if (r.why) return this.says(this.why(r.why));
-    this.close(); this.page.stopped(s.name);
+    this.done();
   }
 }

@@ -133,13 +133,15 @@ export class Git {
   // row: what it is of. The tab goes when one turns to another, where only one is on the screen.
   shows(row, what, args, title) { if (!this.red) this.page.opens(this.host, { path: this.root, do: what, args: [this.page.words().git.hint, ...args], title }, id => { this.tabs.set(id, row); this.mark(); }); }
 
+  // The branches of others in the history as well, or not.
+  draws(remotes) { this.remotes = remotes; this.page.kept.set('remotes', remotes); if (this.key) this.load(); }
   async choose() {
     const W = this.page.words().git, { item } = this.page, r = await this.ask('branches', []);
     if (r.why || r.status) return this.page.toast(r.why ? this.page.trouble(r.why, this.host) : W.failed, 2500);
     const b = branches(r.out), far = b.remote.slice(0, BRANCHES), note = s => el('h3', '', s);
     this.page.menu([
       item(W.create, () => this.create()), item(W.fetch, () => this.sync('fetch')),
-      item(W.showRemotes, () => { this.remotes = !this.remotes; this.page.kept.set('remotes', this.remotes); this.load(); }, this.remotes),
+      item(W.showRemotes, () => this.draws(!this.remotes), this.remotes),
       el('hr', 'wide'), ...b.local.map(n => item(n, () => n !== b.current && this.perform('checkout', [n]), n === b.current)),
       ...(far.length ? [note(W.remote), ...far.map(n => item(n, () => this.perform('track', [n])))] : []), ...(b.remote.length > far.length ? [note(W.others(b.remote.length - far.length))] : []),
     ], this.branch);

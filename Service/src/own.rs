@@ -351,7 +351,7 @@ pub fn edit(file: &str, change: impl FnOnce(&mut Map<String, Value>) -> Result<(
 }
 
 /// What a page may set of a machine. The rest is of the Mac that made it, and stays.
-const SET: [&str; 10] = ["hostName", "user", "port", "proxyJump", "alternates", "color", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms"];
+const SET: [&str; 11] = ["hostName", "user", "port", "proxyJump", "alternates", "color", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms", "keeper"];
 /// Of those, what it takes to get there and to go on with what runs there: for another service
 /// of the network that takes a tab over (§23.14).
 const WAY: [&str; 9] = ["hostName", "user", "port", "proxyJump", "alternates", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms"];
@@ -398,7 +398,7 @@ fn change(all: &mut Map<String, Value>, was: Option<&str>, name: &str, set: Map<
     let mut m = was.and_then(|w| all.remove(w)).and_then(|v| v.as_object().cloned()).unwrap_or_default();
     let elsewhere = is_alias || m.contains_key("from");
     for (k, v) in set.into_iter().filter(|(k, _)| SET.contains(&k.as_str()) && !(elsewhere && SET[..4].contains(&k.as_str()))) {
-        if v.is_null() || v == false || v == "" && k != "remoteLang" || v.as_array().is_some_and(Vec::is_empty) { m.remove(&k); } else { m.insert(k, v); }
+        if v.is_null() || v == false || v == "" && k != "remoteLang" || k == "keeper" && !v.as_str().is_some_and(crate::link::is_id) || v.as_array().is_some_and(Vec::is_empty) { m.remove(&k); } else { m.insert(k, v); }
     }
     if !is_here && !is_alias && !m.contains_key("hostName") {
         return wrong(["还没有写地址", "it has no address yet"]);
@@ -725,6 +725,10 @@ impl Own {
                     web.insert(k.into(), id.clone().into());
                 }
             }
+            // Written here, and nowhere else: then it can be deleted here (§23.15).
+            if entries.get(&m.name).is_some_and(|e| e["hostName"].is_string() && e["from"].is_null()) {
+                web.insert("own".into(), true.into());
+            }
             let runs = m.runs();
             let run = to(&runs.as_ref().map_or(vec![], |c| vec!["run", c]));
             let launch = |argv| (!web.contains_key("readOnly")).then(|| Launch { argv, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: os::said(Path::new(&home())), status: None });
@@ -794,6 +798,12 @@ mod tests {
         all.insert("far".into(), json!({ "hostName": "10.9.9.9", "from": "nas" }));
         change(&mut all, Some("far"), "far", json!({ "hostName": "10.1.1.1", "user": "x", "color": "green" }).as_object().unwrap().clone(), false, false).unwrap();
         assert_eq!(all["far"], json!({ "hostName": "10.9.9.9", "from": "nas", "color": "green" }));
+        // Who keeps its tabs is an id of a service (§23.15), or nobody's.
+        let id = "0A0B0C0D-1111-2222-3333-444455556666";
+        for (k, its) in [(json!(id), json!({ "hostName": "10.9.9.9", "from": "nas", "color": "green", "keeper": id })), (json!("nas"), all["far"].clone()), (Value::Null, all["far"].clone())] {
+            change(&mut all, Some("far"), "far", json!({ "keeper": k }).as_object().unwrap().clone(), false, false).unwrap();
+            assert_eq!(all["far"], its);
+        }
     }
 
     #[test]
@@ -833,6 +843,7 @@ mod tests {
         let (keeper, on) = ("0A0B0C0D-1111-2222-3333-444455556666", "0A0B0C0D-1111-2222-3333-444455557777");
         let o = Own { name: "nas".into(), machines: vec![machine("desk", &json!({ "hostName": "10.0.0.3", "keeper": keeper, "serviceId": on })).unwrap(), machine("old", &json!({ "hostName": "10.0.0.4", "keeper": "somebody", "serviceId": 7 })).unwrap()], ..Default::default() };
         o.fill(&mut k);
+        assert!(!k.hosts[0].web.contains_key("own"));
         assert!(k.hosts[0].web["keeper"] == keeper && k.hosts[0].web["serviceId"] == on && !k.hosts[1].web.contains_key("keeper") && !k.hosts[1].web.contains_key("serviceId"));
         // As `HostMark` in the app has them.
         assert_eq!(o.sign("web-01", None)["shape"], o.sign("web-01", Some(&"red".into()))["shape"]);

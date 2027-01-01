@@ -183,6 +183,8 @@ export class Files {
   }
 
   // Another machine; hidden files.
+  // Those that are hidden as well, or not: chosen here or in the settings.
+  shows(hidden) { this.hidden = hidden; this.page.kept.set('hidden', hidden); const y = this.rows.scrollTop; this.draw(); this.rows.scrollTop = y; }
   choose() {
     const W = this.page.words(), { state, item } = this.page, t = this.page.last();
     const l = this.page.places().map(p => { const b = item(p.name, () => p.go(), p.on); b.disabled = !p.go; return b; });
@@ -190,7 +192,7 @@ export class Files {
     if (state.side === 'ports') return this.page.menu(l, this.at);
     l.push(el('hr'));
     if (t && (this.visits || this.place && (this.path !== this.place || this.there !== this.host))) l.push(item(W.toTab, () => this.follow()));
-    l.push(item(W.hidden, () => { this.hidden = !this.hidden; this.page.kept.set('hidden', this.hidden); const y = this.rows.scrollTop; this.draw(); this.rows.scrollTop = y; }, this.hidden));
+    l.push(item(W.hidden, () => this.shows(!this.hidden), this.hidden));
     this.page.menu(l, this.at);
   }
 }

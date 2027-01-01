@@ -165,6 +165,12 @@ extension DebugDesignTests {
             await pause(0.4)
         }
 
+        // Who keeps its tabs, as a page asks for it (§23.15): a service, one that is none, nobody.
+        for id in [Linked.shared.id(of: "nas").map { JSON.string($0) } ?? .null, .string(UUID().uuidString), .null] as [JSON] {
+            let a = await WebSettings.answer(.keep(n: 1, name: "gpu-01", was: "gpu-01", set: JSON.Object([("keeper", id)])), device: UUID())
+            log("a page sets the keeper: \(a.map { "\($0)" } ?? "-") → \(hub.chosen(for: "gpu-01").map(Machines.name) ?? "whoever opens them")")
+        }
+
         // This Mac uses none of them, and its own service is in the network all the same (a page
         // has brought it in): the services are listed, the machines keep their marks.
         hub.set(nil)
