@@ -176,7 +176,7 @@ final class AppContext {
 
     /// The rules; the examples (switched off) the first time.
     var triggers: [Trigger] {
-        settings.triggers ?? Trigger.examples(names: (L("出现 error、fatal、panic 时标记标签"), L("等待输入密码时通知"), L("构建结束时通知")))
+        settings.triggers ?? Trigger.examples(names: (L("出现 error、fatal、panic 时标记标签页"), L("等待输入密码时通知"), L("构建结束时通知")))
     }
 
     func updateTriggers(_ list: [Trigger]) {

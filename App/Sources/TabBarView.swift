@@ -68,7 +68,7 @@ final class TabBarView: SolidView {
     private let before = TabOverflowMark(), after = TabOverflowMark()
 
     override init(frame: NSRect) {
-        plus = PanelHeader.iconButton("plus", L("在这里的末尾新建标签页（与当前标签同一台机器）；右键选择机器"), target: nil, action: nil)
+        plus = PanelHeader.iconButton("plus", L("在这里的末尾新建标签页（与当前标签页同一台机器）；右键选择机器"), target: nil, action: nil)
         super.init(frame: frame)
         color = { $0.chrome }
         plus.target = self

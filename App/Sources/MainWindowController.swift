@@ -157,7 +157,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         sessions.onConnect = { [weak self] t in self?.center.openTab(t) }
         sessions.onOpenLocal = { [weak self] in self?.openLocal() }
-        sessions.currentMachine = { [weak self] in Machines.key(self?.center.active?.target) }
         // The files panel follows one pane per tab (top-left by default, §13 标签页分屏);
         // status line, load and forwards follow the focused pane.
         center.onFollowedChanged = { [weak self] p in self?.followedChanged(to: p) }
@@ -172,13 +171,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         center.onShowSessions = { [weak self] in self?.showSessions() }
         center.onActivePwdChanged = { [weak self] p in self?.files.terminalDirectoryChanged(p) }
         files.typeInTerminal = { [weak self] text in
-            guard let s = self?.center.followed else { return L("没有可以输入命令的终端标签。") }
+            guard let s = self?.center.followed else { return L("没有可以输入命令的终端标签页。") }
             // Keys typed into vim or htop would run as that program's commands (§6.4).
-            if s.editingFile != nil { return L("面板跟随的是编辑器标签（\(s.tabTitle)），里面没有 shell。请先切换到一个终端标签。") }
+            if s.editingFile != nil { return L("面板跟随的是编辑器标签页（\(s.tabTitle)），里面没有 shell。请先切换到一个终端标签页。") }
             guard s.acceptsShellCommands else {
-                return s.isRunning ? L("面板跟随的标签正在运行全屏程序（如 vim、htop），退出后再试。") : L("面板跟随的标签已经结束。")
+                return s.isRunning ? L("面板跟随的标签页正在运行全屏程序（如 vim、htop），退出后再试。") : L("面板跟随的标签页已经结束。")
             }
-            guard s.typeInTerminal(text) else { return L("面板跟随的标签已经结束。") }
+            guard s.typeInTerminal(text) else { return L("面板跟随的标签页已经结束。") }
             self?.closePeek()
             return nil
         }
@@ -1169,7 +1168,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Workspaces (§13 工作区)
 
     @objc func newWorkspace(_ sender: Any?) {
-        center.askWorkspaceName(L("新建工作区"), detail: L("同一个窗口里的另一套标签和分屏。"), name: nil,
+        center.askWorkspaceName(L("新建工作区"), detail: L("同一个窗口里的另一套标签页和分屏。"), name: nil,
                                 standard: Workspace.defaultName(center.nextWorkspaceNumber), ok: L("新建")) { [weak self] n in
             self?.showCenter()
             self?.center.addWorkspace(n)
@@ -1178,7 +1177,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func renameWorkspace(_ sender: Any?) {
         guard let w = center.workspace else { return }
-        center.askWorkspaceName(L("工作区改名"), detail: L("留空就用编号。"), name: w.name, standard: Workspace.defaultName(w.number), ok: L("改名")) { [weak self] n in
+        center.askWorkspaceName(L("重命名工作区"), detail: L("留空就用编号。"), name: w.name, standard: Workspace.defaultName(w.number), ok: L("重命名")) { [weak self] n in
             self?.center.rename(w, n)
         }
     }
@@ -1245,7 +1244,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 s.attached > 0 ? L("\(s.name)（\(s.windows) 个窗口，已有客户端接入）") : L("\(s.name)（\(s.windows) 个窗口）")
             }.joined(separator: "\n")
             a.informativeText = (found.isEmpty ? L("这台主机上还没有 tmux 会话，输入名称新建一个。") : L("已有的会话：\n\(list)"))
-                + "\n\n" + L("会话的每个窗口显示为一个标签；关闭标签只是断开，会话和里面的程序留在主机上。")
+                + "\n\n" + L("会话的每个窗口显示为一个标签页；关闭标签页只是断开，会话和里面的程序留在主机上。")
             a.accessoryView = name
             a.addButton(withTitle: L("接入"))
             a.addButton(withTitle: L("取消"))

@@ -264,7 +264,7 @@ final class HubPopover: NSViewController {
         for l in [status, keeps] { l.font = Fonts.ui }
         keeps.textColor = .secondaryLabelColor
         var buttons: [NSButton] = []
-        let take = { NSButton(title: L("移除…"), target: self, action: #selector(self.stop(_:))) }
+        let take = { NSButton(title: L("移除后台…"), target: self, action: #selector(self.stop(_:))) }
         if stranger != nil {
             // No way from this Mac to it: it can only leave the list.
             buttons = [take()]

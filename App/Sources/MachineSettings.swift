@@ -112,7 +112,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         problem.preferredMaxLayoutWidth = 400
         problem.isHidden = true
 
-        let title = NSTextField(labelWithString: key.map(Machines.name) ?? L("新建连接"))
+        let title = NSTextField(labelWithString: key.map(Machines.name) ?? L("添加机器"))
         title.font = .boldSystemFont(ofSize: 14)
         title.lineBreakMode = .byTruncatingMiddle
         let head = NSStackView(views: [title])

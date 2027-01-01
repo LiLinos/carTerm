@@ -23,7 +23,7 @@ extension DebugDesignTests {
         func said() -> String { panel.cellsForTests.joined(separator: " | ") }
 
         // This Mac alone: as ever.
-        log("alone \(hub.isAlone): \(rows()); a plus over the services \(panel.addForTests != nil)")
+        log("alone \(hub.isAlone): \(rows())")
         log("cells: \(said())")
         log("tabs: \(center.tabBarForTests?.items.map { "\($0.machine ?? "-")/\($0.title)/\($0.mark.map { $0.glyph } ?? "-")" } ?? [])")
         await picture(w, "alone")
@@ -38,7 +38,7 @@ extension DebugDesignTests {
         log("keeper of gpu-01 as wanted \(hub.chosen(for: "gpu-01") ?? "-"), in use \(hub.target("gpu-01").flatMap(hub.keeper)?.value ?? "none yet: no key there")")
         log("who can keep gpu-01: \(HubMove.keepers(of: "gpu-01", in: w).items.map { ($0.state == .on ? "✓" : "") + ($0.title.isEmpty ? $0.attributedTitle?.string ?? "" : $0.title) })")
         log("what can be added: \(HubMove.menu(in: w) { _ in }.items.map { $0.isSeparatorItem ? "|" : $0.title })")
-        // The plus over the services, by a press in the window where it is drawn.
+        // The plus of the list, by a press in the window where it is drawn.
         if let r = panel.addForTests {
             let at = NSPoint(x: r.midX, y: r.midY)
             func press(_ t: NSEvent.EventType) -> NSEvent? {
@@ -60,7 +60,7 @@ extension DebugDesignTests {
             await pause(0.3)
             NotificationCenter.default.removeObserver(o)
             log("\(opened == "nothing" ? "FAILED: " : "")the plus at \(Int(r.minX - panel.view.convert(panel.view.bounds, to: nil).minX)) of \(Int(panel.view.bounds.width)), \(Int(r.width))x\(Int(r.height)), under it \(hit.map { "\(type(of: $0)) \($0.toolTip ?? "")" } ?? "nothing"), opens \(opened)")
-        } else { log("FAILED: no plus over the services") }
+        } else { log("FAILED: no plus over the list") }
         log("row menu of gpu-01: \(menuOfRow("gpu-01", panel))")
         log("row menu of nas: \(menuOfRow("nas", panel))")
 

@@ -300,7 +300,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         bg.color = { $0.chrome }
         p.contentView = bg
 
-        field.placeholderString = L("命令、标签、机器、目录，或 user@host…（支持拼音）")
+        field.placeholderString = L("命令、标签页、机器、目录，或 user@host…（支持拼音）")
         field.font = .systemFont(ofSize: 16)
         field.isBordered = false
         field.drawsBackground = false

@@ -149,7 +149,7 @@ extension CenterViewController {
             func fits(_ s: String) -> Bool { (s as NSString).size(withAttributes: [.font: font]).width <= 220 }
             if !fits(title) { while !title.isEmpty, !fits(title + "…") { title.removeLast() }; title += "…" }
             let name = NSAttributedString(string: title, attributes: [.font: font])
-            return (w, name, NSAttributedString(string: t?.waitingWords ?? (n == 1 ? L("1 个标签") : L("\(n) 个标签")),
+            return (w, name, NSAttributedString(string: t?.waitingWords ?? (n == 1 ? L("1 个标签页") : L("\(n) 个标签页")),
                                                 attributes: [.font: small, .foregroundColor: t?.waitingColor ?? .secondaryLabelColor]))
         }
         // The second column ends at the same place in every line.
@@ -177,7 +177,7 @@ extension CenterViewController {
         }
         menu.addItem(.separator())
         command(L("新建工作区…"), #selector(MainWindowController.newWorkspace(_:)))
-        command(L("改名…"), #selector(MainWindowController.renameWorkspace(_:)))
+        command(L("重命名…"), #selector(MainWindowController.renameWorkspace(_:)))
         command(L("关闭工作区"), #selector(MainWindowController.closeWorkspace(_:)))
         menu.addItem(.separator())
         command(L("上一个工作区"), #selector(MainWindowController.previousWorkspace(_:)))

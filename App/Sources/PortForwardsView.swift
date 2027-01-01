@@ -139,7 +139,7 @@ final class PortForwardsView: SolidView, NSTableViewDataSource, NSTableViewDeleg
         field.stringValue = ""
         content.isHidden = m == nil
         message.isHidden = m != nil
-        message.stringValue = isLocal ? L("本机标签没有端口转发")
+        message.stringValue = isLocal ? L("本机标签页没有端口转发")
             : isContainer ? L("容器的端口在创建时映射，这里不提供端口转发")
             : L("打开一个远程主机的标签页后在这里管理端口转发")
         rebuild()

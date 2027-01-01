@@ -16,7 +16,7 @@ final class BottomDockViewController: NSViewController {
             case .forwards: L("端口转发")
             case .transfers: L("传输")
             case .history: L("历史")
-            case .localShell: L("本地 Shell")
+            case .localShell: L("本机 Shell")
             case .sender: L("发送器")
             }
         }
@@ -278,7 +278,7 @@ final class LocalShellView: SolidView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         color = { $0.terminalBackground }
-        let label = NSTextField(labelWithString: L("本地 shell 已退出"))
+        let label = NSTextField(labelWithString: L("本机 shell 已退出"))
         label.font = Fonts.ui
         label.textColor = Palette.current.secondaryText
         let restart = NSButton(title: L("重新启动"), target: self, action: #selector(restart))
@@ -364,7 +364,7 @@ final class LocalShellView: SolidView {
         case .bell: Bell.ring()
         case .desktopNotification(let title, let body):
             if !NSApp.isActive || !visible || window?.isKeyWindow != true {
-                NotificationPresenter.shared.post(title: title.isEmpty ? L("本地 Shell") : title, body: body, session: id)
+                NotificationPresenter.shared.post(title: title.isEmpty ? L("本机 Shell") : title, body: body, session: id)
             }
         case .openLink(let s, let click):
             switch TerminalLink.reported(s) {

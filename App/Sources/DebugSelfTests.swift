@@ -3674,7 +3674,7 @@ extension MainWindowController {
             // The shortcuts page (§16.2), with a command selected.
             (NSApp.delegate as? AppDelegate)?.preferencesForTests?.selectTab(5)
             try? await Task.sleep(for: .milliseconds(600))
-            if let e = ShortcutCenter.shared.entries.first(where: { $0.title == L("新建本地终端") }) {
+            if let e = ShortcutCenter.shared.entries.first(where: { $0.title == L("新建本机终端") }) {
                 (NSApp.delegate as? AppDelegate)?.preferencesForTests?.shortcuts.selectForTests(e.id)
             }
             try? await Task.sleep(for: .milliseconds(600))
@@ -4936,42 +4936,32 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
-    /// `-selfTest sessionGear -demo YES -demoHome <dir>`: the gear at the top of the sessions
-    /// panel. With a machine selected it opens that one's settings; with nothing selected
-    /// those of the front tab's.
+    /// `-selfTest sessionGear -demo YES -demoHome <dir>`: over the list of machines the gear
+    /// opens carTerm's settings, whatever is selected, and the one plus has a machine and a
+    /// service to add (§23.15). Quits after.
     func selfTestSessionGear() async {
         func log(_ s: String) { appLog.info("SELFTEST sessionGear: \(s, privacy: .public)") }
         guard let w = window else { NSApp.terminate(nil); return }
         w.orderFrontRegardless()
-        let sp = sessionsForTests
-        func press() async -> String {
-            NSApp.sendAction(Selector(("settingsTapped")), to: sp, from: nil)
-            try? await Task.sleep(for: .milliseconds(600))
-            guard let sheet = w.attachedSheet else { return "nothing opened" }
-            let texts = sheet.contentView.map { v -> [String] in
-                var out: [String] = []
-                func walk(_ v: NSView) { if let t = v as? NSTextField, !t.stringValue.isEmpty, !t.isEditable { out.append(t.stringValue) }; v.subviews.forEach(walk) }
-                walk(v); return out
-            } ?? []
-            w.endSheet(sheet)
-            try? await Task.sleep(for: .milliseconds(400))
-            return "sheet: \(texts.first ?? "?")"
+        // As wide as it is in use: else its buttons are folded away.
+        w.setContentSize(NSSize(width: 1240, height: 720))
+        setZoom(nil)
+        if sessionsForTests.view.isHidden { toggleSessionsPanel(nil) }
+        try? await Task.sleep(for: .milliseconds(700))
+        let sp = sessionsForTests, buttons = sp.header.buttons.arrangedSubviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+        log("buttons: \(buttons.map { $0.toolTip ?? "?" })")
+        let host = sp.shownForTests.firstIndex { AppContext.shared.target(for: $0) != nil && !$0.hasPrefix("docker:") }
+        for row in [nil, host] {
+            sp.tableForTests.deselectAll(nil)
+            if let row { sp.tableForTests.selectRowIndexes([row], byExtendingSelection: false) }
+            buttons.last?.performClick(nil)
+            try? await Task.sleep(for: .milliseconds(700))
+            let other = NSApp.windows.first { $0.isVisible && $0 !== w && !($0 is NSPanel) }
+            log("\(row.map { sp.shownForTests[$0] } ?? "nothing") selected: \(w.attachedSheet.map { _ in "a sheet" } ?? other?.title ?? "nothing opened")")
+            other?.close()
         }
-        sp.tableForTests.deselectAll(nil)
-        log("local tab in front, nothing selected: \(await press())")
-        if let i = sp.shownForTests.firstIndex(where: { AppContext.shared.target(for: $0) != nil && !$0.hasPrefix("docker:") }) {
-            sp.tableForTests.selectRowIndexes([i], byExtendingSelection: false)
-            log("host \(sp.shownForTests[i]) selected: \(await press())")
-        } else {
-            log("no host in the list")
-        }
-        sp.tableForTests.selectRowIndexes([0], byExtendingSelection: false)
-        log("this Mac selected, local tab in front: \(await press())")
-        sp.tableForTests.deselectAll(nil)
-        let real = sp.currentMachine
-        sp.currentMachine = { "demo-front-host" }
-        log("nothing selected, a host's tab in front: \(await press())")
-        sp.currentMachine = real
+        func lines(_ m: NSMenu) -> [String] { m.items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.submenu.map { " " + lines($0).description } ?? "") } }
+        log("the plus: \(lines(sp.addMenu()))")
         NSApp.terminate(nil)
     }
 }

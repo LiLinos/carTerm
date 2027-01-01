@@ -74,7 +74,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private let background = NSPopUpButton()
     private let notify = NSButton(checkboxWithTitle: L("发系统通知"), target: nil, action: nil)
     private let notifyWhen = NSPopUpButton()
-    private let markTab = NSButton(checkboxWithTitle: L("标记标签"), target: nil, action: nil)
+    private let markTab = NSButton(checkboxWithTitle: L("标记标签页"), target: nil, action: nil)
     private let bell = NSButton(checkboxWithTitle: L("响铃"), target: nil, action: nil)
     private let log = NSTextView()
     private var form: [NSControl] = []
@@ -144,7 +144,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 popup.lastItem?.representedObject = c.rawValue
             }
         }
-        notifyWhen.addItems(withTitles: [L("标签不在眼前时"), L("总是")])
+        notifyWhen.addItems(withTitles: [L("标签页不在眼前时"), L("总是")])
         name.placeholderString = L("给自己看的名字")
         pattern.placeholderString = L("例如 \\b(error|failed)\\b")
         pattern.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)

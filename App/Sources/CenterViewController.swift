@@ -400,7 +400,7 @@ final class CenterViewController: NSViewController {
         return true
     }
 
-    /// The "+" menu of group `gid`: all machines, and "新建连接…". The one a plain click would
+    /// The "+" menu of group `gid`: all machines, and "添加机器…". The one a plain click would
     /// use is ticked.
     private func fillNewTabMenu(_ menu: NSMenu, group gid: UUID) {
         guard let g = groups.first(where: { $0.id == gid }) else { return }
@@ -1594,7 +1594,7 @@ final class StatusBarView: SolidView {
         }
         waitingShort = text(nil)
         waitingLong = (w.who.status?.message ?? w.who.status?.title).map { text(DisplayText.oneLine($0, limit: 48)) } ?? waitingShort
-        waiting.toolTip = L("\(w.who.name)\n\(w.who.status?.line ?? words)\n点一下跳到这个标签")
+        waiting.toolTip = L("\(w.who.name)\n\(w.who.status?.line ?? words)\n点一下跳到这个标签页")
         #if DEBUG
         appLog.info("strip waiting: \(self.waitingLong.string, privacy: .public)")
         #endif
@@ -1664,7 +1664,7 @@ final class NewSessionPage: SolidView {
     var onShowSessions: (() -> Void)?
     var onOpenLocal: (() -> Void)?
     private let title = NSTextField(labelWithString: L("新建会话"))
-    private let hint = NSTextField(labelWithString: L("打开本地终端，或选择一台机器连接"))
+    private let hint = NSTextField(labelWithString: L("打开本机终端，或选择一台机器连接"))
     /// What can be done from here, with the keys in effect.
     private let shortcut = NSTextField(labelWithString: "")
 
@@ -1674,7 +1674,7 @@ final class NewSessionPage: SolidView {
         title.font = .systemFont(ofSize: 18, weight: .semibold)
         hint.font = Fonts.ui
         shortcut.font = Fonts.uiSmall
-        let local = NSButton(title: L("打开本地终端"), target: self, action: #selector(openLocal))
+        let local = NSButton(title: L("打开本机终端"), target: self, action: #selector(openLocal))
         local.controlSize = .small
         local.keyEquivalent = "\r"
         let button = NSButton(title: L("选择机器…"), target: self, action: #selector(show))

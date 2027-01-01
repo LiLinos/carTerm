@@ -96,7 +96,7 @@ enum Machines {
             before = k
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: L("新建连接…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "").target = w   // this window's, also when it is not the active one
+        menu.addItem(withTitle: L("添加机器…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "").target = w   // this window's, also when it is not the active one
     }
 
     /// A click on the mark of a tab (`tab`), or on a machine in the list.

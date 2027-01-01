@@ -11,9 +11,6 @@ import SSHControl
 final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     var onConnect: ((SSHTarget) -> Void)?
     var onOpenLocal: (() -> Void)?
-    /// That of the tab in front: what the header's settings button means when none is
-    /// selected in the list.
-    var currentMachine: (() -> String)?
 
     private let filter = FlatSearchField()
     private let table = KeyTableView()
@@ -45,8 +42,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let v = SolidView()
         v.color = { $0.panel }
         header = PanelHeader(title: L("机器"), buttons: [
-            PanelHeader.iconButton("plus", L("新建连接…"), target: self, action: #selector(newConnectionTapped)),
-            PanelHeader.iconButton("gearshape", L("机器设置…"), target: self, action: #selector(settingsTapped)),
+            PanelHeader.iconButton("plus", L("添加机器或后台…"), target: self, action: #selector(addTapped(_:))),
+            PanelHeader.iconButton("gearshape", L("设置…"), target: nil, action: #selector(AppDelegate.showPreferences(_:))),
         ])
 
         filter.placeholderString = L("过滤，或输入 user@host 回车连接")
@@ -338,7 +335,6 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let id = NSUserInterfaceItemIdentifier("host")
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
         cell.topInset = gap(row)
-        cell.adds = isGrouped && startsGroup(row) && kind(shown[row]) == 0
         let key = shown[row], c = AppContext.shared.container(named: key)
         if let d = device(key) {
             cell.configure(device: d.name, key: key, head: head(row))
@@ -415,9 +411,9 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     var cellsForTests: [String] {
         (0..<shown.count).map { r in (head(r).map { "[\($0.name) \($0.count)] " } ?? "") + ((table.view(atColumn: 0, row: r, makeIfNecessary: true) as? HostCell)?.saidForTests ?? "?") }
     }
-    /// Where the plus over the services is, in the window; nil: not shown.
+    /// Where the plus of the list is, in the window; nil: not shown.
     var addForTests: NSRect? {
-        (0..<shown.count).lazy.compactMap { (self.table.view(atColumn: 0, row: $0, makeIfNecessary: false) as? HostCell)?.addForTests }.first
+        header.buttons.arrangedSubviews.first.flatMap { $0.isHidden ? nil : $0.convert($0.bounds, to: nil) }
     }
     /// What a click on the row of each device offers.
     func devicesMenuForTests() -> [String] {
@@ -463,7 +459,19 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         connect(h.name)
     }
 
-    @objc private func newConnectionTapped() { newConnection() }
+    /// The one plus of the list (§23.15): a machine, or a service.
+    @objc private func addTapped(_ b: NSButton) {
+        addMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 4), in: b)
+    }
+    func addMenu() -> NSMenu {
+        let m = NSMenu()
+        m.addItem(BlockMenuItem(title: L("添加机器…")) { [weak self] in self?.newConnection() })
+        guard let w = view.window else { return m }
+        let service = NSMenuItem(title: L("添加后台"), action: nil, keyEquivalent: "")
+        service.submenu = HubMove.menu(in: w) { [weak self] in self?.header.title = $0.isEmpty ? L("机器") : $0 }
+        m.addItem(service)
+        return m
+    }
 
     func newConnection() { newConnection(prefill: nil) }
 
@@ -480,7 +488,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         guard let key = selectedAlias, let w = view.window?.windowController as? MainWindowController else { return }
         if let d = device(key) { return fill(menu, for: d) }
         if let m = Linked.shared.other(key: key) {
-            menu.addItem(BlockMenuItem(title: L("移除…")) { HubMove.remove(m, called: m.name, in: w.window) })
+            menu.addItem(BlockMenuItem(title: L("移除后台…")) { HubMove.remove(m, called: m.name, in: w.window) })
             return
         }
         // Taken out of a menu of their own.
@@ -500,7 +508,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(Machines.name(key), forType: .string)
         })
-        if isSaved(key) { menu.addItem(BlockMenuItem(title: L("删除…")) { [weak self] in self?.delete(key) }) }
+        if isSaved(key) { menu.addItem(BlockMenuItem(title: L("删除机器…")) { [weak self] in self?.delete(key) }) }
         // As it was when the host was asked last; what it says now follows.
         if let t = Machines.target(key), ServerPrograms.shared.found[t] != nil { Task { await ServerPrograms.shared.refresh(t) } }
     }
@@ -542,7 +550,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private func delete(_ a: String) {
         guard let window = view.window else { return }
         let alert = NSAlert()
-        alert.messageText = L("删除连接“\(a)”？")
+        alert.messageText = L("删除机器“\(a)”？")
         let isPage = Machines.target(a)?.page != nil
         alert.informativeText = [isPage ? L("它的设置、端口转发和收藏一起删除。开着的标签页会断开，那边的程序照常运行。") : L("它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。"),
                                  Hub.shared.isJoined(Machines.target(a)) ? L("这台 Mac 不再用它上面的后台。") : nil].compactMap(\.self).joined(separator: "\n")
@@ -553,12 +561,6 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             AppContext.shared.remove(a)
         }
     }
-    /// The header's gear: the machine selected in the list, else that of the tab in front.
-    @objc private func settingsTapped() {
-        guard let w = view.window?.windowController as? MainWindowController else { return }
-        w.editMachine(selectedAlias ?? currentMachine?() ?? Machines.mac)
-    }
-
 }
 
 /// A machine's mark in the list. With `onClick` a click on it does that; without, it is the
@@ -620,15 +622,6 @@ final class HostCell: NSTableCellView {
     private let keeper = SignButton(side: 7)
     private let count = NSTextField(labelWithString: "")
     private let headName = NSTextField(labelWithString: ""), headCount = NSTextField(labelWithString: "")
-    /// At the end of the services' heading: one more of them.
-    private let add = PanelHeader.iconButton("plus", L("添加后台…"), target: nil, action: #selector(addService))
-    private var headEnd: NSLayoutConstraint!
-    var adds = false {
-        didSet {
-            (add.isHidden, headEnd.constant) = (!adds, adds ? -29 : -10)
-            add.contentTintColor = Palette.current.inPanel(Palette.current.secondaryText)
-        }
-    }
     private var keeperWidth: NSLayoutConstraint!
     private var key = Machines.mac
     private var centres: [NSLayoutConstraint] = []
@@ -658,10 +651,7 @@ final class HostCell: NSTableCellView {
         }
         headCount.lineBreakMode = .byTruncatingMiddle
         headCount.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        add.target = self
-        add.isHidden = true
-        headEnd = headCount.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding()
-        for v in [left, detail, keeper, count, headName, headCount, add] as [NSView] {
+        for v in [left, detail, keeper, count, headName, headCount] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -678,20 +668,12 @@ final class HostCell: NSTableCellView {
             count.widthAnchor.constraint(equalToConstant: 18),
             count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(),
             headName.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), headName.topAnchor.constraint(equalTo: topAnchor, constant: 9),
-            headEnd, headCount.firstBaselineAnchor.constraint(equalTo: headName.firstBaselineAnchor),
+            headCount.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(), headCount.firstBaselineAnchor.constraint(equalTo: headName.firstBaselineAnchor),
             headCount.leadingAnchor.constraint(greaterThanOrEqualTo: headName.trailingAnchor, constant: 8).yielding(),
-            add.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5).yielding(), add.centerYAnchor.constraint(equalTo: headName.centerYAnchor),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
-
-    @objc private func addService() {
-        guard let w = window else { return }
-        let n = headCount.stringValue
-        HubMove.menu(in: w) { [weak self] in self?.headCount.stringValue = $0.isEmpty ? n : $0 }
-            .popUp(positioning: nil, at: NSPoint(x: 0, y: add.bounds.maxY + 4), in: add)
-    }
 
     func show(count n: Int) {
         let s = n > 0 ? "\(n)" : ""
@@ -778,7 +760,6 @@ final class HostCell: NSTableCellView {
     }
 
     #if DEBUG
-    var addForTests: NSRect? { add.isHidden ? nil : add.convert(add.bounds, to: nil) }
     var saidForTests: String {
         [mark.mark.map { ($0.isPlain ? "·" : $0.glyph) + (mark.isAway ? "○" : "") + (mark.onClick == nil ? "" : "!") } ?? "", name.stringValue, chip.isHidden ? nil : "(chip)", summary,
          keeper.isHidden ? nil : "by " + (keeper.mark?.glyph ?? "?") + (keeper.isAway ? "○" : ""), count.stringValue].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ")

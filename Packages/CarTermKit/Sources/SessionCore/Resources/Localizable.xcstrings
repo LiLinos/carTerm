@@ -637,7 +637,7 @@
         }
       }
     },
-    "…（省略 %lld 行，全文在 carTerm 标签 %@）" : {
+    "…（省略 %lld 行，全文在 carTerm 标签页 %@）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -648,7 +648,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "…（省略 %1$lld 行，全文在 carTerm 标签 %2$@）"
+            "value" : "…（省略 %1$lld 行，全文在 carTerm 标签页 %2$@）"
           }
         }
       }

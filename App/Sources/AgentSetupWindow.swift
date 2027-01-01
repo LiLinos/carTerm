@@ -120,7 +120,7 @@ final class AgentSetupWindowController: NSWindowController {
     }
 
     private func copyButton(_ text: String) -> NSButton {
-        let b = CopyButton(title: L("复制"), target: nil, action: nil)
+        let b = CopyButton(title: L("拷贝"), target: nil, action: nil)
         b.text = text
         b.target = self
         b.action = #selector(copy(_:))
@@ -133,8 +133,8 @@ final class AgentSetupWindowController: NSWindowController {
         guard let b = sender as? CopyButton else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(b.text, forType: .string)
-        b.title = L("已复制")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { b.title = L("复制") }
+        b.title = L("已拷贝")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { b.title = L("拷贝") }
     }
 
     // MARK: Claude Code status

@@ -721,7 +721,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let n = transfersUnderWay
         guard n > 0 else { return true }
         var ok = false
-        CloseConfirmation.ask(L("现在重启 carTerm？"), L("重启"), detail: L("标签里的程序继续运行，正在进行的 \(n) 个传输会中断。"), in: nil) { ok = $0 }
+        CloseConfirmation.ask(L("现在重启 carTerm？"), L("重启"), detail: L("标签页里的程序继续运行，正在进行的 \(n) 个传输会中断。"), in: nil) { ok = $0 }
         return ok
     }
 
@@ -904,7 +904,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let front = tabInFront
         let waiting = everySession.filter { $0 !== front }.compactMap { s in s.waiting.map { WaitingRound.Tab(id: s.id, rank: $0.rank, since: $0.since) } }
         guard let id = waitingRound.next(waiting), let s = everySession.first(where: { $0.id == id }) else {
-            frontWindowController?.say(front?.waiting == nil ? L("没有标签在等你") : L("没有别的标签在等你"), for: 2)
+            frontWindowController?.say(front?.waiting == nil ? L("没有标签页在等你") : L("没有别的标签页在等你"), for: 2)
             return
         }
         show(s)

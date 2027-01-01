@@ -568,10 +568,10 @@ final class RemoteFilesViewController: NSViewController {
         a.messageText = L("在 \(host) 上安装 SFTP？")
         let password = switch plan.privilege {
         case .root: ""
-        case .sudo: L("sudo 会在标签里问你的密码。")
-        case .su: L("su 会在标签里问 root 的密码。")
+        case .sudo: L("sudo 会在标签页里问你的密码。")
+        case .su: L("su 会在标签页里问 root 的密码。")
         }
-        a.informativeText = L("将用服务器自己的包管理器执行：\n\n\(plan.command)\n\n在一个终端标签里执行，过程和结果都看得见。\(password)不会修改 sshd 的配置，也不会重启 sshd。")
+        a.informativeText = L("将用服务器自己的包管理器执行：\n\n\(plan.command)\n\n在一个终端标签页里执行，过程和结果都看得见。\(password)不会修改 sshd 的配置，也不会重启 sshd。")
         a.addButton(withTitle: L("安装"))
         a.addButton(withTitle: L("取消"))
         a.beginSheetModal(for: window) { [weak self] r in

@@ -267,7 +267,7 @@ final class BackgroundCommandsPopover: NSViewController, NSTableViewDataSource, 
             guard let tab else {
                 f.stringValue = name
                 f.textColor = by.tab == nil ? .labelColor : .tertiaryLabelColor
-                f.toolTip = by.tab == nil ? nil : L("这个标签已经关闭")
+                f.toolTip = by.tab == nil ? nil : L("这个标签页已经关闭")
                 break
             }
             return MiddleCell(TabLink(name) { [weak self] in
@@ -357,7 +357,7 @@ private final class TabLink: NSButton {
         alignment = .left
         cell?.lineBreakMode = .byTruncatingTail
         attributedTitle = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.linkColor])
-        toolTip = L("\(name)\n点一下跳到这个标签")
+        toolTip = L("\(name)\n点一下跳到这个标签页")
         target = self
         action = #selector(press)
     }

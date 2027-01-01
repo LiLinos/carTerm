@@ -75,7 +75,7 @@ enum KeyLoginFlow {
             }
             let a = NSAlert()
             a.messageText = L("这台 Mac 还没有 SSH 密钥")
-            a.informativeText = L("先生成一把：在新的本机标签里运行 ssh-keygen -t ed25519，按提示回车即可（口令可以留空）。生成后再选一次“以后免密登录…”。")
+            a.informativeText = L("先生成一把：在新的本机标签页里运行 ssh-keygen -t ed25519，按提示回车即可（口令可以留空）。生成后再选一次“以后免密登录…”。")
             a.addButton(withTitle: L("生成密钥…"))
             a.addButton(withTitle: L("取消"))
             if await ask(a, in: window) == 0 { generateKey() }

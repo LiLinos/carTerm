@@ -49,23 +49,23 @@ Not in the files, as they belong to each Mac: language, window and panel sizes, 
 | `cursorBlink` | `true` | 光标闪烁 · blinking cursor |
 | `outputHighlighting` | `true` | 按内容给输出着色 · colour output by its content |
 | `highlightFullScreen` | `true` | 全屏程序里也着色 · in full-screen programs too |
-| `showLineGutter` | `true` | 时间戳与行号 · time and line number of each line |
+| `showLineGutter` | `true` | 行号和时间 · time and line number of each line |
 | `showServerLoad` | `true` | 标签栏右端显示服务器负载 · server load at the right end of the tab bar |
 | `optionAsAlt` | `false` | Option 当作 Alt：`true`、`"left"`、`"right"` · Option key sends Alt |
 | `copyOnSelect` | `true` | 选中即拷贝 · selecting copies |
 | `rightClickPaste` | `true` | 右键粘贴 · right click pastes |
 | `pasteProtection` | `"unsafe"` | 粘贴多行前确认：`unsafe` 可能直接执行时、`multiline` 总是、`off` 从不 · ask before pasting several lines: when they could run at once, always, never |
-| `swipeBetweenTabs` | `true` | 双指左右滑动切换标签 · swipe to switch tabs |
+| `swipeBetweenTabs` | `true` | 双指左右滑动切换标签页 · swipe to switch tabs |
 | `horizontalScrollToMouseApps` | `false` | 横向滑动交给开启鼠标的程序 · sideways scrolling goes to programs that use the mouse |
 | `bellSound` | `true` | 程序响铃时发出提示音 · a sound when a program rings the bell |
 | `historyMB` | `50` | 每个终端保留多少历史（MB，1–1000；50 约 4 万行），之后打开的终端生效 · history of each terminal, for those opened from now on; 50 MB are some 40,000 rows |
-| `closeTabOnCleanExit` | `true` | `exit` 后自动关闭标签 · close the tab after `exit` |
+| `closeTabOnCleanExit` | `true` | `exit` 后自动关闭标签页 · close the tab after `exit` |
 | `confirmCloseRunning` | `true` | 有程序在跑时，退出前先确认 · ask before quitting while programs run |
-| `restoreWorkspace` | `true` | 启动时恢复窗口和标签 · reopen windows and tabs |
-| `openLocalOnLaunch` | `true` | 新窗口先开一个本地终端 · new windows start with a local terminal |
+| `restoreWorkspace` | `true` | 启动时恢复窗口和标签页 · reopen windows and tabs |
+| `openLocalOnLaunch` | `true` | 新窗口先开一个本机终端 · new windows start with a local terminal |
 | `notifyLongCommands` | `true` | 长命令结束时通知 · notify when a long command ends |
 | `longCommandSeconds` | `30` | 多长算长命令（秒） · how long is long, in seconds |
-| `stopStartedContainers` | `false` | 关闭最后一个标签时停止由 carTerm 启动的容器 · stop containers carTerm started with their last tab |
+| `stopStartedContainers` | `false` | 关闭最后一个标签页时停止由 carTerm 启动的容器 · stop containers carTerm started with their last tab |
 | `downloadDirectory` | `"~/Downloads"` | 下载到哪里 · where downloads go |
 | `openRules` | `[]` | 按后缀打开：`{ "suffix": "md", "open": "/Applications/Typora.app", "syncBack": true }`；`open` 也可以是 `"editor"`、`"default"` · how files open by suffix |
 | `previewMaxMB` | `50` | 远程文件预览上限（MB） · largest remote file to preview |

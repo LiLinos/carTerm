@@ -35,11 +35,11 @@ enum MainMenu {
         shell.delegate = fitter
         shell.addItem(withTitle: L("新建窗口"), action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
         shell.addItem(withTitle: L("新建标签页"), action: #selector(AppDelegate.newTab(_:)), keyEquivalent: "t")
-        shell.addItem(withTitle: L("新建本地终端"), action: #selector(MainWindowController.newLocalTab(_:)), keyEquivalent: "t")
+        shell.addItem(withTitle: L("新建本机终端"), action: #selector(MainWindowController.newLocalTab(_:)), keyEquivalent: "t")
             .keyEquivalentModifierMask = [.command, .control]
         shell.addItem(.separator())
         shell.addItem(withTitle: L("连接到机器…"), action: #selector(MainWindowController.focusSessions(_:)), keyEquivalent: "o")
-        shell.addItem(withTitle: L("新建连接…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "o")
+        shell.addItem(withTitle: L("添加机器…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "o")
             .keyEquivalentModifierMask = [.command, .shift]
         shell.addItem(withTitle: L("重新连接"), action: #selector(MainWindowController.reconnect(_:)), keyEquivalent: "r")
             .keyEquivalentModifierMask = [.command, .shift]
@@ -115,7 +115,7 @@ enum MainMenu {
         view.addItem(withTitle: L("显示/隐藏底部面板"), action: #selector(MainWindowController.toggleBottomDock(_:)), keyEquivalent: "b")
             .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("Git 面板"), action: #selector(MainWindowController.toggleGitPane(_:)), keyEquivalent: "")
-        view.addItem(withTitle: L("显示/隐藏时间戳与行号"), action: #selector(MainWindowController.toggleLineGutter(_:)), keyEquivalent: "l")
+        view.addItem(withTitle: L("显示/隐藏行号和时间"), action: #selector(MainWindowController.toggleLineGutter(_:)), keyEquivalent: "l")
             .keyEquivalentModifierMask = [.command, .control]
         let zoom = view.addItem(withTitle: L("最大化当前面板"), action: #selector(MainWindowController.toggleZoom(_:)), keyEquivalent: "\r")
         zoom.keyEquivalentModifierMask = [.command, .shift]
@@ -125,7 +125,7 @@ enum MainMenu {
         view.addItem(.separator())
         view.addItem(withTitle: L("传输"), action: #selector(MainWindowController.showTransfers(_:)), keyEquivalent: "1")
             .keyEquivalentModifierMask = [.command, .control]
-        view.addItem(withTitle: L("本地 Shell"), action: #selector(MainWindowController.showLocalShell(_:)), keyEquivalent: "2")
+        view.addItem(withTitle: L("本机 Shell"), action: #selector(MainWindowController.showLocalShell(_:)), keyEquivalent: "2")
             .keyEquivalentModifierMask = [.command, .control]
         view.addItem(withTitle: L("发送器"), action: #selector(MainWindowController.showSender(_:)), keyEquivalent: "3")
             .keyEquivalentModifierMask = [.command, .control]
@@ -160,7 +160,7 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .control]
         window.addItem(withTitle: L("下一个工作区"), action: #selector(MainWindowController.nextWorkspace(_:)), keyEquivalent: "]")
             .keyEquivalentModifierMask = [.command, .control]
-        window.addItem(withTitle: L("工作区改名…"), action: #selector(MainWindowController.renameWorkspace(_:)), keyEquivalent: "")
+        window.addItem(withTitle: L("重命名工作区…"), action: #selector(MainWindowController.renameWorkspace(_:)), keyEquivalent: "")
         window.addItem(withTitle: L("关闭工作区"), action: #selector(MainWindowController.closeWorkspace(_:)), keyEquivalent: "")
         window.addItem(.separator())
         window.addItem(withTitle: L("快速终端"), action: #selector(AppDelegate.toggleQuickTerminal(_:)), keyEquivalent: "")

@@ -328,7 +328,7 @@ final class HubSheet: NSWindowController {
     @objc private func about() {
         guard let w = window else { return }
         HubMove.tell(L("会在 \(hub.value) 上部署的内容"), [
-            L("都在 ~/.carterm/ 里，不需要管理员权限，“移除…”以后一起删掉："),
+            L("都在 ~/.carterm/ 里，不需要管理员权限，“移除后台…”以后一起删掉："),
             (ServerPrograms.shared.isToDownload(for: hub) ? L("· 后台程序，约 8 MB，先从 GitHub 下载") : L("· 后台程序，约 8 MB")) + "\n" + L("· 一把只给它用的密钥，和怎么登录你的机器") + "\n" + L("· 打开了网页访问时还有网页，约 3 MB"),
             L("机器列表在 ~/.config/carterm/ 里，移除以后留着。"),
             L("开机后自己起来，用你自己的 systemd 用户服务；没有就在 crontab 里加一行。"),

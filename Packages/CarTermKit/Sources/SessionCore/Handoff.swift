@@ -112,7 +112,7 @@ public struct Handoff: Equatable, Sendable {
             let half = limit / 8
             return String(s.prefix(half)) + " … " + String(s.suffix(half))
         }
-        let note = tab.map { L("…（省略 \(left) 行，全文在 carTerm 标签 \($0)）") } ?? L("…（省略 \(left) 行）")
+        let note = tab.map { L("…（省略 \(left) 行，全文在 carTerm 标签页 \($0)）") } ?? L("…（省略 \(left) 行）")
         return (lines.prefix(head).map(String.init) + [note] + lines.suffix(tail).map(String.init)).joined(separator: "\n")
     }
 

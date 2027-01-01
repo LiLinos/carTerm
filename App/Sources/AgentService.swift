@@ -738,7 +738,7 @@ final class AgentService {
     /// The terminal the asking program runs in, for the list of background work (§14.8).
     private func source(_ a: JSONValue) -> BackgroundCommands.Source? {
         guard let own = a[AgentWire.ownTabArgument]?.string else { return nil }
-        if own == "dock" { return .init(tab: nil, name: L("本地 Shell")) }
+        if own == "dock" { return .init(tab: nil, name: L("本机 Shell")) }
         guard let s = allTabs.first(where: { $0.id.uuidString.lowercased() == own.lowercased() }) else { return nil }
         return .init(tab: s.id, name: s.plainTitle)
     }
@@ -895,7 +895,7 @@ final class AgentService {
         // Claude Code has asked the user already, on every call (§14.7); others are asked about here.
         if !AgentTabs.asksUser(client: a[AgentWire.clientArgument]?.string) {
             let detail = ([text] + names.map { "[\($0)]" }).filter { !$0.isEmpty }.joined(separator: "\n")
-            guard await ask(L("本地程序请求在标签“\(called)”里打字"), info: "", detail: detail, always: nil) == .yes else {
+            guard await ask(L("本地程序请求在标签页“\(called)”里打字"), info: "", detail: detail, always: nil) == .yes else {
                 return .error("The user declined to type this.")
             }
             try Task.checkCancellation()
@@ -924,7 +924,7 @@ final class AgentService {
             "tab \"\(s.tabTitle)\" (id \(s.id.uuidString.prefix(8)), \(s.isLocal ? "a terminal on this Mac" : "host \(s.displayName)"))"
         }
         if tab == "dock" {
-            lines.append("You run in the bottom panel's local shell (\(L("本地 Shell"))), a terminal on this Mac.")
+            lines.append("You run in the bottom panel's local shell (\(L("本机 Shell"))), a terminal on this Mac.")
         } else if let tab, let (wi, w, s) = d.windowControllers.enumerated().lazy.compactMap({ wi, w in
             w.sessionControllers.first { $0.id.uuidString.lowercased() == tab.lowercased() }.map { (wi, w, $0) }
         }).first {

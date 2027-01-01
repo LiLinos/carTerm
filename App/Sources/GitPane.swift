@@ -1134,7 +1134,7 @@ final class GitCommitDetails: NSViewController {
         files.orientation = .vertical
         files.alignment = .leading
         files.spacing = 2
-        let open = NSButton(title: L("在标签里查看完整差异"), target: self, action: #selector(open))
+        let open = NSButton(title: L("在标签页里查看完整差异"), target: self, action: #selector(open))
         open.bezelStyle = .rounded
         open.keyEquivalent = "\r"
         let stack = NSStackView(views: [subject, body, who, hashRow, refs, filesTitle, files, open])

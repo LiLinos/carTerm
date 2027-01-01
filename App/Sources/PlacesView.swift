@@ -217,7 +217,7 @@ final class PlacesView: SolidView {
         let r = recents[i]
         let menu = NSMenu()
         menu.addItem(ClosureMenuItem(title: L("打开")) { [weak self] in self?.onOpenRecent?(r, false) })
-        menu.addItem(ClosureMenuItem(title: L("在新标签中打开")) { [weak self] in self?.onOpenRecent?(r, true) })
+        menu.addItem(ClosureMenuItem(title: L("在新标签页中打开")) { [weak self] in self?.onOpenRecent?(r, true) })
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem(title: L("从最近中移除")) { AppContext.shared.settings.removeRecent(host: r.host, path: r.path) })
         menu.addItem(ClosureMenuItem(title: L("清空最近")) { AppContext.shared.settings.clearRecent() })

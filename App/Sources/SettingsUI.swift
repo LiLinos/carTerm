@@ -43,7 +43,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         (.unsafe, L("可能直接执行时（推荐）")), (.multiline, L("总是")), (.off, L("从不")),
     ]
     private let closeOnExit = NSButton(checkboxWithTitle: L("ssh 正常退出后关闭标签页"), target: nil, action: nil)
-    private let copyOnSelect = NSButton(checkboxWithTitle: L("选中文字即复制到剪贴板"), target: nil, action: nil)
+    private let copyOnSelect = NSButton(checkboxWithTitle: L("选中文字即拷贝到剪贴板"), target: nil, action: nil)
     private let rightClickPaste = NSButton(checkboxWithTitle: L("右键粘贴"), target: nil, action: nil)
     private let swipeTabs = NSButton(checkboxWithTitle: L("触控板双指左右滑动切换标签页"), target: nil, action: nil)
     private let mouseAppsScroll = NSButton(checkboxWithTitle: L("vim 等程序自己处理横向滑动"), target: nil, action: nil)
@@ -51,8 +51,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let notifyLong = NSButton(checkboxWithTitle: L("命令运行超过"), target: nil, action: nil)
     private let notifyAfter = NSPopUpButton()
     private var notifyRow: NSStackView?
-    private let openLocal = NSButton(checkboxWithTitle: L("启动时打开本地终端"), target: nil, action: nil)
-    private let restoreTabs = NSButton(checkboxWithTitle: L("启动时恢复上次退出时的窗口和标签"), target: nil, action: nil)
+    private let openLocal = NSButton(checkboxWithTitle: L("启动时打开本机终端"), target: nil, action: nil)
+    private let restoreTabs = NSButton(checkboxWithTitle: L("启动时恢复上次退出时的窗口和标签页"), target: nil, action: nil)
     private let editorConveniences = NSButton(checkboxWithTitle: L("编辑远程文件时加上行号和语法高亮"), target: nil, action: nil)
     private let agentEnabled = NSButton(checkboxWithTitle: L("允许本机终端里的 agent 操作服务器"), target: nil, action: nil)
     private let agentConfirm = NSPopUpButton()
@@ -60,7 +60,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     static let agentConfirmChoices: [(String, String)] = [("production", L("仅红色标记的机器需要确认")), ("all", L("所有写入与命令都需要确认")), ("never", L("不需要确认"))]
     private let outputHighlighting = NSButton(checkboxWithTitle: L("按内容给输出着色"), target: nil, action: nil)
     private let highlightFullScreen = NSButton(checkboxWithTitle: L("tmux、vim 里也着色"), target: nil, action: nil)
-    private let lineGutter = NSButton(checkboxWithTitle: L("终端左侧显示时间戳与行号"), target: nil, action: nil)
+    private let lineGutter = NSButton(checkboxWithTitle: L("终端左侧显示行号和时间"), target: nil, action: nil)
     private let settingsFiles = NSButton(checkboxWithTitle: L("保存为文本文件，可以放进 git"), target: nil, action: nil)
     private let editFiles = NSButton(title: L("编辑"), target: nil, action: nil)
     private let filesNote = NSTextField(wrappingLabelWithString: "")
@@ -134,7 +134,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         cursorBlink.toolTip = L("程序可以自己换，例如 vim 的插入模式")
         for (_, title) in Self.cursorChoices { cursorPopup.addItem(withTitle: title) }
         let cursorRow = NSStackView(views: [cursorPopup, cursorBlink])
-        bellSound.toolTip = L("关掉后标签上仍会标出来")
+        bellSound.toolTip = L("关掉后标签页上仍会标出来")
         historyPopup.toolTip = L("每个终端各算各的；终端越宽，行数越少")
         historyPopup.target = self; historyPopup.action = #selector(changed)
         let historyNote = NSTextField(labelWithString: L("之后打开的终端生效"))

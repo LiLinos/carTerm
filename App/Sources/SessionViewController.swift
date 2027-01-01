@@ -517,7 +517,7 @@ final class SessionViewController: NSViewController {
     var isLive: Bool? { isShownByKeeper && ended == nil ? true : isConnected }
 
     var stateText: String {
-        if isLocal { return ended == nil ? L("本地终端") : L("已结束") }
+        if isLocal { return ended == nil ? L("本机终端") : L("已结束") }
         if let ended { return ended == .clean ? L("已结束") : L("已断开") }
         if tmuxWindow?.controller.state == .lost { return L("已断开") }
         if isShownByKeeper { return L("已连接") }
