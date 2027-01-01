@@ -50,11 +50,13 @@ export class Git {
   // Whenever anything may have changed: another folder, the view shown again.
   look() {
     if (!this.seen) { clearTimeout(this.next); this.next = 0; return; }
-    const { host, path, why } = this.files, key = JSON.stringify([host ?? null, path, why ?? null]);
-    if (key !== this.key) {
-      const other = this.key === null || (this.host ?? null) !== (host ?? null);
+    const { host, path, why, of } = this.files, key = JSON.stringify([host ?? null, path, why ?? null]);
+    // The files are not there yet: what is known is of another service.
+    if (of !== this.page.service()) return;
+    if (key !== this.key || of !== this.of) {
+      const other = this.key === null || (this.host ?? null) !== (host ?? null) || of !== this.of;
       clearTimeout(this.next); this.next = 0;
-      Object.assign(this, { key, host, path });
+      Object.assign(this, { key, host, path, of });
       // Where the files cannot be shown, this cannot either, and for the same reason.
       if (why) { this.turn++; this.asks = false; this.forget(why); }
       else {

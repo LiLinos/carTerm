@@ -11,7 +11,7 @@ const EVERY = 5000, number = to => to.slice(to.lastIndexOf(':') + 1);
 const now = 'GestureEvent' in window;
 
 export class Ports {
-  // page: as for Files, and { near(): this browser is on the machine with the service, has(): it has the cookie that goes to every port there, sure(q), toast(text, time) }.
+  // page: as for Files, and { near(link): this browser is on the machine with the service, has(link): it has the cookie that goes to every port there, sure(q), toast(text, time) }.
   // files: whose machine it goes by.
   constructor(page, box) {
     // doors: those that are open; latest: at which numbers; waits: a window is, for its address.
@@ -35,7 +35,8 @@ export class Ports {
   // Whenever anything may have changed: another machine, the view shown again.
   look() {
     if (!this.seen) { clearTimeout(this.next); this.next = 0; return; }
-    const { host } = this.files;
+    const { host, of } = this.files;
+    if (of !== this.page.service()) return;
     if (host !== this.host) { this.host = host; this.forget(); this.load(); } else if (!this.next && !this.asks) this.load();
   }
   async load() {
@@ -60,16 +61,16 @@ export class Ports {
 
   door(host, to) { return this.doors.find(d => (d.host ?? null) === (host ?? null) && d.to === to); }
   // Where this browser finds it without asking anybody, or ''.
-  at(host, to) { return !host && this.page.near() ? 'http://' + to : (this.page.has() && this.door(host, to)?.url) || ''; }
-  // host: null: the machine that this page looks at. In the tap itself.
-  async visit(host, to, path = '/') {
-    const W = this.page.words(), P = W.ports, known = this.at(host, to);
+  at(host, to, l = this.page.service()) { return !host && this.page.near(l) ? 'http://' + to : (this.page.has(l) && l === this.page.service() && this.door(host, to)?.url) || ''; }
+  // host: null: the service's own machine. In the tap itself.
+  async visit(host, to, path = '/', l = this.page.service()) {
+    const W = this.page.words(), P = W.ports, known = this.at(host, to, l);
     if (known) return void open(known + path, '_blank', 'noopener');
-    if (this.page.closed(host)) return this.page.toast(W.why.red(), 2500);
+    if (this.page.closedAt(l, host)) return this.page.toast(W.why.red(), 2500);
     const w = now ? open('', '_blank') : null, late = w ? 0 : setTimeout(() => this.page.toast(W.opening), 300);
     if (w) { w.document.title = to; const b = w.document.body.style; b.font = '16px -apple-system, sans-serif'; b.margin = '40px 24px'; b.color = '#888'; w.document.body.textContent = W.opening; w.document.documentElement.style.colorScheme = 'light dark'; }
     this.waits++;
-    const r = await this.page.ask({ t: 'port', host: host ?? undefined, to, do: 'open', path }, 30000);
+    const r = await l.question({ t: 'port', host: host ?? undefined, to, do: 'open', path }, 30000);
     this.waits--;
     clearTimeout(late); this.page.toast('');
     if (r.url) {
@@ -78,8 +79,8 @@ export class Ports {
       return;
     }
     w?.close();
-    const { mac } = this.page.state, said = { box: P.box, many: P.many, way: P.way(mac, r.way?.why) }[r.why];
-    this.page.toast(said ?? this.page.trouble(r.why, host), 4000);
+    const { mac } = l, said = { box: P.box, many: P.many, way: P.way(mac, r.way?.why) }[r.why];
+    this.page.toast(said ?? this.page.troubleAt(l, r.why, host), 4000);
   }
   async stop(d) {
     const r = await this.page.ask({ t: 'port', host: d.host ?? undefined, to: d.to, do: 'stop' }, 10000);
@@ -101,7 +102,7 @@ export class Ports {
     this.text.placeholder = this.text.ariaLabel = P.address; this.form.hidden = red;
     const mine = d => (d.host ?? null) === (this.host ?? null);
     for (const d of [...this.doors].sort((a, b) => mine(b) - mine(a) || number(a.to) - number(b.to)))
-      rows.push(this.row(d.host ?? null, { ...d, name: mine(d) && list.find(l => l.to === d.to)?.name, isPage: true }, mine(d) ? (this.page.near() ? P.isNear : P.isOpen) : P.on(d.host ?? mac), d));
+      rows.push(this.row(d.host ?? null, { ...d, name: mine(d) && list.find(l => l.to === d.to)?.name, isPage: true }, mine(d) ? (this.page.near(this.page.service()) ? P.isNear : P.isOpen) : P.on(d.host ?? mac), d));
     if (this.why) rows.push(this.trouble());
     for (const l of list) if (!this.door(this.host, l.to)) rows.push(this.row(this.host ?? null, l, l.name && !l.to.startsWith('localhost:') ? l.to : ''));
     if (this.list && !rows.length) rows.push(el('p', 'empty', P.none));

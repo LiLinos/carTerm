@@ -31,9 +31,9 @@ export const touched = navigator.maxTouchPoints > 1 && /Mac|iPhone|iPad/.test(na
 export const computer = matchMedia('(hover: hover) and (pointer: fine)').matches && !touched;
 
 export class Keyboard {
-  // may(): there is a terminal to type in. key, text: to it. kept: what this browser remembers.
-  constructor({ screen, may, key, text, kept }) {
-    Object.assign(this, { screen, may, key, text, kept });
+  // may(): there is a terminal to type in. key, text, paste: to it. kept: what this browser remembers.
+  constructor({ screen, may, key, text, paste, kept }) {
+    Object.assign(this, { screen, may, key, text, paste, kept });
     const f = this.field = document.getElementById('direct');
     this.app = document.getElementById('app');
     this.apple = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -47,7 +47,7 @@ export class Keyboard {
     f.addEventListener('input', e => (e.isComposing ? this.place() : this.flush()));
     f.addEventListener('compositionstart', () => { f.className = 'composing'; this.place(); });
     f.addEventListener('compositionend', () => { f.className = ''; setTimeout(() => this.flush()); });
-    f.addEventListener('paste', e => { e.preventDefault(); const t = e.clipboardData.getData('text/plain'); if (t) this.text(t); });
+    f.addEventListener('paste', e => { e.preventDefault(); const t = e.clipboardData.getData('text/plain'); if (t) this.paste(t); });
     f.addEventListener('focus', () => { this.app.classList.add('direct'); this.place(); });
     f.addEventListener('blur', () => { this.app.classList.remove('direct'); this.flush(); });
     // Copied, it is no longer selected: the next Ctrl C is for the program.

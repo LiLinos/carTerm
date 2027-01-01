@@ -32,6 +32,8 @@ export class Desk {
     this.shut = el('button', 'corner on', page.icons.side()); this.shut.onclick = () => page.list(false);
     document.querySelector('#list .top').prepend(this.shut);
     this.status = el('span', 'status');
+    // Beside the list's own while that is shut.
+    this.gear = el('button', 'gear', page.icons.gear()); this.gear.onclick = () => page.settings();
     this.zone = el('div', 'zone'); this.zone.hidden = true;
     host.append(this.zone);
     this.load(stage);
@@ -185,6 +187,12 @@ export class Desk {
     if (!a.tabs.length) this.dissolve(a);
     this.save();
   }
+  // Closed, and back again: where it was, while that is there.
+  take(id) { const a = this.of(id), at = a?.tabs.indexOf(id); if (a) this.remove(a, id); return { a, at }; }
+  put(id, { a, at }) {
+    if (this.areas.includes(a) && !this.of(id)) a.tabs.splice(at, 0, id);
+    this.choose(id); this.hand();
+  }
   // The other half takes its room.
   dissolve(a) {
     const p = this.parent(a);
@@ -268,6 +276,7 @@ export class Desk {
     const all = this.areas, W = this.page.words(), { tabs } = this.page.state, end = this.host.clientWidth - 1;
     this.host.classList.toggle('several', all.length > 1);
     for (const c of [this.corner, this.shut]) c.title = c.ariaLabel = W.list + ' (Ctrl+Shift+B)';
+    this.gear.title = this.gear.ariaLabel = W.sheet.settings;
     // Somebody waits for an answer in a tab that is not on the screen.
     this.corner.classList.toggle('waits', tabs.some(t => t.state === 'blocked' && !all.some(a => a.on === t.id)));
     for (const a of all) {
@@ -286,7 +295,7 @@ export class Desk {
         const plus = el('button', 'plus', this.page.icons.plus());
         a.row = el('div', 'leaves');
         plus.title = plus.ariaLabel = W.add; plus.onclick = () => { this.focus(a); this.page.add(); };
-        a.strip.replaceChildren(...(left ? [this.corner] : []), a.row, plus, el('div', 'free'), ...(right ? [this.status] : []));
+        a.strip.replaceChildren(...(left ? [this.corner] : []), a.row, plus, el('div', 'free'), ...(right ? [this.status, this.gear] : []));
       }
       const now = [...a.leaves.values()];
       if (now.length !== a.row.children.length || now.some((e, i) => a.row.children[i] !== e)) a.row.replaceChildren(...now);

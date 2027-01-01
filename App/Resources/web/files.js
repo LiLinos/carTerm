@@ -47,7 +47,7 @@ export function when(at, W, now = Date.now() / 1000) {
 }
 
 export class Files {
-  // page: { ask(message), words(), state, open(file), sign(host), menu(items, below), item(text, act, on), connect(host), ahead(): the file in front, last(): the tab, moved(): it may show another folder now }.
+  // page: { ask(message), words(), state, open(file), sign(host), menu(items, below), item(text, act, on), connect(host), ahead(): the file in front, last(): the tab, service(): the one this is of, places(): the machines there are, stay(): of the tab's own again, moved(): it may show another folder now }.
   constructor(page, box) {
     Object.assign(this, { page, box });
     this.at = el('button', 'on-host'); this.crumbs = el('div', 'crumbs'); this.rows = el('div', 'rows');
@@ -69,7 +69,7 @@ export class Files {
     if (!this.next && !this.asks) this.poll();
     this.mark(); this.page.moved();
   }
-  follow() { const t = this.page.last(); this.tab = t?.id ?? null; this.place = null; return this.load(t ? { tab: t.id } : {}); }
+  follow() { this.page.stay(); const t = this.page.last(); this.tab = t?.id ?? null; this.place = null; return this.load(t ? { tab: t.id } : {}); }
   // It stays there until the tab is another one, or goes somewhere else itself.
   go(host, path) { this.tab ??= this.page.last()?.id ?? null; return this.load({ host: host ?? undefined, path }); }
 
@@ -94,7 +94,7 @@ export class Files {
     if (!this.seen || this.path === null) { this.next = 0; return; }
     const turn = this.turn;
     this.next = -1;
-    const r = await this.timed({ t: 'folder', host: this.host ?? undefined, path: this.path || undefined, tag: this.tag, ...(this.tab && { tab: this.tab, was: this.place ?? '' }) });
+    const r = await this.timed({ t: 'folder', host: this.host ?? undefined, path: this.path || undefined, tag: this.tag, ...(this.tab && !this.visits && { tab: this.tab, was: this.place ?? '' }) });
     if (turn !== this.turn) return;
     if (this.place === undefined) { this.place = r.place; } else if (r.place && r.place !== this.place) return this.follow();
     if (!r.same && r.why !== 'none') this.heard(r);
@@ -103,12 +103,12 @@ export class Files {
 
   heard(r) {
     // A finger is on it.
-    if (this.held && r.path === this.path) return;
-    const other = r.path !== this.path || (r.host ?? null) !== this.host;
+    if (this.held && r.path === this.path && this.of === this.page.service()) return;
+    const of = this.page.service(), moved = (r.host ?? null) !== this.host || of !== this.of, other = moved || r.path !== this.path;
     if (other && this.path) this.scrolled.set(this.key, this.rows.scrollTop);
     // Of another machine nothing is known yet when it does not answer.
-    if ((r.host ?? null) !== this.host) this.path = this.home = '';
-    this.host = r.host ?? null; this.path = r.path || this.path; this.home = r.home || this.home; this.why = r.why; this.tag = r.tag;
+    if (moved) this.path = this.home = '';
+    this.of = of; this.host = r.host ?? null; this.path = r.path || this.path; this.home = r.home || this.home; this.why = r.why; this.tag = r.tag;
     if (r.why) this.items = null; else { this.items = r.items; this.all = r.all; this.drafts = r.drafts ?? []; }
     const y = other ? this.scrolled.get(this.key) ?? 0 : this.rows.scrollTop;
     this.draw();
@@ -121,7 +121,9 @@ export class Files {
     this.host = this.path = this.items = this.drafts = this.why = this.tag = null; this.tab = this.place = undefined; this.home = '';
     this.scrolled.clear(); this.rows.replaceChildren(); this.crumbs.replaceChildren(); this.at.replaceChildren();
   }
-  get key() { return (this.host ?? '') + '\n' + this.path; }
+  get key() { return [this.of?.id, this.host ?? '', this.path].join('\n'); }
+  // It shows another service than the tab is with.
+  get visits() { const t = this.page.last(); return !!t && (t.of ? t.of !== this.page.service().id : !this.page.service().home); }
 
   // MARK: How it looks
 
@@ -183,11 +185,11 @@ export class Files {
   // Another machine; hidden files.
   choose() {
     const W = this.page.words(), { state, item } = this.page, t = this.page.last();
-    const l = [item(state.mac, () => this.go(null), this.host === null), ...state.hosts.map(h => item(h.name, () => this.go(h.name), h.name === this.host))];
+    const l = this.page.places().map(p => { const b = item(p.name, () => p.go(), p.on); b.disabled = !p.go; return b; });
     // The rest is about folders.
     if (state.side === 'ports') return this.page.menu(l, this.at);
     l.push(el('hr'));
-    if (t && this.place && (this.path !== this.place || this.there !== this.host)) l.push(item(W.toTab, () => this.follow()));
+    if (t && (this.visits || this.place && (this.path !== this.place || this.there !== this.host))) l.push(item(W.toTab, () => this.follow()));
     l.push(item(W.hidden, () => { this.hidden = !this.hidden; this.page.kept.set('hidden', this.hidden); const y = this.rows.scrollTop; this.draw(); this.rows.scrollTop = y; }, this.hidden));
     this.page.menu(l, this.at);
   }
